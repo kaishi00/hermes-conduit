@@ -502,6 +502,13 @@ extension AppState {
     /// `~` on the host, an SSH profile's machine included.
     static let hostHomeFolder = "~"
 
+    /// Whether the picker's folder can be chosen or made a folder in: not
+    /// yet listed (empty), or the host's home folder whose path Hermes
+    /// hasn't named (an empty one), can't, so a project keeps a real path.
+    static func isSettledPickerFolder(_ path: String) -> Bool {
+        !path.isEmpty && path != hostHomeFolder
+    }
+
     /// The folder a listing of `asked` showed: for the host's home folder,
     /// its own path once Hermes names an entry in it, so a project keeps a
     /// real path; otherwise `asked` (desktop issue 763).

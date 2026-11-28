@@ -2381,6 +2381,10 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.absoluteWorkspacePath("docs/a.md", far: far), "/mac/app/docs/a.md", "a path its reply named is in its folder")
         XCTAssertEqual(appState.absoluteWorkspacePath("docs/a.md"), "/vps/app/docs/a.md")
         XCTAssertEqual(appState.projectFolderPickerRoot(far: far), "/mac/app")
+        kept.runtime.runtime.cwd = ""
+        XCTAssertEqual(appState.projectFolderPickerRoot(far: far), "~",
+                       "a far chat with no folder opens at its host's home, never the screen's folder (desktop issue 763)")
+        kept.runtime.runtime.cwd = "/mac/app"
         appState.rememberOpenedWorkspaceFolder("/mac/notes", profile: "default", far: far)
         XCTAssertEqual(appState.openedWorkspaceFolders(profile: "default", far: far), ["/mac/notes"], "a folder opened for it is kept for its dashboard")
         XCTAssertFalse(appState.openedWorkspaceFolders(profile: "default").contains("/mac/notes"), "not the screen's")
@@ -5617,7 +5621,13 @@ extension CrossProfilePresentationCacheTests {
         // The chat links above handed its connection to the agent's profile,
         // which keeps it again on its own bridge: the stand-in goes back on.
         let keptAgain = try XCTUnwrap(appState.runtime(for: mac.id))
-        keptAgain.dashboardTicketBridge = held.bridge
+        // On the kept record too: a far answer counts only while the record
+        // is kept on the bridge it was asked through.
+        let keptRecord = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
+        appState.keptDashboardRuntimes[mac.id] = KeptDashboardRuntime(
+            client: keptRecord.client, bridge: held.bridge, connection: keptRecord.connection,
+            keptAt: keptRecord.keptAt, runtime: keptAgain
+        )
         keptAgain.notifierPlugin.state = .reported(version: "0.200.0", capabilities: [RoomChatsClient.capability])
         let roomAgain = await appState.openFarNotificationInPlace(roomPush, in: mac.id)
         XCTAssertEqual(roomAgain, .opened)

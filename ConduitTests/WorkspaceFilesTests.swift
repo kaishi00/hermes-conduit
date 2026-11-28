@@ -540,6 +540,10 @@ extension HermesVoiceGatewayTimeoutTests {
             WorkspaceEntry(name: "Desktop", path: "/Users/ruan/Desktop", isDirectory: true),
         ]), "/Users/ruan", "shown by its own path once Hermes lists it")
         XCTAssertEqual(AppState.listedFolder(asked: "~", entries: []), "~", "an empty home folder keeps ~, which can't be chosen")
+        XCTAssertFalse(AppState.isSettledPickerFolder("~"), "Choose and New Folder stay off at ~")
+        XCTAssertFalse(AppState.isSettledPickerFolder(""), "or before anything is listed")
+        XCTAssertTrue(AppState.isSettledPickerFolder("/Users/ruan"))
+        XCTAssertTrue(AppState.isSettledPickerFolder("~/dev"), "a folder below home is a real path Hermes expands")
         XCTAssertEqual(AppState.listedFolder(asked: "/srv", entries: [
             WorkspaceEntry(name: "site", path: "/srv/site", isDirectory: true),
         ]), "/srv")
