@@ -813,9 +813,12 @@ final class KanbanTests: XCTestCase {
             XCTAssertEqual(status, 503)
         }
         // Unnamed, the search goes on past a failure.
+        let before = requester.calls.count
         let found = try await store.findTask(id: "t1")
         XCTAssertEqual(found?.board, "alpha")
-        XCTAssertTrue(requester.calls.contains { $0.path == "/api/plugins/kanban/tasks/t1?board=beta" }, "it asked the failing board on the way")
+        let asked = requester.calls.dropFirst(before).map(\.path).filter { $0.hasPrefix("/api/plugins/kanban/tasks/t1") }
+        XCTAssertTrue(asked.contains("/api/plugins/kanban/tasks/t1?board=beta"), "it asked the failing board on the way")
+        XCTAssertEqual(asked.last, "/api/plugins/kanban/tasks/t1?board=alpha", "and found it on the board after")
     }
 
     func testDotSegmentIdentifiersFailBeforeTransport() async throws {
