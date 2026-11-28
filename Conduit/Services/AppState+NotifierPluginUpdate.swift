@@ -44,6 +44,8 @@ extension AppState {
             // A run started from another dashboard's page goes on once
             // this is the one on screen (AppState+OtherDashboardsPlugin).
             && dashboardIDOnScreen.flatMap { otherDashboardPlugins[$0] }?.update.state.isInProgress != true
+            // Nor beside its held scan: that row's Update Anyway is the way on.
+            && dashboardIDOnScreen.flatMap { otherDashboardPlugins[$0] }?.update.state.isScanHeld != true
     }
 
     /// Updates the plugin on this dashboard's host, or installs it when

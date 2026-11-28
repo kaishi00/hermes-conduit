@@ -94,6 +94,14 @@ extension AppState {
         entry.runtime = NotifierPluginStatus.runtime(from: response)
         entry.managedBy = NotifierPluginStatus.managedBy(from: response)
         if otherDashboardPlugins[id] != entry { otherDashboardPlugins[id] = entry }
+        // A restart or failure the report shows settled (the host restarted
+        // since) goes, as the screen's settled outcome does.
+        switch entry.update.state {
+        case .needsDashboardRestart, .failed:
+            if !otherDashboardPluginNeedsUpdate(id) { otherDashboardPlugins[id]?.update.dismiss() }
+        default:
+            break
+        }
         if id != dashboardIDOnScreen, let kept = keptDashboardRuntimes[id] {
             keepPluginReport(response, of: kept, for: id)
         }
@@ -107,6 +115,12 @@ extension AppState {
     /// that Conduit can run there. A missing plugin, or one older than
     /// one-tap updates, is installed or updated from its own dashboard.
     func otherDashboardPluginNeedsUpdate(_ id: UUID) -> Bool {
+        // A row brought home: the screen's fresh status decides.
+        if id == dashboardIDOnScreen {
+            let status = notifierPlugin
+            guard case .reported = status.state, !status.predatesOneTapUpdate else { return false }
+            return status.updateAvailable || status.restartPending
+        }
         let status = otherDashboardPluginStatus(id)
         guard case .reported = status.state, !status.predatesOneTapUpdate else { return false }
         return status.updateAvailable || status.restartPending
@@ -122,9 +136,16 @@ extension AppState {
         return nil
     }
 
+    /// Whether the screen's update could take over a row brought home:
+    /// the screen's rules, less the row's own held scan.
+    var screenCanTakeOverPluginRun: Bool {
+        notifierPluginUpdateBlocker == nil && !activeNotifierPluginUpdate.isInProgress
+            && dashboardIDOnScreen.flatMap { otherDashboardPlugins[$0] }?.update.state.isInProgress != true
+    }
+
     func canUpdateOtherDashboardPlugin(_ id: UUID) -> Bool {
         // A row brought home runs as the screen's update: its rules apply.
-        if id == dashboardIDOnScreen { return canUpdateNotifierPlugin }
+        if id == dashboardIDOnScreen { return screenCanTakeOverPluginRun }
         otherDashboardPluginUpdateBlocker(id) == nil && otherDashboardPlugins[id]?.update.state.isInProgress != true
             // Nor beside a run it started while it was the one on screen.
             && runtime(for: id)?.notifierPluginUpdate.state(on: id).isInProgress != true
@@ -168,7 +189,7 @@ extension AppState {
         guard id != dashboardIDOnScreen else {
             // A row brought home by a switch (its held scan's Update Anyway):
             // the screen's run takes it over, and the row goes.
-            guard canUpdateNotifierPlugin else { return }
+            guard screenCanTakeOverPluginRun else { return }
             if otherDashboardPlugins[id]?.update.state.isInProgress != true {
                 otherDashboardPlugins[id]?.update = NotifierPluginUpdateSlot()
             }
