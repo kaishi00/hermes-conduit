@@ -481,8 +481,9 @@ extension AppState {
     /// browser uses, else at Home's folder, so a project can be made with no
     /// chat open (issue 1661), else at the host's home folder, which
     /// Hermes' listing takes as `~` (desktop issue 763). Folder paths are
-    /// selected from Hermes' filesystem listing, not entered as arbitrary
-    /// strings by the phone.
+    /// picked from Hermes' filesystem listing; only an empty home folder
+    /// also offers a typed path, which Hermes must list before it can be
+    /// chosen (issue 3473).
     var projectFolderPickerRoot: String {
         // runtime.cwd outlives the chat that set it.
         if let session = activeSessionId, !session.isEmpty, let folder = chatWorkspaceFolder { return folder }

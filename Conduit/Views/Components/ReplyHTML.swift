@@ -339,17 +339,30 @@ enum ReplyHTML {
 
     /// `text` with the inside of each quoted attribute value of its tags as
     /// a character no tag holds, keeping its length: a `<!--`, a `<script>`
-    /// or a `>` there is the value's, not the reply's (#3467).
+    /// or a `>` there is the value's, not the reply's (#3467). A raw-text
+    /// element's text holds no tags, so what looks like one there keeps its
+    /// quotes as written (`<textarea><span title="</textarea>">` closes the
+    /// textarea, #3479 review).
     static func withoutAttributeValues(_ text: String) -> String {
         guard text.contains("<"), text.contains("\"") || text.contains("'") else { return text }
         let ns = NSMutableString(string: text)
-        for tag in token.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        let source = text as NSString
+        var at = 0
+        while at < source.length, let tag = token.firstMatch(in: text, range: NSRange(location: at, length: source.length - at)) {
+            at = NSMaxRange(tag.range)
             let attributes = tag.range(at: 3)
-            guard attributes.location != NSNotFound, attributes.length > 0 else { continue }
-            for value in quotedValue.matches(in: text, range: attributes) where value.range.length > 2 {
-                let inside = NSRange(location: value.range.location + 1, length: value.range.length - 2)
-                ns.replaceCharacters(in: inside, with: String(repeating: "\u{1}", count: inside.length))
+            if attributes.location != NSNotFound, attributes.length > 0 {
+                for value in quotedValue.matches(in: text, range: attributes) where value.range.length > 2 {
+                    let inside = NSRange(location: value.range.location + 1, length: value.range.length - 2)
+                    ns.replaceCharacters(in: inside, with: String(repeating: "\u{1}", count: inside.length))
+                }
             }
+            // A raw-text element's text runs to its own close: no tag inside it is read.
+            let name = tag.range(at: 2)
+            guard name.location != NSNotFound, tag.range(at: 4).length == 0,
+                  rawTextTags.contains(source.substring(with: name).lowercased()) else { continue }
+            guard case .closed(let after) = rawTextEnd(of: source.substring(with: name).lowercased(), in: source, from: at) else { break }
+            at = after
         }
         return ns as String
     }

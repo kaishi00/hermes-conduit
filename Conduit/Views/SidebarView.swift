@@ -2312,7 +2312,13 @@ struct ProjectFolderPickerSheet: View {
     /// The host's home folder listed, and empty: Hermes named no path in
     /// it, so nothing here can be chosen. A typed path goes on from there.
     private var homeListsEmpty: Bool {
-        currentPath == AppState.hostHomeFolder && !isLoading && errorMessage == nil
+        atEmptyHome && errorMessage == nil
+    }
+
+    /// Still at the empty home folder, a typed path that failed included:
+    /// Type a Folder Path stays, so a mistyped path can be corrected.
+    private var atEmptyHome: Bool {
+        currentPath == AppState.hostHomeFolder && !isLoading
     }
 
     var body: some View {
@@ -2373,6 +2379,8 @@ struct ProjectFolderPickerSheet: View {
                             Text(AppLocalization.string("Your Hermes host's home folder has no folders. Type a folder's path instead.", table: .chat))
                                 .scaledFont(.footnote)
                                 .foregroundStyle(.secondary)
+                        }
+                        if atEmptyHome {
                             Button {
                                 typedPath = ""
                                 asksFolderPath = true

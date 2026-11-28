@@ -206,6 +206,10 @@ final class ReplyHTMLTests: XCTestCase {
         let attribute = ["<details title=\"<!--\">", "<summary>S</summary>", "Body", "</details>", "After."]
         XCTAssertEqual(ReplyHTML.commentLines(attribute), [false, false, false, false, false])
         XCTAssertEqual(ReplyHTML.fold(in: attribute, at: 0)?.end, 4)
+        // What looks like a tag inside a textarea's text keeps its quotes: its close still closes (#3479 review).
+        let textarea = ["<details>", "<textarea><span title=\"</textarea>\">", "</details>", "After."]
+        XCTAssertEqual(ReplyHTML.commentLines(textarea), [false, false, false, false])
+        XCTAssertEqual(ReplyHTML.fold(in: textarea, at: 0)?.end, 3)
     }
 
     func testACloseInsideACodeSpanInTheBodyStillFolds() {
