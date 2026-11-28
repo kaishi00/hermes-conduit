@@ -154,4 +154,37 @@ extension GatewayRestartTests {
         appState.takeOtherDashboardPluginReport(older, for: setup.far.id)
         XCTAssertFalse(appState.allDueForPluginUpdateRunOnHost, "its steps run from this phone, which sends no push")
     }
+
+    /// A far row whose run ended `outcome`, as the update flow leaves it.
+    private func finishedFarRun(_ setup: OtherDashboards, _ outcome: NotifierPluginUpdateState) {
+        var slot = NotifierPluginUpdateSlot()
+        let run = slot.start(on: setup.far.id)
+        slot.finish(outcome, run: run, activeDashboardID: setup.far.id)
+        setup.appState.otherDashboardPlugins[setup.far.id] = OtherDashboardPlugin(update: slot)
+    }
+
+    func testAFarRestartSettlesOnceTheReportShowsItDone() throws {
+        let setup = try otherDashboards()
+        let appState = setup.appState
+        appState.runtimeOnScreen.notifierPlugin.latestVersion = "9.0.0"
+        finishedFarRun(setup, .needsDashboardRestart(detail: nil))
+        appState.takeOtherDashboardPluginReport(report("9.0.0", restartNeeded: true), for: setup.far.id)
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.update.state, .needsDashboardRestart(detail: nil), "still waiting on it")
+        appState.takeOtherDashboardPluginReport(report("9.0.0"), for: setup.far.id)
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.update.state, .updated(version: "9.0.0"), "as the screen's notice settles")
+    }
+
+    func testAFarHostRunStaysUntilTheHostServesTheNewPlugin() throws {
+        let setup = try otherDashboards()
+        let appState = setup.appState
+        appState.runtimeOnScreen.notifierPlugin.latestVersion = "9.0.0"
+        finishedFarRun(setup, .runningOnHost)
+        // A managed host offers nothing to update while it still serves the old plugin.
+        var midRun = report("9.0.0")
+        midRun["loaded_version"] = "1.0.0"
+        appState.takeOtherDashboardPluginReport(midRun, for: setup.far.id)
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.update.state, .runningOnHost, "the host is still at it")
+        appState.takeOtherDashboardPluginReport(report("9.0.0"), for: setup.far.id)
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.update.state, .updated(version: "9.0.0"))
+    }
 }
