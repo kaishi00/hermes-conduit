@@ -41,6 +41,14 @@ extension NotificationCopyTests {
         XCTAssertEqual(ledger.cleared, [])
     }
 
+    func testBadgeLeavesOutAChatReadElsewhereWhole() {
+        // Two notifications of one chat, only one naming the cleared id.
+        let delivered = [Chat(ids: ["a", "b"], waits: false), Chat(ids: ["b"], waits: false)]
+        XCTAssertEqual(AppIconBadge.count(known: [], delivered: delivered, cleared: [["a"]], mode: .chats), 0)
+        // A known unread row of it still counts.
+        XCTAssertEqual(AppIconBadge.count(known: [Chat(ids: ["b"], waits: false)], delivered: delivered, cleared: [["a"]], mode: .chats), 1)
+    }
+
     func testBadgeChatFromANote() {
         let reply = AppIconBadge.chat(note: ["type": "response.ready", "session_id": "s1", "stored_session_id": "root"], mode: .chats)
         XCTAssertEqual(reply, Chat(ids: ["s1", "root"], waits: false))
