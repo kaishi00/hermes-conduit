@@ -163,6 +163,8 @@ struct ConduitPluginSettingsDetail: View {
                 }
             }
 
+            OtherDashboardsPluginSection()
+
             ConduitSettingsSection(title: AppLocalization.string("Update notices", table: .notifications), symbol: "bell.badge", tint: .conduitAccent) {
                 ConduitMenuPicker(
                     value: appState.notifierPluginNoticeChannel,
@@ -313,6 +315,223 @@ struct ConduitPluginSettingsDetail: View {
             .scaledFont(.footnote)
             .foregroundStyle(.secondary)
             .accessibilityIdentifier(identifier)
+    }
+}
+
+/// The other combined dashboards' plugins on Settings > Conduit plugin:
+/// each one's version and Update, and Update All for every dashboard that
+/// needs one, the one on screen included, with no switch (Eric, 2026-11-28).
+struct OtherDashboardsPluginSection: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @EnvironmentObject private var appState: AppState
+    @State private var confirmingAll = false
+
+    var body: some View {
+        let others = appState.otherDashboardPluginRows
+        if !others.isEmpty {
+            let allCount = appState.otherDashboardsDueForPluginUpdate.count + (appState.screenDueForPluginUpdate ? 1 : 0)
+            ConduitSettingsSection(title: AppLocalization.string("Other dashboards", table: .notifications), symbol: "square.stack.3d.up", tint: .conduitAccent) {
+                Text(verbatim: AppLocalization.string("Your combined dashboards, each with its own copy of the plugin. Update them here without switching.", table: .notifications))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                ForEach(others) { dashboard in
+                    OtherDashboardPluginRow(dashboard: dashboard)
+                }
+                if allCount > 1 {
+                    Button { confirmingAll = true } label: {
+                        Label(AppLocalization.string("Update All (\(allCount))", table: .notifications), systemImage: "arrow.down.circle")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .frame(minHeight: 44)
+                    }
+                    .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.16))
+                    .accessibilityIdentifier("settings.plugin.updateAll")
+                    .confirmationDialog(
+                        Text(AppLocalization.string("Update the plugin on every dashboard that needs it?", table: .notifications)),
+                        isPresented: $confirmingAll,
+                        titleVisibility: .visible
+                    ) {
+                        Button(AppLocalization.string("Update All", table: .notifications)) {
+                            appState.updatePluginOnAllDashboards()
+                        }
+                        Button(AppLocalization.string("Cancel"), role: .cancel) {}
+                    } message: {
+                        // A notification comes only from a host that runs the update itself.
+                        if appState.allDueForPluginUpdateRunOnHost {
+                            Text(verbatim: AppLocalization.string("Each host updates its plugin, then restarts its gateway and dashboard once running chats finish. You'll get a notification as each one is done.", table: .notifications))
+                        } else {
+                            Text("Hermes updates the plugin, then restarts its gateway and dashboard once running chats finish. Chats and messaging channels reconnect by themselves.")
+                        }
+                    }
+                }
+            }
+            // Asked on every visit, and as each one connects.
+            .task(id: others.map { "\($0.id)\(appState.combinedDashboardStatus($0.id) == .live)" }.joined()) {
+                await withTaskGroup(of: Void.self) { group in
+                    for dashboard in others where appState.combinedDashboardStatus(dashboard.id) == .live
+                        && appState.otherDashboardPlugins[dashboard.id]?.update.state.isInProgress != true {
+                        group.addTask { await appState.readOtherDashboardPlugin(dashboard.id) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One other combined dashboard's plugin: its name, version, what it waits
+/// on, Update, and its run, as the dashboard on screen's shows them.
+private struct OtherDashboardPluginRow: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @EnvironmentObject private var appState: AppState
+    let dashboard: SavedDashboard
+    @State private var confirming = false
+
+    var body: some View {
+        let id = dashboard.id
+        let status = appState.otherDashboardPluginStatus(id)
+        let entry = appState.otherDashboardPlugins[id]
+        let update = entry?.update.state ?? .idle
+        let connection = appState.combinedDashboardStatus(id)
+        VStack(alignment: .leading, spacing: 6) {
+            SettingsMetricRow(
+                label: dashboard.label,
+                value: status.runningVersion ?? "—",
+                valueColor: status.updateAvailable || status.restartPending ? .orange : .secondary,
+                lineLimit: 1
+            )
+            Text(verbatim: line(status: status, connection: connection, checking: entry?.checking == true))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+            // What its plugin can't do on its Hermes right now, as the
+            // screen's lines say it.
+            if case .reported = status.state, connection == .live || connection == nil {
+                ForEach(status.runtime?.degraded ?? [], id: \.self) { code in
+                    Label {
+                        Text(verbatim: NotifierPluginStatus.degradedText(code))
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                    }
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.orange)
+                }
+            }
+            if appState.otherDashboardPluginNeedsUpdate(id), !update.isInProgress, !update.isScanHeld {
+                let restartOnly = status.restartPending && !status.updateAvailable
+                Button { confirming = true } label: {
+                    Text(verbatim: restartOnly
+                         ? AppLocalization.string("Finish Update")
+                         : AppLocalization.string("Update to \(status.offeredVersion)", table: .notifications))
+                }
+                .buttonStyle(.settings)
+                .disabled(!appState.canUpdateOtherDashboardPlugin(id))
+                .accessibilityIdentifier("settings.plugin.other.update")
+                .confirmationDialog(
+                    Text(restartOnly ? AppLocalization.string("Finish the update?", table: .notifications) : AppLocalization.string("Update the Conduit plugin?", table: .notifications)),
+                    isPresented: $confirming,
+                    titleVisibility: .visible
+                ) {
+                    Button(restartOnly ? AppLocalization.string("Restart Hermes", table: .notifications) : AppLocalization.string("Update and Restart Hermes", table: .notifications)) {
+                        appState.updateOtherDashboardPlugin(id)
+                    }
+                    Button(AppLocalization.string("Cancel"), role: .cancel) {}
+                } message: {
+                    if restartOnly {
+                        Text("The new plugin is already on the host. Hermes restarts its gateway and dashboard to run it, once running chats finish.")
+                    } else if status.reports(NotifierPluginUpdater.selfUpdateCapability) {
+                        Text("Hermes updates the plugin on the host, then restarts its gateway and dashboard once running chats finish. You can close Conduit: you'll get a notification when it's done.")
+                    } else {
+                        Text("Hermes updates the plugin, then restarts its gateway and dashboard once running chats finish. Chats and messaging channels reconnect by themselves.")
+                    }
+                }
+            }
+            // Why Update, or a held scan's Update Anyway, can't run now.
+            if appState.otherDashboardPluginNeedsUpdate(id) || update.isScanHeld, !update.isInProgress,
+               let blocker = appState.otherDashboardPluginUpdateBlocker(id), connection == .live {
+                Text(verbatim: blocker).scaledFont(.footnote).foregroundStyle(.secondary)
+            }
+            if let row = NotifierPluginUpdateStatusView.row(for: update, plugin: status) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        if let symbol = row.symbol {
+                            Image(systemName: symbol).foregroundStyle(row.tint).accessibilityHidden(true)
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: row.title)
+                                .scaledFont(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                            if case .updating(let step) = update {
+                                NotifierPluginUpdateProgress(step: step, startedAt: entry?.update.startedAt)
+                            }
+                            if let detail = row.detail, !detail.isEmpty {
+                                Text(verbatim: detail)
+                                    .scaledFont(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    if update.isScanHeld {
+                        Button(AppLocalization.string("Update Anyway")) {
+                            appState.updateOtherDashboardPlugin(id, acceptScan: true)
+                        }
+                        .buttonStyle(.settings)
+                        .disabled(!appState.canUpdateOtherDashboardPlugin(id))
+                    }
+                    if row.symbol != nil {
+                        Button { appState.dismissOtherDashboardPluginUpdate(id) } label: {
+                            Image(systemName: "xmark")
+                                .scaledFont(.footnote.weight(.semibold))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(Text(AppLocalization.string("Dismiss")))
+                    } else {
+                        Button(AppLocalization.string("Cancel")) { appState.cancelOtherDashboardPluginUpdate(id) }
+                            .buttonStyle(.settings)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityIdentifier("settings.plugin.other.\(id.uuidString)")
+    }
+
+    private func line(status: NotifierPluginStatus, connection: CombinedDashboardStatus?, checking: Bool) -> String {
+        if let connection, connection != .live { return connection.label }
+        if connection == nil, appState.otherDashboardBridge(dashboard.id) == nil {
+            return AppLocalization.string("Not connected. Open this dashboard to update it.", table: .notifications)
+        }
+        switch status.state {
+        case .unknown:
+            return checking
+                ? AppLocalization.string("Checking this dashboard's notifier…", table: .notifications)
+                : AppLocalization.string("Couldn't reach this dashboard's notifier.")
+        case .predatesCapabilities:
+            // A host that said it manages the plugin still does (its last
+            // report's word, or the one remembered across launches).
+            if let managedBy = status.managedBy ?? appState.pluginManagedBy(forDashboard: dashboard.id) {
+                return NotifierPluginStatus.managedText(managedBy)
+            }
+            return AppLocalization.string("Missing or out of date on this host. Open this dashboard to install it.", table: .notifications)
+        case .reported:
+            // A managed host pins its own copy: nothing to install from Conduit.
+            if status.predatesOneTapUpdate, let managedBy = status.managedBy { return NotifierPluginStatus.managedText(managedBy) }
+            if status.predatesOneTapUpdate {
+                return AppLocalization.string("Missing or out of date on this host. Open this dashboard to install it.", table: .notifications)
+            }
+            if status.updateAvailable { return AppLocalization.string("Version \(status.offeredVersion) is available.") }
+            if status.restartPending { return AppLocalization.string("The new plugin is on the host. Hermes needs a restart to use it.") }
+            if let managedBy = status.managedBy { return NotifierPluginStatus.managedText(managedBy) }
+            return AppLocalization.string("Up to date", table: .notifications)
+        }
     }
 }
 
