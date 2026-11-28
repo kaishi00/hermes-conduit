@@ -29,6 +29,8 @@ BARE_SEARCH = {
     "Conduit/Views/ProviderSettingsViews.swift": ["Search providers"],
     # The task composer's skill and parent-task pickers are sheets.
     "Conduit/Views/Kanban/KanbanTaskComposerView.swift": ["Search skills", "Search tasks"],
+    # New chat in, past its menu, is a sheet.
+    "Conduit/Views/V2/NewChatInPicker.swift": ["Search bots"],
 }
 
 # The pages that can show with the tabs up and search.

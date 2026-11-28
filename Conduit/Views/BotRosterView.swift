@@ -91,11 +91,16 @@ struct BotRosterView: View {
     /// V2's Bots tab: its title bar's "+" asks for a new bot here, and the
     /// in-list create card steps aside.
     private let createRequest: Binding<Bool>?
+    /// Bots Home's search, typed in its title bar (V2BotsView): while it
+    /// narrows, the bots that match show in one grid in place of the
+    /// headings and layouts (BotSearch).
+    private let botQuery: String
     @Environment(\.v2OpenBeside) private var openBeside
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(createRequest: Binding<Bool>? = nil) {
+    init(createRequest: Binding<Bool>? = nil, botQuery: String = "") {
         self.createRequest = createRequest
+        self.botQuery = botQuery
     }
 
     var body: some View {
@@ -535,6 +540,15 @@ struct BotRosterView: View {
     /// their disclosure, dimmed, as on the list.
     @ViewBuilder
     private var portraitGrid: some View {
+        if BotSearch.isActive(botQuery) {
+            searchResults
+        } else {
+            arrangedPortraits
+        }
+    }
+
+    @ViewBuilder
+    private var arrangedPortraits: some View {
         shownPortraits
             .modifier(BotsTalkingRoomsReader())
             .rosterListRow(divider: false)
@@ -545,6 +559,44 @@ struct BotRosterView: View {
                     .opacity(0.6)
                     .rosterListRow(divider: false)
             }
+        }
+    }
+
+    /// Bots Home while its search narrows: every bot that matches, this
+    /// dashboard's and the other combined dashboards' in the group's one
+    /// order, in a single grid with no headings (a folded category hides
+    /// nothing), then the hidden ones that match, dimmed and shown without
+    /// their disclosure. Nothing moves while it narrows: a drag would set
+    /// the order from the matches alone, so the portraits don't lift and
+    /// the grids take no drop. Group Chats stay below as they are.
+    @ViewBuilder
+    private var searchResults: some View {
+        let found = appState.combinedBotsHomeItems(own: visibleBots).filter { BotSearch.matches($0.bot, query: botQuery) }
+        let foundHidden = hiddenBots.filter { BotSearch.matches($0, query: botQuery) }
+        if found.isEmpty && foundHidden.isEmpty {
+            Text(AppLocalization.string("No bots match"))
+                .scaledFont(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+                .rosterListRow(divider: false)
+        }
+        if !found.isEmpty {
+            BotPortraitGrid(items: found) { item in
+                switch item.kind {
+                case .own(let bot):
+                    portrait(bot, arranges: false)
+                case .other(_, let section):
+                    farPortrait(item, section: section, shown: [], arranges: false)
+                }
+            }
+            .modifier(BotsTalkingRoomsReader())
+            .rosterListRow(divider: false)
+        }
+        if !foundHidden.isEmpty {
+            BotPortraitGrid(bots: foundHidden) { portrait($0, arranges: false) }
+                .opacity(0.6)
+                .rosterListRow(divider: false)
         }
     }
 
@@ -875,35 +927,7 @@ struct BotRosterView: View {
             case .own(let bot):
                 portrait(bot, mixedKey: item.id, shown: shown)
             case .other(_, let section):
-                CombinedDashboardBotPortrait(
-                    item: item,
-                    section: section,
-                    // Held over its face, a bot starts a room with it, as
-                    // over one here; else it takes its place.
-                    onDrop: { dragged, merge in
-                        if merge, canMergeFar(dragged, onto: item.id) {
-                            withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
-                                addToNewRoom([item.id, dragged])
-                            }
-                        } else {
-                            moveMixed(dragged, onto: item.id, shown: shown)
-                        }
-                    },
-                    canMerge: { canMergeFar($0, onto: item.id) },
-                    room: newRoom.isEmpty || bringsFar(item.id) == nil
-                        ? .off : (newRoom.contains(item.id) ? .member : .notMember),
-                    onToggleRoom: { toggleNewRoomFar(item.id) },
-                    onOverview: {
-                        appState.openCombinedBotOverview(item.bot, in: section.dashboardID) { bot, far in
-                            overviewDashboardID = far
-                            overviewBot = bot
-                        }
-                    },
-                    needsYou: appState.needsYou,
-                    onMoveEarlier: mixedStep(item.id, by: -1, shown: shown),
-                    onMoveLater: mixedStep(item.id, by: 1, shown: shown),
-                    categoryMenu: categoryMenu(item)
-                )
+                farPortrait(item, section: section, shown: shown)
             }
         }
         // A bot the order doesn't name yet keeps the place it shows in, so
@@ -912,6 +936,46 @@ struct BotRosterView: View {
         // order of the ones still on their way.
         .onAppear { appState.settleCombinedBotsHomeOrder(shown) }
         .onChange(of: shown) { _, ids in appState.settleCombinedBotsHomeOrder(ids) }
+    }
+
+    /// Another combined dashboard's bot on Bots Home. `arranges`: false
+    /// while the search narrows, when it neither lifts nor moves.
+    private func farPortrait(
+        _ item: CombinedBotsHomeItem,
+        section: CombinedDashboardBotsSection,
+        shown: [String],
+        arranges: Bool = true
+    ) -> some View {
+        CombinedDashboardBotPortrait(
+            item: item,
+            section: section,
+            // Held over its face, a bot starts a room with it, as
+            // over one here; else it takes its place.
+            onDrop: { dragged, merge in
+                if merge, canMergeFar(dragged, onto: item.id) {
+                    withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                        addToNewRoom([item.id, dragged])
+                    }
+                } else {
+                    moveMixed(dragged, onto: item.id, shown: shown)
+                }
+            },
+            canMerge: { canMergeFar($0, onto: item.id) },
+            room: newRoom.isEmpty || bringsFar(item.id) == nil
+                ? .off : (newRoom.contains(item.id) ? .member : .notMember),
+            onToggleRoom: { toggleNewRoomFar(item.id) },
+            onOverview: {
+                appState.openCombinedBotOverview(item.bot, in: section.dashboardID) { bot, far in
+                    overviewDashboardID = far
+                    overviewBot = bot
+                }
+            },
+            needsYou: appState.needsYou,
+            onMoveEarlier: arranges ? mixedStep(item.id, by: -1, shown: shown) : nil,
+            onMoveLater: arranges ? mixedStep(item.id, by: 1, shown: shown) : nil,
+            categoryMenu: categoryMenu(item),
+            arranges: arranges
+        )
     }
 
     /// VoiceOver's step of a mixed-grid portrait past its neighbour: nil at
@@ -975,7 +1039,8 @@ struct BotRosterView: View {
         _ bot: BotProfile,
         size: CGFloat? = nil,
         mixedKey: String? = nil,
-        shown: [String] = []
+        shown: [String] = [],
+        arranges: Bool = true
     ) -> some View {
         BotPortraitCell(
             bot: bot,
@@ -994,15 +1059,17 @@ struct BotRosterView: View {
             onOverview: { showOverview(bot) },
             // A hidden bot can't join a room, so its tap still opens its chat.
             room: newRoom.isEmpty || bot.isHiddenByMeta ? .off : (isInNewRoom(bot.name) ? .member : .notMember),
-            onDrop: { dragged, merge in
+            // Without a drop the portrait doesn't lift (BotPortraitDrag):
+            // nothing moves while the search narrows.
+            onDrop: !arranges ? nil : { dragged, merge in
                 if let mixedKey, !(merge && canMerge(dragged, with: bot)) {
                     moveMixed(dragged, onto: mixedKey, shown: shown)
                 } else {
                     handleDrop(dragged, on: bot, merge: merge)
                 }
             },
-            canMerge: { dragged in canMerge(dragged, with: bot) },
-            onSlide: { dragged in
+            canMerge: !arranges ? nil : { dragged in canMerge(dragged, with: bot) },
+            onSlide: !arranges ? nil : { dragged in
                 if let mixedKey {
                     moveMixed(dragged, onto: mixedKey, shown: shown)
                 } else {
