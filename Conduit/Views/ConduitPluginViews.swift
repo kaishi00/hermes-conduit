@@ -515,6 +515,8 @@ private struct OtherDashboardPluginRow: View {
                 ? AppLocalization.string("Checking this dashboard's notifier…", table: .notifications)
                 : AppLocalization.string("Couldn't reach this dashboard's notifier.")
         case .predatesCapabilities:
+            // A host that said it manages the plugin still does (its last report's word).
+            if let managedBy = status.managedBy { return NotifierPluginStatus.managedText(managedBy) }
             return AppLocalization.string("Missing or out of date on this host. Open this dashboard to install it.", table: .notifications)
         case .reported:
             // A managed host pins its own copy: nothing to install from Conduit.

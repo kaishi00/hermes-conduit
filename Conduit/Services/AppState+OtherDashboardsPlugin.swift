@@ -71,10 +71,11 @@ extension AppState {
         otherDashboardPlugins[id, default: OtherDashboardPlugin()].checking = true
         do {
             let response = try await readKeptDashboardJSON(bridge, path: NotifierPluginStatus.path)
-            takeOtherDashboardPluginReport(response, for: id)
+            // Signed out of meanwhile: its row is gone, and stays gone.
+            if otherDashboardBridge(id) === bridge { takeOtherDashboardPluginReport(response, for: id) }
         } catch {
             let state = NotifierPluginStatus.state(from: error)
-            if state != .unknown, isCombinedDashboard(id) {
+            if state != .unknown, isCombinedDashboard(id), otherDashboardBridge(id) === bridge {
                 otherDashboardPlugins[id, default: OtherDashboardPlugin()].state = state
                 otherDashboardPlugins[id]?.runtime = nil
             }
