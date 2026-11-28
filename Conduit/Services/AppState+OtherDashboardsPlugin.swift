@@ -257,6 +257,7 @@ extension AppState {
                 guard !Task.isCancelled else { return }
                 self.otherDashboardPluginWatchdogs[id] = nil
                 self.otherDashboardPlugins[id]?.update.finish(outcome, run: runID, activeDashboardID: id)
+                if id == self.dashboardIDOnScreen { await self.refreshNotifierPluginStatus() }
                 return
             }
         }
