@@ -94,10 +94,10 @@ extension AppState {
         entry.runtime = NotifierPluginStatus.runtime(from: response)
         entry.managedBy = NotifierPluginStatus.managedBy(from: response)
         if otherDashboardPlugins[id] != entry { otherDashboardPlugins[id] = entry }
-        // A restart or failure the report shows settled (the host restarted
-        // since) goes, as the screen's settled outcome does.
+        // A restart, failure or host run the report shows settled (the host
+        // finished since) goes, as the screen's settled outcome does.
         switch entry.update.state {
-        case .needsDashboardRestart, .failed:
+        case .needsDashboardRestart, .failed, .runningOnHost:
             if !otherDashboardPluginNeedsUpdate(id) { otherDashboardPlugins[id]?.update.dismiss() }
         default:
             break
@@ -146,7 +146,7 @@ extension AppState {
     func canUpdateOtherDashboardPlugin(_ id: UUID) -> Bool {
         // A row brought home runs as the screen's update: its rules apply.
         if id == dashboardIDOnScreen { return screenCanTakeOverPluginRun }
-        otherDashboardPluginUpdateBlocker(id) == nil && otherDashboardPlugins[id]?.update.state.isInProgress != true
+        return otherDashboardPluginUpdateBlocker(id) == nil && otherDashboardPlugins[id]?.update.state.isInProgress != true
             // Nor beside a run it started while it was the one on screen.
             && runtime(for: id)?.notifierPluginUpdate.state(on: id).isInProgress != true
     }
