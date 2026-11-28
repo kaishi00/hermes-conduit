@@ -74,9 +74,10 @@ final class NotificationService: UNNotificationServiceExtension {
             }
             guard E2ESeenStore.shared.insert(verified.envelope.replayKey, namespace: "delivered") else {
                 // A second copy: generic and routing nowhere, but it clears with its chat.
+                // Not counted: nothing new arrived in the chat.
                 let copy = Self.generic(content, type: verified.type)
                 copy.userInfo[ReadChatHint.userInfoKey] = note
-                deliver(copy)
+                deliver(copy, counting: false)
                 return
             }
             // The main bot by the name Conduit gives it on the push's dashboard.

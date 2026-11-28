@@ -177,7 +177,9 @@ extension AppState {
     @discardableResult
     func handleScenePhase(_ phase: ScenePhase) -> Task<Void, Never>? {
         HermesCallTrace.shared.note("App \(phase)")
-        // What Notification Center holds changed while Conduit was away.
+        // What Notification Center holds changed while Conduit was away, and
+        // the extension set the number since: set it again even if unchanged.
+        appIconBadgeShown = nil
         scheduleAppIconBadgeRefresh()
         if phase != .active {
             responseHapticConclusionTask?.cancel()

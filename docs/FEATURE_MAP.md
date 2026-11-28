@@ -2388,6 +2388,7 @@ Watch, CarPlay and widgets (not applicable: no app icon number there)
 **Open gaps**
 - A keyless pairing's plaintext pushes (no end-to-end encryption) skip the extension unless they're from a group room, so they count only once Conduit next runs.
 - A notification swiped away without opening its chat still counts until Conduit next runs and finds the chat read or not.
+- Another combined dashboard's unread chat counts through its notification; one with no notification left counts once that dashboard is on screen.
 
 **Checked:** 2026-11-28, #3471.
 

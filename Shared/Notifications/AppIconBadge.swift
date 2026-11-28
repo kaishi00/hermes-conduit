@@ -70,7 +70,7 @@ enum AppIconBadge {
     static func chat(note: [String: String], mode: Mode) -> Chat? {
         let type = note["type"]
         guard counts(type: type, mode: mode) else { return nil }
-        let room = note["room_id"].map { "room:\($0)" }
+        let room = note["room_id"].flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : "room:\($0)" }
         let chat = Chat(
             ids: [note["session_id"], note["stored_session_id"], room].compactMap { $0 },
             waits: waitTypes.contains(type ?? "")

@@ -47,6 +47,7 @@ extension NotificationCopyTests {
         XCTAssertNil(AppIconBadge.chat(note: ["type": "response.ready", "session_id": "s1"], mode: .needsYou))
         let approval = AppIconBadge.chat(note: ["type": "approval.needed", "session_id": "s1", "room_id": "r1"], mode: .needsYou)
         XCTAssertEqual(approval, Chat(ids: ["s1", "room:r1"], waits: true))
+        XCTAssertNil(AppIconBadge.chat(note: ["type": "input.needed", "room_id": "  "], mode: .chats))
         // Pulse, a call or a phone change isn't a chat waiting on the user.
         for type in ["pulse.brief", "call.requested", "phone.changes", "room.invite"] {
             XCTAssertNil(AppIconBadge.chat(note: ["type": type, "session_id": "s1"], mode: .chats), type)
