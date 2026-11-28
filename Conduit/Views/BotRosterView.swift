@@ -2026,7 +2026,10 @@ struct BotRosterView: View {
         ForEach(combinedRooms.before) { tile in
             CombinedRoomPortrait(tile: tile, onDisband: { pendingDisbandFarRoom = $0 })
         }
-        ForEach(homeRooms.filter { appState.groupRoomCategory($0.roomID) == nil }) { room in
+        // A room filed under a category shows under its heading, except
+        // while the search narrows: the headings are gone then, so here.
+        let searching = BotSearch.isActive(botQuery)
+        ForEach(homeRooms.filter { searching || appState.groupRoomCategory($0.roomID) == nil }) { room in
             GroupRoomPortrait(room: room, actions: roomActions(room))
                 .matchedGeometryEffect(id: room.roomID == landingRoomID ? BotsHomeAnchorKey.newRoom : room.roomID,
                                        in: roomTiles)
