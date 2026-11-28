@@ -2369,7 +2369,7 @@ Settings > Notifications > Badge, with its caption · a step timer card's
 permission ask · the Mac (the Dock shows the same number) · README.md · the
 Watch, CarPlay and widgets (not applicable: no app icon number there)
 
-**Desktop app:** partly: the Mac's Dock and Linux launchers show the Needs you count (`desktop/src/main/tray.ts`, setWaiting); unread chats, the Badge setting and a number on the Windows taskbar are a gap.
+**Desktop app:** partly: the Mac's Dock and Linux launchers show the Needs you count (`desktop/src/main/tray.ts`, setWaiting); unread chats, the setting (Settings > App > App icon badge) and a number over the Windows taskbar button come in desktop#766.
 
 **Code**
 - Counting: `Shared/Notifications/AppIconBadge.swift` (Mode, Chat, Ledger, count, chat(note:), chat(userInfo:), arrived)
