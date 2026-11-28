@@ -166,6 +166,7 @@ extension AppState {
         guard id != dashboardIDOnScreen else {
             // A row brought home by a switch (its held scan's Update Anyway):
             // the screen's run takes it over, and the row goes.
+            guard canUpdateNotifierPlugin else { return }
             if otherDashboardPlugins[id]?.update.state.isInProgress != true {
                 otherDashboardPlugins[id]?.update = NotifierPluginUpdateSlot()
             }
