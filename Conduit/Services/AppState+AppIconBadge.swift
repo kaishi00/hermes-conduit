@@ -9,11 +9,11 @@ import UserNotifications
 /// push in while Conduit isn't running.
 extension AppState {
     /// What moves the number: the list on screen and its read state, All's
-    /// rows, and every dashboard's waits.
+    /// rows and whether All is on, and every dashboard's waits.
     func appIconBadgeChanges() -> AnyCancellable {
         let runtime = $runtimeOnScreen
             .map { runtime in
-                Publishers.CombineLatest3(runtime.$sessions, runtime.$chatReadState, runtime.$allProfilesCatalog)
+                Publishers.CombineLatest4(runtime.$sessions, runtime.$chatReadState, runtime.$allProfilesCatalog, runtime.$allProfilesChatsSettings)
                     .map { _ in () }
             }
             .switchToLatest()
@@ -23,9 +23,11 @@ extension AppState {
     }
 
     /// Counts again a moment from now: a burst of changes counts once.
+    /// Detached, so a change made in another dashboard's scope (a far
+    /// chat's) still counts the dashboard on screen's list.
     func scheduleAppIconBadgeRefresh() {
         appIconBadgeRefresh?.cancel()
-        appIconBadgeRefresh = Task { @MainActor [weak self] in
+        appIconBadgeRefresh = Task.detached { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             await self?.refreshAppIconBadge()
@@ -44,6 +46,7 @@ extension AppState {
         // card asked for alerts and sounds only) has no Badges switch in
         // iOS Settings: asking again adds it, with no prompt.
         let settings = await center.notificationSettings()
+        guard !Task.isCancelled else { return }
         if settings.authorizationStatus == .authorized, settings.badgeSetting == .notSupported {
             _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
         }

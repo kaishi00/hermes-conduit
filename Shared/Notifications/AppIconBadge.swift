@@ -80,23 +80,31 @@ enum AppIconBadge {
 
     /// How many chats: `known` and `delivered` (less the `cleared` ones)
     /// and `arriving` (a push being shown, never cleared), each chat once.
+    /// Delivered notifications that share an id are one chat before
+    /// `cleared` applies, so a chat read elsewhere is left out whole.
     static func count(known: [Chat], delivered: [Chat], cleared: [[String]] = [], arriving: Chat? = nil, mode: Mode) -> Int {
         guard mode != .off else { return 0 }
-        let kept = delivered.filter { chat in !cleared.contains { chat.shares($0) } }
-        let counted = (known + kept + (arriving.map { [$0] } ?? []))
-            .filter { mode == .chats || $0.waits }
-        // Chats that share an id are one; merging can join groups.
+        let wanted = { (chat: Chat) in mode == .chats || chat.waits }
+        let kept = merged(delivered.filter(wanted)).filter { group in !cleared.contains { !group.isDisjoint(with: $0) } }
+        let others = (known + (arriving.map { [$0] } ?? [])).filter(wanted).map { Set($0.ids) }
+        return merged(kept + others).count
+    }
+
+    /// Id sets that share an id, joined (a join can join groups).
+    private static func merged(_ chats: [Chat]) -> [Set<String>] { merged(chats.map { Set($0.ids) }) }
+
+    private static func merged(_ sets: [Set<String>]) -> [Set<String>] {
         var groups: [Set<String>] = []
-        for chat in counted where !chat.ids.isEmpty {
-            var merged = Set(chat.ids)
+        for ids in sets where !ids.isEmpty {
+            var joined = ids
             groups.removeAll { group in
-                guard !group.isDisjoint(with: merged) else { return false }
-                merged.formUnion(group)
+                guard !group.isDisjoint(with: joined) else { return false }
+                joined.formUnion(group)
                 return true
             }
-            groups.append(merged)
+            groups.append(joined)
         }
-        return groups.count
+        return groups
     }
 
     /// The ledger once a push for `chat` has shown: a new reply in a chat

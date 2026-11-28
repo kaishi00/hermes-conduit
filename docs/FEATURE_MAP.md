@@ -2369,7 +2369,7 @@ Settings > Notifications > Badge, with its caption · a step timer card's
 permission ask · the Mac (the Dock shows the same number) · README.md · the
 Watch, CarPlay and widgets (not applicable: no app icon number there)
 
-**Desktop app:** partly: the Mac's Dock and Linux launchers show the Needs you count (`desktop/src/main/tray.ts`, setWaiting); unread chats, the setting (Settings > App > App icon badge) and a number over the Windows taskbar button come in desktop#766.
+**Desktop app:** has it (desktop#766, #769): Needs you and the listed unread chats on the Mac's Dock, Linux launchers and over the Windows taskbar button, with Settings > App > App icon badge (`desktop/src/renderer/src/state/appBadge.ts`, `desktop/src/main/appBadge.ts`). Kept hosts' unread chats count only once that host is on screen, as on the phone; their Needs you counts.
 
 **Code**
 - Counting: `Shared/Notifications/AppIconBadge.swift` (Mode, Chat, Ledger, count, chat(note:), chat(userInfo:), arrived)
@@ -2389,8 +2389,10 @@ Watch, CarPlay and widgets (not applicable: no app icon number there)
 - A keyless pairing's plaintext pushes (no end-to-end encryption) skip the extension unless they're from a group room, so they count only once Conduit next runs.
 - A notification swiped away without opening its chat still counts until Conduit next runs and finds the chat read or not.
 - Another combined dashboard's unread chat counts through its notification; one with no notification left counts once that dashboard is on screen.
+- A push the extension runs out of time on is shown uncounted, and counts once Conduit next runs.
+- Two pushes arriving together in separate extension runs can each count from the other's moment; Conduit's next count sets it right.
 
-**Checked:** 2026-11-28, #3471.
+**Checked:** 2026-11-28, #3474.
 
 ## A switch during a call
 
