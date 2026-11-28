@@ -163,7 +163,14 @@ extension AppState {
     /// Updates the plugin on another combined dashboard's host, then reads
     /// it again. `acceptScan`: Update Anyway on its held scan.
     func updateOtherDashboardPlugin(_ id: UUID, acceptScan: Bool = false) {
-        guard id != dashboardIDOnScreen else { return updateNotifierPlugin(acceptScan: acceptScan) }
+        guard id != dashboardIDOnScreen else {
+            // A row brought home by a switch (its held scan's Update Anyway):
+            // the screen's run takes it over, and the row goes.
+            if otherDashboardPlugins[id]?.update.state.isInProgress != true {
+                otherDashboardPlugins[id]?.update = NotifierPluginUpdateSlot()
+            }
+            return updateNotifierPlugin(acceptScan: acceptScan)
+        }
         guard canUpdateOtherDashboardPlugin(id) else { return }
         otherDashboardPluginTasks.removeValue(forKey: id)?.cancel()
         let status = otherDashboardPluginStatus(id)
@@ -216,6 +223,8 @@ extension AppState {
             self.otherDashboardPluginTasks[id] = nil
             self.otherDashboardPluginWatchdogs.removeValue(forKey: id)?.cancel()
             self.otherDashboardPlugins[id]?.update.finish(ended, run: runID, activeDashboardID: id)
+            // Switched to meanwhile: the screen's status reads the new plugin too.
+            if id == self.dashboardIDOnScreen { await self.refreshNotifierPluginStatus() }
         }
         watchOtherDashboardPluginUpdate(id, run: runID, heard: heard, profile: profile)
     }
