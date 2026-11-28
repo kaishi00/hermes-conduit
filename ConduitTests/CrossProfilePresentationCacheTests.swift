@@ -5621,7 +5621,13 @@ extension CrossProfilePresentationCacheTests {
         // The chat links above handed its connection to the agent's profile,
         // which keeps it again on its own bridge: the stand-in goes back on.
         let keptAgain = try XCTUnwrap(appState.runtime(for: mac.id))
-        keptAgain.dashboardTicketBridge = held.bridge
+        // On the kept record too: a far answer counts only while the record
+        // is kept on the bridge it was asked through.
+        let keptRecord = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
+        appState.keptDashboardRuntimes[mac.id] = KeptDashboardRuntime(
+            client: keptRecord.client, bridge: held.bridge, connection: keptRecord.connection,
+            keptAt: keptRecord.keptAt, runtime: keptAgain
+        )
         keptAgain.notifierPlugin.state = .reported(version: "0.200.0", capabilities: [RoomChatsClient.capability])
         let roomAgain = await appState.openFarNotificationInPlace(roomPush, in: mac.id)
         XCTAssertEqual(roomAgain, .opened)
