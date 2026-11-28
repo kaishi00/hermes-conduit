@@ -118,5 +118,29 @@ extension GatewayRestartTests {
         appState.setDashboardCombined(setup.far.id, false)
         XCTAssertNil(appState.otherDashboardPlugins[setup.far.id])
         XCTAssertEqual(appState.otherCombinedDashboards, [])
+        // A read that lands after it left leaves no row behind.
+        appState.takeOtherDashboardPluginReport(report("1.0.0"), for: setup.far.id)
+        XCTAssertNil(appState.otherDashboardPlugins[setup.far.id])
+    }
+
+    func testSigningOutOfADashboardForgetsItsPluginRow() throws {
+        let setup = try otherDashboards()
+        let appState = setup.appState
+        appState.takeOtherDashboardPluginReport(report("1.0.0"), for: setup.far.id)
+        appState.letGoCombinedDashboard(setup.far.id)
+        XCTAssertNil(appState.otherDashboardPlugins[setup.far.id], "its last read no longer stands")
+    }
+
+    func testUpdateAllPromisesANotificationOnlyWhenEveryHostRunsIt() throws {
+        let setup = try otherDashboards()
+        let appState = setup.appState
+        appState.runtimeOnScreen.notifierPlugin.latestVersion = "9.0.0"
+        _ = keepFar(setup)
+        appState.takeOtherDashboardPluginReport(report("1.0.0"), for: setup.far.id)
+        XCTAssertTrue(appState.allDueForPluginUpdateRunOnHost)
+        var older = report("1.0.0")
+        older["capabilities"] = []
+        appState.takeOtherDashboardPluginReport(older, for: setup.far.id)
+        XCTAssertFalse(appState.allDueForPluginUpdateRunOnHost, "its steps run from this phone, which sends no push")
     }
 }

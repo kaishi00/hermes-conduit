@@ -63,7 +63,7 @@ extension AppState {
             takeOtherDashboardPluginReport(response, for: id)
         } catch {
             let state = NotifierPluginStatus.state(from: error)
-            if state != .unknown {
+            if state != .unknown, isCombinedDashboard(id) {
                 otherDashboardPlugins[id, default: OtherDashboardPlugin()].state = state
                 otherDashboardPlugins[id]?.runtime = nil
             }
@@ -75,7 +75,8 @@ extension AppState {
     /// its kept runtime, so what's gated on its version reads the new one.
     func takeOtherDashboardPluginReport(_ response: [String: Any], for id: UUID) {
         let state = NotifierPluginStatus.state(from: response)
-        guard state != .unknown else { return }
+        // A read that lands after its dashboard left the group leaves no row.
+        guard state != .unknown, isCombinedDashboard(id) else { return }
         var entry = otherDashboardPlugins[id] ?? OtherDashboardPlugin()
         entry.state = state
         entry.runtime = NotifierPluginStatus.runtime(from: response)
@@ -84,6 +85,10 @@ extension AppState {
         if id != dashboardIDOnScreen, let kept = keptDashboardRuntimes[id] {
             keepPluginReport(response, of: kept, for: id)
         }
+    }
+
+    private func isCombinedDashboard(_ id: UUID) -> Bool {
+        savedDashboardRegistry.combinedGroupIDs.contains(id)
     }
 
     /// Whether another dashboard's plugin waits on an update or its restart
@@ -124,6 +129,14 @@ extension AppState {
         guard canUpdateNotifierPlugin, !activeNotifierPluginUpdate.isScanHeld else { return false }
         guard case .reported = status.state, !status.predatesOneTapUpdate else { return false }
         return status.updateAvailable || status.restartPending
+    }
+
+    /// Whether every dashboard Update All runs on hands its update to its
+    /// host, which sends the notification when it's done.
+    var allDueForPluginUpdateRunOnHost: Bool {
+        let capability = NotifierPluginUpdater.selfUpdateCapability
+        if screenDueForPluginUpdate, !notifierPlugin.reports(capability) { return false }
+        return otherDashboardsDueForPluginUpdate.allSatisfy { otherDashboardPluginStatus($0).reports(capability) }
     }
 
     /// Update All: the dashboard on screen and every other combined one that
@@ -241,10 +254,18 @@ extension AppState {
         }
         guard let json else { return outcome }
         takeOtherDashboardPluginReport(json, for: id)
-        let status = otherDashboardPluginStatus(id)
+        var status = otherDashboardPluginStatus(id)
         let updated: Bool
         switch outcome {
         case .updated:
+            // A read that raced the restart keeps the old plugin's "restart
+            // to finish": ask once more, as the screen does (#299).
+            if status.restartPending {
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { return outcome }
+                await readOtherDashboardPlugin(id)
+                status = otherDashboardPluginStatus(id)
+            }
             if status.restartPending { return .needsDashboardRestart(detail: nil) }
             updated = true
         case .failed, .runningOnHost:
@@ -305,8 +326,8 @@ extension AppState {
         otherDashboardPlugins[id]?.update.dismiss()
     }
 
-    /// Stops following another dashboard's update and forgets its row:
-    /// Cancel, and a dashboard signed out of, moved or out of the group.
+    /// Stops following another dashboard's update: Cancel, and a dashboard
+    /// signed out of, moved or out of the group (which forget its row too).
     func stopFollowingOtherDashboardPluginUpdate(_ id: UUID) {
         otherDashboardPluginTasks.removeValue(forKey: id)?.cancel()
         otherDashboardPluginWatchdogs.removeValue(forKey: id)?.cancel()

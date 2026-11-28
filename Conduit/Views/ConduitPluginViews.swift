@@ -356,7 +356,12 @@ struct OtherDashboardsPluginSection: View {
                         }
                         Button(AppLocalization.string("Cancel"), role: .cancel) {}
                     } message: {
-                        Text(verbatim: AppLocalization.string("Each host updates its plugin, then restarts its gateway and dashboard once running chats finish. You'll get a notification as each one is done.", table: .notifications))
+                        // A notification comes only from a host that runs the update itself.
+                        if appState.allDueForPluginUpdateRunOnHost {
+                            Text(verbatim: AppLocalization.string("Each host updates its plugin, then restarts its gateway and dashboard once running chats finish. You'll get a notification as each one is done.", table: .notifications))
+                        } else {
+                            Text("Hermes updates the plugin, then restarts its gateway and dashboard once running chats finish. Chats and messaging channels reconnect by themselves.")
+                        }
                     }
                 }
             }
@@ -397,6 +402,19 @@ private struct OtherDashboardPluginRow: View {
             Text(verbatim: line(status: status, connection: connection, checking: entry?.checking == true))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
+            // What its plugin can't do on its Hermes right now, as the
+            // screen's lines say it.
+            if case .reported = status.state, connection == .live || connection == nil {
+                ForEach(status.runtime?.degraded ?? [], id: \.self) { code in
+                    Label {
+                        Text(verbatim: NotifierPluginStatus.degradedText(code))
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                    }
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.orange)
+                }
+            }
             if appState.otherDashboardPluginNeedsUpdate(id), !update.isInProgress, !update.isScanHeld {
                 let restartOnly = status.restartPending && !status.updateAvailable
                 Button { confirming = true } label: {
@@ -417,7 +435,13 @@ private struct OtherDashboardPluginRow: View {
                     }
                     Button(AppLocalization.string("Cancel"), role: .cancel) {}
                 } message: {
-                    Text("Hermes updates the plugin on the host, then restarts its gateway and dashboard once running chats finish. You can close Conduit: you'll get a notification when it's done.")
+                    if restartOnly {
+                        Text("The new plugin is already on the host. Hermes restarts its gateway and dashboard to run it, once running chats finish.")
+                    } else if status.reports(NotifierPluginUpdater.selfUpdateCapability) {
+                        Text("Hermes updates the plugin on the host, then restarts its gateway and dashboard once running chats finish. You can close Conduit: you'll get a notification when it's done.")
+                    } else {
+                        Text("Hermes updates the plugin, then restarts its gateway and dashboard once running chats finish. Chats and messaging channels reconnect by themselves.")
+                    }
                 }
                 if let blocker = appState.otherDashboardPluginUpdateBlocker(id), connection == .live {
                     Text(verbatim: blocker).scaledFont(.footnote).foregroundStyle(.secondary)
@@ -491,6 +515,8 @@ private struct OtherDashboardPluginRow: View {
         case .predatesCapabilities:
             return AppLocalization.string("Missing or out of date on this host. Open this dashboard to install it.", table: .notifications)
         case .reported:
+            // A managed host pins its own copy: nothing to install from Conduit.
+            if status.predatesOneTapUpdate, let managedBy = status.managedBy { return NotifierPluginStatus.managedText(managedBy) }
             if status.predatesOneTapUpdate {
                 return AppLocalization.string("Missing or out of date on this host. Open this dashboard to install it.", table: .notifications)
             }

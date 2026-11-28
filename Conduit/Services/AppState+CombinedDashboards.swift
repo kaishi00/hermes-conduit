@@ -596,8 +596,10 @@ extension AppState {
         if combinedSignInsUnderWay.contains(id) { combinedSignInsCalledOff.insert(id) }
         combinedSignInBridges.removeValue(forKey: id)?.invalidate()
         dropKeptDashboardRuntime(id)
-        // A plugin update followed there has nothing left to follow it through.
+        // A plugin update followed there has nothing left to follow it
+        // through, and its last read no longer stands.
         stopFollowingOtherDashboardPluginUpdate(id)
+        otherDashboardPlugins[id] = nil
         // Its lists go too, even when its connection had already dropped
         // (they stand through a drop, below).
         forgetCombinedDashboardLists(id)
