@@ -123,6 +123,8 @@ extension AppState {
     }
 
     func canUpdateOtherDashboardPlugin(_ id: UUID) -> Bool {
+        // A row brought home runs as the screen's update: its rules apply.
+        if id == dashboardIDOnScreen { return canUpdateNotifierPlugin }
         otherDashboardPluginUpdateBlocker(id) == nil && otherDashboardPlugins[id]?.update.state.isInProgress != true
             // Nor beside a run it started while it was the one on screen.
             && runtime(for: id)?.notifierPluginUpdate.state(on: id).isInProgress != true
