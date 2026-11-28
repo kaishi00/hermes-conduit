@@ -472,8 +472,7 @@ extension AppState {
                 // of tool steps only): the rows it already shows are held back.
                 // A page of hidden rows only is asked again like any unproven one.
                 rows = appState.persistedRowsAfter(nil, in: transcript, heldIDs: messageIDs)
-            case .inconclusive where unstoredUserRow
-                && AppState.orderingFrontier(from: transcript).isPositivelyEmpty:
+            case .inconclusive where unstoredUserRow && AppState.unconfirmedSendTailSettles(on: transcript):
                 // Nothing stored yet, an unconfirmed send shown: no row for a
                 // retry to add beside it, and the store's next change asks
                 // again (#3425). A page of hidden rows only proves nothing
@@ -503,6 +502,14 @@ extension AppState {
     /// message here while that one has no row id yet, is this device's
     /// (so is the same text resent elsewhere then; its stored count still
     /// reads it).
+    /// Whether a Bot Chat tail read behind an unconfirmed send settles on
+    /// `transcript`: only a page that proves the chat empty does. A page of
+    /// hidden rows only proves nothing, so it's asked again after the retry
+    /// wait like any unproven one (#3443).
+    static func unconfirmedSendTailSettles(on transcript: PersistedSessionTranscript) -> Bool {
+        orderingFrontier(from: transcript).isPositivelyEmpty
+    }
+
     func noteUserMessageElsewhere(sessionId: String, rowId: Int?, text: String) {
         let latestHere = messages.last(where: { $0.role == .user })
         let elsewhere = eventBelongsToActiveSession(sessionId)

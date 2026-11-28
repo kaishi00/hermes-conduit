@@ -797,8 +797,10 @@ final class KanbanTests: XCTestCase {
     /// board's task with the same id (#3437).
     func testFindTaskOnANamedBoardThatFailsDoesNotTakeAnotherBoardsTask() async throws {
         var responses = standardKanbanResponses()
-        responses["/api/plugins/kanban/tasks/t1?board=default"] = ["task": ["id": "t1", "title": "On default", "status": "todo"]]
+        // On a board after the failing one, so the unnamed search has to go past it (#3443 review).
+        responses["/api/plugins/kanban/tasks/t1?board=alpha"] = ["task": ["id": "t1", "title": "On alpha", "status": "todo"]]
         let requester = MockKanbanRequester(responsesByPath: responses, errorsByPath: [
+            "/api/plugins/kanban/tasks/t1?board=default": DashboardTicketBridgeError.http(status: 404, detail: "not found"),
             "/api/plugins/kanban/tasks/t1?board=beta": DashboardTicketBridgeError.http(status: 503, detail: "down")
         ])
         let store = makeStore(requester: requester)
@@ -812,7 +814,8 @@ final class KanbanTests: XCTestCase {
         }
         // Unnamed, the search goes on past a failure.
         let found = try await store.findTask(id: "t1")
-        XCTAssertEqual(found?.board, "default")
+        XCTAssertEqual(found?.board, "alpha")
+        XCTAssertTrue(requester.calls.contains { $0.path == "/api/plugins/kanban/tasks/t1?board=beta" }, "it asked the failing board on the way")
     }
 
     func testDotSegmentIdentifiersFailBeforeTransport() async throws {
