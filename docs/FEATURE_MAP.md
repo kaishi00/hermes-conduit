@@ -2392,7 +2392,7 @@ Watch, CarPlay and widgets (not applicable: no app icon number there)
 - A push the extension runs out of time on is shown uncounted, and counts once Conduit next runs.
 - Two pushes arriving together in separate extension runs can each count from the other's moment; Conduit's next count sets it right.
 
-**Checked:** 2026-11-28, #PRNUM.
+**Checked:** 2026-11-28, #3474.
 
 ## A switch during a call
 
