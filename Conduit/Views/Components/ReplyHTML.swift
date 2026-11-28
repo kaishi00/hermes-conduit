@@ -315,8 +315,14 @@ enum ReplyHTML {
     private static func withoutCode(_ line: String) -> String {
         let filler = "\u{1}"
         let masked = withoutAttributeValues(withoutCodeSpans(line, filler: filler))
-        let closed = replacing(unfinishedComment, in: replacing(comment, in: masked, with: filler), with: filler)
+        // A comment's filler of its own, so a script right after one still
+        // reads as following a tag (followsTag).
+        let closed = replacing(unfinishedComment, in: replacing(comment, in: masked, with: commentFiller), with: commentFiller)
         return withoutRawText(closed, filler: filler)
+    }
+
+    /// What `withoutCode` puts in a comment's place.
+    private static let commentFiller = "\u{2}"
     }
 
     /// `text` with each raw-text element in a tag's place, its tags and its
@@ -465,12 +471,15 @@ enum ReplyHTML {
     }
 
     /// Whether `location` starts `text` (but for spaces) or comes right
-    /// after a whole tag or comment, its quoted values read as values.
+    /// after a whole tag or comment (or a comment's filler), its quoted
+    /// values read as values.
     private static func followsTag(in text: NSString, at location: Int) -> Bool {
         let before = (text.substring(to: location) as NSString)
         var end = before.length
         while end > 0, let scalar = UnicodeScalar(before.character(at: end - 1)), CharacterSet.whitespaces.contains(scalar) { end -= 1 }
         if end == 0 { return true }
+        // A comment `withoutCode` already took out.
+        if before.character(at: end - 1) == 2 { return true }
         guard before.character(at: end - 1) == UInt16(UInt8(ascii: ">")) else { return false }
         let head = before.substring(to: end)
         return token.matches(in: head, range: NSRange(location: 0, length: (head as NSString).length))
