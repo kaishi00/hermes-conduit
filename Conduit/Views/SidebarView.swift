@@ -2304,7 +2304,7 @@ struct ProjectFolderPickerSheet: View {
     /// No folder yet, or the host's home folder whose path Hermes hasn't
     /// named (an empty one): nothing to choose or make a folder in.
     private var unsettled: Bool {
-        currentPath.isEmpty || currentPath == AppState.hostHomeFolder
+        !AppState.isSettledPickerFolder(currentPath)
     }
 
     var body: some View {

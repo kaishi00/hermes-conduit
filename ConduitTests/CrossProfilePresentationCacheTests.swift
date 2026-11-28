@@ -2381,6 +2381,10 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.absoluteWorkspacePath("docs/a.md", far: far), "/mac/app/docs/a.md", "a path its reply named is in its folder")
         XCTAssertEqual(appState.absoluteWorkspacePath("docs/a.md"), "/vps/app/docs/a.md")
         XCTAssertEqual(appState.projectFolderPickerRoot(far: far), "/mac/app")
+        kept.runtime.runtime.cwd = ""
+        XCTAssertEqual(appState.projectFolderPickerRoot(far: far), "~",
+                       "a far chat with no folder opens at its host's home, never the screen's folder (desktop issue 763)")
+        kept.runtime.runtime.cwd = "/mac/app"
         appState.rememberOpenedWorkspaceFolder("/mac/notes", profile: "default", far: far)
         XCTAssertEqual(appState.openedWorkspaceFolders(profile: "default", far: far), ["/mac/notes"], "a folder opened for it is kept for its dashboard")
         XCTAssertFalse(appState.openedWorkspaceFolders(profile: "default").contains("/mac/notes"), "not the screen's")

@@ -505,6 +505,13 @@ extension AppState {
     /// The folder a listing of `asked` showed: for the host's home folder,
     /// its own path once Hermes names an entry in it, so a project keeps a
     /// real path; otherwise `asked` (desktop issue 763).
+    /// Whether the picker's folder can be chosen or made a folder in: not
+    /// yet listed (empty), or the host's home folder whose path Hermes
+    /// hasn't named (an empty one), can't, so a project keeps a real path.
+    static func isSettledPickerFolder(_ path: String) -> Bool {
+        !path.isEmpty && path != hostHomeFolder
+    }
+
     static func listedFolder(asked: String, entries: [WorkspaceEntry]) -> String {
         guard asked == hostHomeFolder, let first = entries.first,
               let parent = parentWorkspacePath(first.path) else { return asked }
