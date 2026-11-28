@@ -212,7 +212,9 @@ final class ReplyHTMLTests: XCTestCase {
         XCTAssertEqual(ReplyHTML.fold(in: textarea, at: 0)?.end, 3)
         // A script right after a comment is still a page's script: a `</details>` in it closes nothing (desktop#776 review).
         let afterComment = ["<details><summary>S</summary><!-- note --><script>const t = \"</details>\"</script>", "More.", "</details>", "After."]
-        XCTAssertEqual(ReplyHTML.fold(in: afterComment, at: 0)?.end, 3)
+        let apart = ReplyHTML.foldsApart(afterComment)
+        XCTAssertEqual(apart.last, "After.", "taken apart, the fold's close stays its own line")
+        XCTAssertEqual(ReplyHTML.fold(in: apart, at: 0)?.end, apart.count - 1, "the fold runs to its real close")
     }
 
     func testACloseInsideACodeSpanInTheBodyStillFolds() {

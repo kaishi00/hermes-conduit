@@ -323,7 +323,6 @@ enum ReplyHTML {
 
     /// What `withoutCode` puts in a comment's place.
     private static let commentFiller = "\u{2}"
-    }
 
     /// `text` with each raw-text element in a tag's place, its tags and its
     /// text, as `filler`; one still open runs to the end of the line.
