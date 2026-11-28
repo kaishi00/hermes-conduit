@@ -327,7 +327,7 @@ struct OtherDashboardsPluginSection: View {
     @State private var confirmingAll = false
 
     var body: some View {
-        let others = appState.otherCombinedDashboards
+        let others = appState.otherDashboardPluginRows
         if !others.isEmpty {
             let allCount = appState.otherDashboardsDueForPluginUpdate.count + (appState.screenDueForPluginUpdate ? 1 : 0)
             ConduitSettingsSection(title: AppLocalization.string("Other dashboards", table: .notifications), symbol: "square.stack.3d.up", tint: .conduitAccent) {

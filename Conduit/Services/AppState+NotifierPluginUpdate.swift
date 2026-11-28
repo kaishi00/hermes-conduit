@@ -41,6 +41,9 @@ extension AppState {
 
     var canUpdateNotifierPlugin: Bool {
         notifierPluginUpdateBlocker == nil && !activeNotifierPluginUpdate.isInProgress
+            // A run started from another dashboard's page goes on once
+            // this is the one on screen (AppState+OtherDashboardsPlugin).
+            && otherDashboardPlugins[dashboardIDOnScreen]?.update.state.isInProgress != true
     }
 
     /// Updates the plugin on this dashboard's host, or installs it when

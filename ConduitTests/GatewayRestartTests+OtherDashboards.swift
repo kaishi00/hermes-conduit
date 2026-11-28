@@ -123,6 +123,17 @@ extension GatewayRestartTests {
         XCTAssertNil(appState.otherDashboardPlugins[setup.far.id])
     }
 
+    func testARunStartedBeforeASwitchKeepsItsRowOnScreen() throws {
+        let setup = try otherDashboards()
+        let appState = setup.appState
+        XCTAssertEqual(appState.otherDashboardPluginRows.map(\.id), [setup.far.id])
+        var slot = NotifierPluginUpdateSlot()
+        _ = slot.start(on: setup.screen.id, first: .downloading)
+        appState.otherDashboardPlugins[setup.screen.id] = OtherDashboardPlugin(update: slot)
+        XCTAssertEqual(appState.otherDashboardPluginRows.map(\.id), [setup.screen.id, setup.far.id], "its run goes on in view")
+        XCTAssertFalse(appState.canUpdateNotifierPlugin, "no second run beside it")
+    }
+
     func testSigningOutOfADashboardForgetsItsPluginRow() throws {
         let setup = try otherDashboards()
         let appState = setup.appState

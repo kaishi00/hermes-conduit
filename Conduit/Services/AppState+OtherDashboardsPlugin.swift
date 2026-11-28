@@ -33,6 +33,17 @@ extension AppState {
         return savedDashboardRegistry.dashboards.filter { group.contains($0.id) && $0.id != dashboardIDOnScreen }
     }
 
+    /// The rows the page shows: the other combined dashboards, and the one
+    /// on screen while a run started before it was switched to goes on or
+    /// says how it ended.
+    var otherDashboardPluginRows: [SavedDashboard] {
+        let group = savedDashboardRegistry.combinedGroupIDs
+        return savedDashboardRegistry.dashboards.filter { dashboard in
+            guard group.contains(dashboard.id) else { return false }
+            return dashboard.id != dashboardIDOnScreen || (otherDashboardPlugins[dashboard.id]?.update.state ?? .idle) != .idle
+        }
+    }
+
     /// The bridge another dashboard's plugin is reached through: its kept
     /// connection's, or the screen's once it's the one on screen. Nil while
     /// it isn't connected (its socket dropped with a restart, say).
