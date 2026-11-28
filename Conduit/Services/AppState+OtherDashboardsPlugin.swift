@@ -123,6 +123,8 @@ extension AppState {
 
     func canUpdateOtherDashboardPlugin(_ id: UUID) -> Bool {
         otherDashboardPluginUpdateBlocker(id) == nil && otherDashboardPlugins[id]?.update.state.isInProgress != true
+            // Nor beside a run it started while it was the one on screen.
+            && runtime(for: id)?.notifierPluginUpdate.state(on: id).isInProgress != true
     }
 
     /// The dashboards Update All runs on besides the one on screen: each
@@ -207,6 +209,8 @@ extension AppState {
                 guard !Task.isCancelled else { return }
             default:
                 await self.readOtherDashboardPlugin(id)
+                // Cancelled meanwhile: what's stored now is a newer run's.
+                guard !Task.isCancelled else { return }
             }
             self.otherDashboardPluginTasks[id] = nil
             self.otherDashboardPluginWatchdogs.removeValue(forKey: id)?.cancel()

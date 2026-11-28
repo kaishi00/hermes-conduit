@@ -443,9 +443,11 @@ private struct OtherDashboardPluginRow: View {
                         Text("Hermes updates the plugin, then restarts its gateway and dashboard once running chats finish. Chats and messaging channels reconnect by themselves.")
                     }
                 }
-                if let blocker = appState.otherDashboardPluginUpdateBlocker(id), connection == .live {
-                    Text(verbatim: blocker).scaledFont(.footnote).foregroundStyle(.secondary)
-                }
+            }
+            // Why Update, or a held scan's Update Anyway, can't run now.
+            if appState.otherDashboardPluginNeedsUpdate(id) || update.isScanHeld, !update.isInProgress,
+               let blocker = appState.otherDashboardPluginUpdateBlocker(id), connection == .live {
+                Text(verbatim: blocker).scaledFont(.footnote).foregroundStyle(.secondary)
             }
             if let row = NotifierPluginUpdateStatusView.row(for: update, plugin: status) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
