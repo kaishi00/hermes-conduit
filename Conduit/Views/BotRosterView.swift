@@ -1709,10 +1709,13 @@ struct BotRosterView: View {
                         .padding(.bottom, 8)
                 }
                 // Once, under the bots, until it's closed or a gesture is
-                // used (BotsHomeGesturesTip).
-                TipView(gesturesTip)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
+                // used (BotsHomeGesturesTip); not while the search narrows,
+                // when nothing lifts.
+                if !BotSearch.isActive(botQuery) {
+                    TipView(gesturesTip)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                }
                 homeGroupSection
             }
             .overlayPreferenceValue(BotsHomeAnchorKey.self) { anchors in
@@ -2018,7 +2021,7 @@ struct BotRosterView: View {
     /// are two bots to drop one on the other; not in UI tests or the App
     /// Store screenshots, like the tip.
     private var showsRoomHint: Bool {
-        !BotsHomeGesturesTip.hiddenForTesting && showsNewGroup && groupProbeFailure == nil && homeRooms.isEmpty
+        !BotsHomeGesturesTip.hiddenForTesting && !BotSearch.isActive(botQuery) && showsNewGroup && groupProbeFailure == nil && homeRooms.isEmpty
             && appState.shownDesktopGroupChats.isEmpty && !hasLinkedRoomRows && newRoom.isEmpty && visibleBots.count >= 2
             && appState.otherCombinedDashboardsRoomTiles.isEmpty
     }
