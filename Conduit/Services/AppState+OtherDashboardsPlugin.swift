@@ -94,17 +94,56 @@ extension AppState {
         entry.runtime = NotifierPluginStatus.runtime(from: response)
         entry.managedBy = NotifierPluginStatus.managedBy(from: response)
         if otherDashboardPlugins[id] != entry { otherDashboardPlugins[id] = entry }
-        // A restart, failure or host run the report shows settled (the host
-        // finished since) goes, as the screen's settled outcome does.
-        switch entry.update.state {
-        case .needsDashboardRestart, .failed, .runningOnHost:
-            if !otherDashboardPluginNeedsUpdate(id) { otherDashboardPlugins[id]?.update.dismiss() }
-        default:
-            break
-        }
+        clearSettledOtherDashboardPluginOutcome(id)
         if id != dashboardIDOnScreen, let kept = keptDashboardRuntimes[id] {
             keepPluginReport(response, of: kept, for: id)
         }
+    }
+
+    /// A finished outcome on another dashboard's row that its report shows
+    /// settled, by the screen's rules (`clearSettledNotifierPluginUpdateOutcome`):
+    /// a restart done, a host run finished, or a failure or held scan the
+    /// report contradicts once the gateway serves too. A row brought home
+    /// reads the screen's fresh status.
+    func clearSettledOtherDashboardPluginOutcome(_ id: UUID) {
+        guard let outcome = otherDashboardPlugins[id]?.update.state else { return }
+        let status = otherDashboardPluginSettlingStatus(id)
+        guard status.settles(outcome) else { return }
+        if outcome.endedWithoutUpdating {
+            guard !status.updateAvailable else { return }
+            Task { [weak self] in
+                guard let self, await self.otherDashboardGatewayServesNow(id),
+                      self.otherDashboardPlugins[id]?.update.state == outcome else { return }
+                let status = self.otherDashboardPluginSettlingStatus(id)
+                guard status.settles(outcome), !status.updateAvailable else { return }
+                self.settleOtherDashboardPluginOutcome(id, updated: true, status: status)
+            }
+            return
+        }
+        settleOtherDashboardPluginOutcome(id, updated: !status.updateAvailable, status: status)
+    }
+
+    /// Settles a row's finished outcome: updated, or gone when an update is
+    /// still on offer. A row brought home just goes: the screen's section
+    /// above it already shows the version running.
+    private func settleOtherDashboardPluginOutcome(_ id: UUID, updated: Bool, status: NotifierPluginStatus) {
+        if updated, id != dashboardIDOnScreen {
+            otherDashboardPlugins[id]?.update.settle(as: .updated(version: status.runningVersion))
+        } else {
+            otherDashboardPlugins[id]?.update.dismiss()
+        }
+    }
+
+    private func otherDashboardPluginSettlingStatus(_ id: UUID) -> NotifierPluginStatus {
+        id == dashboardIDOnScreen ? notifierPlugin : otherDashboardPluginStatus(id)
+    }
+
+    /// Whether another dashboard's gateway serves now, asked once.
+    private func otherDashboardGatewayServesNow(_ id: UUID) async -> Bool {
+        guard let bridge = otherDashboardBridge(id),
+              let json = try? await bridge.requestJSON(path: GatewayRestarter.statusPath) else { return false }
+        if json["gateway_running"] == nil { return true }
+        return GatewayRestartGatewayStatus(json: json)?.isServing == true
     }
 
     private func isCombinedDashboard(_ id: UUID) -> Bool {
@@ -248,7 +287,10 @@ extension AppState {
             self.otherDashboardPluginWatchdogs.removeValue(forKey: id)?.cancel()
             self.otherDashboardPlugins[id]?.update.finish(ended, run: runID, activeDashboardID: id)
             // Switched to meanwhile: the screen's status reads the new plugin too.
-            if id == self.dashboardIDOnScreen { await self.refreshNotifierPluginStatus() }
+            if id == self.dashboardIDOnScreen {
+                await self.refreshNotifierPluginStatus()
+                self.clearSettledOtherDashboardPluginOutcome(id)
+            }
         }
         watchOtherDashboardPluginUpdate(id, run: runID, heard: heard, profile: profile)
     }
@@ -280,7 +322,10 @@ extension AppState {
                 guard !Task.isCancelled else { return }
                 self.otherDashboardPluginWatchdogs[id] = nil
                 self.otherDashboardPlugins[id]?.update.finish(outcome, run: runID, activeDashboardID: id)
-                if id == self.dashboardIDOnScreen { await self.refreshNotifierPluginStatus() }
+                if id == self.dashboardIDOnScreen {
+                    await self.refreshNotifierPluginStatus()
+                    self.clearSettledOtherDashboardPluginOutcome(id)
+                }
                 return
             }
         }
