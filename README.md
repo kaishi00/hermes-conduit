@@ -188,6 +188,8 @@ On your home network the address is then `http://<nas-ip>:9119`; through Tailsca
 
 **Note:** Conduit connects to Hermes' own web app, not the separate Hermes WebUI project. Without `webapp.port` the gateway serves it on port 9120. An older standalone `hermes dashboard` (port 9119 by default) works too, and `hermes gateway migrate --backends --apply` moves it onto the gateway at the same address. Bot Chats in other profiles need a gateway that serves several profiles (`gateway.multiplex_profiles`, on by default on recent Hermes) or the standalone dashboard.
 
+**On Hermes Cloud?** Nous replaces each Cloud agent's dashboard with its web app on December 6, at a new address (the dashboard's "Your dashboard is moving" notice links to it). Put that address in **Settings > Connection > Edit Connection** and sign in again; your chats, bots and settings stay as they are.
+
 Plain HTTP over Tailscale (MagicDNS `.ts.net` domains and `100.64.0.0/10` tailnet IPs) is supported, since that traffic is already WireGuard-encrypted.
 
 Conduit only needs Tailscale Serve, which shares the web app with devices on your own tailnet. It doesn't need Tailscale SSH, so leave that off unless you use it for something else, and keep Tailscale updated on every device, including older ones like an iPad or Apple TV. Tailscale posts fixes on its [security bulletins](https://tailscale.com/security-bulletins) page.
