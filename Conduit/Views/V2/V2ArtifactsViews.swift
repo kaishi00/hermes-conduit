@@ -1211,7 +1211,7 @@ private struct ArtifactsList: View {
             await appState.refreshNotifierPluginStatusOnce()
             guard ticket == generation else { return }
             if appState.notifierPlugin.state == .unknown, loadedKey != key {
-                failure = AppLocalization.string("Couldn't reach this dashboard's notifier.", table: .chat)
+                failure = AppLocalization.string("Couldn't reach this dashboard's notifier.")
                 feed = nil
                 loadedKey = key
             }
@@ -1229,7 +1229,7 @@ private struct ArtifactsList: View {
             await appState.readKeptPluginStatusIfUnknown(farDashboardID)
             guard ticket == generation else { return }
             if hostPlugin.state == .unknown, loadedKey != key {
-                failure = AppLocalization.string("Couldn't reach this dashboard's notifier.", table: .chat)
+                failure = AppLocalization.string("Couldn't reach this dashboard's notifier.")
                 feed = nil
                 loadedKey = key
             }
@@ -1333,7 +1333,7 @@ private struct ArtifactsList: View {
                 } else if appState.notifierPlugin.state == .unknown, savedKey == nil {
                     // Still no answer: say so, as the feed does, with Try
                     // Again, rather than leave Saved on its loader.
-                    savedFailure = AppLocalization.string("Couldn't reach this dashboard's notifier.", table: .chat)
+                    savedFailure = AppLocalization.string("Couldn't reach this dashboard's notifier.")
                 }
             }
             return

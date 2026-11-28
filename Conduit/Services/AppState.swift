@@ -447,6 +447,13 @@ final class AppState: ObservableObject {
     /// What another combined dashboard's plugin serves, read through its
     /// kept connection (keyed by that connection's bridge).
     var combinedDashboardPluginCapabilities: [UUID: KeptPluginReport] = [:]
+    /// Each other combined dashboard's Conduit plugin on Settings > Conduit
+    /// plugin: what it last reported and its update run
+    /// (AppState+OtherDashboardsPlugin.swift).
+    @Published var otherDashboardPlugins: [UUID: OtherDashboardPlugin] = [:]
+    /// Each other dashboard's running plugin update, and its watchdog.
+    var otherDashboardPluginTasks: [UUID: Task<Void, Never>] = [:]
+    var otherDashboardPluginWatchdogs: [UUID: Task<Void, Never>] = [:]
     /// The kept connection whose plugin the Needs you pass last asked for
     /// its Hermes' name, by dashboard: asked once per connection, so an old
     /// plugin without the route isn't asked on every poll (Dashboard names).

@@ -247,6 +247,11 @@ extension AppState {
             forgetCombinedDashboardLists(id)
         }
         pruneCombinedBotsHomeOrder()
+        // Nor its plugin's row on Settings > Conduit plugin, or an update followed there.
+        for id in Array(otherDashboardPlugins.keys) where !group.contains(id) {
+            stopFollowingOtherDashboardPluginUpdate(id)
+            otherDashboardPlugins.removeValue(forKey: id)
+        }
         // Nor is anything said of it, or tried again.
         for id in Set(combinedDashboardTrouble.keys).union(combinedDashboardRetries.keys) where !group.contains(id) {
             clearCombinedDashboardTrouble(id)
@@ -591,6 +596,8 @@ extension AppState {
         if combinedSignInsUnderWay.contains(id) { combinedSignInsCalledOff.insert(id) }
         combinedSignInBridges.removeValue(forKey: id)?.invalidate()
         dropKeptDashboardRuntime(id)
+        // A plugin update followed there has nothing left to follow it through.
+        stopFollowingOtherDashboardPluginUpdate(id)
         // Its lists go too, even when its connection had already dropped
         // (they stand through a drop, below).
         forgetCombinedDashboardLists(id)
