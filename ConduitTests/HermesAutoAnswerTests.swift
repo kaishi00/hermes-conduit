@@ -63,6 +63,13 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(HermesNativeCalls.openStillOwnsVoice(open, current: UUID()), "Another call's open owns it now")
     }
 
+    func testAPushDuringASiriCallKeepsThatCallsTrace() {
+        XCTAssertTrue(HermesNativeCalls.pushStartsTrace(.ring, liveCalls: 0, siriCalls: 0))
+        XCTAssertFalse(HermesNativeCalls.pushStartsTrace(.ring, liveCalls: 0, siriCalls: 1), "A Siri call on keeps its trace")
+        XCTAssertFalse(HermesNativeCalls.pushStartsTrace(.ring, liveCalls: 1, siriCalls: 0), "A live call keeps its trace")
+        XCTAssertFalse(HermesNativeCalls.pushStartsTrace(.endAtOnce(.none), liveCalls: 0, siriCalls: 0))
+    }
+
     func testARecentsCallFindsItsBot() {
         let bots = ["default", "Furina", "nova.dev"]
         XCTAssertEqual(HermesNativeCalls.profile(calling: "hermes+furina@hermesconduit.app", among: bots), "Furina", "The address folds case: matched to the bot, not read back")

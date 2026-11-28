@@ -405,9 +405,25 @@ final class LoginFlowSignInDecisionTests: XCTestCase {
         flow.applySetupResult(ConnectionSetupResult(serverURL: "https://code.example.test", username: "", password: ""))
         XCTAssertEqual(flow.seededSessionToken(for: "https://code.example.test"), "token-fixture", "Same dashboard keeps it")
         flow.address = "https://code.example.test/edited"
+        XCTAssertEqual(flow.seededSessionToken, "token-fixture", "An edit alone doesn't drop it")
+        XCTAssertNil(flow.seededSessionToken(for: flow.address), "but it doesn't fill another dashboard's form")
         flow.applySetupResult(ConnectionSetupResult(serverURL: "https://other.example.test", username: "", password: ""))
         XCTAssertNil(flow.seededSessionToken, "The token never moves to another dashboard")
         XCTAssertNil(flow.seededSessionToken(for: "https://other.example.test"))
+    }
+
+    /// Saved dashboards are told apart by whole address: a move to another
+    /// path on the same host withholds the token, a trailing slash doesn't.
+    func testAComputerSentSessionTokenStaysWithItsPath() {
+        let flow = LoginFlowModel()
+        flow.attach(makeAppState())
+        var seed = LoginSeed.blank
+        seed.address = "https://code.example.test/a"
+        seed.sessionToken = "token-fixture"
+        flow.apply(seed)
+        XCTAssertEqual(flow.seededSessionToken(for: "https://code.example.test/a/"), "token-fixture")
+        XCTAssertNil(flow.seededSessionToken(for: "https://code.example.test/b"))
+        XCTAssertNil(flow.seededSessionToken(for: "https://code.example.test"))
     }
 }
 

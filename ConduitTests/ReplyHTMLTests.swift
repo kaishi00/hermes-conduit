@@ -186,6 +186,28 @@ final class ReplyHTMLTests: XCTestCase {
         XCTAssertEqual(ReplyHTML.commentLines(["<title-card>", "<details>", "</details>"]), [false, false, false])
     }
 
+    func testRawTextEdgeCasesReadAsAPageReadsThem() {
+        // #3467: a `</details>` on a title's own opening line is the title's text.
+        let opener = ["<details>", "<summary>S</summary>", "<title> x </details>", "</title>", "</details>"]
+        XCTAssertEqual(ReplyHTML.foldsApart(opener), opener)
+        // A close split over lines still ends the script.
+        XCTAssertEqual(ReplyHTML.commentLines(["<script>", "x", "</script", ">", "<details>", "</details>"]),
+                       [false, true, true, false, false, false])
+        // Only its own name closes it.
+        XCTAssertEqual(ReplyHTML.commentLines(["<script>", "</scripts>", "</details>", "</script>"]), [false, true, true, false])
+        // Prose or a quote's `>` before a tag isn't a tag: a comment after it still counts.
+        XCTAssertEqual(ReplyHTML.commentLines(["x > <script>", "<!-- note", "</details>", "-->"]), [false, false, true, false])
+        XCTAssertEqual(ReplyHTML.commentLines(["> <script>", "<!-- note", "</details>", "-->"]), [false, false, true, false])
+        // Nor a `>` inside an attribute's quotes.
+        XCTAssertEqual(ReplyHTML.commentLines(["<div title=\"> <script>\"> <!-- note", "</details>", "-->"]), [false, true, false])
+        // A code span naming `</script>` on a later line doesn't end it, as on the opening line.
+        XCTAssertEqual(ReplyHTML.commentLines(["<script>", "`</script>` in a span", "</details>", "</script>"]), [false, true, true, false])
+        // A `<!--` in a fold's attribute opens no comment (#3460 review).
+        let attribute = ["<details title=\"<!--\">", "<summary>S</summary>", "Body", "</details>", "After."]
+        XCTAssertEqual(ReplyHTML.commentLines(attribute), [false, false, false, false, false])
+        XCTAssertEqual(ReplyHTML.fold(in: attribute, at: 0)?.end, 4)
+    }
+
     func testACloseInsideACodeSpanInTheBodyStillFolds() {
         // #3349: a `</details>` in a code span closes nothing, so it doesn't keep the line as written.
         XCTAssertEqual(

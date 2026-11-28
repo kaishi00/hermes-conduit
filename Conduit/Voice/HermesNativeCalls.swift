@@ -371,7 +371,7 @@ final class HermesNativeCalls: NSObject {
         }
         // A push while a call is live, or while a Siri call is on, ends at
         // once: the live call keeps its trace.
-        let traced = plan.startsTrace && calls.isEmpty && outgoing.isEmpty
+        let traced = Self.pushStartsTrace(plan, liveCalls: calls.count, siriCalls: outgoing.count)
         if traced {
             HermesCallTrace.shared.begin(
                 "Push received: \(plan.traceLabel) (app \(appState == nil ? "starting" : "running"), voice busy: \(busy), in the car: \(inCar))"
@@ -876,6 +876,11 @@ final class HermesNativeCalls: NSObject {
         outgoing[id]?.openReturned = true
         guard opened else {
             HermesCallTrace.shared.note("Voice not opened")
+            // Hung up while it opened: endOutgoing kept the fence for this
+            // return, and nothing opened, so it goes now (if still ours).
+            if outgoing[id] == nil, Self.openStillOwnsVoice(generation, current: appState.hermesCallOpenGeneration) {
+                appState.keepVoiceFromHermesCallCleanup()
+            }
             endOutgoing(id, reason: .failed)
             return
         }
@@ -927,6 +932,12 @@ final class HermesNativeCalls: NSObject {
 
     /// Whether a Siri call's voice open may still end what it opened: no
     /// voice started another way since it began.
+    /// Whether a call push starts the call trace: not while a call is
+    /// live, nor while a Siri call is on (that call keeps its trace).
+    nonisolated static func pushStartsTrace(_ plan: HermesNativeCallPlan, liveCalls: Int, siriCalls: Int) -> Bool {
+        plan.startsTrace && liveCalls == 0 && siriCalls == 0
+    }
+
     nonisolated static func openStillOwnsVoice(_ generation: UUID, current: UUID?) -> Bool {
         current == generation
     }

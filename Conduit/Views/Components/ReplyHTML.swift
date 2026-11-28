@@ -306,10 +306,52 @@ enum ReplyHTML {
     /// running to the end of the line included: a `</details>` in one closes
     /// nothing. Each is replaced by a character no tag holds, so the text
     /// either side never joins into a tag (`</det` and `ails>` around a span).
+    ///
+    /// A tag's quoted attribute values go first (`<details title="<!--">`
+    /// opens no comment), and a script's, a style's, a textarea's or a
+    /// title's text goes after the comments, to its close or the end of the
+    /// line: a `</details>` there is the element's text, as a page reads it
+    /// (#3467).
     private static func withoutCode(_ line: String) -> String {
         let filler = "\u{1}"
-        let closed = replacing(comment, in: withoutCodeSpans(line, filler: filler), with: filler)
-        return replacing(unfinishedComment, in: closed, with: filler)
+        let masked = withoutAttributeValues(withoutCodeSpans(line, filler: filler))
+        let closed = replacing(unfinishedComment, in: replacing(comment, in: masked, with: filler), with: filler)
+        return withoutRawText(closed, filler: filler)
+    }
+
+    /// `text` with each raw-text element in a tag's place, its tags and its
+    /// text, as `filler`; one still open runs to the end of the line.
+    private static func withoutRawText(_ text: String, filler: String) -> String {
+        guard text.contains("<") else { return text }
+        let ns = text as NSString
+        var out = ""
+        var at = 0
+        while let opening = rawTextOpening(in: ns, from: at) {
+            out += ns.substring(with: NSRange(location: at, length: opening.range.location - at)) + filler
+            let name = ns.substring(with: opening.range(at: 1)).lowercased()
+            guard case .closed(let after) = rawTextEnd(of: name, in: ns, from: NSMaxRange(opening.range)) else { return out }
+            at = after
+        }
+        return out + ns.substring(from: at)
+    }
+
+    private static let quotedValue = compiled(#""[^"]*"|'[^']*'"#)
+
+    /// `text` with the inside of each quoted attribute value of its tags as
+    /// a character no tag holds, keeping its length: a `<!--`, a `<script>`
+    /// or a `>` there is the value's, not the reply's (#3467).
+    static func withoutAttributeValues(_ text: String) -> String {
+        guard text.contains("<"), text.contains("\"") || text.contains("'") else { return text }
+        let ns = NSMutableString(string: text)
+        for tag in token.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let attributes = tag.range(at: 3)
+            guard attributes.location != NSNotFound, attributes.length > 0 else { continue }
+            for value in quotedValue.matches(in: text, range: attributes) where value.range.length > 2 {
+                let inside = NSRange(location: value.range.location + 1, length: value.range.length - 2)
+                ns.replaceCharacters(in: inside, with: String(repeating: "\u{1}", count: inside.length))
+            }
+        }
+        return ns as String
     }
 
     /// Whether each line lies wholly inside a comment opened on an earlier
@@ -323,7 +365,9 @@ enum ReplyHTML {
     /// closes nothing (desktop#759 review).
     static func commentLines(_ lines: [String]) -> [Bool] {
         var open = false
-        var raw: String?
+        // A raw-text element still open, and whether its `</name` came
+        // without its `>` yet (split over lines, #3467).
+        var raw: (name: String, closing: Bool)?
         var fence = CodeFence()
         return lines.map { (line: String) -> Bool in
             var rest = line as NSString
@@ -332,20 +376,35 @@ enum ReplyHTML {
                 guard end.location != NSNotFound else { return true }
                 rest = rest.substring(from: end.location + end.length) as NSString
                 open = false
-            } else if let name = raw {
-                // Wholly a script's text: a `</details>` there closes nothing either, as a page reads it.
-                guard let after = rawTextEnd(of: name, in: rest, from: 0) else { return true }
-                rest = rest.substring(from: after) as NSString
-                raw = nil
+            } else if let held = raw {
+                // Wholly a script's text: a `</details>` there closes nothing either, as a page reads it. Code
+                // spans go first, as on the opening line: one naming `</script>` doesn't end it (#3467).
+                let text = withoutCodeSpans(line, filler: "\u{1}") as NSString
+                let end: RawTextEnd
+                if held.closing {
+                    let close = text.range(of: ">")
+                    end = close.location == NSNotFound ? .closing : .closed(close.location + 1)
+                } else {
+                    end = rawTextEnd(of: held.name, in: text, from: 0)
+                }
+                switch end {
+                case .open: return true
+                case .closing:
+                    raw = (held.name, true)
+                    return true
+                case .closed(let after):
+                    rest = text.substring(from: after) as NSString
+                    raw = nil
+                }
             } else if fence.isCode(line) {
                 return false
             }
-            let text = withoutCodeSpans(rest as String, filler: "\u{1}") as NSString
+            let text = withoutAttributeValues(withoutCodeSpans(rest as String, filler: "\u{1}")) as NSString
             // Read left to right: whichever opens first, a comment or a raw-text element, holds what follows.
             var at = 0
             while at < text.length {
                 let comment = text.range(of: "<!--", range: NSRange(location: at, length: text.length - at))
-                let element = rawTextOpening.firstMatch(in: text as String, range: NSRange(location: at, length: text.length - at))
+                let element = rawTextOpening(in: text, from: at)
                 if comment.location != NSNotFound, element.map({ comment.location < $0.range.location }) ?? true {
                     let from = comment.location + comment.length
                     let end = text.range(of: "-->", range: NSRange(location: from, length: text.length - from))
@@ -356,17 +415,16 @@ enum ReplyHTML {
                     at = end.location + end.length
                 } else if let element {
                     at = element.range.location + element.range.length
-                    // `<script/>` holds no text. Only an element where a page's tags go counts: starting the line
-                    // or right after another tag, never prose naming it (`The <script> tag`) or an attribute's
-                    // value (`title="<script>"`) (#3464 review).
-                    let before = text.substring(to: element.range.location).trimmingCharacters(in: .whitespaces)
-                    if text.substring(with: element.range).hasSuffix("/>") || (!before.isEmpty && !before.hasSuffix(">")) { continue }
                     let name = text.substring(with: element.range(at: 1)).lowercased()
-                    guard let after = rawTextEnd(of: name, in: text, from: at) else {
-                        raw = name
-                        break
+                    switch rawTextEnd(of: name, in: text, from: at) {
+                    case .closed(let after): at = after
+                    case .open:
+                        raw = (name, false)
+                        at = text.length
+                    case .closing:
+                        raw = (name, true)
+                        at = text.length
                     }
-                    at = after
                 } else {
                     break
                 }
@@ -375,14 +433,62 @@ enum ReplyHTML {
         }
     }
 
-    private static let rawTextOpening = compiled(#"<(script|style|textarea|title)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>"#, [.caseInsensitive])
+    private static let rawTextOpeningTag = compiled(#"<(script|style|textarea|title)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>"#, [.caseInsensitive])
 
-    /// The offset just past `name`'s closing tag in `text`, reading from `start`, or nil while it's still to come.
-    private static func rawTextEnd(of name: String, in text: NSString, from start: Int) -> Int? {
-        let end = text.range(of: "</\(name)", options: .caseInsensitive, range: NSRange(location: start, length: text.length - start))
-        guard end.location != NSNotFound else { return nil }
-        let close = text.range(of: ">", range: NSRange(location: end.location, length: text.length - end.location))
-        return close.location == NSNotFound ? nil : close.location + 1
+    /// The first raw-text element opening in `text` from `start` that holds
+    /// text: not `<script/>`, and only where a page's tags go, starting the
+    /// text or right after another tag, never prose naming it (`The
+    /// <script> tag`, `x > <script>`, a quote's `> <script>`) or an
+    /// attribute's value (#3464 review, #3467).
+    private static func rawTextOpening(in text: NSString, from start: Int) -> NSTextCheckingResult? {
+        var at = start
+        while at < text.length,
+              let element = rawTextOpeningTag.firstMatch(in: text as String, range: NSRange(location: at, length: text.length - at)) {
+            at = NSMaxRange(element.range)
+            if text.substring(with: element.range).hasSuffix("/>") { continue }
+            if followsTag(in: text, at: element.range.location) { return element }
+        }
+        return nil
+    }
+
+    /// Whether `location` starts `text` (but for spaces) or comes right
+    /// after a whole tag or comment, its quoted values read as values.
+    private static func followsTag(in text: NSString, at location: Int) -> Bool {
+        let before = (text.substring(to: location) as NSString)
+        var end = before.length
+        while end > 0, let scalar = UnicodeScalar(before.character(at: end - 1)), CharacterSet.whitespaces.contains(scalar) { end -= 1 }
+        if end == 0 { return true }
+        guard before.character(at: end - 1) == UInt16(UInt8(ascii: ">")) else { return false }
+        let head = before.substring(to: end)
+        return token.matches(in: head, range: NSRange(location: 0, length: (head as NSString).length))
+            .last.map { NSMaxRange($0.range) == end } ?? false
+    }
+
+    private enum RawTextEnd: Equatable {
+        /// Closed: the offset just past its closing tag.
+        case closed(Int)
+        /// Its `</name` came, its `>` still to come.
+        case closing
+        case open
+    }
+
+    /// Where `name`'s raw text ends in `text`, reading from `start`. Only
+    /// its own name closes it: `</scripts>` and `</title-card>` don't.
+    private static func rawTextEnd(of name: String, in text: NSString, from start: Int) -> RawTextEnd {
+        var from = start
+        while from < text.length {
+            let end = text.range(of: "</\(name)", options: .caseInsensitive, range: NSRange(location: from, length: text.length - from))
+            guard end.location != NSNotFound else { return .open }
+            let next = NSMaxRange(end)
+            if next < text.length, let scalar = UnicodeScalar(text.character(at: next)),
+               !(CharacterSet.whitespaces.contains(scalar) || scalar == "/" || scalar == ">") {
+                from = next
+                continue
+            }
+            let close = text.range(of: ">", range: NSRange(location: next, length: text.length - next))
+            return close.location == NSNotFound ? .closing : .closed(close.location + 1)
+        }
+        return .open
     }
 
     /// Whether `text` ends in a `</details>` that closes a fold: one ending
