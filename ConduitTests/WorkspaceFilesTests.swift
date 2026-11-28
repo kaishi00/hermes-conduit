@@ -544,6 +544,13 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(AppState.isSettledPickerFolder(""), "or before anything is listed")
         XCTAssertTrue(AppState.isSettledPickerFolder("/Users/ruan"))
         XCTAssertTrue(AppState.isSettledPickerFolder("~/dev"), "a folder below home is a real path Hermes expands")
+        // An empty home folder says why and offers a typed path; a typed path that failed keeps the offer (#3473).
+        XCTAssertTrue(AppState.pickerSaysHomeEmpty(at: "~", loading: false, failed: false))
+        XCTAssertTrue(AppState.pickerOffersTypedPath(at: "~", loading: false))
+        XCTAssertFalse(AppState.pickerSaysHomeEmpty(at: "~", loading: false, failed: true), "the error says what went wrong instead")
+        XCTAssertTrue(AppState.pickerOffersTypedPath(at: "~", loading: false), "and Type a Folder Path stays to correct it")
+        XCTAssertFalse(AppState.pickerOffersTypedPath(at: "~", loading: true), "nothing while it's still listing")
+        XCTAssertFalse(AppState.pickerOffersTypedPath(at: "/Users/ruan", loading: false), "nor in a real folder")
         XCTAssertEqual(AppState.listedFolder(asked: "/srv", entries: [
             WorkspaceEntry(name: "site", path: "/srv/site", isDirectory: true),
         ]), "/srv")

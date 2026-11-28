@@ -496,12 +496,6 @@ extension AppState {
         }
     }
 
-    /// Hermes announced a user message in a chat (`user.message`). Every
-    /// client of the chat hears it, this one's own sends included: one
-    /// already shown here by its row id, or matching the latest user
-    /// message here while that one has no row id yet, is this device's
-    /// (so is the same text resent elsewhere then; its stored count still
-    /// reads it).
     /// Whether a Bot Chat tail read behind an unconfirmed send settles on
     /// `transcript`: only a page that proves the chat empty does. A page of
     /// hidden rows only proves nothing, so it's asked again after the retry
@@ -510,6 +504,12 @@ extension AppState {
         orderingFrontier(from: transcript).isPositivelyEmpty
     }
 
+    /// Hermes announced a user message in a chat (`user.message`). Every
+    /// client of the chat hears it, this one's own sends included: one
+    /// already shown here by its row id, or matching the latest user
+    /// message here while that one has no row id yet, is this device's
+    /// (so is the same text resent elsewhere then; its stored count still
+    /// reads it).
     func noteUserMessageElsewhere(sessionId: String, rowId: Int?, text: String) {
         let latestHere = messages.last(where: { $0.role == .user })
         let elsewhere = eventBelongsToActiveSession(sessionId)

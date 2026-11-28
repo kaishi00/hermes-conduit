@@ -2312,13 +2312,13 @@ struct ProjectFolderPickerSheet: View {
     /// The host's home folder listed, and empty: Hermes named no path in
     /// it, so nothing here can be chosen. A typed path goes on from there.
     private var homeListsEmpty: Bool {
-        atEmptyHome && errorMessage == nil
+        AppState.pickerSaysHomeEmpty(at: currentPath, loading: isLoading, failed: errorMessage != nil)
     }
 
     /// Still at the empty home folder, a typed path that failed included:
     /// Type a Folder Path stays, so a mistyped path can be corrected.
     private var atEmptyHome: Bool {
-        currentPath == AppState.hostHomeFolder && !isLoading
+        AppState.pickerOffersTypedPath(at: currentPath, loading: isLoading)
     }
 
     var body: some View {

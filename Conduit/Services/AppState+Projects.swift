@@ -510,6 +510,20 @@ extension AppState {
         !path.isEmpty && path != hostHomeFolder
     }
 
+    /// Whether the folder picker at `path` offers Type a Folder Path: the
+    /// host's home folder listed with no folders in it (a listing that names
+    /// one moves on to its real path, `listedFolder`), a typed path that
+    /// failed included, so a mistyped one can be corrected (#3473).
+    static func pickerOffersTypedPath(at path: String, loading: Bool) -> Bool {
+        path == hostHomeFolder && !loading
+    }
+
+    /// Whether the picker at `path` says the home folder has no folders:
+    /// as `pickerOffersTypedPath`, while no error stands in its place.
+    static func pickerSaysHomeEmpty(at path: String, loading: Bool, failed: Bool) -> Bool {
+        pickerOffersTypedPath(at: path, loading: loading) && !failed
+    }
+
     /// The folder a listing of `asked` showed: for the host's home folder,
     /// its own path once Hermes names an entry in it, so a project keeps a
     /// real path; otherwise `asked` (desktop issue 763).
