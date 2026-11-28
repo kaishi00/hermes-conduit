@@ -210,6 +210,8 @@ final class ReplyHTMLTests: XCTestCase {
         let textarea = ["<details>", "<textarea><span title=\"</textarea>\">", "</details>", "After."]
         XCTAssertEqual(ReplyHTML.commentLines(textarea), [false, false, false, false])
         XCTAssertEqual(ReplyHTML.fold(in: textarea, at: 0)?.end, 3)
+        // Prose naming a script leaves a later tag's quoted values masked: its `<!--` opens no comment (desktop#776 review).
+        XCTAssertEqual(ReplyHTML.commentLines(["The <script> tag <details title=\"<!--\">", "<summary>S</summary>", "</details>"]), [false, false, false])
         // A script right after a comment is still a page's script: a `</details>` in it closes nothing (desktop#776 review).
         let afterComment = ["<details><summary>S</summary><!-- note --><script>const t = \"</details>\"</script>", "More.", "</details>", "After."]
         let apart = ReplyHTML.foldsApart(afterComment)

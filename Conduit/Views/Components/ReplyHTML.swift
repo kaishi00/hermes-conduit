@@ -362,10 +362,14 @@ enum ReplyHTML {
                     ns.replaceCharacters(in: inside, with: String(repeating: "\u{1}", count: inside.length))
                 }
             }
-            // A raw-text element's text runs to its own close: no tag inside it is read.
+            // A raw-text element's text runs to its own close: no tag inside it
+            // is read. Only one a page reads as one: prose naming it (`The
+            // <script> tag`) leaves the rest of the line's values masked
+            // (desktop#776 review).
             let name = tag.range(at: 2)
             guard name.location != NSNotFound, tag.range(at: 4).length == 0,
-                  rawTextTags.contains(source.substring(with: name).lowercased()) else { continue }
+                  rawTextTags.contains(source.substring(with: name).lowercased()),
+                  followsTag(in: source, at: tag.range.location) else { continue }
             guard case .closed(let after) = rawTextEnd(of: source.substring(with: name).lowercased(), in: source, from: at) else { break }
             at = after
         }
