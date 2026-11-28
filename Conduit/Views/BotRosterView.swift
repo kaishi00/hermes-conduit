@@ -581,11 +581,18 @@ struct BotRosterView: View {
                 .padding(.vertical, 24)
                 .rosterListRow(divider: false)
         }
+        // With the other dashboards' bots among them, this dashboard's wear
+        // its badge and offer no Reorder Bots, as in the group's mixed grid.
+        let mixed = found.contains {
+            if case .other = $0.kind { return true } else { return false }
+        }
+        // Both grids sized for every match, so hidden faces match the rest.
+        let sizedFor = found.count + foundHidden.count
         if !found.isEmpty {
-            BotPortraitGrid(items: found) { item in
+            BotPortraitGrid(items: found, sizedFor: sizedFor) { item in
                 switch item.kind {
                 case .own(let bot):
-                    portrait(bot, arranges: false)
+                    portrait(bot, mixedKey: mixed ? item.id : nil, arranges: false)
                 case .other(_, let section):
                     farPortrait(item, section: section, shown: [], arranges: false)
                 }
@@ -594,7 +601,7 @@ struct BotRosterView: View {
             .rosterListRow(divider: false)
         }
         if !foundHidden.isEmpty {
-            BotPortraitGrid(bots: foundHidden) { portrait($0, arranges: false) }
+            BotPortraitGrid(bots: foundHidden, sizedFor: sizedFor) { portrait($0, arranges: false) }
                 .opacity(0.6)
                 .rosterListRow(divider: false)
         }
