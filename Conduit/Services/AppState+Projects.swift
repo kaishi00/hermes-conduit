@@ -481,8 +481,9 @@ extension AppState {
     /// browser uses, else at Home's folder, so a project can be made with no
     /// chat open (issue 1661), else at the host's home folder, which
     /// Hermes' listing takes as `~` (desktop issue 763). Folder paths are
-    /// selected from Hermes' filesystem listing, not entered as arbitrary
-    /// strings by the phone.
+    /// picked from Hermes' filesystem listing; only an empty home folder
+    /// also offers a typed path, which Hermes must list before it can be
+    /// chosen (issue 3473).
     var projectFolderPickerRoot: String {
         // runtime.cwd outlives the chat that set it.
         if let session = activeSessionId, !session.isEmpty, let folder = chatWorkspaceFolder { return folder }
@@ -507,6 +508,20 @@ extension AppState {
     /// hasn't named (an empty one), can't, so a project keeps a real path.
     static func isSettledPickerFolder(_ path: String) -> Bool {
         !path.isEmpty && path != hostHomeFolder
+    }
+
+    /// Whether the folder picker at `path` offers Type a Folder Path: the
+    /// host's home folder listed with no folders in it (a listing that names
+    /// one moves on to its real path, `listedFolder`), a typed path that
+    /// failed included, so a mistyped one can be corrected (#3473).
+    static func pickerOffersTypedPath(at path: String, loading: Bool) -> Bool {
+        path == hostHomeFolder && !loading
+    }
+
+    /// Whether the picker at `path` says the home folder has no folders:
+    /// as `pickerOffersTypedPath`, while no error stands in its place.
+    static func pickerSaysHomeEmpty(at path: String, loading: Bool, failed: Bool) -> Bool {
+        pickerOffersTypedPath(at: path, loading: loading) && !failed
     }
 
     /// The folder a listing of `asked` showed: for the host's home folder,

@@ -187,4 +187,45 @@ extension GatewayRestartTests {
         appState.takeOtherDashboardPluginReport(report("9.0.0"), for: setup.far.id)
         XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.update.state, .updated(version: "9.0.0"))
     }
+
+    func testAFarFailureSettlesOnceItsGatewayServes() async throws {
+        let setup = try otherDashboards()
+        let appState = setup.appState
+        appState.runtimeOnScreen.notifierPlugin.latestVersion = "9.0.0"
+        let held = keepFar(setup)
+        finishedFarRun(setup, .failed(detail: nil))
+        appState.takeOtherDashboardPluginReport(report("9.0.0"), for: setup.far.id)
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.update.state, .failed(detail: nil), "not until its gateway serves")
+        try await held.waitForRequests(1)
+        XCTAssertEqual(held.sent.first?.path, GatewayRestarter.statusPath)
+        try await held.answer([String: Any]())
+        for _ in 0..<500 where appState.otherDashboardPlugins[setup.far.id]?.update.state != .updated(version: "9.0.0") {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.far.id]?.update.state, .updated(version: "9.0.0"), "the report contradicts the failure")
+    }
+
+    func testABroughtHomeRowThatEndsUpdatedGoes() async throws {
+        let setup = try otherDashboards()
+        let appState = setup.appState
+        var slot = NotifierPluginUpdateSlot()
+        let run = slot.start(on: setup.screen.id)
+        slot.finish(.updated(version: "9.0.0"), run: run, activeDashboardID: setup.screen.id)
+        appState.otherDashboardPlugins[setup.screen.id] = OtherDashboardPlugin(update: slot)
+        XCTAssertEqual(appState.otherDashboardPluginRows.map(\.id), [setup.screen.id, setup.far.id])
+        await appState.settleBroughtHomeOtherDashboardPluginRow(setup.screen.id)
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.screen.id]?.update.state, .idle, "the screen's section shows the version running")
+        XCTAssertEqual(appState.otherDashboardPluginRows.map(\.id), [setup.far.id])
+    }
+
+    func testABroughtHomeRowThatFailedStaysUntilSettled() async throws {
+        let setup = try otherDashboards()
+        let appState = setup.appState
+        var slot = NotifierPluginUpdateSlot()
+        let run = slot.start(on: setup.screen.id)
+        slot.finish(.failed(detail: nil), run: run, activeDashboardID: setup.screen.id)
+        appState.otherDashboardPlugins[setup.screen.id] = OtherDashboardPlugin(update: slot)
+        await appState.settleBroughtHomeOtherDashboardPluginRow(setup.screen.id)
+        XCTAssertEqual(appState.otherDashboardPlugins[setup.screen.id]?.update.state, .failed(detail: nil), "a failure stays in view")
+    }
 }

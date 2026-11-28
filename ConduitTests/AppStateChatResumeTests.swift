@@ -4,6 +4,21 @@ import XCTest
 
 @MainActor
 final class AppStateChatResumeTests: XCTestCase {
+    /// #3443's review: a Bot Chat tail read behind an unconfirmed send
+    /// settles only on a page proving the chat empty; a page of hidden rows
+    /// only (raw rows that all normalize away) is asked again.
+    func testAHiddenRowsOnlyTailPageBehindAnUnconfirmedSendDoesNotSettle() {
+        func page(raw: Int) -> PersistedTranscriptPagination.PageInfo {
+            PersistedTranscriptPagination.PageInfo(limit: 50, offset: 0, order: "latest", returned: raw, rawReturned: raw)
+        }
+        let empty = PersistedSessionTranscript(resolvedSessionId: "s1", messages: [], page: page(raw: 0))
+        XCTAssertTrue(AppState.unconfirmedSendTailSettles(on: empty), "a page proving the chat empty settles")
+        let hidden = PersistedSessionTranscript(resolvedSessionId: "s1", messages: [], page: page(raw: 3), durableRowIDs: ["r1", "r2", "r3"])
+        XCTAssertFalse(AppState.unconfirmedSendTailSettles(on: hidden), "hidden rows only prove nothing: asked again after the retry wait")
+        let legacy = PersistedSessionTranscript(resolvedSessionId: "s1", messages: [], page: nil)
+        XCTAssertFalse(AppState.unconfirmedSendTailSettles(on: legacy), "a one-shot read proves no tail")
+    }
+
     /// A route's failure said while a room is up waits behind it, still the
     /// open's failure: the room closing back to the chat shows it, and a chat
     /// opening fine afterwards takes it down (issue 3317).

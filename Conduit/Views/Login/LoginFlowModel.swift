@@ -359,12 +359,18 @@ final class LoginFlowModel {
     }
 
     /// The computer-sent session token, when `baseURL` is the dashboard it
-    /// came with.
+    /// came with. Saved dashboards are told apart by their whole address,
+    /// path included, so a move to another path on the same host is
+    /// another dashboard.
     func seededSessionToken(for baseURL: String) -> String? {
         guard let token = seededSessionToken, let origin = seededSessionTokenOrigin,
-              LoginCloudflareHandoff.sameOrigin(LoginAddress.bestGuess(origin), LoginAddress.bestGuess(baseURL))
+              Self.sameDashboardAddress(origin, baseURL)
         else { return nil }
         return token
+    }
+
+    private static func sameDashboardAddress(_ lhs: String, _ rhs: String) -> Bool {
+        LoginAddress.bestGuess(lhs) == LoginAddress.bestGuess(rhs)
     }
 
     func clearFailure() {

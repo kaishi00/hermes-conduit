@@ -472,8 +472,7 @@ extension AppState {
                 // of tool steps only): the rows it already shows are held back.
                 // A page of hidden rows only is asked again like any unproven one.
                 rows = appState.persistedRowsAfter(nil, in: transcript, heldIDs: messageIDs)
-            case .inconclusive where unstoredUserRow
-                && AppState.orderingFrontier(from: transcript).isPositivelyEmpty:
+            case .inconclusive where unstoredUserRow && AppState.unconfirmedSendTailSettles(on: transcript):
                 // Nothing stored yet, an unconfirmed send shown: no row for a
                 // retry to add beside it, and the store's next change asks
                 // again (#3425). A page of hidden rows only proves nothing
@@ -495,6 +494,14 @@ extension AppState {
                 runtimeSessionID: sessionID, profile: profile
             )
         }
+    }
+
+    /// Whether a Bot Chat tail read behind an unconfirmed send settles on
+    /// `transcript`: only a page that proves the chat empty does. A page of
+    /// hidden rows only proves nothing, so it's asked again after the retry
+    /// wait like any unproven one (#3443).
+    static func unconfirmedSendTailSettles(on transcript: PersistedSessionTranscript) -> Bool {
+        orderingFrontier(from: transcript).isPositivelyEmpty
     }
 
     /// Hermes announced a user message in a chat (`user.message`). Every

@@ -2292,6 +2292,8 @@ struct ProjectFolderPickerSheet: View {
     @State private var errorMessage: String?
     @State private var asksFolderName = false
     @State private var newFolderName = ""
+    @State private var asksFolderPath = false
+    @State private var typedPath = ""
     /// Counts the folders opened: a listing that comes back after a later
     /// one was asked for is dropped, so the picker never moves back to a
     /// folder the user left.
@@ -2305,6 +2307,18 @@ struct ProjectFolderPickerSheet: View {
     /// named (an empty one): nothing to choose or make a folder in.
     private var unsettled: Bool {
         !AppState.isSettledPickerFolder(currentPath)
+    }
+
+    /// The host's home folder listed, and empty: Hermes named no path in
+    /// it, so nothing here can be chosen. A typed path goes on from there.
+    private var homeListsEmpty: Bool {
+        AppState.pickerSaysHomeEmpty(at: currentPath, loading: isLoading, failed: errorMessage != nil)
+    }
+
+    /// Still at the empty home folder, a typed path that failed included:
+    /// Type a Folder Path stays, so a mistyped path can be corrected.
+    private var atEmptyHome: Bool {
+        AppState.pickerOffersTypedPath(at: currentPath, loading: isLoading)
     }
 
     var body: some View {
@@ -2361,6 +2375,19 @@ struct ProjectFolderPickerSheet: View {
                                 Label(AppLocalization.string("New Folder", table: .chat), systemImage: "folder.badge.plus")
                             }
                         }
+                        if homeListsEmpty {
+                            Text(AppLocalization.string("Your Hermes host's home folder has no folders. Type a folder's path instead.", table: .chat))
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        if atEmptyHome {
+                            Button {
+                                typedPath = ""
+                                asksFolderPath = true
+                            } label: {
+                                Label(AppLocalization.string("Type a Folder Path", table: .chat), systemImage: "character.cursor.ibeam")
+                            }
+                        }
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -2377,6 +2404,9 @@ struct ProjectFolderPickerSheet: View {
                         dismiss()
                     }
                     .disabled(unsettled || isLoading)
+                    .accessibilityHint(homeListsEmpty
+                        ? Text(AppLocalization.string("Your Hermes host's home folder has no folders. Type a folder's path instead.", table: .chat))
+                        : Text(verbatim: ""))
                 }
             }
             .alert(AppLocalization.string("New Folder", table: .chat), isPresented: $asksFolderName) {
@@ -2387,6 +2417,17 @@ struct ProjectFolderPickerSheet: View {
                     Task { await makeFolder(newFolderName) }
                 }
                 .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(AppLocalization.string("Cancel"), role: .cancel) {}
+            }
+            .alert(AppLocalization.string("Type a Folder Path", table: .chat), isPresented: $asksFolderPath) {
+                TextField(AppLocalization.string("Folder path", table: .chat), text: $typedPath)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button(AppLocalization.string("Open")) {
+                    let path = typedPath.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task { await open(path) }
+                }
+                .disabled(typedPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button(AppLocalization.string("Cancel"), role: .cancel) {}
             }
         }

@@ -286,13 +286,25 @@ extension AppState {
             self.otherDashboardPluginTasks[id] = nil
             self.otherDashboardPluginWatchdogs.removeValue(forKey: id)?.cancel()
             self.otherDashboardPlugins[id]?.update.finish(ended, run: runID, activeDashboardID: id)
-            // Switched to meanwhile: the screen's status reads the new plugin too.
-            if id == self.dashboardIDOnScreen {
-                await self.refreshNotifierPluginStatus()
-                self.clearSettledOtherDashboardPluginOutcome(id)
-            }
+            await self.settleBroughtHomeOtherDashboardPluginRow(id)
         }
         watchOtherDashboardPluginUpdate(id, run: runID, heard: heard, profile: profile)
+    }
+
+    /// A run that ended after its dashboard was switched to: the screen's
+    /// status reads the new plugin too, and the row settles by it. A
+    /// brought-home row that ends updated goes, as the screen's section
+    /// above it shows the version running; one that ended otherwise stays
+    /// until that status settles it, or its ×.
+    func settleBroughtHomeOtherDashboardPluginRow(_ id: UUID) async {
+        guard id == dashboardIDOnScreen else { return }
+        await refreshNotifierPluginStatus()
+        guard id == dashboardIDOnScreen else { return }
+        if case .updated = otherDashboardPlugins[id]?.update.state {
+            otherDashboardPlugins[id]?.update.dismiss()
+            return
+        }
+        clearSettledOtherDashboardPluginOutcome(id)
     }
 
     /// Ends another dashboard's run when its steps go quiet past their
@@ -322,10 +334,7 @@ extension AppState {
                 guard !Task.isCancelled else { return }
                 self.otherDashboardPluginWatchdogs[id] = nil
                 self.otherDashboardPlugins[id]?.update.finish(outcome, run: runID, activeDashboardID: id)
-                if id == self.dashboardIDOnScreen {
-                    await self.refreshNotifierPluginStatus()
-                    self.clearSettledOtherDashboardPluginOutcome(id)
-                }
+                await self.settleBroughtHomeOtherDashboardPluginRow(id)
                 return
             }
         }
