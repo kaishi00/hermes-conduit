@@ -49,7 +49,7 @@ extension GatewayRestartTests {
             "version": version,
             "loaded_version": restartNeeded ? "0.1.0" : version,
             "restart_needed": restartNeeded,
-            "capabilities": [NotifierPluginUpdater.selfUpdateCapability],
+            "capabilities": NotifierPluginStatus.usedCapabilities + [NotifierPluginUpdater.selfUpdateCapability],
         ]
     }
 
