@@ -4,7 +4,8 @@
 //
 //  The bots the Watch's Home offers to call (Eric picked "pick who to
 //  call", 2026-11-29): the iPhone's dashboard's profiles, the one the
-//  Watch's calls start on first, each with its name and a small picture.
+//  Watch's calls start on first, each with its name and a small picture,
+//  then the other combined dashboards' bots it can call in place.
 //
 
 import Foundation
@@ -14,22 +15,58 @@ import UIKit
 extension AppState {
     /// The bots the Watch lists, nil with only one (Home keeps its one
     /// button then).
+    /// In a combined group, the other dashboards' bots too, as Chats'
+    /// profile strip orders them, while their dashboard is connected beside
+    /// this one: the Watch calls them there with no switch (Eric picked
+    /// "call in place, no switch", 2026-11-29). Each goes by
+    /// "profile@<dashboard id>", as Siri's far profiles do.
     func watchAgents() -> [WatchPhoneContext.WatchAgent]? {
-        let ordered = Self.watchAgentOrder(profiles: profiles, first: handsFreeProfile)
+        let choices: [WatchAgentChoice] = combinedProfileStrip(own: profiles).compactMap { chip in
+            guard chip.isOther, let id = chip.dashboardID else { return WatchAgentChoice(profile: chip.profile, dashboardID: nil) }
+            return watchFarRuntime(id) == nil ? nil : WatchAgentChoice(profile: chip.profile, dashboardID: id)
+        }
+        let ordered = Self.watchAgentOrder(choices, first: handsFreeProfile)
         guard ordered.count > 1 else { return nil }
         let listed = Array(ordered.prefix(WatchPhoneContext.WatchAgent.limit))
-        let urls = listed.map { profileAvatarURL(for: $0) }
+        let urls = listed.map { choice in
+            choice.dashboardID.map { farAvatarURL(for: choice.profile, on: $0) } ?? profileAvatarURL(for: choice.profile)
+        }
         // Pictures no listed bot wears any more go.
         let paths = Set(urls.compactMap { $0?.path })
         Self.watchAgentPictures = Self.watchAgentPictures.filter { paths.contains($0.key) }
-        let agents = zip(listed, urls).map { profile, url in
-            WatchPhoneContext.WatchAgent(
-                profile: profile,
-                name: profileDisplayName(profile),
-                picture: url.flatMap(Self.keptWatchAgentPicture(at:))
+        let agents = zip(listed, urls).map { choice, url in
+            guard let id = choice.dashboardID else {
+                return WatchPhoneContext.WatchAgent(
+                    profile: choice.profile,
+                    name: profileDisplayName(choice.profile),
+                    picture: url.flatMap(Self.keptWatchAgentPicture(at:))
+                )
+            }
+            let place = combinedDashboardBadge(id)?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return WatchPhoneContext.WatchAgent(
+                profile: ConduitProfileEntity.farID(profile: choice.profile, dashboardID: id),
+                name: farBotName(choice.profile, on: id),
+                picture: url.flatMap(Self.keptWatchAgentPicture(at:)),
+                place: place.isEmpty ? nil : place
             )
         }
         return Self.watchAgentsWithinBudget(Array(agents))
+    }
+
+    /// A bot the Watch may list: a profile of the dashboard on screen
+    /// (no dashboard), or of another combined dashboard.
+    struct WatchAgentChoice: Equatable {
+        let profile: String
+        let dashboardID: UUID?
+    }
+
+    /// `choices` with the dashboard on screen's `first` (the hands-free
+    /// profile) at the top, the rest in their order.
+    nonisolated static func watchAgentOrder(_ choices: [WatchAgentChoice], first: String) -> [WatchAgentChoice] {
+        guard let lead = choices.firstIndex(where: { $0.dashboardID == nil && profilesMatch($0.profile, first) }) else { return choices }
+        var ordered = choices
+        let head = ordered.remove(at: lead)
+        return [head] + ordered
     }
 
     /// The pictures the application context has room for, in list order:

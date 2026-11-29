@@ -533,6 +533,9 @@ extension AppState {
         // client that nothing can carry yet (no call is up to carry): the
         // socket isn't handed to another profile under it (issue 3164).
         guard !farCallStartHolds(dashboard: dashboardID) else { return nil }
+        // Nor under a Watch call to one of its bots: its tokens, lookups and
+        // grants go through this client, on the call's profile.
+        guard watchCallFarDashboardID != dashboardID else { return nil }
         // The socket stays the same, so the chats it opened there go on
         // streaming, to the new client.
         guard kept.client.canHandOffSocket else { return nil }

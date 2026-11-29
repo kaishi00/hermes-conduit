@@ -455,8 +455,14 @@ struct ConduitApp: App {
                 appState.shareWatchCallVoices()
             }
             // And when a bot's picture changes: the Watch's Home shows it.
+            // Other combined dashboards' bots come and go with their
+            // connections, and their names and pictures with their rosters.
             .task {
-                let changes = appState.$profileAvatarURLs.dropFirst()
+                let changes = Publishers.Merge3(
+                    appState.$profileAvatarURLs.dropFirst().map { _ in () },
+                    appState.$keptDashboardRuntimes.map { Set($0.keys) }.removeDuplicates().dropFirst().map { _ in () },
+                    appState.$combinedDashboardBots.dropFirst().map { _ in () }
+                )
                     .debounce(for: .milliseconds(600), scheduler: RunLoop.main)
                 for await _ in changes.values {
                     appState.shareWatchCallVoices()

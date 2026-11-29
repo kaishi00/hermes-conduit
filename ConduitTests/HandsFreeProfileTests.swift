@@ -114,6 +114,66 @@ extension VoiceConversationControllerTests {
                       "a call stored before calls had their own profile")
     }
 
+    func testTheWatchListsOtherDashboardsBotsAfterTheHandsFreeOne() {
+        let far = UUID()
+        let choices = [
+            AppState.WatchAgentChoice(profile: "atlas", dashboardID: far),
+            AppState.WatchAgentChoice(profile: "default", dashboardID: nil),
+            AppState.WatchAgentChoice(profile: "Personal", dashboardID: far),
+            AppState.WatchAgentChoice(profile: "Personal", dashboardID: nil),
+        ]
+        XCTAssertEqual(AppState.watchAgentOrder(choices, first: "personal").map(\.profile), ["Personal", "atlas", "default", "Personal"])
+        XCTAssertNil(AppState.watchAgentOrder(choices, first: "personal").first?.dashboardID,
+                     "the hands-free profile is the dashboard on screen's, not a far bot's of the same name")
+        XCTAssertEqual(AppState.watchAgentOrder(choices, first: "gone"), choices)
+    }
+
+    func testAWatchStartNamesAFarBotByItsDashboard() {
+        let far = UUID()
+        let named = WatchDirectBroker.chosenBot(ConduitProfileEntity.farID(profile: "atlas", dashboardID: far))
+        XCTAssertEqual(named.profile, "atlas")
+        XCTAssertEqual(named.dashboardID, far)
+        XCTAssertEqual(WatchDirectBroker.chosenBot("work").profile, "work")
+        XCTAssertNil(WatchDirectBroker.chosenBot("work").dashboardID)
+        XCTAssertNil(WatchDirectBroker.chosenBot(nil).profile, "the hands-free profile")
+        XCTAssertNil(WatchDirectBroker.chosenBot("a@b").dashboardID, "an @ not followed by a dashboard id is part of the name")
+    }
+
+    func testAFarWatchCallEndsWithASwitchOnTheIPhoneAndKnowsItsDashboard() throws {
+        let far = UUID()
+        let call = WatchDirectConnection(profile: "atlas", dashboard: far.uuidString, phoneProfile: "work", phoneDashboard: "d1")
+        XCTAssertEqual(call.farDashboardID, far)
+        XCTAssertTrue(AppState.watchConnection(call, isCurrentOn: "d1", phoneProfile: "work"),
+                      "the iPhone stays on its own dashboard while the call runs on the far one")
+        XCTAssertFalse(AppState.watchConnection(call, isCurrentOn: far.uuidString, phoneProfile: "work"))
+        XCTAssertFalse(AppState.watchConnection(call, isCurrentOn: "d1", phoneProfile: "personal"))
+        XCTAssertNil(WatchDirectConnection(profile: "work", dashboard: "d1").farDashboardID)
+        XCTAssertNil(WatchDirectConnection(profile: "work", dashboard: "d1", phoneDashboard: "d1").farDashboardID)
+        // Kept across a restart, and an older ledger's call is the iPhone's.
+        let stored = try JSONDecoder().decode(WatchDirectConnection.self, from: JSONEncoder().encode(call))
+        XCTAssertEqual(stored, call)
+        let older = try JSONDecoder().decode(WatchDirectConnection.self, from: Data(#"{"profile":"work","dashboard":"d1"}"#.utf8))
+        XCTAssertNil(older.farDashboardID)
+    }
+
+    func testAFarWatchCallStartsNoJobsOnTheIPhone() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        let watch = WatchCallJobSupervisor(base, callProfile: "atlas")
+        watch.refusesPhoneJobs = WatchCallJobSupervisor.farCallPhoneJobRefusal
+        let reply = await watch.startJob(instructions: "add milk to the shopping list", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(reply, WatchCallJobSupervisor.farCallPhoneJobRefusal)
+        XCTAssertTrue(fake.createdProfiles.isEmpty, "the iPhone's jobs are the dashboard on screen's")
+    }
+
+    func testAFarBotKeepsItsDashboardsNameOnTheWatch() {
+        var context = WatchPhoneContext(voices: [:], callsRing: false)
+        context.agents = [.init(profile: "atlas@\(UUID().uuidString)", name: "Atlas", place: "Lab"), .init(profile: "default", name: "Hermes")]
+        let read = WatchPhoneContext.decode(context.encoded())?.agents
+        XCTAssertEqual(read, context.agents)
+        XCTAssertEqual(read?.map(\.place), ["Lab", nil])
+    }
+
     func testAWatchCallOnAnotherProfileRunsItsJobsAndItsChatThere() async {
         let fake = FakeVoiceJobBackend()
         fake.profileTargets["personal"] = .other("personal")

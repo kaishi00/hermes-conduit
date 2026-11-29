@@ -152,6 +152,42 @@ final class WatchDirectBroker {
 
     private var appState: AppState { AppStateRuntimeRegistry.shared.appState }
 
+    /// The other combined dashboard the running call is on (a bot of that
+    /// dashboard tapped on the Watch's Home), or nil for the iPhone's.
+    var farDashboardID: UUID? { connection?.farDashboardID }
+
+    /// The bot a start names, split into its profile and the other combined
+    /// dashboard it's on ("atlas@<uuid>", as the Watch's Home lists another
+    /// dashboard's bots); nil for one on the dashboard on screen.
+    nonisolated static func chosenBot(_ profile: String?) -> (profile: String?, dashboardID: UUID?) {
+        guard let profile else { return (nil, nil) }
+        let parts = ConduitProfileEntity.parts(of: profile)
+        return (parts.profile, parts.dashboardID)
+    }
+
+    /// Runs a start on the dashboard of the bot it names: another combined
+    /// one's runtime, with no switch, or the iPhone's as before. Refused
+    /// when that dashboard isn't connected now.
+    private func onChosenDashboard(_ id: UInt32, profile: String?, _ start: @escaping (String?) async -> WatchVoiceWire.Message) async -> WatchVoiceWire.Message {
+        let chosen = Self.chosenBot(profile)
+        guard let far = chosen.dashboardID, far != appState.dashboardIDOnScreen else { return await start(chosen.profile) }
+        guard let runtime = appState.watchFarRuntime(far) else {
+            link.log.note("watchDirectFarUnreachable", ["callID": Int(id)])
+            return .callRefused(callID: id, reason: WatchVoiceStartFailure.hermesUnreachable)
+        }
+        return await appState.actAcrossAwaits(onRuntime: runtime) { await start(chosen.profile) }
+    }
+
+    /// Runs `body` on the dashboard call `id` began on: another combined
+    /// one's runtime for a call to one of its bots, so its lookups, tokens
+    /// and grants go there; as it is otherwise, or once that dashboard has
+    /// gone (the connection check then ends the call).
+    private func onCallsDashboard<T>(_ id: UInt32, _ body: () async throws -> T) async rethrows -> T {
+        let far = ledger.call(id)?.connection.farDashboardID ?? (callID == id ? farDashboardID : nil)
+        guard let far, let runtime = appState.watchFarRuntime(far) else { return try await body() }
+        return try await appState.actAcrossAwaits(onRuntime: runtime, body)
+    }
+
     func handle(_ message: WatchVoiceWire.Message, reply: (([String: Any]) -> Void)?) {
         func answer(_ message: WatchVoiceWire.Message) { reply?(WatchVoiceWire.encode(message)) }
         // A call from Hermes this phone kept on its headset (#1204): the
@@ -181,7 +217,7 @@ final class WatchDirectBroker {
             if let preparing, preparing.callID == id {
                 task = preparing.task
             } else {
-                task = Task { await self.prepare(id, ring: ring, provider: provider, profile: profile) }
+                task = Task { await self.onChosenDashboard(id, profile: profile) { await self.prepare(id, ring: ring, provider: provider, profile: $0) } }
                 preparing = (id, task)
             }
             Task {
@@ -208,7 +244,7 @@ final class WatchDirectBroker {
             if let preparing, preparing.callID == id {
                 task = preparing.task
             } else {
-                task = Task { await self.prepareBridge(id, engine: engine, ring: ring, profile: profile) }
+                task = Task { await self.onChosenDashboard(id, profile: profile) { await self.prepareBridge(id, engine: engine, ring: ring, profile: $0) } }
                 preparing = (id, task)
             }
             Task {
@@ -231,7 +267,7 @@ final class WatchDirectBroker {
             if let preparing, preparing.callID == id {
                 task = preparing.task
             } else {
-                task = Task { await self.prepareGrok(id, ring: ring, profile: profile) }
+                task = Task { await self.onChosenDashboard(id, profile: profile) { await self.prepareGrok(id, ring: ring, profile: $0) } }
                 preparing = (id, task)
             }
             Task {
@@ -250,7 +286,7 @@ final class WatchDirectBroker {
             if let preparing, preparing.callID == id {
                 task = preparing.task
             } else {
-                task = Task { await self.prepareLocalLive(id, ring: ring, profile: profile) }
+                task = Task { await self.onChosenDashboard(id, profile: profile) { await self.prepareLocalLive(id, ring: ring, profile: $0) } }
                 preparing = (id, task)
             }
             Task {
@@ -284,7 +320,9 @@ final class WatchDirectBroker {
                 do {
                     // The call's own profile, which may not be the iPhone's.
                     let profile = self.ledger.call(id)?.connection.profile ?? self.connection?.profile ?? self.appState.watchDirectConnection.profile
-                    let token = try await self.appState.watchDirectToken(provider: provider, profile: profile)
+                    let token = try await self.onCallsDashboard(id) {
+                        try await self.appState.watchDirectToken(provider: provider, profile: profile)
+                    }
                     // Minted while the phone switched: not this call's.
                     guard self.onCallsConnection(id) else {
                         answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.connectionChanged))
@@ -309,7 +347,7 @@ final class WatchDirectBroker {
             let end = Self.beginBackgroundTask("conduit.watchDirect.tool")
             Task {
                 defer { end() }
-                let result = await self.runTool(call, callID: id, waiting: reply != nil)
+                let result = await self.onCallsDashboard(id) { await self.runTool(call, callID: id, waiting: reply != nil) }
                 answer(.directToolResult(callID: id, result: result))
             }
         case .directToolCancel(let id, let ids):
@@ -321,7 +359,7 @@ final class WatchDirectBroker {
             let end = Self.beginBackgroundTask("conduit.watchDirect.poll")
             Task {
                 defer { end() }
-                answer(.directToolResult(callID: id, result: await self.poll(id)))
+                answer(.directToolResult(callID: id, result: await self.onCallsDashboard(id) { await self.poll(id) }))
             }
         case .directEnd(let id, let transcript):
             reply?([:])
@@ -331,7 +369,7 @@ final class WatchDirectBroker {
             let end = Self.beginBackgroundTask("conduit.watchDirect.grant")
             Task {
                 defer { end() }
-                answer(await self.renewGrant(id, carryJobsFrom: carryJobsFrom))
+                answer(await self.onCallsDashboard(id) { await self.renewGrant(id, carryJobsFrom: carryJobsFrom) })
             }
         default:
             reply?([:])
@@ -906,6 +944,9 @@ final class WatchDirectBroker {
         // Noted in the saved call, as the phone's own calls note theirs.
         supervisor.onJobCreated = { [weak self] jobID in self?.callJobs[id, default: []].append(jobID) }
         supervisor.callIsLive = { [weak self] in self?.callID == id }
+        if ledger.call(id)?.connection.farDashboardID != nil {
+            supervisor.refusesPhoneJobs = WatchCallJobSupervisor.farCallPhoneJobRefusal
+        }
         // Only the running call's: a straggler from an ended one gets none.
         if callID == id, let mode = hostToolsMode {
             supervisor.hostTools = hostTools
@@ -1134,6 +1175,10 @@ final class WatchDirectBroker {
             return WatchVoiceWire.DirectToolResult(outgoing: [], runningJobs: appState.voiceBackgroundJobSupervisor.activeJobCount)
         }
         let bridge = bridge(for: id)
+        // A call to another combined dashboard's bot starts no jobs here
+        // (`refusesPhoneJobs`): the iPhone's jobs are the dashboard on
+        // screen's, and their news isn't this call's.
+        if farDashboardID != nil { return result([], bridge: bridge) }
         let supervisor = appState.voiceBackgroundJobSupervisor
         if await appState.connectForWatchDirectCall(timeout: Self.connectWait) {
             // Settles jobs whose completion the stream missed while Conduit
@@ -1180,7 +1225,8 @@ final class WatchDirectBroker {
         }
         return WatchVoiceWire.DirectToolResult(
             outgoing: items.map { Self.wire($0) },
-            runningJobs: supervisor.activeJobCount,
+            // The iPhone's jobs aren't a far call's.
+            runningJobs: farDashboardID == nil ? supervisor.activeJobCount : 0,
             newsJobs: newsJobs.isEmpty ? nil : newsJobs
         )
     }
@@ -1454,15 +1500,27 @@ final class WatchDirectBroker {
         grantAnswerSessions = []
         grantAnswerApprovals = false
         guard !ids.isEmpty, let connection else { return }
-        guard connection.dashboard == appState.watchDirectConnection.dashboard else {
+        // A call to another combined dashboard's bot revokes through that
+        // dashboard, while it's still connected.
+        let far = connection.farDashboardID.flatMap { appState.watchFarRuntime($0) }
+        guard connection.farDashboardID == nil ? connection.dashboard == appState.dashboardIDOnScreen?.uuidString ?? "-" : far != nil else {
             link.log.note("watchToolGrantsLeft", ["grants": ids.count])
             return
         }
         let profile = connection.profile
         let client = grantClient
+        let appState = self.appState
         let end = Self.beginBackgroundTask("conduit.watchDirect.revoke")
         Task {
-            for id in ids { await client.revoke(grantID: id, profile: profile) }
+            if let far {
+                await appState.actAcrossAwaits(onRuntime: far) {
+                    for id in ids { await client.revoke(grantID: id, profile: profile) }
+                }
+            } else {
+                await appState.actAcrossAwaits(onRuntime: appState.runtimeOnScreen) {
+                    for id in ids { await client.revoke(grantID: id, profile: profile) }
+                }
+            }
             end()
         }
     }
@@ -1686,6 +1744,17 @@ struct WatchDirectConnection: Codable, Equatable {
     /// ends the call (AppState.watchConnectionIsCurrent). Missing in calls
     /// stored before calls had a profile of their own, whose `profile` it was.
     var phoneProfile: String? = nil
+    /// The dashboard on the iPhone's screen when the call began, for a call
+    /// to a bot of another combined dashboard (`dashboard`), which runs
+    /// there with no switch. Nil when they're the same.
+    var phoneDashboard: String? = nil
+
+    /// The other combined dashboard the call runs on, or nil for one on the
+    /// iPhone's.
+    var farDashboardID: UUID? {
+        guard let phoneDashboard, phoneDashboard != dashboard else { return nil }
+        return UUID(uuidString: dashboard)
+    }
 }
 
 /// What the phone keeps about its recent Watch calls across a restart:
@@ -1870,8 +1939,15 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
     /// goes to the chat the first one made, and no further when none was.
     var callIsLive: (@MainActor () -> Bool)?
     private var callChatWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Set for a call to another combined dashboard's bot: the iPhone's
+    /// jobs follow the dashboard on screen, so a job the host there didn't
+    /// take from the Watch isn't started here, and the model hears why.
+    var refusesPhoneJobs: String?
+
+    static let farCallPhoneJobRefusal = "This call is with a bot on another of the user's Hermes dashboards. Jobs for it run only through that Hermes, which didn't take this one from the Watch, so it wasn't started. Tell the user to ask for it in that bot's chat."
 
     func startJob(instructions: String, profile: String?, joinsCall: Bool, onJobCreated: (@MainActor (UUID) -> Void)?) async -> String {
+        if let refusesPhoneJobs { return refusesPhoneJobs }
         let noted = self.onJobCreated
         let created: @MainActor (UUID) -> Void = { jobID in
             noted?(jobID)

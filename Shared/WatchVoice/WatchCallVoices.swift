@@ -101,9 +101,13 @@ struct WatchPhoneContext: Codable, Equatable {
     /// A bot the Watch can call: its profile, its name, and its picture as
     /// a small JPEG (WatchAgent.pictureSide px square), nil without one.
     struct WatchAgent: Codable, Equatable, Identifiable {
+        /// Another combined dashboard's bot is "profile@<dashboard id>".
         var profile: String
         var name: String
         var picture: Data? = nil
+        /// The other combined dashboard's name, for a bot of one; nil for
+        /// one of the dashboard open on the iPhone.
+        var place: String? = nil
 
         var id: String { profile }
 
