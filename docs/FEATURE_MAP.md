@@ -10951,7 +10951,7 @@ stores the message, and both apps read it from the stored rows) · text: none
 - A steer or a queued message sent from another device into a turn already running starts no turn, so it shows once the chat reads its rows after the turn (the desktop's queue dock shows a queued one as its turn starts).
 - A gateway that sends events only to the client that last resumed or sent (before Hermes v0.21.6) streams nothing here; the registry check shows the turn running elsewhere and the rows come after it.
 
-**Checked:** 2026-11-29, #PRNUM (issue 3553: the open chat, a far chat in place and kept chats read the message of a turn started elsewhere from the stored rows; the desktop the same, desktop#849; tested)
+**Checked:** 2026-11-29, #3559 (issue 3553: the open chat, a far chat in place and kept chats read the message of a turn started elsewhere from the stored rows; the desktop the same, desktop#849; tested)
 
 ## The Chats list under a pushed chat
 
