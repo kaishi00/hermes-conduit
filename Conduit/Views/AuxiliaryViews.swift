@@ -591,7 +591,7 @@ struct ProfileSettingField: Identifiable {
     /// What its picker offers, so Settings search finds it by a choice.
     var choices: [String] {
         switch control {
-        case .options(let options, _): return options
+        case .options(let options, _): return options + options.map { ProfileConfigValueDisplay.label(forFieldKey: key, $0) }
         case .labeledOptions(let options, _): return options.map(\.label)
         default: return []
         }

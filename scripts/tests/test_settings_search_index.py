@@ -96,6 +96,12 @@ struct Page: View {
         a, b = helpers["extraRow"]
         self.assertEqual(i.choices_in(source, a, b), {("Menu row", "voice"): [("First", "voice")]})
 
+    def test_a_card_titled_by_its_helpers_callers_is_found_per_call(self):
+        # VoiceSettingsView's providerSection(title:…) draws both cards.
+        _page, _title, _within, rows, _choices = self.card("voice", "Speech to text")
+        self.assertIn(("Provider", None), rows)
+        self.card("voice", "Assistant speech")
+
     def test_the_parser_reads_nesting_presentations_and_links(self):
         source = '''
 struct Page: View {

@@ -8,6 +8,7 @@
 //  (scripts/tests/test_settings_search_index.py).
 //
 
+import Combine
 import XCTest
 @testable import Conduit
 
@@ -85,5 +86,18 @@ final class SettingsSearchTests: XCTestCase {
         landing.drew("Wake phrase")
         XCTAssertEqual(landing.target, "Wake phrase")
         XCTAssertTrue(landing.claim("Wake phrase"))
+    }
+
+    func testAViewWatchingTheTargetClaimsAFallbackAsItIsSent() async throws {
+        // The anchor claims from `$target`, which sends before storing.
+        let landing = SettingsLanding(page: .voice, anchors: ["Wake phrase", "Voice mode"])
+        var claimed: [String] = []
+        let watching = landing.$target.sink { target in
+            if target == "Voice mode", landing.claim("Voice mode", published: target) { claimed.append("Voice mode") }
+        }
+        landing.drew("Voice mode")
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(claimed, ["Voice mode"])
+        watching.cancel()
     }
 }

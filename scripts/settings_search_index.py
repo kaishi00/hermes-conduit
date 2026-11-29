@@ -367,10 +367,27 @@ def build(root: str):
             def enclosing(offset, secs=secs):
                 return tuple(t for t, a, b in secs if a <= offset <= b and t)
 
+            # A card a helper draws under the title it's called with
+            # (providerSection(title: "Speech to text", …)): one card per
+            # call that writes the title out.
+            cards_here = []
             for title, a, b in secs:
-                if not title:
+                if title:
+                    cards_here.append((title, a, b, ()))
                     continue
-                outer = chain + tuple(t for t in enclosing(a) if t != title)
+                args = text_[a:text_.index("(", a) + 40]
+                param = re.search(r"\(\s*title:\s*(\w+)\s*[,)]", args)
+                owner = next((n for n, (ha, hb) in helpers.items() if ha <= a <= hb), None)
+                if not param or not owner:
+                    continue
+                for call in re.finditer(r"(?<![.\w])" + re.escape(owner) + r"\s*\(\s*" + param.group(1) + r":\s*", text_[:e]):
+                    if call.start() < s or not on_page(call.start()):
+                        continue
+                    called = _literal(text_, call.end(), VERBATIM)
+                    if called:
+                        cards_here.append((called, a, b, enclosing(call.start())))
+            for title, a, b, called_in in cards_here:
+                outer = chain + called_in + tuple(t for t in enclosing(a) if t != title)
                 inner = [x for x in secs if x[1] > a and x[2] <= b]
                 rows, choices = [], {}
                 for ra, rb in row_spans(text_, a, b, helpers, secs):

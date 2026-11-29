@@ -208,9 +208,10 @@ final class SettingsLanding: ObservableObject {
     }
 
     /// True for the one view that takes the landing: a title drawn twice on
-    /// a page is marked once.
-    func claim(_ anchor: String) -> Bool {
-        guard anchor == target, !claimed else { return false }
+    /// a page is marked once. `published` is the target as `$target` sent it,
+    /// which arrives before `target` itself is stored.
+    func claim(_ anchor: String, published: String?? = nil) -> Bool {
+        guard anchor == (published ?? target), !claimed else { return false }
         claimed = true
         return true
     }
@@ -296,7 +297,7 @@ private struct SettingsSearchAnchor: ViewModifier {
             .onAppear { landing.drew(title) }
             .onDisappear { landing.erased(title) }
             .onReceive(landing.$target) { target in
-                guard target == title, landing.claim(title) else { return }
+                guard target == title, landing.claim(title, published: target) else { return }
                 land(title)
             }
     }
@@ -410,7 +411,7 @@ struct SettingsSearchResults: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: summary) {
+        .task(id: [query, summary]) {
             // Once typing pauses, so it doesn't talk over each letter.
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
