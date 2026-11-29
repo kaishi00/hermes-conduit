@@ -621,6 +621,29 @@ extension BotModeTests {
         XCTAssertFalse(BotWorkLinks.mayNameWork("Nothing running. Weather is fine."))
     }
 
+    /// A work link the bot copied with a wrong id (Furina's W32 lost 16
+    /// characters from the middle of its id) opens the workstream its ref
+    /// names in the bot's list; one whose id is listed opens as written.
+    func testAWorkLinkWithAMiscopiedIDOpensTheWorkstreamItsRefNames() throws {
+        let items = [
+            try XCTUnwrap(BotWorkItem(row: ["ref": "W32", "kind": "workstream", "status": "running",
+                                            "session_id": "local-8e11e4767d55f0ce9692dc3ea839017b33e4848fa899f893153eceebc4ef66c1"])),
+            try XCTUnwrap(BotWorkItem(row: ["ref": "W31", "kind": "workstream", "status": "done",
+                                            "session_id": "20261129_w31"])),
+        ]
+        let bad = try XCTUnwrap(BotWorkLinks.split(
+            "In motion: [Open W32](conduit://session/local-8e11e4767d55f0ce9692dc3ea899f893153eceebc4ef66c1)")?.links.first)
+        let fixed = BotWorkLinks.target(bad, items: items)
+        XCTAssertEqual(fixed.sessionID, "local-8e11e4767d55f0ce9692dc3ea839017b33e4848fa899f893153eceebc4ef66c1")
+        XCTAssertEqual(fixed.ref, "W32")
+        guard case .session(let id, _, _) = ConduitAppLink(url: fixed.url) else { return XCTFail("not a chat link") }
+        XCTAssertEqual(id, fixed.sessionID)
+        let listed = try XCTUnwrap(BotWorkLinks.split("[Open W32](conduit://session/20261129_w31)")?.links.first)
+        XCTAssertEqual(BotWorkLinks.target(listed, items: items), listed, "an id the list has opens as written")
+        let unknown = try XCTUnwrap(BotWorkLinks.split("[Open W99](conduit://session/nowhere)")?.links.first)
+        XCTAssertEqual(BotWorkLinks.target(unknown, items: items), unknown, "a ref the list lacks opens as written")
+    }
+
     /// A Bot Chat reply's links to its work become cards under it; other
     /// links stay in its words.
     func testWorkLinksInABotChatReplyBecomeCards() throws {
