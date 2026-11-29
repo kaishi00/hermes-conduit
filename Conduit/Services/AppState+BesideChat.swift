@@ -88,7 +88,10 @@ extension AppState {
     /// sent just before the chat was left, whose row is here already
     /// without Hermes' id: the same words with no reply after them yet are
     /// that row. The same words again after a reply are a new message.
-    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String) {
+    /// `anchor`, the chat's last row as the message's turn began, puts it
+    /// right after that row, ahead of the turn's rows that came since (a
+    /// message read from the stored rows after its turn started).
+    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String, after anchor: String? = nil) {
         guard let chat = keptChat(answering: sessionId), !eventBelongsToActiveSession(sessionId),
               text.contains(where: { !$0.isWhitespace }) else { return }
         // Its next message from the box goes where this one came.
@@ -110,7 +113,11 @@ extension AppState {
             author: nil
         )
         row.rowId = rowId
-        chat.state.messages.append(row)
+        if let anchor, let index = rows.lastIndex(where: { $0.id == anchor }) {
+            chat.state.messages.insert(row, at: index + 1)
+        } else {
+            chat.state.messages.append(row)
+        }
         besideChatLive.moved(chat)
     }
 
@@ -121,6 +128,7 @@ extension AppState {
     /// an announced one would.
     func noteTurnStartedElsewhere(inKeptChat chat: BackgroundChat, sessionID: String) {
         guard let runtime = keptChatRuntime(for: chat) else { return }
+        let anchor = chat.state.messages.last?.id
         let storedID = chat.durableSessionID
             ?? conversationIdentityIndex.durableID(forRuntime: sessionID, profile: chat.profile)
             ?? sessionID
@@ -141,7 +149,7 @@ extension AppState {
                         return true
                     case .hydrated(let transcript):
                         guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
-                        self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content)
+                        self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor)
                         return true
                     }
                 }
