@@ -1194,9 +1194,21 @@ enum BotPortraitStatus: Equatable {
         switch self {
         case .needsYou: return .orange
         // Running work is blue, as on its work cards (Eric 2026-11-20, design D).
-        case .working: return .blue
-        case .helping, .agents, .inRooms, .replying: return .conduitAccent
+        // A bot at work is the working blue, as its orb is; gold is for
+        // buttons (docs/design/animation-libraries.md, Eric 2026-11-29).
+        case .working, .replying: return .blue
+        case .helping, .agents, .inRooms: return .conduitAccent
         case .waitingOn, .idle: return .secondary
+        }
+    }
+
+    /// The orb a bot at work shows in place of a symbol: what its live
+    /// reply is doing, else working.
+    var orb: OrbState? {
+        switch self {
+        case .working: return .working
+        case .replying(let step): return step.map { ConduitOrb.state(for: $0) } ?? .composing
+        default: return nil
         }
     }
 
@@ -1798,7 +1810,10 @@ struct BotStatusPill: View {
 
     var body: some View {
         HStack(spacing: onFace ? 3 : 4) {
-            if let symbol = status.symbol {
+            if let orb = status.orb {
+                // What the bot is doing now, drawn rather than named by a symbol.
+                ConduitOrb(state: orb, displaySize: onFace ? 13 : 16)
+            } else if let symbol = status.symbol {
                 Image(systemName: symbol)
                     .scaledFont(.caption2.weight(.bold))
                     .accessibilityHidden(true)

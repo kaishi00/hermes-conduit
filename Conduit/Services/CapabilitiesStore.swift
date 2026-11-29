@@ -1282,33 +1282,36 @@ final class CapabilitiesStore {
         async let hubResponse = read(scoped(KeptRoute.plugins), keptAs: KeptRoute.plugins, in: answers)
         // The same for every profile: kept once per dashboard.
         async let catalogResponse = try? read(KeptRoute.pluginCatalog, keptAs: KeptRoute.pluginCatalog, in: dashboardAnswers)
+        // The installed list shows as soon as Hermes lists it: the catalog
+        // (about 10 MB, ten seconds or more on a large host) follows on its
+        // own rather than holding it (Eric, 2026-11-29).
         do {
             let plugins = AgentPluginRow.list(from: try await hubResponse)
-            let catalog = await catalogResponse
-            if token == generation, catalogRead == pluginCatalogRead, !Task.isCancelled {
-                if catalog != nil { pluginCatalogFailed = false } else if epoch == pluginsEpoch { pluginCatalogFailed = true }
+            if token == generation, epoch == pluginsEpoch {
+                self.plugins = plugins
+                pluginsError = nil
+                showsKept.remove(.plugins)
+                pluginsLoaded = true
             }
-            guard token == generation, epoch == pluginsEpoch else { return }
-            self.plugins = plugins
-            // A catalog read that fails keeps the catalog shown: a kept one
-            // asks again when the tab next shows.
-            if let catalog {
-                pluginCatalog = PluginCatalogEntry.list(from: catalog)
-                showsKept.remove(.pluginCatalog)
-            }
-            pluginsError = nil
-            showsKept.remove(.plugins)
         } catch {
-            let catalog = await catalogResponse
-            if token == generation, catalogRead == pluginCatalogRead, !Task.isCancelled {
-                if catalog != nil { pluginCatalogFailed = false } else if epoch == pluginsEpoch { pluginCatalogFailed = true }
-            }
             // A read cut off by leaving the tab isn't a failure: the tab
             // asks again when it next shows, as the Connectors tab does.
-            guard token == generation, epoch == pluginsEpoch, !(error is CancellationError) else { return }
-            pluginsError = UserFacingError.message(for: error)
+            if token == generation, epoch == pluginsEpoch, !(error is CancellationError) {
+                pluginsError = UserFacingError.message(for: error)
+                pluginsLoaded = true
+            }
         }
-        pluginsLoaded = true
+        let catalog = await catalogResponse
+        if token == generation, catalogRead == pluginCatalogRead, !Task.isCancelled {
+            if catalog != nil { pluginCatalogFailed = false } else if epoch == pluginsEpoch { pluginCatalogFailed = true }
+        }
+        guard token == generation, epoch == pluginsEpoch else { return }
+        // A catalog read that fails keeps the catalog shown: a kept one
+        // asks again when the tab next shows.
+        if let catalog {
+            pluginCatalog = PluginCatalogEntry.list(from: catalog)
+            showsKept.remove(.pluginCatalog)
+        }
     }
 
     /// Hermes' plugin routes act on the dashboard's own (default) profile

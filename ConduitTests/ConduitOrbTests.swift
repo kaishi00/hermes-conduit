@@ -1,0 +1,50 @@
+import XCTest
+@testable import Conduit
+
+/// The orbs that show what a bot is doing (docs/design/animation-libraries.md,
+/// Eric 2026-11-29), drawn from thinking-orbs' SwiftUI port.
+final class ConduitOrbTests: XCTestCase {
+    func testTheOrbFollowsTheKindOfStep() {
+        XCTAssertEqual(ConduitOrb.state(forTool: "web_search"), .searching)
+        XCTAssertEqual(ConduitOrb.state(forTool: "read_file"), .searching)
+        XCTAssertEqual(ConduitOrb.state(forTool: "terminal"), .solving)
+        XCTAssertEqual(ConduitOrb.state(forTool: "execute_code"), .solving)
+        XCTAssertEqual(ConduitOrb.state(forTool: "delegate_task"), .connecting)
+        XCTAssertEqual(ConduitOrb.state(forTool: "mcp_github_create_issue"), .connecting)
+        XCTAssertEqual(ConduitOrb.state(forTool: "todo"), .working)
+        XCTAssertEqual(ConduitOrb.state(forTool: nil), .working)
+
+        XCTAssertEqual(ConduitOrb.state(for: BotLiveStep(phase: .thinking, tool: nil, since: 0)), .composing)
+        XCTAssertEqual(ConduitOrb.state(for: BotLiveStep(phase: .tool, tool: .terminal, since: 0)), .solving)
+        XCTAssertEqual(ConduitOrb.state(for: BotLiveStep(phase: .tool, tool: .web, since: 0)), .searching)
+        XCTAssertEqual(ConduitOrb.state(for: BotLiveStep(phase: .tool, tool: .messages, since: 0)), .connecting)
+        XCTAssertEqual(ConduitOrb.state(for: BotLiveStep(phase: .approval, tool: nil, since: 0)), .working)
+        XCTAssertEqual(ConduitOrb.state(for: nil), .working)
+    }
+
+    func testABotAtWorkShowsAnOrbInItsPill() {
+        XCTAssertEqual(BotPortraitStatus.working(2).orb, .working)
+        XCTAssertEqual(BotPortraitStatus.replying(nil).orb, .composing)
+        XCTAssertEqual(BotPortraitStatus.replying(BotLiveStep(phase: .tool, tool: .web, since: 0)).orb, .searching)
+        XCTAssertEqual(BotPortraitStatus.replying(nil).tint, .blue, "the working blue, not the buttons' gold")
+        XCTAssertNil(BotPortraitStatus.needsYou(1).orb)
+        XCTAssertNil(BotPortraitStatus.idle.orb)
+    }
+
+    func testEveryStateDrawsDotsAtBothSizes() {
+        for state in OrbState.allCases {
+            for size in OrbSize.allCases {
+                let frame = orbFrame(state: state, size: size, t: 0.6)
+                XCTAssertFalse(frame.dots.isEmpty, "\(state) at \(size)")
+                for dot in frame.dots {
+                    XCTAssertTrue(dot.x.isFinite && dot.y.isFinite && dot.r > 0, "\(state) at \(size)")
+                }
+            }
+        }
+    }
+
+    func testTheTintIsTheSystemBlue() {
+        XCTAssertEqual(ConduitOrb.workingBlue(.light), OrbTint(r: 0, g: 122, b: 255))
+        XCTAssertEqual(ConduitOrb.workingBlue(.dark), OrbTint(r: 10, g: 132, b: 255))
+    }
+}

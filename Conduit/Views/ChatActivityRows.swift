@@ -398,6 +398,14 @@ struct ChatWorkingLine: View {
         return isThinking ? AppLocalization.string("Thinking") : AppLocalization.string("Working…")
     }
 
+    /// What the orb beside the words shows: the running tool's kind, else
+    /// composing while it thinks.
+    private var orbState: OrbState {
+        if repliesElsewhere { return .connecting }
+        if let currentToolName { return ConduitOrb.state(forTool: currentToolName) }
+        return isThinking ? .composing : .working
+    }
+
     /// Counts on its own; this view doesn't re-render each second.
     @ViewBuilder
     private var timer: some View {
@@ -416,8 +424,10 @@ struct ChatWorkingLine: View {
         // Large text: the words wrap and stack instead of truncating.
         let lineLimit = largeText ? nil : 1 as Int?
         let line = HStack(spacing: 9) {
+            // The orb shows the work now, so the face holds still
+            // (docs/design/animation-libraries.md, Eric 2026-11-29).
             ConduitAgentMark(
-                isActive: true,
+                isActive: false,
                 identity: identity,
                 glow: rowState.agentGlowTint
             )
@@ -429,12 +439,15 @@ struct ChatWorkingLine: View {
                     .lineLimit(lineLimit)
                     .layoutPriority(1)
 
-                Text(phrase)
-                    .scaledFont(.subheadline)
-                    .foregroundStyle(Color.conduitAccent)
-                    .lineLimit(lineLimit)
-                    .contentTransition(.opacity)
-                    .animation(ConduitMotion.settle, value: phrase)
+                HStack(spacing: 6) {
+                    ConduitOrb(state: orbState)
+                    Text(phrase)
+                        .scaledFont(.subheadline)
+                        .foregroundStyle(Color.blue)
+                        .lineLimit(lineLimit)
+                        .contentTransition(.opacity)
+                        .animation(ConduitMotion.settle, value: phrase)
+                }
             }
         }
         .accessibilityElement(children: .ignore)

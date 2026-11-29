@@ -70,7 +70,7 @@ struct ChatLiveWorkDock: View {
     private func card(_ work: ChatLiveWork) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small).accessibilityHidden(true)
+                ConduitOrb(state: ConduitOrb.state(for: work.step))
                 Text(verbatim: work.step?.title ?? AppLocalization.string("Working"))
                     .scaledFont(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)

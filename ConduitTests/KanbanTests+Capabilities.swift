@@ -476,6 +476,29 @@ extension KanbanTests {
         XCTAssertTrue(store.pluginBusy.isEmpty)
     }
 
+    func testInstalledPluginsShowBeforeTheCatalogAnswers() async {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "enabled"]]],
+            "/api/dashboard/plugins/catalog": ["entries": [["name": "Maps"]]],
+        ])
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default")
+        var held: CheckedContinuation<Void, Never>?
+        requester.beforeAnswering = { path in
+            guard path == "/api/dashboard/plugins/catalog", held == nil else { return }
+            await withCheckedContinuation { held = $0 }
+        }
+        let load = Task { await store.loadPlugins() }
+        while held == nil || store.plugins.isEmpty { await Task.yield() }
+        XCTAssertEqual(store.plugins.map(\.name), ["Weather"], "the installed list doesn't wait on the catalog")
+        XCTAssertTrue(store.pluginsLoaded)
+        XCTAssertTrue(store.pluginCatalogLoading)
+        held?.resume()
+        await load.value
+        XCTAssertEqual(store.pluginCatalog.map(\.name), ["Maps"])
+        XCTAssertFalse(store.pluginCatalogLoading)
+    }
+
     func testAnOlderCapabilityLoadNeverOverwritesANewerOne() async {
         let requester = CapabilityMockRequester(responses: [
             "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "disabled"]]],
