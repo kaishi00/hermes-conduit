@@ -51,6 +51,24 @@ enum MarkdownTildes {
                     result.append(character)
                     index += 1
                 }
+            case ":" where bareLinkFollows(characters, at: index),
+                 "w" where bareLinkFollows(characters, at: index):
+                // A bare address is linked as written, `\~` and all, so its
+                // tildes are left alone; the parser takes them with the link.
+                // It ends at a space, a `<`, or a `)` it didn't open: the
+                // end of a link's `(address)` or of the brackets around it.
+                var end = index
+                var depth = 0
+                while end < characters.count, !characters[end].isWhitespace, characters[end] != "<" {
+                    if characters[end] == "(" { depth += 1 }
+                    if characters[end] == ")" {
+                        if depth == 0 { break }
+                        depth -= 1
+                    }
+                    end += 1
+                }
+                result.append(contentsOf: characters[index..<end])
+                index = end
             case "~":
                 let run = runLength(of: "~", in: characters, from: index)
                 if run == 1 { result.append("\\") }
@@ -62,6 +80,23 @@ enum MarkdownTildes {
             }
         }
         return result
+    }
+
+    /// Whether a bare address the parser links starts here: the `://`
+    /// after a scheme (`https://example.com/~me`), or `www.` at the start
+    /// of a word.
+    private static func bareLinkFollows(_ characters: [Character], at index: Int) -> Bool {
+        func matches(_ text: String) -> Bool {
+            let mark = Array(text)
+            return index + mark.count <= characters.count && Array(characters[index..<(index + mark.count)]) == mark
+        }
+        if characters[index] == ":" {
+            guard index > 0, matches("://") else { return false }
+            let before = characters[index - 1]
+            return before.isASCII && before.isLetter
+        }
+        guard matches("www.") else { return false }
+        return index == 0 || characters[index - 1].isWhitespace || "(*_".contains(characters[index - 1])
     }
 
     private static func runLength(of mark: Character, in characters: [Character], from start: Int) -> Int {
@@ -83,24 +118,37 @@ enum MarkdownTildes {
         return nil
     }
 
-    /// Just past an autolink (`<https://example.com/~me>`): a scheme, a
-    /// colon, then no spaces or `<` up to the closing `>`.
+    /// Just past an autolink: `<https://example.com/~me>` (a scheme of a
+    /// letter then one or more letters, digits, `+`, `.` or `-`, a colon,
+    /// then no spaces or `<`) or `<kei~chan@example.com>` (an address with
+    /// no spaces), both as CommonMark reads them.
     private static func autolinkEnd(in characters: [Character], from start: Int) -> Int? {
-        var index = start + 1
-        var sawScheme = false
-        while index < characters.count {
-            let character = characters[index]
-            if character == ":" { sawScheme = index > start + 1; break }
-            guard character.isASCII, character.isLetter || character.isNumber || "+.-".contains(character) else { return nil }
-            index += 1
+        var close = start + 1
+        while close < characters.count, characters[close] != ">" {
+            if characters[close] == "<" || characters[close].isWhitespace { return nil }
+            close += 1
         }
-        guard sawScheme else { return nil }
-        while index < characters.count {
-            let character = characters[index]
-            if character == ">" { return index + 1 }
-            if character == "<" || character.isWhitespace { return nil }
-            index += 1
+        guard close < characters.count else { return nil }
+        let inside = characters[(start + 1)..<close]
+        if let colon = inside.firstIndex(of: ":") {
+            let scheme = inside[inside.startIndex..<colon]
+            if scheme.count >= 2, let first = scheme.first, first.isASCII, first.isLetter,
+               scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }) {
+                return close + 1
+            }
         }
+        if isEmailAddress(String(inside)) { return close + 1 }
         return nil
+    }
+
+    /// CommonMark's email autolink address: a local part of letters, digits
+    /// and `.!#$%&'*+/=?^_`{|}~-`, then `@` and dot-separated labels of
+    /// letters, digits and inner hyphens, at most 63 characters each. A
+    /// `~` after the `@` makes it text, so it's escaped.
+    private static func isEmailAddress(_ text: String) -> Bool {
+        text.range(
+            of: #"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"#,
+            options: .regularExpression
+        ) != nil
     }
 }
