@@ -70,6 +70,8 @@ final class CarPlaySceneManifestTests: XCTestCase {
             CPTemplateApplicationSceneDelegate.templateApplicationScene(_:didDisconnectInterfaceController:))),
             "the phone leaving the car must reach handleDisconnect")
         XCTAssertTrue(delegate.responds(to: #selector(CPInterfaceControllerDelegate.templateDidAppear(_:animated:))))
+        XCTAssertTrue(delegate.responds(to: #selector(CPInterfaceControllerDelegate.templateDidDisappear(_:animated:))),
+                      "the car's ✕ on the voice screen must reach the coordinator")
     }
 
     func testNoApplicationRoleSceneConfigurationIsDeclared() {
@@ -3546,6 +3548,48 @@ extension CarPlayVoiceCoordinatorTests {
 
         XCTAssertEqual(harness.spy.presentCount, presents, "only the app state the car is bound to")
         XCTAssertTrue(harness.coordinator.isBrowsing)
+    }
+
+    /// The car's ✕ on the presented voice screen: home at Ready, and
+    /// during a turn the conversation ends as End ends it.
+    func testTheCarsCloseButtonGoesHomeAndEndsARunningConversation() async throws {
+        let harness = makeHarness()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        let voice = try XCTUnwrap(harness.coordinator.template)
+
+        harness.coordinator.handleTemplateDidDisappear(try XCTUnwrap(harness.coordinator.home?.chats))
+        XCTAssertFalse(harness.coordinator.isBrowsing, "another template leaving changes nothing")
+        harness.coordinator.handleTemplateDidDisappear(voice)
+        XCTAssertTrue(harness.coordinator.isBrowsing)
+        XCTAssertFalse(harness.coordinator.isTemplatePresented)
+        XCTAssertEqual(harness.spy.dismissCount, 0, "the car already closed it")
+
+        let running = makeHarness()
+        running.openVoice(session: "session-1")
+        await running.controller.startListening()
+        running.coordinator.handleConnect(running.spy)
+        await running.coordinator.waitForPresentation()
+        running.coordinator.handleControllerState(.listening)
+        XCTAssertTrue(running.controller.hasLiveVoiceSession)
+
+        running.coordinator.handleTemplateDidDisappear(try XCTUnwrap(running.coordinator.template))
+        XCTAssertTrue(running.coordinator.isBrowsing)
+        XCTAssertFalse(running.controller.hasLiveVoiceSession, "closing the voice screen mid-turn ends the conversation")
+        XCTAssertEqual(running.spy.dismissCount, 0)
+        running.coordinator.handleDisconnect()
+    }
+
+    /// Conduit's own dismissals never count as the car's ✕.
+    func testConduitsOwnDismissalIsNotTheCarsCloseButton() async throws {
+        let harness = makeHarness()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        let voice = try XCTUnwrap(harness.coordinator.template)
+        harness.coordinator.showHome(tab: .talk)
+        harness.coordinator.handleTemplateDidDisappear(voice)
+        XCTAssertEqual(harness.coordinator.selectedTab, .talk)
+        XCTAssertEqual(harness.spy.dismissCount, 1)
     }
 
     func testATabAppearingDoesNotEndBrowsing() async throws {

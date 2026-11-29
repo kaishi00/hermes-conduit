@@ -1163,6 +1163,21 @@ final class CarPlayVoiceCoordinator {
         scheduleChatTitleRefresh()
     }
 
+    /// The voice screen left the car without Conduit dismissing it: the
+    /// car's ✕ on a presented template. Conduit's own dismissals clear
+    /// `isTemplatePresented` first (or swap `template`), so they never
+    /// land here. The home shows; a conversation still running is ended,
+    /// as End does, since Apple keeps the voice screen up while Voice runs.
+    func handleTemplateDidDisappear(_ disappeared: CPTemplate) {
+        guard let template, disappeared === template, isTemplatePresented, !isBrowsing else { return }
+        let wasRunning = lastActivatedState.map { $0 != .ready && $0 != .error } ?? false
+        pendingPresentationState = lastActivatedState
+        lastActivatedState = nil
+        isTemplatePresented = false
+        isBrowsing = true
+        if wasRunning { endTapped() }
+    }
+
     /// The tab lists live as long as the connection, filled from the bound
     /// app state and kept current: chats, jobs, the shortcuts, the voice
     /// modes and agents.

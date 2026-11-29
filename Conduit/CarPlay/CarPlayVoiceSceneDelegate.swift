@@ -43,6 +43,14 @@ final class CarPlayVoiceSceneDelegate: NSObject, CPTemplateApplicationSceneDeleg
         }
     }
 
+    /// The voice screen closed by the car's own ✕ (a presented template
+    /// has one) goes home as Browse or End does.
+    func templateDidDisappear(_ aTemplate: CPTemplate, animated: Bool) {
+        MainActor.assumeIsolated {
+            CarPlayVoiceCoordinator.shared.handleTemplateDidDisappear(aTemplate)
+        }
+    }
+
     /// The phone left the car. The protocol's name is
     /// `didDisconnectInterfaceController:`: a method named like
     /// `didConnect`'s (`didDisconnect:`) is never called, and the call
