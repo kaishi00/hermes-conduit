@@ -702,6 +702,8 @@ extension AppState {
         let previous = busyInputMode
         // The profile that takes the write, captured before it.
         let key = busyInputModeCacheKey
+        let profile = activeProfile
+        let owner = currentDashboardRuntimeOwner()
         busyInputMode = mode
         busyInputModeWriteRevision &+= 1
         do {
@@ -721,6 +723,11 @@ extension AppState {
             defaults.set(mode.rawValue, forKey: key)
             return true
         } catch {
+            // As for the sibling savers: a save that fails after a dashboard
+            // or profile switch leaves the mode that one restored, and has
+            // nothing to report to the page on screen.
+            if let owner, !ownsDashboardRuntime(owner) { return false }
+            guard profile == activeProfile else { return false }
             busyInputMode = previous
             errorMessage = AppLocalization.string("Could not save message behavior: \(UserFacingError.message(for: error))")
             return false

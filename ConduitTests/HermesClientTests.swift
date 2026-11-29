@@ -3077,6 +3077,16 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(again as NSDictionary, ["session_id": "sess-q", "admission_id": "adm-2"] as NSDictionary)
         let receipt = try await awaitResult(of: cancel, "the cancel")
         XCTAssertEqual(receipt.status, .terminal)
+
+        // Remembered: the next queue verb goes without the profile at once.
+        let next = socket.sentTexts.count
+        let cancelAgain = Task<QueuedPromptReceipt, Error> { try await client.cancelQueuedPrompt("sess-q", admissionID: "adm-4") }
+        let straight = try await answerRequest(on: socket, after: next, method: "prompt.cancel", result: [
+            "admission_id": "adm-4", "status": "terminal", "outcome": "cancelled", "sequence": 3
+        ])
+        XCTAssertEqual(straight as NSDictionary, ["session_id": "sess-q", "admission_id": "adm-4"] as NSDictionary)
+        _ = try await awaitResult(of: cancelAgain, "the second cancel")
+        XCTAssertEqual(socket.sentTexts.count, next + 1, "Sent once, with no refused round trip")
         client.disconnect()
     }
 
