@@ -674,6 +674,8 @@ extension AppState {
 
         switch event {
         case .messageStart:
+            // A turn this device didn't send: its message is read in (issue 3553).
+            if turnState == .idle, let activeSessionId { noteTurnStartedElsewhere(sessionID: activeSessionId) }
             finalizePendingStreamingCompletion()
             // A new turn ends any live reasoning card; settle first so the
             // previous segment keeps its exact buffered text in the

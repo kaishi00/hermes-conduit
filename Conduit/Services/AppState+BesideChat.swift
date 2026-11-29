@@ -114,6 +114,42 @@ extension AppState {
         besideChatLive.moved(chat)
     }
 
+    /// A turn began in the pane's chat, or a chat window's, that its
+    /// message box didn't send. Hermes announces no message for it (issue
+    /// 3553), so it's read from the chat's newest stored rows, as the open
+    /// chat reads it (`noteTurnStartedElsewhere(sessionID:)`), and shows as
+    /// an announced one would.
+    func noteTurnStartedElsewhere(inKeptChat chat: BackgroundChat, sessionID: String) {
+        guard let runtime = keptChatRuntime(for: chat) else { return }
+        let storedID = chat.durableSessionID
+            ?? conversationIdentityIndex.durableID(forRuntime: sessionID, profile: chat.profile)
+            ?? sessionID
+        Task { @MainActor [weak self] in
+            for delay in Self.turnElsewhereMessageReadDelays {
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, chat.isRunning, self.isKeptChat(chat) else { return }
+                let done: Bool = await self.actAcrossAwaits(onRuntime: runtime) {
+                    guard self.isConnected, let client = self.client else { return true }
+                    let outcome = await self.foregroundPersistedTailOutcome(
+                        sessionId: storedID, profile: chat.profile, using: self.dashboardTicketBridge
+                    )
+                    guard self.client === client, chat.isRunning, self.isKeptChat(chat) else { return true }
+                    switch outcome {
+                    case .failed:
+                        return false
+                    case .unavailable, .unsupportedTailContract:
+                        return true
+                    case .hydrated(let transcript):
+                        guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
+                        self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content)
+                        return true
+                    }
+                }
+                if done { return }
+            }
+        }
+    }
+
     /// A message's whole words, spacing aside: two messages that only start
     /// alike aren't the same one.
     private static func wordsOnly(_ text: String) -> String {
