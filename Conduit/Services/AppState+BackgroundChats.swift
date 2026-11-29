@@ -624,6 +624,8 @@ extension AppState {
             // The chat on screen saves its own copy, once its open lands.
             let wasRunning = chat.isRunning
             act(on: chat) { applyLeftChatEvent(event, sessionID: id) }
+            // Its turn's end ends its message read here too (issue 3553).
+            if wasRunning, !chat.isRunning { keptTurnElsewhereReads[ObjectIdentifier(chat.state)] = nil }
             // A chat window still drawing it while its open lands (Open in
             // Main Window) reads its turn from the notice: a turn ending
             // now, or an open that fails, leaves its box current (#3180).
