@@ -224,6 +224,38 @@ extension VoiceConversationControllerTests {
                        "a call begun with no dashboard saved, still none")
     }
 
+    func testAWatchStartAskedAgainJoinsTheOneUnderWayEvenAfterANewerCall() {
+        var starts = WatchDirectBroker.StartLedger()
+        let first = starts.begin(1)
+        XCTAssertFalse(first.joined)
+        XCTAssertTrue(starts.owns(first.epoch))
+        XCTAssertEqual(starts.begin(1).epoch, first.epoch, "asked again while preparing: the same start")
+
+        let newer = starts.begin(2)
+        XCTAssertNotEqual(newer.epoch, first.epoch)
+        XCTAssertFalse(starts.owns(first.epoch), "a newer call's start is the latest")
+        starts.finish(2, epoch: newer.epoch)
+
+        let retry = starts.begin(1)
+        XCTAssertTrue(retry.joined, "call 1 asked again after the newer call ended: it joins, never a second prepare")
+        XCTAssertEqual(retry.epoch, first.epoch)
+        XCTAssertFalse(starts.owns(first.epoch), "and a far start of it waiting for its dashboard doesn't go on")
+
+        starts.finish(1, epoch: first.epoch)
+        starts.finish(1, epoch: first.epoch)
+        XCTAssertTrue(starts.inFlight.isEmpty)
+        XCTAssertFalse(starts.begin(1).joined, "once it's answered, the same id starts afresh")
+    }
+
+    func testAStaleWatchStartsEndLeavesTheNewerOne() {
+        var starts = WatchDirectBroker.StartLedger()
+        let first = starts.begin(1)
+        let newer = starts.begin(2)
+        starts.finish(1, epoch: first.epoch)
+        XCTAssertTrue(starts.owns(newer.epoch))
+        XCTAssertEqual(starts.inFlight, [2: newer.epoch])
+    }
+
     func testAFarWatchCallsDashboardGoesWhenItEndsWithConduitOffScreen() {
         let suite = "watch-far-end-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

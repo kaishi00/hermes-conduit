@@ -85,11 +85,38 @@ final class WatchDirectBroker {
     /// When the running call's last grant ends.
     private var grantExpiresAt: Date?
     private var bridge: GeminiLiveToolBridge?
-    private var preparing: (callID: UInt32, epoch: UInt64, task: Task<WatchVoiceWire.Message, Never>)?
-    /// Counts starts, so a start knows whether it still owns `preparing`:
-    /// a re-sent id that re-armed it after a newer call cleared it is a
-    /// different start (#3528 review).
-    private var startEpoch: UInt64 = 0
+    /// The starts under way (#3534's reviews): which call each is for, and
+    /// which is the latest, the one a far start must still be to go on.
+    private var starts = StartLedger()
+    private var startTasks: [UInt64: Task<WatchVoiceWire.Message, Never>] = [:]
+
+    /// Watch starts as numbers, so their rules can be tested on their own.
+    /// A start asked for again with the same call id (the Watch's request
+    /// timed out) joins the one still under way for it, whichever call is
+    /// latest now, so one call is never prepared twice. A new one becomes
+    /// the latest; a far start that waited for its dashboard goes on only
+    /// while it still is.
+    struct StartLedger: Equatable {
+        struct Latest: Equatable { var callID: UInt32; var epoch: UInt64 }
+        private(set) var latest: Latest?
+        private(set) var inFlight: [UInt32: UInt64] = [:]
+        private var lastEpoch: UInt64 = 0
+
+        mutating func begin(_ id: UInt32) -> (epoch: UInt64, joined: Bool) {
+            if let epoch = inFlight[id] { return (epoch, true) }
+            lastEpoch &+= 1
+            inFlight[id] = lastEpoch
+            latest = Latest(callID: id, epoch: lastEpoch)
+            return (lastEpoch, false)
+        }
+
+        func owns(_ epoch: UInt64) -> Bool { latest?.epoch == epoch }
+
+        mutating func finish(_ id: UInt32, epoch: UInt64) {
+            if inFlight[id] == epoch { inFlight[id] = nil }
+            if latest?.epoch == epoch { latest = nil }
+        }
+    }
     /// The last ended call's grant revoke, which a far dashboard is let go
     /// of only after.
     private var lastRevoke: Task<Void, Never>?
@@ -172,16 +199,20 @@ final class WatchDirectBroker {
         return (parts.profile, parts.dashboardID)
     }
 
-    /// The start for `id`: the one already preparing when the Watch asks
-    /// again (its request timed out), so it gets the same answer, or a new
-    /// one on the bot's dashboard.
+    /// The start for `id`: the one still under way for it when the Watch
+    /// asks again, so it gets the same answer, or a new one on the bot's
+    /// dashboard.
     private func preparingStart(_ id: UInt32, profile: String?, _ start: @escaping (String?) async -> WatchVoiceWire.Message) -> (Task<WatchVoiceWire.Message, Never>, UInt64) {
-        if let preparing, preparing.callID == id { return (preparing.task, preparing.epoch) }
-        startEpoch &+= 1
-        let epoch = startEpoch
+        let (epoch, joined) = starts.begin(id)
+        if joined, let task = startTasks[epoch] { return (task, epoch) }
         let task = Task { await self.onChosenDashboard(id, epoch: epoch, profile: profile, start) }
-        preparing = (id, epoch, task)
+        startTasks[epoch] = task
         return (task, epoch)
+    }
+
+    private func startEnded(_ id: UInt32, epoch: UInt64) {
+        starts.finish(id, epoch: epoch)
+        startTasks[epoch] = nil
     }
 
     /// Runs a start on the dashboard of the bot it names: another combined
@@ -197,10 +228,9 @@ final class WatchDirectBroker {
         appState.farCallStartsInFlight[far, default: 0] += 1
         let answer: WatchVoiceWire.Message
         if let runtime = await appState.watchFarRuntimeReaching(far, timeout: Self.connectWait) {
-            // A newer start took over while this one waited for its
-            // dashboard (another call, or the same id asked again after
-            // one): this one doesn't end it.
-            if preparing?.epoch == epoch {
+            // A newer call's start took over while this one waited for
+            // its dashboard: this one doesn't end it.
+            if starts.owns(epoch) {
                 answer = await appState.actAcrossAwaits(onRuntime: runtime) { await start(chosen.profile) }
             } else {
                 answer = .callRefused(callID: id, reason: WatchVoiceStartFailure.ended)
@@ -277,7 +307,7 @@ final class WatchDirectBroker {
             Task {
                 let message = await task.value
                 answer(message)
-                if self.preparing?.epoch == epoch { self.preparing = nil }
+                self.startEnded(id, epoch: epoch)
                 end()
             }
         case .bridgeStart(let id, let version, let engine, let ring, let profile):
@@ -298,7 +328,7 @@ final class WatchDirectBroker {
             Task {
                 let message = await task.value
                 answer(message)
-                if self.preparing?.epoch == epoch { self.preparing = nil }
+                self.startEnded(id, epoch: epoch)
                 end()
             }
         case .grokStart(let id, let version, let ring, let profile):
@@ -315,7 +345,7 @@ final class WatchDirectBroker {
             Task {
                 let message = await task.value
                 answer(message)
-                if self.preparing?.epoch == epoch { self.preparing = nil }
+                self.startEnded(id, epoch: epoch)
                 end()
             }
         case .localLiveStart(let id, let version, let ring, let profile):
@@ -328,7 +358,7 @@ final class WatchDirectBroker {
             Task {
                 let message = await task.value
                 answer(message)
-                if self.preparing?.epoch == epoch { self.preparing = nil }
+                self.startEnded(id, epoch: epoch)
                 end()
             }
         case .directToken(let id):
