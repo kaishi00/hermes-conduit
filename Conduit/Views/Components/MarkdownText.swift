@@ -1239,13 +1239,18 @@ enum InlineMarkdownContent {
         // fragment so definitions never surface as text.
         // A reply's text tags (`<mark>`, a colored `<span>`…) go to
         // Foundation as marks and come back as their styles (ReplyHTML).
-        let marked = ReplyHTML.marking(source)
-        let source = marked?.text ?? source
+        // A web picture's address goes to Foundation as a mark too, since it
+        // drops the address of a picture inside a link (InlinePictureMarks).
+        let pictures = InlinePictureMarks.marking(source)
+        let pictured = pictures?.text ?? source
+        let marked = ReplyHTML.marking(pictured)
+        let source = marked?.text ?? pictured
         var attributed = (try? AttributedString(
             markdown: references.markdownForParsing(references.keepsLineBreaks ? keepingLineBreaks(source) : source),
             options: .init(interpretedSyntax: .full)
         )) ?? AttributedString(source)
         if let marked { attributed = ReplyHTML.applying(marked.styles, to: attributed) }
+        if let pictures { attributed = InlinePictureMarks.applying(pictures.urls, to: attributed) }
         // Foundation draws a hard break as a line separator; a newline is
         // what the reply wrote and what selection copies. One walk, so a
         // paragraph of many short lines stays linear.

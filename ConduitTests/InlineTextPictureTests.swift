@@ -91,6 +91,32 @@ final class InlineTextPictureTests: XCTestCase {
         XCTAssertEqual(pictures(in: text).map(\.picture.altText), ["A", "B"])
     }
 
+    func testAPictureWithNoAltTextBesideALinksWordsStillDraws() {
+        let text = bridged("[![](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes)")
+        XCTAssertEqual(text.string, "\u{FFFC} Open in T3")
+        XCTAssertEqual(pictures(in: text).first?.picture.altText, "")
+    }
+
+    func testAPictureWithNoAltTextOutsideALinkLeavesNothingBehind() {
+        XCTAssertEqual(bridged("See ![](https://example.com/chart.png) here").string, "See  here")
+    }
+
+    func testAPictureInCodeStaysAsWritten() {
+        let source = "`[![T3](https://app.t3.codes/favicon-32x32.png) Open](https://app.t3.codes)`"
+        XCTAssertEqual(bridged(source).string, "[![T3](https://app.t3.codes/favicon-32x32.png) Open](https://app.t3.codes)")
+    }
+
+    func testFoundationGetsThePicturesAddressBackInsideALink() {
+        let parsed = InlineMarkdownContent.attributed(
+            source: "[![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes)",
+            references: .empty
+        )
+        XCTAssertEqual(String(parsed.characters), "T3 Open in T3")
+        let run = parsed.runs.first { $0.imageURL != nil }
+        XCTAssertEqual(run?.imageURL, icon)
+        XCTAssertNotNil(run?.link)
+    }
+
     func testCopyGivesTheAltTextInThePicturesPlace() {
         let text = bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes)")
         let copied = MarkdownProseRun.copyableText(text)

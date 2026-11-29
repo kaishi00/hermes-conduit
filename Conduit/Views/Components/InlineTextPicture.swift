@@ -271,3 +271,89 @@ extension UITextView {
         }
     }
 }
+
+/// Foundation's Markdown parse drops a picture's address when the picture
+/// sits inside a link: `[![T3](…) Open in T3](…)` comes back as the link's
+/// words "T3 Open in T3", with no `imageURL`. So each web picture in a
+/// text is a mark in the text Foundation parses, its alt text between an
+/// opening mark naming it and a closing mark, and gets its address back as
+/// `imageURL` once parsed (as ReplyHTML marks a reply's text tags).
+enum InlinePictureMarks {
+    private static let openBase: UInt32 = 0xF100
+    private static let maximum = 0x700
+    private static let closeMark: Character = "\u{F8F1}"
+    /// Stands in for an empty alt text, so the picture has a character to
+    /// draw in; dropped where no link draws it.
+    static let emptyAlt: Character = "\u{2060}"
+    private static let picture = try! NSRegularExpression(
+        pattern: #"!\[([^\]\n]*)\]\((https?://[^\s)]+)(?:\s+"[^"\n]*")?\)"#
+    )
+
+    /// `source` with each web picture marked, and the address each names;
+    /// nil when it has none.
+    static func marking(_ source: String) -> (text: String, urls: [URL])? {
+        guard source.contains("![") else { return nil }
+        // Text already holding a mark's character would be read as one.
+        guard !source.unicodeScalars.contains(where: {
+            (openBase..<openBase + UInt32(maximum)).contains($0.value) || $0 == closeMark.unicodeScalars.first!
+        }) else { return nil }
+        let ns = source as NSString
+        let code = ReplyHTML.codeSpans(in: source)
+        var urls: [URL] = []
+        var replacements: [(range: NSRange, mark: String)] = []
+        for match in picture.matches(in: source, range: NSRange(location: 0, length: ns.length)) {
+            if code.contains(where: { NSLocationInRange(match.range.location, $0) }) { continue }
+            // `\![…](…)` is written as text.
+            if match.range.location > 0, ns.character(at: match.range.location - 1) == 0x5C { continue }
+            guard urls.count < maximum, let url = URL(string: ns.substring(with: match.range(at: 2))) else { continue }
+            let alt = ns.substring(with: match.range(at: 1))
+            let open = String(Character(Unicode.Scalar(openBase + UInt32(urls.count))!))
+            replacements.append((match.range, open + (alt.isEmpty ? String(emptyAlt) : alt) + String(closeMark)))
+            urls.append(url)
+        }
+        guard !urls.isEmpty else { return nil }
+        let result = NSMutableString(string: source)
+        for replacement in replacements.reversed() {
+            result.replaceCharacters(in: replacement.range, with: replacement.mark)
+        }
+        return (result as String, urls)
+    }
+
+    /// `attributed` without its marks, each picture's alt text carrying its
+    /// address as `imageURL`.
+    static func applying(_ urls: [URL], to attributed: AttributedString) -> AttributedString {
+        let characters = attributed.characters
+        var result = AttributedString()
+        var current: Int?
+        var segmentStart = characters.startIndex
+        var index = characters.startIndex
+        func flush(upTo end: AttributedString.Index) {
+            guard segmentStart < end else { return }
+            var piece = AttributedString(attributed[segmentStart..<end])
+            if let current, current < urls.count {
+                // An empty alt text outside a link has nothing to draw.
+                if String(piece.characters) == String(emptyAlt), piece.runs.allSatisfy({ $0.link == nil }) { return }
+                piece.imageURL = urls[current]
+            }
+            result.append(piece)
+        }
+        while index < characters.endIndex {
+            let next = characters.index(after: index)
+            let character = characters[index]
+            if let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1 {
+                if scalar.value >= openBase, scalar.value < openBase + UInt32(maximum) {
+                    flush(upTo: index)
+                    current = Int(scalar.value - openBase)
+                    segmentStart = next
+                } else if character == closeMark {
+                    flush(upTo: index)
+                    current = nil
+                    segmentStart = next
+                }
+            }
+            index = next
+        }
+        flush(upTo: characters.endIndex)
+        return result
+    }
+}

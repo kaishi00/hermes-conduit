@@ -713,7 +713,7 @@ struct SelectableTextView: UIViewRepresentable {
             let range = NSRange(run.range, in: value)
             guard range.length > 0 else { continue }
             if let url = run.imageURL, run.link != nil, InlineTextPictures.canDraw(url) {
-                let alt = String(value[run.range].characters)
+                let alt = String(value[run.range].characters.filter { $0 != InlinePictureMarks.emptyAlt })
                 // Alt text with its own styles comes as several runs.
                 if let last = pictures.last, last.url == url, NSMaxRange(last.range) == range.location {
                     pictures[pictures.count - 1] = (NSUnionRange(last.range, range), url, last.alt + alt)
