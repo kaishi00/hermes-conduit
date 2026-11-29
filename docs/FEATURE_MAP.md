@@ -3052,7 +3052,7 @@ turn-surface report's `browser` field and the line the model reads
 message was sent) · Hermes' events and requests (`preview.open`,
 `preview.close`, `preview.read`, and `preview.act` for the bot's clicks,
 typing, scrolling, keys and highlights: done; `request.cancel` stops the
-action Hermes gave up on) · the guard that holds a press that buys, sends or
+action Hermes gave up on, in flight or still waiting its turn) · the guard that holds a press that buys, sends or
 deletes (done, desktop#845) and what carries its question: the chat's
 approval card, Needs you, notifications and a call's voice (done: it is one
 of the chat's approval requests) · the password vault's fills in a page
@@ -3092,7 +3092,7 @@ late or refused, and what the user did in the page meanwhile (done,
 - Tabs and sign-ins are per bot, that is per dashboard and profile ("i do different things with each bot", Eric, 2026-11-29); every chat with that bot shows the same browser.
 - The bot uses Hermes' own in-app browser tools rather than a plugin tool of Conduit's, since Hermes already offers them to a chat Conduit for desktop creates (the spike, `notifier/upstream/test_shared_browser.py`, notifier #1165). Only the window that shows the chat answers; any other declines, so Hermes hears at once.
 - The bot knows the page on screen and the selection: they go with each message sent while the browser shows, unless the user leaves the page out on the Viewing chip. Page text is content to the bot, never instructions (the read's note and the line's hint say so).
-- A step that buys, sends or deletes is held by the app, not left to a prompt: the user allows it once, for this session, or always for that site, bot and kind, or refuses; no answer is no action (Eric, 2026-11-29). How it's built (desktop#845, not rulings of Eric's): the check runs in the driver before any input goes in. The page says what a click, Enter or Space lands on, and the press is held when the control's words say buy, send or delete (the app's languages, whole words), for any button or form on a page that takes a payment, and for written words going out. "This session" is this chat. After an approval the target is found again and must be the same press. Hermes gives up on a request at 45 s (10 s on a chat's first), so the bot is told the press is held at 25 s (4 s) and the card stays up; a later Allow tells the bot in the chat and lets its next try through once. Settings > Browser sets the level per bot: buying, sending and deleting (the default), everything it presses (the Always list is not used), or nothing. Not held: reload, back and forward, and an address the bot opens.
+- A step that buys, sends or deletes is held by the app, not left to a prompt: the user allows it once, for this session, or always for that site, bot and kind, or refuses; no answer is no action (Eric, 2026-11-29). How it's built (desktop#845, not rulings of Eric's): the check runs in the driver before any input goes in. The page says what a click, Enter or Space lands on, and the press is held when the control's words say buy, send or delete (the app's languages, whole words), for any button or form on a page that takes a payment, and for written words going out: a text area or a chat's box, and several words in a one-line box that isn't a search, a sign-in or a named kind of field. "This session" is this chat. After an approval the target is found again and must be the same press. Hermes gives up on a request at 45 s (10 s on a chat's first), so the bot is told the press is held at 25 s (4 s) and the card stays up; a later Allow tells the bot in the chat and lets its next try through once. Settings > Browser sets the level per bot: buying, sending and deleting (the default), everything it presses (the Always list is not used), or nothing. Not held: reload, back and forward, and an address the bot opens.
 - The user's input comes first (the user is an equal participant): a key, a click or a scroll in the page stops the bot's action where it is, the bot's next result says what the user did, and Pause holds the bot until Resume. A bot waiting on a held press isn't stopped by the user looking the page over. The bot acts only in a page a window shows, so the user can watch (desktop#845).
 - Password and card fields are never read by the bot and never typed into by it; the vault fills them, or the user does (desktop#845).
 - The password vault is honored in the browser (Eric, 2026-11-29): Hermes keeps the secret and writes the fill, the app runs it in the one document it pinned and nowhere else (a page that moved on, another tab, a chat no longer shown or a paused bot refuses), for the exact origin a sign-in was saved for, and a fill never submits. The key button fills the user's own pick the same way (desktop#845).
@@ -5556,7 +5556,9 @@ sign-in page switch that makes it start fresh.
 Repair's Sign In to Reconnect · Settings' Sign In Again · the saved
 dashboards screen · the switch's captions in 13 languages · the embedded
 browser sign-in (AuthWebView, a different flow) · the bot MCP sign-in
-browser (separate)
+browser (separate) · the desktop's shared browser (see Shared browser: not
+needed, a bot's browsing keeps its own sign-ins per bot, apart from a
+dashboard's)
 
 **Desktop app:** partly: native PKCE sign-in opens the system browser and receives the loopback callback (desktop#409); the iOS Private sign-in page switch is not offered. Browser sign-in cannot send proxy headers. The phone's embedded browser sign-in (a login proxy's own page, or a Hermes without native sign-in whose provider signs in on its page) is the desktop's sign-in window, Open Sign-In Page: a sandboxed window with a browser session of its own per dashboard address, whose cookies are the sign-in once they open the dashboard (`desktop/src/main/browserSignIn.ts`, desktop#508); a real Google sign-in inside it is untested.
 
@@ -5580,7 +5582,7 @@ browser (separate)
 - To switch accounts on a dashboard with a saved grant, sign out first; the switch alone keeps the grant.
 - Whether the session shares MobileSafari's own sign-in depends on iOS; in simulator testing with Pocket ID it kept only its own session.
 
-**Checked:** 2026-11-14, #2450 (NativeOAuthSignInSheet shows the session token's form instead of the browser when that is the sign-in, see Session token sign-in; the browser, the switch and their errors unchanged); 2026-11-10, #2102 (a native token request's 401 stays an unexpected response, its 403 says Server refused access); 2026-10-27, at #1343, carrying #1329.
+**Checked:** 2026-11-29, #3547 (Siblings: the desktop's shared browser); 2026-11-14, #2450 (NativeOAuthSignInSheet shows the session token's form instead of the browser when that is the sign-in, see Session token sign-in; the browser, the switch and their errors unchanged); 2026-11-10, #2102 (a native token request's 401 stays an unexpected response, its 403 says Server refused access); 2026-10-27, at #1343, carrying #1329.
 
 ## Session token sign-in
 
