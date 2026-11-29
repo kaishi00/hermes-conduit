@@ -10260,21 +10260,26 @@ message
 Where a chat came from: Hermes' `source` on each session row, which Conduit
 files under a source (`SessionSource`) for the row's icon and the Chats
 filter's Sources section. Cron runs and the sessions that aren't chats are
-kept out of the chats list (see Kanban workers' transcripts).
+kept out of the chats list (see Kanban workers' transcripts). Filter ▸
+Sources ▸ Show in Chats leaves the sources you untick out of the list, per
+dashboard and profile (issue 3483).
 
-**Siblings:** the V2 Chats row icon and the Sources filter · the iPad and Mac
+**Siblings:** the V2 Chats row icon and the Sources filter · Show in Chats
+(hidden sources) and the chip and empty list that name them · Sync across
+devices (`app.hidden_chat_sources`) · README.md · the iPad and Mac
 list (same view) · the older sidebar's source filters · All profiles · the
 saved chat list and offline copies (they store the source) · CarPlay's chat
 list (a speech bubble for every messaging source) · the notifier's messaging
 group for reply notifications (`notifier/reply_sources.py`, the same Hermes
 platform list) · the chat header (shows no source)
 
-**Desktop app:** has it: a badge on each platform's row and Sources in the Filter menu, any number at once, offering the sources the chats shown come from (desktop#68, desktop#269, desktop#275, `desktop/src/renderer/src/state/chatSources.ts`).
+**Desktop app:** has it: a badge on each platform's row and Sources in the Filter menu, any number at once, offering the sources the chats shown come from (desktop#68, desktop#269, desktop#275, `desktop/src/renderer/src/state/chatSources.ts`), and Show in Chats with the phone's rulings, kept on this computer per dashboard and profile (`desktop/src/renderer/src/components/ChatFilterMenu.tsx`, desktop#788).
 
 **Code**
 - Sources and their names, icons and colors: `Conduit/Models/Models.swift` (SessionSource, gatewayPlatforms)
 - Filing a row: `Conduit/Services/HermesClient.swift` (MessageNormalizer.classifySource), `Conduit/Services/AppState+Voice.swift` (sessionCategory)
 - Filter order: `Conduit/Services/AppState+Connection.swift` (defaultSessionFilterOrder), `Conduit/Services/AppState+Profiles.swift` (normalizedSessionFilterOrder)
+- Hidden sources: `Conduit/Models/ChatListSections.swift` (HiddenChatSources: isOffered, Choice, hides), `Conduit/Views/V2/V2ChatsView.swift` (sourcesShownMenu, hideableSources, hiddenSources, uncachedFilterRows, selectionTitles), `Conduit/Services/AppState+SyncedPreferences.swift` (hiddenChatSourcesSlot), `Conduit/Services/AppState+PinnedChatOrder.swift` (forgetDashboardLists, dashboardScopedSyncKeys), `ConduitTests/ChatListSectionsTests.swift` (testHiddenChatSourcesArePerProfileAndSparePinnedWaitsAndChosenSources)
 - Filters and icons: `Conduit/Views/V2/V2ChatsView.swift` (sourceFilters, sourceRows), `Conduit/Views/V2/V2SessionRow.swift` (V2SessionIcon), `Conduit/Views/SidebarView.swift` (availableSources)
 - Saved copies: `Conduit/Services/OfflineChatCache.swift` (OfflineCachedSession.source, SavedChatList: rows keep the source they were filed under)
 - CarPlay: `Conduit/CarPlay/CarPlayBrowseTemplates.swift` (chatSymbol)
@@ -10286,12 +10291,14 @@ platform list) · the chat header (shows no source)
 - A source added to the filter order takes its default place after the source before it in a saved order, as Voice and Cron did, so the new platforms follow Telegram wherever the user moved it.
 - Chats Conduit starts are Hermes `desktop` sessions, the same as Hermes Desktop's, and aren't a source of their own: a chat started on either side resumes on the other and is listed where Desktop users expect it (2026-10-31, Eric, issue #1561).
 
+- Filter ▸ Sources ▸ Show in Chats hides sources the way Filter ▸ Projects hides projects (Eric, 2026-11-29, issue 3483, #3489): every source ticked to start, kept per dashboard and profile and synced, hidden in the app rather than through `exclude_sources=`. Conduit's own chats, Voice, Voice Jobs and Scheduled aren't offered. A pinned chat, a search, Needs approval's waits and the source's own filter still reach a hidden source's chats; the chip names it and its × shows them again, and an empty list it caused says where to tick them. All with several profiles doesn't offer it, and each row follows its own profile's choice there, another combined dashboard's rows theirs.
+
 **Open gaps**
 - The chat header shows no source; only the row icon does.
 - A plugin platform Hermes adds after this list shows as Other until it's added here.
 - A saved chat list written before #1572 keeps Other on its platform rows until the live list replaces it: a saved row keeps no raw Hermes source, as in Kanban workers' transcripts.
 
-**Checked:** 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2278 (the code it lists moved out of AppState.swift, issue 828); 2026-11-10, #2163 (Siri, Spotlight and Send to Hermes' chat picker read the widget snapshot, so they leave out what it does; nothing here changed); 2026-10-31, #1572 (every gateway platform named, issue #1561).
+**Checked:** 2026-11-29, #3489 (hidden sources, issue 3483; siblings: the older sidebar and the chat pickers don't follow it, as with hidden projects; Desktop desktop#788); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2278 (the code it lists moved out of AppState.swift, issue 828); 2026-11-10, #2163 (Siri, Spotlight and Send to Hermes' chat picker read the widget snapshot, so they leave out what it does; nothing here changed); 2026-10-31, #1572 (every gateway platform named, issue #1561).
 
 ## Kanban workers' transcripts
 
