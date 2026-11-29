@@ -233,6 +233,7 @@ struct VoiceSettingsView: View {
     @AppStorage(ReadAloudSpeed.preferenceKey) private var readAloudSpeedRaw = ReadAloudSpeed.normal.rawValue
     @AppStorage(ReadRepliesAloud.preferenceKey) private var readsRepliesAloud = false
     @AppStorage("conduit.voice.settingsAdvancedExpanded") private var advancedExpanded = false
+    @Environment(\.settingsLanding) private var settingsLanding
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let spokenStopPhrases: [String]
     let spokenEndConversationPhrases: [String]
@@ -440,6 +441,14 @@ struct VoiceSettingsView: View {
         // lives under Advanced.
         .onChange(of: classicSpeechNeedsAttention, initial: true) { _, needsAttention in
             if needsAttention { advancedExpanded = true }
+        }
+        // Settings search: a setting that isn't drawn once the page is up
+        // is under Advanced (or another voice mode's), so Advanced opens.
+        .task(id: settingsLanding.map(ObjectIdentifier.init)) {
+            guard let landing = settingsLanding, !advancedExpanded else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, landing.target != landing.anchors.first else { return }
+            withAnimation(.snappy) { advancedExpanded = true }
         }
         // A profile switch or an app language change re-renders the host
         // with other lists.

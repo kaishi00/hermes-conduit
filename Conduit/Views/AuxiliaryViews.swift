@@ -588,6 +588,14 @@ struct ProfileSettingField: Identifiable {
     /// load shows it anyway.
     var requiresSchema = false
     var id: String { key }
+    /// What its picker offers, so Settings search finds it by a choice.
+    var choices: [String] {
+        switch control {
+        case .options(let options, _): return options
+        case .labeledOptions(let options, _): return options.map(\.label)
+        default: return []
+        }
+    }
 
     /// The field as this gateway's schema describes it: nil when the schema
     /// lacks a key it requires, and an empty choice list filled from the

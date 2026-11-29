@@ -59,6 +59,12 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(SettingsSearch.cardResults(pageTitles: [:]).isEmpty)
     }
 
+    func testARowIsFoundByTheChoicesItsPickerOffers() {
+        let results = SettingsSearch.cardResults(pageTitles: [.appearance: "Appearance"])
+        let found = SettingsSearch.search(results, query: AppLocalization.string("Dark"))
+        XCTAssertTrue(found.contains { $0.label == AppLocalization.string("Theme") && $0.page == .appearance })
+    }
+
     func testLandingTakesTheSettingAsSoonAsItIsDrawn() {
         let landing = SettingsLanding(page: .voice, anchors: ["Wake phrase", "Voice mode"])
         landing.drew("Voice mode")

@@ -45,11 +45,11 @@ class SettingsSearchIndexTests(unittest.TestCase):
         self.fail(f"no card “{title}” on .{page}")
 
     def test_cards_and_their_rows_are_found(self):
-        page, title, within, rows = self.card("voice", "Conversation")
+        page, title, within, rows, _choices = self.card("voice", "Conversation")
         self.assertIn(("Push to talk", None), rows)
         self.assertEqual(within, ())
         # A card on a page a row opens names the card the row is in.
-        _page, _title, within, _rows = self.card("chat", "Suggested replies")
+        _page, _title, within, _rows, _choices = self.card("chat", "Suggested replies")
         self.assertEqual([w[0] for w in within], ["Predictive"])
 
     def test_what_a_page_presents_over_itself_is_left_out(self):
@@ -59,8 +59,42 @@ class SettingsSearchIndexTests(unittest.TestCase):
 
     def test_string_titles_are_shown_as_written(self):
         # ConduitSettingsSection takes a String: a bare literal isn't a key.
-        _page, title, _within, _rows = self.card("about", "Hermes Conduit")
+        _page, title, _within, _rows, _choices = self.card("about", "Hermes Conduit")
         self.assertEqual(title[1], self.index.VERBATIM)
+
+    def test_rows_in_helpers_menu_pickers_and_choices_are_found(self):
+        # Read Aloud's voice row is a ConduitMenuPicker in a helper property.
+        _page, _title, _within, rows, _choices = self.card("voice", "Read Aloud")
+        self.assertIn(("Speaking voice", "voice"), rows)
+        _page, _title, _within, _rows, choices = self.card("appearance", "Theme")
+        self.assertEqual(choices[("Theme", None)], [("Dark", None), ("Light", None), ("System", None)])
+
+    def test_the_parser_reads_menu_pickers_choices_and_helpers(self):
+        source = '''
+struct Page: View {
+    var body: some View {
+        ConduitSettingsSection(title: "Card", symbol: "a", tint: .red) {
+            Picker("Look", selection: $look) { Text("Dark").tag(1); Text(verbatim: "Plain").tag(2) }
+            extraRow
+        }
+    }
+    private var extraRow: some View {
+        ConduitMenuPicker(value: v, choices: [(id: 1, title: AppLocalization.string("First", table: .voice))], onSelect: { _ in }) {
+            Text(verbatim: AppLocalization.string("Menu row", table: .voice))
+        }
+    }
+}
+'''
+        i = self.index
+        card = i.sections_in(source, 0, len(source))[0]
+        self.assertEqual(i.controls_in(source, card[1], card[2]), [("Look", None)])
+        self.assertEqual(i.choices_in(source, card[1], card[2]), {("Look", None): [("Dark", None), ("Plain", i.VERBATIM)]})
+        helpers = i.helpers_in(source, 0, len(source))
+        spans = i.row_spans(source, card[1], card[2], helpers, [card])
+        rows = [r for a, b in spans for r in i.controls_in(source, a, b)]
+        self.assertEqual(rows, [("Look", None), ("Menu row", "voice")])
+        a, b = helpers["extraRow"]
+        self.assertEqual(i.choices_in(source, a, b), {("Menu row", "voice"): [("First", "voice")]})
 
     def test_the_parser_reads_nesting_presentations_and_links(self):
         source = '''

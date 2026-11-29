@@ -25,12 +25,14 @@ enum SettingsSearch {
 
     /// A card on a Settings page: its title, the cards it's drawn inside
     /// (outermost first: a card on a page one of their rows opens, too), and
-    /// the labels of its rows.
+    /// the labels of its rows, with the choices a row's picker offers where
+    /// they're written out.
     struct Card {
         let page: SettingsDestination
         let title: Words
         let within: [Words]
         let rows: [Words]
+        var choices: [Words: [Words]] = [:]
     }
 
     /// One thing the field can find.
@@ -102,11 +104,16 @@ enum SettingsSearch {
             let anchors = [title] + within.reversed() + (fallback.map { [$0] } ?? [])
             let place = [pageTitle] + within
             let path = ([String(describing: card.page)] + within + [title]).joined(separator: "›")
-            results.append(Result(id: "card:" + path, label: title, place: place, page: card.page, homeRow: nil, anchors: anchors))
+            // A row named like its card (Theme's picker) is the card's result,
+            // found by its choices too.
+            let ownRow = card.rows.first { $0.text == title }
+            let ownChoices = ownRow.flatMap { card.choices[$0] }?.map(\.text) ?? []
+            results.append(Result(id: "card:" + path, label: title, place: place, page: card.page, homeRow: nil, anchors: anchors, words: ownChoices))
             for row in card.rows {
                 let label = row.text
                 guard label != title else { continue }
-                results.append(Result(id: "row:" + path + "›" + label, label: label, place: place + [title], page: card.page, homeRow: nil, anchors: anchors))
+                let choices = (card.choices[row] ?? []).map(\.text)
+                results.append(Result(id: "row:" + path + "›" + label, label: label, place: place + [title], page: card.page, homeRow: nil, anchors: anchors, words: choices))
             }
         }
         return results
@@ -130,7 +137,7 @@ enum SettingsSearch {
                     page: page,
                     homeRow: nil,
                     anchors: [field.label] + (section.title.map { [$0] } ?? []),
-                    words: [field.help]
+                    words: [field.help] + field.choices
                 )
             }
         }

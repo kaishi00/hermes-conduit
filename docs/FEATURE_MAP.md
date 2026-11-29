@@ -1168,7 +1168,7 @@ Settings' layout)
 **Desktop app:** has it (desktop#822): the field under Settings' title, a results card in place of Settings home, each result opening its page on the row, marked, with focus on its control.
 
 **Code**
-- The phone's field, results, matching and landing: `Conduit/Views/SettingsSearch.swift`; home's rows and the config pages' fields as results, and the pages opened on a result: `Conduit/Views/AuxiliaryViews.swift` (SettingsHome, SettingsView, ConduitSettingsSection, ProfileConfigSettingsPage)
+- The phone's field, results, matching and landing: `Conduit/Views/SettingsSearch.swift`; home's rows and the config pages' fields as results, and the pages opened on a result: `Conduit/Views/AuxiliaryViews.swift` (SettingsHome, SettingsView, ConduitSettingsSection, ProfileConfigSettingsPage); Voice opening Advanced for a result under it: `Conduit/Views/VoiceSettingsView.swift`
 - The phone's index of every card on the Settings pages, generated: `Conduit/Views/SettingsSearchIndex.swift`, from `scripts/settings_search_index.py`, checked by `scripts/tests/test_settings_search_index.py`; matching and landing: `ConduitTests/SettingsSearchTests.swift`
 
 **Rulings**
@@ -1177,10 +1177,11 @@ Settings' layout)
 - Opening a result opens its page, scrolls to the row, marks it for a moment (still with reduced motion) and moves focus to its control, so a screen reader reads the setting and the keyboard is on it. A row that isn't drawn (another voice mode's, a switch that's off) lands on the setting that reveals it. Back comes back to the results (2026-11-29, desktop#822).
 - The index can't drift from the rows: each entry names an anchor its row carries, pages built from data (the config pages) index themselves, and a test fails on an entry with no row, an anchor with no entry, or a new row whose label no entry knows (2026-11-29, desktop#822).
 - On the phone the field is Settings home's own, at the top of the page in either layout, not pageSearchable (Search on a page under the tabs): home's navigation bar is hidden, and the field stays with the list it searches (2026-11-29, #3533).
-- On the phone a result lands on the card the setting is in (a config page's field on its own row), marked, with VoiceOver on the card's header; a card that isn't drawn (another voice mode's, one on a page a row opens) lands on the card around it, or on Voice mode. Its index is read from the pages' sources (each page's cards by title, the cards inside them, their rows' labels), leaving out what a page presents over itself, so a card added to a page is found once the generator is rerun, and Linux CI fails until it is (2026-11-29, #3533).
+- On the phone a result lands on the card the setting is in (a config page's field on its own row), marked, with VoiceOver on the card's header; a card that isn't drawn (another voice mode's, one on a page a row opens) lands on the card around it, or on Voice mode; a card under Voice's Advanced opens Advanced first. Its index is read from the pages' sources (each page's cards by title, the cards inside them, their rows' labels, rows built in a helper of the page's, and the choices a picker offers where they're written out), leaving out what a page presents over itself, so a card added to a page is found once the generator is rerun, and Linux CI fails until it is (2026-11-29, #3533).
 
 **Open gaps**
 - The phone's landing (the scroll, the mark, VoiceOver's move to the card) is checked in tests and by reading the source, not yet on a simulator or a device (#3533).
+- On the phone, choices built from data (a provider or voice list, Hermes' own options on a page read from it) don't find their row; written-out choices and the config pages' options do (#3533).
 
 **Checked:** 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 
