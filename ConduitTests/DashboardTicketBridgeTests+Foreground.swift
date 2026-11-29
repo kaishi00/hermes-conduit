@@ -75,17 +75,18 @@ extension DashboardTicketBridgeTests {
         XCTAssertEqual(bridge.writesSent, 2, "counted as it started and as it ended")
     }
 
-    /// A write without the page sends no Origin: the gateway's Webapp
-    /// admits a native client's cookie write without one, and refuses one
-    /// whose Origin isn't webapp.public_url.
-    func testAWriteWithoutThePageSendsNoOrigin() async throws {
+    /// The socket ticket minted without the page sends no Origin: the
+    /// gateway's Webapp admits a native client's cookie write without one,
+    /// and refused the address it was sent to unless it matched
+    /// webapp.public_url.
+    func testATicketWithoutThePageSendsNoOrigin() async throws {
         let bridge = DashboardTicketBridge(
             baseURL: "https://hermes.example.com",
             dashboardID: UUID(),
             readinessPollAttempts: 2,
             readinessPollInterval: .milliseconds(10)
         )
-        bridge.webViewCanRun = { true }
+        bridge.webViewCanRun = { false }
         bridge.backgroundIssuedCookies = [try XCTUnwrap(HTTPCookie(properties: [
             .name: "session", .value: "s", .domain: "hermes.example.com", .path: "/",
         ]))]
@@ -94,12 +95,14 @@ extension DashboardTicketBridgeTests {
             sent.append(request)
             let url = try XCTUnwrap(request.url)
             let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
-            return (Data(#"{"ok":true}"#.utf8), response)
+            return (Data(#"{"ticket":"t"}"#.utf8), response)
         }
         addTeardownBlock { @MainActor in bridge.invalidate() }
 
-        _ = try await bridge.requestJSONWithoutPage(path: "/api/auth/ws-ticket", method: "POST", body: [:])
+        let ticket = try await bridge.mintTicket()
+        XCTAssertEqual(ticket, "t")
         let request = try XCTUnwrap(sent.first)
+        XCTAssertEqual(request.url?.path, "/api/auth/ws-ticket")
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertNotNil(request.value(forHTTPHeaderField: "Cookie"))
         XCTAssertNil(request.value(forHTTPHeaderField: "Origin"))
