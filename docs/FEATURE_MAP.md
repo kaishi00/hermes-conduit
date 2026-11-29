@@ -285,7 +285,9 @@ scoped to the profile in use.
 **Siblings:** Hermes Desktop's Settings > Passwords & Logins (upstream, the
 reference) · Passwords, logins and codes Hermes asks for (done: a login
 saved from the card lists here, and a manager unlocked here is one the
-card doesn't ask for) · Screens that open on their last answer (done: the
+card doesn't ask for) · Shared browser (done, desktop#845: Conduit for
+desktop's browser fills these sign-ins into its pages, for the bot and from
+its key button) · Screens that open on their last answer (done: the
 page opens on its kept items and sources) · Sheets in Settings' look
 (done: the Add and Unlock sheets) · Settings rows a toggle reveals (done: a
 manager's Unlock or Lock row) · a bot's profile (not needed:
@@ -314,7 +316,7 @@ docs don't describe the vault
 **Open gaps**
 - None.
 
-**Checked:** 2026-11-08, #2001 (changes kept over older reads, issue 1995; Code, Rulings); 2026-11-07, #1952 (the page, its Add and Unlock sheets and the password managers)
+**Checked:** 2026-11-29, #3547 (Siblings: the shared browser's fills); 2026-11-08, #2001 (changes kept over older reads, issue 1995; Code, Rulings); 2026-11-07, #1952 (the page, its Add and Unlock sheets and the password managers)
 
 ## Apps signed in through Nous Portal
 
