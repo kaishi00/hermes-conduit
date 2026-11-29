@@ -7502,6 +7502,42 @@ folder (Whose project page) · VoiceOver · README.md
 
 **Checked:** 2026-11-28, #3484 (New chat in's sheet past eight bots); 2026-11-26, #3345 (issue 1583: profileSection's header, profileShowMoreRow (the other combined dashboards' sections' Show more too) and revealActiveSection follow Opening and closing Chats list sections' toggle rule; what All lists is unchanged); 2026-11-25, #3280 (the other combined dashboards' rows show Running and approval status, and In messages searches their profiles through their kept connections, `farContentSearches`; tested in `SessionContentSearchTests` and `CrossProfilePresentationCacheTests`); 2026-11-25, #3253 (issue 3147: archiving or deleting a row, another profile's included, leaves the YOLO override, cached presentation, resume state and runtime-id mapping under an alternate id another row of that profile on hand lists too (`idsNoOtherChatHereLists`), and a delete on the dashboard on screen leaves the ids another combined dashboard's chat open in place answers to; the chat's own and stored ids always go; tested); 2026-11-24, #3240 (issue 3147: archiving or deleting another profile's row takes the YOLO override, cached presentation and resume state only for ids the dashboard on screen doesn't list when it runs on another combined dashboard, and a call or pinned reply only under the chat's own ids since another profile's rows can't vouch for its alternates; behavior on the screen's dashboard unchanged); 2026-11-16, #2637 (other combined dashboards' chats from every one of their profiles, a failed profile keeping its rows, grouped per dashboard and profile; tested); 2026-11-16, #2634 (other combined dashboards' chats only in All, and grouped by profile under a section per dashboard); 2026-11-16, #2614 (other combined dashboards' chats join the ungrouped list, not Group by profile); 2026-11-13, #2392 (another profile's rows show Running and waits from their own profile's registry, read by name while All is on; the live status gap closed); 2026-11-12, #2269 (the code it lists moved out of AppState.swift, issue 828); 2026-11-09, #2020 (Current only draws the All chip only while All chats is on, and the two profile sheets carry the way between All and one profile); 2026-11-07, #1972 (All's content search asks the profiles at once, issue 1965); 2026-11-05, #1773 (which other profiles' rows show is otherProfileRowsShown, shared with a project page gathering profiles; All is unchanged); 2026-11-04, #1734 (All's poll reads nothing off screen, issue 1728); 2026-11-03, #1701 (`bot-workstreams` merged into main for TestFlight, as its PRs left this entry); 2026-11-01, #1619 (All profiles leaves bot workstreams out, see Bot workstreams); 2026-10-31, #1571.
 
+## Read state across devices
+
+A chat read on one device reads as read on the user's other devices and on
+Conduit for desktop: Conduit writes Hermes' read watermark (`last_read_at`,
+through `PATCH /api/sessions/{id}` with `unread`) whenever it reads a chat,
+and each device counts a chat read once that watermark covers its latest
+activity (issue 3492).
+
+**Siblings:** a chat row's unread dot in the V2 Chats list, the iPad and
+Mac list and the classic drawer · the Unread filter · Mark as read, Mark as
+unread and Mark all read · the chat on screen reading as it goes · another
+combined dashboard's rows (they read Hermes' flag on their own dashboard,
+and already write every read there) · Desktop's own views, read through the
+notifier's `desktop-views` · the dots that follow a chat's (Unread dot on
+projects, the profile strip) · App icon badge · Hermes Desktop and the web
+dashboard, which read the same watermark · README.md
+
+**Desktop app:** has it: an untracked chat opened or marked read writes the watermark, and a watermark covering a row's activity reads it (`desktop/src/renderer/src/state/openChatRead.ts`, `desktop/src/renderer/src/state/chatMarks.ts`, desktop#797).
+
+**Code**
+- When a read goes to Hermes: `Conduit/Services/ChatReadState.swift` (readNeedsSharing, sharedReads, recordServerWrite), `Conduit/Services/AppState+ChatList.swift` (markSessionRead, markSessionsRead, noteActiveChatSeen)
+- Counting another device's read: `Conduit/Services/ChatReadState.swift` (observe)
+- Docs: `README.md` (Features)
+- Tests: `ConduitTests/ChatReadStateTests.swift` (testReadingAnUntrackedChatSharesItOncePerActivity, testAWatermarkWrittenElsewhereReadsTheChatHere)
+
+**Rulings**
+- Every read goes to Hermes, not only a chat Hermes already flags: a chat it never tracked (`last_read_at` NULL) reports read and no other device could follow it. So every chat read in Conduit becomes tracked, and later activity shows unread in Hermes Desktop and the web dashboard too until someone reads it (Eric, 2026-11-29, issue 3492).
+- An untracked chat's read is written once per activity and at most every 15 seconds, so a reply streaming into the chat on screen doesn't write on every listing; once tracked, Hermes' flag decides, as before.
+- A watermark covering the activity reads the chat on every device; a mark (Mark as unread here, or Hermes' watermark 0) still wins, and activity after the watermark is unread everywhere.
+- A gateway without the flag keeps each device's own ledger, as before.
+
+**Open gaps**
+- The other device's dot clears at its next chat list read (a listing or `sessions.changed`), not at once.
+
+**Checked:** 2026-11-29, #PRNUM.
+
 ## Unread dot on projects
 
 The gold dot on a project in the Projects list while any chat in it has a

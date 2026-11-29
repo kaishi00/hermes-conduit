@@ -7,7 +7,10 @@ import Foundation
 /// 1. Hermes' own read watermark (`sessions.last_read_at`), surfaced as the
 ///    `unread` flag on dashboard session rows. It is shared with Desktop:
 ///    Desktop's "Mark as unread" sets it, and opening a flagged chat on either
-///    client clears it. Rows Hermes has never tracked report `unread: false`.
+///    client clears it. Rows Hermes has never tracked report `unread: false`,
+///    so reading one here writes the watermark (`readNeedsSharing`), and a
+///    listing whose watermark covers a row's activity counts it read on this
+///    device too: read on another device (issue 3492).
 /// 2. A local seen watermark: the `message_count` this device last showed the
 ///    user for each conversation. It catches replies that landed while the
 ///    user was elsewhere even when Hermes isn't tracking the row. A row seen
@@ -72,6 +75,19 @@ struct ChatReadState: Equatable {
     /// comparing a row's activity with the moment the user looked at it.
     static let activityClockSlack: TimeInterval = 5
 
+    /// A read Conduit shared with Hermes: when, and the row's activity then.
+    struct SharedRead: Equatable {
+        var activity: TimeInterval?
+        var at: Date
+    }
+
+    /// "profile\u{1F}durable id" → the last read Conduit wrote to Hermes for
+    /// a row it doesn't flag (issue 3492). Runtime only.
+    private(set) var sharedReads: [String: SharedRead] = [:]
+    /// The least time between two shared reads of one chat, so a reply
+    /// streaming into the chat on screen doesn't write on every listing.
+    static let readShareInterval: TimeInterval = 15
+
     /// profile → stored chat id → until when Hermes Desktop (or the web
     /// dashboard) on the host had the chat, in host time (notifier plugin
     /// 0.12+). Runtime only: the host keeps the record and is asked again.
@@ -119,6 +135,28 @@ struct ChatReadState: Equatable {
             return pending.unread
         }
         return session.isUnread == true
+    }
+
+    /// Whether reading the row here should write Hermes' read watermark, so
+    /// the user's other devices and Desktop see it read too (issue 3492):
+    /// Hermes flags it, or it has never been tracked (`last_read_at` NULL,
+    /// which Hermes reports as read and no other device can follow). Not on
+    /// a gateway without the flag, nor again for a read already shared
+    /// through the row's latest activity or within `readShareInterval`.
+    func readNeedsSharing(_ session: SessionSummary, profile: String, now: Date = Date()) -> Bool {
+        if serverUnread(session, profile: profile, now: now) { return true }
+        guard session.isUnread == false else { return false }
+        let key = Self.key(profile, Self.durableID(for: session))
+        if let pending = pendingServerValues[key],
+           now.timeIntervalSince(pending.writtenAt) < Self.pendingServerValueLifetime {
+            return false
+        }
+        // Tracked: a watermark covers the activity, or Hermes would flag it.
+        if let watermark = session.readWatermark, watermark > 0 { return false }
+        guard let shared = sharedReads[key] else { return true }
+        if now.timeIntervalSince(shared.at) < Self.readShareInterval { return false }
+        guard let activity = session.lastActivityAt, let through = shared.activity else { return true }
+        return activity > through
     }
 
     func isMarkedUnread(_ session: SessionSummary, profile: String) -> Bool {
@@ -186,6 +224,12 @@ struct ChatReadState: Equatable {
                         seenThrough.insert(id)
                     }
                 }
+                // Hermes' watermark covers the latest activity: the chat
+                // was read through it here or on another device (issue 3492).
+                if session.isUnread == false, let watermark = session.readWatermark, watermark > 0,
+                   let activity = session.lastActivityAt, activity <= watermark {
+                    counts[id] = max(count, counts[id] ?? 0)
+                }
                 // Desktop had the chat when its latest activity landed, so
                 // everything in it was on a screen. Both times are the host's.
                 if let seenThrough = desktopSeenTime(for: session, profile: profile),
@@ -210,6 +254,9 @@ struct ChatReadState: Equatable {
         }
         lastWriteAttempts = lastWriteAttempts.filter {
             now.timeIntervalSince($0.value) < Self.passiveRewriteInterval
+        }
+        if sharedReads.count > ChatReadLedger.maxSeenCountsPerProfile {
+            sharedReads = sharedReads.filter { now.timeIntervalSince($0.value.at) < Self.passiveRewriteInterval }
         }
         if counts.count > ChatReadLedger.maxSeenCountsPerProfile {
             counts = counts.filter { listed.contains($0.key) }
@@ -262,6 +309,12 @@ struct ChatReadState: Equatable {
     mutating func recordServerWrite(_ session: SessionSummary, profile: String, unread: Bool, at date: Date = Date()) -> UInt64 {
         writeGeneration &+= 1
         lastWriteAttempts[Self.key(profile, Self.durableID(for: session))] = date
+        if !unread {
+            sharedReads[Self.key(profile, Self.durableID(for: session))] = SharedRead(
+                activity: session.lastActivityAt,
+                at: date
+            )
+        }
         pendingServerValues[Self.key(profile, Self.durableID(for: session))] = PendingServerValue(
             unread: unread,
             writtenAt: date,
@@ -293,6 +346,7 @@ struct ChatReadState: Equatable {
         let key = Self.key(profile, Self.durableID(for: session))
         guard pendingServerValues[key]?.generation == generation else { return }
         pendingServerValues[key] = nil
+        sharedReads[key] = nil
     }
 
     /// Folds in what the host reported Desktop had; the next listing
@@ -325,6 +379,7 @@ struct ChatReadState: Equatable {
         pendingServerValues[key] = nil
         seenPendingRefresh[key] = nil
         lastWriteAttempts[key] = nil
+        sharedReads[key] = nil
         let ids = [session.id, session.storedSessionId, session.lineageRootId].compactMap { $0 } + session.alternateIds
         for id in ids where desktopSeenThrough[profile]?[id] != nil {
             desktopSeenThrough[profile]?[id] = nil

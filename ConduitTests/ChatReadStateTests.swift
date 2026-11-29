@@ -487,4 +487,76 @@ final class ChatReadStateTests: XCTestCase {
         appState.markSessionRead(second)
         XCTAssertEqual(appState.projectsWithUnread(), ["tree-only", "home"])
     }
+
+    // MARK: Read shared across devices (issue 3492)
+
+    func testReadingAnUntrackedChatSharesItOncePerActivity() {
+        var state = ChatReadState()
+        let untracked = row("a", count: 4, unread: false, lastActivityAt: 100)
+        XCTAssertTrue(state.readNeedsSharing(untracked, profile: profile, now: t0), "Never tracked: no device could follow it")
+
+        state.recordServerWrite(untracked, profile: profile, unread: false, at: t0)
+        XCTAssertFalse(state.readNeedsSharing(untracked, profile: profile, now: t0.addingTimeInterval(5)), "Written moments ago")
+        XCTAssertFalse(
+            state.readNeedsSharing(untracked, profile: profile, now: t0.addingTimeInterval(60)),
+            "A listing that doesn't report the watermark yet asks nothing again for the same activity"
+        )
+
+        let reply = row("a", count: 6, unread: false, lastActivityAt: 150)
+        XCTAssertFalse(state.readNeedsSharing(reply, profile: profile, now: t0.addingTimeInterval(10)), "Within the interval")
+        XCTAssertTrue(state.readNeedsSharing(reply, profile: profile, now: t0.addingTimeInterval(60)))
+    }
+
+    func testTrackedOrFlaglessRowsShareOnlyWhatHermesFlags() {
+        let state = ChatReadState()
+        let covered = row("a", count: 4, unread: false, lastActivityAt: 100, watermark: 200)
+        let flagged = row("b", count: 4, unread: true, lastActivityAt: 300, watermark: 200)
+        let noFlag = row("c", count: 4, unread: nil, lastActivityAt: 100)
+        XCTAssertFalse(state.readNeedsSharing(covered, profile: profile, now: t0))
+        XCTAssertTrue(state.readNeedsSharing(flagged, profile: profile, now: t0))
+        XCTAssertFalse(state.readNeedsSharing(noFlag, profile: profile, now: t0), "A gateway without the flag keeps the local ledger")
+    }
+
+    func testAFailedShareMayBeSentAgain() {
+        var state = ChatReadState()
+        let untracked = row("a", count: 4, unread: false, lastActivityAt: 100)
+        let generation = state.recordServerWrite(untracked, profile: profile, unread: false, at: t0)
+        state.discardServerWrite(untracked, profile: profile, generation: generation)
+        XCTAssertTrue(state.readNeedsSharing(untracked, profile: profile, now: t0.addingTimeInterval(1)))
+    }
+
+    func testAWatermarkWrittenElsewhereReadsTheChatHere() {
+        var state = ChatReadState()
+        state.observe([row("a", count: 4, unread: false, lastActivityAt: 100)], profile: profile, now: t0)
+
+        // Replies landed; nothing read them yet.
+        let unseen = row("a", count: 6, unread: false, lastActivityAt: 150)
+        state.observe([unseen], profile: profile, now: t0)
+        XCTAssertTrue(state.isUnread(unseen, profile: profile, now: t0))
+
+        // Another device read them: Hermes' watermark covers the activity.
+        let readElsewhere = row("a", count: 6, unread: false, lastActivityAt: 150, watermark: 200)
+        state.observe([readElsewhere], profile: profile, now: t0)
+        XCTAssertFalse(state.isUnread(readElsewhere, profile: profile, now: t0))
+
+        // A reply after that read is unread again, everywhere.
+        let later = row("a", count: 8, unread: true, lastActivityAt: 250, watermark: 200)
+        state.observe([later], profile: profile, now: t0)
+        XCTAssertTrue(state.isUnread(later, profile: profile, now: t0))
+    }
+
+    func testAWatermarkLeavesThisDevicesMarkAndHermesMarkAlone() {
+        var state = ChatReadState()
+        let session = row("a", count: 4, unread: false, lastActivityAt: 100, watermark: 200)
+        state.observe([session], profile: profile, now: t0)
+        state.markUnread(session, profile: profile)
+        state.observe([session], profile: profile, now: t0)
+        XCTAssertTrue(state.isUnread(session, profile: profile, now: t0), "Marked here")
+
+        var other = ChatReadState()
+        other.observe([row("b", count: 4, unread: false, lastActivityAt: 100)], profile: profile, now: t0)
+        let marked = row("b", count: 6, unread: true, lastActivityAt: 150, watermark: 0)
+        other.observe([marked], profile: profile, now: t0)
+        XCTAssertTrue(other.isUnread(marked, profile: profile, now: t0), "Mark as unread elsewhere")
+    }
 }
