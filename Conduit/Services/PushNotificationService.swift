@@ -734,6 +734,24 @@ final class PushNotificationService: ObservableObject {
     /// The relay answered 404 to `/v1/meta` (it predates version reporting),
     /// so returning to the front doesn't ask it again.
     private var relayLacksMetaRoute = false
+    /// The relay refused this iPhone's own credential (its 401
+    /// `unauthorized`): it no longer knows this installation, though it
+    /// answers. Conduit registers again by itself (`registerAgainAfterRelayForgot`);
+    /// Settings > Notifications says so while that hasn't worked.
+    @Published private(set) var relayForgotRegistration = false
+    /// Registering again after the relay forgot this iPhone happens once a
+    /// launch: a relay that forgets the new installation too is left to
+    /// Settings (turning notifications off and on).
+    private var registeredAgainThisLaunch = false
+    /// Runs after Conduit registered again by itself, so this dashboard's
+    /// profiles pair with the new installation now rather than on the next
+    /// connect (set at launch, as turning notifications on does it).
+    var onRegisteredAgain: (@MainActor () async -> Void)?
+    /// The installation the relay forgot, after Conduit registered again
+    /// this launch: each profile's pairing with it can only be refused now,
+    /// and while it's the main one calls would ring nothing, so the
+    /// automatic pairing removes it once the new one is paired.
+    private(set) var forgottenInstallationID: String?
     /// Set after this phone moves to a different relay: pairings live on
     /// the relay, so every Hermes profile has to pair again.
     @Published private(set) var relayNotice: String?
@@ -1671,6 +1689,7 @@ final class PushNotificationService: ObservableObject {
             relayMeta = nil
             relayMetaFetchFailed = false
             relayLacksMetaRoute = false
+            relayForgotRegistration = false
             isFetchingMeta = false
             return
         }
@@ -1692,16 +1711,80 @@ final class PushNotificationService: ObservableObject {
         }
         var status: Int?
         var fetched: RelayMetaInfo?
+        var forgotten = false
         if let (data, response) = try? await URLSession.shared.data(for: request) {
             status = (response as? HTTPURLResponse)?.statusCode
             if status == 200 { fetched = try? JSONDecoder().decode(RelayMetaInfo.self, from: data) }
+            forgotten = Self.relayForgotCredential(status: status, data: data)
         }
         relayMeta = Self.relayMetaAfterFetch(previous: relayMeta, status: status, fetched: fetched)
-        relayMetaFetchFailed = status != 404 && (status != 200 || fetched == nil)
+        // The relay answered, so it isn't out of reach: it refused this
+        // installation, which Settings names on its own.
+        // Only about the installation it asked with: one replaced meanwhile
+        // isn't the one refused.
+        let forgottenNow = forgotten && self.registration?.installationID == registration.installationID
+        relayForgotRegistration = forgottenNow
+        relayMetaFetchFailed = !forgotten && status != 404 && (status != 200 || fetched == nil)
         relayLacksMetaRoute = status == 404
+        if forgottenNow {
+            Task { await registerAgainAfterRelayForgot() }
+        }
         // The relay answers again: an update that failed while it couldn't
         // (a cleared location token) goes now. Nothing changed, nothing sent.
         if status == 200, fetched != nil { _ = queueRegistrationUpdate() }
+    }
+
+    /// Whether the relay itself refused the credential: a 401 with its own
+    /// `{"error": "unauthorized"}` body (relay/src/server.mjs), which means
+    /// the installation is gone there (Apple said its push token was gone,
+    /// another registration with the same token replaced it, or a full
+    /// relay reclaimed its slot). A 401 without that body came from
+    /// something in front of the relay and says nothing about it.
+    nonisolated static func relayForgotCredential(status: Int?, data: Data) -> Bool {
+        guard status == 401 else { return false }
+        return (try? JSONDecoder().decode(RelayErrorBody.self, from: data))?.error == "unauthorized"
+    }
+
+    /// What Settings > Notifications says while the relay doesn't know this
+    /// iPhone, the same sentence as its refusal of a registration update.
+    nonisolated static var relayForgotRegistrationNotice: String {
+        relayErrorMessage(data: Data(#"{"error":"unauthorized"}"#.utf8))
+    }
+
+    /// The relay no longer knows this iPhone: registers it again, as turning
+    /// notifications off and on would, so pushes don't stop for good with
+    /// Settings as the only way back. Once a launch. The old installation's
+    /// keys and gateway ids go with it; each profile pairs with the new one
+    /// through `onRegisteredAgain`. A failure keeps the old registration, so
+    /// the next launch tries again, and Settings says what happened.
+    func registerAgainAfterRelayForgot() async {
+        guard preferences.enabled, let previous = registration, !registeredAgainThisLaunch,
+              !isWorking, !isPairing else { return }
+        registeredAgainThisLaunch = true
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let token = try await requestDeviceToken()
+            // Cleared so `register` creates an installation rather than
+            // updating the one the relay forgot.
+            registration = nil
+            try await register(deviceToken: token)
+        } catch {
+            if registration == nil { registration = previous }
+            lastError = UserFacingError.message(for: error)
+            pushTokenLogger.error("Registering again after the relay forgot this iPhone failed: \(LogRedaction.message(error), privacy: .public)")
+            return
+        }
+        removeEncryptionKeys(installationID: previous.installationID)
+        forgottenInstallationID = previous.installationID
+        relayGatewayIDsByRequestID.removeAll()
+        pairingCode = nil
+        pairingExpiry = nil
+        relayForgotRegistration = false
+        clearTokenUpdateError()
+        pushTokenLogger.notice("Registered again: the relay no longer knew this iPhone")
+        await refreshMeta()
+        await onRegisteredAgain?()
     }
 
     /// The relay's metadata after a fetch: what it said; nil from a relay

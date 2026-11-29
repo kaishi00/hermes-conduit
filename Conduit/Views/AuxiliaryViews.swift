@@ -4703,6 +4703,12 @@ private struct NotificationsSettingsDetail: View {
                         Text("Checking compatibility…")
                             .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
+                    } else if notifications.relayForgotRegistration {
+                        // The relay answers but no longer knows this iPhone:
+                        // not "couldn't reach", which reads as an outage.
+                        Text(verbatim: PushNotificationService.relayForgotRegistrationNotice)
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
                     } else if let meta = notifications.relayMeta {
                         compatibilityRow(
                             title: AppLocalization.string("Push relay", table: .settings),

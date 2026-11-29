@@ -421,15 +421,54 @@ extension AppState {
             // nothing either way.
             forgetRelayGatewayID(for: dashboardID, profile: profile)
         }
-        guard pairing == .unpaired || (besideOthers && pairing == .otherDevice) else { return }
+        // A profile paired only with the installation the relay forgot
+        // (Conduit registered again this launch) pairs here with an older
+        // plugin too: moving it off a device nothing reaches loses nothing.
+        let forgotten = PushNotificationService.shared.forgottenInstallationID
+        let pairedWithForgotten = forgotten != nil && status["installation_id"] as? String == forgotten
+        // Already paired here (a removal that failed on an earlier pass):
+        // only the forgotten installation's pairing is left to remove.
+        if pairing == .thisDevice {
+            if besideOthers, let forgotten, forgotten != installationID,
+               !(await removeForgottenPairing(forgotten, profile: profile, bridge: bridge)) {
+                automaticPairingAttempts.remove(attempt)
+            }
+            return
+        }
+        guard pairing == .unpaired || (pairing == .otherDevice && (besideOthers || pairedWithForgotten)) else { return }
         do {
             try await pairProfile(profile, bridge: bridge, dashboardID: dashboardID, automatically: true)
+            // Registered again because the relay forgot this iPhone: the old
+            // installation's pairing goes, so the new one rings for calls if
+            // the old one did. A failure is tried again on a later refresh
+            // this launch.
+            if besideOthers, let forgotten, forgotten != installationID,
+               !(await removeForgottenPairing(forgotten, profile: profile, bridge: bridge)) {
+                automaticPairingAttempts.remove(attempt)
+            }
         } catch DashboardTicketBridgeError.notReady {
             // Another notification change was running: a later refresh tries
             // again. Other failures (a removed device's refusal among them)
             // wait for the next launch (or the button).
             automaticPairingAttempts.remove(attempt)
         } catch {}
+    }
+
+    /// Removes the installation the relay forgot from `profile` on the host
+    /// `bridge` reaches, the one it was just paired on, whichever dashboard
+    /// is on screen by now. True once it's gone (or was never paired there).
+    private func removeForgottenPairing(_ installationID: String, profile: String, bridge: DashboardTicketBridge) async -> Bool {
+        do {
+            let response = try await bridge.requestJSON(path: DashboardPath.withProfile(PushNotificationService.pairRemovePath, profile: profile),
+                                                        method: "POST", body: ["installation_id": installationID])
+            return PushNotificationService.changedDevices(response: response) != nil
+        } catch DashboardTicketBridgeError.http(let status, _) where status == 404 || status == 409 {
+            // The plugin refused it (404: not paired with that device; 409:
+            // the profile isn't paired): nothing of it is left to remove.
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// Pairs `profile` on the active dashboard with this iPhone (Settings >

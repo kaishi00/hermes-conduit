@@ -738,6 +738,19 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertNil(PushNotificationService.relayMetaAfterFetch(previous: nil, status: nil, fetched: nil))
     }
 
+    func testRelayForgotCredentialOnlyFromTheRelaysOwn401() {
+        let refused = Data(#"{"error":"unauthorized"}"#.utf8)
+        // The relay's own answer: it no longer knows this installation.
+        XCTAssertTrue(PushNotificationService.relayForgotCredential(status: 401, data: refused))
+        // A 401 from something in front of it, or another body, says nothing.
+        XCTAssertFalse(PushNotificationService.relayForgotCredential(status: 401, data: Data("Unauthorized".utf8)))
+        XCTAssertFalse(PushNotificationService.relayForgotCredential(status: 401, data: Data(#"{"error":"rate_limited"}"#.utf8)))
+        // Other statuses never mean it, the body notwithstanding.
+        for status in [nil, 200, 403, 404, 500] as [Int?] {
+            XCTAssertFalse(PushNotificationService.relayForgotCredential(status: status, data: refused), "\(String(describing: status))")
+        }
+    }
+
     func testRelayMetaDecodingDropsMalformedGatewayRowsLossily() throws {
         // One incompatible gateway record must not hide the whole section.
         let json = """
