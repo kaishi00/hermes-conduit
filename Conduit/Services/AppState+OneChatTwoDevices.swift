@@ -526,10 +526,11 @@ extension AppState {
         noteCatalogChanged()
     }
 
-    /// How long after a turn another device started its message is read
-    /// from the stored rows, and read again while it isn't stored yet.
-    /// Hermes stores the message before the turn's first model call, a
-    /// moment after it announces the turn.
+    /// The waits before each read of a turn's message another device
+    /// started, the first from the start and each next from the read before
+    /// (reads at about 0.7, 2.2 and 5.2 s), while it isn't stored yet. Hermes
+    /// stores the message before the turn's first model call, a moment after
+    /// it announces the turn.
     nonisolated static let turnElsewhereMessageReadDelays: [TimeInterval] = [0.7, 1.5, 3]
 
     /// A turn began in the open chat that this device didn't send: another
@@ -549,7 +550,19 @@ extension AppState {
                 guard await self.readMessageOfTurnElsewhere(sessionID: sessionID, after: anchor) else { continue }
                 return
             }
+            // Never drawn while the turn ran: its rows are read once it ends.
+            guard !Task.isCancelled, let self, self.activeSessionId == sessionID else { return }
+            self.readTurnElsewhereRowsAtItsEnd(sessionID: sessionID)
         }
+    }
+
+    /// A message read too late (the turn ended first) or never stored in
+    /// time: the open chat reads the turn's rows once it's idle here and on
+    /// the server, as for a turn it saw run elsewhere, so the message still
+    /// comes in rather than waiting for the chat to be opened again.
+    private func readTurnElsewhereRowsAtItsEnd(sessionID: String) {
+        guard openChatSync.sessionID == sessionID else { return }
+        openChatSync.noteUserMessageElsewhere()
     }
 
     /// One read of the open chat's newest stored rows for the message of a
@@ -563,14 +576,23 @@ extension AppState {
         }) {
             return routed
         }
-        guard activeSessionId == sessionID, turnState.isRunning, isConnected, let client,
+        guard activeSessionId == sessionID else { return true }
+        guard turnState.isRunning else {
+            readTurnElsewhereRowsAtItsEnd(sessionID: sessionID)
+            return true
+        }
+        guard isConnected, let client,
               let window = persistedTranscriptWindow, window.trustedSessionIDs.contains(sessionID) else { return true }
         let storedID = window.resolvedSessionID ?? window.requestedSessionID
         let outcome = await foregroundPersistedTailOutcome(
             sessionId: storedID, profile: window.profile, using: dashboardTicketBridge
         )
-        guard !Task.isCancelled, activeSessionId == sessionID, turnState.isRunning,
+        guard !Task.isCancelled, activeSessionId == sessionID,
               self.client === client, persistedTranscriptWindow == window else { return true }
+        guard turnState.isRunning else {
+            readTurnElsewhereRowsAtItsEnd(sessionID: sessionID)
+            return true
+        }
         switch outcome {
         case .failed:
             return false
