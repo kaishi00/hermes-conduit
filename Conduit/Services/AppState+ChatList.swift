@@ -1052,9 +1052,10 @@ extension AppState {
     func markSessionRead(_ session: SessionSummary) {
         if let far = farMarksDashboard(session) { return setFarSessionsUnread([session], in: far, unread: false) }
         let profile = rowProfile(session)
-        let flagged = chatReadState.serverUnread(session, profile: profile)
+        // Hermes' watermark too, so other devices see it read (issue 3492).
+        let share = chatReadState.readNeedsSharing(session, profile: profile)
         updateChatReadState { $0.markSeen(session, profile: profile) }
-        if flagged {
+        if share {
             writeSessionUnreadFlag(session, unread: false, profile: profile)
         }
     }
@@ -1085,8 +1086,8 @@ extension AppState {
         markSessionsRead(sessions)
     }
 
-    /// One mark-seen ledger update for the batch (each server-flagged
-    /// session records its own generation), then one request at a time
+    /// One mark-seen ledger update for the batch (each session whose read
+    /// goes to Hermes records its own generation), then one request at a time
     /// through the dashboard bridge.
     private func markSessionsRead(_ sessions: [SessionSummary]) {
         // Another combined dashboard's rows: each on its own dashboard.
@@ -1102,7 +1103,7 @@ extension AppState {
         let unread = sessions.filter { !$0.isArchived && isSessionUnread($0) }
             .map { (session: $0, profile: rowProfile($0)) }
         guard !unread.isEmpty else { return }
-        let flagged = unread.filter { chatReadState.serverUnread($0.session, profile: $0.profile) }
+        let flagged = unread.filter { chatReadState.readNeedsSharing($0.session, profile: $0.profile) }
         updateChatReadState { state in
             for row in unread { state.markSeen(row.session, profile: row.profile) }
         }
