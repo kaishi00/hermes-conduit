@@ -76,7 +76,7 @@ struct PresentedConfirmPanel: View {
 
     private var preview: AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: prompt.preview, options: options)) ?? AttributedString(prompt.preview)
+        return (try? AttributedString(markdown: MarkdownTildes.escapingLone(prompt.preview), options: options)) ?? AttributedString(prompt.preview)
     }
 
     private var spokenHint: String {

@@ -90,7 +90,7 @@ extension GroupChatModelsTests {
         let bot = BotProfile(
             name: "nahida", botTitle: "Kusanali", displayName: "Nahida", profileDescription: "",
             model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-            appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil
+            appearanceColor: nil, canonicalSession: nil, lastActive: nil
         )
         let out = GroupRoomTurns.members(
             leaveOwnRoom.members, people: ["m-nahida": RoomPerson(owner: nil, isYours: true, out: .left)])

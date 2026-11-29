@@ -24,8 +24,7 @@ final class BotMentionTests: XCTestCase {
             isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: nil,
-            lastActive: nil,
-            lastPreview: nil
+            lastActive: nil
         )
         profile.previousNames = previousNames
         return profile

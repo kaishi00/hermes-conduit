@@ -7180,8 +7180,7 @@ final class AppStateChatResumeTests: XCTestCase {
             isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: BotCanonicalSession(id: canonicalID, resolvedID: nil, lastActive: nil, preview: nil),
-            lastActive: nil,
-            lastPreview: nil
+            lastActive: nil
         )
     }
 

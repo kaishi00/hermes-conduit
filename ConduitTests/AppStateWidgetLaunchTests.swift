@@ -564,8 +564,7 @@ final class AppStateWidgetLaunchTests: XCTestCase {
             isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: BotCanonicalSession(id: "stored-bot-chat", resolvedID: "shared-runtime-id", lastActive: nil, preview: nil),
-            lastActive: nil,
-            lastPreview: nil
+            lastActive: nil
         )
         var opened: [(String, String?)] = []
         let appState = AppState(
@@ -639,8 +638,7 @@ final class AppStateWidgetLaunchTests: XCTestCase {
             isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: BotCanonicalSession(id: "stored-bot-chat", resolvedID: nil, lastActive: nil, preview: nil),
-            lastActive: nil,
-            lastPreview: nil
+            lastActive: nil
         )
         let appState = AppState(
             defaults: defaults,

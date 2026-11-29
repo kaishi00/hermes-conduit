@@ -679,7 +679,7 @@ extension ScreenQuestionTests {
             BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
                        provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: hidden, appearanceColor: nil,
                        canonicalSession: canonical.map { BotCanonicalSession(id: $0, resolvedID: nil, lastActive: nil, preview: nil) },
-                       lastActive: nil, lastPreview: nil)
+                       lastActive: nil)
         }
         var roster: [BotProfile] = []
         var rosterReads = 0

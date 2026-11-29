@@ -198,7 +198,7 @@ extension AppState {
 
     private static func plainText(fromMarkdown markdown: String) -> String {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        guard let attributed = try? AttributedString(markdown: markdown, options: options) else { return markdown }
+        guard let attributed = try? AttributedString(markdown: MarkdownTildes.escapingLone(markdown), options: options) else { return markdown }
         return String(attributed.characters)
     }
 

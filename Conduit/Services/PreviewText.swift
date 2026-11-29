@@ -49,7 +49,7 @@ enum PreviewText {
         let joined = lines.joined(separator: " ")
         guard joined.contains(where: { "*_`[~\\".contains($0) }) else { return joined }
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        let parsed = (try? AttributedString(markdown: joined, options: options)).map { String($0.characters) } ?? joined
+        let parsed = (try? AttributedString(markdown: MarkdownTildes.escapingLone(joined), options: options)).map { String($0.characters) } ?? joined
         // A preview cut mid-span leaves its opening mark unmatched; a mark
         // touching a word goes, a spaced one ("5 ** 3") is the text's own.
         return parsed.replacingOccurrences(of: #"\*\*(?=\S)|(?<=\S)\*\*|`(?=\S)|(?<=\S)`"#,

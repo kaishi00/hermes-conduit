@@ -936,7 +936,7 @@ final class GroupChatModelsTests: XCTestCase {
         var bot = BotProfile(
             name: "furina", botTitle: "Focalors", displayName: "Furina", profileDescription: "",
             model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-            appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil
+            appearanceColor: nil, canonicalSession: nil, lastActive: nil
         )
         bot.previousNames = []
         let named = GroupRoomTurns.members([furina, peer, stranger], namedBy: [bot])
@@ -1743,7 +1743,7 @@ final class GroupChatModelsTests: XCTestCase {
                 name: name, botTitle: title, displayName: "", profileDescription: "",
                 model: nil, provider: nil, hasAvatar: false, isPinned: false,
                 isHiddenByMeta: hidden, appearanceColor: nil, canonicalSession: nil,
-                lastActive: nil, lastPreview: nil
+                lastActive: nil
             )
         }
         let roster = [bot("furina", title: "Furina"), bot("zhongli", title: "Zhongli"), bot("ghost", hidden: true)]
@@ -1808,7 +1808,7 @@ final class GroupChatModelsTests: XCTestCase {
                 name: name, botTitle: title, displayName: "", profileDescription: "",
                 model: nil, provider: nil, hasAvatar: false, isPinned: false,
                 isHiddenByMeta: hidden, appearanceColor: nil, canonicalSession: nil,
-                lastActive: nil, lastPreview: nil
+                lastActive: nil
             )
         }
         // Two bots titled alike: each falls back to its own profile handle.

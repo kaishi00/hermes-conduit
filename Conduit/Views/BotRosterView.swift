@@ -2396,12 +2396,12 @@ private struct BotRosterRow: View {
         .chat(isActive: appState.activeBotChatProfile == bot.name, beside: openBeside, faintAlone: false)
     }
 
-    /// The latest preview, else the description, else the canonical chat's
-    /// literal title (a wire identity, never localized).
+    /// The Bot Chat's preview, else the description, else the canonical chat's
+    /// literal title (a wire identity, never localized). Never another chat's
+    /// preview (a cron run, a workstream): the row opens the Bot Chat.
     private var subtitleString: String {
         let detail = bot.profileDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        let preview = bot.canonicalSession?.preview
-            ?? bot.lastPreview?
+        let preview = bot.canonicalSession?.preview?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let plain = PreviewText.plain(preview)
         if !plain.isEmpty { return plain }

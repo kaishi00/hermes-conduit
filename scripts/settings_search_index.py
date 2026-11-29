@@ -65,6 +65,16 @@ PAGE_FALLBACK = {
     "voice": "Voice mode",
 }
 
+# A section a page keeps collapsed (Voice's Advanced): the cards it draws
+# name it as the card around them, and the page opens it for a result under
+# it. (struct, the helper that draws it): (its title's key, its table),
+# None for the default table, as _swift_text takes them. The page doesn't
+# anchor the section itself, so a card under it that isn't drawn falls back
+# to PAGE_FALLBACK.
+DISCLOSURES = {
+    ("VoiceSettingsView", "advancedSection"): ("Advanced", None),
+}
+
 
 def _skip_string(src: str, i: int) -> int:
     """Index just past the string literal opening at i (handles #"…"#,
@@ -362,15 +372,32 @@ def _masked(text: str, a: int, b: int, args: str) -> str:
     return out
 
 
+def reached_spans(text: str, helper: str, helpers):
+    """The bodies of `helper` and of the struct's own view helpers it draws,
+    to the leaves."""
+    spans, todo, seen = [], [helper], set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        a, b = helpers[name]
+        spans.append((a, b))
+        for other in helpers:
+            if other not in seen and re.search(r"(?<![.\w])(?:self\.)?" + re.escape(other) + r"\b(?!\s*:)", text[a:b]):
+                todo.append(other)
+    return spans
+
+
 def build(root: str):
     structs = read_views(root)
     cards = []  # (page, title, within, rows, {row: choices})
     for page, text, start, end in pages(root, structs):
         seen_cards = set()
         visited = set()
-        queue = deque([(text, start, end, ())])
+        queue = deque([(text, start, end, (), None)])
         while queue:
-            text_, s, e, chain = queue.popleft()
+            text_, s, e, chain, struct = queue.popleft()
             presented = presented_in(text_, s, e)
 
             def on_page(offset, presented=presented):
@@ -380,8 +407,13 @@ def build(root: str):
             secs = [x for x in sections_in(text_, s, e) if on_page(x[1])]
             helpers = helpers_in(text_, s, e)
 
-            def enclosing(offset, secs=secs):
-                return tuple(t for t, a, b in secs if a <= offset <= b and t)
+            disclosed = [(title, spans) for (owner, helper), title in DISCLOSURES.items()
+                         if owner == struct and helper in helpers
+                         for spans in [reached_spans(text_, helper, helpers)]]
+
+            def enclosing(offset, secs=secs, disclosed=disclosed):
+                return (tuple(t for t, spans in disclosed if any(a <= offset <= b for a, b in spans))
+                        + tuple(t for t, a, b in secs if a <= offset <= b and t))
 
             # A card a helper draws under the title it's called with
             # (providerSection(title: "Speech to text", …)): one card per
@@ -405,6 +437,7 @@ def build(root: str):
                         cards_here.append((called, a, b, enclosing(call.start()), args))
             for title, a, b, called_in, *call_args in cards_here:
                 outer = chain + called_in + tuple(t for t in enclosing(a) if t != title)
+                outer = tuple(dict.fromkeys(outer))
                 inner = [x for x in secs if x[1] > a and x[2] <= b]
                 rows, choices = [], {}
                 # A helper's card leaves out what it draws only for another
@@ -439,7 +472,7 @@ def build(root: str):
                     continue
                 visited.add(name)
                 src, bs, be = structs[name]
-                queue.append((src.text, bs, be, chain + enclosing(m.start())))
+                queue.append((src.text, bs, be, chain + enclosing(m.start()), name))
     return cards
 
 

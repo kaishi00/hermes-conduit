@@ -943,7 +943,9 @@ extension SidebarLayoutTests {
         func bot(_ name: String, _ lastActive: Double?, preview: String? = nil) -> BotProfile {
             BotProfile(name: name, botTitle: nil, displayName: name, profileDescription: "", model: nil,
                        provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-                       appearanceColor: nil, canonicalSession: nil, lastActive: lastActive, lastPreview: preview)
+                       appearanceColor: nil,
+                       canonicalSession: preview.map { BotCanonicalSession(id: "\(name)-chat", resolvedID: nil, lastActive: nil, preview: $0) },
+                       lastActive: lastActive)
         }
         state.botRoster = [bot("atlas", 10), bot("furina", 30)]
         let bots = inputs(.bots)
