@@ -289,6 +289,11 @@ final class CarPlayVoiceTemplateFactoryTests: XCTestCase {
         // Only the newest picture is kept: going back draws the first again.
         let firstAgain = try XCTUnwrap(CarPlayVoiceArtwork.pictureImage(picture)?.cgImage)
         XCTAssertFalse(firstAgain === kept, "another picture dropped the first one's")
+        XCTAssertTrue(CarPlayVoiceArtwork.pictureImage(picture)?.cgImage === firstAgain, "the same picture is read once")
+        // An icon drawn without a picture lets the kept one go too.
+        XCTAssertNotNil(CarPlayVoiceArtwork.image(for: .ready))
+        let afterOrb = try XCTUnwrap(CarPlayVoiceArtwork.pictureImage(picture)?.cgImage)
+        XCTAssertFalse(afterOrb === firstAgain, "the orb dropped the kept picture")
 
         let missing = CarPlayVoicePicture(url: folder.appendingPathComponent("gone.png"), modified: nil)
         XCTAssertTrue(CarPlayVoiceArtwork.image(for: .ready, picture: missing) === CarPlayVoiceArtwork.image(for: .ready),
@@ -1747,14 +1752,19 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
             XCTFail("the new connection waits too, \(waits.count) waits")
             return
         }
+        // A failed unwrap below still ends both waits.
+        var resumed = 0
+        defer { waits.dropFirst(resumed).forEach { $0.resume() } }
         let home = try XCTUnwrap(harness.coordinator.home)
 
         // The first connection's wait ends while the new one's goes on.
         waits[0].resume()
+        resumed = 1
         for _ in 0..<50 { await Task.yield() }
         XCTAssertTrue(selections.isEmpty, "the earlier connection's selection never lands")
 
         waits[1].resume()
+        resumed = 2
         for _ in 0..<200 where selections.isEmpty { await Task.yield() }
         XCTAssertEqual(selections.count, 1, "only the new connection's selection")
         XCTAssertTrue(selections.first === home.jobs)
@@ -2036,6 +2046,16 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.conversationStartingOnPhone(in: harness.appState)
         XCTAssertFalse(harness.coordinator.isBrowsing)
         XCTAssertEqual(harness.coordinator.controls.picture?.url, far, "the picked agent's picture, before Ready")
+
+        // A new picture on the far dashboard reaches the car at Ready.
+        await harness.coordinator.waitForPresentation()
+        let farNew = folder.appendingPathComponent("far-new.png")
+        try png.write(to: farNew)
+        harness.appState.combinedDashboardBots[farDashboard.id] = CombinedDashboardBots(
+            client: ObjectIdentifier(harness.appState), bots: [], avatars: ["atlas": farNew], at: Date()
+        )
+        await settleChats { harness.coordinator.controls.picture?.url == farNew }
+        XCTAssertEqual(harness.coordinator.controls.picture?.url, farNew, "the far dashboard's new picture")
         harness.coordinator.handleDisconnect()
     }
 
