@@ -1133,9 +1133,9 @@ model override sheet (done: it shows the shared Model page, the field under
 its title too) · a Duo's status strip (done: the
 field is no toolbar button there) · Add a provider and the Kanban task
 composer's pickers (not needed: sheets, no tabs over them) · the drawer
-shell's lists (not needed: no tab bar) · the Chats list's, the Tasks board's
-and the Capabilities page's own search (not needed: their own fields in the
-page) · Watch and CarPlay (not needed: no
+shell's lists (not needed: no tab bar) · the Chats list's, the Tasks board's,
+the Capabilities page's and Settings home's own search (not needed: their own
+fields in the page; Settings search's is at the top of Settings home, #PHONE_PR) · Watch and CarPlay (not needed: no
 such pages) · text: no caption or doc says where the field sits
 
 **Desktop app:** partly: search on the Skill Hub, Plugins and the model picker (`desktop/src/renderer/src/components/SkillHub.tsx`, `desktop/src/renderer/src/components/PluginsTab.tsx`, `desktop/src/renderer/src/components/ModelPicker.tsx`); the phone's page-under-the-tabs layout doesn't apply.
@@ -1151,7 +1151,7 @@ such pages) · text: no caption or doc says where the field sits
 **Open gaps**
 - Not yet seen on a device or simulator: the source check can't show where iOS draws the field.
 
-**Checked:** 2026-11-11, #2185 (the sheets that show a shared page, the board's and Capabilities' own fields, the test by prompt); added at #2180.
+**Checked:** 2026-11-29, #PHONE_PR (Settings home's own field, Settings search); 2026-11-11, #2185 (the sheets that show a shared page, the board's and Capabilities' own fields, the test by prompt); added at #2180.
 
 ## Settings search
 
@@ -1160,8 +1160,9 @@ shows, on home and on every page under it, and opens its page on the row
 (Eric, 2026-11-29: Settings had grown large enough to need one).
 
 **Siblings:** Conduit for desktop (done, desktop#822) · the iPhone, iPad and
-Mac app's Settings (done, #PHONE_PR) · Watch and CarPlay (not needed: no
-Settings pages to search) · text: none yet (no caption or doc describes
+Mac app's Settings (done, #PHONE_PR) · Watch and CarPlay (not needed: the
+Watch's Settings is one screen with two pages, nothing to search, and CarPlay
+has none) · text: none yet (no caption or doc describes
 Settings' layout)
 
 **Desktop app:** has it (desktop#822): the field under Settings' title, a results card in place of Settings home, each result opening its page on the row, marked, with focus on its control.
@@ -1176,6 +1177,7 @@ Settings' layout)
 - Each setting is found by the words its row shows (its label, its caption, its choices) and by where it is (the page, the heading or voice mode it's under), every typed word matching, case and accents ignored. A result says where the setting is (2026-11-29, desktop#822).
 - Opening a result opens its page, scrolls to the row, marks it for a moment (still with reduced motion) and moves focus to its control, so a screen reader reads the setting and the keyboard is on it. A row that isn't drawn (another voice mode's, a switch that's off) lands on the setting that reveals it. Back comes back to the results (2026-11-29, desktop#822).
 - The index can't drift from the rows: each entry names an anchor its row carries, pages built from data (the config pages) index themselves, and a test fails on an entry with no row, an anchor with no entry, or a new row whose label no entry knows (2026-11-29, desktop#822).
+- On the phone the field is Settings home's own, at the top of the page in either layout, not pageSearchable (Search on a page under the tabs): home's navigation bar is hidden, and the field stays with the list it searches (2026-11-29, #PHONE_PR).
 - On the phone a result lands on the card the setting is in (a config page's field on its own row), marked, with VoiceOver on the card's header; a card that isn't drawn (another voice mode's, one on a page a row opens) lands on the card around it, or on Voice mode. Its index is read from the pages' sources (each page's cards by title, the cards inside them, their rows' labels), leaving out what a page presents over itself, so a card added to a page is found once the generator is rerun, and Linux CI fails until it is (2026-11-29, #PHONE_PR).
 
 **Open gaps**
