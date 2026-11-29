@@ -3990,11 +3990,19 @@ final class HermesClient: ObservableObject {
 
     @MainActor private static var admittedAdmissions: [String: String] = [:]
 
-    /// Hermes' queue verbs take a closed set of params (never `profile`):
-    /// the session and admission ids name the row on any profile.
+    /// Scoped like any chat request: another profile's chat (a Bot Chat)
+    /// is found only under its own profile, and without it Hermes answers
+    /// `not_found`. A Webapp that takes no `profile` on these verbs refuses
+    /// it before anything runs, and gets them without it.
     private func queueVerb(_ method: String, _ params: [String: Any]) async throws -> QueuedPromptReceipt {
         guard speaksSessionAuthority else { throw QueueVerbsUnsupportedError() }
-        let result = try await rpc(method, params: params, scoped: false)
+        let result: AnyCodable
+        do {
+            result = try await rpc(method, params: params)
+        } catch let error as RpcError where (error.reason ?? error.message) == "invalid_params"
+            && scopeParams(params)?["profile"] != nil {
+            result = try await rpc(method, params: params, scoped: false)
+        }
         return QueuedPromptReceipt(object: result.objectValue ?? [:])
     }
 

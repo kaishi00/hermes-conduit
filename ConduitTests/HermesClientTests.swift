@@ -3005,7 +3005,9 @@ final class HermesClientTests: XCTestCase {
     }
 
     func testAuthorityQueueVerbsNameTheQueuedMessageInHermesShapes() async throws {
-        // A named profile's connection: the verbs still carry no `profile`.
+        // A named profile's connection: the verbs name it, since another
+        // profile's chat is found only under its own (Send now in a Bot Chat
+        // answered not_found without it).
         let (client, socket) = try await authorityClient(profile: "work")
 
         var count = socket.sentTexts.count
@@ -3013,8 +3015,7 @@ final class HermesClientTests: XCTestCase {
         let cancelled = try await answerRequest(on: socket, after: count, method: "prompt.cancel", result: [
             "admission_id": "adm-2", "status": "terminal", "outcome": "cancelled", "sequence": 2
         ])
-        XCTAssertEqual(cancelled as NSDictionary, ["session_id": "sess-q", "admission_id": "adm-2"] as NSDictionary,
-                       "Hermes' queue verbs take a closed set of params")
+        XCTAssertEqual(cancelled as NSDictionary, ["session_id": "sess-q", "admission_id": "adm-2", "profile": "work"] as NSDictionary)
         let cancelReceipt = try await awaitResult(of: cancel, "the cancel")
         XCTAssertEqual(cancelReceipt.status, .terminal)
         XCTAssertEqual(cancelReceipt.outcome, "cancelled")
@@ -3027,7 +3028,7 @@ final class HermesClientTests: XCTestCase {
             "admission_id": "adm-4", "status": "queued", "sequence": 4
         ])
         XCTAssertEqual(edited as NSDictionary, [
-            "session_id": "sess-q", "admission_id": "adm-3", "submission_id": "edit-1", "text": "new words"
+            "session_id": "sess-q", "admission_id": "adm-3", "submission_id": "edit-1", "text": "new words", "profile": "work"
         ] as NSDictionary)
         let editReceipt = try await awaitResult(of: edit, "the edit")
         XCTAssertEqual(editReceipt.admissionID, "adm-4", "The edit is a new admission at the back of the line")
@@ -3038,7 +3039,7 @@ final class HermesClientTests: XCTestCase {
             "code": 4001, "message": "steer_unavailable",
             "data": ["reason": "steer_unavailable", "detail": "the running turn has no agent to take a steer yet"]
         ])
-        XCTAssertEqual(steered as NSDictionary, ["session_id": "sess-q", "admission_id": "adm-4"] as NSDictionary)
+        XCTAssertEqual(steered as NSDictionary, ["session_id": "sess-q", "admission_id": "adm-4", "profile": "work"] as NSDictionary)
         do {
             _ = try await awaitResult(of: now, "the send now")
             XCTFail("Hermes refused it")
@@ -3055,10 +3056,27 @@ final class HermesClientTests: XCTestCase {
             "admission_id": "adm-1", "status": "terminal", "outcome": "interrupted", "execution_generation": 3
         ])
         XCTAssertEqual(discarded as NSDictionary, [
-            "session_id": "sess-q", "admission_id": "adm-1", "execution_generation": 3
+            "session_id": "sess-q", "admission_id": "adm-1", "execution_generation": 3, "profile": "work"
         ] as NSDictionary, "A discard names the lost turn by the generation it ran as")
         let discardReceipt = try await awaitResult(of: discard, "the discard")
         XCTAssertEqual(discardReceipt.outcome, "interrupted")
+        client.disconnect()
+    }
+
+    func testAQueueVerbAWebappRefusesWithItsProfileGoesWithout() async throws {
+        let (client, socket) = try await authorityClient(profile: "work")
+        let count = socket.sentTexts.count
+        let cancel = Task<QueuedPromptReceipt, Error> { try await client.cancelQueuedPrompt("sess-q", admissionID: "adm-2") }
+        let first = try await answerRequest(on: socket, after: count, method: "prompt.cancel", error: [
+            "code": 4001, "message": "invalid_params", "data": ["reason": "invalid_params"]
+        ])
+        XCTAssertEqual(first["profile"] as? String, "work")
+        let again = try await answerRequest(on: socket, after: count + 1, method: "prompt.cancel", result: [
+            "admission_id": "adm-2", "status": "terminal", "outcome": "cancelled", "sequence": 2
+        ])
+        XCTAssertEqual(again as NSDictionary, ["session_id": "sess-q", "admission_id": "adm-2"] as NSDictionary)
+        let receipt = try await awaitResult(of: cancel, "the cancel")
+        XCTAssertEqual(receipt.status, .terminal)
         client.disconnect()
     }
 
