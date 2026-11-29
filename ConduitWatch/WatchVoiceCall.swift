@@ -153,6 +153,11 @@ final class WatchVoiceCall: ObservableObject {
     @Published private(set) var callAgent: WatchPhoneContext.WatchAgent?
     /// The call answers a call from Hermes, which names its own bot.
     @Published private(set) var answersRing = false
+    /// The bot the call screen shows, fixed at the start: the one tapped
+    /// on Home, or else the hands-free profile's, first in the iPhone's
+    /// list then. None for a call from Hermes, which names its own bot, or
+    /// with a single bot.
+    @Published private(set) var shownAgent: WatchPhoneContext.WatchAgent?
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var caption: String?
     @Published private(set) var transcript: [WatchVoiceWire.DirectTurn] = []
@@ -217,6 +222,7 @@ final class WatchVoiceCall: ObservableObject {
         callEngine = chosen ?? engine
         callAgent = ring == nil ? agent : nil
         answersRing = ring != nil
+        shownAgent = ring == nil ? (agent ?? WatchLink.shared.phoneContext?.agents?.first) : nil
         summaryDismissed = false
         liveSince = nil
         endedAt = nil
@@ -241,15 +247,6 @@ final class WatchVoiceCall: ObservableObject {
         case .localLive: Task { await direct.start(engine: .localLive, ring: ring, answer: answer, profile: profile) }
         case .gptLive: Task { await bridge.start(ring: ring, answer: answer, profile: profile) }
         }
-    }
-
-    /// The bot the call screen shows: the one tapped on Home, or else the
-    /// hands-free profile's, first in the iPhone's list. None for a call
-    /// from Hermes, which names its own bot, or with a single bot.
-    func shownAgent(in context: WatchPhoneContext?) -> WatchPhoneContext.WatchAgent? {
-        if let callAgent { return callAgent }
-        guard !answersRing else { return nil }
-        return context?.agents?.first
     }
 
     /// Watch calls can get a network here: not on watchOS 10 (#1346),

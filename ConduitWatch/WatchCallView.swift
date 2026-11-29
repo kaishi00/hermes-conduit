@@ -12,7 +12,6 @@ import SwiftUI
 
 struct WatchCallView: View {
     @EnvironmentObject private var call: WatchVoiceCall
-    @EnvironmentObject private var link: WatchLink
 
     var body: some View {
         Group {
@@ -47,7 +46,7 @@ struct WatchCallView: View {
     /// iPhone's while it has the call.
     private var title: String {
         if call.phase == .onPhone { return String(localized: "iPhone") }
-        return call.shownAgent(in: link.phoneContext)?.name ?? call.callEngine.title
+        return call.shownAgent?.name ?? call.callEngine.title
     }
 
     /// Up while a job's request waits for an answer; only Approve or Deny
@@ -64,7 +63,6 @@ struct WatchCallView: View {
 /// state with the jobs and the call's clock, then Mute and End.
 struct WatchCallControls: View {
     @EnvironmentObject private var call: WatchVoiceCall
-    @EnvironmentObject private var link: WatchLink
 
     var body: some View {
         VStack(spacing: 4) {
@@ -96,7 +94,7 @@ struct WatchCallControls: View {
             Group {
                 // The bot's face in its state ring, as in CarPlay; the
                 // level bars without a list of bots.
-                if let agent = call.shownAgent(in: link.phoneContext) {
+                if let agent = call.shownAgent {
                     WatchAgentRing(agent: agent, mood: mood, size: 34)
                 } else {
                     WatchLevelBars(mood: mood)
@@ -467,8 +465,10 @@ struct WatchCallSummary: View {
                 .tint(accent)
                 if WatchCallEnd.canRetry(reason) {
                     Button {
+                        // The same bot again, when one was tapped.
+                        let agent = call.callAgent
                         call.dismissEnded()
-                        call.start()
+                        call.start(agent: agent)
                     } label: {
                         Text("Try again")
                             .frame(maxWidth: .infinity)
