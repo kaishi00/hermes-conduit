@@ -202,11 +202,15 @@ final class WatchDirectBroker {
 
     /// Lets go of a far call's dashboard, as `watchFarCallEnded` decides,
     /// after the last call's grant revoke has gone through it.
+    /// Held meanwhile, as a start holds it, so the background grace can't
+    /// let it go under the revoke.
     private func letGoOfFarDashboard(_ far: UUID) {
         let revoking = lastRevoke
         let appState = appState
+        appState.farCallStartsInFlight[far, default: 0] += 1
         Task { @MainActor in
             await revoking?.value
+            appState.farCallStartEnded(far)
             appState.watchFarCallEnded(far)
         }
     }
