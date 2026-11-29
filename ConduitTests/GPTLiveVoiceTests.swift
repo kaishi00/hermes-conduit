@@ -3288,7 +3288,7 @@ extension AppStateVoiceCapabilityTests {
         coordinator.endTapped()
         for _ in 0..<100 { await Task.yield() }
         XCTAssertNil(appState.voiceBackgroundJobSupervisor.liveThread, "End detaches the call")
-        XCTAssertTrue(spy.pushedTemplates.last is CPListTemplate, "the chat list is back")
+        XCTAssertTrue(coordinator.isBrowsing, "End takes the driver home")
 
         await coordinator.performStartListeningTurn(generation: coordinator.connectionGeneration)
 

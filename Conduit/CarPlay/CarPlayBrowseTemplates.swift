@@ -2,10 +2,10 @@
 //  CarPlayBrowseTemplates.swift
 //  Conduit
 //
-//  The screens the voice screen's top-bar buttons open: the chat list
-//  under Chats, and under More a grid of Voice Jobs, Shortcuts, and the
-//  voice mode and agent picker. Nothing goes deeper than the third level,
-//  the voice screen included, which is CarPlay's limit for voice apps.
+//  The home under the voice screen: four tabs, Talk (New voice chat, the
+//  chat Listen continues, and the shortcuts), Chats, Jobs and Voice (the
+//  voice mode and agent picker). The voice screen is presented over it, so
+//  nothing goes deeper than two levels (CarPlay allows voice apps three).
 //  Rows carry titles, status and an icon only, never a reply: answers are
 //  always spoken.
 //
@@ -197,7 +197,7 @@ enum CarPlayBrowse {
         }
     }
 
-    /// Grid icons, given out in order so shortcuts are told apart at a glance.
+    /// Shortcut icons, given out in order so shortcuts are told apart at a glance.
     static let shortcutSymbols = [
         "sparkles", "sun.max.fill", "calendar", "envelope.fill",
         "checklist", "newspaper.fill", "house.fill", "bolt.fill",
@@ -258,29 +258,150 @@ struct CarPlayBrowseHandlers {
     var runShortcut: (CarPlayShortcut) -> Void = { _ in }
     var selectMode: (CarPlayVoiceMode) -> Void = { _ in }
     var selectAgent: (Int) -> Void = { _ in }
-    var showJobs: () -> Void = {}
-    var showShortcuts: () -> Void = {}
-    var showVoiceOptions: () -> Void = {}
 }
 
-/// The voice screen's top-bar buttons. Words, not icons: a word reads at
-/// a glance and VoiceOver can say it, and two of them leave the bar room.
-enum CarPlayBarButtonKind: Equatable {
+/// The home's tabs, in the order the car shows them.
+enum CarPlayHomeTab: Int, CaseIterable, Equatable {
+    case talk
     case chats
-    case more
+    case jobs
+    case voice
 
     var title: String {
         switch self {
+        case .talk: return AppLocalization.string("Talk")
         case .chats: return AppLocalization.string("Chats")
-        case .more: return AppLocalization.string("More")
+        case .jobs: return AppLocalization.string("Jobs")
+        case .voice: return AppLocalization.string("Voice")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .talk: return "mic.fill"
+        case .chats: return "bubble.left.and.bubble.right.fill"
+        case .jobs: return "checklist"
+        case .voice: return "waveform.circle.fill"
+        }
+    }
+}
+
+/// The home's tab bar and the list on each tab, which the coordinator
+/// keeps current while the car is connected.
+@MainActor
+struct CarPlayHome {
+    let tabBar: CPTabBarTemplate
+    let talk: CPListTemplate
+    let chats: CPListTemplate
+    let jobs: CPListTemplate
+    let voice: CPListTemplate
+
+    func list(for tab: CarPlayHomeTab) -> CPListTemplate {
+        switch tab {
+        case .talk: return talk
+        case .chats: return chats
+        case .jobs: return jobs
+        case .voice: return voice
         }
     }
 }
 
 @MainActor
 enum CarPlayBrowseTemplateFactory {
-    static func barButton(_ kind: CarPlayBarButtonKind, action: @escaping () -> Void) -> CPBarButton {
-        CPBarButton(title: kind.title) { _ in CarPlayMainThread.run(action) }
+    /// The home with each tab's list empty: the lists fill once the app's
+    /// state is bound, which the car's connect doesn't wait for.
+    static func homeTemplate() -> CarPlayHome {
+        func tab(_ tab: CarPlayHomeTab) -> CPListTemplate {
+            let list = CPListTemplate(title: tab.title, sections: [])
+            list.tabTitle = tab.title
+            list.tabImage = UIImage(systemName: tab.symbol)
+            return list
+        }
+        let talk = tab(.talk)
+        let chats = tab(.chats)
+        let jobs = jobsTemplate(rows: [], handlers: CarPlayBrowseHandlers())
+        jobs.tabTitle = CarPlayHomeTab.jobs.title
+        jobs.tabImage = UIImage(systemName: CarPlayHomeTab.jobs.symbol)
+        let voice = tab(.voice)
+        let tabBar = CPTabBarTemplate(templates: CarPlayHomeTab.allCases.map { tab -> CPTemplate in
+            switch tab {
+            case .talk: return talk
+            case .chats: return chats
+            case .jobs: return jobs
+            case .voice: return voice
+            }
+        })
+        return CarPlayHome(tabBar: tabBar, talk: talk, chats: chats, jobs: jobs, voice: voice)
+    }
+
+    /// The Talk tab: New voice chat and the chat Listen continues, then
+    /// the shortcuts (or where to add them).
+    static func talkSections(
+        continuing chat: CarPlayChatRow?,
+        shortcuts: [CarPlayShortcut],
+        handlers: CarPlayBrowseHandlers
+    ) -> [CPListSection] {
+        var items = [newVoiceChatItem(handlers: handlers)]
+        if let chat {
+            let item = CPListItem(
+                text: chat.title,
+                detailText: AppLocalization.string("Continue"),
+                image: symbolImage(chat.symbol)
+            )
+            item.handler = { _, completion in
+                CarPlayMainThread.run {
+                    handlers.openChat(chat)
+                    completion()
+                }
+            }
+            items.append(item)
+        }
+        var sections = [CPListSection(items: items)]
+        let shown = Array(shortcuts.prefix(CarPlayPreferences.maximumShortcuts))
+        if shown.isEmpty {
+            let hint = CPListItem(
+                text: AppLocalization.string("No shortcuts yet", table: .watchCarPlay),
+                detailText: AppLocalization.string("Add them on your iPhone in Settings, Voice.", table: .watchCarPlay),
+                image: symbolImage("bolt.fill")
+            )
+            hint.isEnabled = false
+            sections.append(CPListSection(items: [hint], header: AppLocalization.string("Shortcuts"), sectionIndexTitle: nil))
+        } else {
+            sections.append(CPListSection(
+                items: shown.enumerated().map { index, shortcut in
+                    let item = CPListItem(
+                        text: shortcut.title,
+                        detailText: nil,
+                        image: symbolImage(CarPlayBrowse.shortcutSymbol(at: index))
+                    )
+                    item.handler = { _, completion in
+                        CarPlayMainThread.run {
+                            handlers.runShortcut(shortcut)
+                            completion()
+                        }
+                    }
+                    return item
+                },
+                header: AppLocalization.string("Shortcuts"),
+                sectionIndexTitle: nil
+            ))
+        }
+        return sections
+    }
+
+    private static func newVoiceChatItem(handlers: CarPlayBrowseHandlers) -> CPListItem {
+        let newChat = CPListItem(
+            text: AppLocalization.string("New voice chat", table: .watchCarPlay),
+            detailText: nil,
+            image: symbolImage("plus.bubble.fill")
+        )
+        newChat.handler = { _, completion in
+            CarPlayMainThread.run {
+                handlers.newVoiceChat()
+                completion()
+            }
+        }
+        return newChat
     }
 
     /// The car screen's appearance at connect. Icons start in its colours.
@@ -323,29 +444,6 @@ enum CarPlayBrowseTemplateFactory {
             .withRenderingMode(.alwaysOriginal)
     }
 
-    static func chatsTemplate(
-        chats: CarPlayChatList,
-        placeholder: String? = nil,
-        attachedChatID: String? = nil,
-        handlers: CarPlayBrowseHandlers
-    ) -> CPListTemplate {
-        CPListTemplate(
-            title: AppLocalization.string("Chats"),
-            sections: chatSections(chats: chats, placeholder: placeholder, attachedChatID: attachedChatID, handlers: handlers)
-        )
-    }
-
-    /// Jobs, Shortcuts and Voice, the screens the top bar's More opens.
-    static func moreTemplate(handlers: CarPlayBrowseHandlers) -> CPGridTemplate {
-        let buttons = [
-            (AppLocalization.string("Jobs"), "checklist", handlers.showJobs),
-            (AppLocalization.string("Shortcuts"), "bolt.fill", handlers.showShortcuts),
-            (AppLocalization.string("Voice"), "waveform.circle.fill", handlers.showVoiceOptions),
-        ].map { title, symbol, action in
-            CPGridButton(titleVariants: [title], image: symbolImage(symbol)) { _ in CarPlayMainThread.run(action) }
-        }
-        return CPGridTemplate(title: AppLocalization.string("More"), gridButtons: buttons)
-    }
 
     /// New voice chat, then the pinned and recent chats. `placeholder`
     /// stands in for the chats while there are none yet because the list
@@ -358,18 +456,7 @@ enum CarPlayBrowseTemplateFactory {
         attachedChatID: String? = nil,
         handlers: CarPlayBrowseHandlers
     ) -> [CPListSection] {
-        let newChat = CPListItem(
-            text: AppLocalization.string("New voice chat", table: .watchCarPlay),
-            detailText: nil,
-            image: symbolImage("plus.bubble.fill")
-        )
-        newChat.handler = { _, completion in
-            CarPlayMainThread.run {
-                handlers.newVoiceChat()
-                completion()
-            }
-        }
-        var sections = [CPListSection(items: [newChat])]
+        var sections = [CPListSection(items: [newVoiceChatItem(handlers: handlers)])]
         if !chats.pinned.isEmpty {
             sections.append(CPListSection(
                 items: chatItems(chats.pinned, attachedChatID: attachedChatID, handlers: handlers),
@@ -438,31 +525,13 @@ enum CarPlayBrowseTemplateFactory {
         return [CPListSection(items: items)]
     }
 
-    /// A grid of shortcuts, or an empty list saying where to add them.
-    static func shortcutsTemplate(shortcuts: [CarPlayShortcut], handlers: CarPlayBrowseHandlers) -> CPTemplate {
-        let title = AppLocalization.string("Shortcuts")
-        guard !shortcuts.isEmpty else {
-            let empty = CPListTemplate(title: title, sections: [])
-            empty.emptyViewTitleVariants = [AppLocalization.string("No shortcuts yet", table: .watchCarPlay)]
-            empty.emptyViewSubtitleVariants = [AppLocalization.string("Add them on your iPhone in Settings, Voice.", table: .watchCarPlay)]
-            return empty
-        }
-        let buttons = shortcuts.prefix(CarPlayPreferences.maximumShortcuts).enumerated().map { index, shortcut in
-            CPGridButton(
-                titleVariants: [shortcut.title],
-                image: symbolImage(CarPlayBrowse.shortcutSymbol(at: index))
-            ) { _ in
-                CarPlayMainThread.run { handlers.runShortcut(shortcut) }
-            }
-        }
-        return CPGridTemplate(title: title, gridButtons: Array(buttons))
-    }
-
-    static func voiceTemplate(
+    /// The Voice tab: the voice modes, then the agents when there is more
+    /// than one.
+    static func voiceSections(
         modes: [CarPlayModeRow],
         agents: [CarPlayOptionRow],
         handlers: CarPlayBrowseHandlers
-    ) -> CPListTemplate {
+    ) -> [CPListSection] {
         var sections = [CPListSection(
             items: modes.map { row in
                 optionItem(title: row.title, symbol: row.symbol, isSelected: row.isSelected) { handlers.selectMode(row.mode) }
@@ -479,7 +548,7 @@ enum CarPlayBrowseTemplateFactory {
                 sectionIndexTitle: nil
             ))
         }
-        return CPListTemplate(title: AppLocalization.string("Voice"), sections: sections)
+        return sections
     }
 
     private static func optionItem(title: String, symbol: String, isSelected: Bool, select: @escaping () -> Void) -> CPListItem {

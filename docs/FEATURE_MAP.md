@@ -1373,28 +1373,29 @@ Hermes · Resume Call · memory at call end (notifier)
 
 What runs when a button or row on the car's screen is tapped.
 
-**Siblings:** the voice template's buttons (Listen, New Chat, Mute and
-Unmute, Stop, End) · the browse screens' rows (chats, New voice chat, jobs,
-voice modes and agents) · the Chats and More bar buttons · the More and
-Shortcuts grids · not needed: the phone's call screen, the minimised call bar
+**Siblings:** the voice template's buttons (Listen, Browse, Mute and
+Unmute, Stop, End) · the home's tabs and their rows (Talk: New voice chat,
+the chat Listen continues and the shortcuts; Chats; Jobs; Voice: voice modes
+and agents) · not needed: the phone's call screen, the minimised call bar
 and the Watch (their taps come from UIKit and SwiftUI on the main thread)
 
 **Desktop app:** not applicable: CarPlay is phone-only.
 
 **Code**
-- `Conduit/CarPlay/CarPlayVoiceTemplateFactory.swift` (CarPlayMainThread, makeButton), `Conduit/CarPlay/CarPlayBrowseTemplates.swift` (barButton, moreTemplate, chatSections, chatItems, jobSections, shortcutsTemplate, optionItem)
-- Handlers: `Conduit/CarPlay/CarPlayVoiceCoordinator.swift` (makeHandlers, makeBrowseHandlers: fenced to the connection their template is on)
+- `Conduit/CarPlay/CarPlayVoiceTemplateFactory.swift` (CarPlayMainThread, makeButton, CarPlayVoiceButton), `Conduit/CarPlay/CarPlayBrowseTemplates.swift` (CarPlayHomeTab, homeTemplate, talkSections, chatSections, chatItems, jobSections, voiceSections, optionItem)
+- Handlers and navigation: `Conduit/CarPlay/CarPlayVoiceCoordinator.swift` (makeHandlers, makeBrowseHandlers: fenced to the connection their template is on; installHome, installVoiceTemplate, showHome, putVoiceScreenAway, returnToVoiceScreen, startKeepingHomeCurrent, endTapped), `Conduit/CarPlay/CarPlayVoiceSceneDelegate.swift`
 - Tests: `ConduitTests/CarPlayVoiceTests.swift` (CarPlayVoiceTemplateFactoryTests' handler tests)
 
 **Rulings**
 - Every template handler reaches the app on the main thread, through CarPlayMainThread: run at once when CarPlay calls on the main thread and nothing is queued, otherwise queued to it, so taps keep the order they came in. CarPlay called the voice template's End from a dispatch worker on iOS 26, and ending the call then ran SwiftUI's update on that worker's 512 KB stack until it overflowed (eight crash reports, builds 223 to 246, 2026-11-04, #1733).
-- A tap queued across a reconnect never acts on the new connection: the voice buttons, the browse rows and the Chats and More bar buttons are fenced to the connection their template is on (makeHandlers, makeBrowseHandlers, updateBrowseButtons). The Chats and More bar buttons also do nothing once they are hidden, so a tap queued before a turn started never pushes a list over the call.
+- A tap queued across a reconnect never acts on the new connection: the voice buttons and the tabs' rows are fenced to the connection their template is on (makeHandlers, makeBrowseHandlers).
+- The home is a tab bar (Talk, Chats, Jobs, Voice), the root template, and the voice screen is presented over it at connect, so CarPlay opens on voice as Apple asks of voice apps (Eric picked direction B, 2026-11-29, #PR). Ready and Error offer Listen and Browse. Browse puts the voice screen away only at Ready or Error, since Apple wants the voice control template up while Voice runs, so a Browse queued before a turn started does nothing. End ends the conversation and shows the home: on Chats with Choose a chat first on, else on the tab last shown. A conversation starting while the home shows (a chat or New voice chat picked, a start on the phone, a listening or speaking state) presents a fresh voice screen, built for the controls then and opening on the state it missed. The voice screen has no top-bar buttons: the old Chats and More buttons showed only at Ready and Error, so mid-turn they looked missing (Eric, 2026-11-29). The tab lists are kept current for the whole connection, and the Jobs tab is badged while a job waits for the driver.
 - Another combined dashboard's agent: its chat list says Connecting… until that dashboard is kept connected and Loading chats… until a read of the agent's own profile lands (another profile's answer isn't enough, #3135), a read that brought nothing back tried again after 10 seconds while the list shows; the voice list marks the mode set there (Classic when none is), and a mode change isn't called off by an End tapped while it waits, as a conversation start is (issue 3077, #3133).
 
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-26, #3346 (from #3346's reviews: with no backoff armed and no read on its way, a far list that isn't read, its roster read failed after one landed, is asked for again; tested); 2026-11-26, #3346 (issue 3324: a far agent's chats backoff ends once a read of its profile lands, starts over for another agent and when the list closes; tested through `farChatsLoader` and `farChatsRetryWait`); 2026-11-23, #3146 (#3143: a far agent's profile its dashboard's read didn't list counts as unread); 2026-11-22, #3135 (#3133's review: a far agent's list stays loading and retries while its own profile's read failed); 2026-11-22, #3133 (a far agent's chat list placeholder and retry, its voice mode marker, a mode change an End doesn't call off); 2026-11-04, #1733 (every CarPlay template handler runs on the main thread).
+**Checked:** 2026-11-29, #PR (CarPlay redesign B: a tab bar home under the voice screen, Browse and End to the home, no top bar, the More and Shortcuts grids gone; a far agent's chats backoff now starts over with another agent or the car leaving, the list no longer closes; tested); 2026-11-26, #3346 (from #3346's reviews: with no backoff armed and no read on its way, a far list that isn't read, its roster read failed after one landed, is asked for again; tested); 2026-11-26, #3346 (issue 3324: a far agent's chats backoff ends once a read of its profile lands, starts over for another agent and when the list closes; tested through `farChatsLoader` and `farChatsRetryWait`); 2026-11-23, #3146 (#3143: a far agent's profile its dashboard's read didn't list counts as unread); 2026-11-22, #3135 (#3133's review: a far agent's list stays loading and retries while its own profile's read failed); 2026-11-22, #3133 (a far agent's chat list placeholder and retry, its voice mode marker, a mode change an End doesn't call off); 2026-11-04, #1733 (every CarPlay template handler runs on the main thread).
 
 ## Voice in the chats list
 
