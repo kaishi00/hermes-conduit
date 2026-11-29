@@ -20,11 +20,11 @@ final class InlineTextPicture: NSTextAttachment {
     init(url: URL, altText: String, font: UIFont) {
         self.pictureURL = url
         self.altText = altText
-        self.side = ceil(font.lineHeight)
+        self.side = font.ascender - font.descender
         super.init(data: nil, ofType: nil)
-        // From the descender to about the ascender: the line's own height,
-        // so the line never grows for it.
-        bounds = CGRect(x: 0, y: floor(font.descender), width: side, height: side)
+        // From the descender to the ascender: the font's own box, so the
+        // line never grows for it.
+        bounds = CGRect(x: 0, y: font.descender, width: side, height: side)
         // TextKit 2 asks `image(for:…)` instead of a view, in the text view
         // and in the canvas that draws it until touched alike.
         allowsTextAttachmentView = false
@@ -135,6 +135,46 @@ enum InlineTextPictures {
         return blank(side: side)
     }
 
+    /// `text` read with each picture as its alt text, as Copy gives it, and
+    /// for each of its UTF-16 offsets the drawn text's: a pinned passage
+    /// (taken through Copy) is found in what the reply reads, and flashed
+    /// where it's drawn. Nil when `text` draws no picture.
+    static func readable(_ text: NSAttributedString) -> (string: String, drawnOffsets: [Int])? {
+        var pieces: [(range: NSRange, alt: String)] = []
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length), options: []) { value, range, _ in
+            if let picture = value as? InlineTextPicture { pieces.append((range, picture.altText)) }
+        }
+        guard !pieces.isEmpty else { return nil }
+        let drawn = text.string as NSString
+        var string = ""
+        var offsets: [Int] = []
+        var cursor = 0
+        func keep(upTo end: Int) {
+            guard end > cursor else { return }
+            string += drawn.substring(with: NSRange(location: cursor, length: end - cursor))
+            offsets += Array(cursor..<end)
+        }
+        for piece in pieces {
+            keep(upTo: piece.range.location)
+            for location in piece.range.location..<NSMaxRange(piece.range) {
+                string += piece.alt
+                offsets += Array(repeating: location, count: (piece.alt as NSString).length)
+            }
+            cursor = NSMaxRange(piece.range)
+        }
+        keep(upTo: drawn.length)
+        return (string, offsets)
+    }
+
+    /// `ranges` of the readable text, as ranges of the drawn text.
+    static func drawnRanges(_ ranges: [NSRange], offsets: [Int]) -> [NSRange] {
+        ranges.compactMap { range in
+            guard range.length > 0, range.location < offsets.count, NSMaxRange(range) <= offsets.count else { return nil }
+            let start = offsets[range.location]
+            return NSRange(location: start, length: offsets[NSMaxRange(range) - 1] + 1 - start)
+        }
+    }
+
     /// The URLs of the pictures `text` draws that are still loading.
     static func pendingURLs(in text: NSAttributedString) -> Set<URL> {
         var urls: Set<URL> = []
@@ -165,13 +205,37 @@ enum InlineTextPictures {
         }
     }
 
+    /// The blank and the symbol, by side: asked for on every draw while a
+    /// picture loads or after it failed.
+    private static let placeholders: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 40
+        return cache
+    }()
+
     private static func blank(side: CGFloat) -> UIImage {
+        let key = NSString(string: "blank\u{0}\(side)")
+        if let image = placeholders.object(forKey: key) { return image }
+        let image = drawBlank(side: side)
+        placeholders.setObject(image, forKey: key)
+        return image
+    }
+
+    private static func drawBlank(side: CGFloat) -> UIImage {
         let format = UIGraphicsImageRendererFormat.preferred()
         format.opaque = false
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in }
     }
 
     private static func symbol(side: CGFloat) -> UIImage? {
+        let key = NSString(string: "symbol\u{0}\(side)")
+        if let image = placeholders.object(forKey: key) { return image }
+        guard let image = drawSymbol(side: side) else { return nil }
+        placeholders.setObject(image, forKey: key)
+        return image
+    }
+
+    private static func drawSymbol(side: CGFloat) -> UIImage? {
         let configuration = UIImage.SymbolConfiguration(pointSize: side * 0.7)
         guard let symbol = UIImage(systemName: "photo", withConfiguration: configuration)?
             .withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal) else { return nil }
@@ -217,7 +281,8 @@ final class InlineTextPictureWatch {
             observer = NotificationCenter.default.addObserver(
                 forName: InlineTextPictures.didChange,
                 object: nil,
-                queue: .main
+                // Posted on the main thread: run there at once.
+                queue: nil
             ) { [weak self] note in
                 guard let url = note.object as? URL else { return }
                 self?.arrived(url)
@@ -286,7 +351,7 @@ enum InlinePictureMarks {
     /// draw in; dropped where no link draws it.
     static let emptyAlt: Character = "\u{2060}"
     private static let picture = try! NSRegularExpression(
-        pattern: #"!\[([^\]\n]*)\]\((https?://[^\s)]+)(?:\s+"[^"\n]*")?\)"#
+        pattern: #"!\[([^\]\n]*)\]\((https?://(?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)"#
     )
 
     /// `source` with each web picture marked, and the address each names;

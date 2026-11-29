@@ -51,15 +51,15 @@ final class InlineTextPictureTests: XCTestCase {
     func testTheIconTakesTheLinesHeightSoTheLineNeverGrows() {
         let font = UIFont.systemFont(ofSize: 17)
         let picture = pictures(in: bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open](https://x.example)", font: font)).first?.picture
-        XCTAssertEqual(picture?.bounds.height, ceil(font.lineHeight))
-        XCTAssertEqual(picture?.bounds.width, ceil(font.lineHeight))
-        XCTAssertEqual(picture?.bounds.minY, floor(font.descender))
+        XCTAssertEqual(picture?.bounds.height, font.ascender - font.descender)
+        XCTAssertEqual(picture?.bounds.width, font.ascender - font.descender)
+        XCTAssertEqual(picture?.bounds.minY, font.descender)
     }
 
     func testTheIconFollowsTheRunsFontInAHeading() {
         let heading = UIFont.systemFont(ofSize: 28, weight: .bold)
         let picture = pictures(in: bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open](https://x.example)", font: heading)).first?.picture
-        XCTAssertEqual(picture?.side, ceil(heading.lineHeight))
+        XCTAssertEqual(picture?.side, heading.ascender - heading.descender)
     }
 
     func testALinkThatIsOnlyAPictureKeepsItsAltText() {
@@ -115,6 +115,46 @@ final class InlineTextPictureTests: XCTestCase {
         let run = parsed.runs.first { $0.imageURL != nil }
         XCTAssertEqual(run?.imageURL, icon)
         XCTAssertNotNil(run?.link)
+    }
+
+    func testAPictureAddressWithBalancedParenthesesIsWhole() {
+        let text = bridged("[![C](https://en.wikipedia.org/wiki/Comet_(2026).png) Comet](https://en.wikipedia.org)")
+        XCTAssertEqual(text.string, "\u{FFFC} Comet")
+        XCTAssertEqual(pictures(in: text).first?.picture.pictureURL.absoluteString, "https://en.wikipedia.org/wiki/Comet_(2026).png")
+    }
+
+    func testAPinnedPassageIsFoundWhereItsPictureIsDrawn() {
+        let text = bridged("Go: [![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes)")
+        let readable = InlineTextPictures.readable(text)
+        XCTAssertEqual(readable?.string, "Go: T3 Open in T3")
+        let found = (readable!.string as NSString).range(of: "T3 Open")
+        let drawn = InlineTextPictures.drawnRanges([found], offsets: readable!.drawnOffsets)
+        XCTAssertEqual(drawn, [NSRange(location: 4, length: 6)])
+        XCTAssertEqual((text.string as NSString).substring(with: drawn[0]), "\u{FFFC} Open")
+        XCTAssertNil(InlineTextPictures.readable(bridged("No pictures")))
+    }
+
+    func testTheWatchCallsBackOnceWhenItsPictureArrives() {
+        let text = bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open](https://app.t3.codes)")
+        let watch = InlineTextPictureWatch()
+        var calls = 0
+        watch.watch(text) { calls += 1 }
+        NotificationCenter.default.post(name: InlineTextPictures.didChange, object: URL(string: "https://other.example/i.png")!)
+        XCTAssertEqual(calls, 0, "another picture's arrival changes nothing here")
+        InlineTextPictures.markFailedForTesting(icon)
+        NotificationCenter.default.post(name: InlineTextPictures.didChange, object: icon)
+        XCTAssertEqual(calls, 1)
+        NotificationCenter.default.post(name: InlineTextPictures.didChange, object: icon)
+        XCTAssertEqual(calls, 1, "nothing left to wait for")
+    }
+
+    func testTheWatchStopsForATextWithNothingLoading() {
+        let watch = InlineTextPictureWatch()
+        var calls = 0
+        watch.watch(bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open](https://app.t3.codes)")) { calls += 1 }
+        watch.watch(bridged("Plain words")) { calls += 1 }
+        NotificationCenter.default.post(name: InlineTextPictures.didChange, object: icon)
+        XCTAssertEqual(calls, 0)
     }
 
     func testCopyGivesTheAltTextInThePicturesPlace() {

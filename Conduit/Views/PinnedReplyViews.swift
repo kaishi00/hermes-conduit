@@ -507,7 +507,17 @@ enum PinnedPassageFlasher {
         for host in candidates {
             // Read without mounting a text view; only the blocks holding
             // the passage mount one, to measure it.
-            let ranges = PinnedPassageMatch.ranges(of: passage, in: host.displayedText)
+            // A picture drawn in a link's words reads as its alt text, as
+            // the passage was copied (InlineTextPicture).
+            let ranges: [NSRange]
+            if let readable = InlineTextPictures.readable(host.displayedAttributedText) {
+                ranges = InlineTextPictures.drawnRanges(
+                    PinnedPassageMatch.ranges(of: passage, in: readable.string),
+                    offsets: readable.drawnOffsets
+                )
+            } else {
+                ranges = PinnedPassageMatch.ranges(of: passage, in: host.displayedText)
+            }
             if !ranges.isEmpty { found.append((host, ranges)) }
         }
         let placed = found.compactMap { entry -> (host: SelectableTextViewHostView, rects: [CGRect])? in

@@ -1604,6 +1604,11 @@ final class SelectableTextViewHostView: UIView {
         textView?.text ?? canvas?.text.string ?? ""
     }
 
+    /// The same with its attributes: the pictures drawn in its lines.
+    var displayedAttributedText: NSAttributedString {
+        textView?.attributedText ?? canvas?.text ?? NSAttributedString()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         canvas?.frame = bounds
@@ -1655,6 +1660,7 @@ final class SelectableTextViewHostView: UIView {
         // Made outside SwiftUI, with no inputs to configure from.
         let fallback = SelectableTextView.makeTextView()
         fallback.attributedText = canvas?.text ?? NSAttributedString()
+        fallback.watchInlinePictures()
         embedTextView(fallback)
         return fallback
     }
