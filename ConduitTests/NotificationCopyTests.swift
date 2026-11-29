@@ -92,6 +92,44 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(approval.subtitle, "Kaleb")
     }
 
+    func testAPushSaysWhereItsChatLives() {
+        // A project's chat: the project leads the chat's title.
+        let project = NotificationCopy.preview([
+            "title_label": "response.ready", "profile": "kaleb", "profile_name": "Kaleb",
+            "session_title": "Fix the login bug", "place": "Conduit", "body": "Done.",
+        ])
+        XCTAssertEqual(project.title, "Conduit · Fix the login bug")
+        XCTAssertEqual(project.subtitle, "Kaleb")
+        XCTAssertEqual(NotificationCopy.chatNames([
+            "title_label": "response.ready", "profile": "kaleb", "session_title": "Fix the login bug", "place": "Conduit",
+        ]).title, "Conduit · Fix the login bug", "Chat names says it too")
+        // A scheduled job's run, untitled until it ends, is its job.
+        XCTAssertEqual(NotificationCopy.preview([
+            "title_label": "response.ready", "profile": "kaleb", "place": "Daily digest",
+        ]).title, "Daily digest")
+        XCTAssertEqual(NotificationCopy.preview([
+            "title_label": "response.ready", "profile": "kaleb", "place": "Daily digest",
+            "session_title": "Daily digest · Nov 29 08:00",
+        ]).title, "Daily digest · Nov 29 08:00", "a title that says it already")
+        // A Bot Chat's answer about a workstream: the work, with the bot under it.
+        let work = NotificationCopy.preview([
+            "title_label": "response.ready", "profile": "kaleb", "profile_name": "Kaleb",
+            "session_title": "Kaleb", "place": "W3 · Fix the export",
+        ])
+        XCTAssertEqual(work.title, "W3 · Fix the export")
+        XCTAssertEqual(work.subtitle, "Kaleb")
+        // Other kinds join it after their heading; a headline keeps it in the subtitle.
+        XCTAssertEqual(NotificationCopy.preview([
+            "title_label": "approval.needed", "profile": "kaleb", "session_title": "Deploy", "place": "Conduit",
+        ]).title, "Approval needed · Conduit · Deploy")
+        XCTAssertEqual(NotificationCopy.preview([
+            "title_label": "response.ready", "profile": "kaleb", "profile_name": "Kaleb", "headline": "Report ready",
+            "session_title": "Deploy", "place": "Conduit",
+        ]).subtitle, "Conduit · Deploy · Kaleb")
+        // No place: as before.
+        XCTAssertEqual(NotificationCopy.preview(["title_label": "response.ready", "profile": "kaleb", "session_title": "Trip"]).title, "Trip")
+    }
+
     func testPulsePushesAreTitledByWhatTheyBring() {
         XCTAssertEqual(NotificationCopy.preview([
             "title_label": "pulse.noticed", "count": 3, "title": "Pulse noticed 3 things", "body": "A · B · C",
@@ -303,7 +341,7 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(preview.title, "Report finished")
         XCTAssertEqual(preview.subtitle, "Planning · Segundo Cérebro")
         XCTAssertEqual(preview.body, "All 150 products analysed.")
-        XCTAssertEqual(NotificationCopy.chatNames(content).title, "Planning ", "Chat names never shows Hermes' words")
+        XCTAssertEqual(NotificationCopy.chatNames(content).title, "Planning", "Chat names never shows Hermes' words")
         XCTAssertNil(NotificationCopy.preview(["title_label": "response.ready", "headline": "Done"]).subtitle)
     }
 

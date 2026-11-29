@@ -1,4 +1,5 @@
 import ImageIO
+import Intents
 import UIKit
 import UserNotifications
 import XCTest
@@ -155,6 +156,11 @@ extension BotModeTests {
         // The same conversation as the ringing push for that chat.
         XCTAssertEqual(from.sender.conversationID, "conduit:\(dashboard.uuidString)/chat/session-1")
         XCTAssertEqual(from.sender.groupName, missed.content.title)
+        // Titled with more than its bot's name, so it's a group message and
+        // iOS keeps "Missed call from Kaleb" over the bot's name.
+        let bot = INPerson(personHandle: INPersonHandle(value: from.sender.handle, type: .unknown), nameComponents: nil,
+                           displayName: "Kaleb", image: nil, contactIdentifier: nil, customIdentifier: from.sender.handle)
+        XCTAssertEqual(NotificationSenderPicture.recipients(of: from.sender, bot: bot)?.count, 2)
 
         // The face is the picture Conduit left for that bot; none there
         // posts the notice unchanged.
@@ -244,5 +250,17 @@ extension BotModeTests {
             NotificationAvatars.picture(profile: profile, dashboardID: dashboard.uuidString, root: shared),
             NotificationAvatars.stillPNG(photo)
         )
+    }
+
+    func testAPushWithATitleOfItsOwnIsAGroupMessageSoIOSKeepsTheTitle() {
+        let bot = INPerson(personHandle: INPersonHandle(value: "conduit:x/kaleb", type: .unknown), nameComponents: nil,
+                           displayName: "Kaleb", image: nil, contactIdentifier: nil, customIdentifier: nil)
+        let titled = NotificationAvatars.sender(profile: "kaleb", dashboardID: nil, botName: "Kaleb",
+                                                title: "Conduit · Fix the login bug", conversation: "s1")!
+        let recipients = NotificationSenderPicture.recipients(of: titled, bot: bot)
+        XCTAssertEqual(recipients?.count, 2, "iOS shows a conversation's name only with more than one recipient")
+        XCTAssertEqual(recipients?.first?.isMe, true)
+        let botOnly = NotificationAvatars.sender(profile: "kaleb", dashboardID: nil, botName: "Kaleb", title: "Kaleb", conversation: "s1")!
+        XCTAssertNil(NotificationSenderPicture.recipients(of: botOnly, bot: bot), "titled only by the bot: one-to-one")
     }
 }

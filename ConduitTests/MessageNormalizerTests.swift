@@ -605,7 +605,7 @@ final class MessageNormalizerTests: XCTestCase {
 
     func testNotificationDetailMapsToTheRelayFlags() throws {
         var preferences = ConduitNotificationPreferences()
-        XCTAssertEqual(preferences.detail, .generic, "Notifications stay generic by default")
+        XCTAssertEqual(preferences.detail, .chatNames, "Notifications name their chat by default (Eric, 2026-11-29)")
 
         preferences.detail = .chatNames
         XCTAssertFalse(preferences.showPreviews)
@@ -623,6 +623,17 @@ final class MessageNormalizerTests: XCTestCase {
 
         let legacy = try JSONDecoder().decode(ConduitNotificationPreferences.self, from: Data(#"{"show_previews": true}"#.utf8))
         XCTAssertEqual(legacy.detail, .previews, "Show previews on before #1415 is Full previews")
+    }
+
+    func testChatNamesStandsInForAGenericNobodyPicked() throws {
+        let stored = try JSONDecoder().decode(ConduitNotificationPreferences.self, from: Data(
+            #"{"show_previews": false, "show_chat_names": false}"#.utf8))
+        XCTAssertEqual(stored.detail, .generic, "what the relay keeps")
+        XCTAssertEqual(stored.adoptingChatNamesDefault(chosen: false).detail, .chatNames, "never picked: Chat names")
+        XCTAssertEqual(stored.adoptingChatNamesDefault(chosen: true).detail, .generic, "a picked Generic stays")
+        var previews = stored
+        previews.detail = .previews
+        XCTAssertEqual(previews.adoptingChatNamesDefault(chosen: false).detail, .previews, "never takes a level down")
     }
 
     func testNotificationPreferencesRoundTripAttentionSoundKey() throws {
