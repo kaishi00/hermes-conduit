@@ -1184,7 +1184,7 @@ Settings' layout)
 - On the phone, choices built from data (a provider or voice list, a model's extra Fast mode choices, Hermes' own options on a page read from it) don't find their row; written-out choices, the config pages' options and Chat's built-in personalities do (#3533, #3546).
 - On the phone the generator doesn't yet read a card titled by a view's default property (Models' Fallback models) or rows labeled through a helper's argument (Notifications' toggles under Notify me when): their card or page is still found, not the row (#3533).
 
-**Checked:** 2026-11-29, #3546 (the phone's leftovers); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
+**Checked:** 2026-11-29, #PRNUM (records #3549: the generator rerun for #3541's "Start on the speaker" row, after the two crossed on main; no code change); 2026-11-29, #3546 (the phone's leftovers); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 
 ## The open chat in the list beside it
 
