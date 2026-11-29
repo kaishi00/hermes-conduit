@@ -265,6 +265,9 @@ private struct SettingsSearchAnchor: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var focused: Bool
     @State private var marked = false
+    /// The landing under way here, stopped when the setting itself takes
+    /// over from this fallback.
+    @State private var landingTask: Task<Void, Never>?
 
     /// How long the mark stays.
     private static let markDuration: Duration = .seconds(2.4)
@@ -297,16 +300,22 @@ private struct SettingsSearchAnchor: ViewModifier {
             .onAppear { landing.drew(title) }
             .onDisappear { landing.erased(title) }
             .onReceive(landing.$target) { target in
+                if target != title, let running = landingTask {
+                    running.cancel()
+                    landingTask = nil
+                    marked = false
+                }
                 guard target == title, landing.claim(title, published: target) else { return }
                 land(title)
             }
     }
 
     private func land(_ title: String) {
-        Task { @MainActor in
+        landingTask = Task { @MainActor in
             // After the push has settled, so the scroll and VoiceOver's move
             // aren't undone by the page arriving.
             try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
             if reduceMotion {
                 scroll?.scrollTo(SettingsSearchAnchor.id(title), anchor: .center)
                 marked = true
@@ -317,8 +326,10 @@ private struct SettingsSearchAnchor: ViewModifier {
                 }
             }
             try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
             if let focus { focus() } else { focused = true }
             try? await Task.sleep(for: Self.markDuration)
+            guard !Task.isCancelled else { return }
             if reduceMotion {
                 marked = false
             } else {

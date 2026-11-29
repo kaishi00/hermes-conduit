@@ -346,6 +346,22 @@ def row_spans(text: str, a: int, b: int, helpers, secs, depth=0):
     return spans
 
 
+def _masked(text: str, a: int, b: int, args: str) -> str:
+    """text with the blocks in text[a:b] that a call passing `args` doesn't
+    draw blanked out: `if kind == .stt … {…}` when args pass `kind: .tts`."""
+    out = text
+    for m in re.finditer(r"\bif\s+(\w+)\s*==\s*\.(\w+)\s*[,{]", text[:b]):
+        if m.start() < a:
+            continue
+        passed = re.search(r"\b" + re.escape(m.group(1)) + r":\s*\.(\w+)", args)
+        if not passed or passed.group(1) == m.group(2):
+            continue
+        brace = text.index("{", m.end() - 1)
+        end = _match(text, brace, "{", "}")
+        out = out[:brace] + " " * (end + 1 - brace) + out[end + 1:]
+    return out
+
+
 def build(root: str):
     structs = read_views(root)
     cards = []  # (page, title, within, rows, {row: choices})
@@ -385,14 +401,18 @@ def build(root: str):
                         continue
                     called = _literal(text_, call.end(), VERBATIM)
                     if called:
-                        cards_here.append((called, a, b, enclosing(call.start())))
-            for title, a, b, called_in in cards_here:
+                        args = text_[call.end():_match(text_, text_.index("(", call.start()), "(", ")")]
+                        cards_here.append((called, a, b, enclosing(call.start()), args))
+            for title, a, b, called_in, *call_args in cards_here:
                 outer = chain + called_in + tuple(t for t in enclosing(a) if t != title)
                 inner = [x for x in secs if x[1] > a and x[2] <= b]
                 rows, choices = [], {}
-                for ra, rb in row_spans(text_, a, b, helpers, secs):
-                    rows += [r for r in controls_in(text_, ra, rb) if r not in rows]
-                    for r, cs in choices_in(text_, ra, rb).items():
+                # A helper's card leaves out what it draws only for another
+                # caller (`if kind == .stt` when this call passes .tts).
+                scan = _masked(text_, a, b, call_args[0]) if call_args else text_
+                for ra, rb in row_spans(scan, a, b, helpers, secs):
+                    rows += [r for r in controls_in(scan, ra, rb) if r not in rows]
+                    for r, cs in choices_in(scan, ra, rb).items():
                         choices.setdefault(r, [])
                         choices[r] += [c for c in cs if c not in choices[r]]
                 # Rows of cards drawn inside this one are theirs.

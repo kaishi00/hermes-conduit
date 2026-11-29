@@ -1181,7 +1181,8 @@ Settings' layout)
 
 **Open gaps**
 - The phone's landing (the scroll, the mark, VoiceOver's move to the card) is checked in tests and by reading the source, not yet on a simulator or a device (#3533).
-- On the phone, choices built from data (a provider or voice list, Hermes' own options on a page read from it) don't find their row; written-out choices and the config pages' options do (#3533).
+- On the phone, choices built from data (a provider or voice list, a model's extra Fast mode choices, Hermes' own options on a page read from it) don't find their row; written-out choices and the config pages' options do (#3533).
+- On the phone the generator doesn't yet read a card titled by a view's default property (Models' Fallback models) or rows labeled through a helper's argument (Notifications' toggles under Notify me when): their card or page is still found, not the row (#3533).
 
 **Checked:** 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 

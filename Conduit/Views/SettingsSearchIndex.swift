@@ -54,7 +54,7 @@ extension SettingsSearch {
         Card(page: .voice, title: .key("Speaker and call screen", .voice), within: [], rows: [.key("Talk over Hermes on the speaker"), .key("Animate the call orb")]),
         Card(page: .voice, title: .key("Read Aloud"), within: [], rows: [.key("Read replies aloud"), .key("Speed"), .key("Speaking voice", .voice)]),
         Card(page: .voice, title: .key("Speech to text", .voice), within: [], rows: [.key("Provider"), .key("Show words while you speak")]),
-        Card(page: .voice, title: .key("Assistant speech", .voice), within: [], rows: [.key("Provider"), .key("Show words while you speak")]),
+        Card(page: .voice, title: .key("Assistant speech", .voice), within: [], rows: [.key("Provider")]),
         Card(page: .voice, title: .key("Credentials on Hermes", .voice), within: [], rows: []),
         Card(page: .voice, title: .key("Spoken Controls", .voice), within: [], rows: []),
         Card(page: .voice, title: .key("Unsaved voice calls", .voice), within: [], rows: []),

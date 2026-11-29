@@ -100,7 +100,9 @@ struct Page: View {
         # VoiceSettingsView's providerSection(title:…) draws both cards.
         _page, _title, _within, rows, _choices = self.card("voice", "Speech to text")
         self.assertIn(("Provider", None), rows)
-        self.card("voice", "Assistant speech")
+        _page, _title, _within, rows, _choices = self.card("voice", "Assistant speech")
+        # Drawn only `if kind == .stt`: Speech to text's, not this card's.
+        self.assertNotIn(("Show words while you speak", None), rows)
 
     def test_the_parser_reads_nesting_presentations_and_links(self):
         source = '''
