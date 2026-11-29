@@ -52,15 +52,15 @@ enum CarPlayVoiceArtwork {
 
     /// The agent's picture, read from its file once and kept small: its
     /// middle square, the part the ring's circle shows, at most 450 px a
-    /// side. The file is read as a thumbnail, never decoded whole, since a
-    /// chosen photo is kept at full size. Nil when the file is gone or isn't
+    /// side. The file is read as a thumbnail just big enough for that square,
+    /// since a chosen photo is kept at full size (a picture whose short side
+    /// is under 450 px is read at its own size). Nil when the file is gone or isn't
     /// an image, and the orb shows instead. Only one picture is kept: asking
     /// for another drops the last one's picture and icons, which no
-    /// template on screen uses any more.
+    /// template on screen uses any more, and so does drawing without one.
     static func pictureImage(_ picture: CarPlayVoicePicture) -> UIImage? {
         if let kept = pictures[picture] { return kept }
-        pictures.removeAll()
-        cache = cache.filter { $0.key.picture == nil }
+        dropPicture()
         guard picture.url.isFileURL,
               let source = CGImageSourceCreateWithURL(picture.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               CGImageSourceGetCount(source) > 0,
@@ -94,6 +94,12 @@ enum CarPlayVoiceArtwork {
         return square
     }
 
+    /// Lets the kept picture and its icons go: the orb's stay.
+    private static func dropPicture() {
+        pictures.removeAll()
+        cache = cache.filter { $0.key.picture == nil }
+    }
+
     /// Ready and Error are still; the in-conversation states animate.
     static func isAnimated(_ state: CarPlayVoiceState) -> Bool {
         switch state {
@@ -118,6 +124,7 @@ enum CarPlayVoiceArtwork {
         picture: CarPlayVoicePicture? = nil
     ) -> UIImage? {
         let scale = clampedScale(scale)
+        if includesOrb, picture == nil, !pictures.isEmpty { dropPicture() }
         let photo = includesOrb ? picture.flatMap(pictureImage) : nil
         let key = CacheKey(state: state, scale: scale, picture: photo == nil ? nil : picture)
         if includesOrb, let cached = cache[key] { return cached }
