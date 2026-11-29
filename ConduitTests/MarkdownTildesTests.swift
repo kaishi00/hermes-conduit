@@ -15,6 +15,10 @@ final class MarkdownTildesTests: XCTestCase {
         XCTAssertEqual(MarkdownTildes.escapingLone("`a~b` 1~2"), #"`a~b` 1\~2"#)
         XCTAssertEqual(MarkdownTildes.escapingLone("``x ` ~ y`` ~"), #"``x ` ~ y`` \~"#)
         XCTAssertEqual(MarkdownTildes.escapingLone("<https://x.y/~me> ~"), #"<https://x.y/~me> \~"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone("<kei~chan@example.com> ~"), #"<kei~chan@example.com> \~"#)
+        // Not autolinks: a one-letter scheme, a space inside.
+        XCTAssertEqual(MarkdownTildes.escapingLone("<a:x~1>"), #"<a:x\~1>"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone("<3 ~ 5>"), #"<3 \~ 5>"#)
         XCTAssertEqual(MarkdownTildes.escapingLone(#"already \~ escaped"#), #"already \~ escaped"#)
         // An unclosed backtick is text, so the tilde after it still counts.
         XCTAssertEqual(MarkdownTildes.escapingLone("` 3~5"), #"` 3\~5"#)
@@ -43,8 +47,16 @@ final class MarkdownTildesTests: XCTestCase {
         XCTAssertEqual(drawn.runs.compactMap(\.link).first?.absoluteString, "https://x.y/~me")
     }
 
+    func testABareAddressKeepsItsTilde() {
+        let drawn = InlineMarkdownContent.attributed(source: "see https://example.com/~user and 1~2", references: .empty)
+        XCTAssertEqual(String(drawn.characters), "see https://example.com/~user and 1~2")
+    }
+
     func testPreviewsAndPulseKeepTheTildes() {
         XCTAssertEqual(PreviewText.plain("**Soon**: 10~20 minutes, 3~5 items"), "Soon: 10~20 minutes, 3~5 items")
         XCTAssertEqual(PulseWidgetFeed.plain("Rain 3~5 mm, wind 10~20 km/h", markdown: true), "Rain 3~5 mm, wind 10~20 km/h")
+        let card = PulseCard.formatted("Rain 3~5 mm, wind 10~20 km/h", markdown: true)
+        XCTAssertEqual(String(card.characters), "Rain 3~5 mm, wind 10~20 km/h")
+        XCTAssertFalse(card.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true })
     }
 }

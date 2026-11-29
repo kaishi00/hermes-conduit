@@ -83,23 +83,27 @@ enum MarkdownTildes {
         return nil
     }
 
-    /// Just past an autolink (`<https://example.com/~me>`): a scheme, a
-    /// colon, then no spaces or `<` up to the closing `>`.
+    /// Just past an autolink: `<https://example.com/~me>` (a scheme of a
+    /// letter then one or more letters, digits, `+`, `.` or `-`, a colon,
+    /// then no spaces or `<`) or `<kei~chan@example.com>` (an address with
+    /// no spaces), both as CommonMark reads them.
     private static func autolinkEnd(in characters: [Character], from start: Int) -> Int? {
-        var index = start + 1
-        var sawScheme = false
-        while index < characters.count {
-            let character = characters[index]
-            if character == ":" { sawScheme = index > start + 1; break }
-            guard character.isASCII, character.isLetter || character.isNumber || "+.-".contains(character) else { return nil }
-            index += 1
+        var close = start + 1
+        while close < characters.count, characters[close] != ">" {
+            if characters[close] == "<" || characters[close].isWhitespace { return nil }
+            close += 1
         }
-        guard sawScheme else { return nil }
-        while index < characters.count {
-            let character = characters[index]
-            if character == ">" { return index + 1 }
-            if character == "<" || character.isWhitespace { return nil }
-            index += 1
+        guard close < characters.count else { return nil }
+        let inside = characters[(start + 1)..<close]
+        if let colon = inside.firstIndex(of: ":") {
+            let scheme = inside[inside.startIndex..<colon]
+            if scheme.count >= 2, let first = scheme.first, first.isASCII, first.isLetter,
+               scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }) {
+                return close + 1
+            }
+        }
+        if let at = inside.firstIndex(of: "@"), at > inside.startIndex, inside.index(after: at) < inside.endIndex {
+            return close + 1
         }
         return nil
     }
