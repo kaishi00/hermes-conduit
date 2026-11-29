@@ -29,6 +29,9 @@ final class SelectableTextCanvas: UIView {
     /// The text's size on unbroken lines; nil after the text changes.
     private var cachedNaturalSize: CGSize?
     private var tiles: [SelectableTextCanvasTile] = []
+    /// The pictures drawn in the text's lines still loading: each redraws
+    /// the text as it arrives (InlineTextPicture).
+    private let pictures = InlineTextPictureWatch()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -73,6 +76,14 @@ final class SelectableTextCanvas: UIView {
             contentStorage.attributedString = text
             layoutWidth = nil
             cachedNaturalSize = nil
+            pictures.watch(text) { [weak self] in
+                guard let self else { return }
+                // Same size: only the drawing changes.
+                self.textLayoutManager.invalidateLayout(for: self.textLayoutManager.documentRange)
+                self.layoutWidth = nil
+                self.setNeedsLayout()
+                self.redrawTiles()
+            }
         }
         if self.font != font {
             self.font = font

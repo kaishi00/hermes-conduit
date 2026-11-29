@@ -122,7 +122,7 @@ struct SelectableTextView: UIViewRepresentable {
     /// Exposed for unit tests so the behavior that matters for the feature is
     /// tested directly instead of being inferred from a SwiftUI modifier.
     static func makeTextView() -> UITextView {
-        let textView = UITextView(frame: .zero)
+        let textView = PlainSelectableTextView(frame: .zero)
         configureBaseTextView(textView)
         return textView
     }
@@ -551,6 +551,7 @@ struct SelectableTextView: UIViewRepresentable {
                 length: max(0, selectedEnd - selectedLocation)
             )
         }
+        textView.watchInlinePictures()
         textView.invalidateIntrinsicContentSize()
     }
 
@@ -704,9 +705,23 @@ struct SelectableTextView: UIViewRepresentable {
             ]
         )
 
+        // Web pictures inside a link's words, drawn in the line once the
+        // runs' attributes are in (issue 3485).
+        var pictures: [InlinePictureRun] = []
+
         for run in value.runs {
             let range = NSRange(run.range, in: value)
             guard range.length > 0 else { continue }
+            if let url = run.imageURL, run.link != nil {
+                let alt = String(value[run.range].characters)
+                // Alt text with its own styles comes as several runs.
+                if let last = pictures.last, last.url == url, NSMaxRange(last.range) == range.location {
+                    pictures[pictures.count - 1].range = NSUnionRange(last.range, range)
+                    pictures[pictures.count - 1].alt += alt
+                } else {
+                    pictures.append(InlinePictureRun(range: range, url: url, alt: alt))
+                }
+            }
 
             if let intent = run.inlinePresentationIntent {
                 var runFont = defaultFont
@@ -785,7 +800,71 @@ struct SelectableTextView: UIViewRepresentable {
                 }
             }
         }
+        placeInlinePictures(pictures, in: bridged, defaultFont: defaultFont)
         return bridged
+    }
+
+    /// A web picture inside a link that has words beside it,
+    /// `[![T3](…/favicon.png) Open in T3](…)`, becomes an icon the line's
+    /// height, part of the link (issue 3485). A link that is only a picture,
+    /// a picture outside a link and one that failed to load keep their alt
+    /// text, as before.
+    /// A picture's alt text in a link, as the parse left it.
+    struct InlinePictureRun {
+        var range: NSRange
+        let url: URL
+        var alt: String
+    }
+
+    private static func placeInlinePictures(
+        _ pictures: [InlinePictureRun],
+        in bridged: NSMutableAttributedString,
+        defaultFont: UIFont
+    ) {
+        guard !pictures.isEmpty else { return }
+        let whole = NSRange(location: 0, length: bridged.length)
+        let text = String(bridged.string) as NSString
+        let standIn = String(InlinePictureMarks.emptyAlt)
+        // Decided on the text as made, then changed from the end, so no
+        // range moves before it's used: each picture becomes its icon, or
+        // loses the stand-in an empty alt text had to draw in.
+        var changes: [(range: NSRange, replacement: NSAttributedString)] = []
+        for picture in pictures {
+            var icon: InlineTextPicture?
+            // A group room's mention is no link here.
+            if InlineTextPictures.canDraw(picture.url),
+               bridged.attribute(.link, at: picture.range.location, effectiveRange: nil) != nil {
+                var linkRange = NSRange()
+                _ = bridged.attribute(.link, at: picture.range.location, longestEffectiveRange: &linkRange, in: whole)
+                // The link's words: its text without any picture in it, one
+                // that can't draw included.
+                var words = ""
+                var cursor = linkRange.location
+                for other in pictures where NSLocationInRange(other.range.location, linkRange) {
+                    if other.range.location > cursor {
+                        words += text.substring(with: NSRange(location: cursor, length: other.range.location - cursor))
+                    }
+                    cursor = max(cursor, NSMaxRange(other.range))
+                }
+                if cursor < NSMaxRange(linkRange) {
+                    words += text.substring(with: NSRange(location: cursor, length: NSMaxRange(linkRange) - cursor))
+                }
+                if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let font = bridged.attribute(.font, at: picture.range.location, effectiveRange: nil) as? UIFont ?? defaultFont
+                    icon = InlineTextPicture(url: picture.url, altText: picture.alt.replacingOccurrences(of: standIn, with: ""), font: font)
+                }
+            }
+            if let icon {
+                var attributes = bridged.attributes(at: picture.range.location, effectiveRange: nil)
+                attributes[.attachment] = icon
+                changes.append((picture.range, NSAttributedString(string: "\u{FFFC}", attributes: attributes)))
+            } else if picture.alt == standIn {
+                changes.append((picture.range, NSAttributedString()))
+            }
+        }
+        for change in changes.reversed() {
+            bridged.replaceCharacters(in: change.range, with: change.replacement)
+        }
     }
 
     private static let accentMentionWash = UIColor { traits in
@@ -1127,6 +1206,19 @@ enum ChatTextSelection {
     }
 }
 
+/// The text view of a block without a selection coordinator: Copy gives a
+/// picture drawn in a link's words as its alt text, as the coordinated view
+/// does (InlineTextPicture), where UIKit would copy its attachment character.
+final class PlainSelectableTextView: UITextView {
+    override func copy(_ sender: Any?) {
+        guard let copied = MarkdownProseRun.copiedSelection(in: self) else {
+            super.copy(sender)
+            return
+        }
+        UIPasteboard.general.string = copied.string
+    }
+}
+
 private final class MarkdownSelectionTextView: UITextView {
     var onTouchBegan: ((MarkdownSelectionTextView, CGPoint) -> Void)?
     weak var selectionCoordinator: MarkdownSelectionCoordinator?
@@ -1457,6 +1549,8 @@ enum SelectableTextViewPool {
         // drawing a chat mounts text views over (SelectableTextCanvas).
         guard textView.textLayoutManager != nil else { return }
         textView.attributedText = NSAttributedString()
+        // Stops watching its last text's pictures while it waits in the pool.
+        textView.watchInlinePictures()
         textView.selectedRange = NSRange(location: 0, length: 0)
         if let coordinatedTextView = textView as? MarkdownSelectionTextView {
             coordinatedTextView.prepareForReuse()
@@ -1542,6 +1636,11 @@ final class SelectableTextViewHostView: UIView {
         textView?.text ?? canvas?.text.string ?? ""
     }
 
+    /// The same with its attributes: the pictures drawn in its lines.
+    var displayedAttributedText: NSAttributedString {
+        textView?.attributedText ?? canvas?.text ?? NSAttributedString()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         canvas?.frame = bounds
@@ -1593,6 +1692,7 @@ final class SelectableTextViewHostView: UIView {
         // Made outside SwiftUI, with no inputs to configure from.
         let fallback = SelectableTextView.makeTextView()
         fallback.attributedText = canvas?.text ?? NSAttributedString()
+        fallback.watchInlinePictures()
         embedTextView(fallback)
         return fallback
     }

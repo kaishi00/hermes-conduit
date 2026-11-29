@@ -177,7 +177,8 @@ enum MarkdownProseRun {
     /// The text copying `text` gives: each marked character becomes what it
     /// copies as. A mark at either end is the separator beyond what was
     /// selected, which a block's own view ended at, so it copies as
-    /// nothing. Text without marks comes back as it is.
+    /// nothing. A picture drawn in the text copies as its alt text. Text
+    /// without marks comes back as it is.
     static func copyableText(_ text: NSAttributedString) -> NSAttributedString {
         var marks: [(range: NSRange, copy: String)] = []
         text.enumerateAttribute(copiesAs, in: NSRange(location: 0, length: text.length), options: []) { value, range, _ in
@@ -188,12 +189,22 @@ enum MarkdownProseRun {
             if NSMaxRange(range) == text.length, count > 0 { count -= 1 }
             marks.append((range, String(repeating: copy, count: count)))
         }
+        // A picture drawn in a link's words copies as its alt text, as the
+        // link read before it drew (issue 3485).
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length), options: []) { value, range, _ in
+            guard let picture = value as? InlineTextPicture else { return }
+            marks.append((range, String(repeating: picture.altText, count: range.length)))
+        }
         guard !marks.isEmpty else { return text }
+        marks.sort { $0.range.location < $1.range.location }
         let result = NSMutableAttributedString(attributedString: text)
         for mark in marks.reversed() {
             result.replaceCharacters(in: mark.range, with: mark.copy)
         }
         result.removeAttribute(copiesAs, range: NSRange(location: 0, length: result.length))
+        result.enumerateAttribute(.attachment, in: NSRange(location: 0, length: result.length), options: []) { value, range, _ in
+            if value is InlineTextPicture { result.removeAttribute(.attachment, range: range) }
+        }
         return result
     }
 
