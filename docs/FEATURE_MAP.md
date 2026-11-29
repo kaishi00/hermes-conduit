@@ -3121,7 +3121,7 @@ late or refused, and what the user did in the page meanwhile (done,
 - A session cookie ends with the app, as in a browser that doesn't restore its session: a site that signs in with one isn't signed in after a relaunch, though its tab comes back.
 - A native tooltip (a `title`) that reaches over the page's edge is drawn behind the page; the app's own menus, lists, dialogs and tooltips make the page give way.
 
-**Checked:** 2026-11-29, #MAPPR (the look, the orb and the Windows pass: desktop#851, desktop#857, desktop#858, notifier #1171; before it #3547, the entry, with desktop#835, desktop#845 and notifier #1165)
+**Checked:** 2026-11-29, #3562 (the look, the orb and the Windows pass: desktop#851, desktop#857, desktop#858, notifier #1171; before it #3547, the entry, with desktop#835, desktop#845 and notifier #1165)
 
 ## Bots Home
 
