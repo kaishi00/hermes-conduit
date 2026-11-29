@@ -624,8 +624,8 @@ extension AppState {
     /// its start; either way its rows are read once it ends.
     nonisolated static func storedMessageStartingTurn(_ stored: [ChatMessage]) -> ChatMessage? {
         let newest = stored.last { row in
-            row.role == .user && !row.isQueuedPrompt
-                || row.role == .assistant && row.content.contains(where: { !$0.isWhitespace })
+            (row.role == .user && !row.isQueuedPrompt || row.role == .assistant)
+                && row.content.contains(where: { !$0.isWhitespace })
         }
         guard let newest, newest.role == .user, newest.rowId != nil, !newest.isSteer else { return nil }
         return newest
@@ -650,7 +650,8 @@ extension AppState {
     ) -> TurnElsewhereMessagePlace {
         guard let rowId = row.rowId else { return .notYet }
         if shown.contains(where: { $0.rowId == rowId || $0.id == row.id }) { return .shown }
-        let start = anchor.flatMap { id in shown.lastIndex { $0.id == id } }.map { $0 + 1 } ?? shown.count
+        // No anchor: the chat was empty as the turn began, so it goes first.
+        let start = anchor.map { id in shown.lastIndex { $0.id == id }.map { $0 + 1 } ?? shown.count } ?? 0
         // A row of the chat's own numbered after this one: it isn't new.
         if shown.contains(where: { ($0.rowId ?? Int.min) > rowId }) { return .notYet }
         if let latest = shown.lastIndex(where: { $0.role == .user }), shown[latest].rowId == nil,

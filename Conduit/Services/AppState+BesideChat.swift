@@ -90,8 +90,9 @@ extension AppState {
     /// that row. The same words again after a reply are a new message.
     /// `anchor`, the chat's last row as the message's turn began, puts it
     /// right after that row, ahead of the turn's rows that came since (a
-    /// message read from the stored rows after its turn started).
-    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String, after anchor: String? = nil) {
+    /// message read from the stored rows after its turn started; with no
+    /// anchor, `fromStore` puts it first, as the chat was empty then).
+    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String, after anchor: String? = nil, fromStore: Bool = false) {
         guard let chat = keptChat(answering: sessionId), !eventBelongsToActiveSession(sessionId),
               text.contains(where: { !$0.isWhitespace }) else { return }
         // Its next message from the box goes where this one came.
@@ -115,6 +116,9 @@ extension AppState {
         row.rowId = rowId
         if let anchor, let index = rows.lastIndex(where: { $0.id == anchor }) {
             chat.state.messages.insert(row, at: index + 1)
+        } else if fromStore, anchor == nil {
+            // The chat was empty when the turn began: its message comes first.
+            chat.state.messages.insert(row, at: 0)
         } else {
             chat.state.messages.append(row)
         }
@@ -129,27 +133,36 @@ extension AppState {
     func noteTurnStartedElsewhere(inKeptChat chat: BackgroundChat, sessionID: String) {
         guard let runtime = keptChatRuntime(for: chat) else { return }
         let anchor = chat.state.messages.last?.id
-        let storedID = chat.durableSessionID
+        let knownStoredID = chat.durableSessionID
             ?? conversationIdentityIndex.durableID(forRuntime: sessionID, profile: chat.profile)
-            ?? sessionID
+        let storedID = knownStoredID ?? sessionID
+        let key = ObjectIdentifier(chat.state)
+        let read = UUID()
+        keptTurnElsewhereReads[key] = read
         Task { @MainActor [weak self] in
+            defer { if self?.keptTurnElsewhereReads[key] == read { self?.keptTurnElsewhereReads[key] = nil } }
             for delay in Self.turnElsewhereMessageReadDelays {
                 try? await Task.sleep(for: .seconds(delay))
-                guard let self, chat.isRunning, self.isKeptChat(chat) else { return }
+                guard let self, self.keptTurnElsewhereReads[key] == read, chat.isRunning, self.isKeptChat(chat) else { return }
                 let done: Bool = await self.actAcrossAwaits(onRuntime: runtime) {
                     guard self.isConnected, let client = self.client else { return true }
                     let outcome = await self.foregroundPersistedTailOutcome(
                         sessionId: storedID, profile: chat.profile, using: self.dashboardTicketBridge
                     )
-                    guard self.client === client, chat.isRunning, self.isKeptChat(chat) else { return true }
+                    guard self.client === client, self.keptTurnElsewhereReads[key] == read,
+                          chat.isRunning, self.isKeptChat(chat) else { return true }
                     switch outcome {
                     case .failed:
                         return false
                     case .unavailable, .unsupportedTailContract:
                         return true
                     case .hydrated(let transcript):
+                        // A page echoing a session id must echo this chat's. A chat known
+                        // only by its runtime id takes the stored id Hermes resolves it to.
+                        if knownStoredID != nil, let resolved = transcript.resolvedSessionId,
+                           !chat.sessionIDs.union([storedID]).contains(resolved) { return true }
                         guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
-                        self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor)
+                        self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor, fromStore: true)
                         return true
                     }
                 }

@@ -1201,6 +1201,8 @@ final class ChatSyncTests: XCTestCase {
         // A reply after the newest message: this turn's message isn't stored yet.
         XCTAssertNil(AppState.storedMessageStartingTurn(Array(stored.prefix(2))))
         XCTAssertNil(AppState.storedMessageStartingTurn(stored + [row("a2", .assistant, "Reply", rowId: 4)]))
+        // A stored message with no words isn't one.
+        XCTAssertNil(AppState.storedMessageStartingTurn([row("u", .user, "  ", rowId: 5)]))
         // A message Hermes hasn't numbered isn't a stored one.
         XCTAssertNil(AppState.storedMessageStartingTurn([row("u", .user, "Live only")]))
         XCTAssertNil(AppState.storedMessageStartingTurn([]))
@@ -1215,7 +1217,8 @@ final class ChatSyncTests: XCTestCase {
         let message = row("u3", .user, "From my phone", rowId: 3)
         // The reasoning card came with the turn: the message goes above it.
         XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: shown, after: "a1"), .insert(2))
-        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: shown, after: nil), .insert(3))
+        // A chat empty as the turn began: above everything the turn drew.
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: [row("think", .reasoning, "Hm")], after: nil), .insert(0))
         // An anchor no longer drawn puts it at the end.
         XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: shown, after: "gone"), .insert(3))
     }
