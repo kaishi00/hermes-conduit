@@ -1950,6 +1950,35 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         XCTAssertEqual(harness.coordinator.controls.chatTitle, "Road trip")
     }
 
+    func testTheAgentsPictureFollowsTheProfileFromConnectAndAtReady() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let first = folder.appendingPathComponent("first.png")
+        let second = folder.appendingPathComponent("second.png")
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { context in
+            UIColor.systemPink.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }.pngData())
+        try png.write(to: first)
+        try png.write(to: second)
+
+        let harness = makeHarness()
+        let profile = harness.appState.activeProfile
+        harness.appState.profileAvatarURLs[profile] = first
+        harness.coordinator.handleConnect(harness.spy)
+        XCTAssertEqual(harness.coordinator.controls.picture?.url, first, "the picture from connect, before Ready")
+        await harness.coordinator.waitForPresentation()
+
+        harness.appState.profileAvatarURLs[profile] = second
+        await settleChats { harness.coordinator.controls.picture?.url == second }
+        XCTAssertEqual(harness.coordinator.controls.picture?.url, second, "a new picture at Ready takes a new template")
+
+        harness.appState.profileAvatarURLs.removeValue(forKey: profile)
+        await settleChats { harness.coordinator.controls.picture == nil }
+        XCTAssertNil(harness.coordinator.controls.picture, "no picture, the orb")
+    }
+
     func testTheReadyTitleWaitsWhileAListIsUp() async throws {
         let harness = makeHarness()
         harness.coordinator.chatCatalogLoader = { _ in }

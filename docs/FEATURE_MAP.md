@@ -3268,8 +3268,8 @@ PNG up to 2 MB by its bytes, and an animated PNG is one) · Hermes Desktop
 (its picture is an img tag, which plays it; its own uploads stay
 stills, upstream; a Desktop that already holds a bot's picture keeps that copy, a gap below) · Duplicate (not needed: it copies the bytes) · generated
 pictures and group room pictures (not needed: Hermes' image generation and
-Image Playground make stills, and rooms show as rows and chips) · Watch, CarPlay, widgets and
-notifications (not needed: they draw no faces) · the notifier (not needed: it
+Image Playground make stills, and rooms show as rows and chips) · Watch, widgets and
+notifications (not needed: they draw no faces; CarPlay's voice screen keeps the first frame, above) · the notifier (not needed: it
 serves no pictures) · the text that describes it (the editor's caption under
 the Edit Picture menu, which names a brought-to-life still too, README.md's bots and profiles lines)
 
