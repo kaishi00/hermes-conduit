@@ -85,7 +85,11 @@ final class WatchDirectBroker {
     /// When the running call's last grant ends.
     private var grantExpiresAt: Date?
     private var bridge: GeminiLiveToolBridge?
-    private var preparing: (callID: UInt32, task: Task<WatchVoiceWire.Message, Never>)?
+    private var preparing: (callID: UInt32, epoch: UInt64, task: Task<WatchVoiceWire.Message, Never>)?
+    /// Counts starts, so a start knows whether it still owns `preparing`:
+    /// a re-sent id that re-armed it after a newer call cleared it is a
+    /// different start (#3528 review).
+    private var startEpoch: UInt64 = 0
     /// The last ended call's grant revoke, which a far dashboard is let go
     /// of only after.
     private var lastRevoke: Task<Void, Never>?
@@ -168,10 +172,22 @@ final class WatchDirectBroker {
         return (parts.profile, parts.dashboardID)
     }
 
+    /// The start for `id`: the one already preparing when the Watch asks
+    /// again (its request timed out), so it gets the same answer, or a new
+    /// one on the bot's dashboard.
+    private func preparingStart(_ id: UInt32, profile: String?, _ start: @escaping (String?) async -> WatchVoiceWire.Message) -> (Task<WatchVoiceWire.Message, Never>, UInt64) {
+        if let preparing, preparing.callID == id { return (preparing.task, preparing.epoch) }
+        startEpoch &+= 1
+        let epoch = startEpoch
+        let task = Task { await self.onChosenDashboard(id, epoch: epoch, profile: profile, start) }
+        preparing = (id, epoch, task)
+        return (task, epoch)
+    }
+
     /// Runs a start on the dashboard of the bot it names: another combined
     /// one's runtime, with no switch, or the iPhone's as before. Refused
     /// when that dashboard isn't connected now.
-    private func onChosenDashboard(_ id: UInt32, profile: String?, _ start: @escaping (String?) async -> WatchVoiceWire.Message) async -> WatchVoiceWire.Message {
+    private func onChosenDashboard(_ id: UInt32, epoch: UInt64, profile: String?, _ start: @escaping (String?) async -> WatchVoiceWire.Message) async -> WatchVoiceWire.Message {
         let chosen = Self.chosenBot(profile)
         guard let far = chosen.dashboardID, far != appState.dashboardIDOnScreen else { return await start(chosen.profile) }
         // Held from the start's first step, as a phone far start is (issue
@@ -182,8 +198,9 @@ final class WatchDirectBroker {
         let answer: WatchVoiceWire.Message
         if let runtime = await appState.watchFarRuntimeReaching(far, timeout: Self.connectWait) {
             // A newer start took over while this one waited for its
-            // dashboard: this one doesn't end it.
-            if preparing?.callID == id {
+            // dashboard (another call, or the same id asked again after
+            // one): this one doesn't end it.
+            if preparing?.epoch == epoch {
                 answer = await appState.actAcrossAwaits(onRuntime: runtime) { await start(chosen.profile) }
             } else {
                 answer = .callRefused(callID: id, reason: WatchVoiceStartFailure.ended)
@@ -256,19 +273,11 @@ final class WatchDirectBroker {
                 return
             }
             let end = Self.beginBackgroundTask("conduit.watchDirect.start")
-            // Asked again while preparing (the Watch's request timed out):
-            // the same answer.
-            let task: Task<WatchVoiceWire.Message, Never>
-            if let preparing, preparing.callID == id {
-                task = preparing.task
-            } else {
-                task = Task { await self.onChosenDashboard(id, profile: profile) { await self.prepare(id, ring: ring, provider: provider, profile: $0) } }
-                preparing = (id, task)
-            }
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepare(id, ring: ring, provider: provider, profile: $0) }
             Task {
                 let message = await task.value
                 answer(message)
-                if self.preparing?.callID == id { self.preparing = nil }
+                if self.preparing?.epoch == epoch { self.preparing = nil }
                 end()
             }
         case .bridgeStart(let id, let version, let engine, let ring, let profile):
@@ -285,17 +294,11 @@ final class WatchDirectBroker {
                 return
             }
             let end = Self.beginBackgroundTask("conduit.watchBridge.start")
-            let task: Task<WatchVoiceWire.Message, Never>
-            if let preparing, preparing.callID == id {
-                task = preparing.task
-            } else {
-                task = Task { await self.onChosenDashboard(id, profile: profile) { await self.prepareBridge(id, engine: engine, ring: ring, profile: $0) } }
-                preparing = (id, task)
-            }
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareBridge(id, engine: engine, ring: ring, profile: $0) }
             Task {
                 let message = await task.value
                 answer(message)
-                if self.preparing?.callID == id { self.preparing = nil }
+                if self.preparing?.epoch == epoch { self.preparing = nil }
                 end()
             }
         case .grokStart(let id, let version, let ring, let profile):
@@ -308,17 +311,11 @@ final class WatchDirectBroker {
                 return
             }
             let end = Self.beginBackgroundTask("conduit.watchGrok.start")
-            let task: Task<WatchVoiceWire.Message, Never>
-            if let preparing, preparing.callID == id {
-                task = preparing.task
-            } else {
-                task = Task { await self.onChosenDashboard(id, profile: profile) { await self.prepareGrok(id, ring: ring, profile: $0) } }
-                preparing = (id, task)
-            }
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareGrok(id, ring: ring, profile: $0) }
             Task {
                 let message = await task.value
                 answer(message)
-                if self.preparing?.callID == id { self.preparing = nil }
+                if self.preparing?.epoch == epoch { self.preparing = nil }
                 end()
             }
         case .localLiveStart(let id, let version, let ring, let profile):
@@ -327,17 +324,11 @@ final class WatchDirectBroker {
                 return
             }
             let end = Self.beginBackgroundTask("conduit.watchLocalLive.start")
-            let task: Task<WatchVoiceWire.Message, Never>
-            if let preparing, preparing.callID == id {
-                task = preparing.task
-            } else {
-                task = Task { await self.onChosenDashboard(id, profile: profile) { await self.prepareLocalLive(id, ring: ring, profile: $0) } }
-                preparing = (id, task)
-            }
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareLocalLive(id, ring: ring, profile: $0) }
             Task {
                 let message = await task.value
                 answer(message)
-                if self.preparing?.callID == id { self.preparing = nil }
+                if self.preparing?.epoch == epoch { self.preparing = nil }
                 end()
             }
         case .directToken(let id):
