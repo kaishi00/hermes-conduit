@@ -430,10 +430,12 @@ final class CarPlayVoiceCoordinator {
         startKeepingHomeCurrent(appState)
         // The phone opening or renaming a chat, or changing the agent's
         // picture, while the car rests at Ready updates the title there.
-        chatTitleObservation = Publishers.Merge3(
+        // A far agent's picture comes with its dashboard's bots.
+        chatTitleObservation = Publishers.Merge4(
             appState.$activeSessionId.map { _ in () }.dropFirst(),
             appState.sessionsValues.map { _ in () }.dropFirst(),
-            appState.$profileAvatarURLs.map { _ in () }.dropFirst()
+            appState.$profileAvatarURLs.map { _ in () }.dropFirst(),
+            appState.$combinedDashboardBots.map { _ in () }.dropFirst()
         )
         .sink { [weak self] _ in self?.scheduleChatTitleRefresh() }
 
