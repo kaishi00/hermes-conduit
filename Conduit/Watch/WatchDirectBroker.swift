@@ -86,6 +86,9 @@ final class WatchDirectBroker {
     private var grantExpiresAt: Date?
     private var bridge: GeminiLiveToolBridge?
     private var preparing: (callID: UInt32, task: Task<WatchVoiceWire.Message, Never>)?
+    /// The last ended call's grant revoke, which a far dashboard is let go
+    /// of only after.
+    private var lastRevoke: Task<Void, Never>?
     /// The running call's connection.
     private var connection: WatchDirectConnection?
     private var lastHeardAt = Date.distantPast
@@ -178,16 +181,34 @@ final class WatchDirectBroker {
         appState.farCallStartsInFlight[far, default: 0] += 1
         let answer: WatchVoiceWire.Message
         if let runtime = await appState.watchFarRuntimeReaching(far, timeout: Self.connectWait) {
-            answer = await appState.actAcrossAwaits(onRuntime: runtime) { await start(chosen.profile) }
+            // A newer start took over while this one waited for its
+            // dashboard: this one doesn't end it.
+            if preparing == nil || preparing?.callID == id {
+                answer = await appState.actAcrossAwaits(onRuntime: runtime) { await start(chosen.profile) }
+            } else {
+                answer = .callRefused(callID: id, reason: WatchVoiceStartFailure.ended)
+            }
         } else {
             link.log.note("watchDirectFarUnreachable", ["callID": Int(id)])
             answer = .callRefused(callID: id, reason: WatchVoiceStartFailure.dashboardUnreachable(appState.combinedDashboardBadge(far)?.name))
         }
         appState.farCallStartEnded(far)
         // A start that left no call up, with Conduit off screen, lets go of
-        // what it signed in for; a call that's up holds it.
-        appState.watchFarCallEnded(far)
+        // what it signed in for, once any grants it got are revoked there;
+        // a call that's up holds it.
+        letGoOfFarDashboard(far)
         return answer
+    }
+
+    /// Lets go of a far call's dashboard, as `watchFarCallEnded` decides,
+    /// after the last call's grant revoke has gone through it.
+    private func letGoOfFarDashboard(_ far: UUID) {
+        let revoking = lastRevoke
+        let appState = appState
+        Task { @MainActor in
+            await revoking?.value
+            appState.watchFarCallEnded(far)
+        }
     }
 
     /// Runs `body` on the dashboard call `id` began on: another combined
@@ -1598,7 +1619,10 @@ final class WatchDirectBroker {
                 await appState.saveWatchVoiceCall(transcript, connection: known.connection, saveCalls: known.saveCalls, phoneJobs: phoneJobs)
             }
             // Recovery stays allowed until the save has had its chance.
-            if self.callID == nil { appState.setWatchVoiceCallActive(false) }
+            if self.callID == nil {
+                appState.setWatchVoiceCallActive(false)
+                if let far = known?.connection.farDashboardID { self.letGoOfFarDashboard(far) }
+            }
         }
     }
 
@@ -1661,7 +1685,7 @@ final class WatchDirectBroker {
         callMode = nil
         appState.watchCallUserTurn = nil
         let far = connection?.farDashboardID
-        let revoking = revokeGrants()
+        lastRevoke = revokeGrants() ?? lastRevoke
         appState.voiceBackgroundJobSupervisor.readsRepliesWhenSettling = false
         // Requests still waiting for the call's busy chat are kept as long
         // as a phone call's, with the background time to send them.
@@ -1670,14 +1694,9 @@ final class WatchDirectBroker {
         connection = nil
         if !keepRecovery { appState.setWatchVoiceCallActive(false) }
         // A far call's dashboard, signed in for it or held past the grace
-        // with Conduit off screen, goes once its grants are revoked there.
-        if let far, !keepRecovery {
-            let appState = appState
-            Task { @MainActor in
-                await revoking?.value
-                appState.watchFarCallEnded(far)
-            }
-        }
+        // with Conduit off screen, goes once its grants are revoked there
+        // (an ended call's, once its save has had its chance: `ended`).
+        if let far, !keepRecovery { letGoOfFarDashboard(far) }
     }
 
     private func heard(_ id: UInt32) {

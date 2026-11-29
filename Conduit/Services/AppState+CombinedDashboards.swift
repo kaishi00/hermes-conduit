@@ -792,8 +792,15 @@ extension AppState {
             try? await Task.sleep(for: .milliseconds(200))
         }
         // A fresh sign-in's runtime hasn't read its plugin yet, which the
-        // call's setup asks (its voice tools, the Watch's relay).
-        await readKeptPluginStatusIfUnknown(id)
+        // call's setup asks (its voice tools, the Watch's relay): read
+        // within what's left of `timeout`, the start going on without it.
+        // A read still out at the deadline finishes on its own.
+        if ContinuousClock.now < deadline, watchFarRuntime(id) != nil {
+            Task { @MainActor in await self.readKeptPluginStatusIfUnknown(id) }
+            while ContinuousClock.now < deadline, case .unknown? = keptDashboardRuntimes[id]?.runtime.notifierPlugin.state {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
         return watchFarRuntime(id)
     }
 
@@ -839,10 +846,13 @@ extension AppState {
         // runs on the main actor at each step.
         func stillWanted() -> Bool {
             guard let current = savedDashboardRegistry.dashboard(with: id) else { return false }
-            return generation == keptDashboardRuntimesGeneration
+            // A Watch call's start holds it: Conduit leaving the screen
+            // meanwhile (a new generation) doesn't call it off, and off
+            // screen it's still wanted.
+            let heldForCall = farCallStartHolds(dashboard: id)
+            return (generation == keptDashboardRuntimesGeneration || heldForCall)
                 && !combinedSignInsCalledOff.contains(id)
-                // Off screen only for a Watch call's start, which holds it.
-                && (isSceneActive || farCallStartHolds(dashboard: id))
+                && (isSceneActive || heldForCall)
                 && isInCombinedGroup(id)
                 && id != activeDashboardID
                 && keptDashboardRuntimes[id] == nil
