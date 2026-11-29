@@ -1724,7 +1724,11 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         let harness = makeHarness()
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        harness.coordinator.homeTabReselectDelay = .milliseconds(100)
+        // Delays roomy enough that a slow runner still reconnects before
+        // the first one ends (Smoke, #3510: a 100 ms one ended before the
+        // disconnect and selected on its own connection), and the first
+        // ends well before the second.
+        harness.coordinator.homeTabReselectDelay = .seconds(1)
         var selections: [CPTemplate] = []
         harness.coordinator.tabSelector = { _, list in selections.append(list) }
         harness.coordinator.showHome(tab: .jobs)
@@ -1733,12 +1737,16 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleDisconnect()
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        harness.coordinator.homeTabReselectDelay = .milliseconds(300)
+        harness.coordinator.homeTabReselectDelay = .seconds(3)
         harness.coordinator.showHome(tab: .jobs)
         for _ in 0..<50 { await Task.yield() }
         let home = try XCTUnwrap(harness.coordinator.home)
 
-        try await Task.sleep(for: .milliseconds(600))
+        // The first connection's delay has ended; the new one's hasn't.
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertTrue(selections.isEmpty, "the earlier connection's selection never lands")
+        for _ in 0..<60 where selections.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(selections.count, 1, "only the new connection's selection")
         XCTAssertTrue(selections.first === home.jobs)
         harness.coordinator.handleDisconnect()

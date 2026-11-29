@@ -18,6 +18,7 @@
 //  at its lower right, so the driver sees who is talking at a glance.
 //
 
+import ImageIO
 import UIKit
 
 @MainActor
@@ -51,28 +52,45 @@ enum CarPlayVoiceArtwork {
 
     /// The agent's picture, read from its file once and kept small: its
     /// middle square, the part the ring's circle shows, at most 450 px a
-    /// side. Nil when the file is gone or isn't an image, and the orb shows
-    /// instead. Only one picture is kept: another one drops the last one's
-    /// picture and icons, which no template on screen uses any more.
+    /// side. The file is read as a thumbnail, never decoded whole, since a
+    /// chosen photo is kept at full size. Nil when the file is gone or isn't
+    /// an image, and the orb shows instead. Only one picture is kept: asking
+    /// for another drops the last one's picture and icons, which no
+    /// template on screen uses any more.
     static func pictureImage(_ picture: CarPlayVoicePicture) -> UIImage? {
         if let kept = pictures[picture] { return kept }
+        pictures.removeAll()
+        cache = cache.filter { $0.key.picture == nil }
         guard picture.url.isFileURL,
-              let data = try? Data(contentsOf: picture.url),
-              let image = UIImage(data: data),
-              image.size.width > 0, image.size.height > 0 else { return nil }
-        let shortSide = min(image.size.width, image.size.height) * image.scale
-        let pixels = min(side * 3, shortSide.rounded(.down))
+              let source = CGImageSourceCreateWithURL(picture.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              width > 0, height > 0 else { return nil }
+        let longest = max(width, height)
+        let shortest = min(width, height)
+        let pixels = min(Double(side * 3), shortest).rounded(.down)
         guard pixels >= 1 else { return nil }
+        // Big enough that its short side still covers the square.
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCache: false,
+            kCGImageSourceThumbnailMaxPixelSize: Int((pixels * longest / shortest).rounded(.up)),
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: thumbnail)
+        let edge = CGFloat(pixels)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let square = UIGraphicsImageRenderer(size: CGSize(width: pixels, height: pixels), format: format).image { _ in
-            let fill = pixels / min(image.size.width, image.size.height)
+        let square = UIGraphicsImageRenderer(size: CGSize(width: edge, height: edge), format: format).image { _ in
+            let fill = edge / min(image.size.width, image.size.height)
             let drawn = CGSize(width: image.size.width * fill, height: image.size.height * fill)
-            image.draw(in: CGRect(x: (pixels - drawn.width) / 2, y: (pixels - drawn.height) / 2,
+            image.draw(in: CGRect(x: (edge - drawn.width) / 2, y: (edge - drawn.height) / 2,
                                   width: drawn.width, height: drawn.height))
         }
-        pictures = [picture: square]
-        cache = cache.filter { $0.key.picture == nil }
+        pictures[picture] = square
         return square
     }
 
