@@ -245,6 +245,10 @@ extension VoiceConversationControllerTests {
         appState.farCallStartsInFlight[far] = 1
         appState.watchFarCallEnded(far)
         XCTAssertNotNil(appState.keptDashboardRuntimes[far], "a start still under way holds it")
+        // Released from inside the far call's own scope, a new start there
+        // still holds it.
+        appState.act(onRuntime: appState.keptDashboardRuntimes[far]!.runtime) { appState.watchFarCallEnded(far) }
+        XCTAssertNotNil(appState.keptDashboardRuntimes[far], "held, whatever scope the release runs in")
         appState.farCallStartsInFlight[far] = nil
         appState.watchFarCallEnded(far)
         XCTAssertNil(appState.keptDashboardRuntimes[far], "off screen past the grace, it goes with the call")

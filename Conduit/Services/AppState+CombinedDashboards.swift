@@ -808,8 +808,12 @@ extension AppState {
     /// and the grace already past, the connection it held (or signed in
     /// for it) goes, as the grace would have let it go.
     func watchFarCallEnded(_ id: UUID) {
-        guard !isSceneActive, keptDashboardRuntimesGraceTask == nil,
-              keptDashboardRuntimes[id] != nil, !liveCallHolds(dashboard: id) else { return }
+        // What holds it, asked against the dashboard on screen rather than
+        // `liveCallHolds`' `activeDashboardID`: a release made in the far
+        // call's scope would read that dashboard as the one acted on.
+        let held = (isLiveCallUp && liveCallDashboardID == id) || farCallStartHolds(dashboard: id) || watchCallFarDashboardID == id
+        guard !isSceneActive, keptDashboardRuntimesGraceTask == nil, id != dashboardIDOnScreen,
+              keptDashboardRuntimes[id] != nil, !held else { return }
         dropKeptDashboardRuntime(id, keepingLists: true)
     }
 
