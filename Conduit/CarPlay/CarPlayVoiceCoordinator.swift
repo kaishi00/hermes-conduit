@@ -1129,7 +1129,7 @@ final class CarPlayVoiceCoordinator {
         if !isBrowsing, let shown = shownState, shown != .ready, shown != .error { return }
         if let tab {
             selectedTab = tab
-            home.tabBar.selectTemplate(home.list(for: tab))
+            home.tabBar.select(home.list(for: tab))
         }
         guard !isBrowsing else { return }
         isBrowsing = true

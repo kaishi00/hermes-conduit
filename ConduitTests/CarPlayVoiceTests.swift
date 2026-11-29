@@ -1596,7 +1596,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
 
         harness.coordinator.handleControllerState(.idle)
         harness.coordinator.showHome()
-        XCTAssertTrue(harness.coordinator.isBrowsing, "Ready's Home puts the voice screen away")
+        XCTAssertTrue(harness.coordinator.isBrowsing, "Ready's Browse puts the voice screen away")
         XCTAssertEqual(harness.spy.dismissCount, 1)
         harness.coordinator.showHome()
         XCTAssertEqual(harness.spy.dismissCount, 1, "once")
