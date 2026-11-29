@@ -453,23 +453,31 @@ struct V2ChatsView: View {
         HiddenChatSources.Choice(updates.defaults.object(forKey: HiddenChatSources.key))
     }
 
-    /// The sources the profile in use leaves out, the ones the menu and
-    /// the chip name. All with several profiles names none: each row
-    /// follows its own profile's choice there.
+    /// The profile whose hidden sources the menu and the chip show: the
+    /// one in use, or All's only profile. All with several names none, and
+    /// each row follows its own profile's choice there.
+    private var sourceChoiceProfile: String? {
+        guard appState.isAllProfilesChatsOn else { return appState.activeProfile }
+        let included = appState.allProfilesIncluded
+        return included.count == 1 ? included[0] : nil
+    }
+
+    /// The sources that profile leaves out.
     private var hiddenSources: Set<SessionSource> {
-        guard !appState.isAllProfilesChatsOn else { return [] }
+        guard let profile = sourceChoiceProfile else { return [] }
         return hiddenSourceChoice.hidden(
             dashboard: AppState.dashboardPreferenceBucket(appState.activeDashboardID),
-            profile: appState.activeProfile
+            profile: profile
         )
     }
 
     private func setHiddenSources(_ sources: Set<SessionSource>) {
+        guard let profile = sourceChoiceProfile else { return }
         updates.set(
             HiddenChatSources.setting(
                 sources,
                 dashboard: AppState.dashboardPreferenceBucket(appState.activeDashboardID),
-                profile: appState.activeProfile,
+                profile: profile,
                 in: updates.defaults.object(forKey: HiddenChatSources.key)
             ),
             forKey: HiddenChatSources.key
@@ -1178,7 +1186,7 @@ struct V2ChatsView: View {
                     ForEach(sourceFilters, id: \.self) { option in
                         filterToggle(option)
                     }
-                    if !appState.isAllProfilesChatsOn, !hideableSources.isEmpty {
+                    if sourceChoiceProfile != nil, !hideableSources.isEmpty {
                         sourcesShownMenu
                     }
                 }
@@ -1729,9 +1737,11 @@ struct V2ChatsView: View {
                         ? AppLocalization.string("No chats to show", table: .chat)
                         : selection.emptyStateFilter.emptyTitle,
                     emptyDescription: hidesEverything
-                        ? (hiddenProjectCount > 0
+                        ? (hiddenProjectCount > 0 && !hiddenSources.isEmpty
+                            ? AppLocalization.string("The chats here are hidden in Filter > Projects and Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat)
+                            : hiddenProjectCount > 0
                             ? AppLocalization.string("The chats here are hidden in Filter > Projects. Tick them again to show them.", table: .chat)
-                            : appState.isAllProfilesChatsOn
+                            : sourceChoiceProfile == nil
                                 ? AppLocalization.string("The chats here are hidden in their profile's Filter > Sources > Show in Chats. Pick the profile to tick them again.", table: .chat)
                                 : AppLocalization.string("The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat))
                         : isSearching

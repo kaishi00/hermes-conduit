@@ -52315,6 +52315,94 @@
           }
         }
       }
+    },
+    "The chats here are hidden in Filter > Projects and Filter > Sources > Show in Chats. Tick them again to show them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Chats hier sind unter Filter > Projekte und Filter > Quellen > In Chats anzeigen ausgeblendet. Setze dort wieder ein Häkchen, um sie anzuzeigen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The chats here are hidden in Filter > Projects and Filter > Sources > Show in Chats. Tick them again to show them."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los chats de aquí están ocultos en Filtro > Proyectos y Filtro > Fuentes > Mostrar en Chats. Vuelve a marcarlos para mostrarlos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les discussions d’ici sont masquées dans Filtre > Projets et Filtre > Sources > Afficher dans Discussions. Recochez-les pour les afficher."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrolan di sini disembunyikan di Filter > Proyek dan Filter > Sumber > Tampilkan di Obrolan. Centang lagi untuk menampilkannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chat qui sono nascoste in Filtro > Progetti e Filtro > Fonti > Mostra in Chat. Rimetti la spunta per mostrarle."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここのチャットはフィルタ > プロジェクトとフィルタ > ソース > チャットに表示で非表示になっています。もう一度チェックすると表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이곳의 채팅은 필터 > 프로젝트와 필터 > 소스 > 채팅에 표시에서 숨겨져 있습니다. 다시 선택하면 표시됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czaty z tego miejsca są ukryte w Filtr > Projekty oraz Filtr > Źródła > Pokaż w czatach. Zaznacz je ponownie, aby je pokazać."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os chats daqui estão ocultos em Filtro > Projetos e Filtro > Fontes > Mostrar em Chats. Marque-os de novo para mostrá-los."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чаты здесь скрыты в «Фильтр > Проекты» и «Фильтр > Источники > Показывать в чатах». Снова отметьте их, чтобы показать."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buradaki sohbetler Filtre > Projeler ve Filtre > Kaynaklar > Sohbetlerde göster’de gizli. Göstermek için yeniden işaretleyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里的聊天已在“筛选 > 项目”和“筛选 > 来源 > 在聊天中显示”中隐藏。重新勾选即可显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡的聊天已在「篩選 > 專案」和「篩選 > 來源 > 在聊天中顯示」中隱藏。重新勾選即可顯示。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
