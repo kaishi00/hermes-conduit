@@ -231,12 +231,19 @@ enum StreamEventParser {
             // Hermes' live usage tick, about once a second while a turn
             // runs: the context fields sit under `usage`, and are all
             // absent while the window is unknown. An unknown window is
-            // no reading, not an empty one.
-            guard let usage = payload?["usage"]?.objectValue,
-                  let max = usage["context_max"]?.intValue, max > 0 else { return nil }
-            let used = usage["context_used"]?.intValue ?? 0
-            let percent = usage["context_percent"]?.doubleValue ?? (Double(used) / Double(max) * 100)
-            return .contextUpdate(sessionId: sessionId, percent: percent, used: used, max: max)
+            // no reading, not an empty one. It also carries the prompt
+            // cache's deadline, which an idle keep-alive moves on, and a
+            // model switch, compaction or /new sends alone, as 0.
+            let promptCache = PromptCacheReading(frame: payload)
+            var context: ContextReading?
+            if let usage = payload?["usage"]?.objectValue,
+               let max = usage["context_max"]?.intValue, max > 0 {
+                let used = usage["context_used"]?.intValue ?? 0
+                let percent = usage["context_percent"]?.doubleValue ?? (Double(used) / Double(max) * 100)
+                context = ContextReading(percent: percent, used: used, max: max)
+            }
+            guard context != nil || promptCache != .unchanged else { return nil }
+            return .usageTick(sessionId: sessionId, context: context, promptCache: promptCache)
 
         case "session.control.update":
             guard !sessionId.isEmpty, let snapshot = SessionControlSnapshot(obj["payload"]) else { return nil }

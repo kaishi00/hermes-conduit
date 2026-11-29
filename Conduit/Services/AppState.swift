@@ -935,6 +935,12 @@ final class AppState: ObservableObject {
                     // Usage Details too: it counts as covering the chat, so
                     // the new one's notifications would stay (issue 2740).
                     if sessionUsageTarget != nil { sessionUsageTarget = nil }
+                    // The prompt cache's deadline was the chat left's; the
+                    // new one's comes with its resume or its first tick.
+                    if runtime.promptCacheWarmUntil != nil { runtime.promptCacheWarmUntil = nil }
+                    if farChat != nil, chatRuntimeState.promptCacheWarmUntil != nil {
+                        updateChatRuntimeState { $0.promptCacheWarmUntil = nil }
+                    }
                     // A failed send's line under the composer was the chat
                     // left's; a reconnect's new id for the same one keeps it.
                     if let failure = sendFailureShown {

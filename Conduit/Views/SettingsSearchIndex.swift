@@ -132,7 +132,7 @@ extension SettingsSearch {
         Card(page: .notifications, title: .key("Replies to messages from", .notifications), within: [], rows: []),
         Card(page: .syncedPreferences, title: .key("Sync across devices", .settings), within: [], rows: [.key("Sync with this Hermes", .settings)]),
         Card(page: .syncedPreferences, title: .key("Another host", .settings), within: [], rows: []),
-        Card(page: .hermesCalls, title: .key("Calls from Hermes"), within: [], rows: [.key("Hermes can call me"), .key("Ring like a phone call"), .key("Call when I ask"), .key("Hermes decides when to call"), .key("Call about approvals and questions"), .key("Wait while I'm at a screen"), .key("Time between calls"), .key("Ringtone", .voice), .key("Answer automatically", .voice), .key("Don't call me when Conduit can't say where I am")]),
+        Card(page: .hermesCalls, title: .key("Calls from Hermes"), within: [], rows: [.key("Hermes can call me"), .key("Ring like a phone call"), .key("Call when I ask"), .key("Hermes decides when to call"), .key("Call about approvals and questions"), .key("Wait while I'm at a screen"), .key("Time between calls"), .key("Ringtone", .voice), .key("Answer automatically", .voice), .key("Start on the speaker", .voice), .key("Don't call me when Conduit can't say where I am")]),
         Card(page: .hermesCalls, title: .key("How to use calls", .voice), within: [], rows: []),
         Card(page: .health, title: .key("Health data for Hermes", .phone), within: [], rows: []),
         Card(page: .health, title: .key("Other profiles", .phone), within: [], rows: [.key("Share with this host's other profiles")]),

@@ -4452,6 +4452,47 @@ controls row is already full)
 
 **Checked:** 2026-11-29, #3518 (the composer chip only shows, desktop#784); 2026-11-27, #3437 (issue 3419: the drop rules in the ruling, the saved copy's blanking tested); 2026-11-27, #3435 (the desktop composer's chip, desktop#724 for desktop#718; phone composer not needed); 2026-11-27, #3417 (saved copy and kept-beside chat recorded, a late row id keeps the newest speed, notifier #1129 noted); 2026-11-27, #3414 (added with notifier #1127 and desktop#698).
 
+## Prompt cache live or cold
+
+Whether the open chat's prompt cache is still warm: while it's live, the next
+message reuses the provider's cached prompt, so it costs less and starts
+faster; cold, the whole prompt is processed again. Hermes works out the
+deadline and sends it (hermes-agent#161103, after v0.23.5, only on the Hermes
+gateway); each Conduit judges it on its own clock. Hermes' CLI, TUI and
+Desktop show it in their status bars as "Cache live · 4m" / "Cache cold".
+
+**Siblings:** the phone's Context sheet (done: a Prompt cache row with the
+time left and when it goes cold, or Cold) · the desktop's composer chip
+beside the context ring, its Context panel line and its Settings switch
+(done, desktop#832) · a chat opened in place on another combined dashboard
+(done: read on its own runtime) · a Bot Chat (done: the same sheet) · the
+phone's composer (not needed: its controls row is full, and no new icons go
+there) · Usage Details in the long-press menu (not needed: a listed chat's
+stored tokens and cost; the cache is live state of the open chat) · voice
+modes, the Watch, CarPlay and group rooms (not needed: no context ring or
+sheet) · the notifier (not needed: Hermes sends it on its own frames) ·
+README's chat features (done)
+
+**Desktop app:** has it: the composer chip (on by default, Settings > Chat > Prompt cache), the Context panel's line, and the deadline read from the same frames (desktop#832).
+
+**Code**
+- Model: `Conduit/Models/PromptCache.swift` (PromptCacheReading: a frame's or snapshot's deadline, unknown, or no news; PromptCacheState: live, time left, clock)
+- Reads: `Conduit/Services/StreamEventParser.swift` (`session.usage` to `.usageTick`), `Conduit/Services/HermesClient.swift` (SessionRuntimeSnapshot.promptCache from `info.usage`), `Conduit/Services/AppState+StreamEvents.swift` (usageTick), `Conduit/Services/AppState+Reconciliation.swift` (applyRuntime), `Conduit/Models/Models.swift` (RuntimeState.promptCacheWarmUntil)
+- Teardown: `Conduit/Services/AppState.swift` (activeSessionId's chat-change teardown drops it, a new id for the same chat keeps it)
+- View: `Conduit/Views/AuxiliaryViews.swift` (PromptCacheRow in ContextSheet)
+- Tests: `ConduitTests/StreamEventParserTests.swift` (testSessionUsageCarriesThePromptCacheDeadline, testABareColdFrameTurnsThePromptCacheCold, testTheOpenChatKeepsItsPromptCacheDeadlineAndAnotherChatDropsIt, testAResumeSnapshotReadsThePromptCacheFromItsUsage)
+
+**Rulings**
+- Two states, as Hermes has them: live (with whole minutes left, under a minute last) before the deadline, cold at and after it, 0 included. Nothing shows while the window is unknown, never a guess (Hermes' own ruling on hermes-agent#161103; Eric picked the places, 2026-11-29).
+- On the phone in the Context sheet only; on the desktop a composer chip beside the context ring, on by default behind its own switch, plus the Context panel's line (Eric, 2026-11-29, #3543).
+- The deadline follows Hermes' `mergeUsage` rule: a frame with it sets it, a complete usage view (one with `calls`) without it means unknown, and a partial frame changes nothing. A model switch, compaction or `/new` sends 0, so it reads cold at once.
+- It belongs to the open chat: another chat's frames never move it, and opening another chat drops it until that chat's resume or first frame says.
+
+**Open gaps**
+- Not seen on a live host yet: no Hermes release had the field on 2026-11-29 (the next one after v0.23.5 does).
+
+**Checked:** 2026-11-29, #3543 (added, with desktop#832).
+
 ## /new in a Bot Chat
 
 `/new` (and `/reset`, `/clear`) starts a new chat, except in a bot's one
