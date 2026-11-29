@@ -193,14 +193,61 @@ extension VoiceConversationControllerTests {
                                         connection: connection, keptAt: Date())
         appState.keptDashboardRuntimes[far] = kept
         addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[far] = nil }
-        let before = PushNotificationService.shared.watchCallVoices
+        // From no voices noted, so a note that got through would show.
+        let saved = PushNotificationService.shared.watchCallVoices
+        addTeardownBlock { @MainActor in PushNotificationService.shared.updateWatchCallVoices(saved) }
+        PushNotificationService.shared.updateWatchCallVoices(WatchCallVoices())
+        let context = WatchVoiceLink.shared.context
+        let notificationsDashboard = NotificationSharedSettings.activeDashboardID
         appState.act(onRuntime: kept.runtime) {
             XCTAssertEqual(appState.activeDashboardID, far)
-            appState.noteWatchCallVoice(.geminiLive, ready: true)
-            appState.noteWatchCallVoice(.geminiLive, ready: false)
+            appState.noteWatchCallVoice(.geminiLive, ready: true, profile: appState.handsFreeProfile)
         }
-        XCTAssertEqual(PushNotificationService.shared.watchCallVoices, before,
+        XCTAssertEqual(PushNotificationService.shared.watchCallVoices, WatchCallVoices(),
                        "a far call's voices are its dashboard's, not the Watch's")
+        XCTAssertEqual(WatchVoiceLink.shared.context, context, "nothing shared to the Watch from the far scope")
+        XCTAssertEqual(NotificationSharedSettings.activeDashboardID, notificationsDashboard)
+        // On screen, the same note goes through.
+        appState.noteWatchCallVoice(.geminiLive, ready: true, profile: appState.handsFreeProfile)
+        XCTAssertNotEqual(PushNotificationService.shared.watchCallVoices, WatchCallVoices())
+    }
+
+    func testAWatchCallsGrantsAreRevokedOnItsOwnDashboard() {
+        let screen = UUID(), far = UUID()
+        XCTAssertEqual(WatchDirectBroker.revokeRoute(farKept: true, callDashboard: far.uuidString, onScreen: screen), .far)
+        XCTAssertEqual(WatchDirectBroker.revokeRoute(farKept: false, callDashboard: far.uuidString, onScreen: far), .onScreen,
+                       "after a switch to the far call's dashboard, through the one on screen")
+        XCTAssertEqual(WatchDirectBroker.revokeRoute(farKept: false, callDashboard: far.uuidString, onScreen: screen), .none,
+                       "a far dashboard gone: its grants expire")
+        XCTAssertEqual(WatchDirectBroker.revokeRoute(farKept: false, callDashboard: screen.uuidString, onScreen: screen), .onScreen)
+        XCTAssertEqual(WatchDirectBroker.revokeRoute(farKept: false, callDashboard: "-", onScreen: nil), .onScreen,
+                       "a call begun with no dashboard saved, still none")
+    }
+
+    func testAFarWatchCallsDashboardGoesWhenItEndsWithConduitOffScreen() {
+        let suite = "watch-far-end-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let far = UUID()
+        let connection = HermesConnection(baseUrl: "https://127.0.0.9:1", ticket: "far")
+        func keep() {
+            appState.keptDashboardRuntimes[far] = KeptDashboardRuntime(
+                client: HermesClient(connection: connection, profile: "default"),
+                bridge: DashboardTicketBridge(baseURL: connection.baseUrl, dashboardID: far),
+                connection: connection, keptAt: Date())
+        }
+        addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[far] = nil }
+        keep()
+        appState.watchFarCallEnded(far)
+        XCTAssertNotNil(appState.keptDashboardRuntimes[far], "on screen, the group's connections stay")
+        appState.isSceneActive = false
+        appState.farCallStartsInFlight[far] = 1
+        appState.watchFarCallEnded(far)
+        XCTAssertNotNil(appState.keptDashboardRuntimes[far], "a start still under way holds it")
+        appState.farCallStartsInFlight[far] = nil
+        appState.watchFarCallEnded(far)
+        XCTAssertNil(appState.keptDashboardRuntimes[far], "off screen past the grace, it goes with the call")
     }
 
     func testAFarBotKeepsItsDashboardsNameOnTheWatch() {

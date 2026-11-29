@@ -726,35 +726,84 @@ extension AppState {
                 noteCombinedDashboardFailed(id, .signInNeeded)
                 continue
             }
-            combinedSignInsUnderWay.insert(id)
-            // This pass is its retry: the one waiting goes.
-            combinedDashboardRetries[id]?.task?.cancel()
-            combinedDashboardRetries[id]?.task = nil
-            let generation = keptDashboardRuntimesGeneration
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let outcome = await self.signInCombinedDashboardQuietly(id)
-                self.combinedSignInsUnderWay.remove(id)
-                self.combinedSignInsCalledOff.remove(id)
-                self.combinedSignInBridges.removeValue(forKey: id)
-                if case .failed(let trouble) = outcome, self.isInCombinedGroup(id) {
-                    self.noteCombinedDashboardFailed(id, trouble)
-                    if trouble == .signInNeeded { self.combinedSignInsRefused.insert(id) }
-                }
-                // Dropped (past the cap meanwhile, or no longer wanted) with
-                // no retry waiting: no "trying again" either (issue 2615).
-                if case .dropped = outcome, self.keptDashboardRuntimes[id] == nil,
-                   self.combinedDashboardRetries[id]?.task == nil {
-                    self.standDownCombinedDashboardRetry(id)
-                }
-                // Conduit left and came back while it was out: the return's
-                // own pass skipped it, so it goes again. A plain failure
-                // waits for its switch.
-                if generation != self.keptDashboardRuntimesGeneration {
-                    self.connectOtherCombinedDashboards()
-                }
+            startQuietCombinedSignIn(id)
+        }
+    }
+
+    /// Signs `id` in quietly beside the one on screen, with the pass's
+    /// bookkeeping: under way until it ends, a refusal remembered, its
+    /// retry stood down when it's dropped.
+    private func startQuietCombinedSignIn(_ id: UUID) {
+        combinedSignInsUnderWay.insert(id)
+        // This pass is its retry: the one waiting goes.
+        combinedDashboardRetries[id]?.task?.cancel()
+        combinedDashboardRetries[id]?.task = nil
+        let generation = keptDashboardRuntimesGeneration
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await self.signInCombinedDashboardQuietly(id)
+            self.combinedSignInsUnderWay.remove(id)
+            self.combinedSignInsCalledOff.remove(id)
+            self.combinedSignInBridges.removeValue(forKey: id)
+            if case .failed(let trouble) = outcome, self.isInCombinedGroup(id) {
+                self.noteCombinedDashboardFailed(id, trouble)
+                if trouble == .signInNeeded { self.combinedSignInsRefused.insert(id) }
+            }
+            // Dropped (past the cap meanwhile, or no longer wanted) with
+            // no retry waiting: no "trying again" either (issue 2615).
+            if case .dropped = outcome, self.keptDashboardRuntimes[id] == nil,
+               self.combinedDashboardRetries[id]?.task == nil {
+                self.standDownCombinedDashboardRetry(id)
+            }
+            // Conduit left and came back while it was out: the return's
+            // own pass skipped it, so it goes again. A plain failure
+            // waits for its switch.
+            if generation != self.keptDashboardRuntimesGeneration {
+                self.connectOtherCombinedDashboards()
             }
         }
+    }
+
+    /// Whether a Watch call could reach another combined dashboard's bots
+    /// now: kept connected beside the one on screen, or able to sign in
+    /// quietly (Conduit off screen let it go after the grace). Not one
+    /// whose sign-in was refused, or whose address was edited.
+    func watchCanReachFarDashboard(_ id: UUID) -> Bool {
+        guard id != dashboardIDOnScreen, isInCombinedGroup(id),
+              savedDashboardRegistry.dashboard(with: id)?.pendingURL == nil else { return false }
+        if keptDashboardRuntimes[id] != nil { return keptDashboardRuntimes[id]?.client.isConnected == true }
+        return !combinedSignInsRefused.contains(id) && combinedDashboardSignsInQuietly(id)
+    }
+
+    /// Another combined dashboard's runtime for a Watch call to one of its
+    /// bots: kept connected beside the one on screen, or signed in quietly
+    /// now, with Conduit in the pocket, held by the call's start (whose
+    /// `farCallStartsInFlight` the caller has counted). Nil when it can't
+    /// be reached within `timeout`, or the cap leaves no room.
+    func watchFarRuntimeReaching(_ id: UUID, timeout: Duration) async -> DashboardRuntime? {
+        if let runtime = watchFarRuntime(id) { return runtime }
+        guard watchCanReachFarDashboard(id), keptDashboardRuntimes[id] == nil else { return nil }
+        if !combinedSignInsUnderWay.contains(id) {
+            guard keptDashboardRuntimes.count + combinedSignInsUnderWay.count < Self.combinedLiveDashboardCap - 1 else { return nil }
+            startQuietCombinedSignIn(id)
+        }
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline, combinedSignInsUnderWay.contains(id), watchFarRuntime(id) == nil {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        // A fresh sign-in's runtime hasn't read its plugin yet, which the
+        // call's setup asks (its voice tools, the Watch's relay).
+        await readKeptPluginStatusIfUnknown(id)
+        return watchFarRuntime(id)
+    }
+
+    /// A Watch call to one of `id`'s bots ended. With Conduit off screen
+    /// and the grace already past, the connection it held (or signed in
+    /// for it) goes, as the grace would have let it go.
+    func watchFarCallEnded(_ id: UUID) {
+        guard !isSceneActive, keptDashboardRuntimesGraceTask == nil,
+              keptDashboardRuntimes[id] != nil, !liveCallHolds(dashboard: id) else { return }
+        dropKeptDashboardRuntime(id, keepingLists: true)
     }
 
     /// Whether a combined dashboard can sign in with nobody there: a
@@ -792,7 +841,8 @@ extension AppState {
             guard let current = savedDashboardRegistry.dashboard(with: id) else { return false }
             return generation == keptDashboardRuntimesGeneration
                 && !combinedSignInsCalledOff.contains(id)
-                && isSceneActive
+                // Off screen only for a Watch call's start, which holds it.
+                && (isSceneActive || farCallStartHolds(dashboard: id))
                 && isInCombinedGroup(id)
                 && id != activeDashboardID
                 && keptDashboardRuntimes[id] == nil
