@@ -1133,9 +1133,9 @@ model override sheet (done: it shows the shared Model page, the field under
 its title too) · a Duo's status strip (done: the
 field is no toolbar button there) · Add a provider and the Kanban task
 composer's pickers (not needed: sheets, no tabs over them) · the drawer
-shell's lists (not needed: no tab bar) · the Chats list's, the Tasks board's
-and the Capabilities page's own search (not needed: their own fields in the
-page) · Watch and CarPlay (not needed: no
+shell's lists (not needed: no tab bar) · the Chats list's, the Tasks board's,
+the Capabilities page's and Settings home's own search (not needed: their own
+fields in the page; Settings search's is at the top of Settings home, #3533) · Watch and CarPlay (not needed: no
 such pages) · text: no caption or doc says where the field sits
 
 **Desktop app:** partly: search on the Skill Hub, Plugins and the model picker (`desktop/src/renderer/src/components/SkillHub.tsx`, `desktop/src/renderer/src/components/PluginsTab.tsx`, `desktop/src/renderer/src/components/ModelPicker.tsx`); the phone's page-under-the-tabs layout doesn't apply.
@@ -1151,7 +1151,7 @@ such pages) · text: no caption or doc says where the field sits
 **Open gaps**
 - Not yet seen on a device or simulator: the source check can't show where iOS draws the field.
 
-**Checked:** 2026-11-11, #2185 (the sheets that show a shared page, the board's and Capabilities' own fields, the test by prompt); added at #2180.
+**Checked:** 2026-11-29, #3533 (Settings home's own field, Settings search); 2026-11-11, #2185 (the sheets that show a shared page, the board's and Capabilities' own fields, the test by prompt); added at #2180.
 
 ## Settings search
 
@@ -1160,25 +1160,31 @@ shows, on home and on every page under it, and opens its page on the row
 (Eric, 2026-11-29: Settings had grown large enough to need one).
 
 **Siblings:** Conduit for desktop (done, desktop#822) · the iPhone, iPad and
-Mac app's Settings (gap: being built in this thread, see Open gaps) · Watch
-and CarPlay (not needed: no Settings pages to search) · text: none yet (no
-caption or doc describes Settings' layout)
+Mac app's Settings (done, #3533) · Watch and CarPlay (not needed: the
+Watch's Settings is one screen with two pages, nothing to search, and CarPlay
+has none) · text: none yet (no caption or doc describes
+Settings' layout)
 
 **Desktop app:** has it (desktop#822): the field under Settings' title, a results card in place of Settings home, each result opening its page on the row, marked, with focus on its control.
 
 **Code**
-- The phone's Settings home, where its field goes: `Conduit/Views/AuxiliaryViews.swift` (SettingsHome)
+- The phone's field, results, matching and landing: `Conduit/Views/SettingsSearch.swift`; home's rows and the config pages' fields as results, and the pages opened on a result: `Conduit/Views/AuxiliaryViews.swift` (SettingsHome, SettingsView, ConduitSettingsSection, ProfileConfigSettingsPage); Voice opening Advanced for a result under it: `Conduit/Views/VoiceSettingsView.swift`
+- The phone's index of every card on the Settings pages, generated: `Conduit/Views/SettingsSearchIndex.swift`, from `scripts/settings_search_index.py`, checked by `scripts/tests/test_settings_search_index.py`; matching and landing: `ConduitTests/SettingsSearchTests.swift`
 
 **Rulings**
 - A results list, not a filter of Settings home in place: most settings live on the pages under home, which a filter of home can't show (2026-11-29, desktop#822).
 - Each setting is found by the words its row shows (its label, its caption, its choices) and by where it is (the page, the heading or voice mode it's under), every typed word matching, case and accents ignored. A result says where the setting is (2026-11-29, desktop#822).
 - Opening a result opens its page, scrolls to the row, marks it for a moment (still with reduced motion) and moves focus to its control, so a screen reader reads the setting and the keyboard is on it. A row that isn't drawn (another voice mode's, a switch that's off) lands on the setting that reveals it. Back comes back to the results (2026-11-29, desktop#822).
 - The index can't drift from the rows: each entry names an anchor its row carries, pages built from data (the config pages) index themselves, and a test fails on an entry with no row, an anchor with no entry, or a new row whose label no entry knows (2026-11-29, desktop#822).
+- On the phone the field is Settings home's own, at the top of the page in either layout, not pageSearchable (Search on a page under the tabs): home's navigation bar is hidden, and the field stays with the list it searches (2026-11-29, #3533).
+- On the phone a result lands on the card the setting is in (a config page's field on its own row), marked, with VoiceOver on the card's header; a card that isn't drawn (another voice mode's, one on a page a row opens) lands on the card around it, or on Voice mode; a card under Voice's Advanced opens Advanced first. Its index is read from the pages' sources (each page's cards by title, a helper's card under each written-out title it's called with, the cards inside them, their rows' labels, rows built in a helper of the page's, and the choices a picker offers where they're written out), leaving out what a page presents over itself, so a card added to a page is found once the generator is rerun, and Linux CI fails until it is (2026-11-29, #3533).
 
 **Open gaps**
-- The iPhone, iPad and Mac app has no Settings search yet; it's being built to the same rulings.
+- The phone's landing (the scroll, the mark, VoiceOver's move to the card) is checked in tests and by reading the source, not yet on a simulator or a device (#3533).
+- On the phone, choices built from data (a provider or voice list, a model's extra Fast mode choices, Hermes' own options on a page read from it) don't find their row; written-out choices and the config pages' options do (#3533).
+- On the phone the generator doesn't yet read a card titled by a view's default property (Models' Fallback models) or rows labeled through a helper's argument (Notifications' toggles under Notify me when): their card or page is still found, not the row (#3533).
 
-**Checked:** 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
+**Checked:** 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 
 ## The open chat in the list beside it
 
