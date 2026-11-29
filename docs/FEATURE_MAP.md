@@ -1384,18 +1384,20 @@ and the Watch (their taps come from UIKit and SwiftUI on the main thread)
 **Code**
 - `Conduit/CarPlay/CarPlayVoiceTemplateFactory.swift` (CarPlayMainThread, makeButton, CarPlayVoiceButton), `Conduit/CarPlay/CarPlayBrowseTemplates.swift` (CarPlayHomeTab, CarPlayTabBarObserver, homeTemplate, talkSections, chatSections, chatItems, jobSections, voiceSections, optionItem)
 - Handlers and navigation: `Conduit/CarPlay/CarPlayVoiceCoordinator.swift` (makeHandlers, makeBrowseHandlers: fenced to the connection their template is on; installHome, installVoiceTemplate, showHome, putVoiceScreenAway, homeShown, driverSelected, showHomeInsteadOfVoiceScreen, returnToVoiceScreen, startKeepingHomeCurrent, endTapped), `Conduit/CarPlay/CarPlayVoiceSceneDelegate.swift`
+- The agent's picture: `Conduit/CarPlay/CarPlayVoiceArtwork.swift` (pictureImage, pictured, drawRing, drawBadge), `Conduit/CarPlay/CarPlayVoiceTemplateFactory.swift` (CarPlayVoicePicture), `Conduit/CarPlay/CarPlayVoiceCoordinator.swift` (agentPicture, refreshChatTitle, returnToVoiceScreen)
 - Tests: `ConduitTests/CarPlayVoiceTests.swift` (CarPlayVoiceTemplateFactoryTests' handler tests)
 
 **Rulings**
 - Every template handler reaches the app on the main thread, through CarPlayMainThread: run at once when CarPlay calls on the main thread and nothing is queued, otherwise queued to it, so taps keep the order they came in. CarPlay called the voice template's End from a dispatch worker on iOS 26, and ending the call then ran SwiftUI's update on that worker's 512 KB stack until it overflowed (eight crash reports, builds 223 to 246, 2026-11-04, #1733).
 - A tap queued across a reconnect never acts on the new connection: the voice buttons and the tabs' rows are fenced to the connection their template is on (makeHandlers, makeBrowseHandlers).
 - The home is a tab bar (Talk, Chats, Jobs, Voice). It and the voice screen take turns as the root template, and the voice screen is the root at connect, so CarPlay opens on voice as Apple asks of voice apps (Eric picked direction B, 2026-11-29, #3496). Never present the voice screen over the tabs: a presented template gets the car's ✕, and each new voice template (Mute, Unmute) flashed the tabs between dismissal and presentation (Gridania, iOS 27.3, 2026-11-29). Ready and Error offer Listen and Browse. Browse puts the voice screen away only at Ready or Error, since Apple wants the voice control template up while Voice runs, so a Browse queued before a turn started does nothing. CarPlay opens a tab bar made root on its first tab and ignores a selection made before then, so with Choose a chat first on the tabs go Chats, Talk, Jobs, Voice (Eric, 2026-11-29, #3496: End showed Talk for about a second before Chats), and turning it on or off mid-drive reorders them. Browse and End show the first tab: Chats with Choose a chat first on, else Talk. Another tab asked for is selected about 0.6 s later (homeTabReselectDelay), the first tab showing for that moment. A tab the driver picks meanwhile wins (CarPlayTabBarObserver). There is no path below iOS 26.4: CarPlay shows voice-based conversation apps from 26.4, the release that added the voice template's action buttons, so the voice screen always has its buttons. A first voice screen the car refuses leaves the tabs up instead, and a replacement that fails while a Browse waits puts the tabs up once the earlier voice screen is back. A conversation starting while the home shows (a chat or New voice chat picked, a start on the phone, a listening or speaking state) makes a fresh voice screen the root, built for the controls then and opening on the state it missed. The voice screen has no top-bar buttons: the old Chats and More buttons showed only at Ready and Error, so mid-turn they looked missing (Eric, 2026-11-29). The tab lists are kept current for the whole connection, and the Jobs tab is badged while a job waits for the driver.
+- The voice screen shows the picture of the agent Voice talks to in each state's icon, inside a ring in the state's colour (blue and breathing while listening, a gold arc going round while Hermes thinks, gold while it talks, red at Error) with the state's mark in a badge (CarPlayVoiceArtwork, from the directions page Eric picked B from, 2026-11-29). A moving picture keeps its first frame. Without a picture file the orb shows, not the starter face. The picture is read at connect, so a conversation already going shows it. Icons are fixed like titles, so after that the picture is checked with the Ready title (refreshChatTitle, agentPicture; also when a profile's picture changes, and when the voice screen comes back from the tabs, for the agent picked there: returnToVoiceScreen) and another one takes a new template. Only the newest picture is kept, read as a thumbnail and kept as its middle square at most 450 px a side.
 - Another combined dashboard's agent: its chat list says Connecting… until that dashboard is kept connected and Loading chats… until a read of the agent's own profile lands (another profile's answer isn't enough, #3135), a read that brought nothing back tried again after 10 seconds while the list shows; the voice list marks the mode set there (Classic when none is), and a mode change isn't called off by an End tapped while it waits, as a conversation start is (issue 3077, #3133).
 
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-29, #3505 (from #3496's review: a delayed tab selection left from an earlier connection no longer clears the new connection's); 2026-11-29, #3496 (CarPlay redesign B: a tab bar home taking turns with the voice screen as the root template, so no ✕ and no flash on Mute; Chats first with Choose a chat first on, Browse and End to the first tab; no top bar, the More and Shortcuts grids gone; a far agent's chats backoff now starts over with another agent or the car leaving, the list no longer closes; tested); 2026-11-26, #3346 (from #3346's reviews: with no backoff armed and no read on its way, a far list that isn't read, its roster read failed after one landed, is asked for again; tested); 2026-11-26, #3346 (issue 3324: a far agent's chats backoff ends once a read of its profile lands, starts over for another agent and when the list closes; tested through `farChatsLoader` and `farChatsRetryWait`); 2026-11-23, #3146 (#3143: a far agent's profile its dashboard's read didn't list counts as unread); 2026-11-22, #3135 (#3133's review: a far agent's list stays loading and retries while its own profile's read failed); 2026-11-22, #3133 (a far agent's chat list placeholder and retry, its voice mode marker, a mode change an End doesn't call off); 2026-11-04, #1733 (every CarPlay template handler runs on the main thread).
+**Checked:** 2026-11-29, #3510 (the agent's picture in a state ring on the voice screen, the orb without a picture file; tested); 2026-11-29, #3505 (from #3496's review: a delayed tab selection left from an earlier connection no longer clears the new connection's); 2026-11-29, #3496 (CarPlay redesign B: a tab bar home taking turns with the voice screen as the root template, so no ✕ and no flash on Mute; Chats first with Choose a chat first on, Browse and End to the first tab; no top bar, the More and Shortcuts grids gone; a far agent's chats backoff now starts over with another agent or the car leaving, the list no longer closes; tested); 2026-11-26, #3346 (from #3346's reviews: with no backoff armed and no read on its way, a far list that isn't read, its roster read failed after one landed, is asked for again; tested); 2026-11-26, #3346 (issue 3324: a far agent's chats backoff ends once a read of its profile lands, starts over for another agent and when the list closes; tested through `farChatsLoader` and `farChatsRetryWait`); 2026-11-23, #3146 (#3143: a far agent's profile its dashboard's read didn't list counts as unread); 2026-11-22, #3135 (#3133's review: a far agent's list stays loading and retries while its own profile's read failed); 2026-11-22, #3133 (a far agent's chat list placeholder and retry, its voice mode marker, a mode change an End doesn't call off); 2026-11-04, #1733 (every CarPlay template handler runs on the main thread).
 
 ## Voice in the chats list
 
@@ -3260,14 +3262,14 @@ profile kept on the phone alone (a gateway without the asset store) · the
 faces that play it: Bots Home's portraits, the Bot Overview's header, the bot
 editor and the Profiles cards (see Bots Home) · the faces that keep the first
 frame: chat rows, the transcript, the profile strip, group room members, the
-@ list and every menu (not needed: lists and rows, where many moving faces
+@ list, every menu and the CarPlay voice screen (see CarPlay taps) (not needed: lists and rows, where many moving faces
 would cost battery for little) · Hermes' asset store (not needed: it takes a
 PNG up to 2 MB by its bytes, and an animated PNG is one) · Hermes Desktop
 (its picture is an img tag, which plays it; its own uploads stay
 stills, upstream; a Desktop that already holds a bot's picture keeps that copy, a gap below) · Duplicate (not needed: it copies the bytes) · generated
 pictures and group room pictures (not needed: Hermes' image generation and
-Image Playground make stills, and rooms show as rows and chips) · Watch, CarPlay, widgets and
-notifications (not needed: they draw no faces) · the notifier (not needed: it
+Image Playground make stills, and rooms show as rows and chips) · Watch, widgets and
+notifications (not needed: they draw no faces; CarPlay's voice screen keeps the first frame, above) · the notifier (not needed: it
 serves no pictures) · the text that describes it (the editor's caption under
 the Edit Picture menu, which names a brought-to-life still too, README.md's bots and profiles lines)
 
@@ -3293,7 +3295,7 @@ the Edit Picture menu, which names a brought-to-life still too, README.md's bots
 - A Live Photo is picked as a still.
 - Hermes Desktop keeps the copy of a bot's picture it already holds and never fetches it again, so a moving picture set from Conduit shows on a Desktop that had no picture for that bot, and not on one that had a still (Eric's host .52, 2026-11-11). Upstream: Bot Mode's pullServerAvatars fetches `profiles.get_asset` only while its local copy is empty, and the roster has no sign that the asset changed. The fix drafted for Hermes adds `avatar_rev` to `profiles.list` rows and has Desktop fetch again when it moves; nothing Conduit or the notifier writes can make Desktop drop its copy. Conduit can use the same `avatar_rev` for its own picture rechecks once Hermes ships it.
 
-**Checked:** 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-11, #2226 (Desktop keeps a picture it already holds: the gap and the drafted Hermes fix); 2026-11-06, #1862 (nothing played: the player's Group had no child to start it, now a ZStack; its items sit in the bot editor's Edit Picture menu); 2026-11-05, #1822 (Bring to Life: a still's subject sways, made on the phone); 2026-11-05, #1813 (Image Playground's pictures are stills too, see Pictures from Image Playground); 2026-11-05, #1817 (a picked file with no known extension is told apart by its bytes, so a video is never read whole); 2026-11-05, #1812 (Choose GIF or Video, the Photos picker, since Choose Photo's crop flattened a GIF on Eric's device); 2026-11-05, #1782 (the Bot Overview's header plays its fallback profile face too; the phone-only carry-over is tested); 2026-11-05, #1778 (added: moving pictures from a GIF or a short video)
+**Checked:** 2026-11-29, #3510 (the CarPlay voice screen keeps a moving picture's first frame, see CarPlay taps); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-11, #2226 (Desktop keeps a picture it already holds: the gap and the drafted Hermes fix); 2026-11-06, #1862 (nothing played: the player's Group had no child to start it, now a ZStack; its items sit in the bot editor's Edit Picture menu); 2026-11-05, #1822 (Bring to Life: a still's subject sways, made on the phone); 2026-11-05, #1813 (Image Playground's pictures are stills too, see Pictures from Image Playground); 2026-11-05, #1817 (a picked file with no known extension is told apart by its bytes, so a video is never read whole); 2026-11-05, #1812 (Choose GIF or Video, the Photos picker, since Choose Photo's crop flattened a GIF on Eric's device); 2026-11-05, #1782 (the Bot Overview's header plays its fallback profile face too; the phone-only carry-over is tested); 2026-11-05, #1778 (added: moving pictures from a GIF or a short video)
 
 ## Pictures from Image Playground
 
@@ -3305,8 +3307,10 @@ and no cost to us.
 a Settings > Profiles card's Edit menu · a group chat's menu, in the
 drawer shell and V2's conversation menu (GroupRoomActionItems) · Hermes' own
 generated pictures (kept, next to it in a menu when both work) · Moving
-pictures (not needed: Image Playground makes stills) · Watch, CarPlay,
-widgets and notifications (not needed: they draw no faces) · Hermes Desktop
+pictures (not needed: Image Playground makes stills) · Watch,
+widgets and notifications (not needed: they draw no faces) · the CarPlay voice
+screen (not needed: it shows the profile's picture whatever made it, see CarPlay
+taps) · Hermes Desktop
 and the notifier (not needed: the picture is saved like a chosen photo) ·
 the text that describes it (the editor's hint, README.md's bots and
 profiles lines)
@@ -3328,7 +3332,7 @@ profiles lines)
 **Open gaps**
 - Not yet tried on a device: the sheet can't run on a simulator without Apple Intelligence. On a Mac (iPad app), what `supportsImagePlayground` says is untested.
 
-**Checked:** 2026-11-06, #1862 (Generate is an item, or a submenu, in the bot editor's Edit Picture menu); 2026-11-05, #1813 (added)
+**Checked:** 2026-11-29, #3510 (the CarPlay voice screen shows the profile's picture, Image Playground's too, see CarPlay taps); 2026-11-06, #1862 (Generate is an item, or a submenu, in the bot editor's Edit Picture menu); 2026-11-05, #1813 (added)
 
 ## Image and video generation models
 

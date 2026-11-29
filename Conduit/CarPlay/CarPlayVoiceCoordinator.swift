@@ -421,13 +421,19 @@ final class CarPlayVoiceCoordinator {
         // a gate left false by an earlier CarPlay-only disconnect, and the
         // driver's next Listen must be able to re-arm capture.
         appState.handleCarPlayVoiceSurfaceActivated()
+        // The agent's picture from the start, so a conversation already
+        // going when the car connects shows it, not the orb, before Ready.
+        var pictured = controls
+        pictured.picture = Self.agentPicture(in: appState, farAgent: nil)
+        updateControls(pictured)
         observeCurrentVoiceMode(appState)
         startKeepingHomeCurrent(appState)
-        // The phone opening or renaming a chat while the car rests at Ready
-        // updates the title there.
-        chatTitleObservation = Publishers.Merge(
+        // The phone opening or renaming a chat, or changing the agent's
+        // picture, while the car rests at Ready updates the title there.
+        chatTitleObservation = Publishers.Merge3(
             appState.$activeSessionId.map { _ in () }.dropFirst(),
-            appState.sessionsValues.map { _ in () }.dropFirst()
+            appState.sessionsValues.map { _ in () }.dropFirst(),
+            appState.$profileAvatarURLs.map { _ in () }.dropFirst()
         )
         .sink { [weak self] _ in self?.scheduleChatTitleRefresh() }
 
@@ -1222,6 +1228,9 @@ final class CarPlayVoiceCoordinator {
         isBrowsing = false
         pendingTabReselect = nil
         guard isConnected, template != nil else { return }
+        // The agent picked on the tabs may be another one: its picture goes
+        // in now, since a turn that starts first would keep the last one's.
+        controls.picture = Self.agentPicture(in: lastBoundAppState ?? appStateProvider(), farAgent: farAgent)
         installVoiceTemplate(presenting: pendingPresentationState ?? .ready)
     }
 
@@ -1363,7 +1372,7 @@ final class CarPlayVoiceCoordinator {
         }
     }
 
-    /// Brings the Ready title up to date. Only while the car rests on the
+    /// Brings the Ready title and the agent's picture up to date. Only while the car rests on the
     /// voice screen at Ready, where the title shows: the new template it
     /// takes would pop a list pushed over it, and isn't worth a swap
     /// mid-turn. Reaching Ready again, or the voice screen coming back,
@@ -1377,10 +1386,22 @@ final class CarPlayVoiceCoordinator {
             mode: observedVoiceMode ?? CarPlayVoiceMode.current(in: appState),
             chosenChat: chosenChat
         )
-        guard title != controls.chatTitle else { return }
+        let picture = Self.agentPicture(in: appState, farAgent: farAgent)
+        guard title != controls.chatTitle || picture != controls.picture else { return }
         var updated = controls
         updated.chatTitle = title
+        updated.picture = picture
         updateControls(updated)
+    }
+
+    /// The picture of the agent Voice talks to: a far agent's as its own
+    /// dashboard knows it, else the profile on screen's. Nil without one,
+    /// and the voice screen shows the orb.
+    static func agentPicture(in appState: AppState, farAgent: CarPlayAgent?) -> CarPlayVoicePicture? {
+        if let farAgent, let dashboardID = farAgent.dashboardID {
+            return .at(appState.farAvatarURL(for: farAgent.profile, on: dashboardID))
+        }
+        return .at(appState.profileAvatarURL(for: appState.activeProfile))
     }
 
     /// A conversation is starting on the phone (its Voice button, a live

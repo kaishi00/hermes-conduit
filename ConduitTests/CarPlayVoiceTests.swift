@@ -241,6 +241,78 @@ final class CarPlayVoiceTemplateFactoryTests: XCTestCase {
         XCTAssertEqual(CarPlayVoiceButton.stop.symbol, "stop.fill")
     }
 
+    /// The agent's picture takes the orb's place in every state's icon,
+    /// within the template's limits and animating as the orb does; a
+    /// missing file shows the orb.
+    func testTheAgentsPictureTakesTheOrbsPlace() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("atlas.png")
+        let square = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).image { context in
+            UIColor.systemPink.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        }
+        try XCTUnwrap(square.pngData()).write(to: url)
+        let picture = try XCTUnwrap(CarPlayVoicePicture.at(url))
+        XCTAssertNil(CarPlayVoicePicture.at(folder.appendingPathComponent("gone.png")))
+        CarPlayVoiceArtwork.clearCache()
+        addTeardownBlock { await MainActor.run { CarPlayVoiceArtwork.clearCache() } }
+
+        for state in CarPlayVoiceState.allCases {
+            let pictured = try XCTUnwrap(CarPlayVoiceArtwork.image(for: state, picture: picture))
+            let orb = try XCTUnwrap(CarPlayVoiceArtwork.image(for: state))
+            XCTAssertFalse(pictured === orb, "\(state) draws the picture")
+            XCTAssertLessThanOrEqual(pictured.size.width, 150)
+            XCTAssertEqual(pictured.images?.count, CarPlayVoiceArtwork.isAnimated(state) ? CarPlayVoiceArtwork.frameCount : nil)
+            // The middle of the icon is the picture's colour, not the orb's.
+            let still = try XCTUnwrap((pictured.images?.first ?? pictured).cgImage)
+            let middle = try XCTUnwrap(pixel(of: still, atX: still.width / 2, y: still.height / 2))
+            XCTAssertGreaterThan(middle.red, middle.blue, "\(state): the pink picture is in the middle")
+        }
+        // Kept as its middle square, at most 450 px a side.
+        let kept = try XCTUnwrap(CarPlayVoiceArtwork.pictureImage(picture)?.cgImage)
+        XCTAssertEqual(kept.width, kept.height, "the middle square the circle shows")
+        XCTAssertLessThanOrEqual(kept.width, 450)
+        let wideURL = folder.appendingPathComponent("wide.png")
+        let wideFormat = UIGraphicsImageRendererFormat()
+        wideFormat.scale = 1
+        let wideImage = UIGraphicsImageRenderer(size: CGSize(width: 1800, height: 900), format: wideFormat).image { context in
+            UIColor.systemBlue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1800, height: 900))
+        }
+        try XCTUnwrap(wideImage.pngData()).write(to: wideURL)
+        let wide = try XCTUnwrap(CarPlayVoicePicture.at(wideURL))
+        let wideKept = try XCTUnwrap(CarPlayVoiceArtwork.pictureImage(wide)?.cgImage)
+        XCTAssertEqual(wideKept.width, 450)
+        XCTAssertEqual(wideKept.height, 450)
+        // Only the newest picture is kept: going back draws the first again.
+        let firstAgain = try XCTUnwrap(CarPlayVoiceArtwork.pictureImage(picture)?.cgImage)
+        XCTAssertFalse(firstAgain === kept, "another picture dropped the first one's")
+
+        let missing = CarPlayVoicePicture(url: folder.appendingPathComponent("gone.png"), modified: nil)
+        XCTAssertTrue(CarPlayVoiceArtwork.image(for: .ready, picture: missing) === CarPlayVoiceArtwork.image(for: .ready),
+                      "no picture file, the orb")
+
+        var controls = CarPlayVoiceControls.initial
+        controls.picture = picture
+        XCTAssertNotEqual(controls, .initial, "another picture needs a new template")
+    }
+
+    private func pixel(of image: CGImage, atX x: Int, y: Int) -> (red: Int, green: Int, blue: Int)? {
+        var bytes = [UInt8](repeating: 0, count: 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+            return true
+        }
+        guard drawn else { return nil }
+        return (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
+    }
+
     func testEveryStateHasAnIconWithinTheTemplateLimits() throws {
         for state in CarPlayVoiceState.allCases {
             let image = try XCTUnwrap(CarPlayVoiceArtwork.image(for: state), "\(state) has an icon")
@@ -1652,7 +1724,11 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         let harness = makeHarness()
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        harness.coordinator.homeTabReselectDelay = .milliseconds(100)
+        // Delays roomy enough that a slow runner still reconnects before
+        // the first one ends (Smoke, #3510: a 100 ms one ended before the
+        // disconnect and selected on its own connection), and the first
+        // ends well before the second.
+        harness.coordinator.homeTabReselectDelay = .seconds(1)
         var selections: [CPTemplate] = []
         harness.coordinator.tabSelector = { _, list in selections.append(list) }
         harness.coordinator.showHome(tab: .jobs)
@@ -1661,12 +1737,16 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleDisconnect()
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        harness.coordinator.homeTabReselectDelay = .milliseconds(300)
+        harness.coordinator.homeTabReselectDelay = .seconds(3)
         harness.coordinator.showHome(tab: .jobs)
         for _ in 0..<50 { await Task.yield() }
         let home = try XCTUnwrap(harness.coordinator.home)
 
-        try await Task.sleep(for: .milliseconds(600))
+        // The first connection's delay has ended; the new one's hasn't.
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertTrue(selections.isEmpty, "the earlier connection's selection never lands")
+        for _ in 0..<60 where selections.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(selections.count, 1, "only the new connection's selection")
         XCTAssertTrue(selections.first === home.jobs)
         harness.coordinator.handleDisconnect()
@@ -1876,6 +1956,35 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.appState.sessions = [renamed]
         await settleChats { harness.coordinator.controls.chatTitle == "Road trip" }
         XCTAssertEqual(harness.coordinator.controls.chatTitle, "Road trip")
+    }
+
+    func testTheAgentsPictureFollowsTheProfileFromConnectAndAtReady() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let first = folder.appendingPathComponent("first.png")
+        let second = folder.appendingPathComponent("second.png")
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { context in
+            UIColor.systemPink.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }.pngData())
+        try png.write(to: first)
+        try png.write(to: second)
+
+        let harness = makeHarness()
+        let profile = harness.appState.activeProfile
+        harness.appState.profileAvatarURLs[profile] = first
+        harness.coordinator.handleConnect(harness.spy)
+        XCTAssertEqual(harness.coordinator.controls.picture?.url, first, "the picture from connect, before Ready")
+        await harness.coordinator.waitForPresentation()
+
+        harness.appState.profileAvatarURLs[profile] = second
+        await settleChats { harness.coordinator.controls.picture?.url == second }
+        XCTAssertEqual(harness.coordinator.controls.picture?.url, second, "a new picture at Ready takes a new template")
+
+        harness.appState.profileAvatarURLs.removeValue(forKey: profile)
+        await settleChats { harness.coordinator.controls.picture == nil }
+        XCTAssertNil(harness.coordinator.controls.picture, "no picture, the orb")
     }
 
     func testTheReadyTitleWaitsWhileAListIsUp() async throws {

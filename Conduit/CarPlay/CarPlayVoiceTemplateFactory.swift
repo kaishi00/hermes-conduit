@@ -72,8 +72,26 @@ struct CarPlayVoiceControls: Equatable {
     /// Voice, Gemini Live and Grok Live. GPT-Live stops when the driver
     /// speaks.
     var canStopReply = true
+    /// The picture of the agent Voice talks to, drawn in each state's icon
+    /// (`CarPlayVoiceArtwork`); nil shows the orb. Icons are as fixed as
+    /// titles, so another agent's picture also needs a new template.
+    var picture: CarPlayVoicePicture? = nil
 
     static let initial = CarPlayVoiceControls(isClassic: true, isMicrophoneMuted: false)
+}
+
+/// An agent's picture file, named by where it is and when it last
+/// changed, so a picture replaced under the same name is drawn again.
+struct CarPlayVoicePicture: Hashable {
+    let url: URL
+    let modified: Date?
+
+    /// The picture at `url`, or nil without a file there.
+    static func at(_ url: URL?) -> CarPlayVoicePicture? {
+        guard let url, url.isFileURL,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        return CarPlayVoicePicture(url: url, modified: attributes[.modificationDate] as? Date)
+    }
 }
 
 enum CarPlayVoiceButton: Equatable {
@@ -175,7 +193,7 @@ enum CarPlayVoiceTemplateFactory {
         let voiceControlState = CPVoiceControlState(
             identifier: state.identifier,
             titleVariants: state.titleVariants(controls: controls),
-            image: CarPlayVoiceArtwork.image(for: state, scale: scale),
+            image: CarPlayVoiceArtwork.image(for: state, scale: scale, picture: controls.picture),
             repeats: CarPlayVoiceArtwork.isAnimated(state)
         )
         if #available(iOS 26.4, *) {
