@@ -53,10 +53,11 @@ struct V2BotsView: View {
         appState.botModePhase == .available && appState.isConnected
     }
 
-    /// Every bot Bots Home can show: this dashboard's, hidden ones too, and
-    /// the other combined dashboards'.
+    /// Every bot Bots Home can show: the group's, one copy per Hermes as
+    /// the grid draws them, and this dashboard's hidden ones.
     private var botCount: Int {
-        appState.shownBotRoster.count + appState.otherCombinedDashboardsBots.reduce(0) { $0 + $1.bots.count }
+        let visible = appState.shownBotRoster.filter { !$0.isHiddenByMeta }
+        return appState.combinedBotsHomeItems(own: visible).count + (appState.shownBotRoster.count - visible.count)
     }
 
     /// The field stays up while it holds a query, even if the bots shrink
