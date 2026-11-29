@@ -67,7 +67,10 @@ PAGE_FALLBACK = {
 
 # A section a page keeps collapsed (Voice's Advanced): the cards it draws
 # name it as the card around them, and the page opens it for a result under
-# it. (struct, the helper that draws it): its title.
+# it. (struct, the helper that draws it): (its title's key, its table),
+# None for the default table, as _swift_text takes them. The page doesn't
+# anchor the section itself, so a card under it that isn't drawn falls back
+# to PAGE_FALLBACK.
 DISCLOSURES = {
     ("VoiceSettingsView", "advancedSection"): ("Advanced", None),
 }

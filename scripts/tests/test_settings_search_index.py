@@ -110,6 +110,15 @@ struct Page: View {
         _page, _title, within, _rows, _choices = self.card("voice", "Read Aloud")
         self.assertEqual(within, ())
 
+    def test_no_view_lands_on_a_disclosure(self):
+        # Landing on Advanced would hold another voice mode's card there
+        # instead of falling back to Voice mode (the page opens it instead).
+        for (struct, _helper), (title, _table) in self.index.DISCLOSURES.items():
+            for path in (ROOT / "Conduit").rglob("*.swift"):
+                source = path.read_text(encoding="utf-8")
+                for anchor in (f'settingsSearchAnchor("{title}"', f'settingsSearchAnchor(AppLocalization.string("{title}")'):
+                    self.assertNotIn(anchor, source, f"{path.name} lands on {struct}'s {title}")
+
     def test_the_parser_reads_nesting_presentations_and_links(self):
         source = '''
 struct Page: View {
