@@ -3118,7 +3118,7 @@ late or refused, and what the user did in the page meanwhile (done,
 - The guard reads what a press lands on; an address the bot opens is not held, so a link that buys by its address alone would go through.
 - The key button fills sign-ins only; a saved card or address fills through the bot's `browser_vault`.
 - Tried on Windows 11 at 150% scaling (2026-11-29, over Remote Control: the panel and tabs, cookies per bot across a relaunch, the bot's reads, its hands in the panel and in the browser's own window, Pause, the guard card, the key button). Not yet tried: the Mac; Google sign-in past the email step (the page loads, and the client hints name Chromium, not Google Chrome, so Google may still refuse); a passkey through Windows Hello (the Windows dialog opens, offering a phone or a security key).
-- A session cookie ends with the app, as in a browser that doesn't restore its session: a site that signs in with one isn't signed in after a relaunch, though its tab comes back.
+- A session cookie ends with the app, as in a browser that doesn't restore its session (seen on the Windows pass: a cookie with no expiry was gone after a relaunch, one with a Max-Age stayed): a site that signs in with one isn't signed in after a relaunch, though its tab comes back.
 - A native tooltip (a `title`) that reaches over the page's edge is drawn behind the page; the app's own menus, lists, dialogs and tooltips make the page give way.
 
 **Checked:** 2026-11-29, #3562 (the look, the orb and the Windows pass: desktop#851, desktop#857, desktop#858, notifier #1171; before it #3547, the entry, with desktop#835, desktop#845 and notifier #1165)
