@@ -581,7 +581,7 @@ private struct LegacySettingsView: View {
 
 // MARK: - Settings home and detail routes
 
-private enum SettingsDestination: Hashable {
+enum SettingsDestination: Hashable {
     case profile, model, usage, chat, voice, hermesCalls, workspace, memory, advanced, capabilities, credentialVault, people, pulse, gateway, conduitPlugin, savedDashboards, appearance, notifications, syncedPreferences, health, location, phone, shortcutInbox, screenQuestion, about, conduitDesktop
 
     init(_ link: ConduitAppLink.SettingsLink) {
@@ -621,6 +621,14 @@ struct ProfileSettingField: Identifiable {
     /// load shows it anyway.
     var requiresSchema = false
     var id: String { key }
+    /// What its picker offers, so Settings search finds it by a choice.
+    var choices: [String] {
+        switch control {
+        case .options(let options, _): return options + options.map { ProfileConfigValueDisplay.label(forFieldKey: key, $0) }
+        case .labeledOptions(let options, _): return options.map(\.label)
+        default: return []
+        }
+    }
 
     /// The field as this gateway's schema describes it: nil when the schema
     /// lacks a key it requires, and an empty choice list filled from the
@@ -663,6 +671,8 @@ struct SettingsView: View {
     var homeHeader: AnyView? = nil
 
     @State private var path: [SettingsDestination] = []
+    /// Where Settings search is landing on the page it opened.
+    @State private var landing: SettingsLanding?
     @State private var openedAtLink = false
     /// Counts main-model saves, so Fast mode's model-dependent choices
     /// reload for the new model.
@@ -674,7 +684,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            SettingsHome(snapshot: snapshot, path: $path, v2Layout: homeHeader != nil)
+            SettingsHome(snapshot: snapshot, path: $path, landing: $landing, v2Layout: homeHeader != nil)
                 .toolbar(.hidden, for: .navigationBar)
                 // The page scrolls under the header and fades out beneath
                 // it, as the lists do under theirs.
@@ -694,10 +704,20 @@ struct SettingsView: View {
                 // tab bar and fades under it. Nothing in the sheet.
                 .v2TabBarClearance()
                 .navigationDestination(for: SettingsDestination.self) { destination in
-                    destinationView(destination)
-                        .readableSettingsColumn()
-                        .v2TabBarClearance()
+                    // A page Settings search opened lands on the setting.
+                    ScrollViewReader { proxy in
+                        destinationView(destination)
+                            .environment(\.settingsLanding, landing?.page == destination && path.count == 1 ? landing : nil)
+                            .environment(\.settingsScroll, proxy)
+                    }
+                    .readableSettingsColumn()
+                    .v2TabBarClearance()
                 }
+        }
+        // Back to Settings home: the next page opened lands nowhere unless a
+        // search result opens it.
+        .onChange(of: path) { _, path in
+            if path.isEmpty { landing = nil }
         }
         .preferredColorScheme(appState.themePreference.colorScheme)
         .onAppear {
@@ -716,6 +736,7 @@ struct SettingsView: View {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) { path = snapshot.opensAt.map { [SettingsDestination($0)] } ?? [] }
+            landing = nil
         }
     }
 
@@ -1337,8 +1358,13 @@ private struct SettingsHome: View {
     @ObservedObject private var shortcutInbox = ShortcutInboxLocalState.shared
     let snapshot: SettingsSnapshot
     @Binding var path: [SettingsDestination]
+    @Binding var landing: SettingsLanding?
     /// V2's grouping: the selected profile first, then Voice, Hermes, App.
     var v2Layout = false
+    /// Settings search: kept while a result's page is open, so Back comes
+    /// back to the results.
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @EnvironmentObject private var appState: AppState
     @Environment(\.v2Shell) private var shell
     @State private var showProfileManager = false
@@ -1376,34 +1402,21 @@ private struct SettingsHome: View {
             }
             ScrollView {
                 VStack(spacing: v2Layout ? 24 : 14) {
-                    if appState.notifierPlugin.needsAttention {
-                        NotifierPluginUpdateNotice(status: appState.notifierPlugin, dashboardLabel: notifierDashboardLabel, onlyDashboardLeft: appState.notifierPluginOnlyDashboardLeft) {
-                            Haptics.selection()
-                            path.append(.conduitPlugin)
-                        }
+                    SettingsSearchField(query: $query, focused: $searchFocused)
+                    if searching {
+                        SettingsSearchResults(results: SettingsSearch.search(searchResults, query: query), query: query, open: openResult)
+                    } else {
+                        // Erased: home's groups as part of one nested view
+                        // type overflowed the main thread's stack on iOS 18
+                        // (build 264).
+                        AnyView(homeContent)
                     }
-                    // Each group is a view of its own, filled from the rows
-                    // built below: the whole list as one nested view type
-                    // overflowed the main thread's stack on iOS 18 while
-                    // the runtime worked out that type (build 264).
-                    ForEach(homeGroups) { group in
-                        if v2Layout {
-                            V2SettingsHomeGroupCard(group: group, perform: perform).equatable()
-                        } else {
-                            SettingsHomeGroupSection(group: group, perform: perform)
-                        }
-                    }
-                    Text("Hermes settings follow the active profile. Appearance, notifications, and privacy controls stay on this device unless you turn on Sync across devices.")
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, v2Layout ? 16 : 10)
-                        .padding(.top, v2Layout ? -12 : 2)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, v2Layout ? 8 : 16)
                 .padding(.bottom, v2Layout ? 24 : 16)
             }
+            .scrollDismissesKeyboard(.interactively)
             // A profile switch from the bar above slides the list out and
             // back in with the new profile's settings, from the top, as the
             // other tabs do; the bar stays put.
@@ -1484,6 +1497,86 @@ private struct SettingsHome: View {
         .task(id: appState.activeDashboardID) {
             await appState.refreshNotifierPluginStatus()
         }
+    }
+
+    private var searching: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Settings home's groups and their footnote.
+    @ViewBuilder
+    private var homeContent: some View {
+        if appState.notifierPlugin.needsAttention {
+            NotifierPluginUpdateNotice(status: appState.notifierPlugin, dashboardLabel: notifierDashboardLabel, onlyDashboardLeft: appState.notifierPluginOnlyDashboardLeft) {
+                Haptics.selection()
+                path.append(.conduitPlugin)
+            }
+        }
+        // Each group is a view of its own, filled from the rows
+        // built below: the whole list as one nested view type
+        // overflowed the main thread's stack on iOS 18 while
+        // the runtime worked out that type (build 264).
+        ForEach(homeGroups) { group in
+            if v2Layout {
+                V2SettingsHomeGroupCard(group: group, perform: perform).equatable()
+            } else {
+                SettingsHomeGroupSection(group: group, perform: perform)
+            }
+        }
+        Text("Hermes settings follow the active profile. Appearance, notifications, and privacy controls stay on this device unless you turn on Sync across devices.")
+            .scaledFont(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, v2Layout ? 16 : 10)
+            .padding(.top, v2Layout ? -12 : 2)
+    }
+
+    /// What Settings search looks through: home's rows, the cards on the
+    /// pages home lists, and the config pages' fields.
+    private var searchResults: [SettingsSearch.Result] {
+        var pageTitles: [SettingsDestination: String] = [:]
+        var results: [SettingsSearch.Result] = []
+        for group in homeGroups {
+            for row in group.rows {
+                var page: SettingsDestination?
+                if case .open(let destination) = row.action {
+                    page = destination
+                    if pageTitles[destination] == nil { pageTitles[destination] = row.title }
+                }
+                results.append(SettingsSearch.Result(id: "home:" + row.id, label: row.title, place: [group.title], page: page, homeRow: row.id, anchors: [], words: [row.detail]))
+            }
+        }
+        results += SettingsSearch.cardResults(pageTitles: pageTitles)
+        // The config pages, built from their fields.
+        // Only the fields this Hermes has: its pages leave the others out.
+        let schema = appState.keptProfileConfigSchema() ?? ProfileConfigSchema()
+        func fields(_ page: SettingsDestination, _ sections: [SettingsSearch.FieldCard]) {
+            guard let pageTitle = pageTitles[page] else { return }
+            let shown = sections.map { SettingsSearch.FieldCard(title: $0.title, fields: $0.fields.compactMap { $0.resolved(with: schema) }) }
+            results += SettingsSearch.fieldResults(page: page, pageTitle: pageTitle, sections: shown)
+        }
+        func cards(_ sections: [ProfileSettingSection]) -> [SettingsSearch.FieldCard] {
+            sections.map { SettingsSearch.FieldCard(title: $0.title, fields: $0.fields) }
+        }
+        fields(.model, [SettingsSearch.FieldCard(title: AppLocalization.string("Speed & limits", table: .settings), fields: SettingsView.modelFields)])
+        fields(.chat, [SettingsSearch.FieldCard(title: AppLocalization.string("Hermes"), fields: ChatSettingsDetail.fields)])
+        fields(.workspace, cards(SettingsView.workspaceSections))
+        fields(.memory, cards(SettingsView.memorySections))
+        fields(.advanced, cards(SettingsView.advancedSections))
+        return results
+    }
+
+    /// Opens a Settings search result: a home row does what its tap does; a
+    /// setting opens its page, landing on it.
+    private func openResult(_ result: SettingsSearch.Result) {
+        searchFocused = false
+        if let homeRow = result.homeRow, let row = homeGroups.flatMap(\.rows).first(where: { $0.id == homeRow }) {
+            perform(row.action)
+            return
+        }
+        guard let page = result.page else { return }
+        landing = result.anchors.isEmpty ? nil : SettingsLanding(page: page, anchors: result.anchors)
+        path.append(page)
     }
 
     private func openConnectionSetup() {
@@ -3613,6 +3706,8 @@ struct ProfileConfigSettingsPage: View {
 
     /// How long "Saved" stays up after a save lands.
     private static let savedConfirmationDuration: Duration = .seconds(2)
+    /// The card whose header Settings search moved VoiceOver to.
+    @AccessibilityFocusState private var focusedCard: Int?
 
     var body: some View {
         SettingsDetailContainer {
@@ -3670,6 +3765,7 @@ struct ProfileConfigSettingsPage: View {
         VStack(alignment: .leading, spacing: 8) {
             if let title = card.title {
                 SettingsSectionHeader(title: title, symbol: card.symbol, tint: .conduitAura)
+                    .accessibilityFocused($focusedCard, equals: card.id)
             }
             VStack(spacing: 0) {
                 ForEach(Array(card.fields.enumerated()), id: \.element.id) { index, field in
@@ -3678,10 +3774,13 @@ struct ProfileConfigSettingsPage: View {
                         .overlay(alignment: .top) {
                             if index > 0 { V2RowDivider(leadingInset: 16) }
                         }
+                        // Settings search lands on a field's row.
+                        .settingsSearchAnchor(field.label)
                 }
             }
             .settingsCard()
         }
+        .settingsSearchAnchor(card.title) { focusedCard = card.id }
     }
 
     @ViewBuilder
@@ -5452,6 +5551,8 @@ struct ConduitSettingsSection<Content: View>: View {
     let symbol: String
     let tint: Color
     private let content: Content
+    /// Settings search moves VoiceOver to the header when it lands here.
+    @AccessibilityFocusState private var headerFocused: Bool
 
     init(
         title: String,
@@ -5470,6 +5571,7 @@ struct ConduitSettingsSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsSectionHeader(title: title, symbol: symbol, tint: tint)
+                .accessibilityFocused($headerFocused)
             VStack(alignment: .leading, spacing: 14) {
                 content
             }
@@ -5478,6 +5580,8 @@ struct ConduitSettingsSection<Content: View>: View {
             .settingsCard()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Settings search finds a card by its title (SettingsSearchIndex).
+        .settingsSearchAnchor(title) { headerFocused = true }
     }
 }
 

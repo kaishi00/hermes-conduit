@@ -39,6 +39,10 @@ struct TranscriptCellEnvironment: Equatable {
         // The shell sets it on the list column, for a chat row's Open
         // Beside; no transcript row reads it.
         "v2BesideChatFits",
+        // Settings sets them on a page Settings search opened, for its
+        // cards; no transcript row reads them.
+        "settingsLanding",
+        "settingsScroll",
     ]
 
     // Conduit's

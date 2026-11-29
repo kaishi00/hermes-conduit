@@ -51542,6 +51542,170 @@
           }
         }
       }
+    },
+    "Start on the speaker" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Über Lautsprecher starten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar por el altavoz"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer sur le haut-parleur"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mulai lewat speaker"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inizia in vivavoce"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スピーカーで開始"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스피커로 시작"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaczynaj na głośniku"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Começar no alto-falante"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начинать на динамике"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoparlörde başlat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以扬声器开始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以揚聲器開始"
+          }
+        }
+      }
+    },
+    "A call you answer starts on the speaker instead of the earpiece, unless headphones or a car are connected. Calls you start in Conduit already use the speaker. For every bot, on this iPhone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Anruf, den du annimmst, startet über den Lautsprecher statt über die Hörmuschel, außer Kopfhörer oder ein Auto sind verbunden. Anrufe, die du in Conduit startest, nutzen schon den Lautsprecher. Für alle Bots, auf diesem iPhone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una llamada que contestas empieza por el altavoz en vez del auricular, salvo que haya auriculares o un coche conectados. Las llamadas que inicias en Conduit ya usan el altavoz. Para todos los bots, en este iPhone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un appel que vous prenez démarre sur le haut-parleur plutôt que sur l'écouteur, sauf si des écouteurs ou une voiture sont connectés. Les appels que vous lancez dans Conduit utilisent déjà le haut-parleur. Pour tous les bots, sur cet iPhone."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan yang Anda jawab dimulai lewat speaker, bukan earpiece, kecuali headphone atau mobil tersambung. Panggilan yang Anda mulai di Conduit sudah memakai speaker. Untuk semua bot, di iPhone ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una chiamata a cui rispondi inizia in vivavoce invece che nell'auricolare, a meno che non siano collegati cuffie o un'auto. Le chiamate che avvii in Conduit usano già il vivavoce. Per tutti i bot, su questo iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "応答した通話は受話口ではなくスピーカーで始まります。ヘッドフォンや車が接続されている場合を除きます。Conduitで発信した通話はもともとスピーカーを使います。すべてのボットに適用され、このiPhoneに保存されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "받은 통화가 수화기 대신 스피커로 시작됩니다. 헤드폰이나 차량이 연결된 경우는 예외입니다. Conduit에서 건 통화는 이미 스피커를 사용합니다. 모든 봇에 적용되며 이 iPhone에 저장됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odebrane połączenie zaczyna się na głośniku zamiast słuchawki, chyba że podłączone są słuchawki lub samochód. Połączenia rozpoczęte w Conduit już używają głośnika. Dla wszystkich botów, na tym iPhonie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma chamada que você atende começa no alto-falante em vez do fone do aparelho, a menos que fones de ouvido ou um carro estejam conectados. As chamadas que você inicia no Conduit já usam o alto-falante. Para todos os bots, neste iPhone."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Принятый звонок начинается на динамике, а не в разговорном динамике, если не подключены наушники или автомобиль. Звонки, которые вы начинаете в Conduit, уже идут через динамик. Для всех ботов, на этом iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtladığınız arama, kulaklık veya araç bağlı değilse ahize yerine hoparlörde başlar. Conduit’te başlattığınız aramalar zaten hoparlörü kullanır. Tüm botlar için, bu iPhone’da."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你接听的通话会以扬声器开始，而不是听筒，除非连接了耳机或汽车。你在 Conduit 中发起的通话本来就使用扬声器。适用于所有机器人，仅保存在这台 iPhone 上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你接聽的通話會以揚聲器開始，而不是聽筒，除非連接了耳機或汽車。你在 Conduit 中發起的通話本來就使用揚聲器。適用於所有機器人，僅儲存在這台 iPhone 上。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
