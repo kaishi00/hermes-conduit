@@ -65,7 +65,8 @@ struct ContextSheet: View {
                 ConduitSettingsSection(title: AppLocalization.string("Context"), symbol: "circle.dotted.circle", tint: .conduitAura) {
                     SettingsMetricRow(label: AppLocalization.string("Used", table: .settings), value: AppLocalization.string("\(Int(appState.chatRuntimeState.contextUsed)) tokens", table: .settings))
                     SettingsMetricRow(label: AppLocalization.string("Capacity", table: .settings), value: AppLocalization.string("\(Int(appState.chatRuntimeState.contextMax)) tokens", table: .settings))
-                    PromptCacheRow(warmUntil: appState.chatRuntimeState.promptCacheWarmUntil)
+                    // Not on a saved copy of another chat: the cache is the live chat's.
+                    PromptCacheRow(warmUntil: appState.savedCopyScrollSessionKey == nil ? appState.chatRuntimeState.promptCacheWarmUntil : nil)
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
                             Text("Window usage")

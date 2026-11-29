@@ -555,6 +555,12 @@ final class StreamEventParserTests: XCTestCase {
         """#)))
         XCTAssertEqual(state.runtime.promptCacheWarmUntil, 1_700_000_300)
 
+        // A complete view without the deadline: the window is unknown now.
+        state.handleStreamEvent(try XCTUnwrap(parse(#"""
+        {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"calls": 2}}}
+        """#)))
+        XCTAssertNil(state.runtime.promptCacheWarmUntil)
+
         state.handleStreamEvent(try XCTUnwrap(parse(#"""
         {"type": "session.usage", "session_id": "s1", "payload": {"prompt_cache_warm_until": 0}}
         """#)))
@@ -573,6 +579,8 @@ final class StreamEventParserTests: XCTestCase {
         XCTAssertNil(PromptCacheState.isLive(nil, now: now))
         XCTAssertTrue(PromptCacheState.timeLeft(1030, now: now).hasPrefix("<"))
         XCTAssertNotEqual(PromptCacheState.timeLeft(1000 + 4 * 60 + 59, now: now), PromptCacheState.timeLeft(1000 + 5 * 60, now: now))
+        // An absurd deadline reads, rather than trapping.
+        XCTAssertFalse(PromptCacheState.timeLeft(1e19, now: now).isEmpty)
     }
 
     func testAResumeSnapshotReadsThePromptCacheFromItsUsage() {
