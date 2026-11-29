@@ -54,6 +54,13 @@ extension VoiceConversationControllerTests {
         XCTAssertNil(start.defaults.object(forKey: HermesCallSpeakerStart.key), "Nothing kept once it's off")
     }
 
+    func testAnAnsweredCallMovesToTheSpeakerForEitherReason() {
+        XCTAssertNil(HermesNativeCalls.speakerMoveNote(answeredItself: false, startsOnSpeaker: false), "A call answered by hand starts on the earpiece")
+        XCTAssertEqual(HermesNativeCalls.speakerMoveNote(answeredItself: false, startsOnSpeaker: true), "Start on the speaker: on the speaker")
+        XCTAssertEqual(HermesNativeCalls.speakerMoveNote(answeredItself: true, startsOnSpeaker: false), "Answered by itself: on the speaker")
+        XCTAssertEqual(HermesNativeCalls.speakerMoveNote(answeredItself: true, startsOnSpeaker: true), "Answered by itself: on the speaker", "Answering by itself names the move")
+    }
+
     func testTheCallTraceNamesTheVolumeAndMode() {
         XCTAssertEqual(HermesCallAudioRoute.percent(0), "0%")
         XCTAssertEqual(HermesCallAudioRoute.percent(0.4375), "44%")

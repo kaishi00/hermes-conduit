@@ -469,6 +469,10 @@ enum StreamEvent {
     /// committed — by this device or another surface.
     case approvalWithdrawn(sessionId: String, requestId: String, reason: String)
     case contextUpdate(sessionId: String, percent: Double, used: Int, max: Int)
+    /// `session.usage`: Hermes' usage tick, on each model call and each idle
+    /// keep-alive. Its context window when it knows one, and what it says
+    /// about the prompt cache's deadline (PromptCache.swift).
+    case usageTick(sessionId: String, context: ContextReading?, promptCache: PromptCacheReading)
     case cwdUpdate(sessionId: String, cwd: String)
     case modelUpdate(sessionId: String, model: String, provider: String)
     case agentCount(sessionId: String, count: Int)
@@ -567,6 +571,9 @@ struct SessionRuntimeSnapshot {
     /// waiting their turn and turns a restart cut off. Nil when the snapshot
     /// lists none (the dashboard's, or a `session.info` about something else).
     let queuedPrompts: [QueuedPrompt]?
+    /// The prompt cache's deadline from the snapshot's `usage`
+    /// (`info.usage.cache_warm_until`, PromptCache.swift).
+    let promptCache: PromptCacheReading
 
     /// `session.resume` may include an in-flight or queued projection that is
     /// newer than the persisted database transcript. Keep that projection for
@@ -641,6 +648,7 @@ struct SessionRuntimeSnapshot {
         pendingConnectionPayload = object["pending_connection"]?.objectValue
         todoState = (object["todo_state"]?.anyValue as? [String: Any]).flatMap { AgentPlan(snapshot: $0) }
         queuedPrompts = QueuedPrompt.list(from: object["pending"])
+        promptCache = PromptCacheReading(frame: object["usage"].map { ["usage": $0] })
         self.inflight = inflight
         self.queued = queued
     }

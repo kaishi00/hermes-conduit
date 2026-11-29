@@ -59,6 +59,9 @@ enum LiveTurnProgress {
             guard percent.isFinite else { return nil }
             // Clamped as a Double: Int() traps on a huge value.
             next.context = Int(max(0, min(100, percent.rounded())))
+        case .usageTick(_, let context?, _):
+            guard context.percent.isFinite else { return nil }
+            next.context = Int(max(0, min(100, context.percent.rounded())))
         case .messageComplete:
             return finished(state, .done, now: now)
         case .messageError:

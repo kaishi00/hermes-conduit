@@ -3872,6 +3872,7 @@ extension AppState {
         if let percent = snapshot.contextPercent { next.contextPercent = normalizedContextPercent(percent, used: snapshot.contextUsed, max: snapshot.contextMax) }
         if let used = snapshot.contextUsed { next.contextUsed = used }
         if let max = snapshot.contextMax { next.contextMax = max }
+        next.promptCacheWarmUntil = snapshot.promptCache.applied(to: next.promptCacheWarmUntil)
         if let count = snapshot.activeAgents { setActiveAgents(count) }
         if let reasoningEffort = snapshot.reasoningEffort {
             next.reasoningEffort = reasoningEffort.lowercased() == "none" ? "" : reasoningEffort
