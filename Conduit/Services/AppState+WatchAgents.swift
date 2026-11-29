@@ -17,18 +17,24 @@ extension AppState {
     func watchAgents() -> [WatchPhoneContext.WatchAgent]? {
         let ordered = Self.watchAgentOrder(profiles: profiles, first: handsFreeProfile)
         guard ordered.count > 1 else { return nil }
-        let agents = ordered.prefix(WatchPhoneContext.WatchAgent.limit).map { profile in
+        let listed = Array(ordered.prefix(WatchPhoneContext.WatchAgent.limit))
+        let urls = listed.map { profileAvatarURL(for: $0) }
+        // Pictures no listed bot wears any more go.
+        let paths = Set(urls.compactMap { $0?.path })
+        Self.watchAgentPictures = Self.watchAgentPictures.filter { paths.contains($0.key) }
+        let agents = zip(listed, urls).map { profile, url in
             WatchPhoneContext.WatchAgent(
                 profile: profile,
                 name: profileDisplayName(profile),
-                picture: profileAvatarURL(for: profile).flatMap(Self.keptWatchAgentPicture(at:))
+                picture: url.flatMap(Self.keptWatchAgentPicture(at:))
             )
         }
         return Self.watchAgentsWithinBudget(Array(agents))
     }
 
     /// The pictures the application context has room for, in list order:
-    /// past `budget` bytes the rest go without one (their initial shows).
+    /// each picture while it fits in what's left of `budget`; one that
+    /// doesn't goes without (its initial shows).
     nonisolated static func watchAgentsWithinBudget(
         _ agents: [WatchPhoneContext.WatchAgent],
         budget: Int = WatchPhoneContext.WatchAgent.pictureBudget
