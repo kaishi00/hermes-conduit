@@ -96,12 +96,13 @@ struct ChatBackgroundWorkDock: View {
         tasks = ChatKanbanTasks.shown(answer.tasks, seenOpen: seenOpen)
     }
 
-    /// A Hermes without `process.list` (nil) shows none.
+    /// A read that fails (nil: an older Hermes, or a dropped connection)
+    /// keeps what the chat last saw, so a running command neither vanishes
+    /// nor stops the line's reads; a chat change already emptied it.
     private func readProcesses() async {
         let asked = openChatID
-        let listed = await appState.loadBackgroundProcesses()
-        guard !Task.isCancelled, openChatID == asked else { return }
-        processes = listed ?? []
+        guard let listed = await appState.loadBackgroundProcesses(), !Task.isCancelled, openChatID == asked else { return }
+        processes = listed
     }
 
     private var strip: some View {
