@@ -7523,7 +7523,7 @@ dashboard, which read the same watermark · README.md
 **Desktop app:** has it: an untracked chat opened or marked read writes the watermark, and a watermark covering a row's activity reads it (`desktop/src/renderer/src/state/openChatRead.ts`, `desktop/src/renderer/src/state/chatMarks.ts`, desktop#797).
 
 **Code**
-- When a read goes to Hermes: `Conduit/Services/ChatReadState.swift` (readNeedsSharing, sharedReads, recordServerWrite), `Conduit/Services/AppState+ChatList.swift` (markSessionRead, markSessionsRead, noteActiveChatSeen)
+- When a read goes to Hermes: `Conduit/Services/ChatReadState.swift` (readNeedsSharing, sharedReads, recordServerWrite, recordLocalRead), `Conduit/Services/AppState+ChatList.swift` (markSessionRead, markSessionsRead, noteActiveChatSeen)
 - Counting another device's read: `Conduit/Services/ChatReadState.swift` (observe)
 - Docs: `README.md` (Features)
 - Tests: `ConduitTests/ChatReadStateTests.swift` (testReadingAnUntrackedChatSharesItOncePerActivity, testAWatermarkWrittenElsewhereReadsTheChatHere)

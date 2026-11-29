@@ -185,6 +185,22 @@ final class ChatListReturnTests: XCTestCase {
         XCTAssertEqual(appState.chatReadState.sharedReads.count, 1)
     }
 
+    /// Mark all read reaches a chat whose dot is only hidden here: Hermes
+    /// still flags it, so its read goes to Hermes for the other devices.
+    func testMarkAllReadClearsHermesFlagOnAChatOnlyHiddenHere() {
+        let now = Date().timeIntervalSince1970
+        let appState = makeAppState(catalog: { [] })
+        appState.installDashboardTicketBridgeForTesting(offlineBridge())
+        let profile = appState.activeProfile
+        let flagged = row("flagged", profile: profile, count: 3, lastActivityAt: now - 60, unread: true, watermark: now - 600)
+        appState.sessions = [flagged]
+        appState.updateChatReadState { $0.recordLocalRead(flagged, profile: profile) }
+        XCTAssertFalse(appState.isSessionUnread(flagged), "Hidden here")
+
+        appState.markAllSessionsRead()
+        XCTAssertEqual(appState.chatReadState.lastWriteAttempts.count, 1)
+    }
+
     /// A mark someone made on purpose (Mark as Unread, here or on Desktop)
     /// is never cleared by the return.
     func testBackLeavesAnExplicitMarkAlone() async {

@@ -534,6 +534,19 @@ final class ChatReadStateTests: XCTestCase {
         XCTAssertTrue(state.readNeedsSharing(untracked, profile: profile, now: t0.addingTimeInterval(4)))
     }
 
+    func testOldSharedReadsArePrunedPastTheCap() {
+        var state = ChatReadState()
+        for index in 0...ChatReadState.maxSharedReads {
+            state.recordServerWrite(row("old\(index)", count: 1, unread: false), profile: profile, unread: false, at: t0)
+        }
+        let recent = row("recent", count: 1, unread: false)
+        let late = t0.addingTimeInterval(ChatReadState.sharedReadLifetime + 60)
+        state.recordServerWrite(recent, profile: profile, unread: false, at: late.addingTimeInterval(-10))
+        state.observe([], profile: profile, now: late)
+        XCTAssertEqual(state.sharedReads.count, 1)
+        XCTAssertFalse(state.readNeedsSharing(recent, profile: profile, now: late))
+    }
+
     func testAReadOnlyHiddenHereStillGoesToHermes() {
         var state = ChatReadState()
         let flagged = row("a", count: 4, unread: true, lastActivityAt: 300, watermark: 200)

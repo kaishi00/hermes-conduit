@@ -152,7 +152,8 @@ struct ChatReadState: Equatable {
     /// Hermes flags it, or it has never been tracked (`last_read_at` NULL,
     /// which Hermes reports as read and no other device can follow). Not on
     /// a gateway without the flag, nor again for a read already shared
-    /// through the row's latest activity or within `readShareInterval`.
+    /// through the row's latest activity or within `readShareInterval`. A
+    /// read only hidden here (`recordLocalRead`) still goes to Hermes.
     func readNeedsSharing(_ session: SessionSummary, profile: String, now: Date = Date()) -> Bool {
         let key = Self.key(profile, Self.durableID(for: session))
         if let pending = pendingServerValues[key],

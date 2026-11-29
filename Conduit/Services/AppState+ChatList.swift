@@ -1100,7 +1100,8 @@ extension AppState {
         }
         let sessions = sessions.filter { farMarksDashboard($0) == nil }
         // Each row under its own profile: All lists several.
-        let unread = sessions.filter { !$0.isArchived && isSessionUnread($0) }
+        // Hermes' flag too: a row only hidden here still owes Hermes its read.
+        let unread = sessions.filter { !$0.isArchived && (isSessionUnread($0) || $0.isUnread == true) }
             .map { (session: $0, profile: rowProfile($0)) }
         guard !unread.isEmpty else { return }
         let flagged = unread.filter { chatReadState.readNeedsSharing($0.session, profile: $0.profile) }
