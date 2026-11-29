@@ -58,8 +58,41 @@ final class ComposerFullEditorTests: XCTestCase {
         XCTAssertFalse(ComposerBar.showsFullEditorButton(measuredHeight: grown, restingHeight: grown))
         XCTAssertTrue(ComposerBar.showsFullEditorButton(measuredHeight: grown + 20, restingHeight: grown))
         // Before it measures, the field already stands one grown line tall.
-        XCTAssertEqual(ComposerBar.textFrameHeight(measured: ComposerPasteTextView.minimumHeight, resting: grown), grown)
-        XCTAssertEqual(ComposerBar.textFrameHeight(measured: grown + 30, resting: grown), grown + 30)
+        XCTAssertEqual(ComposerBar.textFrameHeight(measured: ComposerPasteTextView.minimumHeight, resting: grown, draftIsEmpty: false), grown)
+        XCTAssertEqual(ComposerBar.textFrameHeight(measured: grown + 30, resting: grown, draftIsEmpty: false), grown + 30)
+    }
+
+    /// Build 284: a fresh New Chat's composer stood tall, the expand icon
+    /// beside its placeholder, from a height measured for earlier words.
+    func testAnEmptyDraftIsOneLineWhateverWasMeasured() {
+        let resting = ComposerPasteTextView.minimumHeight
+        let stale = ComposerPasteTextView.maximumHeight
+        let height = ComposerBar.textFrameHeight(measured: stale, resting: resting, draftIsEmpty: true)
+        XCTAssertEqual(height, resting)
+        XCTAssertFalse(ComposerBar.showsFullEditorButton(measuredHeight: height, restingHeight: resting))
+        XCTAssertEqual(ComposerBar.textFrameHeight(measured: stale, resting: resting, draftIsEmpty: false), stale, "words keep their height")
+    }
+
+    /// The field itself reports one line once its words are gone, even in
+    /// the tall frame they had.
+    @MainActor
+    func testAnEmptiedFieldReportsOneLine() {
+        let view = ImagePasteTextView(frame: CGRect(x: 0, y: 0, width: 120, height: 160), textContainer: nil)
+        view.font = .preferredFont(forTextStyle: .body)
+        view.minimumReportedHeight = 44
+        view.maximumReportedHeight = 160
+        var reported: [CGFloat] = []
+        view.onContentHeightChange = { reported.append($0) }
+        view.text = String(repeating: "Сообщение для Hermes ", count: 12)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        view.text = ""
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        let delivered = expectation(description: "reports delivered")
+        DispatchQueue.main.async { delivered.fulfill() }
+        wait(for: [delivered], timeout: 1)
+        XCTAssertEqual(reported.last, 44)
     }
 
     func testTheFullEditorTellsDictationFromTyping() {

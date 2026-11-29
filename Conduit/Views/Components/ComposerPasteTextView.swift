@@ -543,7 +543,9 @@ final class ImagePasteTextView: ReturnKeyTextView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let contentHeight = bounds.width > 0 && contentSize.height.isFinite
+        // Empty, the field is one line: its content size can still hold
+        // the words it had (or the frame it was given) for a pass.
+        let contentHeight = hasText && bounds.width > 0 && contentSize.height.isFinite
             ? contentSize.height
             : minimumReportedHeight
         let height = min(max(contentHeight, minimumReportedHeight), maximumReportedHeight)
