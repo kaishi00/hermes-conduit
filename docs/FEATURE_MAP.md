@@ -8778,7 +8778,7 @@ location tokens a registration carries
 
 **Code**
 - App: `Conduit/Services/PushNotificationService.swift` (register, updateRegistration, refreshMeta, relayForgotCredential, registerAgainAfterRelayForgot, forgottenInstallationID, relayForgotRegistrationNotice), `Conduit/ConduitApp.swift` (onRegisteredAgain), `Conduit/Services/AppState+NotifierPluginUpdate.swift` (pairAutomatically: pairing with the new installation, removing the forgotten one), `Conduit/Views/AuxiliaryViews.swift` (the Push relay line)
-- Relay: `notifier/relay/src/server.mjs` (`/healthz`, `/v1/meta`, deactivateInstallationForToken, retireOtherInstallations), `notifier/relay/src/store.mjs` (reclaimInactiveInstallation)
+- Relay: `notifier/relay/src/server.mjs` (`GET /`, which says the relay is up so a browser check doesn't read as down, notifier #1160; `/healthz`, `/v1/meta`, deactivateInstallationForToken, retireOtherInstallations), `notifier/relay/src/store.mjs` (reclaimInactiveInstallation)
 - Plugin: `notifier/client.py` (_refused, push_failure_reason)
 
 **Rulings**
@@ -8786,7 +8786,6 @@ location tokens a registration carries
 
 **Open gaps**
 - The forgotten installation is remembered for that launch only: a profile whose host doesn't connect before Conduit closes keeps the old pairing beside the new one (its notifications still arrive through the new one).
-- The relay's bare address answers 404 `not_found`, so a browser check reads as down; `/healthz` is the health check.
 
 **Checked:** 2026-11-29, #3499 (added: registering again when the relay forgets this iPhone)
 
