@@ -221,6 +221,10 @@ extension AppState {
     /// a Watch call's start) for `profile` (nil: the active one). Kept only
     /// for the profile the Watch's calls start on.
     func noteWatchCallVoice(_ voice: WatchCallVoices.Voice, ready: Bool, profile: String? = nil) {
+        // A Watch call to another combined dashboard's bot prepares in that
+        // dashboard's scope; its voices aren't the Watch's, and sharing from
+        // there would send the Watch that dashboard's context.
+        guard activeDashboardID == dashboardIDOnScreen else { return }
         let profile = profile ?? activeProfile
         guard profilesMatch(profile, handsFreeProfile) else { return }
         var voices = PushNotificationService.shared.watchCallVoices

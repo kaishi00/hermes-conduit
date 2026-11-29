@@ -471,11 +471,17 @@ extension AppState {
     /// tapped on the Watch's Home, else the hands-free profile, or the
     /// profile of the call from Hermes it answers (#1564), with the
     /// profile the iPhone is on.
+    /// Read in another combined dashboard's scope (a Watch call to one of
+    /// its bots), it's that dashboard's call, with the iPhone's own
+    /// dashboard and profile kept as what a switch there ends it by.
     func watchDirectConnection(answering target: ConduitNotificationTarget? = nil, chosen: String? = nil) -> WatchDirectConnection {
-        WatchDirectConnection(
+        let dashboard = activeDashboardID?.uuidString ?? "-"
+        let onScreen = dashboardIDOnScreen?.uuidString ?? "-"
+        return WatchDirectConnection(
             profile: watchCallProfile(answering: target, chosen: chosen),
-            dashboard: activeDashboardID?.uuidString ?? "-",
-            phoneProfile: activeProfile
+            dashboard: dashboard,
+            phoneProfile: runtimeOnScreen.activeProfile,
+            phoneDashboard: dashboard == onScreen ? nil : onScreen
         )
     }
 
@@ -486,12 +492,38 @@ extension AppState {
     /// iPhone is on the dashboard and profile it was on then. A switch on
     /// the iPhone resets the jobs it runs for the call, so the call ends,
     /// as it always has; the call's own profile needn't be the iPhone's.
+    /// A call to another combined dashboard's bot also needs that
+    /// dashboard still connected beside the one on screen. Whatever
+    /// dashboard's scope asks.
     func watchConnectionIsCurrent(_ connection: WatchDirectConnection) -> Bool {
-        Self.watchConnection(connection, isCurrentOn: activeDashboardID?.uuidString ?? "-", phoneProfile: activeProfile)
+        guard Self.watchConnection(connection, isCurrentOn: dashboardIDOnScreen?.uuidString ?? "-", phoneProfile: runtimeOnScreen.activeProfile) else {
+            return false
+        }
+        guard let far = connection.farDashboardID else { return true }
+        return watchFarRuntime(far) != nil
     }
 
     nonisolated static func watchConnection(_ connection: WatchDirectConnection, isCurrentOn dashboard: String, phoneProfile: String) -> Bool {
-        connection.dashboard == dashboard && profilesMatch(connection.phoneProfile ?? connection.profile, phoneProfile)
+        (connection.phoneDashboard ?? connection.dashboard) == dashboard
+            && profilesMatch(connection.phoneProfile ?? connection.profile, phoneProfile)
+    }
+
+    // MARK: - A Watch call to another combined dashboard's bot
+
+    /// The other combined dashboard the running Watch call is on, or nil
+    /// for one on the iPhone's (or none).
+    var watchCallFarDashboardID: UUID? {
+        isWatchVoiceCallActive ? WatchVoiceLink.shared.direct.farDashboardID : nil
+    }
+
+    /// Another combined dashboard's runtime a Watch call can run on: kept
+    /// connected beside the one on screen. Nil for the one on screen, one
+    /// outside the group, or one not connected now.
+    func watchFarRuntime(_ dashboardID: UUID) -> DashboardRuntime? {
+        guard dashboardID != dashboardIDOnScreen, isInCombinedGroup(dashboardID),
+              savedDashboardRegistry.dashboard(with: dashboardID)?.pendingURL == nil,
+              let kept = keptDashboardRuntimes[dashboardID], kept.client.isConnected else { return nil }
+        return kept.runtime
     }
 
     /// A single-use token for the Watch call's next connection, on the
@@ -530,6 +562,9 @@ extension AppState {
     /// connection, as a CarPlay call does. True once connected.
     func connectForWatchDirectCall(timeout: Duration) async -> Bool {
         if isConnected { return true }
+        // Another combined dashboard's call (in its scope): its own
+        // connection, which a recovery of the screen's doesn't bring back.
+        if activeDashboardID != dashboardIDOnScreen { return false }
         recoverTransportForCarPlayIfNeeded(immediately: true)
         return await CarPlayVoiceCoordinator.awaitConnection(of: self, timeout: timeout)
     }

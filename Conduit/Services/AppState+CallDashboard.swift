@@ -153,8 +153,11 @@ extension AppState {
     /// background grace, the cap): the audio keeps Conduit running.
     /// A call still starting there counts from its first step (issue 3164):
     /// CarPlay's far starts begin the call well before any engine is up.
+    /// A Watch call to one of its bots holds it too (Eric picked "call in
+    /// place, no switch", 2026-11-29).
     func liveCallHolds(dashboard id: UUID) -> Bool {
-        ((isLiveCallUp && liveCallDashboardID == id) || farCallStartHolds(dashboard: id)) && id != activeDashboardID
+        ((isLiveCallUp && liveCallDashboardID == id) || farCallStartHolds(dashboard: id) || watchCallFarDashboardID == id)
+            && id != activeDashboardID
     }
 
     /// Whether a call is being started on this dashboard with no switch and
@@ -180,6 +183,8 @@ extension AppState {
     /// group): nothing carries the call any more, so it ends and hands its
     /// jobs back, as a dashboard switch outside the group ends it.
     func endLiveCallLosingItsDashboard(_ id: UUID) {
+        // A Watch call to one of its bots ends with it.
+        if watchCallFarDashboardID == id { WatchVoiceLink.shared.direct.connectionRetiring(in: self) }
         guard liveCallHolds(dashboard: id) else { return }
         // Each stop's hang-up hands the call's jobs back (callEndedOffItsProfile).
         endEveryLiveCall()

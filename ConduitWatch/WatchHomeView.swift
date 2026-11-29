@@ -102,10 +102,19 @@ struct WatchHomeView: View {
                 } label: {
                     HStack(spacing: 10) {
                         WatchAgentPicture(agent: agent, size: index == 0 ? 40 : 34)
-                        Text(verbatim: agent.name)
-                            .font(index == 0 ? .headline : .body.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(verbatim: agent.name)
+                                .font(index == 0 ? .headline : .body.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            // Another combined dashboard's bot: its dashboard.
+                            if let place = agent.place {
+                                Text(verbatim: place)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
                         Spacer(minLength: 0)
                         Image(systemName: "phone.fill")
                             .font(.footnote)
@@ -116,7 +125,7 @@ struct WatchHomeView: View {
                     .background(WatchCard())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text("Call \(agent.name)"))
+                .accessibilityLabel(agent.place.map { Text("Call \(agent.name) on \($0)") } ?? Text("Call \(agent.name)"))
                 if index == 0 {
                     if #available(watchOS 11, *) {
                         row.handGestureShortcut(.primaryAction)
