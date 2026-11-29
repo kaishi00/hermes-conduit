@@ -1479,9 +1479,13 @@ struct MessageBubble: View, Equatable {
                 if !split.text.isEmpty {
                     botChatReply(message.withContent(split.text))
                 }
-                ForEach(split.links, id: \.ref) { link in
-                    BotWorkLinkCard(work: appState.chatBotWork, link: link,
-                                    profile: link.profile ?? appState.composerOwnerProfile) {
+                ForEach(split.links, id: \.ref) { written in
+                    BotWorkLinkCard(work: appState.chatBotWork, link: written,
+                                    profile: written.profile ?? appState.composerOwnerProfile) {
+                        let profile = written.profile ?? appState.composerOwnerProfile
+                        let work = appState.chatBotWork
+                        let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
+                        let link = BotWorkLinks.target(written, items: items)
                         if let farID = appState.farChatDashboardID {
                             _ = appState.openFarWorkstreamInPlace(
                                 link.sessionID,

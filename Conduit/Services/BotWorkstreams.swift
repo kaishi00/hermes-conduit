@@ -1244,6 +1244,21 @@ enum BotWorkLinks {
         return (kept.trimmingCharacters(in: .whitespacesAndNewlines), links)
     }
 
+    /// The link a card opens: as written, unless its id is no workstream's
+    /// the bot's list has while the ref it names is one (Furina's W32 link
+    /// lost 16 characters from the middle of its id, 2026-11-29: the card
+    /// opened nothing while "W32" in her words opened the chat). Then the
+    /// listed workstream's own chat, on the link's profile. The plugin puts
+    /// such a link back before the reply is stored from notifier 0.208.3;
+    /// this covers replies stored before it, and older plugins.
+    static func target(_ link: Link, items: [BotWorkItem], dashboard: String? = nil) -> Link {
+        guard !items.contains(where: { $0.sessionID == link.sessionID }),
+              let item = items.first(where: { $0.ref == link.ref && !$0.sessionID.isEmpty }),
+              let url = ConduitAppLink.session(id: item.sessionID, profile: link.profile, dashboard: dashboard).url
+        else { return link }
+        return Link(ref: link.ref, sessionID: item.sessionID, profile: link.profile, url: url)
+    }
+
     /// A ref named in a reply's words ("W50 found …"), not one already a
     /// link's text, a path's or a longer word's part.
     private static let namedRef = try! NSRegularExpression(pattern: #"(?<![\w/\[])(W\d+)\b(?!\]\(|\.\w)"#)
