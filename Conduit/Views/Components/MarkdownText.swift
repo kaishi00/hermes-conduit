@@ -1244,7 +1244,9 @@ enum InlineMarkdownContent {
         let pictures = InlinePictureMarks.marking(source)
         let pictured = pictures?.text ?? source
         let marked = ReplyHTML.marking(pictured)
-        let source = marked?.text ?? pictured
+        // A lone ~ is a range or "about", never half a strikethrough
+        // (MarkdownTildes).
+        let source = MarkdownTildes.escapingLone(marked?.text ?? pictured)
         var attributed = (try? AttributedString(
             markdown: references.markdownForParsing(references.keepsLineBreaks ? keepingLineBreaks(source) : source),
             options: .init(interpretedSyntax: .full)

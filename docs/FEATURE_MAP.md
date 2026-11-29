@@ -3843,6 +3843,33 @@ and quotes · folded previews (cron card, Work panel, briefs)
 
 **Checked:** 2026-11-15, #2584 (a line of only Hermes directives ends the outline, as the board line does; the ruling records the delimiter condition; the flat-list chunk-boundary copy gap recorded); 2026-11-15, #2581 (a parent list counts on after its sub-list: "1. A", a sub-list, "1. B" numbers B 2; tests for the cross-chunk outline separator and a prose run under a task list); 2026-11-15, #2574 (Eric: a prose-only reply drew "• " inline and wrapped lines went back to the left edge; its lists and quote lines now hang their marker, as prose runs already did, through one shared gutter; long-reply continuation chunks are lists from their first number, closing the baked-ordinal gap; nested sub-lists keep their depth and indent a level each, closing the flattened-nesting gap); 2026-11-13, #2349 (a list item's own line break draws as a break, through the shared inline parse; see Line breaks in messages); 2026-11-04, #1751 (an item that is only the hidden board line ends a list, as a card does); 2026-11-04, #1734 (a streaming reply is promoted into slices from 16 KB rather than the large-document size, issue 1720; the settled reply unchanged); 2026-10-30, #1524 (a Desktop card ends a list; previews and quotes name it); 2026-10-28, #1449 (speech leaves Hermes' file tags out, see Files Hermes attaches); 2026-10-28, #1430 (speech no longer takes a `* ` item marker for the start of a narrated action); 2026-10-23, at #1175.
 
+## Tildes in messages
+
+A lone `~` is text: in Korean and Japanese it's a range or "about"
+(`10~20분`, `3~5個`, `~¥500`). Only `~~two tildes~~` strike text.
+
+**Siblings:** chat bubbles (every view drawing Markdown's inline text: group
+rooms, Bot Chat, tool results, cards, tables, the Mac) · chat list previews ·
+Pulse cards and the Pulse widget · the Work panel's folded lines · a
+confirmation's preview and its "say something else" prefill · Conduit for
+desktop · Read Aloud and live read-back (not needed: they drop only `~~`
+marks and speak a lone `~` as written)
+
+**Desktop app:** has it: remark-gfm with `singleTilde: false` (`desktop/src/renderer/src/components/Markdown.tsx`, desktop issue 825).
+
+**Code**
+- The rule: `Shared/Markdown/MarkdownTildes.swift` (escapingLone: a lone `~` outside code spans and autolinks is escaped before Foundation parses)
+- Callers: `Conduit/Views/Components/MarkdownText.swift` (InlineMarkdownContent.attributed), `Conduit/Services/PreviewText.swift`, `Conduit/Services/PulseFeed.swift`, `Shared/Widgets/PulseWidgetFeed.swift`, `Conduit/Views/BotWorkViews.swift`, `Conduit/Views/PresentedConfirmPanel.swift`, `Conduit/Services/AppState+PresentedScreens.swift`
+- Tests: `ConduitTests/MarkdownTildesTests.swift`
+
+**Rulings**
+- Strikethrough takes two tildes on each side; a single `~` never pairs, as in Hermes Desktop (escapeLoneTildes), cmark-gfm's double-tilde option and markdown-it. Every call to `AttributedString(markdown:)` passes its text through `MarkdownTildes.escapingLone` first, so a new caller adds it too (2026-11-29, issue 3532, desktop issue 825).
+
+**Open gaps**
+- None.
+
+**Checked:** 2026-11-29, #PRNUM (a lone tilde stays text in replies, previews, Pulse, the Work panel and confirmations; the desktop sets remark-gfm's singleTilde: false).
+
 ## Tables in messages
 
 How a reply's Markdown table is drawn, selected and copied, in every view

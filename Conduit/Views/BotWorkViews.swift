@@ -137,7 +137,7 @@ enum BotWorkLook {
         }
         let tidy = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: tidy, options: options)) ?? AttributedString(tidy)
+        return (try? AttributedString(markdown: MarkdownTildes.escapingLone(tidy), options: options)) ?? AttributedString(tidy)
     }
 }
 

@@ -186,7 +186,7 @@ enum PulseWidgetFeed {
         var words = text
         if markdown {
             let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-            if let parsed = try? AttributedString(markdown: text, options: options) { words = String(parsed.characters) }
+            if let parsed = try? AttributedString(markdown: MarkdownTildes.escapingLone(text), options: options) { words = String(parsed.characters) }
         }
         return words.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: " ")
