@@ -90,8 +90,9 @@ extension AppState {
     /// that row. The same words again after a reply are a new message.
     /// `anchor`, the chat's last row as the message's turn began, puts it
     /// right after that row, ahead of the turn's rows that came since (a
-    /// message read from the stored rows after its turn started).
-    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String, after anchor: String? = nil) {
+    /// message read from the stored rows after its turn started; with no
+    /// anchor, `fromStore` puts it first, as the chat was empty then).
+    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String, after anchor: String? = nil, fromStore: Bool = false) {
         guard let chat = keptChat(answering: sessionId), !eventBelongsToActiveSession(sessionId),
               text.contains(where: { !$0.isWhitespace }) else { return }
         // Its next message from the box goes where this one came.
@@ -115,6 +116,9 @@ extension AppState {
         row.rowId = rowId
         if let anchor, let index = rows.lastIndex(where: { $0.id == anchor }) {
             chat.state.messages.insert(row, at: index + 1)
+        } else if fromStore, anchor == nil {
+            // The chat was empty when the turn began: its message comes first.
+            chat.state.messages.insert(row, at: 0)
         } else {
             chat.state.messages.append(row)
         }
@@ -148,11 +152,12 @@ extension AppState {
                     case .unavailable, .unsupportedTailContract:
                         return true
                     case .hydrated(let transcript):
-                        // A page echoing a session id must echo this chat's.
-                        if let resolved = transcript.resolvedSessionId,
+                        // A page echoing a session id must echo this chat's. A chat known
+                        // only by its runtime id takes the stored id Hermes resolves it to.
+                        if storedID != sessionID, let resolved = transcript.resolvedSessionId,
                            !chat.sessionIDs.union([storedID]).contains(resolved) { return true }
                         guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
-                        self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor)
+                        self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor, fromStore: true)
                         return true
                     }
                 }
