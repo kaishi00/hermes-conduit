@@ -4400,14 +4400,14 @@ controls row is already full)
 - The plugin's measurement only, never Hermes' `avg_tps`: that averages the chat's last ten model calls over their whole time, the wait for the first token and the tool steps included, so it reads low and is no one reply's (2026-11-27, #3414).
 - A call is timed from its first streamed chunk to its end; one with no streamed chunk, or with reasoning tokens (hidden thinking can come before the first chunk), from the request, so a speed may read low but never higher than the model wrote. A turn's speed is all its calls' output tokens over all their writing time (2026-11-27, #3414).
 - A reply from before the plugin measured it shows nothing; the newest reply, once its turn ends, takes the newest turn's speed while its own row has none (still drawn from the stream, or its row id came after the read).
-- The composer chip is desktop only, behind a second switch of its own rather than one choice: off by default, kept on each computer, either switch on without the other. It shows the newest finished reply's speed, never an average or a live estimate, dimmed while the next turn runs until that turn's speed is read, and nothing before any is measured; a click opens Settings > Chat (Eric, 2026-11-27, desktop#718, desktop#724, #3435).
+- The composer chip is desktop only, behind a second switch of its own rather than one choice: off by default, kept on each computer, either switch on without the other. It shows the newest finished reply's speed, never an average or a live estimate, dimmed while the next turn runs until that turn's speed is read, and nothing before any is measured (Eric, 2026-11-27, desktop#718, desktop#724, #3435). It only shows, and a click does nothing: the composer's pills each show one thing, and Settings has its own button (Eric, 2026-11-29, mkslzk's desktop#784, #3518; on 11-27 a click opened Settings > Chat).
 - A reply row belongs to one turn, the older one when two turns' windows hold it; an older Hermes without the sessions table's cost columns gets a 501 and shows no speed (notifier #1129).
 - The newest turn's speed stands only until the next turn starts or a read fails; a failed read keeps the saved rows' speeds (`ReplySpeedReader.dropUnsaved()`), and a saved copy of another chat shows none (2026-11-27, #3437, issue 3419).
 
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-27, #3437 (issue 3419: the drop rules in the ruling, the saved copy's blanking tested); 2026-11-27, #3435 (the desktop composer's chip, desktop#724 for desktop#718; phone composer not needed); 2026-11-27, #3417 (saved copy and kept-beside chat recorded, a late row id keeps the newest speed, notifier #1129 noted); 2026-11-27, #3414 (added with notifier #1127 and desktop#698).
+**Checked:** 2026-11-29, #3518 (the composer chip only shows, desktop#784); 2026-11-27, #3437 (issue 3419: the drop rules in the ruling, the saved copy's blanking tested); 2026-11-27, #3435 (the desktop composer's chip, desktop#724 for desktop#718; phone composer not needed); 2026-11-27, #3417 (saved copy and kept-beside chat recorded, a late row id keeps the newest speed, notifier #1129 noted); 2026-11-27, #3414 (added with notifier #1127 and desktop#698).
 
 ## /new in a Bot Chat
 
