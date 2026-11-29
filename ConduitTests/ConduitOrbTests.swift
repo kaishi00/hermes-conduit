@@ -43,6 +43,29 @@ final class ConduitOrbTests: XCTestCase {
         }
     }
 
+    func testAStepWaitingOnThePersonShowsTheAppsWait() {
+        XCTAssertTrue(ConduitOrb.waitsOnPerson(BotLiveStep(phase: .approval, tool: nil, since: 0)))
+        XCTAssertTrue(ConduitOrb.waitsOnPerson(BotLiveStep(phase: .input, tool: nil, since: 0)))
+        XCTAssertFalse(ConduitOrb.waitsOnPerson(BotLiveStep(phase: .tool, tool: .web, since: 0)))
+        XCTAssertFalse(ConduitOrb.waitsOnPerson(nil))
+    }
+
+    func testTheOrbHoldsStillInLowPowerModeAndWhenHot() {
+        XCTAssertTrue(ConduitOrb.moves(lowPowerMode: false, thermalState: .nominal))
+        XCTAssertTrue(ConduitOrb.moves(lowPowerMode: false, thermalState: .fair))
+        XCTAssertFalse(ConduitOrb.moves(lowPowerMode: true, thermalState: .nominal))
+        XCTAssertFalse(ConduitOrb.moves(lowPowerMode: false, thermalState: .serious))
+    }
+
+    func testARunningChatIsTheWorkingBlue() {
+        XCTAssertEqual(V2SessionStatus.running.color, .blue)
+        XCTAssertNil(BotPortraitStatus.working(1).symbol, "the pill draws the orb")
+        XCTAssertNil(BotPortraitStatus.replying(nil).symbol)
+        let asking = BotPortraitStatus.replying(BotLiveStep(phase: .approval, tool: nil, since: 0))
+        XCTAssertNil(asking.orb, "a reply waiting on the person isn't a bot at work")
+        XCTAssertNotNil(asking.symbol)
+    }
+
     func testTheTintIsTheSystemBlue() {
         XCTAssertEqual(ConduitOrb.workingBlue(.light), OrbTint(r: 0, g: 122, b: 255))
         XCTAssertEqual(ConduitOrb.workingBlue(.dark), OrbTint(r: 10, g: 132, b: 255))

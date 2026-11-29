@@ -1207,21 +1207,24 @@ enum BotPortraitStatus: Equatable {
     var orb: OrbState? {
         switch self {
         case .working: return .working
+        // Its reply waits on the person: the symbol, not a bot at work.
+        case .replying(let step) where ConduitOrb.waitsOnPerson(step): return nil
         case .replying(let step): return step.map { ConduitOrb.state(for: $0) } ?? .composing
         default: return nil
         }
     }
 
+    /// The pill's symbol; working and replying draw `orb` instead, unless
+    /// the reply waits on the person.
     var symbol: String? {
         switch self {
         case .needsYou: return "exclamationmark.circle.fill"
         case .helping: return "arrowshape.turn.up.left.fill"
-        case .working: return "arrow.triangle.2.circlepath"
         case .agents: return "person.2.fill"
         case .inRooms: return "bubble.left.and.bubble.right.fill"
         case .waitingOn: return "hourglass"
-        case .replying: return "ellipsis.bubble.fill"
-        case .idle: return nil
+        case .replying(let step) where ConduitOrb.waitsOnPerson(step): return "ellipsis.bubble.fill"
+        case .working, .replying, .idle: return nil
         }
     }
 }

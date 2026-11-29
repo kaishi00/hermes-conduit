@@ -1184,7 +1184,7 @@ Settings' layout)
 - On the phone, choices built from data (a provider or voice list, a model's extra Fast mode choices, Hermes' own options on a page read from it) don't find their row; written-out choices and the config pages' options do (#3533).
 - On the phone the generator doesn't yet read a card titled by a view's default property (Models' Fallback models) or rows labeled through a helper's argument (Notifications' toggles under Notify me when): their card or page is still found, not the row (#3533).
 
-**Checked:** 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
+**Checked:** 2026-11-29, #3545 (records #3545's regeneration of the phone's index, which main's #3541 left without its Start on the speaker row); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 
 ## The open chat in the list beside it
 
@@ -5838,8 +5838,10 @@ catalog browses it: a shelf of featured plugins with their pictures, Browse
 All Plugins with the catalog's tiers (official, verified, community),
 categories and a search, and a plugin's page with its pictures, who made
 it, what it adds (tools, hooks, middleware), the keys it needs, its known
-issues, its documentation and source, and Install. All from Hermes'
-`/api/dashboard/plugins/catalog`; the install is the tab's
+issues, its documentation and source, and Install. All from the Conduit
+plugin's copy of Hermes' catalog (`/api/plugins/conduit_push/plugin-catalog`,
+notifier#1166), or Hermes' `/api/dashboard/plugins/catalog` on a host
+without it; the install is the tab's
 (`/api/dashboard/agent-plugins/install` by catalog name).
 
 **Siblings:** the Plugins tab's installed list (done: its tier pills read
@@ -5847,22 +5849,24 @@ verified too) · an installed plugin's page (Update stays there,
 and the catalog page points to it; done in #2018: its switch, Update and
 Uninstall read the store's profile live, as Install does) · the gateway restart card after an
 install (done: the same install sets it, and the plugin's page shows it) · Screens that open on their last
-answer (done: the kept catalog already holds every field) · Hermes Desktop's
+answer (done: the phone keeps what the cards draw, under its 2 MB
+cap) · Hermes Desktop's
 plugin catalog (upstream, the reference: its featured picks from
 catalog-curation.json, its tiers and pictures) · the chat card Hermes opens
 to install a catalog plugin (not needed: Hermes runs that install itself,
 see Things Hermes connects from a chat) · Skill Hub: browse and install (done:
 the skills half of the marketplace, named here and there) · Browse All's
 search field (done: under the title, see Search on a page under the tabs) · Watch, CarPlay and group rooms (not
-needed: no settings) · the notifier (not needed: Hermes' own routes) · Text:
+needed: no settings) · the notifier (done: its kept copy of the catalog, notifier#1166) · Text:
 the pages' captions and README.md's Capabilities line (done)
 
-**Desktop app:** has it: the plugin catalog (`desktop/src/renderer/src/components/PluginsTab.tsx`, desktop#41).
+**Desktop app:** has it: the plugin catalog (`desktop/src/renderer/src/components/PluginsTab.tsx`, desktop#41), read from the plugin's copy with Hermes' route as the fallback and kept whole in IndexedDB (desktop#833, desktop#836).
 
 **Code**
 - Models: `Conduit/Models/CapabilityCatalogModels.swift` (PluginCatalogEntry's fields, imageURL, webURL, normalizedTier; CapabilityPluginFilter's tierRank, tiers and categories (keeping a selection a refresh took away, in its place), browse, curatedFeatured, featured)
 - Views: `Conduit/Views/Capabilities/PluginCatalogViews.swift` (PluginCatalogShelf, PluginCatalogBrowsePage, PluginCatalogDetailPage and its openedOn fence, PluginCatalogArtwork, PluginCatalogStyle), `Conduit/Views/RootView.swift` (the Settings sheet closing on a dashboard switch), `Conduit/Views/Capabilities/CapabilityPluginsTab.swift` (the shelf in place of the full list, a search's rows opening the page, PluginStyle.tierPill)
-- Tests: `ConduitTests/PluginCatalogBrowseTests.swift`
+- The read: `Conduit/Services/CapabilitiesStore.swift` (readPluginCatalog, readsHermesCatalog, catalogToKeep, pluginCatalogEpoch)
+- Tests: `ConduitTests/PluginCatalogBrowseTests.swift`, `ConduitTests/KanbanTests+Capabilities.swift` (testThePluginCatalogReadsThePluginsCopyAndKeepsWhatTheCardsDraw, testThePluginCatalogFallsBackToHermesRoute, testSwitchingAPluginKeepsTheCatalogReadOnItsWay)
 
 **Rulings**
 - Pictures load only from GitHub's hosts over https, as Hermes' catalog check and Desktop's browser allow; any other address shows the plugin's glyph (#2009).
@@ -5873,13 +5877,15 @@ the pages' captions and README.md's Capabilities line (done)
 - A plugin's pages read the store's profile live: Install, and an installed plugin's switch, Update and Uninstall, open up once the store serves the default profile, without reopening a page pushed on another one (#2018).
 - A plugin's page installs only on the dashboard it opened on, on the profile the store reads then: Install is disabled once the dashboard isn't the current one (a reconnect to the same Hermes keeps it), and an install's outcome is said only on the dashboard and profile it went to, so one finishing after a switch says nothing there (the keys it needs stay listed on its page). The drawer shell's Settings sheet closes when the dashboard changes under it, as the V2 tab starts over (issue 2016, #2019).
 - The installed list shows as soon as Hermes lists it; the catalog (about 10 MB, ten seconds or more on a large host) follows and never holds it, and its loading row says Loading from Hermes…, then that it's taking longer than usual after 10 s (Eric, 2026-11-29, #3545).
+- The catalog is read from the Conduit plugin's copy, built once on the host and kept until an install, a switch, an update or Hermes' downloaded catalog changes (about 2 s and 10 MB a read from Hermes' own, measured on .52); a 404, 405, 500 or 501 reads Hermes' route instead (#3545, notifier#1166).
+- The phone keeps what the catalog's cards draw (name, title, tier, maintainer, category, picture, source, the installed and update flags, and the description cut to 200 characters), so it fits the 2 MB kept-answer cap; a plugin's page fills in from Hermes' answer. Turning a plugin on or off leaves the catalog read on its way, since it changes no catalog flag (#3545).
 
 **Open gaps**
 - The curated picks are Desktop's list as of 2026-11-08, written into Conduit: Hermes' catalog route doesn't carry them.
 - A plugin's README (Desktop's docs page) isn't shown.
 - An install that finishes after a switch away doesn't offer Restart Gateway when the user comes back, if Hermes needs one to load it (#2019).
 
-**Checked:** 2026-11-29, #3545 (installed list no longer waits on the catalog; the loading row's orb and words); 2026-11-11, #2180 (Browse All's search sits under the title, not behind the tab bar); 2026-11-08, #2024 (the shelf leads the Plugins tab, says it's loading; the banner no longer widens the page); 2026-11-08, #2019 (Install fenced to the page's dashboard, the profile read live as #2018 has it, its outcome said only where it went; the Settings sheet closes on a switch, issue 2016; Rulings, gaps); 2026-11-08, #2018 (the pages read the store's profile live, not the one they were pushed on); 2026-11-08, #2011 (README's Capabilities line also names each plugin's own settings, see Plugin settings); 2026-11-08, #2010 (kept filters keep their place, the rule in CapabilityPluginFilter; the Category menu reads its selection to VoiceOver); 2026-11-08, #2009 (the shelf, Browse All, the plugin page)
+**Checked:** 2026-11-29, #3545 (installed list no longer waits on the catalog; the loading row's orb and words; read from the plugin's copy with Hermes' route as the fallback; kept on the phone; a switch no longer drops the catalog read); 2026-11-11, #2180 (Browse All's search sits under the title, not behind the tab bar); 2026-11-08, #2024 (the shelf leads the Plugins tab, says it's loading; the banner no longer widens the page); 2026-11-08, #2019 (Install fenced to the page's dashboard, the profile read live as #2018 has it, its outcome said only where it went; the Settings sheet closes on a switch, issue 2016; Rulings, gaps); 2026-11-08, #2018 (the pages read the store's profile live, not the one they were pushed on); 2026-11-08, #2011 (README's Capabilities line also names each plugin's own settings, see Plugin settings); 2026-11-08, #2010 (kept filters keep their place, the rule in CapabilityPluginFilter; the Category menu reads its selection to VoiceOver); 2026-11-08, #2009 (the shelf, Browse All, the plugin page)
 
 ## Plugin settings
 
@@ -8464,8 +8470,12 @@ spinner instead (docs/design/animation-libraries.md).
 
 **Siblings:** the chat's working line (done, see Steps in a turn) · the live
 work dock (done, see Delegate agents a chat started) · Bots Home's working and
-replying pills (done, see Bots Home) · the capability pages' loading row
-(done, see Plugin catalog: browse and install) · Reconnecting to Hermes (not
+replying pills (done, see Bots Home) · the Chats tab's Running rows and a
+project's running count (done: the orb and the blue in place of the
+gold spinner, see Running and Needs approval in the chats list) · Bots Home's
+overview header line of live chats (not needed: words only, no mark) · the
+capability pages' loading row (done, see Plugin catalog: browse and install)
+· Reconnecting to Hermes (not
 on the phone: its banner keeps its words; the desktop's rail tile draws a
 connecting orb) · CarPlay's Thinking artwork (gap: still frames could replace
 the cycling dots) · the Watch (gap: the port runs there, not drawn yet) · calls
@@ -8478,19 +8488,20 @@ language (done)
 
 **Code**
 - The orb: `Conduit/Views/ThinkingOrbs/ConduitOrb.swift` (the blue tint, state(forTool:), state(for:)), the vendored port beside it (`Conduit/Views/ThinkingOrbs/ThinkingOrb.swift` and the engine files)
-- Where it's drawn: `Conduit/Views/ChatActivityRows.swift` (ChatWorkingLine), `Conduit/Views/Components/ChatLiveWorkDock.swift`, `Conduit/Views/V2/V2BotsHome.swift` (BotPortraitStatus.orb, BotStatusPill), `Conduit/Views/Capabilities/CapabilityComponents.swift` (CapabilityLoadingRow)
+- The orb: ConduitOrb's moves (Low Power Mode and heat) and waitsOnPerson
+- Where it's drawn: `Conduit/Views/ChatActivityRows.swift` (ChatWorkingLine), `Conduit/Views/Components/ChatLiveWorkDock.swift`, `Conduit/Views/V2/V2BotsHome.swift` (BotPortraitStatus.orb, BotStatusPill), `Conduit/Views/V2/V2SessionRow.swift` (V2StatusGlyph, V2SessionStatus.color), `Conduit/Views/V2/V2ChatsView.swift` (V2ProjectRow's running count), `Conduit/Views/Capabilities/CapabilityComponents.swift` (CapabilityLoadingRow)
 - Tests: `ConduitTests/ConduitOrbTests.swift`
 
 **Rulings**
 - An orb is a bot at work, in the working blue; gold is for buttons, and the app waiting on a tap keeps a ProgressView (Eric, 2026-11-29, #3539, #3545).
 - Its shape follows the step: looking things up searches, running or writing code solves, reaching another bot or person connects, thinking composes, anything else works; the phone and desktop pick by the same words.
-- It's always beside words that say the same, so VoiceOver skips it; Reduce Motion draws one still frame, and an orb off screen stops.
+- It's always beside words that say the same, so VoiceOver skips it; Reduce Motion, Low Power Mode and a phone running hot draw one still frame, as the rest of the app's motion holds still then, and an orb off screen stops (#3545).
+- A live work step waiting on the person (an approval, an answer) shows the dock's ProgressView, and a replying pill its symbol, not an orb: that's the app waiting on a tap (#3545).
 
 **Open gaps**
 - CarPlay's Thinking artwork and the Watch don't draw orbs yet.
-- The phone doesn't keep the plugin catalog: trimmed, it's still past the 2 MB kept-answer cap (the desktop keeps it in IndexedDB, desktop#833).
 
-**Checked:** 2026-11-29, #3545 (the orb, where it's drawn, the loading row)
+**Checked:** 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
 
 ## Steps in a turn
 
@@ -10782,6 +10793,7 @@ and the widget's pickers (no status), and no Settings caption or doc names it
 
 **Rulings**
 - The open chat's own turn decides its Running once known; Needs approval from the registry outranks it (#454).
+- Running draws the working orb in the working blue: gold is for buttons (Eric, 2026-11-29, #3545).
 - Another combined dashboard's rows read its own registry, each listed profile by name through its kept connection (`refreshFarLiveSessionStatusesIfDue`, at most every 8 s while the list polls), and its Needs you waits; its chat open in place says Running from its own turn, as the open chat here does; with its connection down they show nothing (#3280).
 - The profile in use's registry is read without a profile (the client's own). Hermes' session authority lists only the profile `session.active_list` names, a named one routed to that profile (Hermes 0.22.5, its gateway's session_active_list), while the legacy dashboard lists every profile's whichever is named. So each other profile something on screen shows is read by name at the same time, on the same poll: All's profiles while All is on, a project page's while it shows, and Bots Home's visible bots while it shows, or a Bot Overview's bot while it shows (every 10 s there, stretched in Low Power and Low Data Mode, since the list's poll stops on Bots). A profile nothing shows isn't read, and its read is dropped as soon as nothing shows it (#2400). The legacy dashboard is read by name too: its named reads repeat the profile in use's rows, but they settle another profile's Lock Screen card, whose link names that profile. Another profile's row reads its own profile's registry once read, and until then the profile in use's (#1369's reading, which holds on the legacy dashboard); a wait the plugin's `/waiting` list names in its chat makes it Needs approval. A chat left running for one in another profile keeps Running, as one in the same profile does (2026-11-13, #2392, the multi-instance plan's live status for every bot, replacing #1369's "the registry lists every profile's"; 2026-10-27, #1369, issue #1353).
 - A read counts as one profile's (a bot's counts on Bots Home) only when its rows came from the session authority, which names each row's `source`; the legacy dashboard's rows still light chat rows by id but never count as one bot's (#2392).
@@ -10796,7 +10808,7 @@ and the widget's pickers (no status), and no Settings caption or doc names it
 - Only All's rows from other profiles pace the poll; a project page's other profiles' rows follow the pace the list's own rows set.
 - After a send, the registry can read the turn as not started yet, and the next read comes 4 s later: a chat left within those seconds goes without Running until then.
 
-**Checked:** 2026-11-25, #3280 (another combined dashboard's rows: Running and Needs approval from its own registry, read by profile through its kept connection, and its Needs you waits, its chat open in place by its own turn; tested in `testTheChatsListShowsAKeptDashboardsChatsAndOpensThroughIt`); 2026-11-13, #2400 (the overview's bot read while it shows, a closed screen's reads dropped at once, overlapping rounds merged; review follow-up to #2392); 2026-11-13, #2392 (each other profile on screen read by name, since the session authority lists only the named profile; Bots Home's portraits count each bot's chats; the drawer sidebar and project page read through the same sessionLiveStatus); 2026-11-13, #2370 (a Mac window inactive over 2 minutes leaves the 4 s pace, issue 2360; the drawer sidebar and a project's page run on the same pacer); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2290 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2278 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2284 (a test that the poll reads the registry in a Mac window behind another app); 2026-11-12, #2270 (the open chat's row follows its working line while its turn state is stale; a Mac window behind another app keeps the registry reads going, issue 1615); 2026-11-12, #2279 (the wake also cuts a first step Low Power or Low Data Mode stretched past 4 s, since #2275); 2026-11-12, #2267 (the poll goes on to 120 s on a gateway that pushes `sessions.changed`, and a catalog read that changed the list wakes it; issue 851); 2026-10-27, #1369.
+**Checked:** 2026-11-29, #3545 (a running row's glyph is the working orb and its Running word the working blue, not the gold spinner, as a project's running count; see Orbs: what a bot is doing); 2026-11-25, #3280 (another combined dashboard's rows: Running and Needs approval from its own registry, read by profile through its kept connection, and its Needs you waits, its chat open in place by its own turn; tested in `testTheChatsListShowsAKeptDashboardsChatsAndOpensThroughIt`); 2026-11-13, #2400 (the overview's bot read while it shows, a closed screen's reads dropped at once, overlapping rounds merged; review follow-up to #2392); 2026-11-13, #2392 (each other profile on screen read by name, since the session authority lists only the named profile; Bots Home's portraits count each bot's chats; the drawer sidebar and project page read through the same sessionLiveStatus); 2026-11-13, #2370 (a Mac window inactive over 2 minutes leaves the 4 s pace, issue 2360; the drawer sidebar and a project's page run on the same pacer); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2290 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2278 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2284 (a test that the poll reads the registry in a Mac window behind another app); 2026-11-12, #2270 (the open chat's row follows its working line while its turn state is stale; a Mac window behind another app keeps the registry reads going, issue 1615); 2026-11-12, #2279 (the wake also cuts a first step Low Power or Low Data Mode stretched past 4 s, since #2275); 2026-11-12, #2267 (the poll goes on to 120 s on a gateway that pushes `sessions.changed`, and a catalog read that changed the list wakes it; issue 851); 2026-10-27, #1369.
 
 ## Updating while the Chats list refreshes
 

@@ -7,7 +7,9 @@ import SwiftUI
 /// draws the same frames).
 ///
 /// Always beside words that say the same, so VoiceOver skips it. Under Reduce
-/// Motion it draws one still frame, and off screen SwiftUI stops its clock.
+/// Motion, in Low Power Mode and while the phone runs hot it draws one still
+/// frame, as the rest of the app's motion stops (ConduitBackdropMotionPolicy),
+/// and off screen SwiftUI stops its clock.
 struct ConduitOrb: View {
     var state: OrbState = .working
     /// 20 for a line of text, 64 for a block of its own.
@@ -15,9 +17,22 @@ struct ConduitOrb: View {
     /// Drawn at this many points with the preset's geometry, for Dynamic Type.
     var displaySize: Double? = nil
     @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var devicePower = DevicePowerState.shared
 
     var body: some View {
-        ThinkingOrb(state: state, size: size, displaySize: displaySize, tint: Self.workingBlue(colorScheme))
+        ThinkingOrb(
+            state: state,
+            size: size,
+            paused: !Self.moves(lowPowerMode: devicePower.isLowPowerModeEnabled, thermalState: devicePower.thermalState),
+            displaySize: displaySize,
+            tint: Self.workingBlue(colorScheme)
+        )
+    }
+
+    /// Whether the orb moves: not in Low Power Mode or while the phone runs
+    /// hot, as Bots Home's portraits and the backdrop hold still then.
+    static func moves(lowPowerMode: Bool, thermalState: ProcessInfo.ThermalState) -> Bool {
+        !lowPowerMode && (thermalState == .nominal || thermalState == .fair)
     }
 
     /// The system blue Conduit's working marks use, light and dark.
@@ -37,12 +52,23 @@ struct ConduitOrb: View {
         return .working
     }
 
+    /// Whether a step waits on the person (an approval, an answer): the app
+    /// waiting on a tap shows a ProgressView, not an orb.
+    static func waitsOnPerson(_ step: BotLiveStep?) -> Bool {
+        guard let step else { return false }
+        switch step.phase {
+        case .approval, .input: return true
+        default: return false
+        }
+    }
+
     /// The orb for a background chat's step, by the category the plugin notes
     /// (GET /live-steps): thinking composes, a tool by its kind.
     static func state(for step: BotLiveStep?) -> OrbState {
         guard let step else { return .working }
         switch step.phase {
         case .thinking: return .composing
+        // Waiting on the person: the dock shows a ProgressView instead.
         case .approval, .input: return .working
         case .tool:
             switch step.tool {

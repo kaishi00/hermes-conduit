@@ -408,8 +408,10 @@ struct CapabilityLoadingRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
         .task {
-            try? await Task.sleep(for: Self.slowAfter)
+            // Gone before the time's up (the list answered): nothing to say.
+            guard (try? await Task.sleep(for: Self.slowAfter)) != nil, !Task.isCancelled else { return }
             withAnimation(ConduitMotion.settle) { slow = true }
         }
     }

@@ -70,7 +70,13 @@ struct ChatLiveWorkDock: View {
     private func card(_ work: ChatLiveWork) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                ConduitOrb(state: ConduitOrb.state(for: work.step))
+                if ConduitOrb.waitsOnPerson(work.step) {
+                    // Waiting on a tap: the app's wait, not the bot's work.
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    ConduitOrb(state: ConduitOrb.state(for: work.step))
+                }
                 Text(verbatim: work.step?.title ?? AppLocalization.string("Working"))
                     .scaledFont(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)

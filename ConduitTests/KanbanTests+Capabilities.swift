@@ -489,7 +489,15 @@ extension KanbanTests {
             await withCheckedContinuation { held = $0 }
         }
         let load = Task { await store.loadPlugins() }
-        while held == nil || store.plugins.isEmpty { await Task.yield() }
+        let deadline = Date().addingTimeInterval(5)
+        while held == nil || store.plugins.isEmpty {
+            guard Date() < deadline else {
+                held?.resume()
+                load.cancel()
+                return XCTFail("the installed list waited on the catalog")
+            }
+            await Task.yield()
+        }
         XCTAssertEqual(store.plugins.map(\.name), ["Weather"], "the installed list doesn't wait on the catalog")
         XCTAssertTrue(store.pluginsLoaded)
         XCTAssertTrue(store.pluginCatalogLoading)
@@ -497,6 +505,81 @@ extension KanbanTests {
         await load.value
         XCTAssertEqual(store.pluginCatalog.map(\.name), ["Maps"])
         XCTAssertFalse(store.pluginCatalogLoading)
+    }
+
+    /// The catalog comes from the Conduit plugin's kept copy when it has one
+    /// (notifier#1166), and the phone keeps a copy of it small enough to
+    /// keep: what the list's cards draw.
+    func testThePluginCatalogReadsThePluginsCopyAndKeepsWhatTheCardsDraw() async throws {
+        let long = String(repeating: "a", count: 400)
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [[String: Any]]()],
+            CapabilitiesStore.KeptRoute.keptPluginCatalog: ["entries": [[
+                "name": "maps", "title": "Maps", "description": long, "tier": "verified", "installed": false,
+                "maintainer": "nous", "screenshots": ["https://raw.githubusercontent.com/x/y/shot.png"],
+                "known_issues": ["slow"], "capabilities": ["provides_tools": ["route"]],
+            ]], "generated_at": "2026-11-29T00:00:00Z"],
+        ])
+        let dashboardKept = KeptCapabilityAnswers()
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", answers: KeptCapabilityAnswers().answers, dashboardAnswers: dashboardKept.answers)
+        await store.loadPlugins()
+
+        XCTAssertFalse(requester.calls.contains { $0.path == "/api/dashboard/plugins/catalog" }, "Hermes' own route isn't read")
+        let shown = try XCTUnwrap(store.pluginCatalog.first)
+        XCTAssertEqual(shown.description, long, "the catalog shown is the whole answer")
+        XCTAssertEqual(shown.tools, ["route"])
+        let kept = try XCTUnwrap((dashboardKept.saved[CapabilitiesStore.KeptRoute.pluginCatalog]?["entries"] as? [[String: Any]])?.first)
+        XCTAssertEqual(kept["title"] as? String, "Maps")
+        XCTAssertEqual((kept["description"] as? String)?.count, CapabilitiesStore.keptCatalogDescriptionLength)
+        XCTAssertNil(kept["screenshots"])
+        XCTAssertNil(kept["known_issues"])
+        XCTAssertNil(kept["capabilities"])
+    }
+
+    func testThePluginCatalogFallsBackToHermesRoute() async {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [[String: Any]]()],
+            "/api/dashboard/plugins/catalog": ["entries": [["name": "Maps"]]],
+        ])
+        requester.failures[CapabilitiesStore.KeptRoute.keptPluginCatalog] = DashboardTicketBridgeError.http(status: 501, detail: "another way")
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default")
+        await store.loadPlugins()
+        XCTAssertEqual(store.pluginCatalog.map(\.name), ["Maps"])
+        XCTAssertFalse(store.pluginCatalogFailed)
+    }
+
+    /// Turning a plugin on or off while the catalog is read changes only the
+    /// installed list: the catalog read still lands.
+    func testSwitchingAPluginKeepsTheCatalogReadOnItsWay() async throws {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "disabled"]]],
+            "/api/dashboard/plugins/catalog": ["entries": [["name": "Maps"]]],
+            "/api/dashboard/agent-plugins/Weather/enable": ["ok": true],
+        ])
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default")
+        var held: CheckedContinuation<Void, Never>?
+        requester.beforeAnswering = { path in
+            guard path == "/api/dashboard/plugins/catalog", held == nil else { return }
+            await withCheckedContinuation { held = $0 }
+        }
+        let load = Task { await store.loadPlugins() }
+        let deadline = Date().addingTimeInterval(5)
+        while held == nil || store.plugins.isEmpty {
+            guard Date() < deadline else {
+                held?.resume()
+                load.cancel()
+                return XCTFail("the catalog read never started")
+            }
+            await Task.yield()
+        }
+        try await store.setPluginEnabled(store.plugins[0], enabled: true)
+        held?.resume()
+        await load.value
+        XCTAssertEqual(store.pluginCatalog.map(\.name), ["Maps"])
+        XCTAssertFalse(store.pluginCatalogFailed)
     }
 
     func testAnOlderCapabilityLoadNeverOverwritesANewerOne() async {
@@ -2050,6 +2133,11 @@ private final class CapabilityMockRequester: DashboardJSONRequester {
         try Task.checkCancellation()
         if let failure = failures["\(method) \(bare)"] ?? failures[bare] { throw failure }
         guard let response else {
+            // A plugin without its catalog copy has no such route, and the
+            // store reads Hermes' own.
+            if bare == CapabilitiesStore.KeptRoute.keptPluginCatalog {
+                throw DashboardTicketBridgeError.http(status: 404, detail: "Not Found")
+            }
             throw URLError(.fileDoesNotExist)
         }
         return response
