@@ -60,7 +60,7 @@ extension AppState {
     /// functions and voice. The call has no attached chat and no phone
     /// screen, so it gets no chat tools and no resume context. `target`:
     /// the call from Hermes it answers, which it opens with.
-    func prepareWatchDirectCall(answering target: ConduitNotificationTarget? = nil, provider: DirectLiveProvider = .gemini) async throws -> WatchDirectPlan {
+    func prepareWatchDirectCall(answering target: ConduitNotificationTarget? = nil, provider: DirectLiveProvider = .gemini, profile chosen: String? = nil) async throws -> WatchDirectPlan {
         // Woken (or launched) by the Watch with no phone screen up.
         if isSceneActive, !PhoneScenePresence.isInForeground {
             isSceneActive = false
@@ -73,7 +73,7 @@ extension AppState {
         guard !isLiveVoiceCallActive else { throw WatchDirectPrepareError(WatchVoiceStartFailure.callRunning) }
         // Every lookup below goes to the call's own profile, which may not
         // be the one open on the iPhone (#1564).
-        let connection = watchDirectConnection(answering: target)
+        let connection = watchDirectConnection(answering: target, chosen: chosen)
         let profile = connection.profile
         let preferences = loadVoiceProfilePreferences(profile: profile)
         let qwen = provider == .qwen
@@ -180,7 +180,7 @@ extension AppState {
     /// builds the phone's: the same availability check, memory and persona
     /// lookups, answer length and style. The call has no attached chat and
     /// no resume context. `target`: the call from Hermes it answers.
-    func prepareWatchBridgeCall(answering target: ConduitNotificationTarget? = nil) async throws -> WatchBridgePlan {
+    func prepareWatchBridgeCall(answering target: ConduitNotificationTarget? = nil, profile chosen: String? = nil) async throws -> WatchBridgePlan {
         if isSceneActive, !PhoneScenePresence.isInForeground {
             isSceneActive = false
             publishVoiceRuntimeGates()
@@ -189,7 +189,7 @@ extension AppState {
             throw WatchDirectPrepareError(WatchVoiceStartFailure.hermesUnreachable)
         }
         guard !isLiveVoiceCallActive else { throw WatchDirectPrepareError(WatchVoiceStartFailure.callRunning) }
-        let connection = watchDirectConnection(answering: target)
+        let connection = watchDirectConnection(answering: target, chosen: chosen)
         let profile = connection.profile
         let preferences = loadVoiceProfilePreferences(profile: profile)
         let hostContext = makeLiveTokenClient(provider: .gemini) { profile }
@@ -283,7 +283,7 @@ extension AppState {
     /// lookups, instructions, functions and voice. The call has no attached
     /// chat and no resume context. `target`: the call from Hermes it
     /// answers, which it opens with.
-    func prepareWatchGrokCall(answering target: ConduitNotificationTarget? = nil) async throws -> WatchGrokPlan {
+    func prepareWatchGrokCall(answering target: ConduitNotificationTarget? = nil, profile chosen: String? = nil) async throws -> WatchGrokPlan {
         if isSceneActive, !PhoneScenePresence.isInForeground {
             isSceneActive = false
             publishVoiceRuntimeGates()
@@ -292,7 +292,7 @@ extension AppState {
             throw WatchDirectPrepareError(WatchVoiceStartFailure.hermesUnreachable)
         }
         guard !isLiveVoiceCallActive else { throw WatchDirectPrepareError(WatchVoiceStartFailure.callRunning) }
-        let connection = watchDirectConnection(answering: target)
+        let connection = watchDirectConnection(answering: target, chosen: chosen)
         let profile = connection.profile
         let preferences = loadVoiceProfilePreferences(profile: profile)
         let hostContext = makeLiveTokenClient(provider: .gemini) { profile }
@@ -399,7 +399,7 @@ extension AppState {
     /// greeting setting as `localLiveController` does.
     /// `target`: the call from Hermes the Watch answered, whose news the
     /// speech server says in place of the greeting.
-    func prepareWatchLocalLiveCall(answering target: ConduitNotificationTarget? = nil) async throws -> WatchLocalLivePlan {
+    func prepareWatchLocalLiveCall(answering target: ConduitNotificationTarget? = nil, profile chosen: String? = nil) async throws -> WatchLocalLivePlan {
         if isSceneActive, !PhoneScenePresence.isInForeground {
             isSceneActive = false
             publishVoiceRuntimeGates()
@@ -408,7 +408,7 @@ extension AppState {
             throw WatchDirectPrepareError(WatchVoiceStartFailure.hermesUnreachable)
         }
         guard !isLiveVoiceCallActive else { throw WatchDirectPrepareError(WatchVoiceStartFailure.callRunning) }
-        let connection = watchDirectConnection(answering: target)
+        let connection = watchDirectConnection(answering: target, chosen: chosen)
         let profile = connection.profile
         let preferences = loadVoiceProfilePreferences(profile: profile)
         async let hermesCallLookup = watchHermesCallOpening(for: target)
@@ -467,12 +467,13 @@ extension AppState {
         return HermesCallOpening(kind: call.kind, title: call.title, result: result, reason: call.reason, sessionIDs: call.sessionIDs)
     }
 
-    /// The connection a Watch call started now would belong to: the
-    /// hands-free profile, or the profile of the call from Hermes it
-    /// answers (#1564), with the profile the iPhone is on.
-    func watchDirectConnection(answering target: ConduitNotificationTarget? = nil) -> WatchDirectConnection {
+    /// The connection a Watch call started now would belong to: the bot
+    /// tapped on the Watch's Home, else the hands-free profile, or the
+    /// profile of the call from Hermes it answers (#1564), with the
+    /// profile the iPhone is on.
+    func watchDirectConnection(answering target: ConduitNotificationTarget? = nil, chosen: String? = nil) -> WatchDirectConnection {
         WatchDirectConnection(
-            profile: watchCallProfile(answering: target),
+            profile: watchCallProfile(answering: target, chosen: chosen),
             dashboard: activeDashboardID?.uuidString ?? "-",
             phoneProfile: activeProfile
         )

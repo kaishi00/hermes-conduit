@@ -42,9 +42,11 @@ struct WatchCallView: View {
         }
     }
 
-    /// The voice's name, or the iPhone's while it has the call.
+    /// The bot's name (the voice's without a list of bots), or the
+    /// iPhone's while it has the call.
     private var title: String {
-        call.phase == .onPhone ? String(localized: "iPhone") : call.callEngine.title
+        if call.phase == .onPhone { return String(localized: "iPhone") }
+        return call.shownAgent?.name ?? call.callEngine.title
     }
 
     /// Up while a job's request waits for an answer; only Approve or Deny
@@ -89,11 +91,19 @@ struct WatchCallControls: View {
         let button = Button {
             call.tap()
         } label: {
-            WatchLevelBars(mood: mood)
-                .frame(height: 26)
-                // A full-size tap target around the shorter bars.
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            Group {
+                // The bot's face in its state ring, as in CarPlay; the
+                // level bars without a list of bots.
+                if let agent = call.shownAgent {
+                    WatchAgentRing(agent: agent, mood: mood, size: 34)
+                } else {
+                    WatchLevelBars(mood: mood)
+                        .frame(height: 26)
+                }
+            }
+            // A full-size tap target around the shorter bars.
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!tapDoesSomething)
@@ -455,8 +465,10 @@ struct WatchCallSummary: View {
                 .tint(accent)
                 if WatchCallEnd.canRetry(reason) {
                     Button {
+                        // The same bot again, when one was tapped.
+                        let agent = call.callAgent
                         call.dismissEnded()
-                        call.start()
+                        call.start(agent: agent)
                     } label: {
                         Text("Try again")
                             .frame(maxWidth: .infinity)

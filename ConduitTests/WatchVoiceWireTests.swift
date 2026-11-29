@@ -61,6 +61,24 @@ extension HermesVoiceGatewayTimeoutTests {
 
     // MARK: Gemini on the Watch (designs/apple-watch-voice-direct.md)
 
+    func testWatchStartsNameTheBotTappedAndOlderStartsNone() throws {
+        let messages: [WatchVoiceWire.Message] = [
+            .directStart(callID: 7, version: WatchVoiceWire.version, profile: "work"),
+            .directStart(callID: 7, version: WatchVoiceWire.version, provider: .qwen, profile: "work"),
+            .bridgeStart(callID: 7, version: WatchVoiceWire.version, engine: WatchAudioBridgeWire.gptLive, profile: "work"),
+            .grokStart(callID: 7, version: WatchVoiceWire.version, profile: "work"),
+            .localLiveStart(callID: 7, version: WatchVoiceWire.version, profile: "work"),
+        ]
+        for message in messages {
+            XCTAssertEqual(WatchVoiceWire.decode(WatchVoiceWire.encode(message)), message)
+        }
+        // A start from a Watch app before bots could be picked has no profile.
+        let older = try XCTUnwrap(WatchVoiceWire.encode(.directStart(callID: 7, version: WatchVoiceWire.version))[WatchVoiceWire.messageKey] as? Data)
+        XCTAssertFalse(String(decoding: older, as: UTF8.self).contains("profile"))
+        XCTAssertEqual(WatchVoiceWire.decode([WatchVoiceWire.messageKey: older]),
+                       .directStart(callID: 7, version: WatchVoiceWire.version, profile: nil))
+    }
+
     func testWatchDirectMessagesRoundTripThroughTheMessageDictionary() {
         let token = WatchVoiceWire.DirectToken(
             token: "auth_tokens/one-use",

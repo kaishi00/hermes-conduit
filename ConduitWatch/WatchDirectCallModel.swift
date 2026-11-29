@@ -183,6 +183,9 @@ final class WatchDirectCallModel: ObservableObject {
     /// The call from Hermes this call answers, so the iPhone opens it with
     /// what Hermes called about (designs/hermes-calls-watch.md).
     private var ring: String?
+    /// The bot tapped on Home (a profile of the iPhone's dashboard); nil
+    /// for the hands-free profile.
+    private var profile: String?
     /// Answered from the call screen, where the link to the iPhone is down:
     /// the iPhone's answer comes through the relay too (HermesRingHandoff).
     private var answer: HermesRingAnswer?
@@ -527,11 +530,12 @@ final class WatchDirectCallModel: ObservableObject {
 
     // MARK: Controls
 
-    func start(engine: Engine = .gemini, ring: String? = nil, answer: HermesRingAnswer? = nil) async {
+    func start(engine: Engine = .gemini, ring: String? = nil, answer: HermesRingAnswer? = nil, profile: String? = nil) async {
         guard !isActive else { return }
         reset()
         self.engine = engine
         self.ring = ring
+        self.profile = profile
         // The id the start sent through the relay named.
         self.answer = answer
         if let answer { callID = answer.callID }
@@ -681,12 +685,12 @@ final class WatchDirectCallModel: ObservableObject {
 
     // MARK: Session from the iPhone
 
-    static func startRequest(engine: Engine, callID: UInt32, ring: String?) -> WatchVoiceWire.Message {
+    static func startRequest(engine: Engine, callID: UInt32, ring: String?, profile: String? = nil) -> WatchVoiceWire.Message {
         switch engine {
-        case .gemini: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring)
-        case .qwen: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, provider: .qwen)
-        case .grok: return .grokStart(callID: callID, version: WatchVoiceWire.version, ring: ring)
-        case .localLive: return .localLiveStart(callID: callID, version: WatchVoiceWire.version, ring: ring)
+        case .gemini: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
+        case .qwen: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, provider: .qwen, profile: profile)
+        case .grok: return .grokStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
+        case .localLive: return .localLiveStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
         }
     }
 
@@ -705,7 +709,7 @@ final class WatchDirectCallModel: ObservableObject {
         sessionRequests += 1
         let id = callID
         if sessionRequests == 1, let answer { fetchHandoff(answer) }
-        link.send(Self.startRequest(engine: engine, callID: id, ring: ring), reply: { [weak self] answer in
+        link.send(Self.startRequest(engine: engine, callID: id, ring: ring, profile: profile), reply: { [weak self] answer in
             guard let self, self.callID == id, self.phase == .preparing else { return }
             self.sessionAnswered(answer)
         }, failure: { [weak self] error in

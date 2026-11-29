@@ -51460,6 +51460,88 @@
           }
         }
       }
+    },
+    "The Watch lists your bots with this one first: tap another to call it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Watch listet deine Bots mit diesem zuerst: Tippe auf einen anderen, um ihn anzurufen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Watch muestra tus bots con este primero: toca otro para llamarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La Watch liste tes bots avec celui-ci en premier : touche-en un autre pour l'appeler."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch menampilkan bot Anda dengan yang ini di urutan pertama: ketuk bot lain untuk memanggilnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il Watch elenca i tuoi bot con questo per primo: tocca un altro per chiamarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch ではこのボットを先頭にボットが並びます。ほかのボットをタップするとそのボットに発信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch에는 이 봇이 맨 위에 오도록 봇 목록이 표시됩니다. 다른 봇을 탭하면 그 봇에게 전화합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch pokazuje Twoje boty z tym na początku: stuknij inny, aby do niego zadzwonić."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Watch lista seus bots com este primeiro: toque em outro para ligar para ele."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch показывает ваших ботов, начиная с этого: коснитесь другого, чтобы позвонить ему."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch botlarınızı bu bot en üstte olacak şekilde listeler: başka birini aramak için ona dokunun."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch 会列出你的机器人，这个排在最前面：轻点其他机器人即可呼叫它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch 會列出你的機器人，這個排在最前面：點一下其他機器人即可撥打給它。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

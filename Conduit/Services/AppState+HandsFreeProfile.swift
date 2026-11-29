@@ -76,17 +76,29 @@ extension AppState {
 
     /// The profile a Watch call runs on: a call from Hermes it answers
     /// keeps that call's own profile (on the dashboard in use; a push that
-    /// names none is the iPhone's, as on the iPhone); any other starts on
-    /// the hands-free profile.
-    func watchCallProfile(answering target: ConduitNotificationTarget?) -> String {
+    /// names none is the iPhone's, as on the iPhone); a bot tapped on the
+    /// Watch's Home is that bot, while this dashboard has it; any other
+    /// starts on the hands-free profile.
+    func watchCallProfile(answering target: ConduitNotificationTarget?, chosen: String? = nil) -> String {
         Self.watchCallProfile(
             answers: target != nil,
             callerProfile: target?.profile,
             callerOnActiveDashboard: target.map { $0.dashboardID == nil || $0.dashboardID == activeDashboardID } ?? false,
-            handsFree: handsFreeProfile,
+            handsFree: Self.watchChosenProfile(chosen, profiles: profiles) ?? handsFreeProfile,
             active: activeProfile,
             profiles: profiles
         )
+    }
+
+    /// A bot tapped on the Watch, in this dashboard's spelling: nil when
+    /// none was, or the dashboard no longer has it (the hands-free
+    /// profile then, rather than a call that fails).
+    nonisolated static func watchChosenProfile(_ chosen: String?, profiles: [String]) -> String? {
+        let chosen = chosen?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !chosen.isEmpty else { return nil }
+        // Before the list has loaded the choice is kept: the host answers for it.
+        if profiles.isEmpty { return chosen }
+        return profiles.first { profilesMatch($0, chosen) }
     }
 
     /// The caller's profile in the dashboard's own spelling, so the phone

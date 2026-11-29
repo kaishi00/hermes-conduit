@@ -583,6 +583,32 @@ extension CarPlayVoiceTemplateFactoryTests {
         XCTAssertNil(CarPlayVoiceArtwork.listPicture(missing), "no file, the person symbol")
     }
 
+    func testAVoiceTabRowsPictureIsReadAgainWhenItsFileChanges() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("atlas.png")
+        func write(_ color: UIColor, modified: Date) throws -> CarPlayVoicePicture {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 200, height: 200), format: format).image { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+            }.pngData()).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+            return try XCTUnwrap(CarPlayVoicePicture.at(url))
+        }
+        CarPlayVoiceArtwork.clearCache()
+        addTeardownBlock { await MainActor.run { CarPlayVoiceArtwork.clearCache() } }
+        let first = try write(.systemPink, modified: Date(timeIntervalSince1970: 1_800_000_000))
+        let before = try XCTUnwrap(CarPlayVoiceArtwork.listPicture(first))
+        let second = try write(.systemBlue, modified: Date(timeIntervalSince1970: 1_800_000_100))
+        XCTAssertNotEqual(first, second, "the same file at a new date is a new picture")
+        let after = try XCTUnwrap(CarPlayVoiceArtwork.listPicture(second))
+        XCTAssertFalse(after === before, "the changed file is read again")
+        XCTAssertTrue(CarPlayVoiceArtwork.listPicture(second) === after)
+    }
+
     func testModeRowsMarkTheCurrentMode() {
         let rows = CarPlayBrowse.modeRows(current: .gptLive)
         XCTAssertEqual(rows.count, CarPlayVoiceMode.all.count)

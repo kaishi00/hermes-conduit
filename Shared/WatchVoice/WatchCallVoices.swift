@@ -92,6 +92,30 @@ struct WatchPhoneContext: Codable, Equatable {
     /// iPhone app.
     var ringtone: String? = nil
     var botRingtones: [String: String]? = nil
+    /// The bots of the iPhone's dashboard the Watch's Home offers to call,
+    /// the one its calls start on first (the hands-free profile). Nil from
+    /// an older iPhone app, and with a single bot: Home then shows its one
+    /// button.
+    var agents: [WatchAgent]? = nil
+
+    /// A bot the Watch can call: its profile, its name, and its picture as
+    /// a small JPEG (WatchAgent.pictureSide px square), nil without one.
+    struct WatchAgent: Codable, Equatable, Identifiable {
+        var profile: String
+        var name: String
+        var picture: Data? = nil
+
+        var id: String { profile }
+
+        /// The picture's side in pixels: a few KB each, so the whole list
+        /// fits the application context.
+        static let pictureSide = 96
+        /// At most this many go to the Watch.
+        static let limit = 8
+        /// The pictures' bytes together at most: the application context
+        /// is meant to stay small.
+        static let pictureBudget = 40_000
+    }
 
     /// What the Watch's Settings show for the notifications it mirrors.
     enum NotificationsEncryption: String {

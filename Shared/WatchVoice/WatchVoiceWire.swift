@@ -344,8 +344,11 @@ enum WatchVoiceWire {
         case note(String)
         /// A Watch call to Gemini Live wants its session. `ring`: the call
         /// from Hermes it answers (designs/hermes-calls-watch.md), so it
-        /// opens with what Hermes called about.
-        case directStart(callID: UInt32, version: Int, ring: String? = nil, provider: DirectLiveProvider? = nil)
+        /// opens with what Hermes called about. `profile`, on every start:
+        /// the bot the user tapped on the Watch's Home (a profile of the
+        /// iPhone's dashboard); nil for the hands-free profile, as from an
+        /// older Watch.
+        case directStart(callID: UInt32, version: Int, ring: String? = nil, provider: DirectLiveProvider? = nil, profile: String? = nil)
         /// A new single-use token for the call's next connection.
         case directToken(callID: UInt32)
         case directTool(callID: UInt32, call: DirectToolCall)
@@ -361,13 +364,13 @@ enum WatchVoiceWire {
         case directGrant(callID: UInt32, carryJobsFrom: String? = nil)
         /// A Watch call through the host's audio bridge (GPT-Live) wants
         /// its grant and briefing.
-        case bridgeStart(callID: UInt32, version: Int, engine: String, ring: String? = nil)
+        case bridgeStart(callID: UInt32, version: Int, engine: String, ring: String? = nil, profile: String? = nil)
         /// A Watch call to Grok wants its setup and the grant that opens
         /// the host's audio bridge.
-        case grokStart(callID: UInt32, version: Int, ring: String? = nil)
+        case grokStart(callID: UInt32, version: Int, ring: String? = nil, profile: String? = nil)
         /// A Watch call to Local Live wants the grant that opens the host's
         /// audio bridge. Calls from Hermes don't ring a Watch on Local Live.
-        case localLiveStart(callID: UInt32, version: Int, ring: String? = nil)
+        case localLiveStart(callID: UInt32, version: Int, ring: String? = nil, profile: String? = nil)
         /// The Watch's own PushKit token, which calls from Hermes ring on
         /// (designs/hermes-calls-watch.md); nil once it has none. Queued, so
         /// it reaches a sleeping iPhone. `key`: the Watch's handoff key,

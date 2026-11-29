@@ -247,7 +247,8 @@ extension AppState {
     /// Also how a call ringing on the Watch names the main profile, the
     /// accent the Watch app draws in, whether the active dashboard's
     /// notifications are end-to-end encrypted (the Watch's Settings), and
-    /// the ringtones picked in Calls from Hermes.
+    /// the ringtones picked in Calls from Hermes, and the bots the Watch's
+    /// Home offers to call.
     func shareWatchCallVoices() {
         shareMainProfileNamesWithNotifications()
         let notifications = PushNotificationService.shared
@@ -264,7 +265,8 @@ extension AppState {
             notificationsEncryption: Self.watchNotificationsEncryption(activeDashboardID.flatMap(notificationsEncryption(of:))),
             pluginAsk: PluginUpdateAsk.managedAsk,
             ringtone: HermesRingtoneStore().forAll.rawValue,
-            botRingtones: HermesRingtoneStore().bots
+            botRingtones: HermesRingtoneStore().bots,
+            agents: watchAgents()
         ))
     }
 
