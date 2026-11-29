@@ -2,10 +2,11 @@
 //  CarPlayBrowseTemplates.swift
 //  Conduit
 //
-//  The home under the voice screen: four tabs, Talk (New voice chat, the
-//  chat Listen continues, and the shortcuts), Chats, Jobs and Voice (the
-//  voice mode and agent picker). The voice screen is presented over it, so
-//  nothing goes deeper than two levels (CarPlay allows voice apps three).
+//  The home the voice screen takes turns with: four tabs, Talk (New voice
+//  chat, the chat Listen continues, and the shortcuts), Chats, Jobs and
+//  Voice (the voice mode and agent picker). The two take turns as the root
+//  template, so nothing goes deeper than two levels (CarPlay allows voice
+//  apps three).
 //  Rows carry titles, status and an icon only, never a reply: answers are
 //  always spoken.
 //

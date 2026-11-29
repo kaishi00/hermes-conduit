@@ -184,14 +184,14 @@ extension CarPlayVoiceCoordinatorTests {
         harness.coordinator.earconPlayer = { played.append($0) }
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        let installsBefore = harness.spy.presentCount
+        let installsBefore = harness.spy.voiceRootCount
 
         await harness.coordinator.performStartListeningTurn(generation: harness.coordinator.connectionGeneration)
         await harness.coordinator.waitForPresentation()
 
         XCTAssertEqual(harness.coordinator.controls.errorIssue, .voiceOff)
-        XCTAssertEqual(harness.spy.presentCount, installsBefore + 1, "the new title came with a new template")
-        let template = try XCTUnwrap(harness.spy.presentedTemplates.last as? CPVoiceControlTemplate)
+        XCTAssertEqual(harness.spy.voiceRootCount, installsBefore + 1, "the new title came with a new template")
+        let template = try XCTUnwrap(harness.spy.voiceRoots.last as? CPVoiceControlTemplate)
         let error = template.voiceControlStates.first { $0.identifier == CarPlayVoiceState.error.identifier }
         XCTAssertEqual(error?.titleVariants?.first, "Voice is off: Conduit Settings > Voice")
         XCTAssertEqual(harness.activations.last, .error)
@@ -201,7 +201,7 @@ extension CarPlayVoiceCoordinatorTests {
         // The same cause again needs no new template.
         await harness.coordinator.performStartListeningTurn(generation: harness.coordinator.connectionGeneration)
         await harness.coordinator.waitForPresentation()
-        XCTAssertEqual(harness.spy.presentCount, installsBefore + 1)
+        XCTAssertEqual(harness.spy.voiceRootCount, installsBefore + 1)
         XCTAssertEqual(harness.activations.last, .error)
     }
 
@@ -229,12 +229,12 @@ extension CarPlayVoiceCoordinatorTests {
         let harness = makeSetupIssueHarness()
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        let installsBefore = harness.spy.presentCount
+        let installsBefore = harness.spy.voiceRootCount
 
         harness.coordinator.handleControllerState(.failed("socket closed"))
 
         XCTAssertNil(harness.coordinator.controls.errorIssue)
-        XCTAssertEqual(harness.spy.presentCount, installsBefore, "no new template for the generic title")
+        XCTAssertEqual(harness.spy.voiceRootCount, installsBefore, "no new template for the generic title")
         XCTAssertEqual(harness.activations.last, .error)
     }
 

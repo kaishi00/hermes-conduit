@@ -36,18 +36,10 @@ final class CarPlayVoiceSceneDelegate: NSObject, CPTemplateApplicationSceneDeleg
         }
     }
 
-    /// The voice screen coming back over the home refreshes its title.
+    /// The voice screen coming back from the home refreshes its title.
     func templateDidAppear(_ aTemplate: CPTemplate, animated: Bool) {
         MainActor.assumeIsolated {
             CarPlayVoiceCoordinator.shared.handleTemplateDidAppear(aTemplate)
-        }
-    }
-
-    /// The voice screen closed by the car's own ✕ (a presented template
-    /// has one) goes home as Browse or End does.
-    func templateDidDisappear(_ aTemplate: CPTemplate, animated: Bool) {
-        MainActor.assumeIsolated {
-            CarPlayVoiceCoordinator.shared.handleTemplateDidDisappear(aTemplate)
         }
     }
 

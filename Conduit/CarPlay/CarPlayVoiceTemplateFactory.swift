@@ -3,7 +3,7 @@
 //  Conduit
 //
 //  Builds the CPVoiceControlTemplate that presents the shared Voice
-//  conversation on CarPlay, shown over the home's tabs. Exactly five states
+//  conversation on CarPlay, taking turns with the home's tabs. Exactly five states
 //  (the template's documented maximum), each with its state icon. Action
 //  buttons (iOS 26.4+, at most two): Listen and Browse at Ready/Error, Mute
 //  or Unmute (Listen for the classic mode's paused microphone) next to End

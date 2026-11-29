@@ -70,8 +70,6 @@ final class CarPlaySceneManifestTests: XCTestCase {
             CPTemplateApplicationSceneDelegate.templateApplicationScene(_:didDisconnectInterfaceController:))),
             "the phone leaving the car must reach handleDisconnect")
         XCTAssertTrue(delegate.responds(to: #selector(CPInterfaceControllerDelegate.templateDidAppear(_:animated:))))
-        XCTAssertTrue(delegate.responds(to: #selector(CPInterfaceControllerDelegate.templateDidDisappear(_:animated:))),
-                      "the car's ✕ on the voice screen must reach the coordinator")
     }
 
     func testNoApplicationRoleSceneConfigurationIsDeclared() {
@@ -726,16 +724,19 @@ extension CarPlayVoiceCoordinator {
 
 @MainActor
 final class InterfacingSpy: CarPlayInterfacing {
-    /// The root templates set: the home's tab bar, once per connection.
+    /// Every root template set, voice templates and the home's tab bar.
     private(set) var rootTemplates: [CPTemplate] = []
-    /// Voice templates presented over the home, in order.
-    private(set) var presentCount = 0
-    private(set) var presentedTemplates: [CPTemplate] = []
-    private(set) var dismissCount = 0
-    /// When false, `presentTemplate` completions are PARKED instead of
-    /// invoked; tests flush them via `completeParkedInstall` to control the
-    /// presentation timing.
+    /// Voice templates made the root, in order.
+    private(set) var voiceRootCount = 0
+    private(set) var voiceRoots: [CPTemplate] = []
+    /// Times the home's tab bar was made the root (the voice screen put away).
+    private(set) var homeRootCount = 0
+    /// When false, voice templates' `setRootTemplate` completions are PARKED
+    /// instead of invoked; tests flush them via `completeParkedInstall` to
+    /// control the presentation timing. The home's completes at once.
     var completesImmediately = true
+    /// When false, the home's `setRootTemplate` reports a failure.
+    var homeRootSucceeds = true
     private var parkedCompletions: [((Bool, (any Error)?) -> Void)?] = []
 
     func setRootTemplate(
@@ -744,29 +745,18 @@ final class InterfacingSpy: CarPlayInterfacing {
         completion: ((Bool, (any Error)?) -> Void)?
     ) {
         rootTemplates.append(rootTemplate)
-        completion?(true, nil)
-    }
-
-    func presentTemplate(
-        _ templateToPresent: CPTemplate,
-        animated: Bool,
-        completion: ((Bool, (any Error)?) -> Void)?
-    ) {
-        presentCount += 1
-        presentedTemplates.append(templateToPresent)
+        guard rootTemplate is CPVoiceControlTemplate else {
+            homeRootCount += 1
+            completion?(homeRootSucceeds, nil)
+            return
+        }
+        voiceRootCount += 1
+        voiceRoots.append(rootTemplate)
         if completesImmediately {
             completion?(true, nil)
         } else {
             parkedCompletions.append(completion)
         }
-    }
-
-    func dismissTemplate(
-        animated: Bool,
-        completion: ((Bool, (any Error)?) -> Void)?
-    ) {
-        dismissCount += 1
-        completion?(true, nil)
     }
 
     var parkedInstallCount: Int { parkedCompletions.count }
@@ -919,8 +909,8 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
 
         harness.coordinator.handleConnect(harness.spy)
 
-        XCTAssertEqual(harness.spy.presentCount, 1, "the root template installs before the callback returns")
-        XCTAssertTrue(harness.spy.presentedTemplates.first is CPVoiceControlTemplate)
+        XCTAssertEqual(harness.spy.voiceRootCount, 1, "the root template installs before the callback returns")
+        XCTAssertTrue(harness.spy.voiceRoots.first is CPVoiceControlTemplate)
         XCTAssertTrue(harness.coordinator.isConnected)
         XCTAssertTrue(harness.appState.isCarPlayVoiceSurfaceActive, "CarPlay registers as an active Voice surface")
         await harness.coordinator.waitForPresentation()
@@ -1187,14 +1177,14 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleControllerState(harness.controller.state)
         let shown = try XCTUnwrap(harness.coordinator.lastActivatedState)
         XCTAssertNotEqual(shown, .ready)
-        let first = try XCTUnwrap(harness.spy.presentedTemplates.last as? CPVoiceControlTemplate)
-        let installs = harness.spy.presentCount
+        let first = try XCTUnwrap(harness.spy.voiceRoots.last as? CPVoiceControlTemplate)
+        let installs = harness.spy.voiceRootCount
 
         harness.coordinator.toggleMicrophone()
         await harness.coordinator.waitForPresentation()
 
-        XCTAssertEqual(harness.spy.presentCount, installs + 1, "new controls arrive as a new template")
-        let second = try XCTUnwrap(harness.spy.presentedTemplates.last as? CPVoiceControlTemplate)
+        XCTAssertEqual(harness.spy.voiceRootCount, installs + 1, "new controls arrive as a new template")
+        let second = try XCTUnwrap(harness.spy.voiceRoots.last as? CPVoiceControlTemplate)
         XCTAssertFalse(first === second)
         XCTAssertEqual(second.voiceControlStates.first?.identifier, shown.identifier, "it opens where the car was")
         let buttons = (second.voiceControlStates.first?.actionButtons ?? []).map { $0.title ?? "" }
@@ -1241,7 +1231,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         XCTAssertTrue(harness.coordinator.showsChatsTab, "the home opens on Chats")
         let list = try XCTUnwrap(harness.coordinator.home?.chats)
         XCTAssertEqual((list.sections.first?.items.first as? CPListItem)?.text, "New voice chat")
-        XCTAssertEqual(harness.spy.dismissCount, 1, "the voice screen is put away")
+        XCTAssertEqual(harness.spy.homeRootCount, 1, "the voice screen is put away")
         XCTAssertFalse(harness.controller.hasLiveVoiceSession, "Voice waits for the driver's pick")
 
         // Off: CarPlay starts Voice at once, as before.
@@ -1564,7 +1554,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
 
         XCTAssertFalse(harness.appState.isGPTLiveEnabled, "a stale row never changes the mode")
         XCTAssertFalse(harness.coordinator.isBrowsing)
-        XCTAssertEqual(harness.spy.dismissCount, 0, "a stale button never navigates")
+        XCTAssertEqual(harness.spy.homeRootCount, 0, "a stale button never navigates")
 
         XCTAssertTrue(harness.controller.hasLiveVoiceSession, "a tap from the old template never ends the new connection's conversation")
         XCTAssertFalse(harness.controller.isMicrophonePaused, "nor mutes it")
@@ -1594,14 +1584,14 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.showHome(tab: .jobs)
         XCTAssertFalse(harness.coordinator.isBrowsing, "the voice screen stays put while Voice runs")
         XCTAssertNil(harness.coordinator.selectedTab, "a refused Browse moves no tab underneath")
-        XCTAssertEqual(harness.spy.dismissCount, 0)
+        XCTAssertEqual(harness.spy.homeRootCount, 0)
 
         harness.coordinator.handleControllerState(.idle)
         harness.coordinator.showHome()
         XCTAssertTrue(harness.coordinator.isBrowsing, "Ready's Browse puts the voice screen away")
-        XCTAssertEqual(harness.spy.dismissCount, 1)
+        XCTAssertEqual(harness.spy.homeRootCount, 1)
         harness.coordinator.showHome()
-        XCTAssertEqual(harness.spy.dismissCount, 1, "once")
+        XCTAssertEqual(harness.spy.homeRootCount, 1, "once")
     }
 
     func testShowingATabSelectsIt() async throws {
@@ -1611,16 +1601,67 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.preferencesProvider = { preferences }
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        XCTAssertTrue(harness.spy.rootTemplates.last is CPTabBarTemplate, "the home is the root")
+        XCTAssertTrue(harness.spy.rootTemplates.last is CPVoiceControlTemplate, "CarPlay opens on voice")
+        var selections: [CPTemplate] = []
+        harness.coordinator.tabSelector = { _, list in selections.append(list) }
 
         harness.coordinator.showChats()
         XCTAssertEqual(harness.coordinator.selectedTab, .chats)
+        XCTAssertTrue(harness.spy.rootTemplates.last is CPTabBarTemplate, "the tabs replace the voice screen")
+        let home = try XCTUnwrap(harness.coordinator.home)
+        selections.removeAll()
         for tab in CarPlayHomeTab.allCases {
             harness.coordinator.showHome(tab: tab)
             XCTAssertEqual(harness.coordinator.selectedTab, tab)
+            XCTAssertTrue(selections.last === home.list(for: tab), "the tabs on the car select it at once")
         }
         XCTAssertTrue(harness.coordinator.isBrowsing)
-        XCTAssertEqual(harness.spy.dismissCount, 1, "the voice screen goes away once")
+        XCTAssertEqual(harness.spy.homeRootCount, 1, "the voice screen goes away once")
+    }
+
+    /// CarPlay opens a tab bar made root on its first tab, so the tab
+    /// asked for is selected once the tabs have settled, unless the driver
+    /// has moved on by then.
+    func testTheTabsLandOnTheTabAskedForOnceTheySettle() async throws {
+        let harness = makeHarness()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        harness.coordinator.homeTabReselectDelay = .zero
+        var selections: [CPTemplate] = []
+        harness.coordinator.tabSelector = { _, list in selections.append(list) }
+        let home = try XCTUnwrap(harness.coordinator.home)
+
+        harness.coordinator.showChats()
+        for _ in 0..<200 where selections.isEmpty { await Task.yield() }
+        XCTAssertEqual(selections.count, 1)
+        XCTAssertTrue(selections.first === home.chats)
+
+        // Browse lands on Talk, the tab CarPlay opens on: nothing to select.
+        harness.coordinator.conversationStartingOnPhone(in: harness.appState)
+        await harness.coordinator.waitForPresentation()
+        selections.removeAll()
+        harness.coordinator.showHome()
+        XCTAssertEqual(harness.coordinator.selectedTab, .talk)
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertTrue(selections.isEmpty)
+    }
+
+    /// Tabs the car refused to show bring the voice screen back, so the car
+    /// is never left without a template.
+    func testTabsThatFailToShowBringTheVoiceScreenBack() async throws {
+        let harness = makeHarness()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        harness.spy.homeRootSucceeds = false
+        let installs = harness.spy.voiceRootCount
+
+        harness.coordinator.showChats()
+        for _ in 0..<200 where harness.coordinator.isBrowsing { await Task.yield() }
+
+        XCTAssertFalse(harness.coordinator.isBrowsing)
+        XCTAssertEqual(harness.spy.voiceRootCount, installs + 1, "a fresh voice screen")
+        await harness.coordinator.waitForPresentation()
+        XCTAssertTrue(harness.coordinator.isTemplatePresented)
     }
 
     func testTheHomeTabsAreKeptCurrentForTheConnection() async throws {
@@ -1684,8 +1725,8 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         let template = try XCTUnwrap(harness.coordinator.template)
         XCTAssertTrue(template.leadingNavigationBarButtons.isEmpty, "Browse and the tabs replace the top bar")
         XCTAssertTrue(template.trailingNavigationBarButtons.isEmpty)
-        XCTAssertTrue(harness.spy.presentedTemplates.last === template, "the voice screen is presented over the home")
-        let home = try XCTUnwrap(harness.spy.rootTemplates.last as? CPTabBarTemplate)
+        XCTAssertTrue(harness.spy.rootTemplates.last === template, "the voice screen is the root, with no ✕")
+        let home = try XCTUnwrap(harness.coordinator.home?.tabBar)
         XCTAssertEqual(home.templates.map(\.tabTitle), ["Talk", "Chats", "Jobs", "Voice"])
     }
 
@@ -1735,7 +1776,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         harness.coordinator.showChats()
-        let installs = harness.spy.presentCount
+        let installs = harness.spy.voiceRootCount
 
         harness.appState.sessions = [chatSession("trip", activity: 1)]
         harness.appState.activeSessionId = "trip"
@@ -1743,7 +1784,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleControllerState(.thinking)
         harness.coordinator.handleControllerState(.idle)
         for _ in 0..<20 { await Task.yield() }
-        XCTAssertEqual(harness.spy.presentCount, installs, "a new template would pop the list")
+        XCTAssertEqual(harness.spy.voiceRootCount, installs, "a new template would pop the list")
         XCTAssertNil(harness.coordinator.controls.chatTitle)
 
         // A conversation brings the voice screen back; at Ready it names
@@ -1768,26 +1809,26 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         for browse in lists {
             browse()
             XCTAssertTrue(harness.coordinator.isBrowsing)
-            let installs = harness.spy.presentCount
-            let dismisses = harness.spy.dismissCount
+            let installs = harness.spy.voiceRootCount
+            let dismisses = harness.spy.homeRootCount
             var changed = harness.coordinator.controls
             changed.isMicrophoneMuted.toggle()
 
             harness.coordinator.updateControls(changed)
             for _ in 0..<20 { await Task.yield() }
 
-            XCTAssertEqual(harness.spy.presentCount, installs, "the home stays up")
-            XCTAssertEqual(harness.spy.dismissCount, dismisses)
+            XCTAssertEqual(harness.spy.voiceRootCount, installs, "the home stays up")
+            XCTAssertEqual(harness.spy.homeRootCount, dismisses)
 
             let earlier = try XCTUnwrap(harness.coordinator.template)
             harness.coordinator.handleControllerState(.listening)
             await harness.coordinator.waitForPresentation()
             for _ in 0..<20 { await Task.yield() }
 
-            XCTAssertEqual(harness.spy.presentCount, installs + 1, "back on the voice screen, the new controls install once")
+            XCTAssertEqual(harness.spy.voiceRootCount, installs + 1, "back on the voice screen, the new controls install once")
             XCTAssertFalse(harness.coordinator.template === earlier)
             XCTAssertEqual(harness.coordinator.templateControls, changed)
-            XCTAssertEqual(harness.spy.dismissCount, dismisses, "nothing to take down first")
+            XCTAssertEqual(harness.spy.homeRootCount, dismisses, "nothing to take down first")
             harness.coordinator.handleControllerState(.idle)
         }
     }
@@ -1971,7 +2012,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.selectAgent(at: 0)
 
         XCTAssertFalse(harness.coordinator.isBrowsing)
-        XCTAssertEqual(harness.spy.dismissCount, 0)
+        XCTAssertEqual(harness.spy.homeRootCount, 0)
         XCTAssertFalse(harness.coordinator.isObservingJobs)
         XCTAssertFalse(harness.appState.isGPTLiveEnabled, "a stale list never changes the saved mode")
     }
@@ -2563,7 +2604,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
 
         harness.coordinator.handleDisconnect()
         XCTAssertFalse(harness.controller.hasLiveVoiceSession)
-        XCTAssertEqual(harness.spy.presentCount, 1, "the dead interface controller is not touched again")
+        XCTAssertEqual(harness.spy.voiceRootCount, 1, "the dead interface controller is not touched again")
 
         // The connect-time establishment completes AFTER the disconnect: the
         // rotated generation must make it a silent no-op.
@@ -2591,7 +2632,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(harness.controller.state, .idle, "stale A work must not drive B's Voice")
         XCTAssertFalse(harness.controller.hasLiveVoiceSession)
-        XCTAssertEqual(harness.spy.presentCount, 2, "B's template is installed exactly once")
+        XCTAssertEqual(harness.spy.voiceRootCount, 2, "B's template is installed exactly once")
     }
 
     // MARK: surface reporting
@@ -3451,7 +3492,7 @@ extension CarPlayVoiceCoordinatorTests {
         XCTAssertEqual((list.sections.first?.items.first as? CPListItem)?.text, "New voice chat")
     }
 
-    func testEndGoesHomeToTheTabLastShownWithoutChooseAChatFirst() async throws {
+    func testEndGoesHomeToTalkWithoutChooseAChatFirst() async throws {
         let harness = makeHarness()
         harness.openVoice(session: "session-1")
         await harness.controller.startListening()
@@ -3462,7 +3503,7 @@ extension CarPlayVoiceCoordinatorTests {
         for _ in 0..<200 where !harness.coordinator.isBrowsing { await Task.yield() }
 
         XCTAssertTrue(harness.coordinator.isBrowsing, "End takes the driver home")
-        XCTAssertNil(harness.coordinator.selectedTab, "on whatever tab was showing")
+        XCTAssertEqual(harness.coordinator.selectedTab, .talk, "on Talk, where Listen and New voice chat are")
     }
 
     func testEndWhileWaitingForHermesStartsNothingAndShowsReady() async throws {
@@ -3494,16 +3535,16 @@ extension CarPlayVoiceCoordinatorTests {
         harness.coordinator.showChats()
         XCTAssertTrue(harness.coordinator.isBrowsing)
 
-        let presents = harness.spy.presentCount
+        let presents = harness.spy.voiceRootCount
 
         // Thinking alone (a call ending passes through it) leaves the home.
         harness.coordinator.handleControllerState(.thinking)
-        XCTAssertEqual(harness.spy.presentCount, presents)
+        XCTAssertEqual(harness.spy.voiceRootCount, presents)
 
         // A call started on the phone is listening.
         harness.coordinator.handleControllerState(.listening)
 
-        XCTAssertEqual(harness.spy.presentCount, presents + 1, "the car shows the running call without a tap")
+        XCTAssertEqual(harness.spy.voiceRootCount, presents + 1, "the car shows the running call without a tap")
         XCTAssertFalse(harness.coordinator.isBrowsing)
         await harness.coordinator.waitForPresentation()
         XCTAssertEqual(harness.coordinator.lastActivatedState, .listening, "opening on the state it missed")
@@ -3518,16 +3559,16 @@ extension CarPlayVoiceCoordinatorTests {
         await harness.coordinator.waitForPresentation()
         harness.coordinator.showChats()
         XCTAssertTrue(harness.coordinator.isBrowsing)
-        let presents = harness.spy.presentCount
+        let presents = harness.spy.voiceRootCount
 
         harness.coordinator.conversationStartingOnPhone(in: harness.appState)
 
-        XCTAssertEqual(harness.spy.presentCount, presents + 1, "the voice screen is up before any state arrives")
+        XCTAssertEqual(harness.spy.voiceRootCount, presents + 1, "the voice screen is up before any state arrives")
         XCTAssertFalse(harness.coordinator.isBrowsing)
 
         // Already on the voice screen: nothing more to do.
         harness.coordinator.conversationStartingOnPhone(in: harness.appState)
-        XCTAssertEqual(harness.spy.presentCount, presents + 1)
+        XCTAssertEqual(harness.spy.voiceRootCount, presents + 1)
     }
 
     func testAPhoneStartForAnotherAppStateOrWithNoCarLeavesTheCarAlone() async throws {
@@ -3537,47 +3578,17 @@ extension CarPlayVoiceCoordinatorTests {
             defaults.removePersistentDomain(forName: suite)
         }
         harness.coordinator.conversationStartingOnPhone(in: harness.appState)
-        XCTAssertEqual(harness.spy.presentCount, 0, "no car connected")
+        XCTAssertEqual(harness.spy.voiceRootCount, 0, "no car connected")
 
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         harness.coordinator.showChats()
-        let presents = harness.spy.presentCount
+        let presents = harness.spy.voiceRootCount
 
         harness.coordinator.conversationStartingOnPhone(in: other.appState)
 
-        XCTAssertEqual(harness.spy.presentCount, presents, "only the app state the car is bound to")
+        XCTAssertEqual(harness.spy.voiceRootCount, presents, "only the app state the car is bound to")
         XCTAssertTrue(harness.coordinator.isBrowsing)
-    }
-
-    /// The car's ✕ on the presented voice screen: home at Ready, and
-    /// during a turn the conversation ends as End ends it.
-    func testTheCarsCloseButtonGoesHomeAndEndsARunningConversation() async throws {
-        let harness = makeHarness()
-        harness.coordinator.handleConnect(harness.spy)
-        await harness.coordinator.waitForPresentation()
-        let voice = try XCTUnwrap(harness.coordinator.template)
-
-        harness.coordinator.handleTemplateDidDisappear(try XCTUnwrap(harness.coordinator.home?.chats))
-        XCTAssertFalse(harness.coordinator.isBrowsing, "another template leaving changes nothing")
-        harness.coordinator.handleTemplateDidDisappear(voice)
-        XCTAssertTrue(harness.coordinator.isBrowsing)
-        XCTAssertFalse(harness.coordinator.isTemplatePresented)
-        XCTAssertEqual(harness.spy.dismissCount, 0, "the car already closed it")
-
-        let running = makeHarness()
-        running.openVoice(session: "session-1")
-        await running.controller.startListening()
-        running.coordinator.handleConnect(running.spy)
-        await running.coordinator.waitForPresentation()
-        running.coordinator.handleControllerState(.listening)
-        XCTAssertTrue(running.controller.hasLiveVoiceSession)
-
-        running.coordinator.handleTemplateDidDisappear(try XCTUnwrap(running.coordinator.template))
-        XCTAssertTrue(running.coordinator.isBrowsing)
-        XCTAssertFalse(running.controller.hasLiveVoiceSession, "closing the voice screen mid-turn ends the conversation")
-        XCTAssertEqual(running.spy.dismissCount, 0)
-        running.coordinator.handleDisconnect()
     }
 
     /// A Browse that lands while new controls replace the voice screen
@@ -3601,18 +3612,6 @@ extension CarPlayVoiceCoordinatorTests {
         XCTAssertNil(harness.coordinator.selectedTab)
     }
 
-    /// Conduit's own dismissals never count as the car's ✕.
-    func testConduitsOwnDismissalIsNotTheCarsCloseButton() async throws {
-        let harness = makeHarness()
-        harness.coordinator.handleConnect(harness.spy)
-        await harness.coordinator.waitForPresentation()
-        let voice = try XCTUnwrap(harness.coordinator.template)
-        harness.coordinator.showHome(tab: .talk)
-        harness.coordinator.handleTemplateDidDisappear(voice)
-        XCTAssertEqual(harness.coordinator.selectedTab, .talk)
-        XCTAssertEqual(harness.spy.dismissCount, 1)
-    }
-
     func testATabAppearingDoesNotEndBrowsing() async throws {
         let harness = makeHarness()
         harness.coordinator.handleConnect(harness.spy)
@@ -3634,11 +3633,11 @@ extension CarPlayVoiceCoordinatorTests {
         harness.coordinator.handleConnect(harness.spy)
         harness.coordinator.showHome(tab: .jobs)
         XCTAssertTrue(harness.coordinator.isBrowsing)
-        XCTAssertEqual(harness.spy.dismissCount, 0, "nothing on the car to dismiss yet")
+        XCTAssertEqual(harness.spy.homeRootCount, 0, "nothing on the car to replace yet")
 
         harness.spy.completeParkedInstall(success: true, error: nil)
-        for _ in 0..<50 where harness.spy.dismissCount == 0 { await Task.yield() }
-        XCTAssertEqual(harness.spy.dismissCount, 1, "dismissed once it landed")
+        for _ in 0..<50 where harness.spy.homeRootCount == 0 { await Task.yield() }
+        XCTAssertEqual(harness.spy.homeRootCount, 1, "replaced once it landed")
         XCTAssertFalse(harness.coordinator.isTemplatePresented)
     }
 
