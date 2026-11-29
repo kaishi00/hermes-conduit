@@ -1170,7 +1170,6 @@ Settings' layout)
 **Code**
 - The phone's field, results, matching and landing: `Conduit/Views/SettingsSearch.swift`; home's rows and the config pages' fields as results, and the pages opened on a result: `Conduit/Views/AuxiliaryViews.swift` (SettingsHome, SettingsView, ConduitSettingsSection, ProfileConfigSettingsPage)
 - The phone's index of every card on the Settings pages, generated: `Conduit/Views/SettingsSearchIndex.swift`, from `scripts/settings_search_index.py`, checked by `scripts/tests/test_settings_search_index.py`; matching and landing: `ConduitTests/SettingsSearchTests.swift`
-- The desktop's: desktop#822 (`src/renderer/src/state/settingsIndex.ts`, `revealSetting.ts`, `components/SettingsSearch.tsx`)
 
 **Rulings**
 - A results list, not a filter of Settings home in place: most settings live on the pages under home, which a filter of home can't show (2026-11-29, desktop#822).
