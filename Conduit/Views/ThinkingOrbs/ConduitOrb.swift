@@ -63,7 +63,9 @@ struct ConduitOrb: View {
     }
 
     /// The orb for a background chat's step, by the category the plugin notes
-    /// (GET /live-steps): thinking composes, a tool by its kind.
+    /// (GET /live-steps): thinking composes, a tool by its kind. A caller
+    /// checks `waitsOnPerson` first: a step waiting on the person draws the
+    /// app's ProgressView or a symbol, never an orb.
     static func state(for step: BotLiveStep?) -> OrbState {
         guard let step else { return .working }
         switch step.phase {
