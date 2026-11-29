@@ -1397,7 +1397,7 @@ struct V2ChatsView: View {
             parts.append(AppLocalization.string("\(projectCount) projects hidden", table: .chat))
         }
         if hiddenSources.count == 1, let source = hiddenSources.first {
-            parts.append(AppLocalization.string("\(source.label) hidden", table: .chat))
+            parts.append(AppLocalization.string("\(source.label) chats hidden", table: .chat))
         } else if hiddenSources.count > 1 {
             parts.append(AppLocalization.string("\(hiddenSources.count) sources hidden", table: .chat))
         }
@@ -1474,6 +1474,7 @@ struct V2ChatsView: View {
         guard !searching, !hidden.isEmpty || !sources.isEmpty else { return rows }
         let listsWaits = selection.contains(.needsApproval)
         let chosenSources = Set(selection.sources.compactMap(\.sessionSource))
+        let voiceChosen = chosenSources.contains(.voice)
         let dashboard = AppState.dashboardPreferenceBucket(appState.activeDashboardID)
         let allProfiles = appState.isAllProfilesChatsOn
         return rows.filter { session in
@@ -1493,7 +1494,8 @@ struct V2ChatsView: View {
                 source: source,
                 pinned: pinned,
                 listedWait: listedWait,
-                chosen: chosenSources.contains(source),
+                // Voice lists a chat a call was kept with whatever its source.
+                chosen: chosenSources.contains(source) || (voiceChosen && hasVoiceCalls(session)),
                 hidden: sources.hidden(
                     dashboard: session.combinedDashboardID.map { AppState.dashboardPreferenceBucket($0) } ?? dashboard,
                     profile: allProfiles ? (session.profile ?? appState.activeProfile) : appState.activeProfile
@@ -1729,7 +1731,9 @@ struct V2ChatsView: View {
                     emptyDescription: hidesEverything
                         ? (hiddenProjectCount > 0
                             ? AppLocalization.string("The chats here are hidden in Filter > Projects. Tick them again to show them.", table: .chat)
-                            : AppLocalization.string("The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat))
+                            : appState.isAllProfilesChatsOn
+                                ? AppLocalization.string("The chats here are hidden in their profile's Filter > Sources > Show in Chats. Pick the profile to tick them again.", table: .chat)
+                                : AppLocalization.string("The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat))
                         : isSearching
                             ? AppLocalization.string("Try a different search.", table: .chat)
                             : selection.emptyStateFilter.emptyDescription,
