@@ -2993,7 +2993,9 @@ pages follow too) · chat links (done: a localhost link in a reply opens in a
 Browser tab while the bench is open) · the chat's step cards (done: the
 timeline lands on the same steps, and the chat scrolls to the one it's on) · the phone
 (not needed: Eric, 2026-11-25, the phone stays as it is; it has no
-workbench) · Bot Chats and project chats (gap: the bench opens beside a
+workbench) · Shared browser (not needed: the side panel's Browser is for
+the web and keeps each bot's sign-ins; the bench's Browser tabs stay for the
+host's own pages, which that one doesn't open) · Bot Chats and project chats (gap: the bench opens beside a
 chat with a folder in Chats; a Bot Chat open in Bots doesn't offer it yet) ·
 the Watch, CarPlay and group rooms (not needed: no folder
 workspace) · Text: the desktop's captions and shortcut list (done);
@@ -3027,7 +3029,7 @@ README and docs don't describe the workbench
 - The timeline doesn't move Changes or a Browser tab: Changes shows the folder as it is now, not at the step.
 - A host page's live reload socket (Vite's or Next's HMR) doesn't pass through yet: the page works, and Reload shows a change.
 
-**Checked:** 2026-11-26, #3364 (the timeline and the bot's commands, desktop#638; before it #3352, Browser tabs, and #3344, the workbench with Changes, Files and terminals)
+**Checked:** 2026-11-29, #3547 (Siblings: Shared browser); 2026-11-26, #3364 (the timeline and the bot's commands, desktop#638; before it #3352, Browser tabs, and #3344, the workbench with Changes, Files and terminals)
 
 ## Shared browser
 
@@ -3058,8 +3060,10 @@ of the chat's approval requests) · the password vault's fills in a page
 in the browser's bar) · Settings > Browser, per bot (done: what the guard
 asks about, the sites always allowed, Clear Browsing Data; in Settings
 search) · the workbench's Browser tabs (Coding workspace: they stay, for a host's dev
-server pages, which the shared browser doesn't open) · Bot Screen (not
-needed: that is the host's desktop, streamed) · a group room and the chat
+server pages, which the shared browser doesn't open) · the sign-in window
+(Native sign-in browser: not needed, it signs a dashboard in and keeps that
+sign-in per dashboard address, apart from every bot's browsing) · Bot Screen
+(not needed: that is the host's desktop, streamed) · a group room and the chat
 beside the open one (gap: no browser beside them yet) · the phone, the
 iPad, the Watch and CarPlay (not needed: Eric, 2026-11-29, desktop-first and
 it may stay desktop-only) · Text: the desktop README (done), the notifier
@@ -11457,7 +11461,7 @@ a call's request into an existing chat · a voice call's background job
 Shortcut's send · the Pulse widget's Do it (a widget's button) · the plugin's
 own Watch jobs and call chats (they name the Watch themselves) · the line
 and its hints the model reads (`notifier/turn_surface.py`: FORM_HINT,
-SPOKEN_HINT) · the gateway's own listener (Two Hermes servers) · conduit_show,
+SPOKEN_HINT, BROWSER_HINT) · the gateway's own listener (Two Hermes servers) · conduit_show,
 which keeps no call-screen card for a typed turn (Cards Hermes shows) · the
 notifier README's "Where in Conduit a message was sent" · the phone's state
 with each message (its switch and caption in Settings, `sharing.turn_status`,
