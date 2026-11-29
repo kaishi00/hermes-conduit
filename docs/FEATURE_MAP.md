@@ -1153,6 +1153,33 @@ such pages) · text: no caption or doc says where the field sits
 
 **Checked:** 2026-11-11, #2185 (the sheets that show a shared page, the board's and Capabilities' own fields, the test by prompt); added at #2180.
 
+## Settings search
+
+A search field on Settings home that finds a setting by the words its row
+shows, on home and on every page under it, and opens its page on the row
+(Eric, 2026-11-29: Settings had grown large enough to need one).
+
+**Siblings:** Conduit for desktop (done, desktop#822) · the iPhone, iPad and
+Mac app's Settings (gap: being built in this thread, see Open gaps) · Watch
+and CarPlay (not needed: no Settings pages to search) · text: none yet (no
+caption or doc describes Settings' layout)
+
+**Desktop app:** has it (desktop#822): the field under Settings' title, a results card in place of Settings home, each result opening its page on the row, marked, with focus on its control.
+
+**Code**
+- The phone's Settings home, where its field goes: `Conduit/Views/AuxiliaryViews.swift` (SettingsHome)
+
+**Rulings**
+- A results list, not a filter of Settings home in place: most settings live on the pages under home, which a filter of home can't show (2026-11-29, desktop#822).
+- Each setting is found by the words its row shows (its label, its caption, its choices) and by where it is (the page, the heading or voice mode it's under), every typed word matching, case and accents ignored. A result says where the setting is (2026-11-29, desktop#822).
+- Opening a result opens its page, scrolls to the row, marks it for a moment (still with reduced motion) and moves focus to its control, so a screen reader reads the setting and the keyboard is on it. A row that isn't drawn (another voice mode's, a switch that's off) lands on the setting that reveals it. Back comes back to the results (2026-11-29, desktop#822).
+- The index can't drift from the rows: each entry names an anchor its row carries, pages built from data (the config pages) index themselves, and a test fails on an entry with no row, an anchor with no entry, or a new row whose label no entry knows (2026-11-29, desktop#822).
+
+**Open gaps**
+- The iPhone, iPad and Mac app has no Settings search yet; it's being built to the same rulings.
+
+**Checked:** 2026-11-29, #PRNUM (added, with the desktop's search, desktop#822).
+
 ## The open chat in the list beside it
 
 How the list marks the conversation open beside it on a split iPad or Mac
