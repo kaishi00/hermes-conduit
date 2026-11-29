@@ -29,7 +29,7 @@ final class WatchVoiceLink: ObservableObject {
     private let proxy = PhoneWatchSessionProxy()
     /// What the Watch app should show from this phone, and what it was
     /// last sent.
-    private var context: WatchPhoneContext?
+    private(set) var context: WatchPhoneContext?
     private var sharedContext: WatchPhoneContext?
 
     private init() {}

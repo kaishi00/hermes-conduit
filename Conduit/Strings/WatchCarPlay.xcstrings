@@ -4018,6 +4018,170 @@
           }
         }
       }
+    },
+    "Conduit on your iPhone couldn't reach %@. Open Conduit and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit auf deinem iPhone konnte %@ nicht erreichen. Öffne Conduit und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit en tu iPhone no pudo conectar con %@. Abre Conduit y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit sur votre iPhone n'a pas pu joindre %@. Ouvrez Conduit et réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit di iPhone Anda tidak dapat menghubungi %@. Buka Conduit, lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit su iPhone non è riuscito a raggiungere %@. Apri Conduit e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone の Conduit が %@ に接続できませんでした。Conduit を開いてから再試行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone의 Conduit이 %@에 연결할 수 없었어요. Conduit을 연 다음 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit na Twoim iPhonie nie mógł połączyć się z %@. Otwórz Conduit i spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit no seu iPhone não conseguiu acessar %@. Abra o Conduit e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit на iPhone не удалось связаться с %@. Откройте Conduit и повторите попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone'unuzdaki Conduit, %@ panosuna ulaşamadı. Conduit'i açıp yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 上的 Conduit 无法连接 %@。请打开 Conduit 后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 上的 Conduit 無法連線到 %@。請打開 Conduit 後再試一次。"
+          }
+        }
+      }
+    },
+    "Conduit on your iPhone couldn't reach that bot's dashboard. Open Conduit and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit auf deinem iPhone konnte das Dashboard dieses Bots nicht erreichen. Öffne Conduit und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit en tu iPhone no pudo conectar con el panel de este bot. Abre Conduit y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit sur votre iPhone n'a pas pu joindre le tableau de bord de ce bot. Ouvrez Conduit et réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit di iPhone Anda tidak dapat menghubungi dasbor bot ini. Buka Conduit, lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit su iPhone non è riuscito a raggiungere la dashboard di questo bot. Apri Conduit e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone の Conduit がこのボットのダッシュボードに接続できませんでした。Conduit を開いてから再試行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone의 Conduit이 이 봇의 대시보드에 연결할 수 없었어요. Conduit을 연 다음 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit na Twoim iPhonie nie mógł połączyć się z panelem tego bota. Otwórz Conduit i spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit no seu iPhone não conseguiu acessar o painel desse bot. Abra o Conduit e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit на iPhone не удалось связаться с панелью этого бота. Откройте Conduit и повторите попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone'unuzdaki Conduit, bu botun panosuna ulaşamadı. Conduit'i açıp yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 上的 Conduit 无法连接这个机器人的仪表板。请打开 Conduit 后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 上的 Conduit 無法連線到這個機器人的儀表板。請打開 Conduit 後再試一次。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

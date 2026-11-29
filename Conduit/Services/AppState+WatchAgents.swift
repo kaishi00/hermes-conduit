@@ -17,13 +17,22 @@ extension AppState {
     /// button then).
     /// In a combined group, the other dashboards' bots too, as Chats'
     /// profile strip orders them, while their dashboard is connected beside
-    /// this one: the Watch calls them there with no switch (Eric picked
+    /// this one or can sign in quietly for the call (Conduit off screen let
+    /// it go): the Watch calls them there with no switch (Eric picked
     /// "call in place, no switch", 2026-11-29). Each goes by
     /// "profile@<dashboard id>", as Siri's far profiles do.
     func watchAgents() -> [WatchPhoneContext.WatchAgent]? {
+        // Asked once a dashboard: it may read the Keychain.
+        var reach: [UUID: Bool] = [:]
+        func reachable(_ id: UUID) -> Bool {
+            if let known = reach[id] { return known }
+            let can = watchCanReachFarDashboard(id)
+            reach[id] = can
+            return can
+        }
         let choices: [WatchAgentChoice] = combinedProfileStrip(own: profiles).compactMap { chip in
             guard chip.isOther else { return WatchAgentChoice(profile: chip.profile, dashboardID: nil) }
-            guard let id = chip.dashboardID, watchFarRuntime(id) != nil else { return nil }
+            guard let id = chip.dashboardID, reachable(id) else { return nil }
             return WatchAgentChoice(profile: chip.profile, dashboardID: id)
         }
         let ordered = Self.watchAgentOrder(choices, first: handsFreeProfile)
