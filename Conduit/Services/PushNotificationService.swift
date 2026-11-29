@@ -1719,12 +1719,13 @@ final class PushNotificationService: ObservableObject {
         relayMeta = Self.relayMetaAfterFetch(previous: relayMeta, status: status, fetched: fetched)
         // The relay answered, so it isn't out of reach: it refused this
         // installation, which Settings names on its own.
-        relayForgotRegistration = forgotten
-        relayMetaFetchFailed = !forgotten && status != 404 && (status != 200 || fetched == nil)
-        relayLacksMetaRoute = status == 404
         // Only about the installation it asked with: one replaced meanwhile
         // isn't the one refused.
-        if forgotten, self.registration?.installationID == registration.installationID {
+        let forgottenNow = forgotten && self.registration?.installationID == registration.installationID
+        relayForgotRegistration = forgottenNow
+        relayMetaFetchFailed = !forgotten && status != 404 && (status != 200 || fetched == nil)
+        relayLacksMetaRoute = status == 404
+        if forgottenNow {
             Task { await registerAgainAfterRelayForgot() }
         }
         // The relay answers again: an update that failed while it couldn't

@@ -8777,7 +8777,7 @@ location tokens a registration carries
 **Desktop app:** not applicable: the desktop registers no relay installation; its notifications come over the dashboard.
 
 **Code**
-- App: `Conduit/Services/PushNotificationService.swift` (register, updateRegistration, refreshMeta, relayForgotCredential, registerAgainAfterRelayForgot, forgottenInstallationID, relayForgotRegistrationNotice), `Conduit/ConduitApp.swift` (onRegisteredAgain), `Conduit/Services/AppState+NotifierPluginUpdate.swift` (pairAutomatically: pairing with the new installation, removing the forgotten one), `Conduit/Views/AuxiliaryViews.swift` (the Push relay line)
+- App: `Conduit/Services/PushNotificationService.swift` (register, updateRegistration, refreshMeta, relayForgotCredential, registerAgainAfterRelayForgot, forgottenInstallationID, relayForgotRegistrationNotice), `Conduit/ConduitApp.swift` (onRegisteredAgain), `Conduit/Services/AppState+NotifierPluginUpdate.swift` (pairAutomatically: pairing with the new installation; removeForgottenPairing, through the bridge it paired on, tried again on a later refresh that launch), `Conduit/Views/AuxiliaryViews.swift` (the Push relay line)
 - Relay: `notifier/relay/src/server.mjs` (`GET /`, which says the relay is up so a browser check doesn't read as down, notifier #1160; `/healthz`, `/v1/meta`, deactivateInstallationForToken, retireOtherInstallations), `notifier/relay/src/store.mjs` (reclaimInactiveInstallation)
 - Plugin: `notifier/client.py` (_refused, push_failure_reason)
 
