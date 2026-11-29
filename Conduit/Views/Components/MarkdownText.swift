@@ -1940,7 +1940,7 @@ enum MarkdownTableLayout {
         ([headers] + rows)
             .map { row in
                 row.map { cell in
-                    String(InlineMarkdownContent.attributed(source: cell, references: references).characters)
+                    InlinePictureMarks.plainText(InlineMarkdownContent.attributed(source: cell, references: references))
                         .split(omittingEmptySubsequences: false) { $0 == "\t" || $0.isNewline }
                         .joined(separator: " ")
                 }

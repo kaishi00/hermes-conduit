@@ -35,7 +35,7 @@ final class InlineTextPictureTests: XCTestCase {
         return found
     }
 
-    func testAPictureBesideALinksWordsDrawsAsAnIconInsideTheLink() {
+    func testAPictureBesideALinksWordsDrawsAsAnIconInsideTheLink() throws {
         let text = bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes/threads/abc)")
         XCTAssertEqual(text.string, "\u{FFFC} Open in T3")
         let found = pictures(in: text)
@@ -43,9 +43,11 @@ final class InlineTextPictureTests: XCTestCase {
         XCTAssertEqual(found.first?.picture.pictureURL, icon)
         XCTAssertEqual(found.first?.picture.altText, "T3")
         // Part of the link, so a tap on the icon follows it too.
-        let link = text.attribute(.link, at: 0, effectiveRange: nil)
-        XCTAssertNotNil(link)
-        XCTAssertEqual("\(link!)", "\(text.attribute(.link, at: 2, effectiveRange: nil)!)")
+        guard text.length > 2 else { return XCTFail("the text came out too short") }
+        let iconLink = try XCTUnwrap(text.attribute(.link, at: 0, effectiveRange: nil))
+        let wordsLink = try XCTUnwrap(text.attribute(.link, at: 2, effectiveRange: nil))
+        XCTAssertEqual("\(iconLink)", "https://app.t3.codes/threads/abc")
+        XCTAssertEqual("\(wordsLink)", "https://app.t3.codes/threads/abc")
     }
 
     func testTheIconTakesTheLinesHeightSoTheLineNeverGrows() {
@@ -134,7 +136,7 @@ final class InlineTextPictureTests: XCTestCase {
         XCTAssertNil(InlineTextPictures.readable(bridged("No pictures")))
     }
 
-    func testTheWatchCallsBackOnceWhenItsPictureArrives() {
+    func testTheWatchCallsBackWhenItsPictureArrives() {
         let text = bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open](https://app.t3.codes)")
         let watch = InlineTextPictureWatch()
         var calls = 0
@@ -145,7 +147,7 @@ final class InlineTextPictureTests: XCTestCase {
         NotificationCenter.default.post(name: InlineTextPictures.didChange, object: icon)
         XCTAssertEqual(calls, 1)
         NotificationCenter.default.post(name: InlineTextPictures.didChange, object: icon)
-        XCTAssertEqual(calls, 1, "nothing left to wait for")
+        XCTAssertEqual(calls, 2, "a later load (its picture dropped from memory) redraws too")
     }
 
     func testTheWatchStopsForATextWithNothingLoading() {
@@ -169,10 +171,34 @@ final class InlineTextPictureTests: XCTestCase {
         XCTAssertTrue(bridged(source).isEqual(to: bridged(source)))
     }
 
-    func testAPictureStillLoadingIsPendingAndAFailedOneIsNot() {
-        let text = bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open](https://app.t3.codes)")
-        XCTAssertEqual(InlineTextPictures.pendingURLs(in: text), [icon])
+    func testAPictureStillLoadingIsUnsettledAndAFailedOneIsSettled() {
+        XCTAssertFalse(InlineTextPictures.isSettled(icon))
         InlineTextPictures.markFailedForTesting(icon)
-        XCTAssertTrue(InlineTextPictures.pendingURLs(in: text).isEmpty)
+        XCTAssertTrue(InlineTextPictures.isSettled(icon))
+    }
+
+    func testAFailureIsTriedAgainAfterAWhile() {
+        InlineTextPictures.markFailedForTesting(icon, at: Date().addingTimeInterval(-InlineTextPictures.failureLifetime - 1))
+        XCTAssertTrue(InlineTextPictures.canDraw(icon), "a phone back online gets its icons")
+    }
+
+    func testAPictureThatCantDrawDoesntCountAsALinksWords() {
+        InlineTextPictures.markFailedForTesting(URL(string: "https://b.example/i.png")!)
+        let text = bridged("[![A](https://a.example/i.png)![B](https://b.example/i.png)](https://a.example)")
+        XCTAssertTrue(pictures(in: text).isEmpty)
+        XCTAssertEqual(text.string, "AB")
+    }
+
+    func testAnEmptyAltTextInALinkThatIsOnlyAPictureLeavesNothingBehind() {
+        XCTAssertEqual(bridged("[![](https://a.example/i.png)](https://a.example) end").string, " end")
+    }
+
+    func testCopyTableLeavesOutTheEmptyAltStandIn() {
+        let text = MarkdownTableLayout.plainText(
+            headers: ["Link"],
+            rows: [["[![](https://a.example/i.png) Open](https://a.example)"]],
+            references: .empty
+        )
+        XCTAssertEqual(text, "Link\n Open")
     }
 }

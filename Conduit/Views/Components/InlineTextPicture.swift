@@ -81,7 +81,19 @@ enum InlineTextPictures {
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var loading: Set<URL> = []
-    nonisolated(unsafe) private static var failed: Set<URL> = []
+    /// When each failed: a failure is kept a while, so a picture that won't
+    /// load isn't asked for on every draw, then tried again (a phone back
+    /// online gets its icons).
+    nonisolated(unsafe) private static var failed: [URL: Date] = [:]
+    static let failureLifetime: TimeInterval = 300
+
+    /// Whether `url` failed lately. Call with the lock held.
+    private static func hasFailedLately(_ url: URL) -> Bool {
+        guard let when = failed[url] else { return false }
+        if Date().timeIntervalSince(when) < failureLifetime { return true }
+        failed[url] = nil
+        return false
+    }
     /// Each picture fitted to the square it's drawn in, by URL and side.
     private static let fitted: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
@@ -94,14 +106,14 @@ enum InlineTextPictures {
     static func canDraw(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return false }
         lock.lock(); defer { lock.unlock() }
-        return !failed.contains(url)
+        return !hasFailedLately(url)
     }
 
     /// Whether the picture is ready to draw, or has failed: the text drawing
     /// it has nothing more to wait for.
     static func isSettled(_ url: URL) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return failed.contains(url) || BoundedRemoteImage.cachedImage(url, maxPixelSize: maxPixelSize) != nil
+        return hasFailedLately(url) || BoundedRemoteImage.cachedImage(url, maxPixelSize: maxPixelSize) != nil
     }
 
     /// What the attachment draws now: the picture fitted to its square, a
@@ -116,7 +128,7 @@ enum InlineTextPictures {
             return image
         }
         lock.lock()
-        let hasFailed = failed.contains(url)
+        let hasFailed = hasFailedLately(url)
         let starts = !hasFailed && loading.insert(url).inserted
         lock.unlock()
         if hasFailed { return symbol(side: side) }
@@ -125,7 +137,7 @@ enum InlineTextPictures {
                 let outcome = await BoundedRemoteImage.load(url, maxPixelSize: maxPixelSize)
                 lock.lock()
                 loading.remove(url)
-                if case .image = outcome {} else { failed.insert(url) }
+                if case .image = outcome { failed[url] = nil } else { failed[url] = Date() }
                 lock.unlock()
                 await MainActor.run {
                     NotificationCenter.default.post(name: didChange, object: url)
@@ -175,14 +187,12 @@ enum InlineTextPictures {
         }
     }
 
-    /// The URLs of the pictures `text` draws that are still loading.
-    static func pendingURLs(in text: NSAttributedString) -> Set<URL> {
+    /// The URLs of the pictures `text` draws.
+    static func pictureURLs(in text: NSAttributedString) -> Set<URL> {
         var urls: Set<URL> = []
         guard text.length > 0 else { return urls }
         text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length), options: []) { value, _, _ in
-            if let picture = value as? InlineTextPicture, !isSettled(picture.pictureURL) {
-                urls.insert(picture.pictureURL)
-            }
+            if let picture = value as? InlineTextPicture { urls.insert(picture.pictureURL) }
         }
         return urls
     }
@@ -251,31 +261,32 @@ enum InlineTextPictures {
     static func resetForTesting() {
         lock.lock()
         loading = []
-        failed = []
+        failed = [:]
         lock.unlock()
         fitted.removeAllObjects()
     }
 
-    static func markFailedForTesting(_ url: URL) {
+    static func markFailedForTesting(_ url: URL, at when: Date = Date()) {
         lock.lock()
-        failed.insert(url)
+        failed[url] = when
         lock.unlock()
     }
     #endif
 }
 
-/// Calls back once each picture a text draws in its lines arrives or fails,
-/// while that text is the one shown. Main thread only.
+/// Calls back each time a picture a text draws in its lines arrives or
+/// fails, while that text is the one shown: a load a draw starts later (its
+/// picture dropped from memory meanwhile) redraws it too. Main thread only.
 final class InlineTextPictureWatch {
-    private var pending: Set<URL> = []
+    private var urls: Set<URL> = []
     private var observer: NSObjectProtocol?
     private var changed: (() -> Void)?
 
-    /// Watches `text`'s pictures still loading, in place of the last text's.
+    /// Watches `text`'s pictures, in place of the last text's.
     func watch(_ text: NSAttributedString, changed: @escaping () -> Void) {
-        pending = InlineTextPictures.pendingURLs(in: text)
+        urls = InlineTextPictures.pictureURLs(in: text)
         self.changed = changed
-        if pending.isEmpty {
+        if urls.isEmpty {
             stop()
         } else if observer == nil {
             observer = NotificationCenter.default.addObserver(
@@ -293,14 +304,12 @@ final class InlineTextPictureWatch {
     func stop() {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
-        pending = []
+        urls = []
         changed = nil
     }
 
     private func arrived(_ url: URL) {
-        guard pending.remove(url) != nil else { return }
-        let changed = changed
-        if pending.isEmpty { stop() }
+        guard urls.contains(url) else { return }
         changed?()
     }
 
@@ -320,7 +329,7 @@ extension UITextView {
         if let existing = Self.inlinePictureWatches.object(forKey: self) {
             watch = existing
         } else {
-            guard InlineTextPictures.pendingURLs(in: attributedText).isEmpty == false else { return }
+            guard InlineTextPictures.pictureURLs(in: attributedText).isEmpty == false else { return }
             watch = InlineTextPictureWatch()
             Self.inlinePictureWatches.setObject(watch, forKey: self)
         }
@@ -350,7 +359,7 @@ enum InlinePictureMarks {
     /// Stands in for an empty alt text, so the picture has a character to
     /// draw in; dropped where no link draws it.
     static let emptyAlt: Character = "\u{2060}"
-    private static let picture = try! NSRegularExpression(
+    private static let picture = try? NSRegularExpression(
         pattern: #"!\[([^\]\n]*)\]\((https?://(?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)"#
     )
 
@@ -366,6 +375,7 @@ enum InlinePictureMarks {
         let code = ReplyHTML.codeSpans(in: source)
         var urls: [URL] = []
         var replacements: [(range: NSRange, mark: String)] = []
+        guard let picture else { return nil }
         for match in picture.matches(in: source, range: NSRange(location: 0, length: ns.length)) {
             if code.contains(where: { NSLocationInRange(match.range.location, $0) }) { continue }
             // `\![…](…)` is written as text.
@@ -382,6 +392,17 @@ enum InlinePictureMarks {
             result.replaceCharacters(in: replacement.range, with: replacement.mark)
         }
         return (result as String, urls)
+    }
+
+    /// The text `attributed` reads as, without the stand-in an empty alt
+    /// text drew in (a word joiner a reply wrote stays).
+    static func plainText(_ attributed: AttributedString) -> String {
+        var text = ""
+        for run in attributed.runs {
+            let characters = attributed[run.range].characters
+            text += run.imageURL == nil ? String(characters) : String(characters.filter { $0 != emptyAlt })
+        }
+        return text
     }
 
     /// `attributed` without its marks, each picture's alt text carrying its
