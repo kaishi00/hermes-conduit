@@ -49,24 +49,31 @@ enum CarPlayVoiceArtwork {
         pictures.removeAll()
     }
 
-    /// The agent's picture, read from its file once and kept small: the
-    /// ring's circle is at most 450 px across. Nil when the file is gone or
-    /// isn't an image, and the orb shows instead.
+    /// The agent's picture, read from its file once and kept small: its
+    /// middle square, the part the ring's circle shows, at most 450 px a
+    /// side. Nil when the file is gone or isn't an image, and the orb shows
+    /// instead. Only one picture is kept: another one drops the last one's
+    /// picture and icons, which no template on screen uses any more.
     static func pictureImage(_ picture: CarPlayVoicePicture) -> UIImage? {
         if let kept = pictures[picture] { return kept }
         guard picture.url.isFileURL,
               let data = try? Data(contentsOf: picture.url),
               let image = UIImage(data: data),
               image.size.width > 0, image.size.height > 0 else { return nil }
-        let pixels = side * 3
-        let fit = pixels / min(image.size.width * image.scale, image.size.height * image.scale)
-        let small = fit < 1
-            ? image.preparingThumbnail(of: CGSize(
-                width: image.size.width * image.scale * fit,
-                height: image.size.height * image.scale * fit)) ?? image
-            : image
-        pictures[picture] = small
-        return small
+        let shortSide = min(image.size.width, image.size.height) * image.scale
+        let pixels = min(side * 3, shortSide.rounded(.down))
+        guard pixels >= 1 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let square = UIGraphicsImageRenderer(size: CGSize(width: pixels, height: pixels), format: format).image { _ in
+            let fill = pixels / min(image.size.width, image.size.height)
+            let drawn = CGSize(width: image.size.width * fill, height: image.size.height * fill)
+            image.draw(in: CGRect(x: (pixels - drawn.width) / 2, y: (pixels - drawn.height) / 2,
+                                  width: drawn.width, height: drawn.height))
+        }
+        pictures = [picture: square]
+        cache = cache.filter { $0.key.picture == nil }
+        return square
     }
 
     /// Ready and Error are still; the in-conversation states animate.

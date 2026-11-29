@@ -421,13 +421,19 @@ final class CarPlayVoiceCoordinator {
         // a gate left false by an earlier CarPlay-only disconnect, and the
         // driver's next Listen must be able to re-arm capture.
         appState.handleCarPlayVoiceSurfaceActivated()
+        // The agent's picture from the start, so a conversation already
+        // going when the car connects shows it, not the orb, before Ready.
+        var pictured = controls
+        pictured.picture = Self.agentPicture(in: appState, farAgent: nil)
+        updateControls(pictured)
         observeCurrentVoiceMode(appState)
         startKeepingHomeCurrent(appState)
-        // The phone opening or renaming a chat while the car rests at Ready
-        // updates the title there.
-        chatTitleObservation = Publishers.Merge(
+        // The phone opening or renaming a chat, or changing the agent's
+        // picture, while the car rests at Ready updates the title there.
+        chatTitleObservation = Publishers.Merge3(
             appState.$activeSessionId.map { _ in () }.dropFirst(),
-            appState.sessionsValues.map { _ in () }.dropFirst()
+            appState.sessionsValues.map { _ in () }.dropFirst(),
+            appState.$profileAvatarURLs.map { _ in () }.dropFirst()
         )
         .sink { [weak self] _ in self?.scheduleChatTitleRefresh() }
 

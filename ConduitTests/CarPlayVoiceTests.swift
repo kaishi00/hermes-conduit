@@ -270,6 +270,26 @@ final class CarPlayVoiceTemplateFactoryTests: XCTestCase {
             let middle = try XCTUnwrap(pixel(of: still, atX: still.width / 2, y: still.height / 2))
             XCTAssertGreaterThan(middle.red, middle.blue, "\(state): the pink picture is in the middle")
         }
+        // Kept as its middle square, at most 450 px a side.
+        let kept = try XCTUnwrap(CarPlayVoiceArtwork.pictureImage(picture)?.cgImage)
+        XCTAssertEqual(kept.width, kept.height, "the middle square the circle shows")
+        XCTAssertLessThanOrEqual(kept.width, 450)
+        let wideURL = folder.appendingPathComponent("wide.png")
+        let wideFormat = UIGraphicsImageRendererFormat()
+        wideFormat.scale = 1
+        let wideImage = UIGraphicsImageRenderer(size: CGSize(width: 1800, height: 900), format: wideFormat).image { context in
+            UIColor.systemBlue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1800, height: 900))
+        }
+        try XCTUnwrap(wideImage.pngData()).write(to: wideURL)
+        let wide = try XCTUnwrap(CarPlayVoicePicture.at(wideURL))
+        let wideKept = try XCTUnwrap(CarPlayVoiceArtwork.pictureImage(wide)?.cgImage)
+        XCTAssertEqual(wideKept.width, 450)
+        XCTAssertEqual(wideKept.height, 450)
+        // Only the newest picture is kept: going back draws the first again.
+        let firstAgain = try XCTUnwrap(CarPlayVoiceArtwork.pictureImage(picture)?.cgImage)
+        XCTAssertFalse(firstAgain === kept, "another picture dropped the first one's")
+
         let missing = CarPlayVoicePicture(url: folder.appendingPathComponent("gone.png"), modified: nil)
         XCTAssertTrue(CarPlayVoiceArtwork.image(for: .ready, picture: missing) === CarPlayVoiceArtwork.image(for: .ready),
                       "no picture file, the orb")
@@ -281,11 +301,15 @@ final class CarPlayVoiceTemplateFactoryTests: XCTestCase {
 
     private func pixel(of image: CGImage, atX x: Int, y: Int) -> (red: Int, green: Int, blue: Int)? {
         var bytes = [UInt8](repeating: 0, count: 4)
-        guard let context = CGContext(
-            data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+            return true
+        }
+        guard drawn else { return nil }
         return (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
     }
 
