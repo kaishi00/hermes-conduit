@@ -1646,6 +1646,32 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         XCTAssertTrue(selections.isEmpty)
     }
 
+    /// A delayed selection left from an earlier connection never takes the
+    /// new connection's: the tab asked for again is still selected, once.
+    func testADelayedSelectionFromAnEarlierConnectionLeavesTheNewOnesAlone() async throws {
+        let harness = makeHarness()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        harness.coordinator.homeTabReselectDelay = .milliseconds(100)
+        var selections: [CPTemplate] = []
+        harness.coordinator.tabSelector = { _, list in selections.append(list) }
+        harness.coordinator.showHome(tab: .jobs)
+        for _ in 0..<50 { await Task.yield() }
+
+        harness.coordinator.handleDisconnect()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        harness.coordinator.homeTabReselectDelay = .milliseconds(300)
+        harness.coordinator.showHome(tab: .jobs)
+        for _ in 0..<50 { await Task.yield() }
+        let home = try XCTUnwrap(harness.coordinator.home)
+
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(selections.count, 1, "only the new connection's selection")
+        XCTAssertTrue(selections.first === home.jobs)
+        harness.coordinator.handleDisconnect()
+    }
+
     /// A tab the driver picks while Conduit waits to select one wins;
     /// CarPlay opening the tabs on Talk meanwhile does not count.
     func testADriversTabPickWinsOverTheWaitingSelection() async throws {
