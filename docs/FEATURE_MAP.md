@@ -11035,6 +11035,7 @@ stores the message, and both apps read it from the stored rows) · text: none
 - The phone and the desktop read it the same way; nothing waits on the plugin or on Hermes announcing it (2026-11-29, issue 3553).
 
 **Open gaps**
+- A kept chat (the pane, a chat window) whose turn ends before its message is read, or whose message isn't stored by the last read, shows the reply under no message until the chat is opened again; the open chat reads the turn's rows at its end instead.
 - A steer or a queued message sent from another device into a turn already running starts no turn, so it shows once the chat reads its rows after the turn (the desktop's queue dock shows a queued one as its turn starts).
 - A gateway that sends events only to the client that last resumed or sent (before Hermes v0.21.6) streams nothing here; the registry check shows the turn running elsewhere and the rows come after it.
 

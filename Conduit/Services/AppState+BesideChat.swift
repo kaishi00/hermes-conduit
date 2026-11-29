@@ -148,6 +148,9 @@ extension AppState {
                     case .unavailable, .unsupportedTailContract:
                         return true
                     case .hydrated(let transcript):
+                        // A page echoing a session id must echo this chat's.
+                        if let resolved = transcript.resolvedSessionId,
+                           !chat.sessionIDs.union([storedID]).contains(resolved) { return true }
                         guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
                         self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor)
                         return true
