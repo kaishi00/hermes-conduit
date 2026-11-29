@@ -361,9 +361,11 @@ private struct ArtifactsList: View {
             await reload()
         }
         .task(id: currentSavedKey) { await reloadSaved() }
-        // Every list over these stores opens on what this one shows now.
+        // Every list over these stores opens on what this one shows now,
+        // once every store is in: a read left before a later store answered
+        // would leave that store's rows out of the other list's first paint.
         .onChange(of: feed) { _, now in
-            guard let now, let key = loadedKey, failure == nil else { return }
+            guard let now, let key = loadedKey, failure == nil, now.sources == key.sources else { return }
             ArtifactsShownFeeds.keep(now, for: key)
         }
         .sheet(item: $page) { page in
