@@ -3234,8 +3234,7 @@ final class BotModeTests: XCTestCase {
             isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: nil,
-            lastActive: nil,
-            lastPreview: nil
+            lastActive: nil
         )
 
         // First launch: the user opens the bot's chat.
@@ -5922,8 +5921,7 @@ final class BotModeTests: XCTestCase {
                     preview: nil
                 )
             },
-            lastActive: lastActive,
-            lastPreview: nil
+            lastActive: lastActive
         )
     }
 

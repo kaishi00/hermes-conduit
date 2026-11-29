@@ -234,7 +234,7 @@ extension GroupChatModelsTests {
         let bot = BotProfile(
             name: "default", botTitle: "Furina", displayName: "", profileDescription: "", model: nil, provider: nil,
             hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: "#AA3300",
-            canonicalSession: nil, lastActive: nil, lastPreview: nil
+            canonicalSession: nil, lastActive: nil
         )
         var chatResume = ChatResumeLifecycleOperations.live
         chatResume.botRoster = { _ in BotRosterSnapshot(bots: [bot], supportsBotProtocol: true) }
@@ -288,7 +288,7 @@ extension GroupChatModelsTests {
         let bot = BotProfile(
             name: "default", botTitle: "Furina", displayName: "", profileDescription: "", model: nil, provider: nil,
             hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: "#AA3300",
-            canonicalSession: nil, lastActive: nil, lastPreview: nil
+            canonicalSession: nil, lastActive: nil
         )
         var chatResume = ChatResumeLifecycleOperations.live
         chatResume.botRoster = { _ in BotRosterSnapshot(bots: [bot], supportsBotProtocol: true) }

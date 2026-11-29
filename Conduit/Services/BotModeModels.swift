@@ -66,7 +66,6 @@ struct BotProfile: Identifiable, Equatable, Codable {
     let canonicalSession: BotCanonicalSession?
     /// `last_session.last_active` — the freshest human conversation.
     let lastActive: Double?
-    let lastPreview: String?
     /// `profiles.list` `previous_names` — profile names this bot answered to
     /// before renames. Mention resolution gap-fill only: a live name always
     /// outranks another bot's rename history (upstream `previous_names`).
@@ -109,7 +108,7 @@ struct BotProfile: Identifiable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case name, botTitle, displayName, profileDescription, model, provider, hasAvatar, isPinned
-        case isHiddenByMeta, appearanceColor, canonicalSession, lastActive, lastPreview, previousNames
+        case isHiddenByMeta, appearanceColor, canonicalSession, lastActive, previousNames
         case isDefault, conduitName, starterFace, category
     }
 
@@ -228,8 +227,7 @@ enum BotRosterDecoder {
             isHiddenByMeta: meta?["hidden"]?.boolValue ?? false,
             appearanceColor: meta?["color"]?.stringValue,
             canonicalSession: object["canonical_session"].flatMap(decodeCanonicalSession),
-            lastActive: object["last_session"]?.objectValue?["last_active"]?.doubleValue,
-            lastPreview: object["last_session"]?.objectValue?["preview"]?.stringValue
+            lastActive: object["last_session"]?.objectValue?["last_active"]?.doubleValue
         )
         bot.previousNames = (object["previous_names"]?.arrayValue ?? [])
             .compactMap { $0.stringValue }
