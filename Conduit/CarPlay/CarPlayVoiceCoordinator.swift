@@ -7,8 +7,8 @@
 //
 //  Responsibilities are deliberately narrow — a reference, presentation, and
 //  lifecycle seam, NOT a second Voice owner:
-//    • installs the home's tabs as the root template on connect, and
-//      presents the CPVoiceControlTemplate over them;
+//    • makes the CPVoiceControlTemplate the root template on connect, and
+//      swaps it with the home's tabs as the root as the driver browses;
 //    • observes the shared VoiceConversationController's published state and
 //      forwards DEDUPLICATED, mapped states to CarPlay (never mic-level or
 //      transcript content);
@@ -213,7 +213,7 @@ final class CarPlayVoiceCoordinator {
     /// A pending state whose sound already played as its replacement
     /// template began, so a failed replacement doesn't play it twice.
     private var soundedPendingState: CarPlayVoiceState?
-    /// The home's tabs, the root template under the voice screen.
+    /// The home's tabs, which take turns with the voice screen as the root.
     private(set) var home: CarPlayHome?
     /// The Jobs tab, kept current as jobs change.
     private weak var jobsTemplate: CPListTemplate?
