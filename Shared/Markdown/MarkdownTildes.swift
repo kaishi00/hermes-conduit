@@ -51,6 +51,14 @@ enum MarkdownTildes {
                     result.append(character)
                     index += 1
                 }
+            case ":" where bareLinkFollows(characters, at: index),
+                 "w" where bareLinkFollows(characters, at: index):
+                // A bare address is linked as written, `\~` and all, so its
+                // tildes are left alone; the parser takes them with the link.
+                var end = index
+                while end < characters.count, !characters[end].isWhitespace, characters[end] != "<" { end += 1 }
+                result.append(contentsOf: characters[index..<end])
+                index = end
             case "~":
                 let run = runLength(of: "~", in: characters, from: index)
                 if run == 1 { result.append("\\") }
@@ -62,6 +70,23 @@ enum MarkdownTildes {
             }
         }
         return result
+    }
+
+    /// Whether a bare address the parser links starts here: the `://`
+    /// after a scheme (`https://example.com/~me`), or `www.` at the start
+    /// of a word.
+    private static func bareLinkFollows(_ characters: [Character], at index: Int) -> Bool {
+        func matches(_ text: String) -> Bool {
+            let mark = Array(text)
+            return index + mark.count <= characters.count && Array(characters[index..<(index + mark.count)]) == mark
+        }
+        if characters[index] == ":" {
+            guard index > 0, matches("://") else { return false }
+            let before = characters[index - 1]
+            return before.isASCII && before.isLetter
+        }
+        guard matches("www.") else { return false }
+        return index == 0 || characters[index - 1].isWhitespace || "(*_".contains(characters[index - 1])
     }
 
     private static func runLength(of mark: Character, in characters: [Character], from start: Int) -> Int {

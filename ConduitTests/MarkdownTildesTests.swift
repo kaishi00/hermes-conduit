@@ -48,6 +48,12 @@ final class MarkdownTildesTests: XCTestCase {
         XCTAssertEqual(drawn.runs.compactMap(\.link).first?.absoluteString, "https://x.y/~me")
     }
 
+    func testABareAddressKeepsItsTildeAsWritten() {
+        XCTAssertEqual(MarkdownTildes.escapingLone("see https://example.com/~user and 1~2"), #"see https://example.com/~user and 1\~2"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone("www.example.com/~me 3~5"), #"www.example.com/~me 3\~5"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone("a:b ~"), #"a:b \~"#)
+    }
+
     func testABareAddressKeepsItsTilde() {
         let drawn = InlineMarkdownContent.attributed(source: "see https://example.com/~user and 1~2", references: .empty)
         XCTAssertEqual(String(drawn.characters), "see https://example.com/~user and 1~2")

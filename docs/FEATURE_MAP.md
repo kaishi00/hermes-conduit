@@ -3868,7 +3868,7 @@ marks and speak a lone `~` as written)
 **Open gaps**
 - None.
 
-**Checked:** 2026-11-29, #3556 (an email autolink keeps its tilde and link; a scheme needs a letter first and two characters); 2026-11-29, #3554 (a lone tilde stays text in replies, previews, Pulse, the Work panel and confirmations; the desktop sets remark-gfm's singleTilde: false).
+**Checked:** 2026-11-29, #3556 (a bare address keeps its tilde as written, which #3554 showed as `\~`; an email autolink keeps its tilde and link; a scheme needs a letter first and two characters); 2026-11-29, #3554 (a lone tilde stays text in replies, previews, Pulse, the Work panel and confirmations; the desktop sets remark-gfm's singleTilde: false).
 
 ## Tables in messages
 
