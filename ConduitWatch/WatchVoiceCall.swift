@@ -190,6 +190,20 @@ final class WatchVoiceCall: ObservableObject {
         for model in [direct.objectWillChange, bridge.objectWillChange] {
             model.sink { [weak self] _ in self?.queueRefresh() }.store(in: &cancellables)
         }
+        // A call started before the iPhone's context arrived (call on open
+        // at a cold launch) gets its bot once it does, and keeps it.
+        WatchLink.shared.$phoneContext
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] context in self?.fillShownAgent(from: context) }
+            .store(in: &cancellables)
+    }
+
+    /// Only a call that names no bot, isn't a call from Hermes and shows
+    /// none yet: the bot shown never changes during a call.
+    func fillShownAgent(from context: WatchPhoneContext?) {
+        guard isActive, !answersRing, callAgent == nil, shownAgent == nil,
+              let first = context?.agents?.first else { return }
+        shownAgent = first
     }
 
     /// A call is starting, running or ending.
