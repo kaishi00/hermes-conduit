@@ -558,8 +558,25 @@ extension CarPlayVoiceTemplateFactoryTests {
         let sections = CarPlayBrowseTemplateFactory.voiceSections(modes: [], agents: rows, handlers: CarPlayBrowseHandlers())
         let items = try XCTUnwrap(sections.last?.items as? [CPListItem])
         XCTAssertEqual(items.map(\.text), ["default", "atlas"])
-        XCTAssertTrue(items[1].image === round, "atlas's row shows atlas")
-        XCTAssertFalse(items[0].image === round, "no picture, the person symbol")
+        // CarPlay keeps its own copy of a row's image: read its middle.
+        func middleIsPink(_ image: UIImage?) -> Bool {
+            guard let image else { return false }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let dot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in
+                image.draw(at: CGPoint(x: -image.size.width / 2, y: -image.size.height / 2))
+            }
+            guard let cg = dot.cgImage,
+                  let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return pixel[0] > 200 && pixel[1] < 120 && pixel[3] > 200
+        }
+        XCTAssertTrue(middleIsPink(round), "the circle is atlas's picture")
+        XCTAssertTrue(middleIsPink(items[1].image), "atlas's row shows atlas")
+        XCTAssertFalse(middleIsPink(items[0].image), "no picture, the person symbol")
         XCTAssertNotNil(items[0].image)
 
         let missing = CarPlayVoicePicture(url: folder.appendingPathComponent("gone.png"), modified: nil)
