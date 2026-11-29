@@ -7,6 +7,7 @@
 //  unit suite is at its class cap.
 //
 
+import AVFAudio
 import XCTest
 @testable import Conduit
 
@@ -41,6 +42,25 @@ extension VoiceConversationControllerTests {
         store.set(.off, profile: "furina")
         store.set(.off, profile: nil)
         XCTAssertNil(store.defaults.object(forKey: HermesAutoAnswerStore.botsKey), "Nothing kept once every bot is off")
+    }
+
+    func testCallsStartOnTheEarpieceUntilStartOnTheSpeakerIsOn() {
+        let start = HermesCallSpeakerStart(defaults: autoAnswerDefaults())
+        XCTAssertFalse(start.isOn, "A call from Hermes starts where a phone call does")
+        start.isOn = true
+        XCTAssertTrue(start.isOn)
+        XCTAssertTrue(HermesCallSpeakerStart(defaults: start.defaults).isOn, "Kept on this iPhone")
+        start.isOn = false
+        XCTAssertNil(start.defaults.object(forKey: HermesCallSpeakerStart.key), "Nothing kept once it's off")
+    }
+
+    func testTheCallTraceNamesTheVolumeAndMode() {
+        XCTAssertEqual(HermesCallAudioRoute.percent(0), "0%")
+        XCTAssertEqual(HermesCallAudioRoute.percent(0.4375), "44%")
+        XCTAssertEqual(HermesCallAudioRoute.percent(1), "100%")
+        XCTAssertEqual(HermesCallAudioRoute.percent(1.2), "100%")
+        XCTAssertEqual(HermesCallAudioRoute.describe(AVAudioSession.Mode.voiceChat), "voice chat")
+        XCTAssertEqual(HermesCallAudioRoute.describe(AVAudioSession.Mode.default), "default mode")
     }
 
     func testAnotherCallKeepsACallFromAnsweringByItself() {
