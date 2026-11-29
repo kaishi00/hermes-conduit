@@ -1,7 +1,8 @@
 // Vendored from thinking-orbs' official SwiftUI port, ThinkingOrbsKit
 // (github.com/Jakubantalik/Libraries.dev, packages/thinking-orbs/ports/ios).
 // Changed to sit in the app module (no public, Dot/Line named OrbDot/OrbLine)
-// and to take a tint, as the web build's paintFrame does.
+// and to take a tint, as the web build's paintFrame does; the snapshot
+// harness's frozen-time environment is left out.
 //
 // MIT License
 //
@@ -58,9 +59,6 @@ struct ThinkingOrb: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    // ImageRenderer never advances a TimelineView, so snapshot.sh injects a
-    // fixed instant here to capture a deterministic frame.
-    @Environment(\.orbFrozenTime) private var frozenTime
 
     /// `displaySize` renders the orb at an arbitrary point size while keeping
     /// the tuned `size` preset's geometry — the drawing is scaled inside the
@@ -98,13 +96,7 @@ struct ThinkingOrb: View {
         let side = displaySize ?? size.value
 
         Group {
-            if let frozenTime {
-                // Raw engine time, NOT scaled by speed: the golden vectors and
-                // the web parity harness both evaluate the engine at this t
-                // directly, so applying the preset speed here would compare
-                // two different instants and report a false mismatch.
-                canvas(preset: preset, t: frozenTime)
-            } else if reduceMotion || paused {
+            if reduceMotion || paused {
                 // one static, deterministic frame — same instant as the web
                 canvas(preset: preset, t: OrbSpec.reducedMotionT * effSpeed)
             } else {
@@ -159,29 +151,5 @@ struct ThinkingOrb: View {
         }
         let g = ((isDark ? 1 - w : w) * 255).rounded(.toNearestOrAwayFromZero) / 255
         return Color(.sRGB, red: g, green: g, blue: g, opacity: alpha)
-    }
-}
-
-// MARK: - Frozen time (snapshot testing)
-
-private struct OrbFrozenTimeKey: EnvironmentKey {
-    static let defaultValue: Double? = nil
-}
-
-extension EnvironmentValues {
-    /// Pins the animation to a fixed instant. Used by the snapshot harness;
-    /// `ImageRenderer` does not fire `onAppear` or advance `TimelineView`,
-    /// so without this every capture would render the same t=0 frame.
-    var orbFrozenTime: Double? {
-        get { self[OrbFrozenTimeKey.self] }
-        set { self[OrbFrozenTimeKey.self] = newValue }
-    }
-}
-
-@available(iOS 15.0, macOS 12.0, *)
-extension View {
-    /// Freeze every ThinkingOrb below this view at `t` seconds.
-    func orbFrozenTime(_ t: Double?) -> some View {
-        environment(\.orbFrozenTime, t)
     }
 }
