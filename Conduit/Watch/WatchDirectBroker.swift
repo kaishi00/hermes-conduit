@@ -183,7 +183,7 @@ final class WatchDirectBroker {
         if let runtime = await appState.watchFarRuntimeReaching(far, timeout: Self.connectWait) {
             // A newer start took over while this one waited for its
             // dashboard: this one doesn't end it.
-            if preparing == nil || preparing?.callID == id {
+            if preparing?.callID == id {
                 answer = await appState.actAcrossAwaits(onRuntime: runtime) { await start(chosen.profile) }
             } else {
                 answer = .callRefused(callID: id, reason: WatchVoiceStartFailure.ended)
