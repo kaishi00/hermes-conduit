@@ -1228,6 +1228,9 @@ final class CarPlayVoiceCoordinator {
         isBrowsing = false
         pendingTabReselect = nil
         guard isConnected, template != nil else { return }
+        // The agent picked on the tabs may be another one: its picture goes
+        // in now, since a turn that starts first would keep the last one's.
+        controls.picture = Self.agentPicture(in: lastBoundAppState ?? appStateProvider(), farAgent: farAgent)
         installVoiceTemplate(presenting: pendingPresentationState ?? .ready)
     }
 
