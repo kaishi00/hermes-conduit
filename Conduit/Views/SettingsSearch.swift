@@ -123,6 +123,16 @@ enum SettingsSearch {
     struct FieldCard {
         let title: String?
         let fields: [ProfileSettingField]
+        /// Choices the page offers that the field's own list lacks until
+        /// Hermes says (Chat's built-in personalities), by field key.
+        var extraChoices: [String: [String]] = [:]
+    }
+
+    /// The fields as this Hermes's page draws them: the ones its schema
+    /// lacks left out, and the choices it reports filled in, as
+    /// ProfileConfigSettingsPage does.
+    static func shown(_ sections: [FieldCard], schema: ProfileConfigSchema) -> [FieldCard] {
+        sections.map { FieldCard(title: $0.title, fields: $0.fields.compactMap { $0.resolved(with: schema) }, extraChoices: $0.extraChoices) }
     }
 
     /// A config page's fields (Workspace & safety, Memory, Advanced): each
@@ -137,7 +147,7 @@ enum SettingsSearch {
                     page: page,
                     homeRow: nil,
                     anchors: [field.label] + (section.title.map { [$0] } ?? []),
-                    words: [field.help] + field.choices
+                    words: [field.help] + field.choices + (section.extraChoices[field.key] ?? []).flatMap { [$0, ProfileConfigValueDisplay.label(forFieldKey: field.key, $0)] }
                 )
             }
         }

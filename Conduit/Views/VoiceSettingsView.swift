@@ -446,13 +446,12 @@ struct VoiceSettingsView: View {
         .onChange(of: classicSpeechNeedsAttention, initial: true) { _, needsAttention in
             if needsAttention { advancedExpanded = true }
         }
-        // Settings search: a setting that isn't drawn once the page is up
-        // is under Advanced (or another voice mode's), so Advanced opens.
-        .task(id: settingsLanding.map(ObjectIdentifier.init)) {
-            guard let landing = settingsLanding, !advancedShown else { return }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, landing.target != landing.anchors.first else { return }
-            withAnimation(.snappy) { advancedOpenedForSearch = true }
+        // Settings search: a result under Advanced (its card names Advanced
+        // as the one around it) opens Advanced, for this visit only.
+        .onChange(of: settingsLanding.map(ObjectIdentifier.init), initial: true) { _, _ in
+            guard let landing = settingsLanding, !advancedShown,
+                  landing.anchors.contains(AppLocalization.string("Advanced")) else { return }
+            advancedOpenedForSearch = true
         }
         // A profile switch or an app language change re-renders the host
         // with other lists.
@@ -1220,6 +1219,9 @@ struct VoiceSettingsView: View {
         .settingsCard()
         .accessibilityValue(Text(advancedShown ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")))
         .accessibilityIdentifier("voice.advancedToggle")
+        // A result under Advanced whose card isn't drawn (another voice
+        // mode's) lands here.
+        .settingsSearchAnchor(AppLocalization.string("Advanced"))
         if advancedShown {
             if voiceMode != .classic, let liveStyle {
                 LiveVoiceStyleSettingsSection(model: liveStyle)

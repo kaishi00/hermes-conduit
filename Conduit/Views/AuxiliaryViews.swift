@@ -1519,14 +1519,13 @@ private struct SettingsHome: View {
         let schema = appState.keptProfileConfigSchema() ?? ProfileConfigSchema()
         func fields(_ page: SettingsDestination, _ sections: [SettingsSearch.FieldCard]) {
             guard let pageTitle = pageTitles[page] else { return }
-            let shown = sections.map { SettingsSearch.FieldCard(title: $0.title, fields: $0.fields.compactMap { $0.resolved(with: schema) }) }
-            results += SettingsSearch.fieldResults(page: page, pageTitle: pageTitle, sections: shown)
+            results += SettingsSearch.fieldResults(page: page, pageTitle: pageTitle, sections: SettingsSearch.shown(sections, schema: schema))
         }
         func cards(_ sections: [ProfileSettingSection]) -> [SettingsSearch.FieldCard] {
             sections.map { SettingsSearch.FieldCard(title: $0.title, fields: $0.fields) }
         }
         fields(.model, [SettingsSearch.FieldCard(title: AppLocalization.string("Speed & limits", table: .settings), fields: SettingsView.modelFields)])
-        fields(.chat, [SettingsSearch.FieldCard(title: AppLocalization.string("Hermes"), fields: ChatSettingsDetail.fields)])
+        fields(.chat, [SettingsSearch.FieldCard(title: AppLocalization.string("Hermes"), fields: ChatSettingsDetail.fields, extraChoices: ["display.personality": ChatSettingsDetail.builtInPersonalities])])
         fields(.workspace, cards(SettingsView.workspaceSections))
         fields(.memory, cards(SettingsView.memorySections))
         fields(.advanced, cards(SettingsView.advancedSections))
@@ -2030,7 +2029,7 @@ struct ChatSettingsDetail: View {
             load: load,
             keptValues: keptValues,
             save: save,
-            optionOverrides: ["display.personality": ["", "helpful", "concise", "technical", "creative", "teacher", "kawaii", "catgirl", "pirate", "shakespeare", "surfer", "noir", "uwu", "philosopher", "hype"] + shownOptions.personalities],
+            optionOverrides: ["display.personality": [""] + Self.builtInPersonalities + shownOptions.personalities],
             fieldsHeader: AppLocalization.string("Hermes"),
             leadingSection: AnyView(
                 VStack(spacing: 24) {
@@ -2065,6 +2064,10 @@ struct ChatSettingsDetail: View {
 
     /// Hermes' choices, else the ones it gave last time, kept on the phone.
     private var shownOptions: ProfileConfigOptions { options ?? keptOptions() ?? ProfileConfigOptions() }
+
+    /// Hermes' own personalities, offered before it has said which it has
+    /// (Settings search finds Personality by them too).
+    static let builtInPersonalities = ["helpful", "concise", "technical", "creative", "teacher", "kawaii", "catgirl", "pirate", "shakespeare", "surfer", "noir", "uwu", "philosopher", "hype"]
 
     static var fields: [ProfileSettingField] { [
         .init(key: "display.personality", label: AppLocalization.string("Personality"), help: AppLocalization.string("Default response style for new conversations.", table: .settings), control: .options([], defaultValue: "")),
