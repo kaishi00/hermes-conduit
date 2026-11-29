@@ -116,4 +116,26 @@ final class SettingsSearchTests: XCTestCase {
         // No schema kept: every field, as the page shows them all.
         XCTAssertEqual(SettingsSearch.shown([SettingsSearch.FieldCard(title: nil, fields: [checkpoints])], schema: ProfileConfigSchema())[0].fields.count, 1)
     }
+
+    func testACardUnderVoicesAdvancedNamesItThenFallsBackToVoiceMode() {
+        let results = SettingsSearch.cardResults(pageTitles: [.voice: "Voice"])
+        let advanced = AppLocalization.string("Advanced")
+        let speech = results.first { $0.label == AppLocalization.string("Speech to text", table: .voice) }
+        XCTAssertEqual(speech?.anchors, [AppLocalization.string("Speech to text", table: .voice), advanced, AppLocalization.string("Voice mode")])
+        let readAloud = results.first { $0.label == AppLocalization.string("Read Aloud") }
+        XCTAssertEqual(readAloud?.anchors.contains(advanced), false)
+    }
+
+    func testACardTitledLikeAnotherOnItsPageLandsOnTheCardsAroundIt() {
+        let results = SettingsSearch.cardResults(pageTitles: [.model: "Models"])
+        let endpointModels = results.filter { $0.label == AppLocalization.string("Models", table: .settings) && $0.place.count > 1 }
+        XCTAssertFalse(endpointModels.isEmpty)
+        XCTAssertTrue(endpointModels.allSatisfy { $0.anchors.first != $0.label })
+    }
+
+    func testEveryBuiltInPersonalityHasItsShownName() {
+        for value in ChatSettingsDetail.builtInPersonalities {
+            XCTAssertNotNil(ProfileConfigValueDisplay.optionValueDisplay["display.personality"]?[value], value)
+        }
+    }
 }

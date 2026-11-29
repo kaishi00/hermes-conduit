@@ -96,12 +96,18 @@ enum SettingsSearch {
     /// (`pageTitles`, each page's row title on home).
     static func cardResults(pageTitles: [SettingsDestination: String]) -> [Result] {
         var results: [Result] = []
+        // A title two cards on a page share (Models, on the page and on the
+        // Custom endpoint page it opens) can't tell them apart: such a card
+        // lands on the cards around it.
+        var placesByTitle: [SettingsDestination: [Words: Set<[Words]>]] = [:]
+        for card in cards { placesByTitle[card.page, default: [:]][card.title, default: []].insert(card.within) }
         for card in cards {
             guard let pageTitle = pageTitles[card.page] else { continue }
             let title = card.title.text
             let within = card.within.map(\.text)
             let fallback = pageFallbacks[card.page].map(\.text)
-            let anchors = [title] + within.reversed() + (fallback.map { [$0] } ?? [])
+            let shared = (placesByTitle[card.page]?[card.title]?.count ?? 0) > 1 && !card.within.isEmpty
+            let anchors = (shared ? [] : [title]) + within.reversed() + (fallback.map { [$0] } ?? [])
             let place = [pageTitle] + within
             let path = ([String(describing: card.page)] + within + [title]).joined(separator: "›")
             // A row named like its card (Theme's picker) is the card's result,
