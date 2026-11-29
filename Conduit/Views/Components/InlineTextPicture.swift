@@ -168,9 +168,10 @@ enum InlineTextPictures {
         }
         for piece in pieces {
             keep(upTo: piece.range.location)
+            let altLength = (piece.alt as NSString).length
             for location in piece.range.location..<NSMaxRange(piece.range) {
                 string += piece.alt
-                offsets += Array(repeating: location, count: (piece.alt as NSString).length)
+                offsets += Array(repeating: location, count: altLength)
             }
             cursor = NSMaxRange(piece.range)
         }
