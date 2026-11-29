@@ -1184,7 +1184,7 @@ Settings' layout)
 - On the phone, choices built from data (a provider or voice list, a model's extra Fast mode choices, Hermes' own options on a page read from it) don't find their row; written-out choices and the config pages' options do (#3533).
 - On the phone the generator doesn't yet read a card titled by a view's default property (Models' Fallback models) or rows labeled through a helper's argument (Notifications' toggles under Notify me when): their card or page is still found, not the row (#3533).
 
-**Checked:** 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
+**Checked:** 2026-11-29, #NEW (index regenerated in #3543 for the Start on the speaker row #3541 added); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 
 ## The open chat in the list beside it
 
@@ -4465,7 +4465,9 @@ Desktop show it in their status bars as "Cache live · 4m" / "Cache cold".
 time left and when it goes cold, or Cold) · the desktop's composer chip
 beside the context ring, its Context panel line and its Settings switch
 (done, desktop#832) · a chat opened in place on another combined dashboard
-(done: read on its own runtime) · a Bot Chat (done: the same sheet) · the
+(done: read on its own runtime) · a Bot Chat (done: the same sheet) · a
+saved copy of another chat on screen (not shown: the cache is the live
+chat's, as Reply speed does) · the
 phone's composer (not needed: its controls row is full, and no new icons go
 there) · Usage Details in the long-press menu (not needed: a listed chat's
 stored tokens and cost; the cache is live state of the open chat) · voice
@@ -4473,7 +4475,7 @@ modes, the Watch, CarPlay and group rooms (not needed: no context ring or
 sheet) · the notifier (not needed: Hermes sends it on its own frames) ·
 README's chat features (done)
 
-**Desktop app:** has it: the composer chip (on by default, Settings > Chat > Prompt cache), the Context panel's line, and the deadline read from the same frames (desktop#832).
+**Desktop app:** has it: the composer chip (on by default, Settings > Chat > Prompt cache), the Context panel's line, and the deadline read from the same frames, a re-read or reaped chat's resume included (desktop#832, desktop#834; `desktop/src/renderer/src/state/promptCache.ts`, `desktop/src/renderer/src/state/usePromptCache.ts`, `desktop/src/renderer/src/state/useChat.ts`, `desktop/src/renderer/src/components/Composer.tsx` PromptCacheChip, `desktop/src/renderer/src/components/ContextPanel.tsx` PromptCacheFact, `desktop/src/renderer/src/components/PromptCacheSetting.tsx`).
 
 **Code**
 - Model: `Conduit/Models/PromptCache.swift` (PromptCacheReading: a frame's or snapshot's deadline, unknown, or no news; PromptCacheState: live, time left, clock)
@@ -4491,7 +4493,7 @@ README's chat features (done)
 **Open gaps**
 - Not seen on a live host yet: no Hermes release had the field on 2026-11-29 (the next one after v0.23.5 does).
 
-**Checked:** 2026-11-29, #3543 (added, with desktop#832).
+**Checked:** 2026-11-29, #NEW (hidden on a saved copy; a huge deadline can't trap); 2026-11-29, #3543 (added, with desktop#832).
 
 ## /new in a Bot Chat
 
