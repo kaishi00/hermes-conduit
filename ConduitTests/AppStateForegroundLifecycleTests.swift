@@ -4865,8 +4865,7 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
             isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: nil,
-            lastActive: nil,
-            lastPreview: nil
+            lastActive: nil
         )
         var steeredTexts: [String] = []
         let harness = makeHarness(
@@ -4925,8 +4924,7 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
             isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: nil,
-            lastActive: nil,
-            lastPreview: nil
+            lastActive: nil
         )
         var steeredTexts: [String] = []
         let harness = makeHarness(
@@ -10176,8 +10174,7 @@ extension AppStateForegroundLifecycleTests {
             isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: nil,
-            lastActive: nil,
-            lastPreview: nil
+            lastActive: nil
         )
         let harness = makeHarness(
             lifecycleOperations: ChatResumeLifecycleOperations(

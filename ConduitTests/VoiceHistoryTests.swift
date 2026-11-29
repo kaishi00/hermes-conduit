@@ -578,7 +578,7 @@ extension HermesVoiceGatewayTimeoutTests {
             BotProfile(
                 name: name, botTitle: nil, displayName: "", profileDescription: "", model: nil, provider: nil,
                 hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
-                canonicalSession: nil, lastActive: nil, lastPreview: nil
+                canonicalSession: nil, lastActive: nil
             )
         }
         var renamed = bot("nova")

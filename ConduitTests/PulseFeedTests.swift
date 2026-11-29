@@ -529,7 +529,7 @@ final class PulseFeedTests: XCTestCase {
         func bot(_ name: String, hidden: Bool = false) -> BotProfile {
             BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
                        provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: hidden, appearanceColor: nil,
-                       canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                       canonicalSession: nil, lastActive: nil)
         }
         let gate = PulseRosterGate()
         var operations = ChatResumeLifecycleOperations()

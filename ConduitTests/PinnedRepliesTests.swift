@@ -484,7 +484,7 @@ final class PinnedRepliesTests: XCTestCase {
         appState.forgetBotChatPinnedReplies(of: BotProfile(
             name: "helper", botTitle: nil, displayName: "", profileDescription: "", model: nil, provider: nil,
             hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
-            canonicalSession: nil, lastActive: nil, lastPreview: nil
+            canonicalSession: nil, lastActive: nil
         ))
 
         XCTAssertEqual(appState.activePinnedReplies.map(\.sessionID), ["chat-2"])
@@ -507,7 +507,7 @@ final class PinnedRepliesTests: XCTestCase {
         appState.forgetBotChatPinnedReplies(of: BotProfile(
             name: "helper", botTitle: nil, displayName: "", profileDescription: "", model: nil, provider: nil,
             hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
-            canonicalSession: nil, lastActive: nil, lastPreview: nil
+            canonicalSession: nil, lastActive: nil
         ))
 
         XCTAssertNil(appState.pinnedRepliesByProfile["work"])

@@ -16,7 +16,7 @@ final class BotCategoriesTests: XCTestCase {
         var bot = BotProfile(
             name: name, botTitle: nil, displayName: name, profileDescription: "", model: nil, provider: nil,
             hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
-            canonicalSession: nil, lastActive: nil, lastPreview: nil
+            canonicalSession: nil, lastActive: nil
         )
         bot.category = category
         return bot

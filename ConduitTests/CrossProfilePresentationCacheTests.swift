@@ -709,7 +709,7 @@ extension CrossProfilePresentationCacheTests {
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
         let raiden = BotProfile(name: "raiden", botTitle: nil, displayName: "Raiden", profileDescription: "", model: nil,
                                 provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-                                appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                                appearanceColor: nil, canonicalSession: nil, lastActive: nil)
         let chat = SessionSummary(id: "session-a", alternateIds: [], title: "Plans", model: "Hermes",
                                   updatedLabel: "now", profile: "default", source: .chat, isActive: false,
                                   isArchived: false, lineageRootId: nil)
@@ -1753,7 +1753,7 @@ extension CrossProfilePresentationCacheTests {
         func bot(_ name: String) -> BotProfile {
             BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
                        provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-                       appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                       appearanceColor: nil, canonicalSession: nil, lastActive: nil)
         }
         XCTAssertEqual(appState.combinedBotStatus(bot("atlas"), in: mac.id), .needsYou(1))
         XCTAssertEqual(appState.combinedBotChatWaits(bot("atlas"), in: mac.id).map(\.id), [item.id])
@@ -1973,7 +1973,7 @@ extension CrossProfilePresentationCacheTests {
         let (appState, mac, _, outgoing, _) = try await combinedDashboards(operations: operations)
         let raiden = BotProfile(name: "raiden", botTitle: nil, displayName: "Raiden", profileDescription: "", model: nil,
                                 provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-                                appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                                appearanceColor: nil, canonicalSession: nil, lastActive: nil)
         let violet = ProfileGlowRGB(red: 0.5, green: 0.2, blue: 0.9)
         let standIn = AppState.botColor(raiden, glow: nil)
         XCTAssertNil(appState.profileGlowColors()["raiden"], "this dashboard's pictures aren't in yet")
@@ -2350,10 +2350,10 @@ extension CrossProfilePresentationCacheTests {
         // Home or, before that, on its kept connection.
         let nahida = BotProfile(name: "nahida", botTitle: nil, displayName: "nahida", profileDescription: "", model: nil,
                                 provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-                                appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                                appearanceColor: nil, canonicalSession: nil, lastActive: nil)
         let titled = BotProfile(name: "nahida", botTitle: "Lesser Lord", displayName: "nahida", profileDescription: "", model: nil,
                                 provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-                                appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                                appearanceColor: nil, canonicalSession: nil, lastActive: nil)
         XCTAssertEqual(appState.farBotName("nahida", on: mac.id), "Nahida", "with no roster yet, its profile")
         kept.runtime.botRoster = [titled]
         XCTAssertEqual(appState.farBotName("nahida", on: mac.id), "Lesser Lord", "its kept connection's roster names it")
@@ -2497,7 +2497,7 @@ extension CrossProfilePresentationCacheTests {
         let atlas = BotProfile(name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
                                provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                                canonicalSession: BotCanonicalSession(id: "atlas-chat", resolvedID: nil, lastActive: nil, preview: nil),
-                               lastActive: nil, lastPreview: nil)
+                               lastActive: nil)
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas], avatars: [:], at: Date()
         )
@@ -2682,13 +2682,13 @@ extension CrossProfilePresentationCacheTests {
         let atlas = BotProfile(name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
                                provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                                canonicalSession: BotCanonicalSession(id: "atlas-chat", resolvedID: nil, lastActive: nil, preview: nil),
-                               lastActive: nil, lastPreview: nil)
+                               lastActive: nil)
         // Named by Bots Home's read of that dashboard only: its runtime has
         // no roster yet (never visited).
         let nova = BotProfile(name: "nova", botTitle: nil, displayName: "Nova", profileDescription: "", model: nil,
                               provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                               canonicalSession: BotCanonicalSession(id: "nova-stored", resolvedID: "nova-live", lastActive: nil, preview: nil),
-                              lastActive: nil, lastPreview: nil)
+                              lastActive: nil)
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas, nova], avatars: [:], at: Date()
         )
@@ -2763,7 +2763,7 @@ extension CrossProfilePresentationCacheTests {
         let atlas = BotProfile(name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
                                provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                                canonicalSession: BotCanonicalSession(id: "atlas-chat", resolvedID: nil, lastActive: nil, preview: nil),
-                               lastActive: nil, lastPreview: nil)
+                               lastActive: nil)
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas], avatars: [:], at: Date()
         )
@@ -2850,7 +2850,7 @@ extension CrossProfilePresentationCacheTests {
         let atlas = BotProfile(name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
                                provider: nil, hasAvatar: true, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                                canonicalSession: BotCanonicalSession(id: "atlas-chat", resolvedID: nil, lastActive: nil, preview: nil),
-                               lastActive: nil, lastPreview: nil)
+                               lastActive: nil)
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas], avatars: ["atlas": macAtlas, "default": macMain], at: Date()
         )
@@ -2879,7 +2879,7 @@ extension CrossProfilePresentationCacheTests {
         let nova = BotProfile(name: "Nova", botTitle: nil, displayName: "Nova", profileDescription: "", model: nil,
                               provider: nil, hasAvatar: true, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                               canonicalSession: BotCanonicalSession(id: "nova-chat", resolvedID: nil, lastActive: nil, preview: nil),
-                              lastActive: nil, lastPreview: nil)
+                              lastActive: nil)
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas, nova],
             avatars: ["atlas": macAtlas, "default": macMain, "nova": macNova], at: Date()
@@ -2955,7 +2955,7 @@ extension CrossProfilePresentationCacheTests {
         let atlas = BotProfile(name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
                                provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                                canonicalSession: BotCanonicalSession(id: "atlas-chat", resolvedID: nil, lastActive: nil, preview: nil),
-                               lastActive: nil, lastPreview: nil)
+                               lastActive: nil)
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas], avatars: [:], at: Date()
         )
@@ -3045,7 +3045,7 @@ extension CrossProfilePresentationCacheTests {
         // A registry naming a bot by another case picks the exact name.
         let upper = BotProfile(name: "Atlas", botTitle: nil, displayName: "Atlas Two", profileDescription: "", model: nil,
                                provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
-                               canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                               canonicalSession: nil, lastActive: nil)
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas, upper], avatars: [:], at: Date()
         )
@@ -3364,7 +3364,7 @@ extension CrossProfilePresentationCacheTests {
             BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
                        provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                        canonicalSession: BotCanonicalSession(id: chat, resolvedID: nil, lastActive: nil, preview: nil),
-                       lastActive: nil, lastPreview: nil)
+                       lastActive: nil)
         }
         let roster = appState.botRoster
         appState.botRoster = [chatBot("default", "c1")]
@@ -4033,7 +4033,7 @@ extension CrossProfilePresentationCacheTests {
         func bot(_ name: String, hidden: Bool = false) -> BotProfile {
             BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
                        provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: hidden,
-                       appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                       appearanceColor: nil, canonicalSession: nil, lastActive: nil)
         }
         appState.keptDashboardBotRosterReader = { client in
             XCTAssertTrue(client === outgoing, "read through the kept client")
@@ -4097,7 +4097,7 @@ extension CrossProfilePresentationCacheTests {
             BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
                        provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                        canonicalSession: BotCanonicalSession(id: chat, resolvedID: nil, lastActive: nil, preview: nil),
-                       lastActive: nil, lastPreview: nil)
+                       lastActive: nil)
         }
         let macRoster = appState.combinedDashboardBots[mac.id]
         appState.botRoster = [chatBot("furina", "c1"), bot("neuvillette")]
@@ -4703,12 +4703,12 @@ extension CrossProfilePresentationCacheTests {
                                      model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
                                      appearanceColor: nil,
                                      canonicalSession: BotCanonicalSession(id: "screen-atlas", resolvedID: nil, lastActive: nil, preview: nil),
-                                     lastActive: nil, lastPreview: nil)
+                                     lastActive: nil)
         let farAtlas = BotProfile(name: "atlas", botTitle: nil, displayName: "Far Atlas", profileDescription: "",
                                   model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
                                   appearanceColor: nil,
                                   canonicalSession: BotCanonicalSession(id: "far-atlas", resolvedID: nil, lastActive: nil, preview: nil),
-                                  lastActive: nil, lastPreview: nil)
+                                  lastActive: nil)
         appState.runtimeOnScreen.botRoster = [screenAtlas]
         kept.runtime.botRoster = [farAtlas]
         appState.activeSessionId = "far-w1"
@@ -4738,7 +4738,7 @@ extension CrossProfilePresentationCacheTests {
                                  model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
                                  appearanceColor: nil,
                                  canonicalSession: BotCanonicalSession(id: "delayed-chat", resolvedID: nil, lastActive: nil, preview: nil),
-                                 lastActive: nil, lastPreview: nil)
+                                 lastActive: nil)
         kept.runtime.botRoster = []
         appState.errorMessage = nil
         seen.nextRoster = [delayed]
@@ -5036,7 +5036,7 @@ extension CrossProfilePresentationCacheTests {
             name: "raiden", botTitle: nil, displayName: "raiden", profileDescription: "", model: nil,
             provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
             canonicalSession: BotCanonicalSession(id: "stored-raiden", resolvedID: nil, lastActive: nil, preview: nil),
-            lastActive: nil, lastPreview: nil
+            lastActive: nil
         )
         for id in [mac.id, third.id] {
             appState.combinedDashboardBots[id] = CombinedDashboardBots(
@@ -5184,7 +5184,7 @@ extension CrossProfilePresentationCacheTests {
         let atlas = BotProfile(name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
                                provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
                                canonicalSession: BotCanonicalSession(id: "far-atlas", resolvedID: nil, lastActive: nil, preview: nil),
-                               lastActive: nil, lastPreview: nil)
+                               lastActive: nil)
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas], avatars: [:], at: Date()
         )
@@ -5489,7 +5489,7 @@ extension CrossProfilePresentationCacheTests {
             name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
             provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
             canonicalSession: BotCanonicalSession(id: "old-atlas", resolvedID: nil, lastActive: nil, preview: nil),
-            lastActive: nil, lastPreview: nil
+            lastActive: nil
         )
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas], avatars: [:], at: Date()
@@ -6052,7 +6052,7 @@ extension CrossProfilePresentationCacheTests {
             model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: BotCanonicalSession(id: "atlas-chat", resolvedID: nil, lastActive: nil, preview: nil),
-            lastActive: nil, lastPreview: nil
+            lastActive: nil
         )
         let keptMacForBot = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
         appState.act(onRuntime: keptMacForBot.runtime) {
@@ -6819,7 +6819,7 @@ extension CrossProfilePresentationCacheTests {
             name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
             provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
             canonicalSession: BotCanonicalSession(id: "far-atlas", resolvedID: nil, lastActive: nil, preview: nil),
-            lastActive: nil, lastPreview: nil
+            lastActive: nil
         )
         appState.combinedDashboardBots[mac.id] = CombinedDashboardBots(
             client: ObjectIdentifier(outgoing), bots: [atlas], avatars: [:], at: Date()

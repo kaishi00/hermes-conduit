@@ -1766,8 +1766,7 @@ final class GroupChatSessionSafetyTests: XCTestCase {
             isHiddenByMeta: false,
             appearanceColor: nil,
             canonicalSession: nil,
-            lastActive: nil,
-            lastPreview: nil
+            lastActive: nil
         )
     }
 

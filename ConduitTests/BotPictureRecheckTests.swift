@@ -109,7 +109,7 @@ final class BotPictureRecheckTests: XCTestCase {
         _ = try appState.profileAppearanceStore.saveMirroredAvatar(png, for: "raiden", dashboardID: second)
         let raiden = BotProfile(name: "raiden", botTitle: nil, displayName: "Raiden", profileDescription: "", model: nil,
                                 provider: nil, hasAvatar: true, isPinned: false, isHiddenByMeta: false,
-                                appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                                appearanceColor: nil, canonicalSession: nil, lastActive: nil)
 
         appState.savedDashboardRegistry.activeDashboardID = second
         XCTAssertNotNil(appState.profileAvatarURLs["raiden"], "the switch loads that dashboard's copy")
