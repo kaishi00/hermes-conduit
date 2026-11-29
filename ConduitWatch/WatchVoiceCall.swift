@@ -155,8 +155,9 @@ final class WatchVoiceCall: ObservableObject {
     @Published private(set) var answersRing = false
     /// The bot the call screen shows, fixed at the start: the one tapped
     /// on Home, or else the hands-free profile's, first in the iPhone's
-    /// list then. None for a call from Hermes, which names its own bot, or
-    /// with a single bot.
+    /// list then. A call started before the iPhone's context arrived gets
+    /// it from the first context that does, and keeps it. None for a call
+    /// from Hermes, which names its own bot, or with a single bot.
     @Published private(set) var shownAgent: WatchPhoneContext.WatchAgent?
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var caption: String?
@@ -180,6 +181,10 @@ final class WatchVoiceCall: ObservableObject {
     /// The model's previous call when a new one was started, until the
     /// model begins the new one: until then, what it shows is old news.
     private var previousModelCall: UInt32?
+    /// The call started with no context from the iPhone at all, so the
+    /// first one to arrive fixes its bot. A context listing a single bot
+    /// fixes none: bars stay bars for the whole call.
+    private var awaitsContext = false
 
     init() {
         let stored = UserDefaults.standard.string(forKey: WatchVoiceEngine.storageKey).flatMap(WatchVoiceEngine.init(rawValue:))
@@ -198,12 +203,13 @@ final class WatchVoiceCall: ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// Only a call that names no bot, isn't a call from Hermes and shows
-    /// none yet: the bot shown never changes during a call.
+    /// Only a call that started before any context arrived, and only from
+    /// the first one: the bot shown never changes during a call.
     func fillShownAgent(from context: WatchPhoneContext?) {
-        guard isActive, !answersRing, callAgent == nil, shownAgent == nil,
-              let first = context?.agents?.first else { return }
-        shownAgent = first
+        guard awaitsContext, let context else { return }
+        awaitsContext = false
+        guard isActive, !answersRing, callAgent == nil, shownAgent == nil else { return }
+        shownAgent = context.agents?.first
     }
 
     /// A call is starting, running or ending.
@@ -237,6 +243,7 @@ final class WatchVoiceCall: ObservableObject {
         callAgent = ring == nil ? agent : nil
         answersRing = ring != nil
         shownAgent = ring == nil ? (agent ?? WatchLink.shared.phoneContext?.agents?.first) : nil
+        awaitsContext = ring == nil && agent == nil && WatchLink.shared.phoneContext == nil
         summaryDismissed = false
         liveSince = nil
         endedAt = nil
