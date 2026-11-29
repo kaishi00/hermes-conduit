@@ -650,6 +650,8 @@ extension AppState {
             noteKeptChatEvent(chat, sessionID: id)
             // A turn its message box didn't send: its message is read in (issue 3553).
             if case .messageStart = event, !wasRunning { noteTurnStartedElsewhere(inKeptChat: chat, sessionID: id) }
+            // A turn's end ends its read, so it never draws the next turn's message.
+            if wasRunning, !chat.isRunning { keptTurnElsewhereReads[ObjectIdentifier(chat.state)] = nil }
         }
         // Saved as its turn ends, and again for a completion that lands
         // after the turn's end (sessionBusy came first), whose final row
