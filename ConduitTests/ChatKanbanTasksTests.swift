@@ -59,4 +59,36 @@ final class ChatKanbanTasksTests: XCTestCase {
         XCTAssertEqual(ChatKanbanTasks.label([blocked, done]), "1 Kanban task blocked")
         XCTAssertEqual(ChatKanbanTasks.label([done]), "Kanban tasks finished")
     }
+
+    /// One line says the chat still works in the background, counting each
+    /// kind: its Kanban tasks and its background processes (desktop issue
+    /// 779, Eric 2026-11-29).
+    func testTheBackgroundWorkLineCountsTasksAndProcesses() {
+        let running = ChatKanbanTask(taskID: "a", title: "a", status: "running")
+        let blocked = ChatKanbanTask(taskID: "c", title: "c", status: "blocked")
+        let done = ChatKanbanTask(taskID: "d", title: "d", status: "done")
+
+        let both = ChatBackgroundWorkLine(tasks: [running, done], runningProcessCount: 1)
+        XCTAssertEqual(both.headline, "Working in the background")
+        XCTAssertEqual(both.details, ["1 Kanban task in progress", "1 background process"])
+        XCTAssertTrue(both.working)
+        XCTAssertFalse(both.settled)
+
+        let processesOnly = ChatBackgroundWorkLine(tasks: [], runningProcessCount: 2)
+        XCTAssertEqual(processesOnly.headline, "Working in the background")
+        XCTAssertEqual(processesOnly.details, ["2 background processes"])
+
+        // A blocked task alone is named and red, and can't be dismissed.
+        let stuck = ChatBackgroundWorkLine(tasks: [blocked], runningProcessCount: 0)
+        XCTAssertEqual(stuck.headline, "1 Kanban task blocked")
+        XCTAssertEqual(stuck.details, [])
+        XCTAssertFalse(stuck.working)
+        XCTAssertTrue(stuck.blocked)
+        XCTAssertFalse(stuck.settled)
+
+        let finished = ChatBackgroundWorkLine(tasks: [done], runningProcessCount: 0)
+        XCTAssertEqual(finished.headline, "Background work finished")
+        XCTAssertTrue(finished.settled)
+        XCTAssertFalse(finished.working)
+    }
 }

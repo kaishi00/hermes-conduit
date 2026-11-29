@@ -1,24 +1,27 @@
 //
-//  ChatKanbanTasksDock.swift
+//  ChatBackgroundWorkDock.swift
 //  Conduit
 //
-//  The Kanban tasks the open chat handed to the board (desktop issue 553):
-//  a line above the composer, "2 Kanban tasks in progress", drawn like the
-//  plan's, opening a sheet with a row per task (its lane, who has it, its
-//  board and, while it's blocked, why). A row opens the task over the chat,
-//  with Open in Tasks for the full board (desktop issue 593). Red while one
-//  is blocked; "Kanban tasks finished" once none is open, until the chat
-//  changes or × hides it.
+//  What the open chat still has running in the background, on one line
+//  above the composer (desktop issue 779, Eric 2026-11-29): "Working in the
+//  background · 5 Kanban tasks in progress · 1 background process",
+//  spinning while any of it runs, so a chat whose turn has ended never looks
+//  idle. It opens a sheet with the commands Hermes left running for the chat
+//  (each with Stop) and the cards it put on the Kanban board (desktop issue
+//  553), a row opening its task over the chat with Open in Tasks for the
+//  full board (desktop issue 593). Red while a task is blocked; "Background
+//  work finished" once nothing is open, until the chat changes or × hides
+//  it. Its delegate agents keep their own waiting line in the transcript.
 //
 
 import SwiftUI
 
-struct ChatKanbanTasksDock: View {
+struct ChatBackgroundWorkDock: View {
     let appState: AppState
     /// The open chat: another starts with none.
     let openChatID: String?
     /// The chat's turn is running: its end is read again, since that turn
-    /// may have put cards on the board.
+    /// may have put cards on the board or left a command running.
     let isBusy: Bool
     /// The chat shows (the app is active, the tab and the chat on screen).
     let isShowing: Bool
@@ -26,13 +29,16 @@ struct ChatKanbanTasksDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tasks: [ChatKanbanTask] = []
     @State private var seenOpen: Set<String> = []
+    /// The chat's background processes; empty when Hermes can't say.
+    @State private var processes: [BackgroundProcess] = []
     @State private var hidden = false
     @State private var showsSheet = false
 
-    private var anyOpen: Bool { tasks.contains(where: \.isOpen) }
-    private var anyBlocked: Bool { tasks.contains(where: \.isBlocked) }
+    private var line: ChatBackgroundWorkLine {
+        ChatBackgroundWorkLine(tasks: tasks, runningProcessCount: processes.filter(\.isRunning).count)
+    }
     /// Only over the chat it belongs to: not over a saved copy of another.
-    private var shows: Bool { !tasks.isEmpty && !hidden && isShowing }
+    private var shows: Bool { (!tasks.isEmpty || !processes.isEmpty) && !hidden && isShowing }
 
     var body: some View {
         Group {
@@ -43,69 +49,100 @@ struct ChatKanbanTasksDock: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 12)
         .padding(.bottom, shows ? 6 : 0)
-        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: tasks)
+        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: line)
         .onChange(of: openChatID) {
             tasks = []
             seenOpen = []
+            processes = []
             hidden = false
             showsSheet = false
         }
-        // A task that opens again (or a new one) shows the line again.
-        .onChange(of: anyOpen) { _, open in if open { hidden = false } }
+        // New work (a task that opens again, a new command) shows the line again.
+        .onChange(of: line.settled) { _, settled in if !settled { hidden = false } }
         // Read as the chat opens (mid-turn too) and as each turn ends, then
-        // every 15 s while a task is still open and the chat shows.
+        // every 15 s while something still runs and the chat shows.
         .task(id: "\(openChatID ?? "")|\(isBusy)|\(isShowing)") {
             guard openChatID != nil, isShowing else { return }
             repeat {
                 await read()
-                guard anyOpen else { return }
+                guard !line.settled else { return }
                 try? await Task.sleep(for: ChatKanbanTasks.refreshInterval)
             } while !Task.isCancelled
         }
         .sheet(isPresented: $showsSheet) {
-            ChatKanbanTasksSheet(appState: appState, tasks: tasks, canOpenInTasks: appState.canOpenChatKanbanTask) { taskID, board in
+            ChatBackgroundWorkSheet(
+                appState: appState,
+                tasks: tasks,
+                processes: processes,
+                canOpenInTasks: appState.canOpenChatKanbanTask,
+                reloadProcesses: { await readProcesses() }
+            ) { taskID, board in
                 showsSheet = false
                 appState.openChatKanbanTask(taskID: taskID, board: board)
             }
+            .environmentObject(appState)
         }
     }
 
     private func read() async {
+        await readTasks()
+        await readProcesses()
+    }
+
+    private func readTasks() async {
         let asked = openChatID
         guard let answer = await appState.loadOpenChatKanbanTasks(), !Task.isCancelled, openChatID == asked else { return }
         seenOpen.formUnion(answer.tasks.filter(\.isOpen).map(\.id))
         tasks = ChatKanbanTasks.shown(answer.tasks, seenOpen: seenOpen)
     }
 
+    /// A Hermes without `process.list` (nil) shows none.
+    private func readProcesses() async {
+        let asked = openChatID
+        let listed = await appState.loadBackgroundProcesses()
+        guard !Task.isCancelled, openChatID == asked else { return }
+        processes = listed ?? []
+    }
+
     private var strip: some View {
-        HStack(spacing: 4) {
+        let line = line
+        return HStack(spacing: 4) {
             Button {
                 Haptics.selection()
                 showsSheet = true
             } label: {
                 HStack(spacing: 8) {
-                    if anyOpen, !anyBlocked {
+                    if line.working {
                         ProgressView().controlSize(.small).accessibilityHidden(true)
                     } else {
-                        Image(systemName: anyBlocked ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                            .foregroundStyle(anyBlocked ? Color.red : Color.green)
+                        Image(systemName: line.blocked ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(line.blocked ? Color.red : Color.green)
                             .accessibilityHidden(true)
                     }
-                    Text(verbatim: ChatKanbanTasks.label(tasks))
-                        .scaledFont(.subheadline.weight(.semibold))
-                        .foregroundStyle(anyBlocked ? Color.red : Color.primary)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: line.headline)
+                            .scaledFont(.subheadline.weight(.semibold))
+                            .foregroundStyle(line.blocked && !line.working ? Color.red : Color.primary)
+                            .lineLimit(1)
+                        if !line.details.isEmpty {
+                            Text(verbatim: line.details.joined(separator: " · "))
+                                .scaledFont(.caption)
+                                .foregroundStyle(line.blocked ? Color.red : Color.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.up")
                         .scaledFont(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
+                .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableButtonStyle())
-            .accessibilityHint(Text(AppLocalization.string("Shows the chat’s Kanban tasks", table: .chat)))
-            if !anyOpen {
+            .accessibilityHint(Text(AppLocalization.string("Shows the chat’s background work", table: .chat)))
+            if line.settled {
                 Button {
                     hidden = true
                 } label: {
@@ -125,15 +162,20 @@ struct ChatKanbanTasksDock: View {
     }
 }
 
-/// Each of the chat's Kanban tasks, from its line. A row opens its task over
-/// the chat, on its own board, so reading it never leaves the conversation;
-/// the task's Open in Tasks goes on to the full board (desktop issue 593).
-private struct ChatKanbanTasksSheet: View {
+/// The chat's background work, from its line: the commands Hermes left
+/// running for it, each with Stop, and its Kanban tasks. A task's row opens
+/// it over the chat, on its own board, so reading it never leaves the
+/// conversation; the task's Open in Tasks goes on to the full board
+/// (desktop issue 593).
+private struct ChatBackgroundWorkSheet: View {
     let appState: AppState
     let tasks: [ChatKanbanTask]
+    let processes: [BackgroundProcess]
     /// Tasks shows this dashboard's boards: a far chat's tasks open here,
     /// on their own dashboard, but not there.
     let canOpenInTasks: Bool
+    /// Reads the processes again once one stopped.
+    let reloadProcesses: () async -> Void
     /// The task shown, by its id: a dependency opened from the chat's task
     /// too, with the board it is on.
     let openInTasks: (String, String) -> Void
@@ -147,22 +189,40 @@ private struct ChatKanbanTasksSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    ForEach(tasks) { task in
-                        Button { open(task) } label: { row(task) }
-                            .buttonStyle(.plain)
-                            .accessibilityHint(Text(AppLocalization.string("Opens the task here, over the chat", table: .chat)))
-                    }
-                } footer: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let failure {
-                            Text(verbatim: failure).foregroundStyle(.red)
+                if !processes.isEmpty {
+                    Section {
+                        ForEach(processes) { process in
+                            BackgroundProcessCard(process: process, reload: reloadProcesses)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                         }
-                        Text(AppLocalization.string("Cards this chat put on the Kanban board. Hermes’ workers run them in the background.", table: .chat))
+                    } header: {
+                        Text(AppLocalization.string("Background processes", table: .chat))
+                    } footer: {
+                        Text(AppLocalization.string("Started by Hermes for this chat. They keep running until they finish or you stop them.", table: .chat))
+                    }
+                }
+                if !tasks.isEmpty {
+                    Section {
+                        ForEach(tasks) { task in
+                            Button { open(task) } label: { row(task) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint(Text(AppLocalization.string("Opens the task here, over the chat", table: .chat)))
+                        }
+                    } header: {
+                        Text(verbatim: ChatKanbanTasks.label(tasks))
+                    } footer: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let failure {
+                                Text(verbatim: failure).foregroundStyle(.red)
+                            }
+                            Text(AppLocalization.string("Cards this chat put on the Kanban board. Hermes’ workers run them in the background.", table: .chat))
+                        }
                     }
                 }
             }
-            .navigationTitle(Text(verbatim: ChatKanbanTasks.label(tasks)))
+            .navigationTitle(Text(AppLocalization.string("Background work", table: .chat)))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
