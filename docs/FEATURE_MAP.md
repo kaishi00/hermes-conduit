@@ -8758,6 +8758,38 @@ allowlist sections
 
 **Checked:** 2026-11-26, #3338 (added with notifier #1098: the relay allowlist, issue 156)
 
+## This iPhone's relay registration
+
+The installation Conduit registers at the push relay when notifications are
+turned on, which every host pairing hangs off, and what happens when the relay
+no longer knows it.
+
+**Siblings:** turning notifications on and off (Settings > Notifications, the
+Finish setup card) · the push token sent again when it changes · the automatic
+pairing on connect (see Notifications: every device a profile notifies) ·
+Settings > Notifications' Push relay line and its errors · the relay's
+`/v1/meta`, its 401 `unauthorized` and why it drops an installation (Apple says
+the token is gone, a proven registration with the same token, a full relay's
+reclaim) · the plugin's refusal pause and `status`' "Pair Conduit again" · the
+relay's answer at its bare address · end-to-end keys and the Watch, PushKit and
+location tokens a registration carries
+
+**Desktop app:** not applicable: the desktop registers no relay installation; its notifications come over the dashboard.
+
+**Code**
+- App: `Conduit/Services/PushNotificationService.swift` (register, updateRegistration, refreshMeta, relayForgotCredential, registerAgainAfterRelayForgot, forgottenInstallationID, relayForgotRegistrationNotice), `Conduit/ConduitApp.swift` (onRegisteredAgain), `Conduit/Services/AppState+NotifierPluginUpdate.swift` (pairAutomatically: pairing with the new installation, removing the forgotten one), `Conduit/Views/AuxiliaryViews.swift` (the Push relay line)
+- Relay: `notifier/relay/src/server.mjs` (`/healthz`, `/v1/meta`, deactivateInstallationForToken, retireOtherInstallations), `notifier/relay/src/store.mjs` (reclaimInactiveInstallation)
+- Plugin: `notifier/client.py` (_refused, push_failure_reason)
+
+**Rulings**
+- When the relay itself answers this iPhone's credential 401 `unauthorized`, Conduit registers again by itself, once a launch, rather than leaving turning notifications off and on as the only way back; each profile then pairs with the new installation on its own, and the forgotten one's pairing is removed so calls ring the new one. A 401 without the relay's body (something in front of it) changes nothing. While the relay doesn't know this iPhone, Settings says so, never "Couldn't reach the push relay", which read as an outage (2026-11-29, a Reddit report of a relay that looked down for good).
+
+**Open gaps**
+- The forgotten installation is remembered for that launch only: a profile whose host doesn't connect before Conduit closes keeps the old pairing beside the new one (its notifications still arrive through the new one).
+- The relay's bare address answers 404 `not_found`, so a browser check reads as down; `/healthz` is the health check.
+
+**Checked:** 2026-11-29, #PRNUM (added: registering again when the relay forgets this iPhone)
+
 ## Pairing a computer
 
 Conduit for desktop on Mac, Windows and Linux (hermes-conduit-desktop) signs in by scanning its

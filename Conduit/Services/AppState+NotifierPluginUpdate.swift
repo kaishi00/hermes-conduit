@@ -421,9 +421,20 @@ extension AppState {
             // nothing either way.
             forgetRelayGatewayID(for: dashboardID, profile: profile)
         }
-        guard pairing == .unpaired || (besideOthers && pairing == .otherDevice) else { return }
+        // A profile paired only with the installation the relay forgot
+        // (Conduit registered again this launch) pairs here with an older
+        // plugin too: moving it off a device nothing reaches loses nothing.
+        let forgotten = PushNotificationService.shared.forgottenInstallationID
+        let pairedWithForgotten = forgotten != nil && status["installation_id"] as? String == forgotten
+        guard pairing == .unpaired || (pairing == .otherDevice && (besideOthers || pairedWithForgotten)) else { return }
         do {
             try await pairProfile(profile, bridge: bridge, dashboardID: dashboardID, automatically: true)
+            // Registered again because the relay forgot this iPhone: the old
+            // installation's pairing goes, so the new one rings for calls
+            // if the old one did. Not paired with it here: nothing to do.
+            if besideOthers, let forgotten, forgotten != installationID {
+                _ = try? await removePairedDevice(forgotten, profile: profile)
+            }
         } catch DashboardTicketBridgeError.notReady {
             // Another notification change was running: a later refresh tries
             // again. Other failures (a removed device's refusal among them)
