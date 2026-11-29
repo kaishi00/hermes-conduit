@@ -12,6 +12,7 @@ import SwiftUI
 
 struct WatchCallView: View {
     @EnvironmentObject private var call: WatchVoiceCall
+    @EnvironmentObject private var link: WatchLink
 
     var body: some View {
         Group {
@@ -42,9 +43,11 @@ struct WatchCallView: View {
         }
     }
 
-    /// The voice's name, or the iPhone's while it has the call.
+    /// The bot's name (the voice's without a list of bots), or the
+    /// iPhone's while it has the call.
     private var title: String {
-        call.phase == .onPhone ? String(localized: "iPhone") : call.callEngine.title
+        if call.phase == .onPhone { return String(localized: "iPhone") }
+        return call.shownAgent(in: link.phoneContext)?.name ?? call.callEngine.title
     }
 
     /// Up while a job's request waits for an answer; only Approve or Deny
@@ -61,6 +64,7 @@ struct WatchCallView: View {
 /// state with the jobs and the call's clock, then Mute and End.
 struct WatchCallControls: View {
     @EnvironmentObject private var call: WatchVoiceCall
+    @EnvironmentObject private var link: WatchLink
 
     var body: some View {
         VStack(spacing: 4) {
@@ -89,11 +93,19 @@ struct WatchCallControls: View {
         let button = Button {
             call.tap()
         } label: {
-            WatchLevelBars(mood: mood)
-                .frame(height: 26)
-                // A full-size tap target around the shorter bars.
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            Group {
+                // The bot's face in its state ring, as in CarPlay; the
+                // level bars without a list of bots.
+                if let agent = call.shownAgent(in: link.phoneContext) {
+                    WatchAgentRing(agent: agent, mood: mood, size: 34)
+                } else {
+                    WatchLevelBars(mood: mood)
+                        .frame(height: 26)
+                }
+            }
+            // A full-size tap target around the shorter bars.
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!tapDoesSomething)

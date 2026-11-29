@@ -579,6 +579,8 @@ extension AppState {
     private func persistKnownProfiles(_ names: [String]) {
         // The other combined dashboards' follow the one on screen's.
         persistSiriCombinedProfiles()
+        // The Watch's Home lists them too (sent only when its list changed).
+        shareWatchCallVoices()
         guard defaults.stringArray(forKey: knownProfilesKey) != names else { return }
         defaults.set(names, forKey: knownProfilesKey)
         persistSiriProfileNames()
@@ -594,6 +596,8 @@ extension AppState {
         guard defaults.dictionary(forKey: knownProfileNamesKey) as? [String: String] != names else { return }
         defaults.set(names, forKey: knownProfileNamesKey)
         refreshSiriProfileShortcuts()
+        // The Watch's Home names the bots too.
+        shareWatchCallVoices()
     }
 
     /// The other combined dashboards' profiles for Siri's profile phrases

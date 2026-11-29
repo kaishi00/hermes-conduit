@@ -2,8 +2,9 @@
 //  WatchHomeView.swift
 //  Conduit Watch
 //
-//  The home screen: the V2 voice button to talk to Hermes, the voice it
-//  will use, and settings.
+//  The home screen: the V2 voice button to talk to Hermes, or with
+//  several bots on the iPhone's dashboard a short list of their faces to
+//  call (Eric, 2026-11-29); the voice it will use, and settings.
 //
 
 import SwiftUI
@@ -21,9 +22,13 @@ struct WatchHomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 10) {
-                startButton
-                Text("Talk to Hermes")
-                    .font(.headline)
+                if let agents = link.phoneContext?.agents, agents.count > 1 {
+                    agentList(agents)
+                } else {
+                    startButton
+                    Text("Talk to Hermes")
+                        .font(.headline)
+                }
                 NavigationLink {
                     WatchEnginePicker()
                 } label: {
@@ -85,6 +90,44 @@ struct WatchHomeView: View {
             return Text("Calls from the Watch don't work on watchOS 10. Talk to Hermes in Conduit on your iPhone, which rings for calls from Hermes too.")
         }
         return Text("Calls from the Watch don't work on watchOS 10. Talk to Hermes in Conduit on your iPhone.")
+    }
+
+    /// The bots to call, the hands-free profile's first: a tap calls
+    /// that bot, and double tap calls the first.
+    private func agentList(_ agents: [WatchPhoneContext.WatchAgent]) -> some View {
+        VStack(spacing: 6) {
+            ForEach(Array(agents.enumerated()), id: \.element.id) { index, agent in
+                let row = Button {
+                    call.start(agent: agent)
+                } label: {
+                    HStack(spacing: 10) {
+                        WatchAgentPicture(agent: agent, size: index == 0 ? 40 : 34)
+                        Text(verbatim: agent.name)
+                            .font(index == 0 ? .headline : .body.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                        Image(systemName: "phone.fill")
+                            .font(.footnote)
+                            .foregroundStyle(accent)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(WatchCard())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Call \(agent.name)"))
+                if index == 0 {
+                    if #available(watchOS 11, *) {
+                        row.handGestureShortcut(.primaryAction)
+                    } else {
+                        row
+                    }
+                } else {
+                    row
+                }
+            }
+        }
     }
 
     @ViewBuilder

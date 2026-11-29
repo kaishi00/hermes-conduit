@@ -147,6 +147,12 @@ final class WatchVoiceCall: ObservableObject {
     /// The engine of the call on screen, which a change of `engine` during
     /// the call doesn't move.
     @Published private(set) var callEngine: WatchVoiceEngine
+    /// The bot tapped on Home for the call on screen; nil for the
+    /// hands-free profile (the Watch's button, call on open, Siri, a call
+    /// from Hermes).
+    @Published private(set) var callAgent: WatchPhoneContext.WatchAgent?
+    /// The call answers a call from Hermes, which names its own bot.
+    @Published private(set) var answersRing = false
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var caption: String?
     @Published private(set) var transcript: [WatchVoiceWire.DirectTurn] = []
@@ -204,9 +210,13 @@ final class WatchVoiceCall: ObservableObject {
     /// the iPhone opens it with. `answer`: where its session comes through
     /// the relay, with the call id and engine the start sent to the iPhone
     /// named.
-    func start(ring: String? = nil, answer: HermesRingAnswer? = nil, engine chosen: WatchVoiceEngine? = nil) {
+    /// `agent`: the bot tapped on Home, which the iPhone sets the call up
+    /// for; nil for the hands-free profile.
+    func start(ring: String? = nil, answer: HermesRingAnswer? = nil, engine chosen: WatchVoiceEngine? = nil, agent: WatchPhoneContext.WatchAgent? = nil) {
         guard !isActive else { return }
         callEngine = chosen ?? engine
+        callAgent = ring == nil ? agent : nil
+        answersRing = ring != nil
         summaryDismissed = false
         liveSince = nil
         endedAt = nil
@@ -223,13 +233,23 @@ final class WatchVoiceCall: ObservableObject {
         }
         phase = .preparing
         previousModelCall = modelCallID
+        let profile = callAgent?.profile
         switch callEngine {
-        case .geminiLive: Task { await direct.start(engine: .gemini, ring: ring, answer: answer) }
-        case .qwenLive: Task { await direct.start(engine: .qwen, ring: ring, answer: answer) }
-        case .grokLive: Task { await direct.start(engine: .grok, ring: ring, answer: answer) }
-        case .localLive: Task { await direct.start(engine: .localLive, ring: ring, answer: answer) }
-        case .gptLive: Task { await bridge.start(ring: ring, answer: answer) }
+        case .geminiLive: Task { await direct.start(engine: .gemini, ring: ring, answer: answer, profile: profile) }
+        case .qwenLive: Task { await direct.start(engine: .qwen, ring: ring, answer: answer, profile: profile) }
+        case .grokLive: Task { await direct.start(engine: .grok, ring: ring, answer: answer, profile: profile) }
+        case .localLive: Task { await direct.start(engine: .localLive, ring: ring, answer: answer, profile: profile) }
+        case .gptLive: Task { await bridge.start(ring: ring, answer: answer, profile: profile) }
         }
+    }
+
+    /// The bot the call screen shows: the one tapped on Home, or else the
+    /// hands-free profile's, first in the iPhone's list. None for a call
+    /// from Hermes, which names its own bot, or with a single bot.
+    func shownAgent(in context: WatchPhoneContext?) -> WatchPhoneContext.WatchAgent? {
+        if let callAgent { return callAgent }
+        guard !answersRing else { return nil }
+        return context?.agents?.first
     }
 
     /// Watch calls can get a network here: not on watchOS 10 (#1346),

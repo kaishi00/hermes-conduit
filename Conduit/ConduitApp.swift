@@ -454,6 +454,14 @@ struct ConduitApp: App {
             .task(id: appState.activeDashboardID) {
                 appState.shareWatchCallVoices()
             }
+            // And when a bot's picture changes: the Watch's Home shows it.
+            .task {
+                let changes = appState.$profileAvatarURLs.dropFirst()
+                    .debounce(for: .milliseconds(600), scheduler: RunLoop.main)
+                for await _ in changes.values {
+                    appState.shareWatchCallVoices()
+                }
+            }
 #if DEBUG
             .modifier(WidgetLaunchUITestFixture.modifier(appState: appState))
             .modifier(ScreenshotCallFixtureModifier(appState: appState))

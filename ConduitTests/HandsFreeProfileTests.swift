@@ -7,6 +7,7 @@
 //  switching, and a choice the dashboard no longer has follows the iPhone.
 //
 
+import UIKit
 import XCTest
 @testable import Conduit
 
@@ -44,6 +45,62 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(profile(answers: true, caller: "PERSONAL"), "Personal", "in the dashboard's spelling")
         XCTAssertEqual(profile(answers: true, caller: nil), "work", "a push naming none is the iPhone's")
         XCTAssertEqual(profile(answers: true, caller: "default", onActive: false), "work", "another dashboard's caller")
+    }
+
+    func testABotTappedOnTheWatchStartsItsCallOnThatBot() {
+        let profiles = ["default", "work", "Personal"]
+        XCTAssertEqual(AppState.watchChosenProfile("personal", profiles: profiles), "Personal", "the dashboard's spelling")
+        XCTAssertNil(AppState.watchChosenProfile("gone", profiles: profiles), "a bot the dashboard dropped: the hands-free profile")
+        XCTAssertNil(AppState.watchChosenProfile(nil, profiles: profiles))
+        XCTAssertNil(AppState.watchChosenProfile("  ", profiles: profiles))
+        XCTAssertEqual(AppState.watchChosenProfile("work", profiles: []), "work", "kept until the list has loaded")
+        let chosen = AppState.watchChosenProfile("default", profiles: profiles)
+        XCTAssertEqual(AppState.watchCallProfile(answers: false, callerProfile: nil, callerOnActiveDashboard: false,
+                                                 handsFree: chosen ?? "Personal", active: "work", profiles: profiles),
+                       "default")
+    }
+
+    func testTheWatchListsTheBotsWithTheHandsFreeOneFirst() {
+        XCTAssertEqual(AppState.watchAgentOrder(profiles: ["default", "work", "Personal"], first: "personal"),
+                       ["Personal", "default", "work"])
+        XCTAssertEqual(AppState.watchAgentOrder(profiles: ["default", "work"], first: "gone"), ["default", "work"])
+    }
+
+    func testTheWatchsBotPicturesStayWithinTheContextsBudget() {
+        let agents = [
+            WatchPhoneContext.WatchAgent(profile: "a", name: "A", picture: Data(count: 30)),
+            WatchPhoneContext.WatchAgent(profile: "b", name: "B", picture: Data(count: 30)),
+            WatchPhoneContext.WatchAgent(profile: "c", name: "C"),
+            WatchPhoneContext.WatchAgent(profile: "d", name: "D", picture: Data(count: 10)),
+        ]
+        let kept = AppState.watchAgentsWithinBudget(agents, budget: 45)
+        XCTAssertEqual(kept.map { $0.picture?.count }, [30, nil, nil, 10], "in list order, the rest show their initial")
+        XCTAssertEqual(kept.map(\.name), ["A", "B", "C", "D"])
+    }
+
+    func testTheWatchsBotPictureIsASmallSquare() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("watch-agent-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 300), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 600, height: 300))
+        }
+        try XCTUnwrap(wide.pngData()).write(to: url)
+        let data = try XCTUnwrap(AppState.watchAgentPicture(at: url))
+        let image = try XCTUnwrap(UIImage(data: data))
+        XCTAssertEqual(image.size.width * image.scale, CGFloat(WatchPhoneContext.WatchAgent.pictureSide))
+        XCTAssertEqual(image.size.height * image.scale, CGFloat(WatchPhoneContext.WatchAgent.pictureSide))
+        XCTAssertLessThan(data.count, 8_000)
+        XCTAssertNil(AppState.watchAgentPicture(at: url.deletingLastPathComponent().appendingPathComponent("missing.png")))
+    }
+
+    func testTheWatchsBotsSurviveTheContextAndAnOlderOneHasNone() throws {
+        var context = WatchPhoneContext(voices: [:], callsRing: false)
+        XCTAssertNil(WatchPhoneContext.decode(context.encoded())?.agents)
+        context.agents = [.init(profile: "work", name: "Yelan", picture: Data([1, 2, 3])), .init(profile: "default", name: "Hermes")]
+        XCTAssertEqual(WatchPhoneContext.decode(context.encoded())?.agents, context.agents)
     }
 
     func testASwitchOnTheIPhoneEndsAWatchCallOnAnotherProfile() {

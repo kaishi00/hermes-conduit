@@ -164,7 +164,7 @@ final class WatchDirectBroker {
         // Watch's now.
         if let ring = message.watchCallRing { HermesNativeCalls.shared.startedOnWatch(ringID: ring) }
         switch message {
-        case .directStart(let id, let version, let ring, let requestedProvider):
+        case .directStart(let id, let version, let ring, let requestedProvider, let profile):
             guard version == WatchVoiceWire.version else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
@@ -181,7 +181,7 @@ final class WatchDirectBroker {
             if let preparing, preparing.callID == id {
                 task = preparing.task
             } else {
-                task = Task { await self.prepare(id, ring: ring, provider: provider) }
+                task = Task { await self.prepare(id, ring: ring, provider: provider, profile: profile) }
                 preparing = (id, task)
             }
             Task {
@@ -190,7 +190,7 @@ final class WatchDirectBroker {
                 if self.preparing?.callID == id { self.preparing = nil }
                 end()
             }
-        case .bridgeStart(let id, let version, let engine, let ring):
+        case .bridgeStart(let id, let version, let engine, let ring, let profile):
             guard version == WatchVoiceWire.version else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
@@ -208,7 +208,7 @@ final class WatchDirectBroker {
             if let preparing, preparing.callID == id {
                 task = preparing.task
             } else {
-                task = Task { await self.prepareBridge(id, engine: engine, ring: ring) }
+                task = Task { await self.prepareBridge(id, engine: engine, ring: ring, profile: profile) }
                 preparing = (id, task)
             }
             Task {
@@ -217,7 +217,7 @@ final class WatchDirectBroker {
                 if self.preparing?.callID == id { self.preparing = nil }
                 end()
             }
-        case .grokStart(let id, let version, let ring):
+        case .grokStart(let id, let version, let ring, let profile):
             guard version == WatchVoiceWire.version else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
@@ -231,7 +231,7 @@ final class WatchDirectBroker {
             if let preparing, preparing.callID == id {
                 task = preparing.task
             } else {
-                task = Task { await self.prepareGrok(id, ring: ring) }
+                task = Task { await self.prepareGrok(id, ring: ring, profile: profile) }
                 preparing = (id, task)
             }
             Task {
@@ -240,7 +240,7 @@ final class WatchDirectBroker {
                 if self.preparing?.callID == id { self.preparing = nil }
                 end()
             }
-        case .localLiveStart(let id, let version, let ring):
+        case .localLiveStart(let id, let version, let ring, let profile):
             guard version == WatchVoiceWire.version else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
@@ -250,7 +250,7 @@ final class WatchDirectBroker {
             if let preparing, preparing.callID == id {
                 task = preparing.task
             } else {
-                task = Task { await self.prepareLocalLive(id, ring: ring) }
+                task = Task { await self.prepareLocalLive(id, ring: ring, profile: profile) }
                 preparing = (id, task)
             }
             Task {
@@ -365,7 +365,7 @@ final class WatchDirectBroker {
         return nil
     }
 
-    private func prepare(_ id: UInt32, ring: String? = nil, provider: DirectLiveProvider = .gemini) async -> WatchVoiceWire.Message {
+    private func prepare(_ id: UInt32, ring: String? = nil, provider: DirectLiveProvider = .gemini, profile: String? = nil) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -394,7 +394,7 @@ final class WatchDirectBroker {
         var planned: WatchDirectConnection?
         let startedOn = appState.activeDashboardID
         do {
-            let plan = try await appState.prepareWatchDirectCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, provider: provider)
+            let plan = try await appState.prepareWatchDirectCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, provider: provider, profile: profile)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             planned = plan.connection
             guard appState.watchConnectionIsCurrent(plan.connection) else {
@@ -501,7 +501,7 @@ final class WatchDirectBroker {
     /// opens the host's audio bridge, with jobs for GPT-Live's delegations
     /// as the user allows and web_search for when they don't. Nothing else
     /// runs here until the call ends.
-    private func prepareBridge(_ id: UInt32, engine: String, ring: String? = nil) async -> WatchVoiceWire.Message {
+    private func prepareBridge(_ id: UInt32, engine: String, ring: String? = nil, profile: String? = nil) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -527,7 +527,7 @@ final class WatchDirectBroker {
         var planned: WatchDirectConnection?
         let startedOn = appState.activeDashboardID
         do {
-            let plan = try await appState.prepareWatchBridgeCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) })
+            let plan = try await appState.prepareWatchBridgeCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, profile: profile)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             planned = plan.connection
             guard appState.watchConnectionIsCurrent(plan.connection) else {
@@ -622,7 +622,7 @@ final class WatchDirectBroker {
     /// the host's sign-in) and carries the call's lookups and jobs. The
     /// Watch runs the conversation as it runs Gemini's, so its tools and
     /// polls come here as a Gemini call's do.
-    private func prepareGrok(_ id: UInt32, ring: String? = nil) async -> WatchVoiceWire.Message {
+    private func prepareGrok(_ id: UInt32, ring: String? = nil, profile: String? = nil) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -648,7 +648,7 @@ final class WatchDirectBroker {
         var planned: WatchDirectConnection?
         let startedOn = appState.activeDashboardID
         do {
-            let plan = try await appState.prepareWatchGrokCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) })
+            let plan = try await appState.prepareWatchGrokCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, profile: profile)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             planned = plan.connection
             guard appState.watchConnectionIsCurrent(plan.connection) else {
@@ -757,7 +757,7 @@ final class WatchDirectBroker {
     /// speech server and runs the server's turns in a Hermes chat, as the
     /// phone's Local Live call runs them. The grant needs a tool; the call
     /// never uses it.
-    private func prepareLocalLive(_ id: UInt32, ring: String? = nil) async -> WatchVoiceWire.Message {
+    private func prepareLocalLive(_ id: UInt32, ring: String? = nil, profile: String? = nil) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -782,7 +782,7 @@ final class WatchDirectBroker {
         var planned: WatchDirectConnection?
         let startedOn = appState.activeDashboardID
         do {
-            let plan = try await appState.prepareWatchLocalLiveCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) })
+            let plan = try await appState.prepareWatchLocalLiveCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, profile: profile)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             planned = plan.connection
             guard appState.watchConnectionIsCurrent(plan.connection) else {

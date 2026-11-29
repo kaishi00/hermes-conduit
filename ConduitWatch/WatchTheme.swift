@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 extension Color {
     /// Conduit's listening blue (`conduitAura` on the iPhone).
@@ -219,5 +220,98 @@ struct WatchLevelBars: View {
         let swing = motion.amplitude * 8
         let ripple = 0.6 * sin(time * motion.speed * 2 + position * 9) + 0.4 * sin(time * motion.speed * 3.1 + position * 23)
         return CGFloat(max(0.06, min(1, arch + ripple * swing * arch)))
+    }
+}
+
+// MARK: - Bot face
+
+/// A bot's picture as a circle, or its initial on the accent when it has
+/// none (WatchPhoneContext.WatchAgent).
+struct WatchAgentPicture: View {
+    let agent: WatchPhoneContext.WatchAgent
+    var size: CGFloat = 36
+
+    @Environment(\.watchAccent) private var accent
+
+    var body: some View {
+        Group {
+            if let data = agent.picture, let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Text(verbatim: String(agent.name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
+                    .font(.system(size: size * 0.45, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.black.opacity(0.82))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(accent)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+}
+
+/// The call's bot in a state ring, as in CarPlay: blue while it listens or
+/// sets up, the accent while it speaks, amber when the call needs the user,
+/// grey muted or ending. The ring breathes with the mood where the level
+/// bars would move, and stays still where they would.
+struct WatchAgentRing: View {
+    let agent: WatchPhoneContext.WatchAgent
+    let mood: WatchLevelBars.Mood
+    var size: CGFloat = 44
+
+    @Environment(\.watchAccent) private var accent
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var tint: Color {
+        switch mood {
+        case .working, .listening: return .watchAura
+        case .speaking: return accent
+        case .muted, .done: return .gray
+        case .attention: return .watchAttention
+        }
+    }
+
+    /// How far the ring swells and how fast, as the bars' motion.
+    private var motion: (amplitude: Double, speed: Double) {
+        switch mood {
+        case .working: return (0.5, 1.4)
+        case .listening: return (0.35, 1.9)
+        case .speaking: return (1, 4.6)
+        case .attention: return (0.2, 1)
+        case .muted, .done: return (0, 0)
+        }
+    }
+
+    private var moves: Bool {
+        let process = ProcessInfo.processInfo
+        return motion.amplitude > 0 && !isLuminanceReduced && !reduceMotion
+            && !process.isLowPowerModeEnabled && process.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !moves)) { context in
+            let t = moves ? context.date.timeIntervalSinceReferenceDate : 0
+            let swell = moves ? motion.amplitude * (0.5 + 0.5 * sin(t * motion.speed * 2)) : 0
+            ZStack {
+                if !isLuminanceReduced {
+                    Circle()
+                        .fill(tint.opacity(0.22 + 0.18 * swell))
+                        .blur(radius: 10)
+                        .frame(width: size + 10 + 8 * swell, height: size + 10 + 8 * swell)
+                }
+                Circle()
+                    .strokeBorder(tint, lineWidth: 2.5 + 1.5 * swell)
+                    .frame(width: size + 8, height: size + 8)
+                WatchAgentPicture(agent: agent, size: size)
+                    .opacity(mood == .done ? 0.6 : 1)
+            }
+            .frame(width: size + 18, height: size + 18)
+        }
+        .animation(.easeInOut(duration: 0.4), value: mood)
+        .accessibilityHidden(true)
     }
 }
