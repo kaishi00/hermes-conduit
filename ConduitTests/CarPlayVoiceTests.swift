@@ -224,7 +224,7 @@ final class CarPlayVoiceTemplateFactoryTests: XCTestCase {
         let liveMuted = CarPlayVoiceControls(isClassic: false, isMicrophoneMuted: true)
         XCTAssertEqual(CarPlayVoiceButton.buttons(for: .ready, controls: classic), [.listen, .home])
         XCTAssertEqual(CarPlayVoiceButton.buttons(for: .ready, controls: liveMuted), [.listen, .home])
-        XCTAssertEqual(CarPlayVoiceButton.buttons(for: .error, controls: liveMuted), [.listen, .home], "Home is how the driver leaves a failed call")
+        XCTAssertEqual(CarPlayVoiceButton.buttons(for: .error, controls: liveMuted), [.listen, .home], "Browse is how the driver leaves a failed call")
         XCTAssertEqual(CarPlayVoiceButton.buttons(for: .listening, controls: classic), [.mute, .end])
         XCTAssertEqual(CarPlayVoiceButton.buttons(for: .responding, controls: liveMuted), [.unmute, .end])
         let classicPaused = CarPlayVoiceControls(isClassic: true, isMicrophoneMuted: true)
@@ -3578,6 +3578,27 @@ extension CarPlayVoiceCoordinatorTests {
         XCTAssertFalse(running.controller.hasLiveVoiceSession, "closing the voice screen mid-turn ends the conversation")
         XCTAssertEqual(running.spy.dismissCount, 0)
         running.coordinator.handleDisconnect()
+    }
+
+    /// A Browse that lands while new controls replace the voice screen
+    /// mid-turn still sees the turn, and does nothing.
+    func testBrowseDuringAReplacementMidTurnDoesNothing() async throws {
+        let harness = makeHarness()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        harness.coordinator.handleControllerState(.listening)
+        harness.spy.completesImmediately = false
+        var changed = harness.coordinator.controls
+        changed.isMicrophoneMuted.toggle()
+        harness.coordinator.updateControls(changed)
+
+        harness.coordinator.showHome(tab: .jobs)
+        XCTAssertFalse(harness.coordinator.isBrowsing, "the replacement opens on Listening")
+        XCTAssertEqual(harness.coordinator.pendingPresentationState, .listening)
+        harness.spy.completeParkedInstall(success: true, error: nil)
+        await harness.coordinator.waitForPresentation()
+        XCTAssertTrue(harness.coordinator.isTemplatePresented)
+        XCTAssertNil(harness.coordinator.selectedTab)
     }
 
     /// Conduit's own dismissals never count as the car's ✕.

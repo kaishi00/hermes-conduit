@@ -751,7 +751,10 @@ final class CarPlayVoiceCoordinator {
     private func reinstallVoiceTemplate() {
         let shown = shownState ?? .ready
         let previous = template.map { PresentedTemplate(template: $0, controls: templateControls, shownState: shown) }
-        pendingPresentationState = nil
+        // Kept as the state the car shows while the replacement is on its
+        // way, so a Browse queued meanwhile still sees a running turn. The
+        // new template opens on it, so it isn't activated twice.
+        pendingPresentationState = shown
         lastActivatedState = nil
         installVoiceTemplate(presenting: shown, replacing: previous)
     }
