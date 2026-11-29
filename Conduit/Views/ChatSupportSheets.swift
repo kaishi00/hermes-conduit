@@ -496,7 +496,7 @@ private struct DelegateAgentCard: View {
 
 /// One background process Hermes runs for the chat: its command, how long
 /// it has run, its newest output, and Stop.
-private struct BackgroundProcessCard: View {
+struct BackgroundProcessCard: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
     let process: BackgroundProcess
