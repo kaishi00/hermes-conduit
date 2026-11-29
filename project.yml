@@ -232,6 +232,7 @@ targets:
           - "Location/**"
           - "ShareDraft/**"
           - "Usage/**"
+          - "Markdown/**"
       # Notifications in the App Language (#1144): the app's catalog,
       # resolved through NotificationLocalization.swift.
       - path: Conduit/Localizable.xcstrings
@@ -278,6 +279,7 @@ targets:
           - "Notifications/**"
           - "Approvals/**"
           - "Usage/**"
+          - "Markdown/**"
     # Maps lookups the host asks this iPhone for run on MapKit
     # (Shared/Location/MapsEngine.swift, designs/maps-v1-contract.md).
     dependencies:
@@ -306,6 +308,8 @@ targets:
       - path: ConduitWidgets/Resources/Assets.xcassets
         buildPhase: resources
       - path: Shared/Widgets
+      # A Pulse card's lone ~ stays text (issue 3532).
+      - path: Shared/Markdown
       # The Pulse widget reads Pulse with a host pass, as the Location Push
       # extension sends with one (issue 2190).
       - path: Shared/Location/LocationHostClient.swift

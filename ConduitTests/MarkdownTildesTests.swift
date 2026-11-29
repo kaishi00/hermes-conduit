@@ -1,0 +1,50 @@
+import XCTest
+@testable import Conduit
+
+/// A lone ~ is a range or "about" in Korean and Japanese (10~20분, ~¥500),
+/// so only two tildes strike text (issue 3532, desktop issue 825).
+final class MarkdownTildesTests: XCTestCase {
+
+    func testEscapesOnlyLoneTildes() {
+        XCTAssertEqual(MarkdownTildes.escapingLone("10~20 and ~~gone~~"), #"10\~20 and ~~gone~~"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone("~~~"), "~~~")
+        XCTAssertEqual(MarkdownTildes.escapingLone("no tildes"), "no tildes")
+    }
+
+    func testLeavesCodeSpansAutolinksAndEscapesAsWritten() {
+        XCTAssertEqual(MarkdownTildes.escapingLone("`a~b` 1~2"), #"`a~b` 1\~2"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone("``x ` ~ y`` ~"), #"``x ` ~ y`` \~"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone("<https://x.y/~me> ~"), #"<https://x.y/~me> \~"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone(#"already \~ escaped"#), #"already \~ escaped"#)
+        // An unclosed backtick is text, so the tilde after it still counts.
+        XCTAssertEqual(MarkdownTildes.escapingLone("` 3~5"), #"` 3\~5"#)
+    }
+
+    func testTwoRangesInAReplyKeepTheirTildes() {
+        let drawn = InlineMarkdownContent.attributed(source: "Takes 10~20 minutes, about 3~5 items.", references: .empty)
+        XCTAssertEqual(String(drawn.characters), "Takes 10~20 minutes, about 3~5 items.")
+        XCTAssertFalse(drawn.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true })
+    }
+
+    func testCJKRangesAndPricesKeepTheirTildes() {
+        let drawn = InlineMarkdownContent.attributed(source: "10~20분 걸려요. 3~5個, ~¥500", references: .empty)
+        XCTAssertEqual(String(drawn.characters), "10~20분 걸려요. 3~5個, ~¥500")
+    }
+
+    func testTwoTildesStillStrike() {
+        let drawn = InlineMarkdownContent.attributed(source: "was ~~wrong~~ right", references: .empty)
+        XCTAssertEqual(String(drawn.characters), "was wrong right")
+        XCTAssertTrue(drawn.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true })
+    }
+
+    func testALinkWithATildeStillOpensItsAddress() {
+        let drawn = InlineMarkdownContent.attributed(source: "[home](https://x.y/~me) 1~2", references: .empty)
+        XCTAssertEqual(String(drawn.characters), "home 1~2")
+        XCTAssertEqual(drawn.runs.compactMap(\.link).first?.absoluteString, "https://x.y/~me")
+    }
+
+    func testPreviewsAndPulseKeepTheTildes() {
+        XCTAssertEqual(PreviewText.plain("**Soon**: 10~20 minutes, 3~5 items"), "Soon: 10~20 minutes, 3~5 items")
+        XCTAssertEqual(PulseWidgetFeed.plain("Rain 3~5 mm, wind 10~20 km/h", markdown: true), "Rain 3~5 mm, wind 10~20 km/h")
+    }
+}
