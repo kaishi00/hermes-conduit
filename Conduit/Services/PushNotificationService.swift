@@ -1689,6 +1689,7 @@ final class PushNotificationService: ObservableObject {
             relayMeta = nil
             relayMetaFetchFailed = false
             relayLacksMetaRoute = false
+            relayForgotRegistration = false
             isFetchingMeta = false
             return
         }
