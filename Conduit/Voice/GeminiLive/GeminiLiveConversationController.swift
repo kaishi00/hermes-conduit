@@ -1718,7 +1718,7 @@ final class GeminiLiveConversationController: ObservableObject {
             initialWidgetCaptureAuthorization?.captureDidStart()
             initialWidgetCaptureAuthorization = nil
             inputRunning = true
-            trace("Microphone started: \(Self.traceInputRoute())\(input.cancelsEcho ? ", echo cancelling" : "")\(routePolicy() == .speakerSafeHalfDuplex ? ", open speaker" : "")")
+            trace("Microphone started: \(Self.traceInputRoute())\(input.cancelsEcho ? ", echo cancelling" : "")\(routePolicy() == .speakerSafeHalfDuplex ? ", open speaker" : ""); plays on \(HermesCallAudioRoute.describe(.sharedInstance()))")
             return true
         } catch {
             if pausingOnFailure {
