@@ -3078,7 +3078,7 @@ sign-in per dashboard address, apart from every bot's browsing) · Bot Screen
 (not needed: that is the host's desktop, streamed) · a group room and the chat
 beside the open one (gap: no browser beside them yet) · the phone, the
 iPad, the Watch and CarPlay (not needed: Eric, 2026-11-29, desktop-first and
-it may stay desktop-only) · Text: the desktop README (done), the notifier
+it may stay desktop-only) · Text: the desktop README (done: it describes the browser, not its look), the notifier
 README's turn-surface `browser` field and its changelog (done), what the
 bot is told when it meets a password field, when a press is held, allowed
 late or refused, and what the user did in the page meanwhile (done,
