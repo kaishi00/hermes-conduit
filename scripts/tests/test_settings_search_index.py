@@ -104,6 +104,12 @@ struct Page: View {
         # Drawn only `if kind == .stt`: Speech to text's, not this card's.
         self.assertNotIn(("Show words while you speak", None), rows)
 
+    def test_cards_under_voices_advanced_name_it(self):
+        _page, _title, within, _rows, _choices = self.card("voice", "Spoken Controls")
+        self.assertEqual(within, (("Advanced", None),))
+        _page, _title, within, _rows, _choices = self.card("voice", "Read Aloud")
+        self.assertEqual(within, ())
+
     def test_the_parser_reads_nesting_presentations_and_links(self):
         source = '''
 struct Page: View {

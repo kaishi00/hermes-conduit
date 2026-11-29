@@ -100,4 +100,42 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(claimed, ["Voice mode"])
         watching.cancel()
     }
+
+    func testFieldsFollowThisHermesSchemaAndThePagesOwnChoices() {
+        let checkpoints = ProfileSettingField(key: "checkpoints.enabled", label: "File checkpoints", help: "", control: .toggle(defaultValue: false), requiresSchema: true)
+        let backend = ProfileSettingField(key: "memory.provider", label: "Memory provider", help: "", control: .options([], defaultValue: ""))
+        let personality = ProfileSettingField(key: "display.personality", label: "Personality", help: "", control: .options([], defaultValue: ""))
+        let schema = ProfileConfigSchema(fields: ["memory.provider": .init(type: "select", options: ["honcho"])])
+        let cards = SettingsSearch.shown([SettingsSearch.FieldCard(title: "Card", fields: [checkpoints, backend, personality], extraChoices: ["display.personality": ["pirate"]])], schema: schema)
+        let results = SettingsSearch.fieldResults(page: .memory, pageTitle: "Memory", sections: cards)
+        // A field this Hermes lacks is left out, as its page leaves it out.
+        XCTAssertEqual(results.map(\.label), ["Memory provider", "Personality"])
+        // Choices the schema reports, and the page's own, find their field.
+        XCTAssertEqual(SettingsSearch.search(results, query: "honcho").map(\.label), ["Memory provider"])
+        XCTAssertEqual(SettingsSearch.search(results, query: "pirate").map(\.label), ["Personality"])
+        // No schema kept: every field, as the page shows them all.
+        XCTAssertEqual(SettingsSearch.shown([SettingsSearch.FieldCard(title: nil, fields: [checkpoints])], schema: ProfileConfigSchema())[0].fields.count, 1)
+    }
+
+    func testACardUnderVoicesAdvancedNamesItThenFallsBackToVoiceMode() {
+        let results = SettingsSearch.cardResults(pageTitles: [.voice: "Voice"])
+        let advanced = AppLocalization.string("Advanced")
+        let speech = results.first { $0.label == AppLocalization.string("Speech to text", table: .voice) }
+        XCTAssertEqual(speech?.anchors, [AppLocalization.string("Speech to text", table: .voice), advanced, AppLocalization.string("Voice mode")])
+        let readAloud = results.first { $0.label == AppLocalization.string("Read Aloud") }
+        XCTAssertEqual(readAloud?.anchors.contains(advanced), false)
+    }
+
+    func testACardTitledLikeAnotherOnItsPageLandsOnTheCardsAroundIt() {
+        let results = SettingsSearch.cardResults(pageTitles: [.model: "Models"])
+        let endpointModels = results.filter { $0.label == AppLocalization.string("Models", table: .settings) && $0.place.count > 1 }
+        XCTAssertFalse(endpointModels.isEmpty)
+        XCTAssertTrue(endpointModels.allSatisfy { $0.anchors.first != $0.label })
+    }
+
+    func testEveryBuiltInPersonalityHasItsShownName() {
+        for value in ChatSettingsDetail.builtInPersonalities {
+            XCTAssertNotNil(ProfileConfigValueDisplay.optionValueDisplay["display.personality"]?[value], value)
+        }
+    }
 }
