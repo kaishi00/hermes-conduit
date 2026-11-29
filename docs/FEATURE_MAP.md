@@ -1178,7 +1178,7 @@ caption or doc describes Settings' layout)
 **Open gaps**
 - The iPhone, iPad and Mac app has no Settings search yet; it's being built to the same rulings.
 
-**Checked:** 2026-11-29, #PRNUM (added, with the desktop's search, desktop#822).
+**Checked:** 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 
 ## The open chat in the list beside it
 
