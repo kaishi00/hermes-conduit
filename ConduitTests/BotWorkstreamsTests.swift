@@ -1235,6 +1235,7 @@ extension BotModeTests {
         appState.setSessionStarred(chat, starred: true, profile: "default")
         let hidden = appState.syncedPreferenceSlots.first { $0.key == "app.hidden_chat_projects" }
         hidden?.write(["work"])
+        appState.syncedPreferenceSlots.first { $0.key == HiddenChatSources.syncKey }?.write(["telegram"])
 
         appState.savedDashboardRegistry.activeDashboardID = furina.id
         XCTAssertTrue(appState.botOrder.isEmpty, "Furina never had conduit's order")
@@ -1242,6 +1243,7 @@ extension BotModeTests {
         XCTAssertTrue(appState.pinnedChatOrder.isEmpty)
         XCTAssertFalse(appState.isSessionStarred(chat))
         XCTAssertNil(appState.syncedPreferenceSlots.first { $0.key == "app.hidden_chat_projects" }?.read())
+        XCTAssertNil(appState.syncedPreferenceSlots.first { $0.key == HiddenChatSources.syncKey }?.read())
         appState.setBotOrder(BotOrder(names: ["nahida", "raiden"]))
         appState.prepareChatResumeForConnection(to: furina.normalizedURL, dashboardID: furina.id)
         XCTAssertEqual(appState.botOrder.names, ["nahida", "raiden"], "connecting there keeps its order")
@@ -1256,6 +1258,10 @@ extension BotModeTests {
         XCTAssertEqual(
             appState.syncedPreferenceSlots.first { $0.key == "app.hidden_chat_projects" }?.read() as? [String],
             ["work"]
+        )
+        XCTAssertEqual(
+            appState.syncedPreferenceSlots.first { $0.key == HiddenChatSources.syncKey }?.read() as? [String],
+            ["telegram"]
         )
 
         // Forgetting one dashboard's (Sign Out, Remove) leaves the other's,
@@ -1274,6 +1280,7 @@ extension BotModeTests {
         XCTAssertTrue(appState.botOrder.isEmpty)
         XCTAssertFalse(appState.isSessionStarred(chat))
         XCTAssertEqual(defaults.dictionary(forKey: HiddenChatProjects.key) as? [String: [String]], [:])
+        XCTAssertEqual(defaults.dictionary(forKey: HiddenChatSources.key) as? [String: [String]], [:])
     }
 
     /// A phone with no saved dashboard at launch moves the phone-wide copies

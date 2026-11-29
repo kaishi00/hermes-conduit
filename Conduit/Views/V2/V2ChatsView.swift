@@ -447,17 +447,52 @@ struct V2ChatsView: View {
         hiddenProjects.count
     }
 
+    /// Every dashboard's and profile's hidden sources (Filter ▸ Sources ▸
+    /// Show in Chats, issue 3483), read once per use.
+    private var hiddenSourceChoice: HiddenChatSources.Choice {
+        HiddenChatSources.Choice(updates.defaults.object(forKey: HiddenChatSources.key))
+    }
+
+    /// The sources the profile in use leaves out, the ones the menu and
+    /// the chip name. All with several profiles names none: each row
+    /// follows its own profile's choice there.
+    private var hiddenSources: Set<SessionSource> {
+        guard !appState.isAllProfilesChatsOn else { return [] }
+        return hiddenSourceChoice.hidden(
+            dashboard: AppState.dashboardPreferenceBucket(appState.activeDashboardID),
+            profile: appState.activeProfile
+        )
+    }
+
+    private func setHiddenSources(_ sources: Set<SessionSource>) {
+        updates.set(
+            HiddenChatSources.setting(
+                sources,
+                dashboard: AppState.dashboardPreferenceBucket(appState.activeDashboardID),
+                profile: appState.activeProfile,
+                in: updates.defaults.object(forKey: HiddenChatSources.key)
+            ),
+            forKey: HiddenChatSources.key
+        )
+    }
+
+    /// Hidden sources as the bar reports them: none on the Projects page.
+    private var shownHiddenSourceCount: Int {
+        showingProjects ? 0 : hiddenSources.count
+    }
+
     /// The list is empty because of hidden projects: with them shown, the
     /// selection would list something. Asked only of an empty list.
     private var hidesEverything: Bool {
-        guard !isSearching, hiddenProjectCount > 0 else { return false }
-        return !uncachedFilterRows(selection, searching: false, hidingProjects: false).isEmpty
+        guard !isSearching, hiddenProjectCount > 0 || !hiddenSourceChoice.isEmpty else { return false }
+        return !uncachedFilterRows(selection, searching: false, hiding: false).isEmpty
     }
 
-    /// Something narrows the list: a filter, or a hidden project. The
-    /// Projects page lists every project, so hidden ones don't count there.
+    /// Something narrows the list: a filter, a hidden project or a hidden
+    /// source. The Projects page lists every project, so hidden ones don't
+    /// count there.
     private var narrowsList: Bool {
-        !selection.isEmpty || shownHiddenProjectCount > 0
+        !selection.isEmpty || shownHiddenProjectCount > 0 || shownHiddenSourceCount > 0
     }
 
     /// Hidden projects as the bar reports them: none on the Projects page.
@@ -502,7 +537,7 @@ struct V2ChatsView: View {
         self.appState = appState
         _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: [
             Self.presentationKey, Self.filterKey, Self.expandedNestsKey, V2MainButtonPreference.key,
-            ProjectChatsInChats.key, HiddenChatProjects.key,
+            ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
             V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
             V2SessionsBarPreferences.showsPulseKey, V2SessionsBarPreferences.showsArtifactsKey,
         ]))
@@ -1143,6 +1178,9 @@ struct V2ChatsView: View {
                     ForEach(sourceFilters, id: \.self) { option in
                         filterToggle(option)
                     }
+                    if !appState.isAllProfilesChatsOn, !hideableSources.isEmpty {
+                        sourcesShownMenu
+                    }
                 }
 
                 if filtersProjects, !filterProjects.isEmpty {
@@ -1266,6 +1304,58 @@ struct V2ChatsView: View {
         .menuActionDismissBehavior(.disabled)
     }
 
+    /// Filter ▸ Sources ▸ Show in Chats: every source ticked to start, and
+    /// the ones unticked leave the list, for this profile on this dashboard
+    /// (issue 3483). Their own filter above still lists them.
+    private var sourcesShownMenu: some View {
+        let hidden = hiddenSources
+        return Menu {
+            Button {
+                Haptics.selection()
+                setHiddenSources([])
+            } label: {
+                Label(AppLocalization.string("Show all sources", table: .chat), systemImage: "eye")
+            }
+            .disabled(hidden.isEmpty)
+
+            Section {
+                ForEach(hideableSources, id: \.self) { source in
+                    Toggle(isOn: Binding(
+                        get: { !hidden.contains(source) },
+                        set: { shown in
+                            var changed = hiddenSources
+                            if shown { changed.remove(source) } else { changed.insert(source) }
+                            Haptics.selection()
+                            setHiddenSources(changed)
+                        }
+                    )) {
+                        Label(source.label, systemImage: V2SessionFilter.source(source).symbol)
+                    }
+                    .menuActionDismissBehavior(.disabled)
+                }
+            }
+        } label: {
+            Label(AppLocalization.string("Show in Chats", table: .chat), systemImage: "eye")
+        }
+        .menuActionDismissBehavior(.disabled)
+    }
+
+    /// The sources Show in Chats offers: the other apps' that have chats
+    /// here, and the ones already hidden so they can be ticked again, in
+    /// the user's order.
+    private var hideableSources: [SessionSource] {
+        let hidden = hiddenSources
+        let listing = SidebarSourceRows.sourcesWithRows(
+            sessions: listed.sessions,
+            category: category,
+            hasVoiceCalls: hasVoiceCalls
+        )
+        let ordered = appState.sessionFilterOrder.filter { source in
+            HiddenChatSources.isOffered(source) && (listing.contains(source) || hidden.contains(source))
+        }
+        return ordered + hidden.subtracting(ordered).sorted { $0.rawValue < $1.rawValue }
+    }
+
     private var statusFilters: [V2SessionFilter] {
         V2SessionFilter.menuCases.filter { $0.isStatus && (!$0.isLive || appState.liveSessionStatusAvailable) }
     }
@@ -1290,7 +1380,8 @@ struct V2ChatsView: View {
     /// in no project.
     private func selectionTitles(separator: String) -> String {
         let hidden = showingProjects ? [] : hiddenProjects
-        let names = selection.isEmpty && hidden.isEmpty
+        let hiddenSources = showingProjects ? [] : self.hiddenSources
+        let names = selection.isEmpty && hidden.isEmpty && hiddenSources.isEmpty
             ? [V2SessionFilter.all.title]
             : selection.ordered.map(\.title)
         var parts = names
@@ -1304,6 +1395,11 @@ struct V2ChatsView: View {
         let projectCount = hidden.subtracting([HiddenChatProjects.noProject]).count
         if projectCount > 0 {
             parts.append(AppLocalization.string("\(projectCount) projects hidden", table: .chat))
+        }
+        if hiddenSources.count == 1, let source = hiddenSources.first {
+            parts.append(AppLocalization.string("\(source.label) hidden", table: .chat))
+        } else if hiddenSources.count > 1 {
+            parts.append(AppLocalization.string("\(hiddenSources.count) sources hidden", table: .chat))
         }
         return parts.joined(separator: separator)
     }
@@ -1350,7 +1446,7 @@ struct V2ChatsView: View {
         }
     }
 
-    private func uncachedFilterRows(_ selection: V2FilterSelection, searching: Bool, hidingProjects: Bool = true) -> [SessionSummary] {
+    private func uncachedFilterRows(_ selection: V2FilterSelection, searching: Bool, hiding: Bool = true) -> [SessionSummary] {
         let rows: [SessionSummary]
         if selection.isEmpty {
             // Read once, not once per row.
@@ -1370,17 +1466,38 @@ struct V2ChatsView: View {
                 hasStatus: hasStatus
             )
         }
-        // A search looks through every chat, a hidden project's too, and
-        // Needs approval lists every wait, as the amber dot counts them.
-        let hidden = hidingProjects ? hiddenProjects : []
-        guard !searching, !hidden.isEmpty else { return rows }
+        // A search looks through every chat, a hidden project's or
+        // source's too, and Needs approval lists every wait, as the amber
+        // dot counts them. A source the filter chose lists its chats.
+        let hidden = hiding ? hiddenProjects : []
+        let sources = hiding ? hiddenSourceChoice : HiddenChatSources.Choice.empty
+        guard !searching, !hidden.isEmpty || !sources.isEmpty else { return rows }
         let listsWaits = selection.contains(.needsApproval)
+        let chosenSources = Set(selection.sources.compactMap(\.sessionSource))
+        let dashboard = AppState.dashboardPreferenceBucket(appState.activeDashboardID)
+        let allProfiles = appState.isAllProfilesChatsOn
         return rows.filter { session in
-            !HiddenChatProjects.hides(
+            let pinned = appState.isSessionPinned(session)
+            let listedWait = listsWaits && hasStatus(.needsApproval, session)
+            if !hidden.isEmpty, HiddenChatProjects.hides(
                 projectID: appState.knownProjectID(for: session),
-                pinned: appState.isSessionPinned(session),
-                listedWait: listsWaits && hasStatus(.needsApproval, session),
+                pinned: pinned,
+                listedWait: listedWait,
                 hidden: hidden
+            ) {
+                return false
+            }
+            guard !sources.isEmpty else { return true }
+            let source = category(session)
+            return !HiddenChatSources.hides(
+                source: source,
+                pinned: pinned,
+                listedWait: listedWait,
+                chosen: chosenSources.contains(source),
+                hidden: sources.hidden(
+                    dashboard: session.combinedDashboardID.map { AppState.dashboardPreferenceBucket($0) } ?? dashboard,
+                    profile: allProfiles ? (session.profile ?? appState.activeProfile) : appState.activeProfile
+                )
             )
         }
     }
@@ -1610,7 +1727,9 @@ struct V2ChatsView: View {
                         ? AppLocalization.string("No chats to show", table: .chat)
                         : selection.emptyStateFilter.emptyTitle,
                     emptyDescription: hidesEverything
-                        ? AppLocalization.string("The chats here are hidden in Filter > Projects. Tick them again to show them.", table: .chat)
+                        ? (hiddenProjectCount > 0
+                            ? AppLocalization.string("The chats here are hidden in Filter > Projects. Tick them again to show them.", table: .chat)
+                            : AppLocalization.string("The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat))
                         : isSearching
                             ? AppLocalization.string("Try a different search.", table: .chat)
                             : selection.emptyStateFilter.emptyDescription,
@@ -2239,6 +2358,7 @@ struct V2ChatsView: View {
                 Button {
                     // The chip names hidden projects too, so it clears them.
                     if shownHiddenProjectCount > 0 { setHiddenProjects([]) }
+                    if shownHiddenSourceCount > 0 { setHiddenSources([]) }
                     select(.empty)
                 } label: {
                     HStack(spacing: 4) {
@@ -2282,6 +2402,7 @@ struct V2ChatsView: View {
         .conduitGlassSurface(cornerRadius: minHeight / 2)
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: selection)
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: hiddenProjectCount)
+        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: hiddenSources)
         .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
     }
 

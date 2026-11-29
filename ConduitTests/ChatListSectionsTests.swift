@@ -190,6 +190,41 @@ extension SessionNestingModelTests {
         XCTAssertTrue(HiddenChatProjects.hides(projectID: "work", pinned: false, listedWait: false, hidden: hidden))
     }
 
+    /// Issue 3483: Filter > Sources > Show in Chats keeps each dashboard's
+    /// profile's hidden sources apart, offers only other apps' sources, and
+    /// spares a pinned chat, a listed wait and a source the filter chose.
+    func testHiddenChatSourcesArePerProfileAndSparePinnedWaitsAndChosenSources() {
+        XCTAssertTrue(HiddenChatSources.isOffered(.telegram))
+        XCTAssertTrue(HiddenChatSources.isOffered(.imessage))
+        XCTAssertFalse(HiddenChatSources.isOffered(.chat))
+        XCTAssertFalse(HiddenChatSources.isOffered(.voice))
+        XCTAssertFalse(HiddenChatSources.isOffered(.voiceJob))
+        XCTAssertFalse(HiddenChatSources.isOffered(.cron))
+
+        var stored: Any? = HiddenChatSources.setting([.telegram, .imessage, .chat], dashboard: "A", profile: "default", in: nil)
+        stored = HiddenChatSources.setting([.discord], dashboard: "B", profile: "default", in: stored)
+        XCTAssertEqual(HiddenChatSources.sources(in: stored, dashboard: "A", profile: "default"), [.telegram, .imessage])
+        XCTAssertEqual(HiddenChatSources.sources(in: stored, dashboard: "B", profile: "default"), [.discord])
+        XCTAssertEqual(HiddenChatSources.sources(in: stored, dashboard: "A", profile: "coder"), [])
+        XCTAssertEqual((stored as? [String: [String]])?["A|default"], ["imessage", "telegram"])
+
+        let choice = HiddenChatSources.Choice(stored)
+        XCTAssertFalse(choice.isEmpty)
+        XCTAssertEqual(choice.hidden(dashboard: "B", profile: "default"), [.discord])
+        XCTAssertTrue(HiddenChatSources.Choice.empty.isEmpty)
+        XCTAssertTrue(HiddenChatSources.Choice("garbage").isEmpty)
+
+        stored = HiddenChatSources.setting([], dashboard: "B", profile: "default", in: stored)
+        XCTAssertEqual((stored as? [String: [String]])?.keys.sorted(), ["A|default"])
+
+        let hidden: Set<SessionSource> = [.telegram]
+        XCTAssertTrue(HiddenChatSources.hides(source: .telegram, pinned: false, hidden: hidden))
+        XCTAssertFalse(HiddenChatSources.hides(source: .discord, pinned: false, hidden: hidden))
+        XCTAssertFalse(HiddenChatSources.hides(source: .telegram, pinned: true, hidden: hidden))
+        XCTAssertFalse(HiddenChatSources.hides(source: .telegram, pinned: false, listedWait: true, hidden: hidden))
+        XCTAssertFalse(HiddenChatSources.hides(source: .telegram, pinned: false, chosen: true, hidden: hidden))
+    }
+
     /// Issue 1583: a section's rows slide only on a list at rest, for a
     /// short section, once the last toggle's slide is over.
     func testASectionToggleSlidesOnlyAtRestForAShortSectionAfterTheLastSlide() {

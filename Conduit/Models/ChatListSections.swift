@@ -209,6 +209,70 @@ enum HiddenChatProjects {
     }
 }
 
+/// The sources whose chats Chats leaves out (Filter ▸ Sources ▸ Show in
+/// Chats, issue 3483): Telegram and iMessage read in their own apps, say.
+/// Kept per dashboard and profile, as hidden projects are, under the same
+/// "dashboard|profile" names (HiddenChatProjects.owner), as source names.
+/// Conduit's own chats, voice and scheduled runs aren't offered: those
+/// have their own filters and aren't another app's.
+enum HiddenChatSources {
+    static let key = "conduit.v2.hiddenChatSources"
+    static let syncKey = "app.hidden_chat_sources"
+
+    /// Whether a source can be hidden: a platform's or another program's,
+    /// not Conduit's own chats, voice or scheduled runs.
+    static func isOffered(_ source: SessionSource) -> Bool {
+        switch source {
+        case .chat, .voice, .voiceJob, .cron: return false
+        default: return true
+        }
+    }
+
+    static func sources(in stored: Any?, dashboard: String, profile: String) -> Set<SessionSource> {
+        Choice(stored).hidden(dashboard: dashboard, profile: profile)
+    }
+
+    /// `stored` with the profile's choice replaced; an empty one is dropped.
+    static func setting(
+        _ sources: Set<SessionSource>, dashboard: String, profile: String, in stored: Any?
+    ) -> [String: [String]] {
+        var all = stored as? [String: [String]] ?? [:]
+        let names = sources.filter(isOffered).map(\.rawValue).sorted()
+        all[HiddenChatProjects.owner(dashboard: dashboard, profile: profile)] = names.isEmpty ? nil : names
+        return all
+    }
+
+    /// Every dashboard's and profile's choice, read once for a whole list:
+    /// All with several profiles asks each row's own profile.
+    struct Choice {
+        static let empty = Choice(nil)
+
+        private let byOwner: [String: Set<SessionSource>]
+
+        init(_ stored: Any?) {
+            byOwner = ((stored as? [String: [String]]) ?? [:]).compactMapValues { names in
+                let sources = Set(names.compactMap(SessionSource.init(rawValue:)).filter(HiddenChatSources.isOffered))
+                return sources.isEmpty ? nil : sources
+            }
+        }
+
+        var isEmpty: Bool { byOwner.isEmpty }
+
+        func hidden(dashboard: String, profile: String) -> Set<SessionSource> {
+            byOwner[HiddenChatProjects.owner(dashboard: dashboard, profile: profile)] ?? []
+        }
+    }
+
+    /// Whether a row from `source` is left out. A pinned one stays, as with
+    /// hidden projects; so does a wait Needs approval lists, and a row from
+    /// a source the filter has chosen, since choosing it asks for it.
+    static func hides(
+        source: SessionSource, pinned: Bool, listedWait: Bool = false, chosen: Bool = false, hidden: Set<SessionSource>
+    ) -> Bool {
+        !pinned && !listedWait && !chosen && hidden.contains(source)
+    }
+}
+
 /// Opening or closing a section without leaving the list blank (issue
 /// 1583). On a Mac, closing and opening sections quickly while the list
 /// still scrolled blanked the whole list, headers included, until a
