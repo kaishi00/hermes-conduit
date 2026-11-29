@@ -487,24 +487,98 @@ final class StreamEventParserTests: XCTestCase {
         let event = parse(#"""
         {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"model": "m", "input": 900, "output": 40, "context_used": 45000, "context_max": 100000, "context_percent": 45, "context_source": "provider_usage"}}}
         """#)
-        guard case .contextUpdate(let sessionId, let percent, let used, let max) = event else {
-            return XCTFail("Expected contextUpdate, got \(String(describing: event))")
+        guard case .usageTick(let sessionId, let context?, let promptCache) = event else {
+            return XCTFail("Expected usageTick, got \(String(describing: event))")
         }
         XCTAssertEqual(sessionId, "s1")
-        XCTAssertEqual(percent, 45)
-        XCTAssertEqual(used, 45000)
-        XCTAssertEqual(max, 100000)
+        XCTAssertEqual(context, ContextReading(percent: 45, used: 45000, max: 100000))
+        // A partial view (no `calls`) says nothing about the prompt cache.
+        XCTAssertEqual(promptCache, .unchanged)
     }
 
     /// Hermes omits the context fields while the window is unknown (no
     /// compressor yet, or nothing sent): that must not zero the meter.
     func testSessionUsageWithoutContextFieldsIsIgnored() {
-        XCTAssertNil(parse(#"""
+        // A complete view (with `calls`) still says the prompt cache's
+        // window is unknown, but leaves the meter alone.
+        guard case .usageTick(_, nil, .unknown) = parse(#"""
         {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"model": "m", "input": 0, "output": 0, "calls": 0}}}
-        """#))
+        """#) else { return XCTFail("Expected a usage tick with no context") }
         XCTAssertNil(parse(#"""
         {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"context_used": 10, "context_max": 0, "context_percent": 0}}}
         """#))
+    }
+
+    /// hermes-agent#161103: each tick, and each idle keep-alive's, carries
+    /// the prompt cache's deadline, top level and in the usage view.
+    func testSessionUsageCarriesThePromptCacheDeadline() {
+        guard case .usageTick(_, let context?, .until(let at)) = parse(#"""
+        {"type": "session.usage", "session_id": "s1", "payload": {"prompt_cache_warm_until": 1700000300.5, "usage": {"calls": 2, "context_used": 10, "context_max": 100, "cache_warm_until": 1700000300.5}}}
+        """#) else { return XCTFail("Expected a usage tick with a deadline") }
+        XCTAssertEqual(at, 1_700_000_300.5)
+        XCTAssertEqual(context.max, 100)
+        guard case .usageTick(_, nil, .until(1_700_000_400)) = parse(#"""
+        {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"calls": 2, "cache_warm_until": 1700000400}}}
+        """#) else { return XCTFail("Expected the usage view's deadline") }
+    }
+
+    /// A model switch, compaction or /new: Hermes sends the deadline alone, as
+    /// 0, and the cache reads cold at once.
+    func testABareColdFrameTurnsThePromptCacheCold() {
+        guard case .usageTick(let sessionId, nil, .until(0)) = parse(#"""
+        {"type": "session.usage", "session_id": "s1", "payload": {"prompt_cache_warm_until": 0.0}}
+        """#) else { return XCTFail("Expected a cold usage tick") }
+        XCTAssertEqual(sessionId, "s1")
+    }
+
+    @MainActor
+    func testTheOpenChatKeepsItsPromptCacheDeadlineAndAnotherChatDropsIt() throws {
+        let defaults = makeScratchDefaults("StreamEventParserTests")
+        let state = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        state.activeSessionId = "s1"
+        state.handleStreamEvent(try XCTUnwrap(parse(#"""
+        {"type": "session.usage", "session_id": "s1", "payload": {"prompt_cache_warm_until": 1700000300, "usage": {"calls": 1, "context_used": 10, "context_max": 100, "cache_warm_until": 1700000300}}}
+        """#)))
+        XCTAssertEqual(state.runtime.promptCacheWarmUntil, 1_700_000_300)
+        XCTAssertEqual(state.runtime.contextMax, 100)
+
+        // A partial tick changes nothing; another chat's tick isn't this one's.
+        state.handleStreamEvent(try XCTUnwrap(parse(#"""
+        {"type": "session.usage", "session_id": "s1", "payload": {"usage": {"context_used": 20, "context_max": 100}}}
+        """#)))
+        state.handleStreamEvent(try XCTUnwrap(parse(#"""
+        {"type": "session.usage", "session_id": "s2", "payload": {"prompt_cache_warm_until": 0}}
+        """#)))
+        XCTAssertEqual(state.runtime.promptCacheWarmUntil, 1_700_000_300)
+
+        state.handleStreamEvent(try XCTUnwrap(parse(#"""
+        {"type": "session.usage", "session_id": "s1", "payload": {"prompt_cache_warm_until": 0}}
+        """#)))
+        XCTAssertEqual(state.runtime.promptCacheWarmUntil, 0)
+        XCTAssertEqual(PromptCacheState.isLive(state.runtime.promptCacheWarmUntil), false)
+
+        state.activeSessionId = "s2"
+        XCTAssertNil(state.runtime.promptCacheWarmUntil)
+    }
+
+    func testAPromptCacheDeadlineIsLiveUntilItPasses() {
+        let now = Date(timeIntervalSince1970: 1000)
+        XCTAssertEqual(PromptCacheState.isLive(1001, now: now), true)
+        XCTAssertEqual(PromptCacheState.isLive(1000, now: now), false)
+        XCTAssertEqual(PromptCacheState.isLive(0, now: now), false)
+        XCTAssertNil(PromptCacheState.isLive(nil, now: now))
+        XCTAssertTrue(PromptCacheState.timeLeft(1030, now: now).hasPrefix("<"))
+        XCTAssertNotEqual(PromptCacheState.timeLeft(1000 + 4 * 60 + 59, now: now), PromptCacheState.timeLeft(1000 + 5 * 60, now: now))
+    }
+
+    func testAResumeSnapshotReadsThePromptCacheFromItsUsage() {
+        XCTAssertEqual(SessionRuntimeSnapshot(object: ["usage": .object(["calls": .number(3), "cache_warm_until": .number(1_700_000_300)])]).promptCache, .until(1_700_000_300))
+        XCTAssertEqual(SessionRuntimeSnapshot(object: ["usage": .object(["calls": .number(3)])]).promptCache, .unknown)
+        XCTAssertEqual(SessionRuntimeSnapshot(object: [:]).promptCache, .unchanged)
     }
 
     /// Hermes' `context_percent` is 0-100, so a session at 1% of a large

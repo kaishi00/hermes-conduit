@@ -18,6 +18,38 @@ import UIKit
 
 // MARK: - Context Sheet
 
+/// The prompt cache's state in the Context sheet, after Hermes' status bar
+/// (hermes-agent#161103): live with its time left and when it goes cold, or
+/// cold. Nothing while Hermes doesn't know the window, as on a host older
+/// than the feature. Judged on this phone's clock, so it turns cold on time.
+struct PromptCacheRow: View {
+    let warmUntil: Double?
+
+    var body: some View {
+        if let warmUntil {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                let live = PromptCacheState.isLive(warmUntil, now: context.date) ?? false
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsMetricRow(
+                        label: AppLocalization.string("Prompt cache", table: .settings),
+                        value: live
+                            ? AppLocalization.string("Live, \(PromptCacheState.timeLeft(warmUntil, now: context.date)) left (until \(PromptCacheState.clock(warmUntil)))", table: .settings)
+                            : AppLocalization.string("Cold", table: .settings),
+                        valueColor: live ? .green : .orange,
+                        statusDot: live ? .green : .orange
+                    )
+                    Text(live
+                         ? AppLocalization.string("Your next message reuses the cached prompt, so it costs less and starts faster.", table: .settings)
+                         : AppLocalization.string("Your next message processes the whole prompt again.", table: .settings))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
 struct ContextSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject var appState: AppState
@@ -33,6 +65,7 @@ struct ContextSheet: View {
                 ConduitSettingsSection(title: AppLocalization.string("Context"), symbol: "circle.dotted.circle", tint: .conduitAura) {
                     SettingsMetricRow(label: AppLocalization.string("Used", table: .settings), value: AppLocalization.string("\(Int(appState.chatRuntimeState.contextUsed)) tokens", table: .settings))
                     SettingsMetricRow(label: AppLocalization.string("Capacity", table: .settings), value: AppLocalization.string("\(Int(appState.chatRuntimeState.contextMax)) tokens", table: .settings))
+                    PromptCacheRow(warmUntil: appState.chatRuntimeState.promptCacheWarmUntil)
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
                             Text("Window usage")

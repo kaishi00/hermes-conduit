@@ -364,7 +364,7 @@ extension AppState {
                 .approval(let sessionId, _), .approvalWithdrawn(let sessionId, _, _),
                 .inputPrompt(let sessionId, _), .inputPromptExpire(let sessionId, _, _),
                 .connection(let sessionId, _),
-                .contextUpdate(let sessionId, _, _, _), .cwdUpdate(let sessionId, _),
+                .contextUpdate(let sessionId, _, _, _), .usageTick(let sessionId, _, _), .cwdUpdate(let sessionId, _),
                 .modelUpdate(let sessionId, _, _), .agentCount(let sessionId, _),
                 .delegateAgent(let sessionId, _), .statusUpdate(let sessionId, _, _),
                 .sideAgentComplete(let sessionId, _, _, _, _),
@@ -859,6 +859,16 @@ extension AppState {
             updated.contextPercent = normalizedContextPercent(percent, used: used, max: max)
             updated.contextUsed = used
             updated.contextMax = max
+            setRuntime(updated)
+
+        case .usageTick(_, let context, let promptCache):
+            var updated = runtime
+            if let context {
+                updated.contextPercent = normalizedContextPercent(context.percent, used: context.used, max: context.max)
+                updated.contextUsed = context.used
+                updated.contextMax = context.max
+            }
+            updated.promptCacheWarmUntil = promptCache.applied(to: updated.promptCacheWarmUntil)
             setRuntime(updated)
 
         case .cwdUpdate(_, let cwd):
