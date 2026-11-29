@@ -1659,12 +1659,37 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         XCTAssertNotNil(home.tabBar.delegate, "the coordinator hears tab picks")
 
         harness.coordinator.showChats()
+        // The tabs' completion hops to the main actor before the selection
+        // waits; CarPlay's Talk report comes after it.
+        for _ in 0..<50 { await Task.yield() }
         harness.coordinator.driverSelected(home.talk)
         XCTAssertEqual(harness.coordinator.selectedTab, .chats, "CarPlay landing on Talk is not a pick")
         harness.coordinator.driverSelected(home.jobs)
         XCTAssertEqual(harness.coordinator.selectedTab, .jobs)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertTrue(selections.isEmpty, "the driver's tab stays")
+    }
+
+    /// Tabs refused, then the voice screen refused on the way back: the
+    /// tabs are asked for once more and the two never loop.
+    func testRefusedTabsAndVoiceScreenNeverLoop() async throws {
+        let harness = makeHarness()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        harness.spy.homeRootSucceeds = false
+        harness.spy.completesImmediately = false
+        let homes = harness.spy.homeRootCount
+
+        harness.coordinator.showChats()
+        for _ in 0..<200 where harness.spy.parkedInstallCount == 0 { await Task.yield() }
+        XCTAssertEqual(harness.spy.parkedInstallCount, 1, "the voice screen comes back")
+        harness.spy.completeParkedInstall(success: false, error: URLError(.badURL))
+        for _ in 0..<200 { await Task.yield() }
+
+        XCTAssertTrue(harness.coordinator.didTemplateInstallFail)
+        XCTAssertTrue(harness.coordinator.isBrowsing)
+        XCTAssertEqual(harness.spy.homeRootCount, homes + 2, "the tabs once more, then nothing")
+        XCTAssertEqual(harness.spy.parkedInstallCount, 0, "no further voice screen")
     }
 
     /// A first voice screen the car refuses leaves the tabs up, so the car
