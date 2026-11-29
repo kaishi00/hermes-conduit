@@ -1253,9 +1253,9 @@ enum BotWorkLinks {
     /// this covers replies stored before it, and older plugins.
     static func target(_ link: Link, items: [BotWorkItem], dashboard: String? = nil) -> Link {
         guard !items.contains(where: { $0.sessionID == link.sessionID }),
-              let item = items.first(where: { $0.ref == link.ref && !$0.sessionID.isEmpty }),
-              let url = ConduitAppLink.session(id: item.sessionID, profile: link.profile, dashboard: dashboard).url
+              let item = items.first(where: { $0.ref == link.ref && !$0.sessionID.isEmpty })
         else { return link }
+        let url = ConduitAppLink.session(id: item.sessionID, profile: link.profile, dashboard: dashboard).url
         return Link(ref: link.ref, sessionID: item.sessionID, profile: link.profile, url: url)
     }
 
