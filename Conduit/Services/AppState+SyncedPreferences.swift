@@ -161,6 +161,7 @@ extension AppState {
             }))
         }
         slots.append(hiddenChatProjectsSlot)
+        slots.append(hiddenChatSourcesSlot)
         slots.append(voicePreferencesSlot)
         slots.append(savedDashboardsSlot)
         slots.append(pinnedChatOrderSlot)
@@ -194,6 +195,33 @@ extension AppState {
                     in: defaults.object(forKey: HiddenChatProjects.key)
                 )
                 defaults.set(stored, forKey: HiddenChatProjects.key)
+            }
+        )
+    }
+
+    /// The active profile's sources left out of Chats (Filter ▸ Sources ▸
+    /// Show in Chats, issue 3483), kept per dashboard like hidden projects,
+    /// so another host's choice never comes here.
+    private var hiddenChatSourcesSlot: SyncedPreferenceSlot {
+        let defaults = syncedPreferences.defaults
+        let dashboard = Self.dashboardPreferenceBucket(activeDashboardID)
+        let profile = activeProfile
+        return SyncedPreferenceSlot(
+            key: HiddenChatSources.syncKey,
+            read: {
+                let sources = HiddenChatSources.sources(
+                    in: defaults.object(forKey: HiddenChatSources.key), dashboard: dashboard, profile: profile
+                )
+                return sources.isEmpty ? nil : sources.map(\.rawValue).sorted()
+            },
+            write: { value in
+                let stored = HiddenChatSources.setting(
+                    Set((value as? [String] ?? []).compactMap(SessionSource.init(rawValue:))),
+                    dashboard: dashboard,
+                    profile: profile,
+                    in: defaults.object(forKey: HiddenChatSources.key)
+                )
+                defaults.set(stored, forKey: HiddenChatSources.key)
             }
         )
     }

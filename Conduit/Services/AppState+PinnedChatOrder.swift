@@ -281,11 +281,12 @@ extension AppState {
         ] {
             defaults.removeObject(forKey: key)
         }
-        if var hidden = defaults.dictionary(forKey: HiddenChatProjects.key) as? [String: [String]] {
+        for key in [HiddenChatProjects.key, HiddenChatSources.key] {
+            guard var hidden = defaults.dictionary(forKey: key) as? [String: [String]] else { continue }
             let prefix = HiddenChatProjects.owner(dashboard: scope, profile: "")
             let before = hidden.count
             hidden = hidden.filter { !$0.key.hasPrefix(prefix) }
-            if hidden.count != before { defaults.set(hidden, forKey: HiddenChatProjects.key) }
+            if hidden.count != before { defaults.set(hidden, forKey: key) }
         }
         if let dashboardID { farSessionStarsByDashboard[dashboardID] = nil }
         guard scope == dashboardListsScope else { return }
@@ -332,7 +333,7 @@ extension AppState {
 
     /// The synced keys whose values belong to one dashboard.
     static let dashboardScopedSyncKeys: Set<String> = [
-        "bots.order", "groups.order", "chats.pinned_order", "app.hidden_chat_projects", BotCategories.syncKey,
+        "bots.order", "groups.order", "chats.pinned_order", "app.hidden_chat_projects", HiddenChatSources.syncKey, BotCategories.syncKey,
         BotCategories.roomSyncKey,
     ]
 }
