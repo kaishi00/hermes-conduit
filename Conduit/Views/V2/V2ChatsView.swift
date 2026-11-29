@@ -1350,11 +1350,12 @@ struct V2ChatsView: View {
 
     /// The sources Show in Chats offers: the other apps' that have chats
     /// here, and the ones already hidden so they can be ticked again, in
-    /// the user's order.
+    /// the user's order. Another combined dashboard's rows follow its own
+    /// choice, so their sources aren't offered.
     private var hideableSources: [SessionSource] {
         let hidden = hiddenSources
         let listing = SidebarSourceRows.sourcesWithRows(
-            sessions: listed.sessions,
+            sessions: listed.sessions.filter { appState.combinedChatDashboard($0) == nil },
             category: category,
             hasVoiceCalls: hasVoiceCalls
         )
@@ -1506,7 +1507,11 @@ struct V2ChatsView: View {
                 chosen: chosenSources.contains(source) || (voiceChosen && hasVoiceCalls(session)),
                 hidden: sources.hidden(
                     dashboard: session.combinedDashboardID.map { AppState.dashboardPreferenceBucket($0) } ?? dashboard,
-                    profile: allProfiles ? (session.profile ?? appState.activeProfile) : appState.activeProfile
+                    // Another dashboard's row names its own profile; this
+                    // one's is matched to the listed profile's name.
+                    profile: session.combinedDashboardID != nil
+                        ? (session.profile ?? appState.activeProfile)
+                        : allProfiles ? appState.rowProfile(session) : appState.activeProfile
                 )
             )
         }
@@ -1741,7 +1746,9 @@ struct V2ChatsView: View {
                             ? AppLocalization.string("The chats here are hidden in Filter > Projects and Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat)
                             : hiddenProjectCount > 0
                             ? AppLocalization.string("The chats here are hidden in Filter > Projects. Tick them again to show them.", table: .chat)
-                            : sourceChoiceProfile == nil
+                            // The menu here hides nothing: another
+                            // profile's or dashboard's choice did it.
+                            : sourceChoiceProfile == nil || hiddenSources.isEmpty
                                 ? AppLocalization.string("The chats here are hidden in their profile's Filter > Sources > Show in Chats. Pick the profile to tick them again.", table: .chat)
                                 : AppLocalization.string("The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat))
                         : isSearching
