@@ -345,6 +345,8 @@ extension AppState {
     func removeSavedCopies(ofDeleted sessionIDs: Set<String>, dashboardID: UUID, profile: String) {
         offlineChatCache.removeTranscripts(sessionIDs: sessionIDs, dashboardID: dashboardID, profile: profile)
         forgetLeftBackfilledTranscripts(dashboardID: dashboardID, sessionIDs: sessionIDs)
+        // The rows a list showed this launch are read again, without them.
+        ArtifactsShownFeeds.forgetAll()
         for showMissing in [true, false] {
             guard let route = ArtifactsClient.keptRoute(ArtifactSource(profile: profile, sessionIDs: []), filter: .all,
                                                         query: "", showMissing: showMissing),

@@ -710,6 +710,8 @@ extension AppState {
         HTMLPreviewDocuments.shared.removeAll(dashboardID: dashboardID)
         // And the Artifacts page's thumbnails of the host's files.
         ArtifactThumbnailCache.purge()
+        // And the rows the Artifacts lists showed.
+        ArtifactsShownFeeds.forgetAll()
         // So do that dashboard's pinned replies (#918): they keep reply
         // text, and the next sign-in may be another account. Every other
         // dashboard keeps its own.

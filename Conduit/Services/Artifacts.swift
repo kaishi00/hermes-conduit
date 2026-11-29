@@ -177,6 +177,34 @@ struct ArtifactSource: Equatable {
 /// Several stores' pages as one list, newest first. Each store pages from
 /// its own cursor, so a row shows once no store still paging could hold a
 /// newer one: the list stops at the newest of their oldest rows read.
+/// The rows each list showed last in this launch, by what it was read for
+/// (`ArtifactsListKey`): the page pushed from Sessions and the one pushed
+/// from Bots Home are two lists over the same stores, and each opens on the
+/// rows the other showed last (other dashboards' and later pages included)
+/// rather than on the stores' kept first pages, which a read cut short (the
+/// page left mid-refresh) leaves part old (Eric, 2026-11-29). In memory
+/// only; a refresh still reads Hermes again.
+@MainActor
+enum ArtifactsShownFeeds {
+    private static var entries: [(key: ArtifactsListKey, feed: ArtifactFeed)] = []
+    /// A few lists' worth: the page under each chip, a chat's sheet or two.
+    static let limit = 8
+
+    static func feed(for key: ArtifactsListKey) -> ArtifactFeed? {
+        entries.last { $0.key == key }?.feed
+    }
+
+    static func keep(_ feed: ArtifactFeed, for key: ArtifactsListKey) {
+        entries.removeAll { $0.key == key }
+        entries.append((key, feed))
+        if entries.count > limit { entries.removeFirst(entries.count - limit) }
+    }
+
+    /// At Sign Out, Remove Dashboard and a chat's delete: the rows go with
+    /// the kept lists they were read beside.
+    static func forgetAll() { entries.removeAll() }
+}
+
 struct ArtifactFeed: Equatable {
     struct Cursor: Equatable {
         let source: Int
