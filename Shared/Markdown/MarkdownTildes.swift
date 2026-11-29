@@ -55,8 +55,18 @@ enum MarkdownTildes {
                  "w" where bareLinkFollows(characters, at: index):
                 // A bare address is linked as written, `\~` and all, so its
                 // tildes are left alone; the parser takes them with the link.
+                // It ends at a space, a `<`, or a `)` it didn't open: the
+                // end of a link's `(address)` or of the brackets around it.
                 var end = index
-                while end < characters.count, !characters[end].isWhitespace, characters[end] != "<" { end += 1 }
+                var depth = 0
+                while end < characters.count, !characters[end].isWhitespace, characters[end] != "<" {
+                    if characters[end] == "(" { depth += 1 }
+                    if characters[end] == ")" {
+                        if depth == 0 { break }
+                        depth -= 1
+                    }
+                    end += 1
+                }
                 result.append(contentsOf: characters[index..<end])
                 index = end
             case "~":

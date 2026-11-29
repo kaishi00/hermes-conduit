@@ -52,6 +52,9 @@ final class MarkdownTildesTests: XCTestCase {
         XCTAssertEqual(MarkdownTildes.escapingLone("see https://example.com/~user and 1~2"), #"see https://example.com/~user and 1\~2"#)
         XCTAssertEqual(MarkdownTildes.escapingLone("www.example.com/~me 3~5"), #"www.example.com/~me 3\~5"#)
         XCTAssertEqual(MarkdownTildes.escapingLone("a:b ~"), #"a:b \~"#)
+        // The address ends at its link's ")" or the bracket around it, so ranges after it still count.
+        XCTAssertEqual(MarkdownTildes.escapingLone("[home](https://x.y/~me)1~2,3~4"), #"[home](https://x.y/~me)1\~2,3\~4"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone("(see https://x.y/a_(b)~c)1~2"), #"(see https://x.y/a_(b)~c)1\~2"#)
     }
 
     func testABareAddressKeepsItsTilde() {
