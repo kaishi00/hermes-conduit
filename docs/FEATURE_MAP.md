@@ -3056,9 +3056,12 @@ chat's own window (done) · a chat docked from another dashboard (done: its
 Browser tab and its bot's opens show the bot's browser in its own window,
 since a page can't be laid inside a docked frame) · the browser's own window
 (done) · the composer's Viewing chip and the page menu's Ask (done) · the
+orb while the bot acts in the browser, on the working line above the page
+and on the Viewing chip (done, desktop#858) · the
 turn-surface report's `browser` field and the line the model reads
-(`notifier/turn_surface.py` BROWSER_HINT; done, notifier #1165; see Where a
-message was sent) · Hermes' events and requests (`preview.open`,
+(`notifier/turn_surface.py` BROWSER_HINT; done, notifier #1165; it says to
+use the browser's tools before a browser of the bot's own, notifier #1171;
+see Where a message was sent) · Hermes' events and requests (`preview.open`,
 `preview.close`, `preview.read`, and `preview.act` for the bot's clicks,
 typing, scrolling, keys and highlights: done; `request.cancel` stops the
 action Hermes gave up on, in flight or still waiting its turn) · the guard that holds a press that buys, sends or
@@ -3075,7 +3078,7 @@ sign-in per dashboard address, apart from every bot's browsing) · Bot Screen
 (not needed: that is the host's desktop, streamed) · a group room and the chat
 beside the open one (gap: no browser beside them yet) · the phone, the
 iPad, the Watch and CarPlay (not needed: Eric, 2026-11-29, desktop-first and
-it may stay desktop-only) · Text: the desktop README (done), the notifier
+it may stay desktop-only) · Text: the desktop README (done: it describes the browser, not its look), the notifier
 README's turn-surface `browser` field and its changelog (done), what the
 bot is told when it meets a password field, when a press is held, allowed
 late or refused, and what the user did in the page meanwhile (done,
@@ -3091,7 +3094,7 @@ late or refused, and what the user did in the page meanwhile (done,
 - The guard: `desktop/src/main/sharedBrowserGuard.ts` (PRESS_PROBE, heldKind, wordKind and the word lists, GuardBook, guardCard, heldNote, guardGoAhead), `desktop/src/main/sharedBrowserApp.ts` (guardFor, askAbout: the wait under Hermes' own deadline), `desktop/src/main/connection.ts` (ask: an approval the app itself asks of a chat), `desktop/src/renderer/src/state/needsYou.ts` (approvalChoices' `choice_labels`), `desktop/src/renderer/src/components/SharedBrowserSetting.tsx` (Settings > Browser), `desktop/src/renderer/src/state/settingsIndex.ts`
 - Vault fills: `desktop/src/main/sharedBrowserVault.ts` (VaultPins: open, evaluate, close; vaultRequest, loginsFor, pageOrigin), `desktop/src/main/sharedBrowser.ts` (pinned, showsDocument)
 - Its own window: `desktop/src/main/sharedBrowserWindows.ts`, `desktop/src/renderer/src/main.tsx` (the `#browser=` page)
-- The panel and the chat's side: `desktop/src/renderer/src/components/SharedBrowser.tsx` (SharedBrowserPanel, BrowserWindowPage), `desktop/src/renderer/src/state/sharedBrowser.ts` (useChatBrowser, viewedPage, askedDraft, shownBrowserWidth, coverPoints), `desktop/src/renderer/src/components/PanelTabs.tsx`, `desktop/src/renderer/src/components/Composer.tsx` (the Viewing chip)
+- The panel and the chat's side: `desktop/src/renderer/src/components/SharedBrowser.tsx` (SharedBrowserPanel, BrowserWindowPage), `desktop/src/renderer/src/state/sharedBrowser.ts` (useChatBrowser, viewedPage, askedDraft, shownBrowserWidth, coverPoints, reachesOver and drawnBox for a menu over the page's edge, botAtWork), `desktop/src/renderer/src/components/PanelTabs.tsx`, `desktop/src/renderer/src/components/Composer.tsx` (the Viewing chip), `desktop/src/renderer/src/components/Orb.tsx`
 - The page with a message: `desktop/src/renderer/src/state/turnSurface.ts` (setTurnViewing, reportBody's browser), `notifier/turn_surface.py` (parse_browser, browser_line, BROWSER_HINT)
 - Tests: `desktop/test/sharedBrowser.test.ts`, `desktop/test/sharedBrowserHands.test.ts`, `desktop/test/sharedBrowserGuard.test.ts`, `desktop/test/sharedBrowserVault.test.ts`, `notifier/tests/test_turn_surface.py`, `notifier/upstream/test_shared_browser.py` (Hermes' half, against a real gateway)
 
@@ -3105,16 +3108,20 @@ late or refused, and what the user did in the page meanwhile (done,
 - The user's input comes first (the user is an equal participant): a key, a click or a scroll in the page stops the bot's action where it is, the bot's next result says what the user did, and Pause holds the bot until Resume. A bot waiting on a held press isn't stopped by the user looking the page over. The bot acts only in a page a window shows, so the user can watch (desktop#845).
 - Password and card fields are never read by the bot and never typed into by it; the vault fills them, or the user does (desktop#845).
 - The password vault is honored in the browser (Eric, 2026-11-29): Hermes keeps the secret and writes the fill, the app runs it in the one document it pinned and nowhere else (a page that moved on, another tab, a chat no longer shown or a paused bot refuses), for the exact origin a sign-in was saved for, and a fill never submits. The key button fills the user's own pick the same way (desktop#845).
+- It looks like the rest of the app (Eric, 2026-11-29: "the panel also doesn't match everything else", "can we change the look of that as well"): the panel is the side panel's own card, like Work and Files, with the page set into it with rounded corners (desktop#851), and the Viewing chip is a chip in the files' row, like a file's (desktop#857).
+- While the bot is acting in the browser, the globe orb says so on the working line and on the Viewing chip ("maybe use one of those new animated orbs if it's actively using the browser?", Eric, 2026-11-29; desktop#858). Held for the user's OK or paused, it isn't acting: the line keeps its dot and the chip its globe.
+- The bot uses the shared browser before a browser of its own on the host: the page's line says so, and to load the tools first when Hermes deferred them (notifier #1171, after a bot on the Windows pass installed a browser's libraries on its host instead). A browser on the host can't see the user's page or their sign-ins, and the guard doesn't hold what it presses.
 - This computer's own addresses are never opened in it, by address or by a page's request; a host's dev server pages stay in the workbench's Browser tabs.
 
 **Open gaps**
 - No browser beside a group room or the chat beside the open one.
 - The guard reads what a press lands on; an address the bot opens is not held, so a link that buys by its address alone would go through.
 - The key button fills sign-ins only; a saved card or address fills through the bot's `browser_vault`.
-- Not yet tried on Windows or the Mac, at a zoom other than 100%, with the bot acting in the browser's own window, nor Google sign-in and passkeys inside it.
-- `(`, `)` and control characters in the page address aren't escaped in the line the model reads (`notifier/turn_surface.py` parse_browser; P3).
+- Tried on Windows 11 at 150% scaling (2026-11-29, over Remote Control: the panel and tabs, cookies per bot across a relaunch, the bot's reads, its hands in the panel and in the browser's own window, Pause, the guard card, the key button). Not yet tried: the Mac; Google sign-in past the email step (the page loads, and the client hints name Chromium, not Google Chrome, so Google may still refuse); a passkey through Windows Hello (the Windows dialog opens, offering a phone or a security key).
+- A session cookie ends with the app, as in a browser that doesn't restore its session (seen on the Windows pass: a cookie with no expiry was gone after a relaunch, one with a Max-Age stayed): a site that signs in with one isn't signed in after a relaunch, though its tab comes back.
+- A native tooltip (a `title`) that reaches over the page's edge is drawn behind the page; the app's own menus, lists, dialogs and tooltips make the page give way.
 
-**Checked:** 2026-11-29, #3547 (the entry, with desktop#835, desktop#845 and notifier #1165)
+**Checked:** 2026-11-29, #3562 (the look, the orb and the Windows pass: desktop#851, desktop#857, desktop#858, notifier #1171; before it #3547, the entry, with desktop#835, desktop#845 and notifier #1165)
 
 ## Bots Home
 
