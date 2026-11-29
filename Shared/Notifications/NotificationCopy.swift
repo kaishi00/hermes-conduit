@@ -92,7 +92,7 @@ enum NotificationCopy {
         // A reply whose notification Hermes wrote (conduit_notify, #1415):
         // its heading is the title, and the subtitle says which chat.
         if label == "response.ready", let headline = nonEmpty(content["headline"]) {
-            let chat = nonEmpty(content["session_title"])?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let chat = chatTitle(content)
             let subtitle = [chat, profileLine(content, title: chat)].compactMap { $0 }.joined(separator: " · ")
             return (headline, subtitle.isEmpty ? nil : subtitle, hostBody)
         }
@@ -137,7 +137,7 @@ enum NotificationCopy {
     /// The title a `title_label` gives, with the chat's title when the host
     /// sent one: nil for a label Conduit doesn't know.
     private static func labelTitle(_ label: String, content: [String: Any]) -> String? {
-        let sessionTitle = nonEmpty(content["session_title"])
+        let sessionTitle = chatTitle(content)
         if label == "response.ready" {
             // The most common push: a reply outside a named chat is titled by
             // the bot that wrote it, not "Response ready" over its name, which
@@ -147,6 +147,23 @@ enum NotificationCopy {
             return sessionTitle.map { "\(heading) · \($0)" } ?? heading
         }
         return phoneTitle(for: label)
+    }
+
+    /// The chat's title with where the chat lives (`place`: its scheduled
+    /// job, the work a Bot Chat's answer is about, its project; the plugin's
+    /// push_place), so a push says at a glance where it came from (Fabrice,
+    /// 2026-11-29): "Conduit · Fix the login bug". The place alone for a
+    /// chat with no title yet (a scheduled job's run, titled once it ends)
+    /// or one titled only by its bot (a Bot Chat: "W3 · Fix the export",
+    /// with the bot named under it), and the chat's title alone when it
+    /// already starts with the place ("Daily digest · Nov 29 08:00"). In the
+    /// title, not the subtitle: a push with the bot's face is a message
+    /// from the bot, whose name takes the subtitle's line.
+    static func chatTitle(_ content: [String: Any]) -> String? {
+        let chat = nonEmpty(oneLine(content["session_title"]))
+        guard let place = nonEmpty(oneLine(content["place"])) else { return chat }
+        guard let chat, chat.lowercased() != botName(content).lowercased() else { return place }
+        return chat.lowercased().hasPrefix(place.lowercased()) ? chat : "\(place) · \(chat)"
     }
 
     /// The push's content with the main bot named as Conduit names it

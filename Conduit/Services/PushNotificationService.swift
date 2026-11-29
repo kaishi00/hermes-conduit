@@ -558,8 +558,9 @@ struct ConduitNotificationPreferences: Codable, Equatable {
     var attentionSound = true
     var showPreviews = false
     /// The chat's title and the profile without the reply's words, when
-    /// `showPreviews` is off (#1415). See `detail`.
-    var showChatNames = false
+    /// `showPreviews` is off (#1415). See `detail`. On until the user picks
+    /// a level (Eric, 2026-11-29): `adoptingChatNamesDefault`.
+    var showChatNames = true
     /// Independent of `showPreviews`: controls whether pushes carry structured
     /// decision content (answerable approval cards). Defaults on because the
     /// feature's audience is exactly the approval-gate crowd; privacy-focused
@@ -632,13 +633,27 @@ enum NotificationDetail: CaseIterable {
     var caption: String {
         switch self {
         case .generic: return AppLocalization.string("Notifications say only what happened, like “Response ready”.", table: .notifications)
-        case .chatNames: return AppLocalization.string("Notifications name the chat and profile, without what Hermes said.", table: .notifications)
-        case .previews: return AppLocalization.string("Notifications name the chat and profile and show what Hermes said.", table: .notifications)
+        case .chatNames: return AppLocalization.string("Notifications name the chat, project, scheduled job or workstream they come from, and the bot, without what Hermes said.", table: .notifications)
+        case .previews: return AppLocalization.string("Notifications name the chat, project, scheduled job or workstream they come from, and the bot, and show what Hermes said.", table: .notifications)
         }
     }
 }
 
 extension ConduitNotificationPreferences {
+    /// Chat names is the level for anyone who never picked one in Settings
+    /// (Eric chose it over Generic, 2026-11-29: pushes say which chat,
+    /// project, job or workstream they come from; iOS's Show Previews still
+    /// keeps them off the Lock Screen). Stored preferences can't say whether
+    /// Generic was picked, so the pick is kept on the device
+    /// (`PushNotificationService.detailChosenKey`): an unpicked Generic
+    /// becomes Chat names, a picked one stays.
+    func adoptingChatNamesDefault(chosen: Bool) -> ConduitNotificationPreferences {
+        guard !chosen, detail == .generic else { return self }
+        var adopted = self
+        adopted.detail = .chatNames
+        return adopted
+    }
+
     var detail: NotificationDetail {
         get { showPreviews ? .previews : showChatNames ? .chatNames : .generic }
         set {
@@ -1042,6 +1057,8 @@ final class PushNotificationService: ObservableObject {
     private let keptTaps: UserDefaults?
     private let date: () -> Date
     static let waitingTapKey = "conduit.notifications.waitingTap"
+    /// Whether Show in notifications was ever picked on this device.
+    static let detailChosenKey = "conduit.notifications.detailChosen"
     static let waitingPulseQuietKey = "conduit.notifications.waitingPulseQuiet"
     /// How long after its wait began a kept tap still opens after a
     /// relaunch: closing Conduit ends a call on the phone, and a launch
@@ -1087,6 +1104,9 @@ final class PushNotificationService: ObservableObject {
             preferences = saved.preferences
             if needsRelayStamp { persistRegistration() }
         }
+        // Chat names until a level is picked; the relay gets it with the
+        // next update, which a changed preference queues.
+        preferences = preferences.adoptingChatNamesDefault(chosen: UserDefaults.standard.bool(forKey: Self.detailChosenKey))
         NotificationSharedSettings.mirror(preferences)
         NotificationSharedSettings.appLanguage = AppLanguage.current.rawValue
         refreshEncryptionState()
@@ -2267,6 +2287,8 @@ final class PushNotificationService: ObservableObject {
     }
 
     func setDetail(_ detail: NotificationDetail) async {
+        // Picked: the Chat names default no longer stands in for it.
+        UserDefaults.standard.set(true, forKey: Self.detailChosenKey)
         await setPreferences { $0.detail = detail }
     }
 

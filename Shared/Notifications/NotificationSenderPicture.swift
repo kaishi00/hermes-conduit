@@ -34,7 +34,7 @@ enum NotificationSenderPicture {
             suggestionType: .none
         )
         let intent = INSendMessageIntent(
-            recipients: nil,
+            recipients: recipients(of: sender, bot: person),
             outgoingMessageType: .outgoingMessageText,
             content: content.body,
             speakableGroupName: sender.groupName.map { INSpeakableString(spokenPhrase: $0) },
@@ -54,6 +54,28 @@ enum NotificationSenderPicture {
             else { return completion(content) }
             completion(mutable)
         }
+    }
+
+    /// Who the message goes to. iOS shows the conversation's name (the
+    /// push's own title: its chat, project or job) only for a group
+    /// conversation, one with more than one recipient; with none it's a
+    /// one-to-one message titled by the sender alone, which dropped the
+    /// chat's name from every push with a bot's face, Full previews
+    /// included (Eric, 2026-11-29). So a push with a title of its own goes
+    /// to the user and the bot; one titled only by the bot stays one-to-one.
+    static func recipients(of sender: NotificationAvatars.Sender, bot: INPerson) -> [INPerson]? {
+        guard sender.groupName != nil else { return nil }
+        let me = INPerson(
+            personHandle: INPersonHandle(value: "conduit:me", type: .unknown),
+            nameComponents: nil,
+            displayName: nil,
+            image: nil,
+            contactIdentifier: nil,
+            customIdentifier: "conduit:me",
+            isMe: true,
+            suggestionType: .none
+        )
+        return [me, bot]
     }
 
     /// `apply` for Conduit's own posts, which have no extension deadline to
