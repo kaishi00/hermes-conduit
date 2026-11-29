@@ -1206,9 +1206,10 @@ final class CarPlayVoiceCoordinator {
         let delay = homeTabReselectDelay
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
-            guard let self, self.pendingTabReselect == tab else { return }
+            // A task from an earlier connection never touches this one's.
+            guard let self, self.isCurrent(generation), self.pendingTabReselect == tab else { return }
             self.pendingTabReselect = nil
-            guard self.isCurrent(generation), self.isBrowsing,
+            guard self.isBrowsing,
                   self.selectedTab == tab, self.home?.tabBar === home.tabBar else { return }
             self.tabSelector(home.tabBar, home.list(for: tab))
         }
