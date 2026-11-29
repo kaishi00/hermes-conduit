@@ -1180,7 +1180,7 @@ Settings' layout)
 - On the phone a result lands on the card the setting is in (a config page's field on its own row), marked, with VoiceOver on the card's header; a card that isn't drawn (another voice mode's, one on a page a row opens) lands on the card around it, or on Voice mode. Its index is read from the pages' sources (each page's cards by title, the cards inside them, their rows' labels), leaving out what a page presents over itself, so a card added to a page is found once the generator is rerun, and Linux CI fails until it is (2026-11-29, #3533).
 
 **Open gaps**
-- None.
+- The phone's landing (the scroll, the mark, VoiceOver's move to the card) is checked in tests and by reading the source, not yet on a simulator or a device (#3533).
 
 **Checked:** 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 

@@ -695,6 +695,7 @@ struct SettingsView: View {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) { path = snapshot.opensAt.map { [SettingsDestination($0)] } ?? [] }
+            landing = nil
         }
     }
 
@@ -1506,9 +1507,12 @@ private struct SettingsHome: View {
         }
         results += SettingsSearch.cardResults(pageTitles: pageTitles)
         // The config pages, built from their fields.
+        // Only the fields this Hermes has: its pages leave the others out.
+        let schema = appState.keptProfileConfigSchema()
         func fields(_ page: SettingsDestination, _ sections: [SettingsSearch.FieldCard]) {
             guard let pageTitle = pageTitles[page] else { return }
-            results += SettingsSearch.fieldResults(page: page, pageTitle: pageTitle, sections: sections)
+            let shown = sections.map { SettingsSearch.FieldCard(title: $0.title, fields: $0.fields.compactMap { $0.resolved(with: schema) }) }
+            results += SettingsSearch.fieldResults(page: page, pageTitle: pageTitle, sections: shown)
         }
         func cards(_ sections: [ProfileSettingSection]) -> [SettingsSearch.FieldCard] {
             sections.map { SettingsSearch.FieldCard(title: $0.title, fields: $0.fields) }
