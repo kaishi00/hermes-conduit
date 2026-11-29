@@ -342,7 +342,7 @@ struct ChatView: View {
             // which isn't this one.
             ChatBackgroundWorkDock(
                 appState: appState,
-                openChatID: appState.activeSessionId,
+                chatKey: appState.backgroundProcessChatKey,
                 isBusy: appState.isBusy,
                 isShowing: docksShowing
             )

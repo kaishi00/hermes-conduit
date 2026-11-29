@@ -18,8 +18,10 @@ import SwiftUI
 
 struct ChatBackgroundWorkDock: View {
     let appState: AppState
-    /// The open chat: another starts with none.
-    let openChatID: String?
+    /// The open chat, with its dashboard (one id can name chats on two
+    /// combined dashboards, a far chat opened in place included): another
+    /// starts with none.
+    let chatKey: String?
     /// The chat's turn is running: its end is read again, since that turn
     /// may have put cards on the board or left a command running.
     let isBusy: Bool
@@ -29,10 +31,20 @@ struct ChatBackgroundWorkDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tasks: [ChatKanbanTask] = []
     @State private var seenOpen: Set<String> = []
-    /// The chat's background processes; empty when Hermes can't say.
-    @State private var processes: [BackgroundProcess] = []
+    /// The chat's background processes Hermes lists, exited ones included;
+    /// empty when Hermes can't say.
+    @State private var listedProcesses: [BackgroundProcess] = []
+    /// The processes the chat saw running while it showed.
+    @State private var seenRunning: Set<String> = []
     @State private var hidden = false
     @State private var showsSheet = false
+
+    /// An exited process shows only once the chat saw it running, as a
+    /// finished task does: a chat reopened long after its last command
+    /// ended shows nothing.
+    private var processes: [BackgroundProcess] {
+        listedProcesses.filter { seenRunning.contains($0.id) }
+    }
 
     private var line: ChatBackgroundWorkLine {
         ChatBackgroundWorkLine(tasks: tasks, runningProcessCount: processes.filter(\.isRunning).count)
@@ -50,22 +62,27 @@ struct ChatBackgroundWorkDock: View {
         .padding(.horizontal, 12)
         .padding(.bottom, shows ? 6 : 0)
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: line)
-        .onChange(of: openChatID) {
+        .onChange(of: chatKey) {
             tasks = []
             seenOpen = []
-            processes = []
+            listedProcesses = []
+            seenRunning = []
             hidden = false
             showsSheet = false
         }
         // New work (a task that opens again, a new command) shows the line again.
         .onChange(of: line.settled) { _, settled in if !settled { hidden = false } }
         // Read as the chat opens (mid-turn too) and as each turn ends, then
-        // every 15 s while something still runs and the chat shows.
-        .task(id: "\(openChatID ?? "")|\(isBusy)|\(isShowing)") {
-            guard openChatID != nil, isShowing else { return }
+        // every 15 s while something still runs and the chat shows. A first
+        // read that failed both ways (the socket not back yet) tries again
+        // for a minute.
+        .task(id: "\(chatKey ?? "")|\(isBusy)|\(isShowing)") {
+            guard chatKey != nil, isShowing else { return }
+            var failedFirst = 0
+            var answered = false
             repeat {
-                await read()
-                guard !line.settled else { return }
+                if await read() { answered = true } else if !answered { failedFirst += 1 }
+                guard !line.settled || (!answered && failedFirst < 4) else { return }
                 try? await Task.sleep(for: ChatKanbanTasks.refreshInterval)
             } while !Task.isCancelled
         }
@@ -75,7 +92,7 @@ struct ChatBackgroundWorkDock: View {
                 tasks: tasks,
                 processes: processes,
                 canOpenInTasks: appState.canOpenChatKanbanTask,
-                reloadProcesses: { await readProcesses() }
+                reloadProcesses: { _ = await readProcesses() }
             ) { taskID, board in
                 showsSheet = false
                 appState.openChatKanbanTask(taskID: taskID, board: board)
@@ -84,25 +101,32 @@ struct ChatBackgroundWorkDock: View {
         }
     }
 
-    private func read() async {
-        await readTasks()
-        await readProcesses()
+    /// Whether either read answered.
+    private func read() async -> Bool {
+        let tasksRead = await readTasks()
+        let processesRead = await readProcesses()
+        return tasksRead || processesRead
     }
 
-    private func readTasks() async {
-        let asked = openChatID
-        guard let answer = await appState.loadOpenChatKanbanTasks(), !Task.isCancelled, openChatID == asked else { return }
+    @discardableResult
+    private func readTasks() async -> Bool {
+        let asked = chatKey
+        guard let answer = await appState.loadOpenChatKanbanTasks(), !Task.isCancelled, chatKey == asked else { return false }
         seenOpen.formUnion(answer.tasks.filter(\.isOpen).map(\.id))
         tasks = ChatKanbanTasks.shown(answer.tasks, seenOpen: seenOpen)
+        return true
     }
 
     /// A read that fails (nil: an older Hermes, or a dropped connection)
     /// keeps what the chat last saw, so a running command neither vanishes
     /// nor stops the line's reads; a chat change already emptied it.
-    private func readProcesses() async {
-        let asked = openChatID
-        guard let listed = await appState.loadBackgroundProcesses(), !Task.isCancelled, openChatID == asked else { return }
-        processes = listed
+    @discardableResult
+    private func readProcesses() async -> Bool {
+        let asked = chatKey
+        guard let listed = await appState.loadBackgroundProcesses(), !Task.isCancelled, chatKey == asked else { return false }
+        seenRunning.formUnion(listed.filter(\.isRunning).map(\.id))
+        listedProcesses = listed
+        return true
     }
 
     private var strip: some View {
