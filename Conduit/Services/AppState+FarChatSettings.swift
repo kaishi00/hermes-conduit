@@ -80,6 +80,13 @@ extension AppState {
             let display = ProfileDisplayPreferences(display: config["display"] as? [String: Any] ?? [:])
             rememberDisplayPreferences(display, dashboardID: owner.dashboardID, profile: owner.profile)
             if farChatSettings?.display != display { farChatSettings?.display = display }
+            // The Webapp keeps the busy mode in the profile (any profile's chat).
+            if runtime.client?.speaksSessionAuthority == true {
+                let mode = Self.profileBusyInputMode(in: config)
+                defaults.set(mode.rawValue, forKey: Self.farBusyInputModeKey(owner))
+                if farChatSettings?.busyMode != mode { farChatSettings?.busyMode = mode }
+                return
+            }
         }
         // The busy mode is the client's own profile's: only that profile's
         // chat takes it.

@@ -3520,9 +3520,11 @@ final class HermesClient: ObservableObject {
         )
     }
 
-    /// The session authority keeps no profile-wide busy mode: each client
-    /// applies its own (Conduit steers, redirects or queues by itself), so
-    /// on it the mode stays on the phone.
+    /// The session authority leaves the busy mode to each client (Conduit
+    /// steers, redirects or queues by itself) and answers it per chat only
+    /// as the chat started. Conduit keeps it in the profile's
+    /// `display.busy_input_mode` (AppState+ProfileConfig.swift), which
+    /// Conduit for desktop reads too.
     struct BusyInputModeKeptOnPhone: Error {}
 
     func busyInputMode() async throws -> BusyInputMode {

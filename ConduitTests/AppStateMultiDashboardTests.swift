@@ -111,6 +111,15 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.busyInputMode, .interrupt, "another server's cache is not this one's")
     }
 
+    /// On the Webapp the busy mode is the profile's `display.busy_input_mode`,
+    /// which Conduit for desktop reads too; unset is Hermes' Interrupt.
+    func testTheWebappsBusyModeIsTheProfilesDisplaySetting() {
+        XCTAssertEqual(AppState.profileBusyInputMode(in: ["display": ["busy_input_mode": "steer"]]), .steer)
+        XCTAssertEqual(AppState.profileBusyInputMode(in: ["display": ["busy_input_mode": "Queue"]]), .queue)
+        XCTAssertEqual(AppState.profileBusyInputMode(in: ["display": [String: Any]()]), .interrupt)
+        XCTAssertEqual(AppState.profileBusyInputMode(in: [:]), .interrupt)
+    }
+
     /// Profile discovery can adopt a fallback before the busy-mode read
     /// starts: a client still addressing the profile that went reads nothing
     /// and caches nothing under the new profile's key (issue 1727, #2308).

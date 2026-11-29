@@ -2715,8 +2715,8 @@ final class HermesClientTests: XCTestCase {
         let movedTo = try await awaitResult(of: move, "the move")
         XCTAssertEqual(movedTo, "/work/trip")
 
-        // The authority has no profile-wide busy setting: Settings keeps it
-        // on the phone and nothing is sent.
+        // The authority answers the busy mode per chat, as it started: Settings
+        // keeps it in the profile's config (AppState), and no socket call goes.
         count = socket.sentTexts.count
         do {
             _ = try await client.busyInputMode()
