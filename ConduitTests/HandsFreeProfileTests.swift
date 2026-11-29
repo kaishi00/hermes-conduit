@@ -170,10 +170,13 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(watch.jobs.isEmpty)
         XCTAssertTrue(watch.listedJobs.isEmpty)
         XCTAssertEqual(watch.statusSummary(), WatchCallJobSupervisor.farCallNoPhoneJobs)
-        XCTAssertEqual(await watch.cancelAll(), WatchCallJobSupervisor.farCallNoPhoneJobs)
+        let cancelledAll = await watch.cancelAll()
+        XCTAssertEqual(cancelledAll, WatchCallJobSupervisor.farCallNoPhoneJobs)
         let jobID = base.jobs[0].id
-        XCTAssertNil(await watch.cancel(jobID: jobID))
-        XCTAssertEqual(await watch.followUp(jobID: jobID, words: "stop", kind: nil), .failed(WatchCallJobSupervisor.farCallNoPhoneJobs))
+        let cancelled = await watch.cancel(jobID: jobID)
+        XCTAssertNil(cancelled)
+        let followedUp = await watch.followUp(jobID: jobID, words: "stop", kind: nil)
+        XCTAssertEqual(followedUp, .failed(WatchCallJobSupervisor.farCallNoPhoneJobs))
         XCTAssertNil(watch.backgroundJob(numbered: 1))
         XCTAssertTrue(base.jobs[0].status.isActive, "the iPhone's job runs on")
     }

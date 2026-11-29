@@ -175,6 +175,11 @@ final class WatchDirectBroker {
             link.log.note("watchDirectFarUnreachable", ["callID": Int(id)])
             return .callRefused(callID: id, reason: WatchVoiceStartFailure.hermesUnreachable)
         }
+        // Held from the start's first step, as a phone far start is (issue
+        // 3164): the background grace or the cap mustn't let it go before
+        // the call is up and holds it.
+        appState.farCallStartsInFlight[far, default: 0] += 1
+        defer { appState.farCallStartEnded(far) }
         return await appState.actAcrossAwaits(onRuntime: runtime) { await start(chosen.profile) }
     }
 
@@ -186,6 +191,14 @@ final class WatchDirectBroker {
         let far = ledger.call(id)?.connection.farDashboardID ?? (callID == id ? farDashboardID : nil)
         guard let far, let runtime = appState.watchFarRuntime(far) else { return try await body() }
         return try await appState.actAcrossAwaits(onRuntime: runtime, body)
+    }
+
+    /// The iPhone's running jobs as call `id`'s answers count them: none
+    /// for a call to another combined dashboard's bot, whose jobs aren't
+    /// the iPhone's.
+    private func phoneJobCount(for id: UInt32) -> Int {
+        let far = ledger.call(id)?.connection.farDashboardID ?? (callID == id ? farDashboardID : nil)
+        return far == nil ? appState.voiceBackgroundJobSupervisor.activeJobCount : 0
     }
 
     func handle(_ message: WatchVoiceWire.Message, reply: (([String: Any]) -> Void)?) {
@@ -979,10 +992,10 @@ final class WatchDirectBroker {
         }
         let jobKey = WatchDirectCallLedger.jobKey(call.id, in: id)
         if isJob, let earlier = jobCalls[jobKey] {
-            return await repeatedJobCall(call, earlier: earlier, waiting: waiting, startedAt: startedAt)
+            return await repeatedJobCall(call, in: id, earlier: earlier, waiting: waiting, startedAt: startedAt)
         }
         if isJob, ledger.hasSentJob(call.id, in: id) {
-            return replayedJobCall(call, waiting: waiting)
+            return replayedJobCall(call, in: id, waiting: waiting)
         }
         // Both set up before the first wait, so a repeat arriving meanwhile
         // finds this call.
@@ -1014,7 +1027,7 @@ final class WatchDirectBroker {
             ]
             fields.merge(Self.answerSummary(late, answering: call.id)) { first, _ in first }
             link.log.note("watchDirectTool", fields)
-            return WatchVoiceWire.DirectToolResult(outgoing: [], runningJobs: appState.voiceBackgroundJobSupervisor.activeJobCount)
+            return WatchVoiceWire.DirectToolResult(outgoing: [], runningJobs: phoneJobCount(for: id))
         }
         let outgoing: [GeminiLiveToolBridge.Outgoing]
         if let answered = await Self.value(of: handled, within: isJob ? Self.jobStartWait : Self.toolWait) {
@@ -1114,8 +1127,8 @@ final class WatchDirectBroker {
     /// A start_job this phone sent toward Hermes before it lost the first
     /// one's answer (Conduit restarted, or the call ended here): Hermes may
     /// have the job, so it isn't sent again.
-    private func replayedJobCall(_ call: WatchVoiceWire.DirectToolCall, waiting: Bool) -> WatchVoiceWire.DirectToolResult {
-        let runningJobs = appState.voiceBackgroundJobSupervisor.activeJobCount
+    private func replayedJobCall(_ call: WatchVoiceWire.DirectToolCall, in id: UInt32, waiting: Bool) -> WatchVoiceWire.DirectToolResult {
+        let runningJobs = phoneJobCount(for: id)
         link.log.note("watchDirectTool", ["name": call.name, "replay": true, "queued": !waiting, "appState": WatchVoiceLink.appStateName])
         guard waiting else { return WatchVoiceWire.DirectToolResult(outgoing: [], runningJobs: runningJobs) }
         let answer = GeminiLiveToolBridge.Outgoing.toolResponse(id: call.id, name: call.name, result: Self.jobAlreadySent, scheduling: nil)
@@ -1126,11 +1139,12 @@ final class WatchDirectBroker {
     /// What came after that answer went with the first call already.
     private func repeatedJobCall(
         _ call: WatchVoiceWire.DirectToolCall,
+        in id: UInt32,
         earlier: Task<[GeminiLiveToolBridge.Outgoing], Never>,
         waiting: Bool,
         startedAt: Date
     ) async -> WatchVoiceWire.DirectToolResult {
-        let runningJobs = appState.voiceBackgroundJobSupervisor.activeJobCount
+        let runningJobs = phoneJobCount(for: id)
         guard waiting else {
             link.log.note("watchDirectTool", ["name": call.name, "repeat": true, "queued": true, "appState": WatchVoiceLink.appStateName])
             return WatchVoiceWire.DirectToolResult(outgoing: [], runningJobs: runningJobs)
@@ -1172,7 +1186,7 @@ final class WatchDirectBroker {
         adoptIfKnown(id)
         // An ended call's poll would take the running call's news.
         if callID != id {
-            return WatchVoiceWire.DirectToolResult(outgoing: [], runningJobs: appState.voiceBackgroundJobSupervisor.activeJobCount)
+            return WatchVoiceWire.DirectToolResult(outgoing: [], runningJobs: phoneJobCount(for: id))
         }
         let bridge = bridge(for: id)
         // A call to another combined dashboard's bot starts no jobs here

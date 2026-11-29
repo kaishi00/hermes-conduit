@@ -22,8 +22,9 @@ extension AppState {
     /// "profile@<dashboard id>", as Siri's far profiles do.
     func watchAgents() -> [WatchPhoneContext.WatchAgent]? {
         let choices: [WatchAgentChoice] = combinedProfileStrip(own: profiles).compactMap { chip in
-            guard chip.isOther, let id = chip.dashboardID else { return WatchAgentChoice(profile: chip.profile, dashboardID: nil) }
-            return watchFarRuntime(id) == nil ? nil : WatchAgentChoice(profile: chip.profile, dashboardID: id)
+            guard chip.isOther else { return WatchAgentChoice(profile: chip.profile, dashboardID: nil) }
+            guard let id = chip.dashboardID, watchFarRuntime(id) != nil else { return nil }
+            return WatchAgentChoice(profile: chip.profile, dashboardID: id)
         }
         let ordered = Self.watchAgentOrder(choices, first: handsFreeProfile)
         guard ordered.count > 1 else { return nil }
