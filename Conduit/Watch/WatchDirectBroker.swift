@@ -1515,9 +1515,11 @@ final class WatchDirectBroker {
         grantAnswerApprovals = false
         guard !ids.isEmpty, let connection else { return }
         // A call to another combined dashboard's bot revokes through that
-        // dashboard, while it's still connected.
+        // dashboard, while it's still connected; once the iPhone has switched
+        // to that dashboard, through the one on screen.
         let far = connection.farDashboardID.flatMap { appState.watchFarRuntime($0) }
-        guard connection.farDashboardID == nil ? connection.dashboard == appState.dashboardIDOnScreen?.uuidString ?? "-" : far != nil else {
+        let onScreen = connection.dashboard == appState.dashboardIDOnScreen?.uuidString ?? "-"
+        guard far != nil || onScreen else {
             link.log.note("watchToolGrantsLeft", ["grants": ids.count])
             return
         }

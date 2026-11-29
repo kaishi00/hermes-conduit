@@ -526,18 +526,6 @@ extension AppState {
         return kept.runtime
     }
 
-    /// Runs `body` on the Watch call's dashboard: another combined one's
-    /// runtime (its connection, settings, profiles and plugin), or as it is
-    /// for one on the iPhone's. Throws as an unreachable Hermes when that
-    /// dashboard isn't connected now.
-    func onWatchCallDashboard<T>(_ dashboardID: UUID?, _ body: () async throws -> T) async throws -> T {
-        guard let dashboardID, dashboardID != dashboardIDOnScreen else { return try await body() }
-        guard let runtime = watchFarRuntime(dashboardID) else {
-            throw WatchDirectPrepareError(WatchVoiceStartFailure.hermesUnreachable)
-        }
-        return try await actAcrossAwaits(onRuntime: runtime, body)
-    }
-
     /// A single-use token for the Watch call's next connection, on the
     /// call's own profile.
     func watchDirectToken(provider: DirectLiveProvider = .gemini, profile: String) async throws -> GeminiLiveToken {

@@ -181,6 +181,28 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(base.jobs[0].status.isActive, "the iPhone's job runs on")
     }
 
+    func testAFarWatchCallsPrepareLeavesTheWatchsVoicesAndContextAlone() {
+        let suite = "watch-far-prepare-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let far = UUID()
+        let connection = HermesConnection(baseUrl: "https://127.0.0.9:1", ticket: "far")
+        let kept = KeptDashboardRuntime(client: HermesClient(connection: connection, profile: "default"),
+                                        bridge: DashboardTicketBridge(baseURL: connection.baseUrl, dashboardID: far),
+                                        connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[far] = kept
+        addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[far] = nil }
+        let before = PushNotificationService.shared.watchCallVoices
+        appState.act(onRuntime: kept.runtime) {
+            XCTAssertEqual(appState.activeDashboardID, far)
+            appState.noteWatchCallVoice(.geminiLive, ready: true)
+            appState.noteWatchCallVoice(.geminiLive, ready: false)
+        }
+        XCTAssertEqual(PushNotificationService.shared.watchCallVoices, before,
+                       "a far call's voices are its dashboard's, not the Watch's")
+    }
+
     func testAFarBotKeepsItsDashboardsNameOnTheWatch() {
         var context = WatchPhoneContext(voices: [:], callsRing: false)
         context.agents = [.init(profile: "atlas@\(UUID().uuidString)", name: "Atlas", place: "Lab"), .init(profile: "default", name: "Hermes")]
