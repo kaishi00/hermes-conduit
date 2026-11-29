@@ -287,6 +287,21 @@ enum CarPlayHomeTab: Int, CaseIterable, Equatable {
     }
 }
 
+/// Tells the coordinator which tab the car shows, so a tab the driver
+/// picks is never overridden by one Conduit was about to select.
+final class CarPlayTabBarObserver: NSObject, CPTabBarTemplateDelegate {
+    private let onSelect: @MainActor (CPTemplate) -> Void
+
+    init(onSelect: @escaping @MainActor (CPTemplate) -> Void) {
+        self.onSelect = onSelect
+    }
+
+    func tabBarTemplate(_ tabBarTemplate: CPTabBarTemplate, didSelect selectedTemplate: CPTemplate) {
+        let onSelect = onSelect
+        CarPlayMainThread.run { onSelect(selectedTemplate) }
+    }
+}
+
 /// The home's tab bar and the list on each tab, which the coordinator
 /// keeps current while the car is connected.
 @MainActor

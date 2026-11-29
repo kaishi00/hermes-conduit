@@ -204,11 +204,11 @@ final class CarPlayVoiceCoordinator {
     /// buttons are never changed in place (see `CarPlayVoiceTemplateFactory`),
     /// so new controls install a new template.
     private(set) var templateControls: CarPlayVoiceControls = .initial
-    /// The chat list waits for the voice screen to be on the car before it
-    /// is pushed over it.
+    /// The Chats tab waits for the voice screen to be on the car before the
+    /// tabs replace it.
     private(set) var isChatPickerPending = false
-    /// The voice screen's last install failed, so nothing will be pushed
-    /// over it.
+    /// The voice screen's last install failed, so the Chats tab won't wait
+    /// for it.
     private(set) var didTemplateInstallFail = false
     /// A pending state whose sound already played as its replacement
     /// template began, so a failed replacement doesn't play it twice.
@@ -460,6 +460,8 @@ final class CarPlayVoiceCoordinator {
         template = nil
         home = nil
         selectedTab = nil
+        tabBarObserver = nil
+        pendingTabReselect = nil
         stateObservation?.cancel()
         stateObservation = nil
         controlsObservation?.cancel()
@@ -598,6 +600,28 @@ final class CarPlayVoiceCoordinator {
         selectedTab = nil
         chatsTemplate = home.chats
         jobsTemplate = home.jobs
+        let observer = CarPlayTabBarObserver { [weak self] selected in
+            self?.driverSelected(selected)
+        }
+        tabBarObserver = observer
+        home.tabBar.delegate = observer
+    }
+
+    /// The tab bar's delegate (held here: the tab bar holds it weakly).
+    private var tabBarObserver: CarPlayTabBarObserver?
+    /// The tab to select once the tabs settle, until then.
+    private var pendingTabReselect: CarPlayHomeTab?
+
+    /// A tab shown on the car. CarPlay opening the tabs on Talk while
+    /// another tab waits to be selected is not the driver's pick; any other
+    /// tab is, and the waiting selection gives way to it.
+    func driverSelected(_ selected: CPTemplate) {
+        guard let home,
+              let tab = CarPlayHomeTab.allCases.first(where: { home.list(for: $0) === selected })
+        else { return }
+        if pendingTabReselect != nil, tab == .talk { return }
+        pendingTabReselect = nil
+        selectedTab = tab
     }
 
     /// Makes a voice template built for the current controls, opening on
@@ -664,6 +688,7 @@ final class CarPlayVoiceCoordinator {
                 return
             }
             didTemplateInstallFail = true
+            showHomeInsteadOfVoiceScreen()
             // A chat list waiting on this screen would never show, so Voice
             // starts as it did before the list existed (`showChatPicker`
             // does the same for a later request).
@@ -713,6 +738,20 @@ final class CarPlayVoiceCoordinator {
         }
     }
 
+    /// A first voice screen the car refused leaves the tabs up instead, so
+    /// the car has a template to be driven through; a row picked there
+    /// tries the voice screen again. Tabs refused too are not retried here,
+    /// so two failing installs never loop.
+    private func showHomeInsteadOfVoiceScreen() {
+        guard let home, let interfacing, !isBrowsing else { return }
+        isBrowsing = true
+        selectedTab = .talk
+        interfacing.setRootTemplate(home.tabBar, animated: false) { success, error in
+            guard !success || error != nil else { return }
+            carPlayLogger.error("home fallback install failed: \(LogRedaction.describing(error), privacy: .public)")
+        }
+    }
+
     /// The voice template on the car, kept while its replacement installs.
     struct PresentedTemplate {
         let template: CPVoiceControlTemplate
@@ -755,6 +794,8 @@ final class CarPlayVoiceCoordinator {
         let sounded = soundedPendingState
         soundedPendingState = nil
         if let pending { forward(pending, playsEarcon: pending != sounded) }
+        // A Browse that arrived while the replacement was on its way.
+        if isBrowsing { putVoiceScreenAway() }
     }
 
     /// The buttons' handlers, fenced to the connection whose template they
@@ -1153,10 +1194,13 @@ final class CarPlayVoiceCoordinator {
             return
         }
         guard let tab = selectedTab, tab != .talk else { return }
+        pendingTabReselect = tab
         let delay = homeTabReselectDelay
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
-            guard let self, self.isCurrent(generation), self.isBrowsing,
+            guard let self, self.pendingTabReselect == tab else { return }
+            self.pendingTabReselect = nil
+            guard self.isCurrent(generation), self.isBrowsing,
                   self.selectedTab == tab, self.home?.tabBar === home.tabBar else { return }
             self.tabSelector(home.tabBar, home.list(for: tab))
         }
@@ -1167,6 +1211,7 @@ final class CarPlayVoiceCoordinator {
     private func returnToVoiceScreen() {
         guard isBrowsing else { return }
         isBrowsing = false
+        pendingTabReselect = nil
         guard isConnected, template != nil else { return }
         installVoiceTemplate(presenting: pendingPresentationState ?? .ready)
     }
@@ -1345,7 +1390,7 @@ final class CarPlayVoiceCoordinator {
         refreshVoiceTab()
     }
 
-    /// The Chats tab, over the voice screen at Ready or Error.
+    /// The tabs replace the voice screen, on Chats, at Ready or Error.
     func showChats() {
         showHome(tab: .chats)
     }
@@ -1580,7 +1625,7 @@ final class CarPlayVoiceCoordinator {
         isChatsRefreshScheduled = false
     }
 
-    /// Shows the chat list over the voice screen once that is on the car.
+    /// Shows the Chats tab once the voice screen is on the car.
     func showChatPicker() {
         guard isConnected else { return }
         guard !didTemplateInstallFail else {

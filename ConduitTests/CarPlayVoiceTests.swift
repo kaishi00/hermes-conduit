@@ -1646,6 +1646,63 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         XCTAssertTrue(selections.isEmpty)
     }
 
+    /// A tab the driver picks while Conduit waits to select one wins;
+    /// CarPlay opening the tabs on Talk meanwhile does not count.
+    func testADriversTabPickWinsOverTheWaitingSelection() async throws {
+        let harness = makeHarness()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        harness.coordinator.homeTabReselectDelay = .milliseconds(50)
+        var selections: [CPTemplate] = []
+        harness.coordinator.tabSelector = { _, list in selections.append(list) }
+        let home = try XCTUnwrap(harness.coordinator.home)
+        XCTAssertNotNil(home.tabBar.delegate, "the coordinator hears tab picks")
+
+        harness.coordinator.showChats()
+        harness.coordinator.driverSelected(home.talk)
+        XCTAssertEqual(harness.coordinator.selectedTab, .chats, "CarPlay landing on Talk is not a pick")
+        harness.coordinator.driverSelected(home.jobs)
+        XCTAssertEqual(harness.coordinator.selectedTab, .jobs)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(selections.isEmpty, "the driver's tab stays")
+    }
+
+    /// A first voice screen the car refuses leaves the tabs up, so the car
+    /// is never left without a template.
+    func testARefusedFirstVoiceScreenLeavesTheTabsUp() async throws {
+        let harness = makeHarness()
+        harness.spy.completesImmediately = false
+        harness.coordinator.handleConnect(harness.spy)
+        harness.spy.completeParkedInstall(success: false, error: URLError(.badURL))
+        for _ in 0..<200 where !harness.coordinator.didTemplateInstallFail { await Task.yield() }
+
+        XCTAssertTrue(harness.coordinator.isBrowsing)
+        XCTAssertTrue(harness.spy.rootTemplates.last is CPTabBarTemplate)
+        XCTAssertEqual(harness.coordinator.selectedTab, .talk)
+    }
+
+    /// A replacement that fails while a Browse waits for it puts the tabs
+    /// up once the earlier voice screen is back.
+    func testAFailedReplacementStillHonoursAWaitingBrowse() async throws {
+        let harness = makeHarness()
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        harness.spy.completesImmediately = false
+        var changed = harness.coordinator.controls
+        changed.isMicrophoneMuted.toggle()
+        harness.coordinator.updateControls(changed)
+        harness.coordinator.showHome()
+        XCTAssertTrue(harness.coordinator.isBrowsing)
+        let homes = harness.spy.homeRootCount
+
+        harness.spy.completeParkedInstall(success: false, error: URLError(.badURL))
+        for _ in 0..<200 where harness.spy.homeRootCount == homes { await Task.yield() }
+
+        XCTAssertEqual(harness.spy.homeRootCount, homes + 1, "the tabs replace the restored voice screen")
+        XCTAssertTrue(harness.spy.rootTemplates.last is CPTabBarTemplate)
+        XCTAssertFalse(harness.coordinator.isTemplatePresented)
+    }
+
     /// Tabs the car refused to show bring the voice screen back, so the car
     /// is never left without a template.
     func testTabsThatFailToShowBringTheVoiceScreenBack() async throws {
