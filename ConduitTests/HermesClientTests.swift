@@ -3080,6 +3080,25 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    func testAQueueVerbRefusalNamingAnotherKeyStands() async throws {
+        let (client, socket) = try await authorityClient(profile: "work")
+        let count = socket.sentTexts.count
+        let edit = Task<QueuedPromptReceipt, Error> {
+            try await client.replaceQueuedPrompt("sess-q", admissionID: "adm-3", text: "new", submissionID: "edit-1")
+        }
+        _ = try await answerRequest(on: socket, after: count, method: "prompt.replace_queued", error: [
+            "code": 4001, "message": "invalid_params", "data": ["reason": "invalid_params", "fields": ["submission_id"]]
+        ])
+        do {
+            _ = try await awaitResult(of: edit, "the edit")
+            XCTFail("The refusal stands")
+        } catch let error as RpcError {
+            XCTAssertEqual(error.fields, ["submission_id"])
+        }
+        XCTAssertEqual(socket.sentTexts.count, count + 1, "Not sent again without the profile")
+        client.disconnect()
+    }
+
     func testTheDashboardKeepsNoQueueSoItsVerbsSendNothing() async throws {
         let (client, socket) = try await connectedClientForServerRequests()
         try await advertise(socket, result: [:])

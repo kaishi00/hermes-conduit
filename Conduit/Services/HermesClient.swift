@@ -4000,7 +4000,10 @@ final class HermesClient: ObservableObject {
         do {
             result = try await rpc(method, params: params)
         } catch let error as RpcError where (error.reason ?? error.message) == "invalid_params"
-            && scopeParams(params)?["profile"] != nil {
+            && scopeParams(params)?["profile"] != nil
+            // Only a refusal of the profile itself, or one naming no key: one
+            // naming another key stands, never hidden behind a not_found.
+            && (error.refusesUnknownParam("profile") || (error.fields ?? []).isEmpty) {
             result = try await rpc(method, params: params, scoped: false)
         }
         return QueuedPromptReceipt(object: result.objectValue ?? [:])
