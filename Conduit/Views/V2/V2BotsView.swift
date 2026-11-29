@@ -31,6 +31,13 @@ struct V2BotsView: View {
     @StateObject private var updates: V2ShownUpdates
     @Environment(\.v2Shell) private var shell
     @State private var createRequest = false
+    /// The search under the title, opened by its magnifier (BotSearch).
+    @State private var botQuery = ""
+    @State private var searchOpen = false
+    @FocusState private var searchFocused: Bool
+    /// The magnifier asked for the cursor: given once the field is up.
+    @State private var searchFocusPending = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(appState: AppState) {
         self.appState = appState
@@ -46,10 +53,22 @@ struct V2BotsView: View {
         appState.botModePhase == .available && appState.isConnected
     }
 
+    /// Every bot Bots Home can show: this dashboard's, hidden ones too, and
+    /// the other combined dashboards'.
+    private var botCount: Int {
+        appState.shownBotRoster.count + appState.otherCombinedDashboardsBots.reduce(0) { $0 + $1.bots.count }
+    }
+
+    /// The field stays up while it holds a query, even if the bots shrink
+    /// below where it's offered.
+    private var showsSearch: Bool {
+        searchOpen || !botQuery.isEmpty
+    }
+
     var body: some View {
         ZStack {
             V2Backdrop(isTabRoot: true)
-            BotRosterView(createRequest: $createRequest)
+            BotRosterView(createRequest: $createRequest, botQuery: botQuery)
                 .v2ProfileSwitchContent()
         }
         .v2EdgeBar(.top) {
@@ -59,14 +78,23 @@ struct V2BotsView: View {
                         .scaledFont(.title2.weight(.bold))
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
+                    if BotSearch.offered(bots: botCount), !showsSearch {
+                        searchButton
+                    }
                     V2AddButton(title: AppLocalization.string("New Bot", table: .bots)) {
                         createRequest = true
                     }
                     .disabled(!canCreate)
                 }
-                // Pulse and Artifacts are global, not any one bot's: small
-                // shortcuts under the title rather than cards among the bots.
-                BotsHomeShortcuts()
+                if showsSearch {
+                    searchField
+                        .transition(.opacity)
+                } else {
+                    // Pulse and Artifacts are global, not any one bot's: small
+                    // shortcuts under the title rather than cards among the bots.
+                    BotsHomeShortcuts()
+                        .transition(.opacity)
+                }
             }
             // As the tabs' top bars: clear of a window corner's panel.
             .cornerClearingHorizontalPadding(16)
@@ -97,6 +125,81 @@ struct V2BotsView: View {
         // the Chats list's do.
         .onChange(of: shell.hasChatBeside, initial: true) { _, beside in
             updates.coalesces = beside
+        }
+    }
+
+    /// The magnifier beside +, as round as it.
+    private var searchButton: some View {
+        Button(action: openSearch) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 17, weight: .semibold))
+                .conduitFixedGlyph()
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .conduitGlassControl(cornerRadius: 22, interactive: false)
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel(Text(AppLocalization.string("Search bots")))
+        .macTooltip(AppLocalization.string("Search bots"))
+    }
+
+    private func openSearch() {
+        Haptics.selection()
+        searchFocusPending = true
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { searchOpen = true }
+    }
+
+    /// The field in the shortcuts' place, as the Chats bar's: Cancel
+    /// clears it and brings Pulse and Artifacts back.
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .scaledFont(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField(AppLocalization.string("Search bots"), text: $botQuery)
+                    .textFieldStyle(.plain)
+                    .scaledFont(.subheadline)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($searchFocused)
+                    .onSubmit { searchFocused = false }
+                if !botQuery.isEmpty {
+                    Button {
+                        botQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(AppLocalization.string("Clear search"))
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .frame(minHeight: 40)
+            .conduitGlassSurface(cornerRadius: 20)
+            Button(AppLocalization.string("Cancel")) {
+                botQuery = ""
+                searchFocused = false
+                withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { searchOpen = false }
+            }
+            .scaledFont(.subheadline.weight(.medium))
+            .foregroundStyle(Color.conduitAccent)
+            .buttonStyle(.plain)
+            .frame(minHeight: 44)
+        }
+        .frame(maxWidth: .infinity)
+        .onAppear {
+            // Opened by the magnifier: straight to typing. Not when the
+            // tab comes back with a query still in it.
+            if searchFocusPending {
+                searchFocusPending = false
+                searchFocused = true
+            }
         }
     }
 }

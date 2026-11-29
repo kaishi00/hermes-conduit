@@ -335,6 +335,8 @@ struct V2ChatsView: View {
     /// A computer paired from Settings, beside Chats on iPad too, takes the card away at once.
     @AppStorage(OtherAppOffer.pairedComputerKey) private var pairedComputer = false
     @State private var searchText = ""
+    /// New chat in as a searching sheet, with more bots than its menu holds.
+    @State private var showsNewChatInPicker = false
     /// The nest tree the list last showed, reused while its inputs stand
     /// still (see `nestedSections`).
     @State private var nestingCache = V2SessionsNestingCache()
@@ -896,11 +898,36 @@ struct V2ChatsView: View {
         }
     }
 
-    /// New Chat in All asks which profile, the one in use first.
+    /// New Chat in All asks which profile, the one in use first: a menu, or
+    /// past what a menu shows comfortably a sheet that searches them
+    /// (NewChatInPicker).
+    @ViewBuilder
     private var newChatInProfileMenu: some View {
         let included = appState.allProfilesIncluded
         let ordered = included.filter { $0 == appState.activeProfile } + included.filter { $0 != appState.activeProfile }
-        return Menu {
+        if NewChatInPicker.searches(ordered) {
+            Button {
+                Haptics.selection()
+                showsNewChatInPicker = true
+            } label: {
+                V2CapsuleIcon(systemImage: "square.and.pencil")
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(!appState.canTapNewChat)
+            .accessibilityLabel(AppLocalization.string("New Chat"))
+            .macTooltip(AppLocalization.string("New Chat"))
+            .sheet(isPresented: $showsNewChatInPicker) {
+                NewChatInPicker(profiles: ordered, name: { appState.profileDisplayName($0) }) { profile in
+                    appState.startNewChat(inProfile: profile)
+                }
+            }
+        } else {
+            newChatInMenu(ordered)
+        }
+    }
+
+    private func newChatInMenu(_ ordered: [String]) -> some View {
+        Menu {
             Section(AppLocalization.string("New chat in", table: .chat)) {
                 ForEach(ordered, id: \.self) { profile in
                     Button {

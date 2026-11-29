@@ -53,6 +53,9 @@ struct CombinedDashboardBotPortrait: View {
     /// Its Category submenu, filing it on its own Hermes (BotCategories):
     /// the one thing of its menu Bots Home offers here.
     var categoryMenu: BotCategoryMenu?
+    /// Whether it lifts to move and takes a dropped bot: not while Bots
+    /// Home's search narrows the grid.
+    var arranges = true
 
     @Environment(\.v2Shell) private var shell
     @Environment(\.v2OpenBeside) private var openBeside
@@ -158,7 +161,7 @@ struct CombinedDashboardBotPortrait: View {
                 if !typeSize.isAccessibilitySize { statusLine(status, onFace: true) }
             }
             .padding(.bottom, typeSize.isAccessibilitySize ? 0 : 10)
-            .modifier(BotPortraitDrag(name: item.id, enabled: true) {
+            .modifier(BotPortraitDrag(name: item.id, enabled: arranges) {
                 face(size: 64, animated: false)
             })
             .accessibilityLabel(Text(bot.displayLabel))
@@ -214,6 +217,7 @@ struct CombinedDashboardBotPortrait: View {
             exited: endTargeting,
             updated: hover(at:)
         ) { dragged in
+            guard arranges else { return false }
             // Back on its own place: taken here and left where it was.
             guard dragged != item.id else { return true }
             let merge = BotDragPayload.dropMerges(mergeReady: mergeReady, endedAt: mergeReadyEndedAt)
