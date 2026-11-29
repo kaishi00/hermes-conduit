@@ -1724,29 +1724,38 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         let harness = makeHarness()
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        // Delays roomy enough that a slow runner still reconnects before
-        // the first one ends (Smoke, #3510: a 100 ms one ended before the
-        // disconnect and selected on its own connection), and the first
-        // ends well before the second.
-        harness.coordinator.homeTabReselectDelay = .seconds(1)
+        // Each connection's wait ends when the test says, so no runner is
+        // too slow for it (Smoke, #3510).
+        var waits: [CheckedContinuation<Void, Never>] = []
+        harness.coordinator.homeTabReselectWait = { _ in
+            await withCheckedContinuation { waits.append($0) }
+        }
         var selections: [CPTemplate] = []
         harness.coordinator.tabSelector = { _, list in selections.append(list) }
         harness.coordinator.showHome(tab: .jobs)
-        for _ in 0..<50 { await Task.yield() }
+        for _ in 0..<200 where waits.isEmpty { await Task.yield() }
+        XCTAssertEqual(waits.count, 1, "the first connection waits to select")
 
         harness.coordinator.handleDisconnect()
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        harness.coordinator.homeTabReselectDelay = .seconds(3)
         harness.coordinator.showHome(tab: .jobs)
-        for _ in 0..<50 { await Task.yield() }
+        for _ in 0..<200 where waits.count < 2 { await Task.yield() }
+        guard waits.count == 2 else {
+            // Never leave a wait hanging, nor subscript past the end.
+            waits.forEach { $0.resume() }
+            XCTFail("the new connection waits too, \(waits.count) waits")
+            return
+        }
         let home = try XCTUnwrap(harness.coordinator.home)
 
-        // The first connection's delay has ended; the new one's hasn't.
-        try await Task.sleep(for: .milliseconds(1500))
+        // The first connection's wait ends while the new one's goes on.
+        waits[0].resume()
+        for _ in 0..<50 { await Task.yield() }
         XCTAssertTrue(selections.isEmpty, "the earlier connection's selection never lands")
-        for _ in 0..<60 where selections.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
-        try await Task.sleep(for: .milliseconds(200))
+
+        waits[1].resume()
+        for _ in 0..<200 where selections.isEmpty { await Task.yield() }
         XCTAssertEqual(selections.count, 1, "only the new connection's selection")
         XCTAssertTrue(selections.first === home.jobs)
         harness.coordinator.handleDisconnect()
@@ -1985,6 +1994,49 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.appState.profileAvatarURLs.removeValue(forKey: profile)
         await settleChats { harness.coordinator.controls.picture == nil }
         XCTAssertNil(harness.coordinator.controls.picture, "no picture, the orb")
+    }
+
+    /// A far agent wears its own dashboard's picture, and one picked on
+    /// the tabs brings it back to the voice screen with the conversation.
+    func testAFarAgentsPictureComesBackFromTheTabs() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { context in
+            UIColor.systemPink.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }.pngData())
+        let own = folder.appendingPathComponent("own.png")
+        let far = folder.appendingPathComponent("far.png")
+        try png.write(to: own)
+        try png.write(to: far)
+
+        let harness = makeHarness()
+        let screen = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.invalid", combined: true)
+        let farDashboard = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.invalid", combined: true)
+        harness.appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: screen.id, dashboards: [screen, farDashboard])
+        harness.appState.combinedDashboardBots[farDashboard.id] = CombinedDashboardBots(
+            client: ObjectIdentifier(harness.appState), bots: [], avatars: ["atlas": far], at: Date()
+        )
+        harness.appState.profileAvatarURLs[harness.appState.activeProfile] = own
+        let atlas = CarPlayAgent(dashboardID: farDashboard.id, profile: "atlas")
+        XCTAssertEqual(CarPlayVoiceCoordinator.agentPicture(in: harness.appState, farAgent: atlas)?.url, far)
+        XCTAssertEqual(CarPlayVoiceCoordinator.agentPicture(in: harness.appState, farAgent: nil)?.url, own)
+
+        harness.coordinator.chatCatalogLoader = { _ in }
+        harness.coordinator.farChatsLoader = { _, _ in }
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        XCTAssertEqual(harness.coordinator.controls.picture?.url, own)
+        harness.coordinator.showHome()
+        for _ in 0..<50 where !harness.coordinator.isBrowsing { await Task.yield() }
+        XCTAssertTrue(harness.coordinator.isBrowsing)
+
+        harness.coordinator.pickFarAgentForTesting(atlas)
+        harness.coordinator.conversationStartingOnPhone(in: harness.appState)
+        XCTAssertFalse(harness.coordinator.isBrowsing)
+        XCTAssertEqual(harness.coordinator.controls.picture?.url, far, "the picked agent's picture, before Ready")
+        harness.coordinator.handleDisconnect()
     }
 
     func testTheReadyTitleWaitsWhileAListIsUp() async throws {

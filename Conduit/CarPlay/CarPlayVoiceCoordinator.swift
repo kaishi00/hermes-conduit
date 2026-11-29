@@ -430,10 +430,12 @@ final class CarPlayVoiceCoordinator {
         startKeepingHomeCurrent(appState)
         // The phone opening or renaming a chat, or changing the agent's
         // picture, while the car rests at Ready updates the title there.
-        chatTitleObservation = Publishers.Merge3(
+        // A far agent's picture comes with its dashboard's bots.
+        chatTitleObservation = Publishers.Merge4(
             appState.$activeSessionId.map { _ in () }.dropFirst(),
             appState.sessionsValues.map { _ in () }.dropFirst(),
-            appState.$profileAvatarURLs.map { _ in () }.dropFirst()
+            appState.$profileAvatarURLs.map { _ in () }.dropFirst(),
+            appState.$combinedDashboardBots.map { _ in () }.dropFirst()
         )
         .sink { [weak self] _ in self?.scheduleChatTitleRefresh() }
 
@@ -1177,6 +1179,8 @@ final class CarPlayVoiceCoordinator {
     /// after the tabs have settled sticks (on device, iOS 27.3). Tests
     /// shorten it.
     var homeTabReselectDelay: Duration = .milliseconds(600)
+    /// Waits out that delay; tests end each wait themselves.
+    var homeTabReselectWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     /// Selects a tab on the car; tests record the selections.
     var tabSelector: (CPTabBarTemplate, CPTemplate) -> Void = { $0.select($1) }
 
@@ -1210,8 +1214,9 @@ final class CarPlayVoiceCoordinator {
         guard let tab = selectedTab, tab != firstHomeTab else { return }
         pendingTabReselect = tab
         let delay = homeTabReselectDelay
+        let wait = homeTabReselectWait
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: delay)
+            await wait(delay)
             // A task from an earlier connection never touches this one's.
             guard let self, self.isCurrent(generation), self.pendingTabReselect == tab else { return }
             self.pendingTabReselect = nil
