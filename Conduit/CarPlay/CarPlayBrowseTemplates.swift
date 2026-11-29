@@ -312,6 +312,18 @@ struct CarPlayHome {
     let jobs: CPListTemplate
     let voice: CPListTemplate
 
+    /// The tabs in their order on the car. CarPlay opens a tab bar made
+    /// root on its first tab, so with Choose a chat first on, Chats leads
+    /// and End lands on it without showing Talk first.
+    static func order(chatsFirst: Bool) -> [CarPlayHomeTab] {
+        chatsFirst ? [.chats, .talk, .jobs, .voice] : CarPlayHomeTab.allCases
+    }
+
+    /// The lists in `order(chatsFirst:)`, for the tab bar.
+    func templates(chatsFirst: Bool) -> [CPTemplate] {
+        Self.order(chatsFirst: chatsFirst).map { list(for: $0) }
+    }
+
     func list(for tab: CarPlayHomeTab) -> CPListTemplate {
         switch tab {
         case .talk: return talk
@@ -326,7 +338,7 @@ struct CarPlayHome {
 enum CarPlayBrowseTemplateFactory {
     /// The home with each tab's list empty: the lists fill once the app's
     /// state is bound, which the car's connect doesn't wait for.
-    static func homeTemplate() -> CarPlayHome {
+    static func homeTemplate(chatsFirst: Bool = false) -> CarPlayHome {
         func tab(_ tab: CarPlayHomeTab) -> CPListTemplate {
             let list = CPListTemplate(title: tab.title, sections: [])
             list.tabTitle = tab.title
@@ -339,14 +351,15 @@ enum CarPlayBrowseTemplateFactory {
         jobs.tabTitle = CarPlayHomeTab.jobs.title
         jobs.tabImage = UIImage(systemName: CarPlayHomeTab.jobs.symbol)
         let voice = tab(.voice)
-        let tabBar = CPTabBarTemplate(templates: CarPlayHomeTab.allCases.map { tab -> CPTemplate in
+        let tabs = CarPlayHome.order(chatsFirst: chatsFirst).map { tab -> CPTemplate in
             switch tab {
             case .talk: return talk
             case .chats: return chats
             case .jobs: return jobs
             case .voice: return voice
             }
-        })
+        }
+        let tabBar = CPTabBarTemplate(templates: tabs)
         return CarPlayHome(tabBar: tabBar, talk: talk, chats: chats, jobs: jobs, voice: voice)
     }
 

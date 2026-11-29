@@ -222,6 +222,7 @@ final class CarPlayVoiceCoordinator {
     var isObservingJobs: Bool { jobsObservation != nil }
     /// The shortcuts set on the phone, which the Talk tab lists.
     private var shortcutsObservation: AnyCancellable?
+    private var tabOrderObservation: AnyCancellable?
     /// What the Talk and Voice tabs show, so an unchanged tab isn't sent to
     /// the car again.
     private var shownTalk: (chat: CarPlayChatRow?, shortcuts: [CarPlayShortcut])?
@@ -595,7 +596,7 @@ final class CarPlayVoiceCoordinator {
     /// would flash the tabs between its dismissal and presentation.
     private func installHome() {
         guard interfacing != nil else { return }
-        let home = CarPlayBrowseTemplateFactory.homeTemplate()
+        let home = CarPlayBrowseTemplateFactory.homeTemplate(chatsFirst: preferencesProvider().choosesChatFirst)
         self.home = home
         selectedTab = nil
         chatsTemplate = home.chats
@@ -605,6 +606,12 @@ final class CarPlayVoiceCoordinator {
         }
         tabBarObserver = observer
         home.tabBar.delegate = observer
+    }
+
+    /// The tab CarPlay opens the tabs on: Chats with Choose a chat first
+    /// on, Talk otherwise.
+    var firstHomeTab: CarPlayHomeTab {
+        preferencesProvider().choosesChatFirst ? .chats : .talk
     }
 
     /// The tab bar's delegate (held here: the tab bar holds it weakly).
@@ -619,7 +626,7 @@ final class CarPlayVoiceCoordinator {
         guard let home,
               let tab = CarPlayHomeTab.allCases.first(where: { home.list(for: $0) === selected })
         else { return }
-        if pendingTabReselect != nil, tab == .talk { return }
+        if pendingTabReselect != nil, tab == firstHomeTab { return }
         pendingTabReselect = nil
         selectedTab = tab
     }
@@ -745,7 +752,7 @@ final class CarPlayVoiceCoordinator {
     private func showHomeInsteadOfVoiceScreen() {
         guard let home, let interfacing, !isBrowsing else { return }
         isBrowsing = true
-        selectedTab = .talk
+        selectedTab = firstHomeTab
         interfacing.setRootTemplate(home.tabBar, animated: false) { success, error in
             guard !success || error != nil else { return }
             carPlayLogger.error("home fallback install failed: \(LogRedaction.describing(error), privacy: .public)")
@@ -1135,7 +1142,7 @@ final class CarPlayVoiceCoordinator {
 
     /// The voice screen's Browse and End buttons, and "Choose a chat first":
     /// the tabs replace the voice screen, on `tab` when one is named and on
-    /// Talk otherwise. Only at Ready or Error, since Apple requires the
+    /// the first tab (`firstHomeTab`) otherwise. Only at Ready or Error, since Apple requires the
     /// voice screen while Voice runs; a conversation that starts brings it
     /// back.
     func showHome(tab: CarPlayHomeTab? = nil) {
@@ -1152,7 +1159,7 @@ final class CarPlayVoiceCoordinator {
         }
         // A Browse queued before a turn started moves nothing.
         if let shown = shownState, shown != .ready, shown != .error { return }
-        selectedTab = tab ?? .talk
+        selectedTab = tab ?? firstHomeTab
         isBrowsing = true
         putVoiceScreenAway()
     }
@@ -1193,7 +1200,7 @@ final class CarPlayVoiceCoordinator {
             returnToVoiceScreen()
             return
         }
-        guard let tab = selectedTab, tab != .talk else { return }
+        guard let tab = selectedTab, tab != firstHomeTab else { return }
         pendingTabReselect = tab
         let delay = homeTabReselectDelay
         Task { @MainActor [weak self] in
@@ -1233,6 +1240,14 @@ final class CarPlayVoiceCoordinator {
         shortcutsObservation = preferencesProvider().$shortcuts
             .dropFirst()
             .sink { [weak self] _ in self?.scheduleChatsRefresh() }
+        // Choose a chat first turned on or off mid-drive reorders the tabs.
+        tabOrderObservation = preferencesProvider().$choosesChatFirst
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] chatsFirst in
+                guard let home = self?.home else { return }
+                home.tabBar.updateTemplates(home.templates(chatsFirst: chatsFirst))
+            }
         refreshTalkTab(in: appState)
         refreshVoiceTab()
     }
@@ -1243,6 +1258,8 @@ final class CarPlayVoiceCoordinator {
         jobsTemplate = nil
         shortcutsObservation?.cancel()
         shortcutsObservation = nil
+        tabOrderObservation?.cancel()
+        tabOrderObservation = nil
         shownTalk = nil
         shownVoice = nil
         stopKeepingChatsCurrent()

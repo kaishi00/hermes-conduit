@@ -3557,6 +3557,34 @@ extension CarPlayVoiceCoordinatorTests {
         harness.coordinator.preferencesProvider = { preferences }
     }
 
+    /// With Choose a chat first on, Chats is the first tab, the one
+    /// CarPlay opens the tabs on, so landing on it selects nothing later;
+    /// turning the setting off mid-drive puts Talk first again.
+    func testChooseAChatFirstPutsChatsFirstSoTheTabsOpenOnIt() async throws {
+        let harness = makeHarness()
+        let defaults = makeScratchDefaults("CarPlayChatsFirst")
+        let preferences = CarPlayPreferences(defaults: defaults)
+        preferences.setChoosesChatFirst(true)
+        harness.coordinator.preferencesProvider = { preferences }
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+        harness.coordinator.homeTabReselectDelay = .zero
+        var selections: [CPTemplate] = []
+        harness.coordinator.tabSelector = { _, list in selections.append(list) }
+        let home = try XCTUnwrap(harness.coordinator.home)
+        XCTAssertTrue(home.tabBar.templates.first === home.chats)
+        XCTAssertEqual(home.tabBar.templates.map(\.tabTitle), ["Chats", "Talk", "Jobs", "Voice"])
+
+        harness.coordinator.showChats()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertTrue(harness.coordinator.showsChatsTab)
+        XCTAssertTrue(selections.isEmpty, "CarPlay already opens on Chats")
+
+        preferences.setChoosesChatFirst(false)
+        XCTAssertEqual(home.tabBar.templates.map(\.tabTitle), ["Talk", "Chats", "Jobs", "Voice"])
+        harness.coordinator.handleDisconnect()
+    }
+
     func testEndClosesTheConversationAndBringsTheChatListBack() async throws {
         let harness = makeHarness()
         try choosingChatFirst(harness)
