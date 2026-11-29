@@ -1184,7 +1184,7 @@ Settings' layout)
 - On the phone, choices built from data (a provider or voice list, a model's extra Fast mode choices, Hermes' own options on a page read from it) don't find their row; written-out choices and the config pages' options do (#3533).
 - On the phone the generator doesn't yet read a card titled by a view's default property (Models' Fallback models) or rows labeled through a helper's argument (Notifications' toggles under Notify me when): their card or page is still found, not the row (#3533).
 
-**Checked:** 2026-11-29, #NEW (index regenerated in #3543 for the Start on the speaker row #3541 added); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
+**Checked:** 2026-11-29, #3550 (index regenerated in #3543 for the Start on the speaker row #3541 added); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 
 ## The open chat in the list beside it
 
@@ -4493,7 +4493,7 @@ README's chat features (done)
 **Open gaps**
 - Not seen on a live host yet: no Hermes release had the field on 2026-11-29 (the next one after v0.23.5 does).
 
-**Checked:** 2026-11-29, #NEW (hidden on a saved copy; a huge deadline can't trap); 2026-11-29, #3543 (added, with desktop#832).
+**Checked:** 2026-11-29, #3550 (hidden on a saved copy; a huge deadline can't trap); 2026-11-29, #3543 (added, with desktop#832).
 
 ## /new in a Bot Chat
 
