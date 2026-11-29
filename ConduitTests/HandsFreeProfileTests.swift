@@ -164,6 +164,18 @@ extension VoiceConversationControllerTests {
         let reply = await watch.startJob(instructions: "add milk to the shopping list", profile: nil, joinsCall: true, onJobCreated: nil)
         XCTAssertEqual(reply, WatchCallJobSupervisor.farCallPhoneJobRefusal)
         XCTAssertTrue(fake.createdProfiles.isEmpty, "the iPhone's jobs are the dashboard on screen's")
+        // Nor sees, cancels or redirects the iPhone's own.
+        _ = await base.startJob(instructions: "the screen's job")
+        XCTAssertFalse(base.jobs.isEmpty)
+        XCTAssertTrue(watch.jobs.isEmpty)
+        XCTAssertTrue(watch.listedJobs.isEmpty)
+        XCTAssertEqual(watch.statusSummary(), WatchCallJobSupervisor.farCallNoPhoneJobs)
+        XCTAssertEqual(await watch.cancelAll(), WatchCallJobSupervisor.farCallNoPhoneJobs)
+        let jobID = base.jobs[0].id
+        XCTAssertNil(await watch.cancel(jobID: jobID))
+        XCTAssertEqual(await watch.followUp(jobID: jobID, words: "stop", kind: nil), .failed(WatchCallJobSupervisor.farCallNoPhoneJobs))
+        XCTAssertNil(watch.backgroundJob(numbered: 1))
+        XCTAssertTrue(base.jobs[0].status.isActive, "the iPhone's job runs on")
     }
 
     func testAFarBotKeepsItsDashboardsNameOnTheWatch() {

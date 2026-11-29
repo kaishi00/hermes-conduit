@@ -1924,7 +1924,9 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
         self.callProfile = callProfile
     }
 
-    var jobs: [VoiceBackgroundJob] { base.jobs }
+    /// None for a far call (`refusesPhoneJobs`): the iPhone's jobs are
+    /// the dashboard on screen's, so it can't see, cancel or redirect them.
+    var jobs: [VoiceBackgroundJob] { refusesPhoneJobs == nil ? base.jobs : [] }
 
     /// Told of each job this call starts.
     var onJobCreated: (@MainActor (UUID) -> Void)?
@@ -1943,6 +1945,8 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
     /// jobs follow the dashboard on screen, so a job the host there didn't
     /// take from the Watch isn't started here, and the model hears why.
     var refusesPhoneJobs: String?
+
+    static let farCallNoPhoneJobs = "No jobs run on the iPhone for this call, which is with a bot on another of the user's Hermes dashboards, so nothing there was changed. Its jobs run only through that Hermes."
 
     static let farCallPhoneJobRefusal = "This call is with a bot on another of the user's Hermes dashboards. Jobs for it run only through that Hermes, which didn't take this one from the Watch, so it wasn't started. Tell the user to ask for it in that bot's chat."
 
@@ -2026,10 +2030,10 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
         }
     }
 
-    func statusSummary() -> String { base.statusSummary() }
-    var listedJobs: [VoiceBackgroundJob] { base.listedJobs }
-    func cancelAll() async -> String { await base.cancelAll() }
-    func cancel(jobID: UUID) async -> String? { await base.cancel(jobID: jobID) }
+    func statusSummary() -> String { refusesPhoneJobs == nil ? base.statusSummary() : Self.farCallNoPhoneJobs }
+    var listedJobs: [VoiceBackgroundJob] { refusesPhoneJobs == nil ? base.listedJobs : [] }
+    func cancelAll() async -> String { refusesPhoneJobs == nil ? await base.cancelAll() : Self.farCallNoPhoneJobs }
+    func cancel(jobID: UUID) async -> String? { refusesPhoneJobs == nil ? await base.cancel(jobID: jobID) : nil }
     func markOutcomeDelivered(jobID: UUID) { base.markOutcomeDelivered(jobID: jobID) }
     func holdOutcome(jobID: UUID) { base.holdOutcome(jobID: jobID) }
     func takePendingNoticeForJob() -> (notice: VoiceBackgroundJobNotice, jobID: UUID)? { base.takePendingNoticeForJob() }
@@ -2052,9 +2056,10 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
     // No attached chat, so no chat request to follow up; background jobs
     // still take the user's corrections (#451).
     func threadFollowUpTarget() -> UUID? { nil }
-    func backgroundJob(numbered number: Int) -> VoiceBackgroundJob? { base.backgroundJob(numbered: number) }
+    func backgroundJob(numbered number: Int) -> VoiceBackgroundJob? { refusesPhoneJobs == nil ? base.backgroundJob(numbered: number) : nil }
     func followUp(jobID: UUID, words: String, kind: String?) async -> VoiceFollowUpOutcome {
-        await base.followUp(jobID: jobID, words: words, kind: kind)
+        if refusesPhoneJobs != nil { return .failed(Self.farCallNoPhoneJobs) }
+        return await base.followUp(jobID: jobID, words: words, kind: kind)
     }
 
     // Chats are found and read as on the phone, for a call whose grant
