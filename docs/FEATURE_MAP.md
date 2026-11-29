@@ -7536,7 +7536,7 @@ dashboard, which read the same watermark · README.md
 **Open gaps**
 - The other device's dot clears at its next chat list read (a listing or `sessions.changed`), not at once.
 
-**Checked:** 2026-11-29, #PRNUM.
+**Checked:** 2026-11-29, #3504.
 
 ## Unread dot on projects
 
