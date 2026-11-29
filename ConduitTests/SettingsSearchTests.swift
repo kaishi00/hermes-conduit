@@ -1,0 +1,83 @@
+//
+//  SettingsSearchTests.swift
+//  Conduit
+//
+//  Settings search (SettingsSearch.swift, docs/FEATURE_MAP.md Settings
+//  search): which results a query finds and in what order, and which card a
+//  page lands on. Which cards each page draws is checked on Linux
+//  (scripts/tests/test_settings_search_index.py).
+//
+
+import XCTest
+@testable import Conduit
+
+@MainActor
+final class SettingsSearchTests: XCTestCase {
+    private func result(_ label: String, place: [String] = ["Voice"], words: [String] = []) -> SettingsSearch.Result {
+        SettingsSearch.Result(id: label + place.joined(), label: label, place: place, page: .voice, homeRow: nil, anchors: [label], words: words)
+    }
+
+    func testEveryWordMustMatchIgnoringCaseAndAccents() {
+        let results = [
+            result("Push to talk", place: ["Voice", "Conversation"]),
+            result("Réglages avancés", place: ["Advanced"]),
+            result("Theme", place: ["Appearance"]),
+        ]
+        XCTAssertEqual(SettingsSearch.search(results, query: "TALK conversation").map(\.label), ["Push to talk"])
+        XCTAssertEqual(SettingsSearch.search(results, query: "reglages").map(\.label), ["Réglages avancés"])
+        XCTAssertEqual(SettingsSearch.search(results, query: "talk theme").map(\.label), [])
+        XCTAssertEqual(SettingsSearch.search(results, query: "   ").map(\.label), [])
+    }
+
+    func testLabelsStartingWithTheQueryComeFirst() {
+        let results = [
+            result("Ask before sending to Hermes", words: ["wake"]),
+            result("Listen for a wake phrase"),
+            result("Wake phrase"),
+            result("Awakens"),
+        ]
+        XCTAssertEqual(
+            SettingsSearch.search(results, query: "wake").map(\.label),
+            ["Wake phrase", "Listen for a wake phrase", "Awakens", "Ask before sending to Hermes"]
+        )
+    }
+
+    func testTheSameRowIsListedOnce() {
+        let row = result("Speed")
+        XCTAssertEqual(SettingsSearch.search([row, row], query: "speed").count, 1)
+    }
+
+    func testCardResultsListRowsUnderTheirCardOnPagesHomeShows() {
+        let results = SettingsSearch.cardResults(pageTitles: [.voice: "Voice"])
+        XCTAssertFalse(results.isEmpty)
+        XCTAssertTrue(results.allSatisfy { $0.page == .voice && $0.place.first == "Voice" })
+        // A row lands on its card, then the card that changes what Voice
+        // draws (another voice mode's cards).
+        let pushToTalk = results.first { $0.label == AppLocalization.string("Push to talk") }
+        XCTAssertEqual(pushToTalk?.anchors.first, AppLocalization.string("Conversation"))
+        XCTAssertEqual(pushToTalk?.anchors.last, AppLocalization.string("Voice mode"))
+        XCTAssertTrue(SettingsSearch.cardResults(pageTitles: [:]).isEmpty)
+    }
+
+    func testLandingTakesTheSettingAsSoonAsItIsDrawn() {
+        let landing = SettingsLanding(page: .voice, anchors: ["Wake phrase", "Voice mode"])
+        landing.drew("Voice mode")
+        XCTAssertNil(landing.target)
+        landing.drew("Wake phrase")
+        XCTAssertEqual(landing.target, "Wake phrase")
+        XCTAssertTrue(landing.claim("Wake phrase"))
+        XCTAssertFalse(landing.claim("Wake phrase"), "a title drawn twice is marked once")
+    }
+
+    func testLandingFallsBackOnceThePageStopsDrawing() async throws {
+        let landing = SettingsLanding(page: .voice, anchors: ["Wake phrase", "Voice mode"])
+        landing.drew("Voice mode")
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(landing.target, "Voice mode")
+        XCTAssertTrue(landing.claim("Voice mode"))
+        // Hermes' answer brings the setting itself a moment later.
+        landing.drew("Wake phrase")
+        XCTAssertEqual(landing.target, "Wake phrase")
+        XCTAssertTrue(landing.claim("Wake phrase"))
+    }
+}
