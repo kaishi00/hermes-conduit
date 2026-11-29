@@ -361,6 +361,11 @@ private struct ArtifactsList: View {
             await reload()
         }
         .task(id: currentSavedKey) { await reloadSaved() }
+        // Every list over these stores opens on what this one shows now.
+        .onChange(of: feed) { _, now in
+            guard let now, let key = loadedKey, failure == nil else { return }
+            ArtifactsShownFeeds.keep(now, for: key)
+        }
         .sheet(item: $page) { page in
             HTMLPreviewSheet(name: page.name, html: page.html)
         }
@@ -1284,6 +1289,14 @@ private struct ArtifactsList: View {
     /// store (the first) kept its page.
     private func showKept(_ key: ArtifactsListKey) {
         guard loadedKey != key, hostPlugin.mayServe(ArtifactsClient.capability) else { return }
+        // What another list over the same stores showed last, this launch:
+        // the page from Sessions and from Bots Home open alike.
+        if let shown = ArtifactsShownFeeds.feed(for: key) {
+            feed = shown
+            failure = nil
+            loadedKey = key
+            return
+        }
         let pages = key.sources.map { keptPage($0, for: key) }
         guard let first = pages.first, first != nil else { return }
         feed = ArtifactFeed(sources: key.sources, pages: pages)

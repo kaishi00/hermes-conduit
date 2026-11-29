@@ -272,6 +272,45 @@ extension GatewayRestartTests {
         XCTAssertEqual(feed, before)
     }
 
+    /// The page pushed from Sessions and the one pushed from Bots Home are
+    /// two lists over the same stores: each opens on the rows the other
+    /// showed last, paged rows included, not on part-old kept first pages
+    /// (Eric, 2026-11-29). Another key, a filter or another dashboard, has
+    /// its own; a sign-out or a chat's delete forgets them.
+    func testArtifactsListsOverTheSameStoresOpenOnTheSameRows() throws {
+        ArtifactsShownFeeds.forgetAll()
+        defer { ArtifactsShownFeeds.forgetAll() }
+        let sources = [
+            ArtifactSource(profile: "default", sessionIDs: []),
+            ArtifactSource(profile: "atlas", sessionIDs: ["bot-chat"], label: "Atlas", isBotChat: true),
+        ]
+        let key = ArtifactsListKey(dashboard: nil, profile: "default", sources: sources, filter: .all, query: "",
+                                   showMissing: false)
+        var feed = ArtifactFeed(sources: sources, pages: [
+            ArtifactPage(items: [ArtifactItem(artifactRow(["path": "/w1", "timestamp": 100.0]))!], nextBefore: 7),
+            ArtifactPage(items: [ArtifactItem(artifactRow(["path": "/b1", "timestamp": 90.0]))!], nextBefore: nil),
+        ])
+        feed.append(ArtifactPage(items: [ArtifactItem(artifactRow(["path": "/w2", "timestamp": 60.0]))!], nextBefore: nil),
+                    at: ArtifactFeed.Cursor(source: 0, before: 7))
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
+        ArtifactsShownFeeds.keep(feed, for: key)
+        XCTAssertEqual(ArtifactsShownFeeds.feed(for: key)?.items.map(\.id), ["/w1", "/b1", "/w2"])
+        let images = ArtifactsListKey(dashboard: nil, profile: "default", sources: sources, filter: .images, query: "",
+                                      showMissing: false)
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: images))
+        let elsewhere = ArtifactsListKey(dashboard: UUID(), profile: "default", sources: sources, filter: .all,
+                                         query: "", showMissing: false)
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: elsewhere))
+        for index in 0..<ArtifactsShownFeeds.limit {
+            ArtifactsShownFeeds.keep(feed, for: ArtifactsListKey(dashboard: nil, profile: "p\(index)", filter: .all,
+                                                                 query: ""))
+        }
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: key), "only the lists shown last are kept")
+        ArtifactsShownFeeds.keep(feed, for: key)
+        ArtifactsShownFeeds.forgetAll()
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
+    }
+
     func testArtifactsFeedReadsAnEmptyStoreBeforeShowingOlderRows() {
         let sources = [
             ArtifactSource(profile: "default", sessionIDs: []),
