@@ -10273,7 +10273,7 @@ list (a speech bubble for every messaging source) · the notifier's messaging
 group for reply notifications (`notifier/reply_sources.py`, the same Hermes
 platform list) · the chat header (shows no source)
 
-**Desktop app:** has it: a badge on each platform's row and Sources in the Filter menu, any number at once, offering the sources the chats shown come from (desktop#68, desktop#269, desktop#275, `desktop/src/renderer/src/state/chatSources.ts`), and Show in Chats with the phone's rulings, kept on this computer per dashboard and profile (`desktop/src/renderer/src/components/ChatFilterMenu.tsx`, desktop#788).
+**Desktop app:** has it: a badge on each platform's row and Sources in the Filter menu, any number at once, offering the sources the chats shown come from (desktop#68, desktop#269, desktop#275, `desktop/src/renderer/src/state/chatSources.ts`), and Show in Chats with the phone's rulings, kept on this computer per dashboard and profile, a one-profile dashboard offering it in All (`desktop/src/renderer/src/state/hiddenSources.ts`, `desktop/src/renderer/src/components/ChatFilterMenu.tsx`, desktop#788).
 
 **Code**
 - Sources and their names, icons and colors: `Conduit/Models/Models.swift` (SessionSource, gatewayPlatforms)
