@@ -592,8 +592,10 @@ extension ConduitNotificationPreferences {
     /// predate later-added keys — a `keyNotFound` failure would make the
     /// `try?` in the init drop the whole stored registration and silently
     /// disable push for an upgrading user. Every key falls back to its
-    /// default when absent. (Declared in an extension so the synthesized
-    /// `init()` is preserved.)
+    /// default when absent, except `show_chat_names`: a registration that
+    /// predates it was Generic, and `adoptingChatNamesDefault` decides at
+    /// launch whether that Generic was picked. (Declared in an extension so
+    /// the synthesized `init()` is preserved.)
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true

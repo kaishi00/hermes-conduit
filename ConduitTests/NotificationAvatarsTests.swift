@@ -156,6 +156,11 @@ extension BotModeTests {
         // The same conversation as the ringing push for that chat.
         XCTAssertEqual(from.sender.conversationID, "conduit:\(dashboard.uuidString)/chat/session-1")
         XCTAssertEqual(from.sender.groupName, missed.content.title)
+        // Titled with more than its bot's name, so it's a group message and
+        // iOS keeps "Missed call from Kaleb" over the bot's name.
+        let bot = INPerson(personHandle: INPersonHandle(value: from.sender.handle, type: .unknown), nameComponents: nil,
+                           displayName: "Kaleb", image: nil, contactIdentifier: nil, customIdentifier: from.sender.handle)
+        XCTAssertEqual(NotificationSenderPicture.recipients(of: from.sender, bot: bot)?.count, 2)
 
         // The face is the picture Conduit left for that bot; none there
         // posts the notice unchanged.
