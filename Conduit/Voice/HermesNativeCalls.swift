@@ -534,6 +534,15 @@ final class HermesNativeCalls: NSObject {
         }
     }
 
+    /// An answered call's move from the earpiece when its audio starts:
+    /// one that answered by itself (issue 3421), or one answered with
+    /// "Start on the speaker" on; the trace's step, or nil for no move.
+    nonisolated static func speakerMoveNote(answeredItself: Bool, startsOnSpeaker: Bool) -> String? {
+        if answeredItself { return "Answered by itself: on the speaker" }
+        if startsOnSpeaker { return "Start on the speaker: on the speaker" }
+        return nil
+    }
+
     /// What keeps a call from answering by itself, for the trace: voice in
     /// Conduit, or a call the Watch runs. Nil when neither is on.
     nonisolated static func voiceBlocksAutoAnswer(voiceInUse: Bool, watchCall: Bool) -> String? {
@@ -1682,10 +1691,11 @@ extension HermesNativeCalls: CXProviderDelegate {
             }
             // "Start on the speaker" moves an answered call the same way.
             if let answered = self.calls.first(where: { $0.value.answered && ($0.value.answeredItself || $0.value.startsOnSpeaker) }) {
+                let note = Self.speakerMoveNote(answeredItself: answered.value.answeredItself, startsOnSpeaker: answered.value.startsOnSpeaker)
                 self.calls[answered.key]?.answeredItself = false
                 self.calls[answered.key]?.startsOnSpeaker = false
-                if VoiceAudioSessionCoordinator.shared.isNativeCallOnEarpiece {
-                    HermesCallTrace.shared.note(answered.value.answeredItself ? "Answered by itself: on the speaker" : "Start on the speaker: on the speaker")
+                if let note, VoiceAudioSessionCoordinator.shared.isNativeCallOnEarpiece {
+                    HermesCallTrace.shared.note(note)
                     VoiceAudioSessionCoordinator.shared.setNativeCallSpeaker(true)
                 }
             }
