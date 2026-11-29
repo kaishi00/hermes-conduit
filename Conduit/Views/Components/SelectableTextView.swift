@@ -551,6 +551,7 @@ struct SelectableTextView: UIViewRepresentable {
                 length: max(0, selectedEnd - selectedLocation)
             )
         }
+        textView.watchInlinePictures()
         textView.invalidateIntrinsicContentSize()
     }
 
@@ -704,9 +705,22 @@ struct SelectableTextView: UIViewRepresentable {
             ]
         )
 
+        // Web pictures inside a link's words, drawn in the line once the
+        // runs' attributes are in (issue 3485).
+        var pictures: [(range: NSRange, url: URL, alt: String)] = []
+
         for run in value.runs {
             let range = NSRange(run.range, in: value)
             guard range.length > 0 else { continue }
+            if let url = run.imageURL, run.link != nil, InlineTextPictures.canDraw(url) {
+                let alt = String(value[run.range].characters)
+                // Alt text with its own styles comes as several runs.
+                if let last = pictures.last, last.url == url, NSMaxRange(last.range) == range.location {
+                    pictures[pictures.count - 1] = (NSUnionRange(last.range, range), url, last.alt + alt)
+                } else {
+                    pictures.append((range, url, alt))
+                }
+            }
 
             if let intent = run.inlinePresentationIntent {
                 var runFont = defaultFont
@@ -785,7 +799,55 @@ struct SelectableTextView: UIViewRepresentable {
                 }
             }
         }
+        placeInlinePictures(pictures, in: bridged, defaultFont: defaultFont)
         return bridged
+    }
+
+    /// A web picture inside a link that has words beside it,
+    /// `[![T3](…/favicon.png) Open in T3](…)`, becomes an icon the line's
+    /// height, part of the link (issue 3485). A link that is only a picture,
+    /// a picture outside a link and one that failed to load keep their alt
+    /// text, as before.
+    private static func placeInlinePictures(
+        _ pictures: [(range: NSRange, url: URL, alt: String)],
+        in bridged: NSMutableAttributedString,
+        defaultFont: UIFont
+    ) {
+        guard !pictures.isEmpty else { return }
+        let whole = NSRange(location: 0, length: bridged.length)
+        let text = String(bridged.string) as NSString
+        // Decided on the text as made, then placed from the end, so no range
+        // moves before it's used.
+        var placed: [(range: NSRange, picture: InlineTextPicture)] = []
+        for picture in pictures {
+            // A group room's mention is no link here.
+            guard bridged.attribute(.link, at: picture.range.location, effectiveRange: nil) != nil else { continue }
+            var linkRange = NSRange()
+            _ = bridged.attribute(.link, at: picture.range.location, longestEffectiveRange: &linkRange, in: whole)
+            // The link's words: its text without the pictures in it.
+            var words = ""
+            var cursor = linkRange.location
+            for other in pictures where NSLocationInRange(other.range.location, linkRange) {
+                if other.range.location > cursor {
+                    words += text.substring(with: NSRange(location: cursor, length: other.range.location - cursor))
+                }
+                cursor = max(cursor, NSMaxRange(other.range))
+            }
+            if cursor < NSMaxRange(linkRange) {
+                words += text.substring(with: NSRange(location: cursor, length: NSMaxRange(linkRange) - cursor))
+            }
+            guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            let font = bridged.attribute(.font, at: picture.range.location, effectiveRange: nil) as? UIFont ?? defaultFont
+            placed.append((picture.range, InlineTextPicture(url: picture.url, altText: picture.alt, font: font)))
+        }
+        for place in placed.reversed() {
+            var attributes = bridged.attributes(at: place.range.location, effectiveRange: nil)
+            attributes[.attachment] = place.picture
+            bridged.replaceCharacters(
+                in: place.range,
+                with: NSAttributedString(string: "\u{FFFC}", attributes: attributes)
+            )
+        }
     }
 
     private static let accentMentionWash = UIColor { traits in
