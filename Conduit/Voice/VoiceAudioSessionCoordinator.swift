@@ -336,7 +336,8 @@ final class VoiceAudioSessionCoordinator {
         self.nativeCallSpeaker = NativeCallSpeakerState()
     }
 
-    private static var deviceHasEarpiece: Bool {
+    /// An iPhone; not an iPad or an iPad app on a Mac.
+    static var deviceHasEarpiece: Bool {
         UIDevice.current.userInterfaceIdiom == .phone && !ProcessInfo.processInfo.isiOSAppOnMac
     }
 

@@ -213,6 +213,8 @@ struct HermesCallSettingsSection: View {
     @State private var ringtonePreview = HermesRingtonePreview()
     /// This bot's "Answer automatically" on this iPhone (issue 3421).
     @State private var autoAnswer: HermesAutoAnswer
+    /// "Start on the speaker", every bot's on this iPhone.
+    @State private var startsOnSpeaker = HermesCallSpeakerStart().isOn
     @State private var saveTask: Task<Void, Never>?
     /// Whose settings the draft holds, and how they're saved: a switch of
     /// profile or server can hand this view another's model before it
@@ -391,6 +393,25 @@ struct HermesCallSettingsSection: View {
             .foregroundStyle(.secondary)
     }
 
+    /// "Start on the speaker": an answered call moves off the earpiece
+    /// once. Only an iPhone has an earpiece to start on.
+    @ViewBuilder
+    private var speakerStartRow: some View {
+        if VoiceAudioSessionCoordinator.deviceHasEarpiece {
+            Toggle(AppLocalization.string("Start on the speaker", table: .voice), isOn: Binding(
+                get: { startsOnSpeaker },
+                set: { on in
+                    startsOnSpeaker = on
+                    HermesCallSpeakerStart().isOn = on
+                }
+            ))
+            .accessibilityIdentifier("hermesCalls.startsOnSpeaker")
+            Text(AppLocalization.string("A call you answer starts on the speaker instead of the earpiece, unless headphones or a car are connected. Calls you start in Conduit already use the speaker. For every bot, on this iPhone.", table: .voice))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     var body: some View {
         ConduitSettingsSection(title: AppLocalization.string("Calls from Hermes"), symbol: "phone.arrow.down.left", tint: .green) {
             if let status = model.status {
@@ -430,6 +451,7 @@ struct HermesCallSettingsSection: View {
                         if ringsLikeCall {
                             ringtoneRows
                             autoAnswerRow
+                            speakerStartRow
                             focusContactRow
                         }
                     }

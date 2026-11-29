@@ -180,6 +180,9 @@ final class HermesNativeCalls: NSObject {
         /// goes on the speaker if it would start on the earpiece, as no one
         /// is holding the phone to their ear.
         var answeredItself = false
+        /// "Start on the speaker" was on when it was answered, and its
+        /// audio hasn't started: it moves from the earpiece once.
+        var startsOnSpeaker = false
         var work: Task<Void, Never>?
         /// Answered on the Watch with a headset on here, and kept here
         /// (#1204): the Watch's call screen controls it through the ring's
@@ -206,6 +209,10 @@ final class HermesNativeCalls: NSObject {
     /// while CallKit has it, so a Speaker button that disagrees with where
     /// the sound comes out shows up in a copied trace.
     private var routeObserver: NSObjectProtocol?
+    /// The volume buttons during a call, for its trace: a quiet call on the
+    /// speaker reads differently at 20% than at 100%.
+    private var volumeObservation: NSKeyValueObservation?
+    private var volumeNote: Task<Void, Never>?
     private var audioWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// At launch, before it returns: a call that launched Conduit waits on
@@ -578,6 +585,7 @@ final class HermesNativeCalls: NSObject {
         noticed(calls[action.callUUID]?.ring?.id)
         calls[action.callUUID]?.unanswered?.cancel()
         calls[action.callUUID]?.autoAnswer?.cancel()
+        calls[action.callUUID]?.startsOnSpeaker = HermesCallSpeakerStart().isOn
         // CallKit activates the session once the action is fulfilled.
         VoiceAudioSessionCoordinator.shared.configureForIncomingCall()
         action.fulfill()
@@ -1489,9 +1497,26 @@ final class HermesNativeCalls: NSObject {
                 VoiceAudioSessionCoordinator.shared.nativeCallRouteChanged()
             }
         }
+        volumeObservation = AVAudioSession.sharedInstance().observe(\.outputVolume) { [weak self] _, _ in
+            Task { @MainActor in self?.volumeChanged() }
+        }
+    }
+
+    /// One step once the buttons settle, not one for every press.
+    private func volumeChanged() {
+        volumeNote?.cancel()
+        volumeNote = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            HermesCallTrace.shared.note("Volume: \(HermesCallAudioRoute.volume(.sharedInstance()))")
+        }
     }
 
     private func stopObservingRoute() {
+        volumeObservation?.invalidate()
+        volumeObservation = nil
+        volumeNote?.cancel()
+        volumeNote = nil
         guard let routeObserver else { return }
         NotificationCenter.default.removeObserver(routeObserver)
         self.routeObserver = nil
@@ -1655,10 +1680,12 @@ extension HermesNativeCalls: CXProviderDelegate {
                     VoiceAudioSessionCoordinator.shared.setNativeCallSpeaker(true)
                 }
             }
-            if let itself = self.calls.first(where: { $0.value.answered && $0.value.answeredItself })?.key {
-                self.calls[itself]?.answeredItself = false
+            // "Start on the speaker" moves an answered call the same way.
+            if let answered = self.calls.first(where: { $0.value.answered && ($0.value.answeredItself || $0.value.startsOnSpeaker) }) {
+                self.calls[answered.key]?.answeredItself = false
+                self.calls[answered.key]?.startsOnSpeaker = false
                 if VoiceAudioSessionCoordinator.shared.isNativeCallOnEarpiece {
-                    HermesCallTrace.shared.note("Answered by itself: on the speaker")
+                    HermesCallTrace.shared.note(answered.value.answeredItself ? "Answered by itself: on the speaker" : "Start on the speaker: on the speaker")
                     VoiceAudioSessionCoordinator.shared.setNativeCallSpeaker(true)
                 }
             }
@@ -1703,6 +1730,26 @@ enum HermesCallAudioRoute {
         let outputs = session.currentRoute.outputs.map { describe($0.portType) }
         let speakerDefault = session.categoryOptions.contains(.defaultToSpeaker) ? ", speaker by default" : ""
         return (outputs.isEmpty ? "no output" : outputs.joined(separator: " + ")) + speakerDefault
+            + ", \(describe(session.mode)), volume \(volume(session))"
+    }
+
+    /// The volume buttons' level, as a percentage.
+    static func volume(_ session: AVAudioSession) -> String {
+        percent(session.outputVolume)
+    }
+
+    static func percent(_ level: Float) -> String {
+        "\(Int((min(max(level, 0), 1) * 100).rounded()))%"
+    }
+
+    static func describe(_ mode: AVAudioSession.Mode) -> String {
+        switch mode {
+        case .voiceChat: return "voice chat"
+        case .videoChat: return "video chat"
+        case .default: return "default mode"
+        case .spokenAudio: return "spoken audio"
+        default: return mode.rawValue
+        }
     }
 
     static func describe(_ port: AVAudioSession.Port) -> String {
