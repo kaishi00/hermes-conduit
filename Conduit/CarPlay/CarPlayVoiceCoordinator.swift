@@ -1309,7 +1309,8 @@ final class CarPlayVoiceCoordinator {
             agents: agents,
             active: appState.activeProfile,
             picked: farAgent,
-            displayName: { Self.agentTitle($0, in: appState) }
+            displayName: { Self.agentTitle($0, in: appState) },
+            picture: { Self.agentPicture(of: $0, in: appState) }
         )
         if let shownVoice, shownVoice.modes == modes, shownVoice.agents == agentRows { return }
         shownVoice = (modes, agentRows)
@@ -1374,6 +1375,8 @@ final class CarPlayVoiceCoordinator {
             guard let self else { return }
             self.isChatTitleRefreshScheduled = false
             self.refreshChatTitle()
+            // The Voice tab's rows wear the agents' pictures too.
+            self.refreshVoiceTab()
         }
     }
 
@@ -1403,10 +1406,19 @@ final class CarPlayVoiceCoordinator {
     /// dashboard knows it, else the profile on screen's. Nil without one,
     /// and the voice screen shows the orb.
     static func agentPicture(in appState: AppState, farAgent: CarPlayAgent?) -> CarPlayVoicePicture? {
-        if let farAgent, let dashboardID = farAgent.dashboardID {
-            return .at(appState.farAvatarURL(for: farAgent.profile, on: dashboardID))
+        if let farAgent, farAgent.dashboardID != nil {
+            return agentPicture(of: farAgent, in: appState)
         }
         return .at(appState.profileAvatarURL(for: appState.activeProfile))
+    }
+
+    /// A listed agent's picture: its own dashboard's for another
+    /// dashboard's agent, the profile's picture otherwise.
+    static func agentPicture(of agent: CarPlayAgent, in appState: AppState) -> CarPlayVoicePicture? {
+        if let dashboardID = agent.dashboardID {
+            return .at(appState.farAvatarURL(for: agent.profile, on: dashboardID))
+        }
+        return .at(appState.profileAvatarURL(for: agent.profile))
     }
 
     /// A conversation is starting on the phone (its Voice button, a live

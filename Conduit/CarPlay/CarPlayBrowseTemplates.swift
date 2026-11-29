@@ -50,6 +50,8 @@ struct CarPlayJobRow: Equatable {
 struct CarPlayOptionRow: Equatable {
     let title: String
     let isSelected: Bool
+    /// An agent's picture, drawn in its row instead of the person symbol.
+    var picture: CarPlayVoicePicture? = nil
 }
 
 /// An agent the Voice list offers: a profile of the dashboard on screen
@@ -189,12 +191,13 @@ enum CarPlayBrowse {
         agents: [CarPlayAgent],
         active: String,
         picked: CarPlayAgent? = nil,
-        displayName: (CarPlayAgent) -> String
+        displayName: (CarPlayAgent) -> String,
+        picture: (CarPlayAgent) -> CarPlayVoicePicture? = { _ in nil }
     ) -> [CarPlayOptionRow] {
         guard agents.count > 1 else { return [] }
         return agents.map { agent in
             let selected = picked.map { $0 == agent } ?? (agent.dashboardID == nil && agent.profile == active)
-            return CarPlayOptionRow(title: displayName(agent), isSelected: selected)
+            return CarPlayOptionRow(title: displayName(agent), isSelected: selected, picture: picture(agent))
         }
     }
 
@@ -571,7 +574,12 @@ enum CarPlayBrowseTemplateFactory {
         if !agents.isEmpty {
             sections.append(CPListSection(
                 items: agents.enumerated().map { index, row in
-                    optionItem(title: row.title, symbol: "person.crop.circle.fill", isSelected: row.isSelected) { handlers.selectAgent(index) }
+                    optionItem(
+                        title: row.title,
+                        symbol: "person.crop.circle.fill",
+                        picture: row.picture.flatMap(CarPlayVoiceArtwork.listPicture),
+                        isSelected: row.isSelected
+                    ) { handlers.selectAgent(index) }
                 },
                 header: AppLocalization.string("Agent", table: .watchCarPlay),
                 sectionIndexTitle: nil
@@ -580,11 +588,17 @@ enum CarPlayBrowseTemplateFactory {
         return sections
     }
 
-    private static func optionItem(title: String, symbol: String, isSelected: Bool, select: @escaping () -> Void) -> CPListItem {
+    private static func optionItem(
+        title: String,
+        symbol: String,
+        picture: UIImage? = nil,
+        isSelected: Bool,
+        select: @escaping () -> Void
+    ) -> CPListItem {
         let item = CPListItem(
             text: title,
             detailText: nil,
-            image: symbolImage(symbol),
+            image: picture ?? symbolImage(symbol),
             accessoryImage: isSelected ? symbolImage("checkmark") : nil,
             accessoryType: .none
         )

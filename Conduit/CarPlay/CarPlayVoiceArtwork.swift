@@ -48,6 +48,7 @@ enum CarPlayVoiceArtwork {
     static func clearCache() {
         cache.removeAll()
         pictures.removeAll()
+        listPictures.removeAll()
     }
 
     /// The agent's picture, read from its file once and kept small: its
@@ -61,6 +62,39 @@ enum CarPlayVoiceArtwork {
     static func pictureImage(_ picture: CarPlayVoicePicture) -> UIImage? {
         if let kept = pictures[picture] { return kept }
         dropPicture()
+        guard let square = middleSquare(of: picture, atMost: Double(side * 3)) else { return nil }
+        pictures[picture] = square
+        return square
+    }
+
+    /// An agent's picture for its row in the Voice tab: its middle square in
+    /// a circle, the size of a list row's image. Each listed agent's is kept
+    /// until the car disconnects or the picture changes, apart from the
+    /// voice screen's one picture.
+    static func listPicture(_ picture: CarPlayVoicePicture) -> UIImage? {
+        if let kept = listPictures[picture] { return kept }
+        listPictures = listPictures.filter { $0.key.url != picture.url }
+        let points = CGFloat(listSide)
+        guard let square = middleSquare(of: picture, atMost: Double(points * 3)) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let round = UIGraphicsImageRenderer(size: CGSize(width: points, height: points), format: format).image { _ in
+            UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: points, height: points)).addClip()
+            square.draw(in: CGRect(x: 0, y: 0, width: points, height: points))
+        }
+        listPictures[picture] = round
+        return round
+    }
+
+    /// A list row's image, in points (CPListItem.maximumImageSize on the
+    /// cars measured).
+    static let listSide = 44
+    private static var listPictures: [CarPlayVoicePicture: UIImage] = [:]
+
+    /// The picture's middle square, at most `limit` px a side, read as a
+    /// thumbnail just big enough for it. Nil when the file is gone or isn't
+    /// an image.
+    private static func middleSquare(of picture: CarPlayVoicePicture, atMost limit: Double) -> UIImage? {
         guard picture.url.isFileURL,
               let source = CGImageSourceCreateWithURL(picture.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               CGImageSourceGetCount(source) > 0,
@@ -70,7 +104,7 @@ enum CarPlayVoiceArtwork {
               width > 0, height > 0 else { return nil }
         let longest = max(width, height)
         let shortest = min(width, height)
-        let pixels = min(Double(side * 3), shortest).rounded(.down)
+        let pixels = min(limit, shortest).rounded(.down)
         guard pixels >= 1 else { return nil }
         // Big enough that its short side still covers the square.
         let options: [CFString: Any] = [
@@ -90,7 +124,6 @@ enum CarPlayVoiceArtwork {
             image.draw(in: CGRect(x: (edge - drawn.width) / 2, y: (edge - drawn.height) / 2,
                                   width: drawn.width, height: drawn.height))
         }
-        pictures[picture] = square
         return square
     }
 
