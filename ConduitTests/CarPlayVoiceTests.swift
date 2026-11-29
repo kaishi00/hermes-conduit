@@ -1741,7 +1741,12 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         await harness.coordinator.waitForPresentation()
         harness.coordinator.showHome(tab: .jobs)
         for _ in 0..<200 where waits.count < 2 { await Task.yield() }
-        XCTAssertEqual(waits.count, 2, "the new connection waits too")
+        guard waits.count == 2 else {
+            // Never leave a wait hanging, nor subscript past the end.
+            waits.forEach { $0.resume() }
+            XCTFail("the new connection waits too, \(waits.count) waits")
+            return
+        }
         let home = try XCTUnwrap(harness.coordinator.home)
 
         // The first connection's wait ends while the new one's goes on.
