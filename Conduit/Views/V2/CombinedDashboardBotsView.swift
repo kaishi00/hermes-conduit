@@ -332,7 +332,7 @@ struct CombinedDashboardBotPortrait: View {
                     onOverview()
                 }
             } label: {
-                BotStatusPill(status: status, onFace: onFace)
+                BotStatusPill(status: status, onFace: onFace, moving: animates)
             }
             .alignmentGuide(.bottom) { onFace ? $0[VerticalAlignment.center] : $0[.bottom] }
             .buttonStyle(PressableButtonStyle())

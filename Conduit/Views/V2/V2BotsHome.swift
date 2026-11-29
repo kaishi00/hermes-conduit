@@ -1535,7 +1535,7 @@ struct BotPortraitCell<MenuContent: View>: View {
                 Haptics.light()
                 statusTapped(status)
             } label: {
-                BotStatusPill(status: status, onFace: onFace)
+                BotStatusPill(status: status, onFace: onFace, moving: isShown)
             }
             .alignmentGuide(.bottom) { onFace ? $0[VerticalAlignment.center] : $0[.bottom] }
             .buttonStyle(PressableButtonStyle())
@@ -1804,6 +1804,8 @@ struct BotStatusPill: View {
     /// On the face's lower edge (Eric, 2026-11-19, 1b): smaller, on an
     /// opaque ground so the face doesn't show through, its target the pill.
     var onFace = false
+    /// Whether Bots Home shows: a kept tab not showing holds the orb still.
+    var moving = true
 
     /// The ⓘ's words, which another combined dashboard's portrait shares.
     static var overviewTitle: String { AppLocalization.string("Overview", table: .bots) }
@@ -1815,7 +1817,7 @@ struct BotStatusPill: View {
         HStack(spacing: onFace ? 3 : 4) {
             if let orb = status.orb {
                 // What the bot is doing now, drawn rather than named by a symbol.
-                ConduitOrb(state: orb, displaySize: onFace ? 13 : 16)
+                ConduitOrb(state: orb, displaySize: onFace ? 13 : 16, moving: moving)
             } else if let symbol = status.symbol {
                 Image(systemName: symbol)
                     .scaledFont(.caption2.weight(.bold))

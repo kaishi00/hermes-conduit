@@ -8494,7 +8494,7 @@ language (done)
 **Rulings**
 - An orb is a bot at work, in the working blue; gold is for buttons, and the app waiting on a tap keeps a ProgressView (Eric, 2026-11-29, #3539, #3545).
 - Its shape follows the step: looking things up searches, running or writing code solves, reaching another bot or person connects, thinking composes, anything else works; the phone and desktop pick by the same words.
-- It's always beside words that say the same, so VoiceOver skips it; Reduce Motion, Low Power Mode and a phone running hot draw one still frame, as the rest of the app's motion holds still then, and an orb off screen stops (#3545).
+- It's always beside words that say the same, so VoiceOver skips it; Reduce Motion, Low Power Mode and a phone running hot draw one still frame, as the rest of the app's motion holds still then, and so does a pill on Bots Home kept while its tab doesn't show; an orb off screen stops (#3545).
 - A live work step waiting on the person (an approval, an answer) shows the dock's ProgressView, and a replying pill its symbol, not an orb: that's the app waiting on a tap (#3545).
 
 **Open gaps**

@@ -1329,6 +1329,7 @@ final class CapabilitiesStore {
     /// the Conduit plugin's copy, or Hermes' own on a host without it.
     private func readPluginCatalog() async throws -> [String: Any] {
         let answers = dashboardAnswers
+        let token = generation
         do {
             return try await read(
                 KeptRoute.keptPluginCatalog,
@@ -1338,6 +1339,9 @@ final class CapabilitiesStore {
             )
         } catch {
             guard Self.readsHermesCatalog(after: error) else { throw error }
+            // Another dashboard or profile since: its requester mustn't fill
+            // this dashboard's kept copy.
+            guard token == generation else { throw CancellationError() }
             return try await read(
                 KeptRoute.pluginCatalog,
                 keptAs: KeptRoute.pluginCatalog,

@@ -16,6 +16,9 @@ struct ConduitOrb: View {
     var size: OrbSize = .px20
     /// Drawn at this many points with the preset's geometry, for Dynamic Type.
     var displaySize: Double? = nil
+    /// False where the screen holding it is hidden but kept (a tab not
+    /// showing, a page pushed over it): it draws its still frame then.
+    var moving = true
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var devicePower = DevicePowerState.shared
 
@@ -23,7 +26,7 @@ struct ConduitOrb: View {
         ThinkingOrb(
             state: state,
             size: size,
-            paused: !Self.moves(lowPowerMode: devicePower.isLowPowerModeEnabled, thermalState: devicePower.thermalState),
+            paused: !moving || !Self.moves(lowPowerMode: devicePower.isLowPowerModeEnabled, thermalState: devicePower.thermalState),
             displaySize: displaySize,
             tint: Self.workingBlue(colorScheme)
         )
