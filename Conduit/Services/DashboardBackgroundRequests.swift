@@ -99,13 +99,11 @@ extension DashboardTicketBridge {
         for (name, value) in cookieHeader {
             request.setValue(value, forHTTPHeaderField: name)
         }
-        if method.uppercased() != "GET", method.uppercased() != "HEAD",
-           let scheme = url.scheme, let host = url.host {
-            // The page's fetch is same-origin, so the browser sends Origin
-            // on everything but GET and HEAD.
-            let port = url.port.map { ":\($0)" } ?? ""
-            request.setValue("\(scheme)://\(host)\(port)", forHTTPHeaderField: "Origin")
-        }
+        // No Origin: this isn't a page, and Hermes admits a cookie write
+        // without one as a native client's. With one and no Fetch Metadata,
+        // the gateway's Webapp compares it to webapp.public_url (or its own
+        // URL, http behind a TLS proxy), so a phone on any other address
+        // was refused ("must come from the Webapp's own origin").
         if let encodedBody {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = encodedBody

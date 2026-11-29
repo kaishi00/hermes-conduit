@@ -75,6 +75,36 @@ extension DashboardTicketBridgeTests {
         XCTAssertEqual(bridge.writesSent, 2, "counted as it started and as it ended")
     }
 
+    /// A write without the page sends no Origin: the gateway's Webapp
+    /// admits a native client's cookie write without one, and refuses one
+    /// whose Origin isn't webapp.public_url.
+    func testAWriteWithoutThePageSendsNoOrigin() async throws {
+        let bridge = DashboardTicketBridge(
+            baseURL: "https://hermes.example.com",
+            dashboardID: UUID(),
+            readinessPollAttempts: 2,
+            readinessPollInterval: .milliseconds(10)
+        )
+        bridge.webViewCanRun = { true }
+        bridge.backgroundIssuedCookies = [try XCTUnwrap(HTTPCookie(properties: [
+            .name: "session", .value: "s", .domain: "hermes.example.com", .path: "/",
+        ]))]
+        var sent: [URLRequest] = []
+        bridge.loadWithoutPageForTesting = { request in
+            sent.append(request)
+            let url = try XCTUnwrap(request.url)
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"ok":true}"#.utf8), response)
+        }
+        addTeardownBlock { @MainActor in bridge.invalidate() }
+
+        _ = try await bridge.requestJSONWithoutPage(path: "/api/auth/ws-ticket", method: "POST", body: [:])
+        let request = try XCTUnwrap(sent.first)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertNotNil(request.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertNil(request.value(forHTTPHeaderField: "Origin"))
+    }
+
     /// A native ticket refused as signed out goes on to the page, whose
     /// reload and retries decide: a store's cookie may be older than the
     /// page's, so one native 401 doesn't end the session.
