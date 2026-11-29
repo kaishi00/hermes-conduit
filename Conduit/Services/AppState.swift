@@ -3330,6 +3330,9 @@ final class AppState: ObservableObject {
     /// The stored-row read for the message of a turn another device
     /// started in the open chat (issue 3553).
     var turnElsewhereMessageRead: Task<Void, Never>?
+    /// The same read for each kept chat, by its state: a newer turn's read
+    /// takes over, so an older one never draws a later turn's message.
+    var keptTurnElsewhereReads: [ObjectIdentifier: UUID] = [:]
     var latestActiveList: (rows: [LiveSessionStatus], profile: String, client: ObjectIdentifier, at: Date)? {
         get { shownRuntime.latestActiveList }
         set { shownRuntime.latestActiveList = newValue }

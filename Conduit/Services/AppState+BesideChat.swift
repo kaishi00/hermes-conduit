@@ -136,16 +136,21 @@ extension AppState {
         let knownStoredID = chat.durableSessionID
             ?? conversationIdentityIndex.durableID(forRuntime: sessionID, profile: chat.profile)
         let storedID = knownStoredID ?? sessionID
+        let key = ObjectIdentifier(chat.state)
+        let read = UUID()
+        keptTurnElsewhereReads[key] = read
         Task { @MainActor [weak self] in
+            defer { if self?.keptTurnElsewhereReads[key] == read { self?.keptTurnElsewhereReads[key] = nil } }
             for delay in Self.turnElsewhereMessageReadDelays {
                 try? await Task.sleep(for: .seconds(delay))
-                guard let self, chat.isRunning, self.isKeptChat(chat) else { return }
+                guard let self, self.keptTurnElsewhereReads[key] == read, chat.isRunning, self.isKeptChat(chat) else { return }
                 let done: Bool = await self.actAcrossAwaits(onRuntime: runtime) {
                     guard self.isConnected, let client = self.client else { return true }
                     let outcome = await self.foregroundPersistedTailOutcome(
                         sessionId: storedID, profile: chat.profile, using: self.dashboardTicketBridge
                     )
-                    guard self.client === client, chat.isRunning, self.isKeptChat(chat) else { return true }
+                    guard self.client === client, self.keptTurnElsewhereReads[key] == read,
+                          chat.isRunning, self.isKeptChat(chat) else { return true }
                     switch outcome {
                     case .failed:
                         return false
