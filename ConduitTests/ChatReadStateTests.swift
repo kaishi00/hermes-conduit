@@ -523,6 +523,13 @@ final class ChatReadStateTests: XCTestCase {
         let generation = state.recordServerWrite(untracked, profile: profile, unread: false, at: t0)
         state.discardServerWrite(untracked, profile: profile, generation: generation)
         XCTAssertTrue(state.readNeedsSharing(untracked, profile: profile, now: t0.addingTimeInterval(1)))
+
+        // A listing that lands while the write is out retires its pending
+        // value; the write failing afterwards still lets it go again.
+        let again = state.recordServerWrite(untracked, profile: profile, unread: false, at: t0.addingTimeInterval(2))
+        state.observe([untracked], profile: profile, now: t0.addingTimeInterval(3))
+        state.discardServerWrite(untracked, profile: profile, generation: again)
+        XCTAssertTrue(state.readNeedsSharing(untracked, profile: profile, now: t0.addingTimeInterval(4)))
     }
 
     func testAWatermarkWrittenElsewhereReadsTheChatHere() {

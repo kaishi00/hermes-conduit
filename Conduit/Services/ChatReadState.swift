@@ -79,6 +79,9 @@ struct ChatReadState: Equatable {
     struct SharedRead: Equatable {
         var activity: TimeInterval?
         var at: Date
+        /// The write's generation, so a failure drops only its own record,
+        /// even after a listing retired the pending value.
+        var generation: UInt64
     }
 
     /// "profile\u{1F}durable id" → the last read Conduit wrote to Hermes for
@@ -312,7 +315,8 @@ struct ChatReadState: Equatable {
         if !unread {
             sharedReads[Self.key(profile, Self.durableID(for: session))] = SharedRead(
                 activity: session.lastActivityAt,
-                at: date
+                at: date,
+                generation: writeGeneration
             )
         }
         pendingServerValues[Self.key(profile, Self.durableID(for: session))] = PendingServerValue(
@@ -344,9 +348,11 @@ struct ChatReadState: Equatable {
     /// write has replaced it since.
     mutating func discardServerWrite(_ session: SessionSummary, profile: String, generation: UInt64) {
         let key = Self.key(profile, Self.durableID(for: session))
+        // A listing may have retired the pending value already (an untracked
+        // row reads `unread: false` either way): the shared read still goes.
+        if sharedReads[key]?.generation == generation { sharedReads[key] = nil }
         guard pendingServerValues[key]?.generation == generation else { return }
         pendingServerValues[key] = nil
-        sharedReads[key] = nil
     }
 
     /// Folds in what the host reported Desktop had; the next listing
