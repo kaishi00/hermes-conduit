@@ -73,16 +73,20 @@ struct ChatBackgroundWorkDock: View {
         // New work (a task that opens again, a new command) shows the line again.
         .onChange(of: line.settled) { _, settled in if !settled { hidden = false } }
         // Read as the chat opens (mid-turn too) and as each turn ends, then
-        // every 15 s while something still runs and the chat shows. A first
-        // read that failed both ways (the socket not back yet) tries again
-        // for a minute.
+        // every 15 s while something still runs and the chat shows. A side
+        // whose first read failed (the socket not back yet) tries again for a
+        // minute, even while the other side answered with nothing.
         .task(id: "\(chatKey ?? "")|\(isBusy)|\(isShowing)") {
             guard chatKey != nil, isShowing else { return }
             var failedFirst = 0
-            var answered = false
+            var tasksAnswered = false
+            var processesAnswered = false
             repeat {
-                if await read() { answered = true } else if !answered { failedFirst += 1 }
-                guard !line.settled || (!answered && failedFirst < 4) else { return }
+                if await readTasks() { tasksAnswered = true }
+                if await readProcesses() { processesAnswered = true }
+                let unanswered = !tasksAnswered || !processesAnswered
+                if unanswered { failedFirst += 1 }
+                guard !line.settled || (unanswered && failedFirst < 4) else { return }
                 try? await Task.sleep(for: ChatKanbanTasks.refreshInterval)
             } while !Task.isCancelled
         }
@@ -99,13 +103,6 @@ struct ChatBackgroundWorkDock: View {
             }
             .environmentObject(appState)
         }
-    }
-
-    /// Whether either read answered.
-    private func read() async -> Bool {
-        let tasksRead = await readTasks()
-        let processesRead = await readProcesses()
-        return tasksRead || processesRead
     }
 
     @discardableResult
