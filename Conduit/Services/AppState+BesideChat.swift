@@ -133,9 +133,9 @@ extension AppState {
     func noteTurnStartedElsewhere(inKeptChat chat: BackgroundChat, sessionID: String) {
         guard let runtime = keptChatRuntime(for: chat) else { return }
         let anchor = chat.state.messages.last?.id
-        let storedID = chat.durableSessionID
+        let knownStoredID = chat.durableSessionID
             ?? conversationIdentityIndex.durableID(forRuntime: sessionID, profile: chat.profile)
-            ?? sessionID
+        let storedID = knownStoredID ?? sessionID
         Task { @MainActor [weak self] in
             for delay in Self.turnElsewhereMessageReadDelays {
                 try? await Task.sleep(for: .seconds(delay))
@@ -154,7 +154,7 @@ extension AppState {
                     case .hydrated(let transcript):
                         // A page echoing a session id must echo this chat's. A chat known
                         // only by its runtime id takes the stored id Hermes resolves it to.
-                        if storedID != sessionID, let resolved = transcript.resolvedSessionId,
+                        if knownStoredID != nil, let resolved = transcript.resolvedSessionId,
                            !chat.sessionIDs.union([storedID]).contains(resolved) { return true }
                         guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
                         self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor, fromStore: true)
