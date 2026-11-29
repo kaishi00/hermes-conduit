@@ -112,7 +112,7 @@ Each is off until you turn it on, and goes only to your own Hermes host, encrypt
 
 ## Connecting
 
-**If Hermes is already running, that's all you need.** Conduit talks to the web app that comes with Hermes: the gateway's own Webapp, which Hermes Desktop's browser version also uses, or the older standalone `hermes dashboard` (port 9119), which still works. Nous is retiring the standalone dashboard: `hermes gateway migrate --backends --apply` moves one onto the gateway at the same address (`--apply --dry-run` shows the plan first), so nothing changes in Conduit. There is no Conduit server or container to install. The [companion plugin](#notifications-voice-and-phone-features) is optional but unlocks notifications, live voice and the phone features, and it installs with one command.
+**If Hermes is already running, that's all you need.** Conduit talks to the web app that comes with Hermes: the gateway's own Webapp, which Hermes Desktop's browser version also uses, or the older standalone `hermes dashboard` (port 9119), which still works. Nous is retiring the standalone dashboard: `hermes gateway migrate --backends --apply` moves one onto the gateway at the same address (`--apply --dry-run` shows the plan first), so nothing changes in Conduit. In Docker it changes nothing: follow [Hermes' Docker guide](https://hermes-agent.nousresearch.com/docs/user-guide/docker) instead. There is no Conduit server or container to install. The [companion plugin](#notifications-voice-and-phone-features) is optional but unlocks notifications, live voice and the phone features, and it installs with one command.
 
 You need three things from your Hermes host: the dashboard running with a username and password, a way for your phone to reach it, and the address to type into Conduit. Your Hermes agent can set all of that up for you.
 
@@ -181,7 +181,7 @@ On your home network the address is then `http://<nas-ip>:9119`; through Tailsca
 2. **Turn on the gateway's web app** on port 9119: `hermes config set webapp.enabled true` and `hermes config set webapp.port 9119`.
 3. **Choose how your phone reaches it.**
    - **Tailscale Serve (recommended).** Keep the web app on this machine only (`hermes config set webapp.host 127.0.0.1`), run `tailscale serve --bg 9119`, and set `webapp.public_url` to the `https://<machine>.<tailnet>.ts.net` address Serve prints (Hermes needs this to keep the sign-in on for Tailscale visitors). Install Tailscale on the phone with the same account. The address for Conduit is that `https://….ts.net` URL.
-   - **Same network only.** Set `webapp.host` to `0.0.0.0`. The address is `http://<server-ip>:9119` and works only on that network.
+   - **Same network only.** Set `webapp.host` to `0.0.0.0`. The address is `http://<server-ip>:9119`. The web app then listens on every network this machine is on, so on a machine with a public address block port 9119 in its firewall except for your home network.
    - **Your own domain or reverse proxy.** Keep `webapp.host` at `127.0.0.1`, point the proxy at `http://127.0.0.1:9119` and set `webapp.public_url` to your HTTPS address.
 4. **Keep the gateway running** as a service (`hermes gateway install`) and restart it after these changes (`hermes gateway restart`). The web app is part of the gateway, so there's nothing else to keep running.
 5. **Sign in.** Open Conduit, enter the address and sign in with the username and password from step 1.

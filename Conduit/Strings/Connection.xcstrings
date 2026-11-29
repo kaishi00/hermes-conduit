@@ -15557,84 +15557,84 @@
         }
       }
     },
-    "Please check whether the Hermes dashboard is currently running. If it is, tell me which port it uses. If it is not running, set it up or start it. Make sure dashboard authentication remains enabled. If Hermes' gateway already serves its web app (webapp.enabled in config.yaml), use that. If a standalone `hermes dashboard` already runs, keep using it. Otherwise turn the web app on in the gateway rather than starting a separate `hermes dashboard`." : {
+    "Please check whether Hermes' web app is currently running: the gateway's web app (webapp.enabled in config.yaml) or a standalone `hermes dashboard`. If one is, keep using it and tell me which port it uses. If neither is, turn the web app on in the gateway rather than starting a separate `hermes dashboard`. Make sure dashboard authentication remains enabled." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bitte prüfe, ob das Hermes-Dashboard gerade läuft. Falls ja, sag mir, welchen Port es verwendet. Falls nicht, richte es ein oder starte es. Stelle sicher, dass die Dashboard-Authentifizierung aktiviert bleibt. Wenn das Gateway von Hermes bereits seine Web-App bereitstellt (webapp.enabled in config.yaml), nutze diese. Wenn bereits ein eigenständiges `hermes dashboard` läuft, nutze weiter dieses. Andernfalls schalte die Web-App im Gateway ein, statt ein separates `hermes dashboard` zu starten."
+            "value" : "Bitte prüfe, ob die Web-App von Hermes gerade läuft: die Web-App des Gateways (webapp.enabled in config.yaml) oder ein eigenständiges `hermes dashboard`. Falls eine davon läuft, nutze sie weiter und sag mir, welchen Port sie verwendet. Falls keine läuft, schalte die Web-App im Gateway ein, statt ein separates `hermes dashboard` zu starten. Stelle sicher, dass die Dashboard-Authentifizierung aktiviert bleibt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comprueba si el panel de Hermes está en marcha. Si lo está, dime qué puerto usa. Si no lo está, configúralo o inícialo. Asegúrate de que la autenticación del panel siga activada. Si el gateway de Hermes ya sirve su aplicación web (webapp.enabled en config.yaml), usa esa. Si ya se ejecuta un `hermes dashboard` independiente, sigue usándolo. Si no, activa la aplicación web en el gateway en lugar de iniciar un `hermes dashboard` aparte."
+            "value" : "Comprueba si la aplicación web de Hermes está en marcha: la del gateway (webapp.enabled en config.yaml) o un `hermes dashboard` independiente. Si una lo está, sigue usándola y dime qué puerto usa. Si ninguna lo está, activa la aplicación web en el gateway en lugar de iniciar un `hermes dashboard` aparte. Asegúrate de que la autenticación del panel siga activada."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veuillez vérifier si le tableau de bord Hermes est en cours d'exécution. Si c'est le cas, indiquez-moi le port qu'il utilise. Sinon, configurez-le ou démarrez-le. Assurez-vous que l'authentification du tableau de bord reste activée. Si la passerelle de Hermes sert déjà son application web (webapp.enabled dans config.yaml), utilisez-la. Si un `hermes dashboard` autonome tourne déjà, continuez à l’utiliser. Sinon, activez l’application web dans la passerelle plutôt que de démarrer un `hermes dashboard` séparé."
+            "value" : "Veuillez vérifier si l’application web de Hermes est en cours d'exécution : celle de la passerelle (webapp.enabled dans config.yaml) ou un `hermes dashboard` autonome. Si l’une tourne, continuez à l’utiliser et indiquez-moi le port qu’elle utilise. Si aucune ne tourne, activez l’application web dans la passerelle plutôt que de démarrer un `hermes dashboard` séparé. Assurez-vous que l'authentification du tableau de bord reste activée."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tolong periksa apakah dasbor Hermes sedang berjalan. Jika ya, beri tahu saya port yang digunakannya. Jika tidak berjalan, siapkan atau jalankan dasbor. Pastikan autentikasi dasbor tetap aktif. Jika gateway Hermes sudah menyajikan aplikasi webnya (webapp.enabled di config.yaml), gunakan itu. Jika `hermes dashboard` mandiri sudah berjalan, tetap gunakan itu. Jika tidak, aktifkan aplikasi web di gateway alih-alih menjalankan `hermes dashboard` terpisah."
+            "value" : "Tolong periksa apakah aplikasi web Hermes sedang berjalan: aplikasi web gateway (webapp.enabled di config.yaml) atau `hermes dashboard` mandiri. Jika salah satunya berjalan, tetap gunakan itu dan beri tahu saya port yang digunakannya. Jika tidak ada yang berjalan, aktifkan aplikasi web di gateway alih-alih menjalankan `hermes dashboard` terpisah. Pastikan autentikasi dasbor tetap aktif."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Controlla se la dashboard Hermes è attualmente in esecuzione. Se lo è, dimmi quale porta usa. Se non è in esecuzione, configurala o avviala. Assicurati che l'autenticazione della dashboard resti attiva. Se il gateway di Hermes serve già la sua web app (webapp.enabled in config.yaml), usa quella. Se è già in esecuzione un `hermes dashboard` autonomo, continua a usarlo. Altrimenti attiva la web app nel gateway invece di avviare un `hermes dashboard` separato."
+            "value" : "Controlla se la web app di Hermes è attualmente in esecuzione: quella del gateway (webapp.enabled in config.yaml) o un `hermes dashboard` autonomo. Se una lo è, continua a usarla e dimmi quale porta usa. Se nessuna lo è, attiva la web app nel gateway invece di avviare un `hermes dashboard` separato. Assicurati che l'autenticazione della dashboard resti attiva."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermesダッシュボードが現在実行中かどうか確認してください。実行中の場合は、使用しているポートを教えてください。実行されていない場合は、セットアップするか起動してください。ダッシュボードの認証が有効なままであることを確認してください。 Hermes のゲートウェイがすでに Web アプリを提供している場合 (config.yaml の webapp.enabled) はそれを使ってください。単独の `hermes dashboard` がすでに動いている場合は、それを使い続けてください。どちらでもなければ、別の `hermes dashboard` を起動するのではなく、ゲートウェイで Web アプリを有効にしてください。"
+            "value" : "Hermes の Web アプリが現在実行中かどうか確認してください。ゲートウェイの Web アプリ (config.yaml の webapp.enabled) か、単独の `hermes dashboard` です。どちらかが動いていれば、それを使い続けて、使用しているポートを教えてください。どちらも動いていなければ、別の `hermes dashboard` を起動するのではなく、ゲートウェイで Web アプリを有効にしてください。ダッシュボードの認証が有効なままであることを確認してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes 대시보드가 현재 실행 중인지 확인해 주세요. 실행 중이라면 어떤 포트를 사용하는지 알려 주세요. 실행 중이 아니라면 설정하거나 시작해 주세요. 대시보드 인증은 계속 켜져 있도록 해 주세요. Hermes 게이트웨이가 이미 웹 앱을 제공하고 있다면(config.yaml의 webapp.enabled) 그것을 사용하세요. 독립 실행형 `hermes dashboard`가 이미 실행 중이라면 계속 그것을 사용하세요. 그렇지 않다면 별도의 `hermes dashboard`를 시작하지 말고 게이트웨이에서 웹 앱을 켜 주세요."
+            "value" : "Hermes 웹 앱이 현재 실행 중인지 확인해 주세요. 게이트웨이의 웹 앱(config.yaml의 webapp.enabled)이나 독립 실행형 `hermes dashboard`입니다. 둘 중 하나가 실행 중이라면 계속 그것을 사용하고 어떤 포트를 사용하는지 알려 주세요. 둘 다 아니라면 별도의 `hermes dashboard`를 시작하지 말고 게이트웨이에서 웹 앱을 켜 주세요. 대시보드 인증은 계속 켜져 있도록 해 주세요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sprawdź, czy panel Hermes jest obecnie uruchomiony. Jeśli tak, powiedz mi, jakiego portu używa. Jeśli nie działa, skonfiguruj go lub uruchom. Upewnij się, że uwierzytelnianie panelu pozostaje włączone. Jeśli brama Hermesa już udostępnia swoją aplikację webową (webapp.enabled w config.yaml), użyj jej. Jeśli działa już samodzielny `hermes dashboard`, korzystaj z niego dalej. W przeciwnym razie włącz aplikację webową w bramie zamiast uruchamiać osobny `hermes dashboard`."
+            "value" : "Sprawdź, czy aplikacja webowa Hermesa jest obecnie uruchomiona: aplikacja webowa bramy (webapp.enabled w config.yaml) albo samodzielny `hermes dashboard`. Jeśli jedna z nich działa, korzystaj z niej dalej i powiedz mi, jakiego portu używa. Jeśli żadna nie działa, włącz aplikację webową w bramie zamiast uruchamiać osobny `hermes dashboard`. Upewnij się, że uwierzytelnianie panelu pozostaje włączone."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verifique se o painel do Hermes está em execução no momento. Se estiver, me diga qual porta ele usa. Se não estiver, configure-o ou inicie-o. Garanta que a autenticação do painel continue ativada. Se o gateway do Hermes já serve o app web dele (webapp.enabled no config.yaml), use esse. Se um `hermes dashboard` independente já estiver rodando, continue usando-o. Caso contrário, ative o app web no gateway em vez de iniciar um `hermes dashboard` separado."
+            "value" : "Verifique se o app web do Hermes está em execução no momento: o app web do gateway (webapp.enabled no config.yaml) ou um `hermes dashboard` independente. Se um deles estiver, continue usando-o e me diga qual porta ele usa. Se nenhum estiver, ative o app web no gateway em vez de iniciar um `hermes dashboard` separado. Garanta que a autenticação do painel continue ativada."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Проверь, пожалуйста, запущен ли сейчас дашборд Hermes. Если да, скажи, какой порт он использует. Если нет, настрой или запусти его. Убедись, что аутентификация дашборда остаётся включённой. Если шлюз Hermes уже обслуживает своё веб-приложение (webapp.enabled в config.yaml), используй его. Если уже работает отдельный `hermes dashboard`, продолжай пользоваться им. Иначе включи веб-приложение в шлюзе вместо запуска отдельного `hermes dashboard`."
+            "value" : "Проверь, пожалуйста, запущено ли сейчас веб-приложение Hermes: веб-приложение шлюза (webapp.enabled в config.yaml) или отдельный `hermes dashboard`. Если одно из них работает, продолжай пользоваться им и скажи, какой порт оно использует. Если ни одно не работает, включи веб-приложение в шлюзе вместо запуска отдельного `hermes dashboard`. Убедись, что аутентификация дашборда остаётся включённой."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lütfen Hermes panelinin şu anda çalışıp çalışmadığını kontrol et. Çalışıyorsa hangi bağlantı noktasını kullandığını söyle. Çalışmıyorsa kur veya başlat. Panel kimlik doğrulamasının etkin kaldığından emin ol. Hermes ağ geçidi web uygulamasını zaten sunuyorsa (config.yaml içinde webapp.enabled) onu kullan. Bağımsız bir `hermes dashboard` zaten çalışıyorsa onu kullanmaya devam et. Aksi halde ayrı bir `hermes dashboard` başlatmak yerine web uygulamasını ağ geçidinde aç."
+            "value" : "Lütfen Hermes web uygulamasının şu anda çalışıp çalışmadığını kontrol et: ağ geçidinin web uygulaması (config.yaml içinde webapp.enabled) ya da bağımsız bir `hermes dashboard`. Biri çalışıyorsa onu kullanmaya devam et ve hangi bağlantı noktasını kullandığını söyle. Hiçbiri çalışmıyorsa ayrı bir `hermes dashboard` başlatmak yerine web uygulamasını ağ geçidinde aç. Panel kimlik doğrulamasının etkin kaldığından emin ol."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请检查 Hermes 仪表盘当前是否在运行。如果在运行，告诉我它使用的端口；如果没在运行，请设置或启动它。确保仪表盘身份验证保持启用。 如果 Hermes 的网关已经在提供它的网页应用（config.yaml 中的 webapp.enabled），就用它。如果已经有独立运行的 `hermes dashboard`，就继续用它。否则请在网关上开启网页应用，而不要另外启动一个 `hermes dashboard`。"
+            "value" : "请检查 Hermes 的网页应用当前是否在运行：网关的网页应用（config.yaml 中的 webapp.enabled）或独立运行的 `hermes dashboard`。如果其中一个在运行，就继续用它，并告诉我它使用的端口；如果都没在运行，请在网关上开启网页应用，而不要另外启动一个 `hermes dashboard`。确保仪表盘身份验证保持启用。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請檢查 Hermes 儀表板目前是否正在執行。如果是，請告訴我它使用哪個連接埠。如果沒有在執行，請設定或啟動它。請確保儀表板的身分驗證保持啟用。 如果 Hermes 的閘道已經在提供它的網頁應用程式（config.yaml 中的 webapp.enabled），就用它。如果已經有獨立執行的 `hermes dashboard`，就繼續用它。否則請在閘道上開啟網頁應用程式，而不要另外啟動一個 `hermes dashboard`。"
+            "value" : "請檢查 Hermes 的網頁應用程式目前是否正在執行：閘道的網頁應用程式（config.yaml 中的 webapp.enabled）或獨立執行的 `hermes dashboard`。如果其中一個正在執行，就繼續用它，並告訴我它使用哪個連接埠。如果都沒有在執行，請在閘道上開啟網頁應用程式，而不要另外啟動一個 `hermes dashboard`。請確保儀表板的身分驗證保持啟用。"
           }
         }
       }
@@ -15967,84 +15967,84 @@
         }
       }
     },
-    "Please set up or start the Hermes dashboard for me. Make sure it requires authentication, and tell me which port it is using when it is ready. Do not disable authentication. If Hermes' gateway already serves its web app (webapp.enabled in config.yaml), use that. If a standalone `hermes dashboard` already runs, keep using it. Otherwise turn the web app on in the gateway rather than starting a separate `hermes dashboard`." : {
+    "Please get Hermes' web app ready for Conduit. If Hermes' gateway already serves its web app (webapp.enabled in config.yaml), use that. If a standalone `hermes dashboard` already runs, keep using it. Otherwise turn the web app on in the gateway rather than starting a separate `hermes dashboard`. Make sure it requires authentication, and tell me which port it is using when it is ready. Do not disable authentication." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bitte richte das Hermes-Dashboard für mich ein oder starte es. Stelle sicher, dass es eine Authentifizierung erfordert, und sag mir, welchen Port es verwendet, sobald es bereit ist. Deaktiviere die Authentifizierung nicht. Wenn das Gateway von Hermes bereits seine Web-App bereitstellt (webapp.enabled in config.yaml), nutze diese. Wenn bereits ein eigenständiges `hermes dashboard` läuft, nutze weiter dieses. Andernfalls schalte die Web-App im Gateway ein, statt ein separates `hermes dashboard` zu starten."
+            "value" : "Bitte mach die Web-App von Hermes für Conduit bereit. Wenn das Gateway von Hermes bereits seine Web-App bereitstellt (webapp.enabled in config.yaml), nutze diese. Wenn bereits ein eigenständiges `hermes dashboard` läuft, nutze weiter dieses. Andernfalls schalte die Web-App im Gateway ein, statt ein separates `hermes dashboard` zu starten. Stelle sicher, dass sie eine Authentifizierung erfordert, und sag mir, welchen Port sie verwendet, sobald sie bereit ist. Deaktiviere die Authentifizierung nicht."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configura o inicia el panel de Hermes por mí. Asegúrate de que requiera autenticación y dime qué puerto usa cuando esté listo. No desactives la autenticación. Si el gateway de Hermes ya sirve su aplicación web (webapp.enabled en config.yaml), usa esa. Si ya se ejecuta un `hermes dashboard` independiente, sigue usándolo. Si no, activa la aplicación web en el gateway en lugar de iniciar un `hermes dashboard` aparte."
+            "value" : "Prepara la aplicación web de Hermes para Conduit. Si el gateway de Hermes ya sirve su aplicación web (webapp.enabled en config.yaml), usa esa. Si ya se ejecuta un `hermes dashboard` independiente, sigue usándolo. Si no, activa la aplicación web en el gateway en lugar de iniciar un `hermes dashboard` aparte. Asegúrate de que requiera autenticación y dime qué puerto usa cuando esté lista. No desactives la autenticación."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veuillez configurer ou démarrer le tableau de bord Hermes pour moi. Assurez-vous qu'il exige une authentification, et indiquez-moi le port qu'il utilise une fois prêt. Ne désactivez pas l'authentification. Si la passerelle de Hermes sert déjà son application web (webapp.enabled dans config.yaml), utilisez-la. Si un `hermes dashboard` autonome tourne déjà, continuez à l’utiliser. Sinon, activez l’application web dans la passerelle plutôt que de démarrer un `hermes dashboard` séparé."
+            "value" : "Veuillez préparer l’application web de Hermes pour Conduit. Si la passerelle de Hermes sert déjà son application web (webapp.enabled dans config.yaml), utilisez-la. Si un `hermes dashboard` autonome tourne déjà, continuez à l’utiliser. Sinon, activez l’application web dans la passerelle plutôt que de démarrer un `hermes dashboard` séparé. Assurez-vous qu'elle exige une authentification, et indiquez-moi le port qu'elle utilise une fois prête. Ne désactivez pas l'authentification."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tolong siapkan atau jalankan dasbor Hermes untuk saya. Pastikan dasbor memerlukan autentikasi, dan beri tahu saya port yang digunakannya setelah siap. Jangan nonaktifkan autentikasi. Jika gateway Hermes sudah menyajikan aplikasi webnya (webapp.enabled di config.yaml), gunakan itu. Jika `hermes dashboard` mandiri sudah berjalan, tetap gunakan itu. Jika tidak, aktifkan aplikasi web di gateway alih-alih menjalankan `hermes dashboard` terpisah."
+            "value" : "Tolong siapkan aplikasi web Hermes untuk Conduit. Jika gateway Hermes sudah menyajikan aplikasi webnya (webapp.enabled di config.yaml), gunakan itu. Jika `hermes dashboard` mandiri sudah berjalan, tetap gunakan itu. Jika tidak, aktifkan aplikasi web di gateway alih-alih menjalankan `hermes dashboard` terpisah. Pastikan aplikasi itu memerlukan autentikasi, dan beri tahu saya port yang digunakannya setelah siap. Jangan nonaktifkan autentikasi."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configura o avvia la dashboard Hermes per me. Assicurati che richieda l'autenticazione e, quando è pronta, dimmi quale porta usa. Non disattivare l'autenticazione. Se il gateway di Hermes serve già la sua web app (webapp.enabled in config.yaml), usa quella. Se è già in esecuzione un `hermes dashboard` autonomo, continua a usarlo. Altrimenti attiva la web app nel gateway invece di avviare un `hermes dashboard` separato."
+            "value" : "Prepara la web app di Hermes per Conduit. Se il gateway di Hermes serve già la sua web app (webapp.enabled in config.yaml), usa quella. Se è già in esecuzione un `hermes dashboard` autonomo, continua a usarlo. Altrimenti attiva la web app nel gateway invece di avviare un `hermes dashboard` separato. Assicurati che richieda l'autenticazione e, quando è pronta, dimmi quale porta usa. Non disattivare l'autenticazione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermesダッシュボードをセットアップまたは起動してください。認証が必須になっていることを確認し、準備ができたら使用しているポートを教えてください。認証は無効にしないでください。 Hermes のゲートウェイがすでに Web アプリを提供している場合 (config.yaml の webapp.enabled) はそれを使ってください。単独の `hermes dashboard` がすでに動いている場合は、それを使い続けてください。どちらでもなければ、別の `hermes dashboard` を起動するのではなく、ゲートウェイで Web アプリを有効にしてください。"
+            "value" : "Conduit 用に Hermes の Web アプリを準備してください。Hermes のゲートウェイがすでに Web アプリを提供している場合 (config.yaml の webapp.enabled) はそれを使ってください。単独の `hermes dashboard` がすでに動いている場合は、それを使い続けてください。どちらでもなければ、別の `hermes dashboard` を起動するのではなく、ゲートウェイで Web アプリを有効にしてください。認証が必須になっていることを確認し、準備ができたら使用しているポートを教えてください。認証は無効にしないでください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes 대시보드를 설정하거나 시작해 주세요. 인증이 필요하도록 설정하고, 준비되면 어떤 포트를 사용하는지 알려 주세요. 인증을 비활성화하지는 마세요. Hermes 게이트웨이가 이미 웹 앱을 제공하고 있다면(config.yaml의 webapp.enabled) 그것을 사용하세요. 독립 실행형 `hermes dashboard`가 이미 실행 중이라면 계속 그것을 사용하세요. 그렇지 않다면 별도의 `hermes dashboard`를 시작하지 말고 게이트웨이에서 웹 앱을 켜 주세요."
+            "value" : "Conduit에서 쓸 수 있도록 Hermes 웹 앱을 준비해 주세요. Hermes 게이트웨이가 이미 웹 앱을 제공하고 있다면(config.yaml의 webapp.enabled) 그것을 사용하세요. 독립 실행형 `hermes dashboard`가 이미 실행 중이라면 계속 그것을 사용하세요. 그렇지 않다면 별도의 `hermes dashboard`를 시작하지 말고 게이트웨이에서 웹 앱을 켜 주세요. 인증이 필요하도록 설정하고, 준비되면 어떤 포트를 사용하는지 알려 주세요. 인증을 비활성화하지는 마세요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skonfiguruj lub uruchom dla mnie panel Hermes. Upewnij się, że wymaga uwierzytelniania, i gdy będzie gotowy, powiedz mi, jakiego portu używa. Nie wyłączaj uwierzytelniania. Jeśli brama Hermesa już udostępnia swoją aplikację webową (webapp.enabled w config.yaml), użyj jej. Jeśli działa już samodzielny `hermes dashboard`, korzystaj z niego dalej. W przeciwnym razie włącz aplikację webową w bramie zamiast uruchamiać osobny `hermes dashboard`."
+            "value" : "Przygotuj aplikację webową Hermesa dla Conduit. Jeśli brama Hermesa już udostępnia swoją aplikację webową (webapp.enabled w config.yaml), użyj jej. Jeśli działa już samodzielny `hermes dashboard`, korzystaj z niego dalej. W przeciwnym razie włącz aplikację webową w bramie zamiast uruchamiać osobny `hermes dashboard`. Upewnij się, że wymaga uwierzytelniania, i gdy będzie gotowa, powiedz mi, jakiego portu używa. Nie wyłączaj uwierzytelniania."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configure ou inicie o painel do Hermes para mim. Garanta que ele exija autenticação e me diga qual porta ele está usando quando estiver pronto. Não desative a autenticação. Se o gateway do Hermes já serve o app web dele (webapp.enabled no config.yaml), use esse. Se um `hermes dashboard` independente já estiver rodando, continue usando-o. Caso contrário, ative o app web no gateway em vez de iniciar um `hermes dashboard` separado."
+            "value" : "Prepare o app web do Hermes para o Conduit. Se o gateway do Hermes já serve o app web dele (webapp.enabled no config.yaml), use esse. Se um `hermes dashboard` independente já estiver rodando, continue usando-o. Caso contrário, ative o app web no gateway em vez de iniciar um `hermes dashboard` separado. Garanta que ele exija autenticação e me diga qual porta ele está usando quando estiver pronto. Não desative a autenticação."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Пожалуйста, настрой или запусти для меня дашборд Hermes. Убедись, что он требует аутентификации, и, когда он будет готов, скажи, какой порт он использует. Не отключай аутентификацию. Если шлюз Hermes уже обслуживает своё веб-приложение (webapp.enabled в config.yaml), используй его. Если уже работает отдельный `hermes dashboard`, продолжай пользоваться им. Иначе включи веб-приложение в шлюзе вместо запуска отдельного `hermes dashboard`."
+            "value" : "Пожалуйста, подготовь веб-приложение Hermes для Conduit. Если шлюз Hermes уже обслуживает своё веб-приложение (webapp.enabled в config.yaml), используй его. Если уже работает отдельный `hermes dashboard`, продолжай пользоваться им. Иначе включи веб-приложение в шлюзе вместо запуска отдельного `hermes dashboard`. Убедись, что оно требует аутентификации, и, когда оно будет готово, скажи, какой порт оно использует. Не отключай аутентификацию."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lütfen Hermes panelini benim için kur veya başlat. Kimlik doğrulama gerektirdiğinden emin ol ve hazır olduğunda hangi bağlantı noktasını kullandığını söyle. Kimlik doğrulamayı devre dışı bırakma. Hermes ağ geçidi web uygulamasını zaten sunuyorsa (config.yaml içinde webapp.enabled) onu kullan. Bağımsız bir `hermes dashboard` zaten çalışıyorsa onu kullanmaya devam et. Aksi halde ayrı bir `hermes dashboard` başlatmak yerine web uygulamasını ağ geçidinde aç."
+            "value" : "Lütfen Hermes web uygulamasını Conduit için hazırla. Hermes ağ geçidi web uygulamasını zaten sunuyorsa (config.yaml içinde webapp.enabled) onu kullan. Bağımsız bir `hermes dashboard` zaten çalışıyorsa onu kullanmaya devam et. Aksi halde ayrı bir `hermes dashboard` başlatmak yerine web uygulamasını ağ geçidinde aç. Kimlik doğrulama gerektirdiğinden emin ol ve hazır olduğunda hangi bağlantı noktasını kullandığını söyle. Kimlik doğrulamayı devre dışı bırakma."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请为我设置或启动 Hermes 仪表盘。确保它启用了身份验证，就绪后告诉我它使用的端口。不要禁用身份验证。 如果 Hermes 的网关已经在提供它的网页应用（config.yaml 中的 webapp.enabled），就用它。如果已经有独立运行的 `hermes dashboard`，就继续用它。否则请在网关上开启网页应用，而不要另外启动一个 `hermes dashboard`。"
+            "value" : "请为 Conduit 准备好 Hermes 的网页应用。如果 Hermes 的网关已经在提供它的网页应用（config.yaml 中的 webapp.enabled），就用它。如果已经有独立运行的 `hermes dashboard`，就继续用它。否则请在网关上开启网页应用，而不要另外启动一个 `hermes dashboard`。确保它启用了身份验证，就绪后告诉我它使用的端口。不要禁用身份验证。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請幫我設定或啟動 Hermes 儀表板。確保它需要身分驗證，並在準備好後告訴我它使用哪個連接埠。不要停用身分驗證。 如果 Hermes 的閘道已經在提供它的網頁應用程式（config.yaml 中的 webapp.enabled），就用它。如果已經有獨立執行的 `hermes dashboard`，就繼續用它。否則請在閘道上開啟網頁應用程式，而不要另外啟動一個 `hermes dashboard`。"
+            "value" : "請為 Conduit 準備好 Hermes 的網頁應用程式。如果 Hermes 的閘道已經在提供它的網頁應用程式（config.yaml 中的 webapp.enabled），就用它。如果已經有獨立執行的 `hermes dashboard`，就繼續用它。否則請在閘道上開啟網頁應用程式，而不要另外啟動一個 `hermes dashboard`。確保它需要身分驗證，並在準備好後告訴我它使用哪個連接埠。不要停用身分驗證。"
           }
         }
       }

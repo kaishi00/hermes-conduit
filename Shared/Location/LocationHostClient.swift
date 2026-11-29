@@ -73,11 +73,8 @@ enum LocationHostClient {
         request.timeoutInterval = timeout
         for (name, value) in pass.headers { request.setValue(value, forHTTPHeaderField: name) }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if method.uppercased() != "GET", let scheme = url.scheme, let host = url.host {
-            // Same-origin, as the dashboard page's own fetch.
-            let port = url.port.map { ":\($0)" } ?? ""
-            request.setValue("\(scheme)://\(host)\(port)", forHTTPHeaderField: "Origin")
-        }
+        // No Origin, as a native client: the gateway's Webapp refuses a cookie
+        // write whose Origin isn't webapp.public_url, and admits one without.
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)

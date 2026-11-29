@@ -451,6 +451,17 @@ final class ConnectionSetupFlowTests: XCTestCase {
         }
     }
 
+    func testStartPromptsPreferTheGatewaysWebApp() throws {
+        for prompt in [ConnectionSetupPrompt.dashboardNotRunning, .dashboardUnknown] {
+            let text = prompt.text
+            XCTAssertTrue(text.contains("webapp.enabled"), "\(prompt) must point Hermes at the gateway's web app: \(text)")
+            XCTAssertTrue(text.contains("rather than starting a separate `hermes dashboard`"), "\(prompt) must not ask for a second dashboard: \(text)")
+            // The preference comes before any request to set something up, so an agent reading in order gets it first.
+            let webApp = try XCTUnwrap(text.range(of: "webapp.enabled")).lowerBound
+            XCTAssertNil(text.range(of: "start", range: text.startIndex..<webApp), "\(prompt) asks to start something before naming the web app: \(text)")
+        }
+    }
+
     func testTailscalePromptReferencesTailscaleServe() {
         XCTAssertTrue(
             ConnectionSetupPrompt.tailscaleServe.text.contains("Tailscale Serve"),
