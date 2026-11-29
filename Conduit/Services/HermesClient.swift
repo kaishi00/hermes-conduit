@@ -3999,17 +3999,27 @@ final class HermesClient: ObservableObject {
     private func queueVerb(_ method: String, _ params: [String: Any]) async throws -> QueuedPromptReceipt {
         guard speaksSessionAuthority else { throw QueueVerbsUnsupportedError() }
         let result: AnyCodable
-        do {
-            result = try await rpc(method, params: params)
-        } catch let error as RpcError where (error.reason ?? error.message) == "invalid_params"
-            && scopeParams(params)?["profile"] != nil
-            // Only a refusal of the profile itself, or one naming no key: one
-            // naming another key stands, never hidden behind a not_found.
-            && (error.refusesUnknownParam("profile") || (error.fields ?? []).isEmpty) {
+        if gatewayRefusesQueueVerbProfile {
             result = try await rpc(method, params: params, scoped: false)
+        } else {
+            do {
+                result = try await rpc(method, params: params)
+            } catch let error as RpcError where (error.reason ?? error.message) == "invalid_params"
+                && scopeParams(params)?["profile"] != nil
+                // Only a refusal of the profile itself, or one naming no key: one
+                // naming another key stands, never hidden behind a not_found.
+                && (error.refusesUnknownParam("profile") || (error.fields ?? []).isEmpty) {
+                result = try await rpc(method, params: params, scoped: false)
+                // Taken without it: later queue verbs go without it at once.
+                gatewayRefusesQueueVerbProfile = true
+            }
         }
         return QueuedPromptReceipt(object: result.objectValue ?? [:])
     }
+
+    /// Set once this Webapp refused a queue verb's `profile` and took it
+    /// without one.
+    private var gatewayRefusesQueueVerbProfile = false
 
     /// Set once this gateway refused `prompt.submit`'s `title_preview` key.
     private var gatewayRefusesTitlePreview = false
