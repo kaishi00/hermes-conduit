@@ -7,7 +7,8 @@
 //
 //  Responsibilities are deliberately narrow — a reference, presentation, and
 //  lifecycle seam, NOT a second Voice owner:
-//    • installs the root CPVoiceControlTemplate on connect;
+//    • makes the CPVoiceControlTemplate the root template on connect, and
+//      swaps it with the home's tabs as the root as the driver browses;
 //    • observes the shared VoiceConversationController's published state and
 //      forwards DEDUPLICATED, mapped states to CarPlay (never mic-level or
 //      transcript content);
@@ -17,9 +18,10 @@
 //      when a prepare was in flight across a disconnect;
 //    • reports CarPlay surface (de)activation to AppState, which owns the
 //      Voice lifecycle policy (PR #161 rules stay authoritative).
-//    • opens the browse screens (Chats, Jobs, Shortcuts, Voice) from the
-//      top bar at Ready/Error, and routes their taps into the same
-//      listen/call paths; plays the classic mode's status sounds.
+//    • keeps the home's tabs (Talk, Chats, Jobs, Voice) current, puts the
+//      voice screen away for them at Ready/Error (its Browse button, End),
+//      and routes their taps into the same listen/call paths; plays the
+//      classic mode's status sounds.
 //
 
 import AVFAudio
@@ -36,15 +38,6 @@ private let carPlayLogger = Logger(subsystem: "com.milim.relay", category: "CarP
 protocol CarPlayInterfacing: AnyObject {
     func setRootTemplate(
         _ rootTemplate: CPTemplate,
-        animated: Bool,
-        completion: ((Bool, (any Error)?) -> Void)?
-    )
-    func pushTemplate(
-        _ templateToPush: CPTemplate,
-        animated: Bool,
-        completion: ((Bool, (any Error)?) -> Void)?
-    )
-    func popToRootTemplate(
         animated: Bool,
         completion: ((Bool, (any Error)?) -> Void)?
     )
@@ -151,9 +144,10 @@ final class CarPlayVoiceCoordinator {
     /// async completions captured under an older generation are discarded.
     private(set) var connectionGeneration: UInt64 = 0
     private(set) var lastActivatedState: CarPlayVoiceState?
-    /// True once the root template's `setRootTemplate` completion reported
-    /// success for the CURRENT generation. `activateVoiceControlState` is a
-    /// documented no-op before presentation, and calling it early would
+    /// True once the voice template's `setRootTemplate` completion reported
+    /// success for the CURRENT generation, until the home is shown instead.
+    /// `activateVoiceControlState` is a documented no-op before
+    /// presentation, and calling it early would
     /// poison duplicate suppression (the pre-presentation activation is
     /// ignored, then the dedupe never forwards the real transition) — so no
     /// state is forwarded until this flips.
@@ -210,27 +204,33 @@ final class CarPlayVoiceCoordinator {
     /// buttons are never changed in place (see `CarPlayVoiceTemplateFactory`),
     /// so new controls install a new template.
     private(set) var templateControls: CarPlayVoiceControls = .initial
-    /// The chat list waits for the voice screen to be on the car before it
-    /// is pushed over it.
+    /// The Chats tab waits for the voice screen to be on the car before the
+    /// tabs replace it.
     private(set) var isChatPickerPending = false
-    /// The voice screen's last install failed, so nothing will be pushed
-    /// over it.
+    /// The voice screen's last install failed, so the Chats tab won't wait
+    /// for it.
     private(set) var didTemplateInstallFail = false
     /// A pending state whose sound already played as its replacement
     /// template began, so a failed replacement doesn't play it twice.
     private var soundedPendingState: CarPlayVoiceState?
-    /// Whether the top bar's browse buttons are showing. They show only at
-    /// Ready and Error: Apple requires the voice screen while Voice runs.
-    private(set) var showsBrowseButtons = false
-    /// The Voice Jobs list last opened, kept current as jobs change.
+    /// The home's tabs, which take turns with the voice screen as the root.
+    private(set) var home: CarPlayHome?
+    /// The Jobs tab, kept current as jobs change.
     private weak var jobsTemplate: CPListTemplate?
     private var jobsObservation: AnyCancellable?
-    /// Whether the Jobs list on screen is being kept current.
+    /// Whether the Jobs tab is being kept current.
     var isObservingJobs: Bool { jobsObservation != nil }
-    /// The chat list last opened, kept current as the chats arrive and
-    /// change: on a car that launched or woke Conduit the list opens before
-    /// the chats have loaded, and a snapshot taken then showed only New
-    /// voice chat for the whole drive (#514).
+    /// The shortcuts set on the phone, which the Talk tab lists.
+    private var shortcutsObservation: AnyCancellable?
+    private var tabOrderObservation: AnyCancellable?
+    /// What the Talk and Voice tabs show, so an unchanged tab isn't sent to
+    /// the car again.
+    private var shownTalk: (chat: CarPlayChatRow?, shortcuts: [CarPlayShortcut])?
+    private var shownVoice: (modes: [CarPlayModeRow], agents: [CarPlayOptionRow])?
+    /// The Chats tab, kept current as the chats arrive and change: on a
+    /// car that launched or woke Conduit the tab is up before the chats
+    /// have loaded, and a snapshot taken then showed only New voice chat
+    /// for the whole drive (#514).
     private weak var chatsTemplate: CPListTemplate?
     private var chatsObservation: AnyCancellable?
     /// What the chat list on the car shows, so an unchanged list isn't sent
@@ -291,7 +291,13 @@ final class CarPlayVoiceCoordinator {
     /// car's calls start on that dashboard's runtime, with no switch
     /// (no-switch stage 2, `onFarCallDashboard`). Nil for the dashboard
     /// on screen's.
-    private(set) var farAgent: CarPlayAgent?
+    private(set) var farAgent: CarPlayAgent? {
+        // The Chats tab lists the agent's own chats, read afresh.
+        didSet {
+            guard farAgent != oldValue else { return }
+            Task { @MainActor [weak self] in self?.restartChatsList() }
+        }
+    }
     /// Picks a far agent as the Voice list's row does, for tests.
     func pickFarAgentForTesting(_ agent: CarPlayAgent?) { farAgent = agent }
     /// The far start running now: one far start on a dashboard at a time
@@ -304,7 +310,10 @@ final class CarPlayVoiceCoordinator {
     /// The chat the driver picked from the chat list. A live call started
     /// from the car's Listen button is attached to it too, not only the
     /// call the pick starts (#378).
-    private(set) var chosenChat: CarPlayChatRow?
+    private(set) var chosenChat: CarPlayChatRow? {
+        // The Talk tab and the Chats tab mark the chat Listen talks in.
+        didSet { if chosenChat != oldValue { scheduleChatsRefresh() } }
+    }
     private var isChatTitleRefreshScheduled = false
     /// Follows the chat open on the phone, which the Ready title names.
     private var chatTitleObservation: AnyCancellable?
@@ -323,9 +332,12 @@ final class CarPlayVoiceCoordinator {
     private var driverStartRequestAtLastEnd: UInt64 = 0
     /// The failure this coordinator last put on the phone (`showFailureOnPhone`).
     private var shownPhoneFailure: String?
-    /// A list is pushed over the voice screen. A conversation that starts
-    /// meanwhile (from the phone, say) brings the voice screen back (#378).
+    /// The voice screen is put away and the home's tabs show. A
+    /// conversation that starts meanwhile (from the phone, say) brings the
+    /// voice screen back (#378).
     private(set) var isBrowsing = false
+    /// The home tab Conduit last selected (the driver can pick another).
+    private(set) var selectedTab: CarPlayHomeTab?
     /// Test seam; production asks UIKit whether the phone screen is up.
     var phoneScreenProvider: @MainActor () -> Bool = { PhoneScenePresence.isInForeground }
 
@@ -373,11 +385,7 @@ final class CarPlayVoiceCoordinator {
         templateControls = .initial
         isChatPickerPending = false
         didTemplateInstallFail = false
-        showsBrowseButtons = false
-        jobsObservation?.cancel()
-        jobsObservation = nil
-        jobsTemplate = nil
-        stopKeepingChatsCurrent()
+        stopKeepingHomeCurrent()
         chatTitleObservation?.cancel()
         chatTitleObservation = nil
         queuedAgentObservation?.cancel()
@@ -396,7 +404,11 @@ final class CarPlayVoiceCoordinator {
         // The template install satisfies the scene time budget first; it
         // needs no AppState. Registry resolution (which may construct the
         // AppState and run its cold-launch bootstrap) happens right after.
-        installRootTemplate()
+        // The home's tabs are built, their lists empty until the AppState
+        // is bound, and the voice screen goes in as the root: CarPlay opens
+        // on voice, as Apple asks voice apps to.
+        installHome()
+        installVoiceTemplate()
 
         let appState = appStateProvider()
         lastBoundAppState = appState
@@ -410,6 +422,7 @@ final class CarPlayVoiceCoordinator {
         // driver's next Listen must be able to re-arm capture.
         appState.handleCarPlayVoiceSurfaceActivated()
         observeCurrentVoiceMode(appState)
+        startKeepingHomeCurrent(appState)
         // The phone opening or renaming a chat while the car rests at Ready
         // updates the title there.
         chatTitleObservation = Publishers.Merge(
@@ -446,6 +459,10 @@ final class CarPlayVoiceCoordinator {
         connectionWaitTask = nil
         interfacing = nil
         template = nil
+        home = nil
+        selectedTab = nil
+        tabBarObserver = nil
+        pendingTabReselect = nil
         stateObservation?.cancel()
         stateObservation = nil
         controlsObservation?.cancel()
@@ -455,11 +472,7 @@ final class CarPlayVoiceCoordinator {
         templateControls = .initial
         isChatPickerPending = false
         didTemplateInstallFail = false
-        showsBrowseButtons = false
-        jobsObservation?.cancel()
-        jobsObservation = nil
-        jobsTemplate = nil
-        stopKeepingChatsCurrent()
+        stopKeepingHomeCurrent()
         chatTitleObservation?.cancel()
         chatTitleObservation = nil
         queuedAgentObservation?.cancel()
@@ -577,10 +590,52 @@ final class CarPlayVoiceCoordinator {
 
     // MARK: - Template
 
-    /// Installs a voice template built for the current controls, opening on
-    /// `initialState`. Used on connect, and again whenever the controls
-    /// change (a template's buttons are never replaced on the car).
-    private func installRootTemplate(
+    /// The home's tabs, kept for the connection's life. The voice screen
+    /// and the tabs take turns as the root template: a presented template
+    /// would get the car's ✕, and every new voice template (Mute, Unmute)
+    /// would flash the tabs between its dismissal and presentation.
+    private func installHome() {
+        guard interfacing != nil else { return }
+        let home = CarPlayBrowseTemplateFactory.homeTemplate(chatsFirst: preferencesProvider().choosesChatFirst)
+        self.home = home
+        selectedTab = nil
+        chatsTemplate = home.chats
+        jobsTemplate = home.jobs
+        let observer = CarPlayTabBarObserver { [weak self] selected in
+            self?.driverSelected(selected)
+        }
+        tabBarObserver = observer
+        home.tabBar.delegate = observer
+    }
+
+    /// The tab CarPlay opens the tabs on: Chats with Choose a chat first
+    /// on, Talk otherwise.
+    var firstHomeTab: CarPlayHomeTab {
+        preferencesProvider().choosesChatFirst ? .chats : .talk
+    }
+
+    /// The tab bar's delegate (held here: the tab bar holds it weakly).
+    private var tabBarObserver: CarPlayTabBarObserver?
+    /// The tab to select once the tabs settle, until then.
+    private var pendingTabReselect: CarPlayHomeTab?
+
+    /// A tab shown on the car. CarPlay opening the tabs on Talk while
+    /// another tab waits to be selected is not the driver's pick; any other
+    /// tab is, and the waiting selection gives way to it.
+    func driverSelected(_ selected: CPTemplate) {
+        guard let home,
+              let tab = CarPlayHomeTab.allCases.first(where: { home.list(for: $0) === selected })
+        else { return }
+        if pendingTabReselect != nil, tab == firstHomeTab { return }
+        pendingTabReselect = nil
+        selectedTab = tab
+    }
+
+    /// Makes a voice template built for the current controls, opening on
+    /// `initialState`, the root template. Used on connect, when the voice
+    /// screen comes back from the home, and whenever the controls change
+    /// (a template's buttons are never replaced on the car).
+    private func installVoiceTemplate(
         presenting initialState: CarPlayVoiceState = .ready,
         replacing previous: PresentedTemplate? = nil
     ) {
@@ -598,79 +653,109 @@ final class CarPlayVoiceCoordinator {
         templateControls = builtControls
         isTemplatePresented = false
         didTemplateInstallFail = false
-        updateBrowseButtons(for: initialState, force: true)
         interfacing.setRootTemplate(template, animated: false) { [weak self] success, error in
             // MainActor Task hop (never a trapping assumeIsolated): the
             // completion is expected on the main queue, but a wrong-queue
             // delivery must degrade to a hop, not crash the process in a car.
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                // A completion from a superseded connection, or for a
-                // template already replaced, must never mark the current
-                // template presented.
-                guard self.isCurrent(generation), self.interfacing === interfacing,
-                      self.template === template else {
-                    carPlayLogger.notice("stale root-template install completion ignored")
-                    return
-                }
-                guard success, error == nil else {
-                    carPlayLogger.error("root template install failed: \(LogRedaction.describing(error), privacy: .public)")
-                    // A replacement that failed leaves the previous
-                    // template on the car, so it stays the one the car is
-                    // driven through; the next change of controls tries
-                    // again.
-                    if let previous {
-                        self.restore(previous)
-                        return
-                    }
-                    self.didTemplateInstallFail = true
-                    // A chat list waiting on this screen would never show,
-                    // so Voice starts as it did before the list existed
-                    // (`showChatPicker` does the same for a later request).
-                    if self.isChatPickerPending {
-                        self.isChatPickerPending = false
-                        Task { @MainActor [weak self] in
-                            await self?.establishVoice(generation: generation)
-                        }
-                    }
-                    return
-                }
-                self.isTemplatePresented = true
-                // The template presents its FIRST state (`initialState`) by
-                // itself; activate a retained pending state exactly once when
-                // it differs, then resume normal dedupe against it.
-                let pending = self.pendingPresentationState ?? initialState
-                self.pendingPresentationState = nil
-                self.soundedPendingState = nil
-                self.lastActivatedState = pending
-                // Re-assert the top bar for the presented state, so it never
-                // rests on buttons set before the template was on screen.
-                self.updateBrowseButtons(for: pending, force: true)
-                // The first template is installed before the AppState
-                // resolves, so it was built for the classic mode; the
-                // controls may also have changed while it was on its way.
-                // Either way the car gets a template built for them.
-                if self.controls != builtControls, !self.isBrowsing {
-                    self.reinstallRootTemplate()
-                    return
-                }
-                // A replacement template is also told its state outright,
-                // Ready included, rather than relying only on it opening on
-                // its first one. The first install keeps presenting Ready
-                // by itself.
-                if pending != initialState || isReplacement {
-                    self.stateActivator(template, pending)
-                }
-                if pending == .ready { self.scheduleChatTitleRefresh() }
-                if self.isChatPickerPending {
-                    self.isChatPickerPending = false
-                    // Never over a conversation that started meanwhile.
-                    let appState = self.lastBoundAppState ?? self.appStateProvider()
-                    if !Self.hasRunningConversation(in: appState) {
-                        self.showChats()
-                    }
+                self?.voiceTemplatePresented(
+                    template, success: success, error: error, interfacing: interfacing,
+                    generation: generation, builtControls: builtControls,
+                    initialState: initialState, previous: previous
+                )
+            }
+        }
+    }
+
+    /// The voice template's presentation finished.
+    private func voiceTemplatePresented(
+        _ template: CPVoiceControlTemplate,
+        success: Bool,
+        error: (any Error)?,
+        interfacing: any CarPlayInterfacing,
+        generation: UInt64,
+        builtControls: CarPlayVoiceControls,
+        initialState: CarPlayVoiceState,
+        previous: PresentedTemplate?
+    ) {
+        let isReplacement = previous != nil
+        // A completion from a superseded connection, or for a template
+        // already replaced, must never mark the current template presented.
+        guard isCurrent(generation), self.interfacing === interfacing, self.template === template else {
+            carPlayLogger.notice("stale voice template presentation ignored")
+            return
+        }
+        guard success, error == nil else {
+            carPlayLogger.error("voice template presentation failed: \(LogRedaction.describing(error), privacy: .public)")
+            // A replacement that failed goes back to the template it
+            // replaced, so the car keeps one to be driven through; the next
+            // change of controls tries again.
+            if let previous {
+                restore(previous)
+                return
+            }
+            didTemplateInstallFail = true
+            showHomeInsteadOfVoiceScreen()
+            // A chat list waiting on this screen would never show, so Voice
+            // starts as it did before the list existed (`showChatPicker`
+            // does the same for a later request).
+            if isChatPickerPending {
+                isChatPickerPending = false
+                Task { @MainActor [weak self] in
+                    await self?.establishVoice(generation: generation)
                 }
             }
+            return
+        }
+        isTemplatePresented = true
+        // The template presents its FIRST state (`initialState`) by itself;
+        // activate a retained pending state exactly once when it differs,
+        // then resume normal dedupe against it.
+        let pending = pendingPresentationState ?? initialState
+        pendingPresentationState = nil
+        soundedPendingState = nil
+        lastActivatedState = pending
+        // The home was asked for while the voice screen was on its way.
+        if isBrowsing {
+            putVoiceScreenAway()
+            return
+        }
+        // The first template is installed before the AppState resolves, so
+        // it was built for the classic mode; the controls may also have
+        // changed while it was on its way. Either way the car gets a
+        // template built for them.
+        if controls != builtControls {
+            reinstallVoiceTemplate()
+            return
+        }
+        // A replacement template is also told its state outright, Ready
+        // included, rather than relying only on it opening on its first
+        // one. The first install keeps presenting Ready by itself.
+        if pending != initialState || isReplacement {
+            stateActivator(template, pending)
+        }
+        if pending == .ready { scheduleChatTitleRefresh() }
+        if isChatPickerPending {
+            isChatPickerPending = false
+            // Never over a conversation that started meanwhile.
+            let appState = lastBoundAppState ?? appStateProvider()
+            if !Self.hasRunningConversation(in: appState) {
+                showChats()
+            }
+        }
+    }
+
+    /// A first voice screen the car refused leaves the tabs up instead, so
+    /// the car has a template to be driven through; a row picked there
+    /// tries the voice screen again. Tabs refused too are not retried here,
+    /// so two failing installs never loop.
+    private func showHomeInsteadOfVoiceScreen() {
+        guard let home, let interfacing, !isBrowsing else { return }
+        isBrowsing = true
+        selectedTab = firstHomeTab
+        interfacing.setRootTemplate(home.tabBar, animated: false) { success, error in
+            guard !success || error != nil else { return }
+            carPlayLogger.error("home fallback install failed: \(LogRedaction.describing(error), privacy: .public)")
         }
     }
 
@@ -683,16 +768,19 @@ final class CarPlayVoiceCoordinator {
 
     /// Replaces the voice template for new controls, opening on the state
     /// the car is showing.
-    private func reinstallRootTemplate() {
+    private func reinstallVoiceTemplate() {
         let shown = shownState ?? .ready
         let previous = template.map { PresentedTemplate(template: $0, controls: templateControls, shownState: shown) }
-        pendingPresentationState = nil
+        // Kept as the state the car shows while the replacement is on its
+        // way, so a Browse queued meanwhile still sees a running turn. The
+        // new template opens on it, so it isn't activated twice.
+        pendingPresentationState = shown
         lastActivatedState = nil
-        installRootTemplate(presenting: shown, replacing: previous)
+        installVoiceTemplate(presenting: shown, replacing: previous)
     }
 
-    /// Goes back to the template still on the car after its replacement
-    /// failed, and shows it the state that arrived meanwhile.
+    /// Puts back the template a failed replacement was to take over from,
+    /// and shows it the state that arrived meanwhile.
     private func restore(_ previous: PresentedTemplate) {
         // A list still waiting is not opened from a failed replacement.
         isChatPickerPending = false
@@ -702,7 +790,10 @@ final class CarPlayVoiceCoordinator {
         lastActivatedState = previous.shownState
         let pending = pendingPresentationState
         pendingPresentationState = nil
-        updateBrowseButtons(for: previous.shownState, force: true)
+        interfacing?.setRootTemplate(previous.template, animated: false) { success, error in
+            guard !success || error != nil else { return }
+            carPlayLogger.error("voice template restore failed: \(LogRedaction.describing(error), privacy: .public)")
+        }
         // New controls this replacement carried (buttons, or the Error
         // title's cause) wait for the next controls change: retrying here
         // would loop while installs keep failing.
@@ -710,6 +801,8 @@ final class CarPlayVoiceCoordinator {
         let sounded = soundedPendingState
         soundedPendingState = nil
         if let pending { forward(pending, playsEarcon: pending != sounded) }
+        // A Browse that arrived while the replacement was on its way.
+        if isBrowsing { putVoiceScreenAway() }
     }
 
     /// The buttons' handlers, fenced to the connection whose template they
@@ -726,7 +819,7 @@ final class CarPlayVoiceCoordinator {
         }
         return CarPlayVoiceActionHandlers(
             startListening: fenced { $0.startListeningTurn() },
-            startNewChat: fenced { $0.startNewChat() },
+            showHome: fenced { $0.showHome() },
             toggleMicrophone: fenced { coordinator in coordinator.onCallDashboard { coordinator.toggleMicrophone() } },
             endConversation: fenced { coordinator in coordinator.onCallDashboard { coordinator.endTapped() } },
             stopReply: fenced { coordinator in coordinator.onCallDashboard { coordinator.stopReply() } }
@@ -744,7 +837,7 @@ final class CarPlayVoiceCoordinator {
         // and reinstalls itself.
         guard isConnected, template != nil, isTemplatePresented, !isBrowsing,
               templateControls != newControls else { return }
-        reinstallRootTemplate()
+        reinstallVoiceTemplate()
     }
 
     /// Follows the controller for the profile's current Voice mode. The
@@ -797,6 +890,7 @@ final class CarPlayVoiceCoordinator {
         guard isConnected, lastBoundAppState === appState else { return }
         // A call to another combined dashboard's agent stays followed.
         onCallDashboard { observeCurrentVoiceMode(appState) }
+        refreshVoiceTab()
     }
 
     private func beginObservingController(_ controller: VoiceConversationController) {
@@ -880,13 +974,23 @@ final class CarPlayVoiceCoordinator {
             clearFailureOnPhone()
         }
         guard let template else { return }
-        updateBrowseButtons(for: target)
         guard isTemplatePresented else {
             // Pre-presentation: activateVoiceControlState has no effect, so
             // only RETAIN the latest desired state. Recording it as
             // activated would suppress the real post-presentation activation
             // and freeze the surface on the template's default state.
+            let retained = pendingPresentationState
             pendingPresentationState = target
+            if isBrowsing {
+                // The home shows: the voice screen's sounds still play.
+                if playsEarcon, retained != target { playEarcon(from: retained, to: target) }
+                // A conversation is listening or talking (one started on
+                // the phone, say): the voice screen comes back to show it,
+                // rather than leave the driver on a tab. Thinking alone
+                // doesn't count: a call that is ending passes through it.
+                if target == .listening || target == .responding { returnToVoiceScreen() }
+                return
+            }
             // The failure sound is not held back by the new template.
             // A restore replaying an Error that already sounded stays quiet
             // even when the Error's cause changed and starts another
@@ -906,13 +1010,6 @@ final class CarPlayVoiceCoordinator {
         stateActivator(template, activated)
         if playsEarcon { playEarcon(from: previous, to: activated) }
         if activated == .ready { scheduleChatTitleRefresh() }
-        // A conversation is listening or talking (one started on the phone,
-        // say): the voice screen shows it, rather than a list the driver has
-        // to back out of first. Thinking alone doesn't count: a call that is
-        // ending passes through it.
-        if activated == .listening || activated == .responding, isBrowsing {
-            returnToVoiceScreen()
-        }
     }
 
     /// A failure the car can only call "Something went wrong. See your
@@ -1015,40 +1112,10 @@ final class CarPlayVoiceCoordinator {
         earconPlayer(earcon)
     }
 
-    // MARK: - Browse screens
+    // MARK: - Home
 
-    private func updateBrowseButtons(for state: CarPlayVoiceState, force: Bool = false) {
-        let shows = state == .ready || state == .error
-        guard force || shows != showsBrowseButtons else { return }
-        showsBrowseButtons = shows
-        guard let template, #available(iOS 26.4, *) else { return }
-        if shows {
-            // Fenced like the voice buttons: a tap queued across a
-            // reconnect never pushes onto the new connection, nor one
-            // queued before the buttons hid (a turn started) over the call.
-            let generation = connectionGeneration
-            // Two buttons rather than four words crowding the bar: Chats,
-            // the one a driver needs most, and More for the rest.
-            template.leadingNavigationBarButtons = [
-                CarPlayBrowseTemplateFactory.barButton(.chats) { [weak self] in
-                    guard let self, self.isCurrent(generation), self.showsBrowseButtons else { return }
-                    self.showChats()
-                },
-            ]
-            template.trailingNavigationBarButtons = [
-                CarPlayBrowseTemplateFactory.barButton(.more) { [weak self] in
-                    guard let self, self.isCurrent(generation), self.showsBrowseButtons else { return }
-                    self.showMore()
-                },
-            ]
-        } else {
-            template.leadingNavigationBarButtons = []
-            template.trailingNavigationBarButtons = []
-        }
-    }
-
-    /// The browse screens' row handlers, fenced like the voice buttons to
-    /// the connection the screen was built for.
+    /// The home's row handlers, fenced like the voice buttons to the
+    /// connection the home was built for.
     func makeBrowseHandlers() -> CarPlayBrowseHandlers {
         let generation = connectionGeneration
         func fenced<Value>(_ action: @escaping (CarPlayVoiceCoordinator, Value) -> Void) -> (Value) -> Void {
@@ -1069,51 +1136,194 @@ final class CarPlayVoiceCoordinator {
             replayJob: fenced { $0.replayJob($1) },
             runShortcut: fenced { $0.runShortcut($1) },
             selectMode: fenced { $0.selectVoiceMode($1) },
-            selectAgent: fenced { $0.selectAgent(at: $1) },
-            showJobs: fencedAction { $0.showJobs() },
-            showShortcuts: fencedAction { $0.showShortcuts() },
-            showVoiceOptions: fencedAction { $0.showVoiceOptions() }
+            selectAgent: fenced { $0.selectAgent(at: $1) }
         )
     }
 
-    private func push(_ browseTemplate: CPTemplate) {
-        // A screen the driver opens wins over a chat list still waiting
-        // for the voice screen.
+    /// The voice screen's Browse and End buttons, and "Choose a chat first":
+    /// the tabs replace the voice screen, on `tab` when one is named and on
+    /// the first tab (`firstHomeTab`) otherwise. Only at Ready or Error, since Apple requires the
+    /// voice screen while Voice runs; a conversation that starts brings it
+    /// back.
+    func showHome(tab: CarPlayHomeTab? = nil) {
+        guard isConnected, let home else { return }
+        // A tab the driver opens wins over a chat list still waiting for
+        // the voice screen.
         isChatPickerPending = false
-        // Only the Jobs and chat lists are kept current, and only while
-        // they are the newest screen.
+        if isBrowsing {
+            if let tab {
+                selectedTab = tab
+                tabSelector(home.tabBar, home.list(for: tab))
+            }
+            return
+        }
+        // A Browse queued before a turn started moves nothing.
+        if let shown = shownState, shown != .ready, shown != .error { return }
+        selectedTab = tab ?? firstHomeTab
+        isBrowsing = true
+        putVoiceScreenAway()
+    }
+
+    /// How long after the tabs become the root template the tab asked for
+    /// is selected. CarPlay opens a tab bar made root on its first tab and
+    /// ignores a selection made before then or in the completion; one made
+    /// after the tabs have settled sticks (on device, iOS 27.3). Tests
+    /// shorten it.
+    var homeTabReselectDelay: Duration = .milliseconds(600)
+    /// Selects a tab on the car; tests record the selections.
+    var tabSelector: (CPTabBarTemplate, CPTemplate) -> Void = { $0.select($1) }
+
+    /// Makes the tabs the root template once the voice screen is on the car
+    /// (one still on its way is put away when it lands). States that
+    /// arrive meanwhile are retained for the next voice template, which
+    /// opens on them.
+    private func putVoiceScreenAway() {
+        guard isTemplatePresented, let home, let interfacing else { return }
+        pendingPresentationState = lastActivatedState
+        lastActivatedState = nil
+        isTemplatePresented = false
+        let generation = connectionGeneration
+        interfacing.setRootTemplate(home.tabBar, animated: false) { [weak self] success, error in
+            Task { @MainActor [weak self] in
+                self?.homeShown(generation: generation, success: success, error: error)
+            }
+        }
+    }
+
+    /// The tabs are the root template: the tab asked for is selected once
+    /// they settle. Tabs that failed to show bring the voice screen back,
+    /// so the car always has a template to be driven through.
+    private func homeShown(generation: UInt64, success: Bool, error: (any Error)?) {
+        guard isCurrent(generation), isBrowsing, let home else { return }
+        guard success, error == nil else {
+            carPlayLogger.error("home install failed: \(LogRedaction.describing(error), privacy: .public)")
+            returnToVoiceScreen()
+            return
+        }
+        guard let tab = selectedTab, tab != firstHomeTab else { return }
+        pendingTabReselect = tab
+        let delay = homeTabReselectDelay
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, self.pendingTabReselect == tab else { return }
+            self.pendingTabReselect = nil
+            guard self.isCurrent(generation), self.isBrowsing,
+                  self.selectedTab == tab, self.home?.tabBar === home.tabBar else { return }
+            self.tabSelector(home.tabBar, home.list(for: tab))
+        }
+    }
+
+    /// Back to the voice screen, before Voice starts: a fresh template,
+    /// built for the controls now and opening on the state it missed.
+    private func returnToVoiceScreen() {
+        guard isBrowsing else { return }
+        isBrowsing = false
+        pendingTabReselect = nil
+        guard isConnected, template != nil else { return }
+        installVoiceTemplate(presenting: pendingPresentationState ?? .ready)
+    }
+
+    /// The voice screen is on the car.
+    func handleTemplateDidAppear(_ appeared: CPTemplate) {
+        guard let template, appeared === template, isTemplatePresented else { return }
+        // A chat picked or renamed while the home showed is in the title.
+        scheduleChatTitleRefresh()
+    }
+
+    /// The tab lists live as long as the connection, filled from the bound
+    /// app state and kept current: chats, jobs, the shortcuts, the voice
+    /// modes and agents.
+    private func startKeepingHomeCurrent(_ appState: AppState) {
+        guard home != nil else { return }
+        startKeepingChatsCurrent(appState)
+        startKeepingJobsCurrent(appState)
+        shortcutsObservation = preferencesProvider().$shortcuts
+            .dropFirst()
+            .sink { [weak self] _ in self?.scheduleChatsRefresh() }
+        // Choose a chat first turned on or off mid-drive reorders the tabs.
+        tabOrderObservation = preferencesProvider().$choosesChatFirst
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] chatsFirst in
+                guard let home = self?.home else { return }
+                home.tabBar.updateTemplates(home.templates(chatsFirst: chatsFirst))
+            }
+        refreshTalkTab(in: appState)
+        refreshVoiceTab()
+    }
+
+    private func stopKeepingHomeCurrent() {
         jobsObservation?.cancel()
         jobsObservation = nil
         jobsTemplate = nil
+        shortcutsObservation?.cancel()
+        shortcutsObservation = nil
+        tabOrderObservation?.cancel()
+        tabOrderObservation = nil
+        shownTalk = nil
+        shownVoice = nil
         stopKeepingChatsCurrent()
-        guard let interfacing else { return }
-        isBrowsing = true
-        interfacing.pushTemplate(browseTemplate, animated: true, completion: nil)
     }
 
-    /// A screen left the car's display (the back button included). The Jobs
-    /// and chat lists stop being kept current once they are gone.
-    func handleTemplateDidDisappear(_ disappeared: CPTemplate) {
-        if let chatsTemplate, disappeared === chatsTemplate {
-            stopKeepingChatsCurrent()
-            return
-        }
-        guard let jobsTemplate, disappeared === jobsTemplate else { return }
-        jobsObservation?.cancel()
-        jobsObservation = nil
-        self.jobsTemplate = nil
+    /// Talk: New voice chat, the chat Listen continues, the shortcuts.
+    private func refreshTalkTab(in appState: AppState) {
+        guard let talk = home?.talk else { return }
+        let attached = attachedChatID(in: appState)
+        let listed = (shownChats?.pinned ?? []) + (shownChats?.recent ?? [])
+        let chat = chosenChat ?? listed.first { $0.matches(attached) }
+        let shortcuts = preferencesProvider().shortcuts
+        if let shownTalk, shownTalk.chat == chat, shownTalk.shortcuts == shortcuts { return }
+        shownTalk = (chat, shortcuts)
+        talk.updateSections(CarPlayBrowseTemplateFactory.talkSections(
+            continuing: chat,
+            shortcuts: shortcuts,
+            handlers: makeBrowseHandlers()
+        ))
     }
 
-    /// The voice screen is back on top (the car's back button included).
-    func handleTemplateDidAppear(_ appeared: CPTemplate) {
-        guard let template, appeared === template else { return }
-        isBrowsing = false
-        if isTemplatePresented, templateControls != controls {
-            reinstallRootTemplate()
-            return
-        }
-        // A chat picked or renamed while a list was up shows in the title.
-        scheduleChatTitleRefresh()
+    /// Voice: the voice modes, with the one in use marked, and the agents.
+    private func refreshVoiceTab() {
+        guard isConnected, let voice = home?.voice else { return }
+        let appState = lastBoundAppState ?? appStateProvider()
+        forgetStaleFarAgent(appState)
+        let agents = Self.agents(in: appState)
+        listedAgents = agents.count > 1 ? agents : []
+        let modes = CarPlayBrowse.modeRows(current: listedVoiceMode(in: appState))
+        let agentRows = CarPlayBrowse.agentRows(
+            agents: agents,
+            active: appState.activeProfile,
+            picked: farAgent,
+            displayName: { Self.agentTitle($0, in: appState) }
+        )
+        if let shownVoice, shownVoice.modes == modes, shownVoice.agents == agentRows { return }
+        shownVoice = (modes, agentRows)
+        voice.updateSections(CarPlayBrowseTemplateFactory.voiceSections(
+            modes: modes,
+            agents: agentRows,
+            handlers: makeBrowseHandlers()
+        ))
+    }
+
+    /// Jobs: each Voice Job's status, with the tab's badge on while one is
+    /// waiting for the driver.
+    private func startKeepingJobsCurrent(_ appState: AppState) {
+        let supervisor = appState.voiceBackgroundJobSupervisor
+        let handlers = makeBrowseHandlers()
+        showJobRows(supervisor.jobs, handlers: handlers)
+        // `@Published` sends the new value before storing it, so the
+        // jobs come from the change itself.
+        jobsObservation = supervisor.$jobs
+            .dropFirst()
+            .sink { [weak self] jobs in self?.showJobRows(jobs, handlers: handlers) }
+    }
+
+    private func showJobRows(_ jobs: [VoiceBackgroundJob], handlers: CarPlayBrowseHandlers) {
+        guard let list = jobsTemplate else { return }
+        list.updateSections(CarPlayBrowseTemplateFactory.jobSections(
+            rows: CarPlayBrowse.jobRows(from: jobs),
+            handlers: handlers
+        ))
+        list.showsTabBadge = jobs.contains { !$0.isThreadTurn && $0.status == .needsInput }
     }
 
     // MARK: - Ready title
@@ -1189,35 +1399,35 @@ final class CarPlayVoiceCoordinator {
         returnToVoiceScreen()
     }
 
-    /// Back to the voice screen before Voice starts.
-    private func returnToVoiceScreen() {
-        isBrowsing = false
-        jobsObservation?.cancel()
-        jobsObservation = nil
-        jobsTemplate = nil
-        stopKeepingChatsCurrent()
-        interfacing?.popToRootTemplate(animated: true, completion: nil)
+    /// The Chats tab starts over for another agent: its chats, and their
+    /// load, are that agent's.
+    private func restartChatsList() {
+        guard isConnected, home != nil else { return }
+        startKeepingChatsCurrent(lastBoundAppState ?? appStateProvider())
+        refreshVoiceTab()
     }
 
-    /// The chat list: New voice chat, then pinned chats, then recent ones.
-    /// It follows the chats while it is on screen, and loads them when
-    /// there are none yet (#514).
+    /// The tabs replace the voice screen, on Chats, at Ready or Error.
     func showChats() {
-        guard isConnected else { return }
+        showHome(tab: .chats)
+    }
+
+    /// The Chats tab: New voice chat, then pinned chats, then recent ones.
+    /// It follows the chats for the whole connection, and loads them when
+    /// there are none yet (#514).
+    private func startKeepingChatsCurrent(_ appState: AppState) {
         // A fresh list starts from clean state, whatever the last one left.
         stopKeepingChatsCurrent()
-        let appState = lastBoundAppState ?? appStateProvider()
+        guard let list = home?.chats else { return }
         let chats = shownChatList(in: appState)
         let placeholder = chatsPlaceholder(for: chats, in: appState)
         let attached = attachedChatID(in: appState)
-        let handlers = makeBrowseHandlers()
-        let list = CarPlayBrowseTemplateFactory.chatsTemplate(
+        list.updateSections(CarPlayBrowseTemplateFactory.chatSections(
             chats: chats,
             placeholder: placeholder,
             attachedChatID: attached,
-            handlers: handlers
-        )
-        push(list)
+            handlers: makeBrowseHandlers()
+        ))
         chatsTemplate = list
         shownChats = chats
         shownChatsPlaceholder = placeholder
@@ -1379,6 +1589,12 @@ final class CarPlayVoiceCoordinator {
             return
         }
         let appState = lastBoundAppState ?? appStateProvider()
+        // The Talk tab names the chat Listen continues, and the Voice tab
+        // the agent and mode in use, which the same changes move.
+        defer {
+            refreshTalkTab(in: appState)
+            refreshVoiceTab()
+        }
         // A load that came back empty may have failed with the connection;
         // the next connection asks once more.
         // A far agent's list reads through its own kept connection, whatever
@@ -1426,7 +1642,7 @@ final class CarPlayVoiceCoordinator {
         isChatsRefreshScheduled = false
     }
 
-    /// Shows the chat list over the voice screen once that is on the car.
+    /// Shows the Chats tab once the voice screen is on the car.
     func showChatPicker() {
         guard isConnected else { return }
         guard !didTemplateInstallFail else {
@@ -1449,70 +1665,6 @@ final class CarPlayVoiceCoordinator {
         returnToVoiceScreen()
         chosenChat = nil
         startNewChat()
-    }
-
-    func showJobs() {
-        // A tap from a top bar left behind by a disconnect pushes nothing,
-        // so it arms no observation either.
-        guard isConnected else { return }
-        let appState = lastBoundAppState ?? appStateProvider()
-        let supervisor = appState.voiceBackgroundJobSupervisor
-        let handlers = makeBrowseHandlers()
-        let list = CarPlayBrowseTemplateFactory.jobsTemplate(
-            rows: CarPlayBrowse.jobRows(from: supervisor.jobs),
-            handlers: handlers
-        )
-        push(list)
-        jobsTemplate = list
-        jobsObservation = supervisor.$jobs
-            .dropFirst()
-            .sink { [weak self] jobs in
-                guard let self else { return }
-                // A list CarPlay already released ends its own observation.
-                guard let list = self.jobsTemplate else {
-                    self.jobsObservation?.cancel()
-                    self.jobsObservation = nil
-                    return
-                }
-                list.updateSections(CarPlayBrowseTemplateFactory.jobSections(
-                    rows: CarPlayBrowse.jobRows(from: jobs),
-                    handlers: handlers
-                ))
-            }
-    }
-
-    /// Jobs, Shortcuts and the Voice options, as a grid one level below
-    /// the voice screen; each opens one level further down (CarPlay allows
-    /// three, the voice screen included).
-    func showMore() {
-        guard isConnected else { return }
-        push(CarPlayBrowseTemplateFactory.moreTemplate(handlers: makeBrowseHandlers()))
-    }
-
-    func showShortcuts() {
-        guard isConnected else { return }
-        push(CarPlayBrowseTemplateFactory.shortcutsTemplate(
-            shortcuts: preferencesProvider().shortcuts,
-            handlers: makeBrowseHandlers()
-        ))
-    }
-
-    func showVoiceOptions() {
-        guard isConnected else { return }
-        let appState = lastBoundAppState ?? appStateProvider()
-        forgetStaleFarAgent(appState)
-        let agents = Self.agents(in: appState)
-        listedAgents = agents.count > 1 ? agents : []
-        push(CarPlayBrowseTemplateFactory.voiceTemplate(
-            modes: CarPlayBrowse.modeRows(current: listedVoiceMode(in: appState)),
-            agents: CarPlayBrowse.agentRows(
-                agents: agents,
-                active: appState.activeProfile,
-                picked: farAgent,
-                displayName: { Self.agentTitle($0, in: appState) }
-            ),
-            handlers: makeBrowseHandlers()
-        ))
     }
 
     /// A chat from the list: Voice continues in that chat. A live call is
@@ -1698,7 +1850,8 @@ final class CarPlayVoiceCoordinator {
         // A tap from a list left behind by a disconnect never changes the
         // saved mode.
         guard isConnected else { return }
-        returnToVoiceScreen()
+        // The Voice tab stays up, its mark moved to the mode picked.
+        defer { refreshVoiceTab() }
         let appState = lastBoundAppState ?? appStateProvider()
         guard mode != listedVoiceMode(in: appState) else { return }
         endConversation()
@@ -1761,7 +1914,8 @@ final class CarPlayVoiceCoordinator {
         // A tap from a list left behind by a disconnect never ends the
         // conversation or switches the agent.
         guard isConnected else { return }
-        returnToVoiceScreen()
+        // The Voice tab stays up, its mark moved to the agent picked.
+        defer { refreshVoiceTab() }
         guard listedAgents.indices.contains(index) else { return }
         let agent = listedAgents[index]
         let appState = lastBoundAppState ?? appStateProvider()
@@ -2189,10 +2343,11 @@ final class CarPlayVoiceCoordinator {
 
     /// The End button. The conversation closes, and so does any start still
     /// waiting for Hermes or for its chat to open: before, a live call
-    /// waiting to connect could not be ended from the car (#378). With
-    /// "Choose a chat first" on, the chat list comes back so the driver can
-    /// go on in another chat. The picked chat is kept on purpose: Listen
-    /// after End continues in it, as the driver picked it.
+    /// waiting to connect could not be ended from the car (#378). The voice
+    /// screen then goes away for the home's tabs, on Chats with "Choose a
+    /// chat first" on so the driver can go on in another chat. The picked
+    /// chat is kept on purpose: Listen after End continues in it, as the
+    /// driver picked it.
     func endTapped() {
         guard isConnected else { return }
         voiceStartRequest &+= 1
@@ -2203,9 +2358,9 @@ final class CarPlayVoiceCoordinator {
         // A start that was only waiting leaves no controller state behind
         // to bring the car back to Ready.
         forward(.ready)
-        if preferencesProvider().choosesChatFirst {
-            showChatPicker()
-        }
+        // The voice screen goes away for the home, on Chats when the driver
+        // picks a chat first, so they can go on in another one.
+        showHome(tab: preferencesProvider().choosesChatFirst ? .chats : nil)
     }
 
     /// A classic start whose prepare finished after End was tapped: a

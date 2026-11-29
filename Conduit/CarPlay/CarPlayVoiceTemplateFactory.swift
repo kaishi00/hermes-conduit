@@ -2,20 +2,20 @@
 //  CarPlayVoiceTemplateFactory.swift
 //  Conduit
 //
-//  Builds the single CPVoiceControlTemplate that presents the shared Voice
-//  conversation on CarPlay. Exactly five states (the template's documented
-//  maximum), each with its state icon. Action buttons (iOS 26.4+, at most
-//  two): Listen (plus New Chat in the classic mode) at Ready/Error, Mute or
-//  Unmute (Listen for the classic mode's paused microphone) next to End
-//  while the conversation is active. Handlers arrive from
-//  the coordinator and converge on the existing shared teardown/listen/mute
+//  Builds the CPVoiceControlTemplate that presents the shared Voice
+//  conversation on CarPlay, taking turns with the home's tabs. Exactly five states
+//  (the template's documented maximum), each with its state icon. Action
+//  buttons (iOS 26.4+, at most two): Listen and Browse at Ready/Error, Mute
+//  or Unmute (Listen for the classic mode's paused microphone) next to End
+//  while the conversation is active. CarPlay draws the buttons' icons
+//  without their titles, so each button has a shape of its own. Handlers
+//  arrive from the coordinator and converge on the existing shared teardown/listen/mute
 //  paths — CarPlay adds no parallel Voice business logic.
 //
 //  A voice state's action buttons are never changed once the template is
-//  on the car's screen (the top bar's buttons may be). Replacing them in
-//  place left the car with buttons the app no longer held, so Mute did
-//  nothing (#361). New controls get a new template
-//  instead, built to open on the state the car is showing. The same goes
+//  on the car's screen. Replacing them in place left the car with buttons
+//  the app no longer held, so Mute did nothing (#361). New controls get a
+//  new template instead, built to open on the state the car is showing. The same goes
 //  for the Error state's title, which names what to fix.
 //
 
@@ -29,8 +29,8 @@ import UIKit
 struct CarPlayVoiceActionHandlers {
     /// Start (or restart) a listening turn through the shared controller.
     var startListening: () -> Void
-    /// Start listening in a new chat instead of the current one.
-    var startNewChat: () -> Void
+    /// Put the voice screen away and show the home's tabs.
+    var showHome: () -> Void
     /// Mute or unmute the microphone of the running conversation.
     var toggleMicrophone: () -> Void
     /// End the conversation through the authoritative Close teardown.
@@ -40,13 +40,13 @@ struct CarPlayVoiceActionHandlers {
 
     init(
         startListening: @escaping () -> Void,
-        startNewChat: @escaping () -> Void = {},
+        showHome: @escaping () -> Void = {},
         toggleMicrophone: @escaping () -> Void = {},
         endConversation: @escaping () -> Void,
         stopReply: @escaping () -> Void = {}
     ) {
         self.startListening = startListening
-        self.startNewChat = startNewChat
+        self.showHome = showHome
         self.toggleMicrophone = toggleMicrophone
         self.endConversation = endConversation
         self.stopReply = stopReply
@@ -73,16 +73,13 @@ struct CarPlayVoiceControls: Equatable {
     /// speaks.
     var canStopReply = true
 
-    /// The classic mode's Listen continues the current chat, so a new chat
-    /// is its own button. A live call always starts fresh.
-    var offersNewChat: Bool { isClassic }
-
     static let initial = CarPlayVoiceControls(isClassic: true, isMicrophoneMuted: false)
 }
 
 enum CarPlayVoiceButton: Equatable {
     case listen
-    case newChat
+    /// Puts the voice screen away, back to the home's tabs.
+    case home
     case mute
     case unmute
     /// Reopens the classic mode's paused microphone.
@@ -95,7 +92,8 @@ enum CarPlayVoiceButton: Equatable {
     static func buttons(for state: CarPlayVoiceState, controls: CarPlayVoiceControls) -> [CarPlayVoiceButton] {
         switch state {
         case .ready, .error:
-            return controls.offersNewChat ? [.listen, .newChat] : [.listen]
+            // New voice chat is on the home's Talk and Chats tabs.
+            return [.listen, .home]
         case .responding where !controls.isMicrophoneMuted && controls.canStopReply:
             // The microphone is closed while Hermes speaks in the car, so
             // the useful button is the one that stops it.
@@ -112,7 +110,7 @@ enum CarPlayVoiceButton: Equatable {
     var title: String {
         switch self {
         case .listen: return AppLocalization.string("Listen")
-        case .newChat: return AppLocalization.string("New Chat")
+        case .home: return AppLocalization.string("Browse", table: .watchCarPlay)
         case .mute: return AppLocalization.string("Mute")
         case .unmute: return AppLocalization.string("Unmute")
         case .resume: return AppLocalization.string("Listen")
@@ -121,16 +119,19 @@ enum CarPlayVoiceButton: Equatable {
         }
     }
 
+    /// What the button does, since CarPlay draws no title beside it: a
+    /// mic that was the microphone's state looked like Listen, so Mute is
+    /// the struck-through mic it turns the microphone into, and End the
+    /// hang-up every call screen has.
     var symbol: String {
         switch self {
         case .listen: return "mic.fill"
-        case .newChat: return "square.and.pencil"
-        // The microphone's current state, as on the phone's controls.
-        case .mute: return "mic.fill"
-        case .unmute: return "mic.slash.fill"
-        case .resume: return "mic.slash.fill"
+        case .home: return "house.fill"
+        case .mute: return "mic.slash.fill"
+        case .unmute: return "mic.fill"
+        case .resume: return "mic.fill"
         case .stop: return "stop.fill"
-        case .end: return "xmark.circle"
+        case .end: return "phone.down.fill"
         }
     }
 }
@@ -208,7 +209,7 @@ enum CarPlayVoiceTemplateFactory {
             makeButton(title: button.title, symbol: button.symbol) { _ in
                 switch button {
                 case .listen: handlers.startListening()
-                case .newChat: handlers.startNewChat()
+                case .home: handlers.showHome()
                 case .mute, .unmute, .resume: handlers.toggleMicrophone()
                 case .stop: handlers.stopReply()
                 case .end: handlers.endConversation()

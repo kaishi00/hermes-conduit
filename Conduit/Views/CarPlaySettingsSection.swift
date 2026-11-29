@@ -3,7 +3,7 @@
 //  Conduit
 //
 //  Settings > Voice > CarPlay: whether the car opens on the chat list, the
-//  shortcuts the car's Shortcuts grid offers, and the voice screen's
+//  shortcuts the car's Talk tab offers, and the voice screen's
 //  status sounds. Saved on this device.
 //
 

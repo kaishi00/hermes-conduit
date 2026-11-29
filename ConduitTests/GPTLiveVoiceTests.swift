@@ -3288,7 +3288,7 @@ extension AppStateVoiceCapabilityTests {
         coordinator.endTapped()
         for _ in 0..<100 { await Task.yield() }
         XCTAssertNil(appState.voiceBackgroundJobSupervisor.liveThread, "End detaches the call")
-        XCTAssertTrue(spy.pushedTemplates.last is CPListTemplate, "the chat list is back")
+        XCTAssertTrue(coordinator.isBrowsing, "End takes the driver home")
 
         await coordinator.performStartListeningTurn(generation: coordinator.connectionGeneration)
 
@@ -3327,7 +3327,9 @@ extension AppStateVoiceCapabilityTests {
 
         XCTAssertEqual(session.started, 0, "no call goes live after End")
         XCTAssertFalse(controller.isActive)
-        XCTAssertEqual(coordinator.lastActivatedState, .ready)
+        // End takes the driver home; the next voice screen opens on Ready.
+        XCTAssertTrue(coordinator.isBrowsing)
+        XCTAssertEqual(coordinator.pendingPresentationState ?? .ready, .ready)
         coordinator.handleDisconnect()
         withExtendedLifetime(spy) {}
     }
@@ -3349,7 +3351,8 @@ extension AppStateVoiceCapabilityTests {
         for _ in 0..<20 { await Task.yield() }
 
         XCTAssertEqual(session.started, 0, "End stops a call that was still waiting")
-        XCTAssertEqual(coordinator.lastActivatedState, .ready, "the car leaves Thinking for Ready, not Error")
+        XCTAssertTrue(coordinator.isBrowsing, "End takes the driver home")
+        XCTAssertEqual(coordinator.pendingPresentationState ?? .ready, .ready, "the car leaves Thinking for Ready, not Error")
         coordinator.handleDisconnect()
         withExtendedLifetime(spy) {}
     }
