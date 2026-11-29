@@ -781,25 +781,31 @@ extension AppState {
     /// `farCallStartsInFlight` the caller has counted). Nil when it can't
     /// be reached within `timeout`, or the cap leaves no room.
     func watchFarRuntimeReaching(_ id: UUID, timeout: Duration) async -> DashboardRuntime? {
-        if let runtime = watchFarRuntime(id) { return runtime }
-        guard watchCanReachFarDashboard(id), keptDashboardRuntimes[id] == nil else { return nil }
-        if !combinedSignInsUnderWay.contains(id) {
-            guard keptDashboardRuntimes.count + combinedSignInsUnderWay.count < Self.combinedLiveDashboardCap - 1 else { return nil }
-            startQuietCombinedSignIn(id)
-        }
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline, combinedSignInsUnderWay.contains(id), watchFarRuntime(id) == nil {
-            try? await Task.sleep(for: .milliseconds(200))
-        }
-        // A fresh sign-in's runtime hasn't read its plugin yet, which the
-        // call's setup asks (its voice tools, the Watch's relay): read
-        // within what's left of `timeout`, the start going on without it.
-        // A read still out at the deadline finishes on its own.
-        if ContinuousClock.now < deadline, watchFarRuntime(id) != nil {
-            Task { @MainActor in await self.readKeptPluginStatusIfUnknown(id) }
-            while ContinuousClock.now < deadline, case .unknown? = keptDashboardRuntimes[id]?.runtime.notifierPlugin.state {
-                try? await Task.sleep(for: .milliseconds(100))
+        var deadline = ContinuousClock.now + timeout
+        if watchFarRuntime(id) != nil {
+            // Kept beside the screen: its plugin read may never have landed
+            // (its bots read failed too), which the call's setup asks. A
+            // short wait, as a dashboard whose read keeps failing would
+            // otherwise hold every start the whole `timeout`.
+            ensureKeptPluginReport(for: id)
+            deadline = min(deadline, ContinuousClock.now + .seconds(2))
+        } else {
+            guard watchCanReachFarDashboard(id), keptDashboardRuntimes[id] == nil else { return nil }
+            if !combinedSignInsUnderWay.contains(id) {
+                guard keptDashboardRuntimes.count + combinedSignInsUnderWay.count < Self.combinedLiveDashboardCap - 1 else { return nil }
+                startQuietCombinedSignIn(id)
             }
+            // Its plugin is read as it's kept, the start holding it.
+            while ContinuousClock.now < deadline, combinedSignInsUnderWay.contains(id), watchFarRuntime(id) == nil {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        // The call's setup asks the plugin (its voice tools, the Watch's
+        // relay): wait for the read within what's left of `timeout`, the
+        // start going on without it. A read still out finishes on its own.
+        while ContinuousClock.now < deadline, watchFarRuntime(id) != nil,
+              case .unknown? = keptDashboardRuntimes[id]?.runtime.notifierPlugin.state {
+            try? await Task.sleep(for: .milliseconds(100))
         }
         return watchFarRuntime(id)
     }
