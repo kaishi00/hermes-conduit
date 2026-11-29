@@ -523,6 +523,66 @@ extension CarPlayVoiceTemplateFactoryTests {
         XCTAssertEqual(picked.map(\.isSelected), [false, false, true])
     }
 
+    func testTheVoiceTabsAgentRowsWearTheirPictures() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("atlas.png")
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400), format: format).image { context in
+            UIColor.systemPink.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        }.pngData()).write(to: url)
+        let picture = try XCTUnwrap(CarPlayVoicePicture.at(url))
+        CarPlayVoiceArtwork.clearCache()
+        addTeardownBlock { await MainActor.run { CarPlayVoiceArtwork.clearCache() } }
+
+        let agents = [CarPlayAgent(dashboardID: nil, profile: "default"), CarPlayAgent(dashboardID: nil, profile: "atlas")]
+        let rows = CarPlayBrowse.agentRows(
+            agents: agents,
+            active: "default",
+            displayName: { $0.profile },
+            picture: { $0.profile == "atlas" ? picture : nil }
+        )
+        XCTAssertEqual(rows.map(\.picture), [nil, picture])
+
+        let round = try XCTUnwrap(CarPlayVoiceArtwork.listPicture(picture))
+        XCTAssertEqual(round.size, CGSize(width: CarPlayVoiceArtwork.listSide, height: CarPlayVoiceArtwork.listSide))
+        XCTAssertTrue(CarPlayVoiceArtwork.listPicture(picture) === round, "read once while it's listed")
+        // The voice screen's one picture is kept apart from the list's.
+        let voicePicture = try XCTUnwrap(CarPlayVoiceArtwork.pictureImage(picture))
+        XCTAssertTrue(CarPlayVoiceArtwork.listPicture(picture) === round)
+        XCTAssertTrue(CarPlayVoiceArtwork.pictureImage(picture) === voicePicture)
+
+        let sections = CarPlayBrowseTemplateFactory.voiceSections(modes: [], agents: rows, handlers: CarPlayBrowseHandlers())
+        let items = try XCTUnwrap(sections.last?.items as? [CPListItem])
+        XCTAssertEqual(items.map(\.text), ["default", "atlas"])
+        // CarPlay keeps its own copy of a row's image: read its middle.
+        func middleIsPink(_ image: UIImage?) -> Bool {
+            guard let image else { return false }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let dot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in
+                image.draw(at: CGPoint(x: -image.size.width / 2, y: -image.size.height / 2))
+            }
+            guard let cg = dot.cgImage,
+                  let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return pixel[0] > 200 && pixel[1] < 120 && pixel[3] > 200
+        }
+        XCTAssertTrue(middleIsPink(round), "the circle is atlas's picture")
+        XCTAssertTrue(middleIsPink(items[1].image), "atlas's row shows atlas")
+        XCTAssertFalse(middleIsPink(items[0].image), "no picture, the person symbol")
+        XCTAssertNotNil(items[0].image)
+
+        let missing = CarPlayVoicePicture(url: folder.appendingPathComponent("gone.png"), modified: nil)
+        XCTAssertNil(CarPlayVoiceArtwork.listPicture(missing), "no file, the person symbol")
+    }
+
     func testModeRowsMarkTheCurrentMode() {
         let rows = CarPlayBrowse.modeRows(current: .gptLive)
         XCTAssertEqual(rows.count, CarPlayVoiceMode.all.count)
