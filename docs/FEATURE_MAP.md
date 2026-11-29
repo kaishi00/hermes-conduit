@@ -3532,7 +3532,7 @@ compaction folded its summary into the note's row (the card, `/undo` and
 to the workstream and doesn't carry the report) · Watch and CarPlay (not
 needed: no transcript cards) · notifier README.md's Cron jobs delivered to a Bot Chat
 
-**Desktop app:** partly: the job editor's delivery choice (`desktop/src/renderer/src/components/ScheduledJobs.tsx`); delivery into a Bot Chat is the plugin's.
+**Desktop app:** has it: the job editor's delivery choice (`desktop/src/renderer/src/components/ScheduledJobs.tsx`); a shown report draws as its card in the chat, typed `internal_notification` or not (`desktop/src/renderer/src/state/transcript.ts`, desktop#786, issue desktop#785); delivery into a Bot Chat is the plugin's.
 
 **Code**
 - Notifier: `notifier/cron_bot_chat.py` (install, show and its landed note's push (_push_note, _own_target), the push for a report that didn't land (_push_unlanded, _acted, _run_chat over `notifier/__init__.py`'s _run_chats), the note's HEADER, reference_tags, annotate for the cron tool), `notifier/cron_runs.py` (quiet's delivered legs, the run's own turn's only, _bot_chat_targets, the job's delivery read), `notifier/cron_store.py` (act, set_act, lets_act), `notifier/dashboard/api/notifications.py` (`act` and `shows_reports` on /cron/notifications), `notifier/dashboard/api/capabilities.py` (cron-bot-chat-reports), `notifier/__init__.py` (install, _transform_tool_result), `notifier/artifacts_index.py` (CRON_NOTE_PREFIX, user_items, _own_text and Hermes' three merge markers)
