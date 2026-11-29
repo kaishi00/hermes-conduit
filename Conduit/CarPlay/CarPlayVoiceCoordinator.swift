@@ -619,9 +619,10 @@ final class CarPlayVoiceCoordinator {
     /// The tab to select once the tabs settle, until then.
     private var pendingTabReselect: CarPlayHomeTab?
 
-    /// A tab shown on the car. CarPlay opening the tabs on Talk while
-    /// another tab waits to be selected is not the driver's pick; any other
-    /// tab is, and the waiting selection gives way to it.
+    /// A tab shown on the car. CarPlay opening the tabs on the first tab
+    /// (`firstHomeTab`) while another waits to be selected is not the
+    /// driver's pick; any other tab is, and the waiting selection gives way
+    /// to it.
     func driverSelected(_ selected: CPTemplate) {
         guard let home,
               let tab = CarPlayHomeTab.allCases.first(where: { home.list(for: $0) === selected })
