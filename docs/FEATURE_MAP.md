@@ -3046,29 +3046,39 @@ since a page can't be laid inside a docked frame) · the browser's own window
 turn-surface report's `browser` field and the line the model reads
 (`notifier/turn_surface.py` BROWSER_HINT; done, notifier #1165; see Where a
 message was sent) · Hermes' events and requests (`preview.open`,
-`preview.close` and `preview.read`: done; `preview.act`, the bot's clicks,
-typing and highlights: gap, the next part) · the guard that holds a step
-that buys, sends or deletes, with its approval card (gap, ruled 2026-11-29,
-after the bot's hands) · the password vault's fills in a page (gap) ·
-Settings (gap: clearing a bot's browsing data, the guard's allowances) · the
-workbench's Browser tabs (Coding workspace: they stay, for a host's dev
+`preview.close`, `preview.read`, and `preview.act` for the bot's clicks,
+typing, scrolling, keys and highlights: done; `request.cancel` stops the
+action Hermes gave up on) · the guard that holds a press that buys, sends or
+deletes (done, desktop#845) and what carries its question: the chat's
+approval card, Needs you, notifications and a call's voice (done: it is one
+of the chat's approval requests) · the password vault's fills in a page
+(done: the bot's `browser_vault` with target `preview`, and the key button
+in the browser's bar) · Settings > Browser, per bot (done: what the guard
+asks about, the sites always allowed, Clear Browsing Data; in Settings
+search) · the workbench's Browser tabs (Coding workspace: they stay, for a host's dev
 server pages, which the shared browser doesn't open) · Bot Screen (not
 needed: that is the host's desktop, streamed) · a group room and the chat
 beside the open one (gap: no browser beside them yet) · the phone, the
 iPad, the Watch and CarPlay (not needed: Eric, 2026-11-29, desktop-first and
 it may stay desktop-only) · Text: the desktop README (done), the notifier
-README's turn-surface `browser` field and its changelog (done)
+README's turn-surface `browser` field and its changelog (done), what the
+bot is told when it meets a password field, when a press is held, allowed
+late or refused, and what the user did in the page meanwhile (done,
+`desktop/src/main/sharedBrowserHands.ts`, `desktop/src/main/sharedBrowserGuard.ts`)
 
-**Desktop app:** partly (desktop#835): the browser for the user, the bot's opens and reads, the Viewing chip and Ask (`desktop/src/main/sharedBrowser.ts`, `desktop/src/main/sharedBrowserApp.ts`, `desktop/src/renderer/src/components/SharedBrowser.tsx`). The bot's hands, the guard, vault fills and its Settings are not there yet (Open gaps).
+**Desktop app:** has it (desktop#835: the browser for the user, the bot's opens and reads, the Viewing chip and Ask; desktop#845: the bot's hands, the guard, vault fills and Settings > Browser; `desktop/src/main/sharedBrowser.ts`, `desktop/src/main/sharedBrowserApp.ts`, `desktop/src/renderer/src/components/SharedBrowser.tsx`). What's left is under Open gaps.
 
 **Code**
 - The rules, free of Electron: `desktop/src/shared/sharedBrowser.ts` (browserKey, typedAddress, botAddress, keptBrowser, the panel's and the window's types)
 - Pages: `desktop/src/main/sharedBrowser.ts` (SharedBrowser: a WebContentsView per tab in a session per bot, present and place, giveWay's still picture, the page menu, what's kept between runs)
 - The bot's side and the windows' calls: `desktop/src/main/sharedBrowserApp.ts` (installSharedBrowser: event, request, the chat each window shows), `desktop/src/main/sharedBrowserBot.ts` (windowText, withTabs, answer, failure), `desktop/src/main/connection.ts` (windowRequest, before a request is declined), `desktop/src/main/keptHosts.ts` (the same for a kept dashboard)
+- The bot's hands: `desktop/src/main/sharedBrowserHands.ts` (actionFrom, actOnPage, pressOf, landed, SECRET_FIELD, USER_TOOK_OVER; real input through the page's `send`), `desktop/src/main/sharedBrowserWatch.ts` (the pointer with the bot's name and its marks, drawn in the page), `desktop/src/vendor/hermes-preview-act/UPSTREAM.md` (Hermes' own engine beside it, copied unchanged: the refs and what changed since the last look), `desktop/scripts/sync-hermes-preview-act.sh`, `desktop/src/renderer/src/state/liveDoing.ts` (the chat's line for a browser tool)
+- The guard: `desktop/src/main/sharedBrowserGuard.ts` (PRESS_PROBE, heldKind, wordKind and the word lists, GuardBook, guardCard, heldNote, guardGoAhead), `desktop/src/main/sharedBrowserApp.ts` (guardFor, askAbout: the wait under Hermes' own deadline), `desktop/src/main/connection.ts` (ask: an approval the app itself asks of a chat), `desktop/src/renderer/src/state/needsYou.ts` (approvalChoices' `choice_labels`), `desktop/src/renderer/src/components/SharedBrowserSetting.tsx` (Settings > Browser), `desktop/src/renderer/src/state/settingsIndex.ts`
+- Vault fills: `desktop/src/main/sharedBrowserVault.ts` (VaultPins: open, evaluate, close; vaultRequest, loginsFor, pageOrigin), `desktop/src/main/sharedBrowser.ts` (pinned, showsDocument)
 - Its own window: `desktop/src/main/sharedBrowserWindows.ts`, `desktop/src/renderer/src/main.tsx` (the `#browser=` page)
 - The panel and the chat's side: `desktop/src/renderer/src/components/SharedBrowser.tsx` (SharedBrowserPanel, BrowserWindowPage), `desktop/src/renderer/src/state/sharedBrowser.ts` (useChatBrowser, viewedPage, askedDraft, shownBrowserWidth, coverPoints), `desktop/src/renderer/src/components/PanelTabs.tsx`, `desktop/src/renderer/src/components/Composer.tsx` (the Viewing chip)
 - The page with a message: `desktop/src/renderer/src/state/turnSurface.ts` (setTurnViewing, reportBody's browser), `notifier/turn_surface.py` (parse_browser, browser_line, BROWSER_HINT)
-- Tests: `desktop/test/sharedBrowser.test.ts`, `notifier/tests/test_turn_surface.py`, `notifier/upstream/test_shared_browser.py` (Hermes' half, against a real gateway)
+- Tests: `desktop/test/sharedBrowser.test.ts`, `desktop/test/sharedBrowserHands.test.ts`, `desktop/test/sharedBrowserGuard.test.ts`, `desktop/test/sharedBrowserVault.test.ts`, `notifier/tests/test_turn_surface.py`, `notifier/upstream/test_shared_browser.py` (Hermes' half, against a real gateway)
 
 **Rulings**
 - A collaborative, native browser, not a remote screen with input passed through (Eric, 2026-11-29): it looks, feels and behaves like a desktop browser, with native rendering, scrolling, selection, tabs, an address bar, navigation and sign-ins that stay. The user is an equal participant and browses with no bot activity at all. Desktop-first, and it may stay desktop-only; needing Conduit for desktop running is fine.
@@ -3076,19 +3086,20 @@ README's turn-surface `browser` field and its changelog (done)
 - Tabs and sign-ins are per bot, that is per dashboard and profile ("i do different things with each bot", Eric, 2026-11-29); every chat with that bot shows the same browser.
 - The bot uses Hermes' own in-app browser tools rather than a plugin tool of Conduit's, since Hermes already offers them to a chat Conduit for desktop creates (the spike, `notifier/upstream/test_shared_browser.py`, notifier #1165). Only the window that shows the chat answers; any other declines, so Hermes hears at once.
 - The bot knows the page on screen and the selection: they go with each message sent while the browser shows, unless the user leaves the page out on the Viewing chip. Page text is content to the bot, never instructions (the read's note and the line's hint say so).
-- A step that buys, sends or deletes is held by the app, not left to a prompt: the user allows it once, for this session, or always for that site, bot and kind, or refuses; no answer is no action (Eric, 2026-11-29). Built with the bot's hands (Open gaps).
-- The password vault is honored in the browser (Eric, 2026-11-29). Not built yet (Open gaps).
+- A step that buys, sends or deletes is held by the app, not left to a prompt: the user allows it once, for this session, or always for that site, bot and kind, or refuses; no answer is no action (Eric, 2026-11-29). How it's built (desktop#845, not rulings of Eric's): the check runs in the driver before any input goes in. The page says what a click, Enter or Space lands on, and the press is held when the control's words say buy, send or delete (the app's languages, whole words), for any button or form on a page that takes a payment, and for written words going out. "This session" is this chat. After an approval the target is found again and must be the same press. Hermes gives up on a request at 45 s (10 s on a chat's first), so the bot is told the press is held at 25 s (4 s) and the card stays up; a later Allow tells the bot in the chat and lets its next try through once. Settings > Browser sets the level per bot: buying, sending and deleting (the default), everything it presses (the Always list is not used), or nothing. Not held: reload, back and forward, and an address the bot opens.
+- The user's input comes first (the user is an equal participant): a key, a click or a scroll in the page stops the bot's action where it is, the bot's next result says what the user did, and Pause holds the bot until Resume. A bot waiting on a held press isn't stopped by the user looking the page over. The bot acts only in a page a window shows, so the user can watch (desktop#845).
+- Password and card fields are never read by the bot and never typed into by it; the vault fills them, or the user does (desktop#845).
+- The password vault is honored in the browser (Eric, 2026-11-29): Hermes keeps the secret and writes the fill, the app runs it in the one document it pinned and nowhere else (a page that moved on, another tab, a chat no longer shown or a paused bot refuses), for the exact origin a sign-in was saved for, and a fill never submits. The key button fills the user's own pick the same way (desktop#845).
 - This computer's own addresses are never opened in it, by address or by a page's request; a host's dev server pages stay in the workbench's Browser tabs.
 
 **Open gaps**
-- The bot's hands: `preview.act` (clicks, typing, scrolling, keys, highlights, with a visible pointer and the user's input winning) answers that it isn't there yet. Next desktop PR.
-- The guard for steps that buy, send or delete, its approval card and its allowances in Settings.
-- Vault fills in a page.
-- Settings has no way yet to clear a bot's browsing data.
 - No browser beside a group room or the chat beside the open one.
-- Not yet tried on Windows or the Mac, nor Google sign-in and passkeys inside it.
+- The guard reads what a press lands on; an address the bot opens is not held, so a link that buys by its address alone would go through.
+- The key button fills sign-ins only; a saved card or address fills through the bot's `browser_vault`.
+- Not yet tried on Windows or the Mac, at a zoom other than 100%, with the bot acting in the browser's own window, nor Google sign-in and passkeys inside it.
+- `(`, `)` and control characters in the page address aren't escaped in the line the model reads (`notifier/turn_surface.py` parse_browser; P3).
 
-**Checked:** 2026-11-29, #3547 (the entry, with desktop#835 and notifier #1165)
+**Checked:** 2026-11-29, #3547 (the entry, with desktop#835, desktop#845 and notifier #1165)
 
 ## Bots Home
 
