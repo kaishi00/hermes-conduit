@@ -8788,7 +8788,7 @@ location tokens a registration carries
 - The forgotten installation is remembered for that launch only: a profile whose host doesn't connect before Conduit closes keeps the old pairing beside the new one (its notifications still arrive through the new one).
 - The relay's bare address answers 404 `not_found`, so a browser check reads as down; `/healthz` is the health check.
 
-**Checked:** 2026-11-29, #PRNUM (added: registering again when the relay forgets this iPhone)
+**Checked:** 2026-11-29, #3499 (added: registering again when the relay forgets this iPhone)
 
 ## Pairing a computer
 
