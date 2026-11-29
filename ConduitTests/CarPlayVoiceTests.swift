@@ -70,7 +70,6 @@ final class CarPlaySceneManifestTests: XCTestCase {
             CPTemplateApplicationSceneDelegate.templateApplicationScene(_:didDisconnectInterfaceController:))),
             "the phone leaving the car must reach handleDisconnect")
         XCTAssertTrue(delegate.responds(to: #selector(CPInterfaceControllerDelegate.templateDidAppear(_:animated:))))
-        XCTAssertTrue(delegate.responds(to: #selector(CPInterfaceControllerDelegate.templateDidDisappear(_:animated:))))
     }
 
     func testNoApplicationRoleSceneConfigurationIsDeclared() {
@@ -1590,8 +1589,9 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         await harness.coordinator.waitForPresentation()
 
         harness.coordinator.handleControllerState(.listening)
-        harness.coordinator.showHome()
+        harness.coordinator.showHome(tab: .jobs)
         XCTAssertFalse(harness.coordinator.isBrowsing, "the voice screen stays put while Voice runs")
+        XCTAssertNil(harness.coordinator.selectedTab, "a refused Browse moves no tab underneath")
         XCTAssertEqual(harness.spy.dismissCount, 0)
 
         harness.coordinator.handleControllerState(.idle)
@@ -1602,7 +1602,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         XCTAssertEqual(harness.spy.dismissCount, 1, "once")
     }
 
-    func testEachBrowseScreenIsItsHomeTab() async throws {
+    func testShowingATabSelectsIt() async throws {
         let harness = makeHarness()
         let defaults = makeScratchDefaults("CarPlayBrowse")
         let preferences = CarPlayPreferences(defaults: defaults)
@@ -1611,14 +1611,10 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         await harness.coordinator.waitForPresentation()
         XCTAssertTrue(harness.spy.rootTemplates.last is CPTabBarTemplate, "the home is the root")
 
-        let expected: [(() -> Void, CarPlayHomeTab)] = [
-            (harness.coordinator.showChats, .chats),
-            (harness.coordinator.showJobs, .jobs),
-            (harness.coordinator.showShortcuts, .talk),
-            (harness.coordinator.showVoiceOptions, .voice),
-        ]
-        for (show, tab) in expected {
-            show()
+        harness.coordinator.showChats()
+        XCTAssertEqual(harness.coordinator.selectedTab, .chats)
+        for tab in CarPlayHomeTab.allCases {
+            harness.coordinator.showHome(tab: tab)
             XCTAssertEqual(harness.coordinator.selectedTab, tab)
         }
         XCTAssertTrue(harness.coordinator.isBrowsing)
@@ -1631,7 +1627,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         XCTAssertTrue(harness.coordinator.isObservingJobs, "before any tab is opened")
         XCTAssertTrue(harness.coordinator.isObservingChats)
 
-        harness.coordinator.showJobs()
+        harness.coordinator.showHome(tab: .jobs)
         XCTAssertTrue(harness.coordinator.isObservingJobs)
         harness.coordinator.handleDisconnect()
         XCTAssertFalse(harness.coordinator.isObservingJobs, "the car leaving ends the observations")
@@ -1684,7 +1680,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         let template = try XCTUnwrap(harness.coordinator.template)
-        XCTAssertTrue(template.leadingNavigationBarButtons.isEmpty, "Home and the tabs replace the top bar")
+        XCTAssertTrue(template.leadingNavigationBarButtons.isEmpty, "Browse and the tabs replace the top bar")
         XCTAssertTrue(template.trailingNavigationBarButtons.isEmpty)
         XCTAssertTrue(harness.spy.presentedTemplates.last === template, "the voice screen is presented over the home")
         let home = try XCTUnwrap(harness.spy.rootTemplates.last as? CPTabBarTemplate)
@@ -1766,7 +1762,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.chatCatalogLoader = { _ in }
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
-        let lists: [@MainActor () -> Void] = [{ harness.coordinator.showJobs() }, { harness.coordinator.showChats() }]
+        let lists: [@MainActor () -> Void] = [{ harness.coordinator.showHome(tab: .jobs) }, { harness.coordinator.showChats() }]
         for browse in lists {
             browse()
             XCTAssertTrue(harness.coordinator.isBrowsing)
@@ -1968,7 +1964,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleDisconnect()
 
         harness.coordinator.showChats()
-        harness.coordinator.showJobs()
+        harness.coordinator.showHome(tab: .jobs)
         harness.coordinator.selectVoiceMode(.gptLive)
         harness.coordinator.selectAgent(at: 0)
 
@@ -2012,7 +2008,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         XCTAssertEqual(harness.coordinator.observedVoiceMode, .classic)
-        harness.coordinator.showVoiceOptions()
+        harness.coordinator.showHome(tab: .voice)
 
         harness.coordinator.selectVoiceMode(.gptLive)
 

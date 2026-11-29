@@ -5,19 +5,17 @@
 //  Builds the CPVoiceControlTemplate that presents the shared Voice
 //  conversation on CarPlay, shown over the home's tabs. Exactly five states
 //  (the template's documented maximum), each with its state icon. Action
-//  buttons (iOS 26.4+, at most two): Listen and Home at Ready/Error, Mute
+//  buttons (iOS 26.4+, at most two): Listen and Browse at Ready/Error, Mute
 //  or Unmute (Listen for the classic mode's paused microphone) next to End
 //  while the conversation is active. CarPlay draws the buttons' icons
 //  without their titles, so each button has a shape of its own. Handlers
-//  arrive from
-//  the coordinator and converge on the existing shared teardown/listen/mute
+//  arrive from the coordinator and converge on the existing shared teardown/listen/mute
 //  paths — CarPlay adds no parallel Voice business logic.
 //
 //  A voice state's action buttons are never changed once the template is
-//  on the car's screen (the top bar's buttons may be). Replacing them in
-//  place left the car with buttons the app no longer held, so Mute did
-//  nothing (#361). New controls get a new template
-//  instead, built to open on the state the car is showing. The same goes
+//  on the car's screen. Replacing them in place left the car with buttons
+//  the app no longer held, so Mute did nothing (#361). New controls get a
+//  new template instead, built to open on the state the car is showing. The same goes
 //  for the Error state's title, which names what to fix.
 //
 

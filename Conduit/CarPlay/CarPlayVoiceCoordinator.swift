@@ -19,7 +19,7 @@
 //    • reports CarPlay surface (de)activation to AppState, which owns the
 //      Voice lifecycle policy (PR #161 rules stay authoritative).
 //    • keeps the home's tabs (Talk, Chats, Jobs, Voice) current, puts the
-//      voice screen away for them at Ready/Error (its Home button, End),
+//      voice screen away for them at Ready/Error (its Browse button, End),
 //      and routes their taps into the same listen/call paths; plays the
 //      classic mode's status sounds.
 //
@@ -1115,7 +1115,7 @@ final class CarPlayVoiceCoordinator {
         )
     }
 
-    /// The voice screen's Home button, End, and "Choose a chat first":
+    /// The voice screen's Browse and End buttons, and "Choose a chat first":
     /// the voice screen goes away and the home shows, on `tab` when one is
     /// named. Only at Ready or Error, since Apple requires the voice screen
     /// while Voice runs; a conversation that starts brings it back.
@@ -1124,12 +1124,14 @@ final class CarPlayVoiceCoordinator {
         // A tab the driver opens wins over a chat list still waiting for
         // the voice screen.
         isChatPickerPending = false
+        // A Browse queued before a turn started moves nothing, the hidden
+        // tab included, so End later shows the tab last shown.
+        if !isBrowsing, let shown = shownState, shown != .ready, shown != .error { return }
         if let tab {
             selectedTab = tab
             home.tabBar.selectTemplate(home.list(for: tab))
         }
         guard !isBrowsing else { return }
-        if let shown = shownState, shown != .ready, shown != .error { return }
         isBrowsing = true
         putVoiceScreenAway()
     }
@@ -1586,22 +1588,6 @@ final class CarPlayVoiceCoordinator {
         returnToVoiceScreen()
         chosenChat = nil
         startNewChat()
-    }
-
-    /// The Jobs tab, over the voice screen at Ready or Error.
-    func showJobs() {
-        showHome(tab: .jobs)
-    }
-
-    /// The Talk tab, where the shortcuts are.
-    func showShortcuts() {
-        showHome(tab: .talk)
-    }
-
-    /// The Voice tab: the voice modes and the agents.
-    func showVoiceOptions() {
-        refreshVoiceTab()
-        showHome(tab: .voice)
     }
 
     /// A chat from the list: Voice continues in that chat. A live call is
