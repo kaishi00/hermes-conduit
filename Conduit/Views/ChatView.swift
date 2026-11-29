@@ -336,17 +336,19 @@ struct ChatView: View {
             planDock
             // Predictive guesses (off unless turned on in Settings > Chat).
             PredictiveRow(store: appState.predictive, appState: appState)
-            // The Kanban tasks the chat handed to the board (desktop issue 553).
-            // Not under a saved copy of another chat, which isn't this one.
-            ChatKanbanTasksDock(
+            // What the chat still runs in the background: its Kanban tasks
+            // (desktop issue 553) and background processes, on one line
+            // (desktop issue 779). Not under a saved copy of another chat,
+            // which isn't this one.
+            ChatBackgroundWorkDock(
                 appState: appState,
-                openChatID: appState.activeSessionId,
+                chatKey: appState.backgroundProcessChatKey,
                 isBusy: appState.isBusy,
                 isShowing: docksShowing
             )
             // Show reply speed: each reply's tokens per second, read for its row.
-            // It draws nothing; it hangs off the Kanban dock only for a place in
-            // this stack, so moving that dock takes the reader with it.
+            // It draws nothing; it hangs off the background work dock only for a place
+            // in this stack, so moving that dock takes the reader with it.
             .background {
                 ReplySpeedReader(
                     appState: appState,
