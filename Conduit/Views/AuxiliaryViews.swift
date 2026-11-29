@@ -1516,7 +1516,7 @@ private struct SettingsHome: View {
         results += SettingsSearch.cardResults(pageTitles: pageTitles)
         // The config pages, built from their fields.
         // Only the fields this Hermes has: its pages leave the others out.
-        let schema = appState.keptProfileConfigSchema()
+        let schema = appState.keptProfileConfigSchema() ?? ProfileConfigSchema()
         func fields(_ page: SettingsDestination, _ sections: [SettingsSearch.FieldCard]) {
             guard let pageTitle = pageTitles[page] else { return }
             let shown = sections.map { SettingsSearch.FieldCard(title: $0.title, fields: $0.fields.compactMap { $0.resolved(with: schema) }) }

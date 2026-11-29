@@ -233,6 +233,10 @@ struct VoiceSettingsView: View {
     @AppStorage(ReadAloudSpeed.preferenceKey) private var readAloudSpeedRaw = ReadAloudSpeed.normal.rawValue
     @AppStorage(ReadRepliesAloud.preferenceKey) private var readsRepliesAloud = false
     @AppStorage("conduit.voice.settingsAdvancedExpanded") private var advancedExpanded = false
+    /// Advanced opened for a Settings search result under it, for this visit
+    /// only: the remembered choice stays as the person left it.
+    @State private var advancedOpenedForSearch = false
+    private var advancedShown: Bool { advancedExpanded || advancedOpenedForSearch }
     @Environment(\.settingsLanding) private var settingsLanding
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let spokenStopPhrases: [String]
@@ -445,10 +449,10 @@ struct VoiceSettingsView: View {
         // Settings search: a setting that isn't drawn once the page is up
         // is under Advanced (or another voice mode's), so Advanced opens.
         .task(id: settingsLanding.map(ObjectIdentifier.init)) {
-            guard let landing = settingsLanding, !advancedExpanded else { return }
+            guard let landing = settingsLanding, !advancedShown else { return }
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, landing.target != landing.anchors.first else { return }
-            withAnimation(.snappy) { advancedExpanded = true }
+            withAnimation(.snappy) { advancedOpenedForSearch = true }
         }
         // A profile switch or an app language change re-renders the host
         // with other lists.
@@ -1174,7 +1178,14 @@ struct VoiceSettingsView: View {
     @ViewBuilder
     private var advancedSection: some View {
         Button {
-            withAnimation(.snappy) { advancedExpanded.toggle() }
+            withAnimation(.snappy) {
+                if advancedShown {
+                    advancedExpanded = false
+                    advancedOpenedForSearch = false
+                } else {
+                    advancedExpanded = true
+                }
+            }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
@@ -1191,10 +1202,10 @@ struct VoiceSettingsView: View {
                     Image(systemName: "chevron.right")
                         .scaledFont(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(advancedExpanded ? 90 : 0))
+                        .rotationEffect(.degrees(advancedShown ? 90 : 0))
                         .accessibilityHidden(true)
                 }
-                if !advancedExpanded {
+                if !advancedShown {
                     Text("Speech providers, voice models, spoken phrases and experimental options.")
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
@@ -1207,9 +1218,9 @@ struct VoiceSettingsView: View {
         }
         .buttonStyle(.plain)
         .settingsCard()
-        .accessibilityValue(Text(advancedExpanded ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")))
+        .accessibilityValue(Text(advancedShown ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")))
         .accessibilityIdentifier("voice.advancedToggle")
-        if advancedExpanded {
+        if advancedShown {
             if voiceMode != .classic, let liveStyle {
                 LiveVoiceStyleSettingsSection(model: liveStyle)
             }
