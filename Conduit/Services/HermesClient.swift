@@ -3520,9 +3520,11 @@ final class HermesClient: ObservableObject {
         )
     }
 
-    /// The session authority keeps no profile-wide busy mode: each client
-    /// applies its own (Conduit steers, redirects or queues by itself), so
-    /// on it the mode stays on the phone.
+    /// The session authority leaves the busy mode to each client (Conduit
+    /// steers, redirects or queues by itself) and answers it per chat only
+    /// as the chat started. Conduit keeps it in the profile's
+    /// `display.busy_input_mode` (AppState+ProfileConfig.swift), which
+    /// Conduit for desktop reads too.
     struct BusyInputModeKeptOnPhone: Error {}
 
     func busyInputMode() async throws -> BusyInputMode {
@@ -3990,11 +3992,22 @@ final class HermesClient: ObservableObject {
 
     @MainActor private static var admittedAdmissions: [String: String] = [:]
 
-    /// Hermes' queue verbs take a closed set of params (never `profile`):
-    /// the session and admission ids name the row on any profile.
+    /// Scoped like any chat request: another profile's chat (a Bot Chat)
+    /// is found only under its own profile, and without it Hermes answers
+    /// `not_found`. A Webapp that takes no `profile` on these verbs refuses
+    /// it before anything runs, and gets them without it.
     private func queueVerb(_ method: String, _ params: [String: Any]) async throws -> QueuedPromptReceipt {
         guard speaksSessionAuthority else { throw QueueVerbsUnsupportedError() }
-        let result = try await rpc(method, params: params, scoped: false)
+        let result: AnyCodable
+        do {
+            result = try await rpc(method, params: params)
+        } catch let error as RpcError where (error.reason ?? error.message) == "invalid_params"
+            && scopeParams(params)?["profile"] != nil
+            // Only a refusal of the profile itself, or one naming no key: one
+            // naming another key stands, never hidden behind a not_found.
+            && (error.refusesUnknownParam("profile") || (error.fields ?? []).isEmpty) {
+            result = try await rpc(method, params: params, scoped: false)
+        }
         return QueuedPromptReceipt(object: result.objectValue ?? [:])
     }
 

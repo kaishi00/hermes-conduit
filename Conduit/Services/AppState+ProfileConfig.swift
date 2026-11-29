@@ -656,7 +656,16 @@ extension AppState {
         restoreBusyInputMode()
         let revision = busyInputModeWriteRevision
         do {
-            let mode = try await client.busyInputMode()
+            let mode: BusyInputMode
+            do {
+                mode = try await client.busyInputMode()
+            } catch is HermesClient.BusyInputModeKeptOnPhone {
+                // The Webapp: the profile's own setting, which Conduit for
+                // desktop reads and writes too.
+                guard let owner = currentDashboardRuntimeOwner() else { return }
+                let config = try await owner.bridge.requestJSON(path: dashboardPath(KeptRoute.config, profile: profile))
+                mode = Self.profileBusyInputMode(in: config)
+            }
             // A switch away while this was out reads its own, a mode picked
             // meanwhile is newer, and discovery can re-home the connection
             // before the replacement client is installed.
@@ -665,6 +674,12 @@ extension AppState {
             if busyInputMode != mode { busyInputMode = mode }
             defaults.set(mode.rawValue, forKey: key)
         } catch {}
+    }
+
+    /// The profile's `display.busy_input_mode`; unset is Hermes' default,
+    /// Interrupt.
+    nonisolated static func profileBusyInputMode(in config: [String: Any]) -> BusyInputMode {
+        BusyInputMode.fromGatewayValue((config["display"] as? [String: Any])?["busy_input_mode"] as? String)
     }
 
     /// Another profile: the busy mode it last had here, until Hermes
@@ -692,6 +707,14 @@ extension AppState {
         do {
             if let setBusyInputMode = chatResumeLifecycleOperations.setBusyInputMode {
                 try await setBusyInputMode(client, mode)
+            } else if client.speaksSessionAuthority {
+                // The Webapp keeps none of its own for Conduit: the
+                // profile's setting, which the desktop shares.
+                try await updateProfileConfig(profile: activeProfile) { config in
+                    var display = config["display"] as? [String: Any] ?? [:]
+                    display["busy_input_mode"] = mode.rawValue
+                    config["display"] = display
+                }
             } else {
                 try await client.setBusyInputMode(mode)
             }
