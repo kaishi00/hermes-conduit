@@ -102,9 +102,18 @@ enum MarkdownTildes {
                 return close + 1
             }
         }
-        if let at = inside.firstIndex(of: "@"), at > inside.startIndex, inside.index(after: at) < inside.endIndex {
-            return close + 1
-        }
+        if isEmailAddress(String(inside)) { return close + 1 }
         return nil
+    }
+
+    /// CommonMark's email autolink address: a local part of letters, digits
+    /// and `.!#$%&'*+/=?^_`{|}~-`, then `@` and dot-separated labels of
+    /// letters, digits and inner hyphens, at most 63 characters each. A
+    /// `~` after the `@` makes it text, so it's escaped.
+    private static func isEmailAddress(_ text: String) -> Bool {
+        text.range(
+            of: #"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"#,
+            options: .regularExpression
+        ) != nil
     }
 }

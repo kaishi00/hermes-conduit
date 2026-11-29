@@ -16,7 +16,8 @@ final class MarkdownTildesTests: XCTestCase {
         XCTAssertEqual(MarkdownTildes.escapingLone("``x ` ~ y`` ~"), #"``x ` ~ y`` \~"#)
         XCTAssertEqual(MarkdownTildes.escapingLone("<https://x.y/~me> ~"), #"<https://x.y/~me> \~"#)
         XCTAssertEqual(MarkdownTildes.escapingLone("<kei~chan@example.com> ~"), #"<kei~chan@example.com> \~"#)
-        // Not autolinks: a one-letter scheme, a space inside.
+        // Not autolinks: a ~ in an address's domain, a one-letter scheme, a space inside.
+        XCTAssertEqual(MarkdownTildes.escapingLone("<x~a@y~z>"), #"<x\~a@y\~z>"#)
         XCTAssertEqual(MarkdownTildes.escapingLone("<a:x~1>"), #"<a:x\~1>"#)
         XCTAssertEqual(MarkdownTildes.escapingLone("<3 ~ 5>"), #"<3 \~ 5>"#)
         XCTAssertEqual(MarkdownTildes.escapingLone(#"already \~ escaped"#), #"already \~ escaped"#)
