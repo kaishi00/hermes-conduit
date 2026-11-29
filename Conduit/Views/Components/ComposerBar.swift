@@ -162,8 +162,12 @@ struct ComposerBar: View {
     /// The text field's height: what it measured, never under one line of
     /// its own font. The state starts at the system's line, and a wide Mac
     /// column's is taller, so its first frame doesn't jump once it measures.
-    static func textFrameHeight(measured: CGFloat, resting: CGFloat) -> CGFloat {
-        max(measured, resting)
+    /// An empty draft is one line whatever was measured last: a height the
+    /// field reported for earlier words (another chat's, a sent draft's)
+    /// can land after the reset, and left a fresh New Chat's composer tall
+    /// with the expand icon beside its placeholder (build 284).
+    static func textFrameHeight(measured: CGFloat, resting: CGFloat, draftIsEmpty: Bool) -> CGFloat {
+        draftIsEmpty ? resting : max(measured, resting)
     }
 
     /// One line of the text view's own font: what the composer goes back
@@ -974,7 +978,7 @@ struct ComposerBar: View {
             .padding(.leading, 5)
             // Room for the expand icon, so the text wraps before it.
             .padding(.trailing, showsFullEditorButton ? 40 : 5)
-            .frame(height: Self.textFrameHeight(measured: composerTextHeight, resting: restingTextHeight))
+            .frame(height: fieldTextHeight)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .overlay(alignment: .topTrailing) {
@@ -1066,7 +1070,11 @@ struct ComposerBar: View {
     }
 
     private var showsFullEditorButton: Bool {
-        Self.showsFullEditorButton(measuredHeight: composerTextHeight, restingHeight: restingTextHeight)
+        Self.showsFullEditorButton(measuredHeight: fieldTextHeight, restingHeight: restingTextHeight)
+    }
+
+    private var fieldTextHeight: CGFloat {
+        Self.textFrameHeight(measured: composerTextHeight, resting: restingTextHeight, draftIsEmpty: text.isEmpty)
     }
 
     /// The field has focus and takes text. While typing is off (a sync or
