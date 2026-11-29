@@ -648,6 +648,8 @@ extension AppState {
             // A turn sent from its message box has a Live Activity too.
             LiveTurnActivities.shared?.observe(event, sessionID: id)
             noteKeptChatEvent(chat, sessionID: id)
+            // A turn its message box didn't send: its message is read in (issue 3553).
+            if case .messageStart = event, !wasRunning { noteTurnStartedElsewhere(inKeptChat: chat, sessionID: id) }
         }
         // Saved as its turn ends, and again for a completion that lands
         // after the turn's end (sessionBusy came first), whose final row

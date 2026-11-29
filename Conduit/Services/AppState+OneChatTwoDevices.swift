@@ -526,6 +526,141 @@ extension AppState {
         noteCatalogChanged()
     }
 
+    /// The waits before each read of a turn's message another device
+    /// started, the first from the start and each next from the read before
+    /// (reads at about 0.7, 2.2 and 5.2 s), while it isn't stored yet. Hermes
+    /// stores the message before the turn's first model call, a moment after
+    /// it announces the turn.
+    nonisolated static let turnElsewhereMessageReadDelays: [TimeInterval] = [0.7, 1.5, 3]
+
+    /// A turn began in the open chat that this device didn't send: another
+    /// device's message, or the terminal's. Hermes streams the turn's reply
+    /// to every client of the chat, but announces the message that began
+    /// it to none (its gateway sends no `user.message`), so the chat showed
+    /// Hermes working, and then the reply, under no message until it read
+    /// its rows again after the turn (issue 3553). The message is read from
+    /// the chat's newest stored rows and drawn where the turn began.
+    func noteTurnStartedElsewhere(sessionID: String) {
+        turnElsewhereMessageRead?.cancel()
+        let anchor = messages.last?.id
+        turnElsewhereMessageRead = Task { @MainActor [weak self] in
+            for delay in Self.turnElsewhereMessageReadDelays {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self else { return }
+                guard await self.readMessageOfTurnElsewhere(sessionID: sessionID, after: anchor) else { continue }
+                return
+            }
+            // Never drawn while the turn ran: its rows are read once it ends.
+            guard !Task.isCancelled, let self, self.activeSessionId == sessionID else { return }
+            self.readTurnElsewhereRowsAtItsEnd(sessionID: sessionID)
+        }
+    }
+
+    /// A message read too late (the turn ended first) or never stored in
+    /// time: the open chat reads the turn's rows once it's idle here and on
+    /// the server, as for a turn it saw run elsewhere, so the message still
+    /// comes in rather than waiting for the chat to be opened again.
+    private func readTurnElsewhereRowsAtItsEnd(sessionID: String) {
+        guard openChatSync.sessionID == sessionID else { return }
+        openChatSync.noteUserMessageElsewhere()
+    }
+
+    /// One read of the open chat's newest stored rows for the message of a
+    /// turn another device started. True once there is nothing more to do:
+    /// the message drawn, or the chat or its turn moved on. False to read
+    /// again (the message not stored yet, a failed read).
+    private func readMessageOfTurnElsewhere(sessionID: String, after anchor: String?) async -> Bool {
+        // Another combined dashboard's chat opened in place reads its own Hermes.
+        if let routed = await onChatRuntime(unreachable: true, {
+            await self.readMessageOfTurnElsewhere(sessionID: sessionID, after: anchor)
+        }) {
+            return routed
+        }
+        guard activeSessionId == sessionID else { return true }
+        guard turnState.isRunning else {
+            readTurnElsewhereRowsAtItsEnd(sessionID: sessionID)
+            return true
+        }
+        guard isConnected, let client,
+              let window = persistedTranscriptWindow, window.trustedSessionIDs.contains(sessionID) else { return true }
+        let storedID = window.resolvedSessionID ?? window.requestedSessionID
+        let outcome = await foregroundPersistedTailOutcome(
+            sessionId: storedID, profile: window.profile, using: dashboardTicketBridge
+        )
+        guard !Task.isCancelled, activeSessionId == sessionID,
+              self.client === client, persistedTranscriptWindow == window else { return true }
+        guard turnState.isRunning else {
+            readTurnElsewhereRowsAtItsEnd(sessionID: sessionID)
+            return true
+        }
+        switch outcome {
+        case .failed:
+            return false
+        case .unavailable, .unsupportedTailContract:
+            // No bounded tail on this host: the turn's rows are read after it.
+            return true
+        case .hydrated(let transcript):
+            if let resolved = transcript.resolvedSessionId, !window.trustedSessionIDs.contains(resolved) { return true }
+            guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
+            switch Self.placeMessageOfTurnElsewhere(row, in: messages, after: anchor) {
+            case .shown:
+                return true
+            case .notYet:
+                return false
+            case .adopt(let index):
+                messages[index].rowId = row.rowId
+                return true
+            case .insert(let index):
+                messages.insert(row, at: index)
+                return true
+            }
+        }
+    }
+
+    /// The message that began the turn running now, from the chat's newest
+    /// stored rows: the newest stored row with words, when it is a user row
+    /// Hermes numbered. A reply after it means the newest stored message is
+    /// an earlier turn's (this one's isn't stored yet) or the turn is past
+    /// its start; either way its rows are read once it ends.
+    nonisolated static func storedMessageStartingTurn(_ stored: [ChatMessage]) -> ChatMessage? {
+        let newest = stored.last { row in
+            row.role == .user && !row.isQueuedPrompt
+                || row.role == .assistant && row.content.contains(where: { !$0.isWhitespace })
+        }
+        guard let newest, newest.role == .user, newest.rowId != nil, !newest.isSteer else { return nil }
+        return newest
+    }
+
+    enum TurnElsewhereMessagePlace: Equatable {
+        /// Already drawn, by Hermes' row id.
+        case shown
+        /// The stored message is one the chat drew before this turn began.
+        case notYet
+        /// The chat's latest message, drawn without Hermes' id, is this one
+        /// (sent here a moment before, by a call or a Shortcut).
+        case adopt(Int)
+        /// Drawn at this index, where the turn began.
+        case insert(Int)
+    }
+
+    /// Where the stored message of a turn another device started goes among
+    /// `shown`, whose last row was `anchor` as the turn began.
+    nonisolated static func placeMessageOfTurnElsewhere(
+        _ row: ChatMessage, in shown: [ChatMessage], after anchor: String?
+    ) -> TurnElsewhereMessagePlace {
+        guard let rowId = row.rowId else { return .notYet }
+        if shown.contains(where: { $0.rowId == rowId || $0.id == row.id }) { return .shown }
+        let start = anchor.flatMap { id in shown.lastIndex { $0.id == id } }.map { $0 + 1 } ?? shown.count
+        // A row of the chat's own numbered after this one: it isn't new.
+        if shown.contains(where: { ($0.rowId ?? Int.min) > rowId }) { return .notYet }
+        if let latest = shown.lastIndex(where: { $0.role == .user }), shown[latest].rowId == nil,
+           !shown[(latest + 1)...].contains(where: { $0.role == .assistant }),
+           OpenChatSync.squashed(shown[latest].content) == OpenChatSync.squashed(row.content) {
+            return .adopt(latest)
+        }
+        return .insert(min(start, shown.count))
+    }
+
     /// A catalog read landed: the open chat's stored count, against the
     /// last one, says whether a turn the registry never saw ran in it.
     func observeOpenChatCatalog() {
