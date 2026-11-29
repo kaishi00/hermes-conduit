@@ -125,18 +125,18 @@ final class InlineTextPictureTests: XCTestCase {
         XCTAssertEqual(pictures(in: text).first?.picture.pictureURL.absoluteString, "https://en.wikipedia.org/wiki/Comet_(2026).png")
     }
 
-    func testAPinnedPassageIsFoundWhereItsPictureIsDrawn() {
+    func testAPinnedPassageIsFoundWhereItsPictureIsDrawn() throws {
         let text = bridged("Go: [![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes)")
-        let readable = InlineTextPictures.readable(text)
-        XCTAssertEqual(readable?.string, "Go: T3 Open in T3")
-        let found = (readable!.string as NSString).range(of: "T3 Open")
-        let drawn = InlineTextPictures.drawnRanges([found], offsets: readable!.drawnOffsets)
+        let readable = try XCTUnwrap(InlineTextPictures.readable(text))
+        XCTAssertEqual(readable.string, "Go: T3 Open in T3")
+        let found = (readable.string as NSString).range(of: "T3 Open")
+        let drawn = InlineTextPictures.drawnRanges([found], offsets: readable.drawnOffsets)
         XCTAssertEqual(drawn, [NSRange(location: 4, length: 6)])
         XCTAssertEqual((text.string as NSString).substring(with: drawn[0]), "\u{FFFC} Open")
         XCTAssertNil(InlineTextPictures.readable(bridged("No pictures")))
     }
 
-    func testTheWatchCallsBackWhenItsPictureArrives() {
+    func testTheWatchCallsBackWhenItsPictureArrivesOrFails() {
         let text = bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open](https://app.t3.codes)")
         let watch = InlineTextPictureWatch()
         var calls = 0
@@ -170,10 +170,13 @@ final class InlineTextPictureTests: XCTestCase {
         let textView = SelectableTextView.makeTextView()
         textView.attributedText = bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes)")
         textView.selectedRange = NSRange(location: 0, length: textView.attributedText.length)
-        let pasteboard = UIPasteboard.general.string
-        defer { UIPasteboard.general.string = pasteboard ?? "" }
+        // Clears only, never a read of what was there before: that read can
+        // wedge a CI simulator (see ComposerPasteTextViewTests).
+        let pasteboard = UIPasteboard.general
+        pasteboard.items = []
+        defer { pasteboard.items = [] }
         textView.copy(nil)
-        XCTAssertEqual(UIPasteboard.general.string, "T3 Open in T3")
+        XCTAssertEqual(pasteboard.string, "T3 Open in T3")
     }
 
     func testTheSameMarkdownMadeTwiceIsEqualText() {
@@ -190,6 +193,10 @@ final class InlineTextPictureTests: XCTestCase {
     func testAFailureIsTriedAgainAfterAWhile() {
         InlineTextPictures.markFailedForTesting(icon, at: Date().addingTimeInterval(-InlineTextPictures.failureLifetime - 1))
         XCTAssertTrue(InlineTextPictures.canDraw(icon), "a phone back online gets its icons")
+        // The next time the text is made, the icon is back in place and loading again.
+        let text = bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes)")
+        XCTAssertEqual(text.string, "\u{FFFC} Open in T3")
+        XCTAssertFalse(InlineTextPictures.isSettled(icon))
     }
 
     func testAPictureThatCantDrawDoesntCountAsALinksWords() {
