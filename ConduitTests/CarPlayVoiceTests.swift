@@ -2483,7 +2483,12 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
 
             XCTAssertFalse(harness.appState.gptLiveController.isActive,
                            "the driver ended every start; no call may stay open (ends first: \(endsFirst))")
-            XCTAssertEqual(harness.activations.last, .ready, "\(harness.activations)")
+            // End takes the driver home: the voice screen is put away, and
+            // the next one opens on Ready (no state is activated on a
+            // screen that isn't up).
+            XCTAssertTrue(harness.coordinator.isBrowsing, "ends first: \(endsFirst)")
+            XCTAssertEqual(harness.coordinator.pendingPresentationState ?? .ready, .ready,
+                           "\(harness.activations), ends first: \(endsFirst)")
             harness.coordinator.handleDisconnect()
         }
     }
