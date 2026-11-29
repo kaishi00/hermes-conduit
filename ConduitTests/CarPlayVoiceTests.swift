@@ -241,6 +241,54 @@ final class CarPlayVoiceTemplateFactoryTests: XCTestCase {
         XCTAssertEqual(CarPlayVoiceButton.stop.symbol, "stop.fill")
     }
 
+    /// The agent's picture takes the orb's place in every state's icon,
+    /// within the template's limits and animating as the orb does; a
+    /// missing file shows the orb.
+    func testTheAgentsPictureTakesTheOrbsPlace() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("atlas.png")
+        let square = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).image { context in
+            UIColor.systemPink.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        }
+        try XCTUnwrap(square.pngData()).write(to: url)
+        let picture = try XCTUnwrap(CarPlayVoicePicture.at(url))
+        XCTAssertNil(CarPlayVoicePicture.at(folder.appendingPathComponent("gone.png")))
+        CarPlayVoiceArtwork.clearCache()
+        addTeardownBlock { await MainActor.run { CarPlayVoiceArtwork.clearCache() } }
+
+        for state in CarPlayVoiceState.allCases {
+            let pictured = try XCTUnwrap(CarPlayVoiceArtwork.image(for: state, picture: picture))
+            let orb = try XCTUnwrap(CarPlayVoiceArtwork.image(for: state))
+            XCTAssertFalse(pictured === orb, "\(state) draws the picture")
+            XCTAssertLessThanOrEqual(pictured.size.width, 150)
+            XCTAssertEqual(pictured.images?.count, CarPlayVoiceArtwork.isAnimated(state) ? CarPlayVoiceArtwork.frameCount : nil)
+            // The middle of the icon is the picture's colour, not the orb's.
+            let still = try XCTUnwrap((pictured.images?.first ?? pictured).cgImage)
+            let middle = try XCTUnwrap(pixel(of: still, atX: still.width / 2, y: still.height / 2))
+            XCTAssertGreaterThan(middle.red, middle.blue, "\(state): the pink picture is in the middle")
+        }
+        let missing = CarPlayVoicePicture(url: folder.appendingPathComponent("gone.png"), modified: nil)
+        XCTAssertTrue(CarPlayVoiceArtwork.image(for: .ready, picture: missing) === CarPlayVoiceArtwork.image(for: .ready),
+                      "no picture file, the orb")
+
+        var controls = CarPlayVoiceControls.initial
+        controls.picture = picture
+        XCTAssertNotEqual(controls, .initial, "another picture needs a new template")
+    }
+
+    private func pixel(of image: CGImage, atX x: Int, y: Int) -> (red: Int, green: Int, blue: Int)? {
+        var bytes = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(
+            data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+        return (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
+    }
+
     func testEveryStateHasAnIconWithinTheTemplateLimits() throws {
         for state in CarPlayVoiceState.allCases {
             let image = try XCTUnwrap(CarPlayVoiceArtwork.image(for: state), "\(state) has an icon")

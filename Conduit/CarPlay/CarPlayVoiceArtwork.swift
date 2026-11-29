@@ -11,6 +11,12 @@
 //  per car scale and cached. Pure state feedback: no user or assistant
 //  content is ever drawn.
 //
+//  When the agent Voice talks to has a picture, the picture takes the
+//  orb's place inside a ring in the state's colour (calm at Ready, blue and
+//  breathing while listening, a gold arc going round while Hermes thinks,
+//  gold while it talks, red at Error), and the state's mark sits in a badge
+//  at its lower right, so the driver sees who is talking at a glance.
+//
 
 import UIKit
 
@@ -31,13 +37,36 @@ enum CarPlayVoiceArtwork {
     private struct CacheKey: Hashable {
         let state: CarPlayVoiceState
         let scale: CGFloat
+        let picture: CarPlayVoicePicture?
     }
 
     private static var cache: [CacheKey: UIImage] = [:]
+    private static var pictures: [CarPlayVoicePicture: UIImage] = [:]
 
     /// Drops the drawn icons, when the car disconnects.
     static func clearCache() {
         cache.removeAll()
+        pictures.removeAll()
+    }
+
+    /// The agent's picture, read from its file once and kept small: the
+    /// ring's circle is at most 450 px across. Nil when the file is gone or
+    /// isn't an image, and the orb shows instead.
+    static func pictureImage(_ picture: CarPlayVoicePicture) -> UIImage? {
+        if let kept = pictures[picture] { return kept }
+        guard picture.url.isFileURL,
+              let data = try? Data(contentsOf: picture.url),
+              let image = UIImage(data: data),
+              image.size.width > 0, image.size.height > 0 else { return nil }
+        let pixels = side * 3
+        let fit = pixels / min(image.size.width * image.scale, image.size.height * image.scale)
+        let small = fit < 1
+            ? image.preparingThumbnail(of: CGSize(
+                width: image.size.width * image.scale * fit,
+                height: image.size.height * image.scale * fit)) ?? image
+            : image
+        pictures[picture] = small
+        return small
     }
 
     /// Ready and Error are still; the in-conversation states animate.
@@ -60,11 +89,18 @@ enum CarPlayVoiceArtwork {
     static func image(
         for state: CarPlayVoiceState,
         scale: CGFloat = defaultScale,
-        includesOrb: Bool = true
+        includesOrb: Bool = true,
+        picture: CarPlayVoicePicture? = nil
     ) -> UIImage? {
         let scale = clampedScale(scale)
-        let key = CacheKey(state: state, scale: scale)
+        let photo = includesOrb ? picture.flatMap(pictureImage) : nil
+        let key = CacheKey(state: state, scale: scale, picture: photo == nil ? nil : picture)
         if includesOrb, let cached = cache[key] { return cached }
+        if let photo {
+            let image = pictured(state, photo: photo, scale: scale)
+            cache[key] = image
+            return image
+        }
         let palette = OrbPalette.for(state)
         let orb: ((CGContext, CGFloat) -> Void)? = includesOrb
             ? { context, phase in drawOrb(palette, breathing: state == .listening ? phase : nil, in: context) }
@@ -88,6 +124,109 @@ enum CarPlayVoiceArtwork {
         }
         if includesOrb { cache[key] = image }
         return image
+    }
+
+    // MARK: - The agent's picture
+
+    /// The picture's circle and its ring, as fractions of the side.
+    static let pictureRadius: CGFloat = 0.38
+    static let ringWidth: CGFloat = 0.055
+    /// The badge holding the state's mark: its radius, and how much the
+    /// full-size mark is shrunk to fit it.
+    static let badgeRadius: CGFloat = 0.17
+    static let badgeMarkScale: CGFloat = 0.28
+
+    private static func pictured(_ state: CarPlayVoiceState, photo: UIImage, scale: CGFloat) -> UIImage? {
+        let palette = OrbPalette.for(state)
+        let frame: (CGContext, CGFloat) -> Void = { context, phase in
+            drawRing(state, palette: palette, phase: phase, in: context)
+            drawPhoto(photo, in: context)
+            drawBadge(palette: palette, in: context) { context in
+                switch state {
+                case .ready, .listening: drawGlyph("mic.fill", color: palette.mark, in: context)
+                case .processing: drawDots(phase: phase, color: palette.mark, in: context)
+                case .responding: drawBars(phase: phase, color: palette.mark, in: context)
+                case .error: drawGlyph("exclamationmark.triangle.fill", color: palette.mark, in: context)
+                }
+            }
+        }
+        if isAnimated(state) {
+            return animated(scale: scale, orb: nil, frame)
+        }
+        return still(scale: scale, orb: nil) { frame($0, 0) }
+    }
+
+    /// The ring in the state's colour: a soft glow behind it, breathing
+    /// while listening; a full ring, or while Hermes thinks, a bright arc
+    /// going round a dim one.
+    private static func drawRing(_ state: CarPlayVoiceState, palette: OrbPalette, phase: CGFloat, in context: CGContext) {
+        let center = CGPoint(x: side / 2, y: side / 2)
+        let radius = side * (pictureRadius + ringWidth / 2)
+        let pulse = state == .listening ? (sin(phase * 2 * .pi) + 1) / 2 : 0.5
+        let space = CGColorSpaceCreateDeviceRGB()
+        if let glow = CGGradient(
+            colorsSpace: space,
+            colors: [palette.glow.withAlphaComponent(0.3 + 0.35 * pulse).cgColor, palette.glow.withAlphaComponent(0).cgColor] as CFArray,
+            locations: [0, 1]
+        ) {
+            context.drawRadialGradient(
+                glow, startCenter: center, startRadius: radius,
+                endCenter: center, endRadius: side / 2, options: []
+            )
+        }
+        context.setLineWidth(side * ringWidth)
+        context.setLineCap(.round)
+        if state == .processing {
+            context.setStrokeColor(palette.light.withAlphaComponent(0.3).cgColor)
+            context.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+            let start = phase * 2 * .pi - .pi / 2
+            context.setStrokeColor(palette.light.cgColor)
+            context.addArc(center: center, radius: radius, startAngle: start, endAngle: start + .pi * 0.6, clockwise: false)
+            context.strokePath()
+        } else {
+            context.setStrokeColor(palette.light.cgColor)
+            context.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        }
+    }
+
+    /// The picture, filling its circle.
+    private static func drawPhoto(_ photo: UIImage, in context: CGContext) {
+        let radius = side * pictureRadius
+        let circle = CGRect(x: side / 2 - radius, y: side / 2 - radius, width: radius * 2, height: radius * 2)
+        let size = photo.size
+        let fill = max(circle.width / size.width, circle.height / size.height)
+        let drawn = CGSize(width: size.width * fill, height: size.height * fill)
+        context.saveGState()
+        context.addEllipse(in: circle)
+        context.clip()
+        photo.draw(in: CGRect(
+            x: circle.midX - drawn.width / 2,
+            y: circle.midY - drawn.height / 2,
+            width: drawn.width,
+            height: drawn.height
+        ))
+        context.restoreGState()
+    }
+
+    /// A badge at the picture's lower right in the state's colour, with the
+    /// state's mark drawn small inside it.
+    private static func drawBadge(palette: OrbPalette, in context: CGContext, mark: (CGContext) -> Void) {
+        let radius = side * badgeRadius
+        let offset = side * pictureRadius * 0.72
+        let center = CGPoint(x: side / 2 + offset, y: side / 2 + offset)
+        // The colour the mark reads best on: white marks on the deep shade,
+        // dark ones on the light shade.
+        context.setFillColor((palette.mark == .white ? palette.deep : palette.light).cgColor)
+        context.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        context.setStrokeColor(OrbPalette.ink.cgColor)
+        context.setLineWidth(side * 0.02)
+        context.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        context.saveGState()
+        context.translateBy(x: center.x, y: center.y)
+        context.scaleBy(x: badgeMarkScale, y: badgeMarkScale)
+        context.translateBy(x: -side / 2, y: -side / 2)
+        mark(context)
+        context.restoreGState()
     }
 
     // MARK: - Colours
