@@ -679,5 +679,7 @@ extension AppState {
         var orders = defaults.dictionary(forKey: profileOrderByDashboardKey) as? [String: [String]] ?? [:]
         orders[Self.dashboardPreferenceBucket(activeDashboardID)] = profiles
         defaults.set(orders, forKey: profileOrderByDashboardKey)
+        // The Watch's Home lists the bots in this order too.
+        shareWatchCallVoices()
     }
 }
