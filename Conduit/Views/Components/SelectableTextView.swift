@@ -122,7 +122,7 @@ struct SelectableTextView: UIViewRepresentable {
     /// Exposed for unit tests so the behavior that matters for the feature is
     /// tested directly instead of being inferred from a SwiftUI modifier.
     static func makeTextView() -> UITextView {
-        let textView = UITextView(frame: .zero)
+        let textView = PlainSelectableTextView(frame: .zero)
         configureBaseTextView(textView)
         return textView
     }
@@ -1203,6 +1203,19 @@ enum ChatTextSelection {
               let touchedWord = word(touched), touchedWord.length > 0
         else { return nil }
         return touchedWord
+    }
+}
+
+/// The text view of a block without a selection coordinator: Copy gives a
+/// picture drawn in a link's words as its alt text, as the coordinated view
+/// does (InlineTextPicture), where UIKit would copy its attachment character.
+final class PlainSelectableTextView: UITextView {
+    override func copy(_ sender: Any?) {
+        guard let copied = MarkdownProseRun.copiedSelection(in: self) else {
+            super.copy(sender)
+            return
+        }
+        UIPasteboard.general.string = copied.string
     }
 }
 

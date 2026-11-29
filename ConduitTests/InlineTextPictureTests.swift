@@ -166,6 +166,16 @@ final class InlineTextPictureTests: XCTestCase {
         XCTAssertTrue(pictures(in: copied).isEmpty)
     }
 
+    func testCopyInAPlainTextViewGivesTheAltText() {
+        let textView = SelectableTextView.makeTextView()
+        textView.attributedText = bridged("[![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes)")
+        textView.selectedRange = NSRange(location: 0, length: textView.attributedText.length)
+        let pasteboard = UIPasteboard.general.string
+        defer { UIPasteboard.general.string = pasteboard ?? "" }
+        textView.copy(nil)
+        XCTAssertEqual(UIPasteboard.general.string, "T3 Open in T3")
+    }
+
     func testTheSameMarkdownMadeTwiceIsEqualText() {
         let source = "[![T3](https://app.t3.codes/favicon-32x32.png) Open in T3](https://app.t3.codes)"
         XCTAssertTrue(bridged(source).isEqual(to: bridged(source)))
