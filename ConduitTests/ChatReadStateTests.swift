@@ -272,8 +272,10 @@ final class ChatReadStateTests: XCTestCase {
         state.observe([session], profile: profile, now: t0)
         state.markUnread(session, profile: profile)
         state.recordServerWrite(session, profile: profile, unread: true, at: t0)
+        state.recordServerWrite(session, profile: profile, unread: false, at: t0)
         state.recordDesktopViews(["a": 100, "other": 100], profile: profile)
         state.forget(session, profile: profile)
+        XCTAssertTrue(state.sharedReads.isEmpty)
         XCTAssertNil(state.ledger.seenCounts[profile]?["a"])
         XCTAssertFalse(state.isMarkedUnread(session, profile: profile))
         XCTAssertTrue(state.pendingServerValues.isEmpty)
@@ -530,6 +532,17 @@ final class ChatReadStateTests: XCTestCase {
         state.observe([untracked], profile: profile, now: t0.addingTimeInterval(3))
         state.discardServerWrite(untracked, profile: profile, generation: again)
         XCTAssertTrue(state.readNeedsSharing(untracked, profile: profile, now: t0.addingTimeInterval(4)))
+    }
+
+    func testAReadOnlyHiddenHereStillGoesToHermes() {
+        var state = ChatReadState()
+        let flagged = row("a", count: 4, unread: true, lastActivityAt: 300, watermark: 200)
+        state.recordLocalRead(flagged, profile: profile, at: t0)
+        XCTAssertFalse(state.serverUnread(flagged, profile: profile, now: t0), "Hidden here")
+        XCTAssertTrue(state.readNeedsSharing(flagged, profile: profile, now: t0), "Mark as read still clears Hermes' flag")
+
+        state.recordServerWrite(flagged, profile: profile, unread: false, at: t0)
+        XCTAssertFalse(state.readNeedsSharing(flagged, profile: profile, now: t0), "A real write on its way")
     }
 
     func testAWatermarkWrittenElsewhereReadsTheChatHere() {

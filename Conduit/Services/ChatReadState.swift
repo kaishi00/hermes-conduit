@@ -41,6 +41,9 @@ struct ChatReadState: Equatable {
         /// Orders writes for one conversation: only the latest one's
         /// completion may change state.
         var generation: UInt64
+        /// Hidden here without a write (`recordLocalRead`): Hermes still
+        /// holds the old value, so an explicit read sends one.
+        var localOnly = false
     }
 
     /// How long a written value outranks listings that disagree with it.
@@ -90,6 +93,10 @@ struct ChatReadState: Equatable {
     /// The least time between two shared reads of one chat, so a reply
     /// streaming into the chat on screen doesn't write on every listing.
     static let readShareInterval: TimeInterval = 15
+    /// How many shared reads are remembered before old ones are dropped, and
+    /// how long an old one is kept then.
+    static let maxSharedReads = 2_000
+    static let sharedReadLifetime: TimeInterval = 5 * 60
 
     /// profile → stored chat id → until when Hermes Desktop (or the web
     /// dashboard) on the host had the chat, in host time (notifier plugin
@@ -147,13 +154,16 @@ struct ChatReadState: Equatable {
     /// a gateway without the flag, nor again for a read already shared
     /// through the row's latest activity or within `readShareInterval`.
     func readNeedsSharing(_ session: SessionSummary, profile: String, now: Date = Date()) -> Bool {
-        if serverUnread(session, profile: profile, now: now) { return true }
-        guard session.isUnread == false else { return false }
         let key = Self.key(profile, Self.durableID(for: session))
         if let pending = pendingServerValues[key],
-           now.timeIntervalSince(pending.writtenAt) < Self.pendingServerValueLifetime {
-            return false
+           now.timeIntervalSince(pending.writtenAt) < Self.pendingServerValueLifetime,
+           !pending.localOnly {
+            // A write on its way speaks for the row.
+            return pending.unread
         }
+        // Hermes' own flag: a read only hidden here still goes to Hermes.
+        if session.isUnread == true { return true }
+        guard session.isUnread == false else { return false }
         // Tracked: a watermark covers the activity, or Hermes would flag it.
         if let watermark = session.readWatermark, watermark > 0 { return false }
         guard let shared = sharedReads[key] else { return true }
@@ -258,8 +268,8 @@ struct ChatReadState: Equatable {
         lastWriteAttempts = lastWriteAttempts.filter {
             now.timeIntervalSince($0.value) < Self.passiveRewriteInterval
         }
-        if sharedReads.count > ChatReadLedger.maxSeenCountsPerProfile {
-            sharedReads = sharedReads.filter { now.timeIntervalSince($0.value.at) < Self.passiveRewriteInterval }
+        if sharedReads.count > Self.maxSharedReads {
+            sharedReads = sharedReads.filter { now.timeIntervalSince($0.value.at) < Self.sharedReadLifetime }
         }
         if counts.count > ChatReadLedger.maxSeenCountsPerProfile {
             counts = counts.filter { listed.contains($0.key) }
@@ -334,7 +344,8 @@ struct ChatReadState: Equatable {
         pendingServerValues[Self.key(profile, Self.durableID(for: session))] = PendingServerValue(
             unread: false,
             writtenAt: date,
-            generation: writeGeneration
+            generation: writeGeneration,
+            localOnly: true
         )
     }
 

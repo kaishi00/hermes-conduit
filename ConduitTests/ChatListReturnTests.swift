@@ -166,6 +166,25 @@ final class ChatListReturnTests: XCTestCase {
         XCTAssertFalse(appState.chatReadState.lastWriteAttempts.isEmpty, "Hermes' flag is cleared, not just hidden")
     }
 
+    /// Mark as read on a chat Hermes never tracked writes its watermark, so
+    /// the user's other devices see it read (issue 3492); a gateway without
+    /// the flag writes nothing.
+    func testMarkAsReadSharesAnUntrackedChatButNotAFlaglessOne() {
+        let now = Date().timeIntervalSince1970
+        let appState = makeAppState(catalog: { [] })
+        appState.installDashboardTicketBridgeForTesting(offlineBridge())
+        let profile = appState.activeProfile
+        let untracked = row("untracked", profile: profile, count: 3, lastActivityAt: now - 60, unread: false)
+        let flagless = row("flagless", profile: profile, count: 3, lastActivityAt: now - 60)
+        appState.sessions = [untracked, flagless]
+
+        appState.markSessionRead(flagless)
+        XCTAssertTrue(appState.chatReadState.lastWriteAttempts.isEmpty)
+        appState.markSessionRead(untracked)
+        XCTAssertEqual(appState.chatReadState.lastWriteAttempts.count, 1)
+        XCTAssertEqual(appState.chatReadState.sharedReads.count, 1)
+    }
+
     /// A mark someone made on purpose (Mark as Unread, here or on Desktop)
     /// is never cleared by the return.
     func testBackLeavesAnExplicitMarkAlone() async {
