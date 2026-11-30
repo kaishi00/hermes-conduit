@@ -323,6 +323,14 @@ final class ChatOnScreenTests: XCTestCase {
         XCTAssertEqual(tracker.update(wanted: other, turnRunning: true), [.stopRenewing, .startRenewing(other)])
     }
 
+    func testAChatUnderAnotherProfileReleasesTheFirstEvenWithItsTurnRunning() {
+        var tracker = ChatOnScreen.Tracker()
+        _ = tracker.update(wanted: chat, turnRunning: true)
+        let botChat = ChatOnScreen.Claim(profile: "atlas", sessionIDs: ["rt-atlas"])
+        XCTAssertEqual(tracker.update(wanted: botChat, turnRunning: true), [.stopRenewing, .release(chat), .startRenewing(botChat)],
+                       "Each profile keeps its own holds: the first one's would stay until it ran out")
+    }
+
     func testAnotherChatWithNoTurnReleasesTheFirst() {
         var tracker = ChatOnScreen.Tracker()
         _ = tracker.update(wanted: chat, turnRunning: true)
@@ -385,6 +393,20 @@ final class ChatOnScreenTests: XCTestCase {
         try await recorder.waitFor(count: 3)
         XCTAssertEqual(recorder.reports.last?.ids, ["rt-room"])
         XCTAssertEqual(recorder.reports.last?.hold, 90)
+    }
+
+    func testABotChatIsHeldUnderItsBotsProfile() async throws {
+        let recorder = OnScreenRecorder()
+        let appState = makeAppState(recorder: recorder)
+        openChat("rt-atlas", in: appState)
+        // The bot's turns run, and read their holds, in its own profile.
+        appState.botChatSessionProfiles["rt-atlas"] = "atlas"
+        XCTAssertEqual(appState.chatOnScreenClaim?.profile, "atlas")
+
+        appState.handleStreamEvent(.sessionBusy(sessionId: "rt-atlas", busy: true))
+        try await recorder.waitFor(count: 1)
+        XCTAssertEqual(recorder.reports.first?.path, DashboardPath.withProfile(ChatOnScreen.path, profile: "atlas"))
+        XCTAssertEqual(recorder.reports.first?.ids, ["rt-atlas"])
     }
 
     func testAPluginWithoutTheRouteIsNeverAsked() async throws {

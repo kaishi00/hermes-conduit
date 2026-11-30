@@ -109,8 +109,10 @@ extension ChatOnScreen {
                     actions.append(.stopRenewing)
                 }
                 // The same chat learning another id mid-turn: the next hold
-                // replaces this one, with nothing let go in between.
-                if !(wanted != nil && turnRunning) {
+                // replaces this one, with nothing let go in between. Under
+                // another profile (a Bot Chat's bot) it lands in another
+                // file, so this one is let go.
+                if !(wanted != nil && turnRunning && wanted?.profile == held.profile) {
                     actions.append(.release(held))
                 }
                 self.held = nil
