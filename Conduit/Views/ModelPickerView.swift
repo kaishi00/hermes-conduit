@@ -1406,9 +1406,9 @@ struct ModelPickerView: View {
                 $0.model = model
                 $0.provider = selection.provider
             }
-            // A new chat's baseline was measured against the last model's
-            // window: read it again for this one's.
-            if appState.chatRuntimeState.contextIsBaseline {
+            // A new chat's baseline, shown or still being measured, was for
+            // the last model's window: read it again for this one's.
+            if appState.chatRuntimeState.contextMax == 0 || appState.chatRuntimeState.contextIsBaseline {
                 Task { await appState.refreshContextUsage() }
             }
             switchedRow = ModelPickerSwitchedRow(selection: selection, resolvedModel: model)

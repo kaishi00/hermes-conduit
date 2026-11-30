@@ -4008,11 +4008,13 @@ extension AppState {
         // its first message) counts nothing yet: the plugin measures what it
         // starts with instead, so the ring shows that baseline.
         if read?.contextMax ?? 0 == 0, messages.allSatisfy({ $0.role == .system }) {
+            let model = (runtime.model, runtime.provider)
             let baseline = await loadContextBaseline()
-            // The plugin takes seconds: another chat, a first message, or
-            // Hermes' own count landing meanwhile each outrank what was read
-            // before it, the baseline and this read alike.
+            // The plugin takes seconds: another chat, another model, a first
+            // message, or Hermes' own count landing meanwhile each outrank
+            // what was read before it, the baseline and this read alike.
             guard self.client === client, activeSessionId == sessionId,
+                  (runtime.model, runtime.provider) == model,
                   messages.allSatisfy({ $0.role == .system }),
                   runtime.contextMax == 0 || runtime.contextIsBaseline else { return nil }
             if let baseline {
