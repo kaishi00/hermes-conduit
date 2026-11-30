@@ -19293,84 +19293,84 @@
         }
       }
     },
-    "Blood oxygen, respiratory rate, blood pressure, body and sleeping wrist temperature, breathing disturbances, lung function, hypertension notifications" : {
+    "Blood oxygen, respiratory rate, blood pressure, body and sleeping wrist temperature, breathing disturbances, lung function, hypertension and sleep apnea notifications" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Blutsauerstoff, Atemfrequenz, Blutdruck, Körper- und Handgelenkstemperatur im Schlaf, Atemstörungen, Lungenfunktion, Bluthochdruck-Mitteilungen"
+            "value" : "Blutsauerstoff, Atemfrequenz, Blutdruck, Körper- und Handgelenkstemperatur im Schlaf, Atemstörungen, Lungenfunktion, Mitteilungen zu Bluthochdruck und Schlafapnoe"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oxígeno en sangre, frecuencia respiratoria, presión arterial, temperatura corporal y de la muñeca al dormir, alteraciones respiratorias, función pulmonar, avisos de hipertensión"
+            "value" : "Oxígeno en sangre, frecuencia respiratoria, presión arterial, temperatura corporal y de la muñeca al dormir, alteraciones respiratorias, función pulmonar, avisos de hipertensión y apnea del sueño"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oxygène sanguin, fréquence respiratoire, tension artérielle, température corporelle et du poignet pendant le sommeil, perturbations respiratoires, fonction pulmonaire, notifications d'hypertension"
+            "value" : "Oxygène sanguin, fréquence respiratoire, tension artérielle, température corporelle et du poignet pendant le sommeil, perturbations respiratoires, fonction pulmonaire, notifications d'hypertension et d'apnée du sommeil"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oksigen darah, laju pernapasan, tekanan darah, suhu tubuh dan suhu pergelangan tangan saat tidur, gangguan pernapasan, fungsi paru-paru, notifikasi hipertensi"
+            "value" : "Oksigen darah, laju pernapasan, tekanan darah, suhu tubuh dan suhu pergelangan tangan saat tidur, gangguan pernapasan, fungsi paru-paru, notifikasi hipertensi dan apnea tidur"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ossigeno nel sangue, frequenza respiratoria, pressione sanguigna, temperatura corporea e del polso durante il sonno, disturbi respiratori, funzionalità polmonare, notifiche di ipertensione"
+            "value" : "Ossigeno nel sangue, frequenza respiratoria, pressione sanguigna, temperatura corporea e del polso durante il sonno, disturbi respiratori, funzionalità polmonare, notifiche di ipertensione e apnea notturna"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "血中酸素、呼吸数、血圧、体温と睡眠中の手首の皮膚温、呼吸の乱れ、肺機能、高血圧の通知"
+            "value" : "血中酸素、呼吸数、血圧、体温と睡眠中の手首の皮膚温、呼吸の乱れ、肺機能、高血圧と睡眠時無呼吸の通知"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "혈중 산소, 호흡수, 혈압, 체온 및 수면 중 손목 온도, 호흡 장애, 폐 기능, 고혈압 알림"
+            "value" : "혈중 산소, 호흡수, 혈압, 체온 및 수면 중 손목 온도, 호흡 장애, 폐 기능, 고혈압 및 수면 무호흡 알림"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Natlenienie krwi, częstość oddechów, ciśnienie krwi, temperatura ciała i nadgarstka podczas snu, zaburzenia oddychania, czynność płuc, powiadomienia o nadciśnieniu"
+            "value" : "Natlenienie krwi, częstość oddechów, ciśnienie krwi, temperatura ciała i nadgarstka podczas snu, zaburzenia oddychania, czynność płuc, powiadomienia o nadciśnieniu i bezdechu sennym"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oxigênio no sangue, frequência respiratória, pressão arterial, temperatura corporal e do pulso durante o sono, distúrbios respiratórios, função pulmonar, notificações de hipertensão"
+            "value" : "Oxigênio no sangue, frequência respiratória, pressão arterial, temperatura corporal e do pulso durante o sono, distúrbios respiratórios, função pulmonar, notificações de hipertensão e apneia do sono"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Кислород в крови, частота дыхания, давление, температура тела и запястья во сне, нарушения дыхания, функция лёгких, уведомления о гипертонии"
+            "value" : "Кислород в крови, частота дыхания, давление, температура тела и запястья во сне, нарушения дыхания, функция лёгких, уведомления о гипертонии и апноэ сна"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kan oksijeni, solunum hızı, tansiyon, vücut ve uyku sırasında bilek sıcaklığı, solunum bozuklukları, akciğer fonksiyonu, hipertansiyon bildirimleri"
+            "value" : "Kan oksijeni, solunum hızı, tansiyon, vücut ve uyku sırasında bilek sıcaklığı, solunum bozuklukları, akciğer fonksiyonu, hipertansiyon ve uyku apnesi bildirimleri"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "血氧、呼吸频率、血压、体温和睡眠时手腕温度、呼吸紊乱、肺功能、高血压通知"
+            "value" : "血氧、呼吸频率、血压、体温和睡眠时手腕温度、呼吸紊乱、肺功能、高血压和睡眠呼吸暂停通知"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "血氧、呼吸速率、血壓、體溫和睡眠時手腕溫度、呼吸中斷、肺功能、高血壓通知"
+            "value" : "血氧、呼吸速率、血壓、體溫和睡眠時手腕溫度、呼吸中斷、肺功能、高血壓和睡眠呼吸中止通知"
           }
         }
       }
@@ -19539,84 +19539,84 @@
         }
       }
     },
-    "Each day of a period you log, with its flow; basal body temperature, cervical mucus, ovulation, pregnancy and progesterone tests, sexual activity, contraceptives, pregnancy, lactation, menopause, cycle notifications" : {
+    "Each day of a period you log, with its flow; basal body temperature, cervical mucus, ovulation, pregnancy and progesterone tests, sexual activity, contraceptives, pregnancy, lactation, menopause, bleeding during or after pregnancy or after menopause, cycle notifications" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jeder Tag einer Periode, den du einträgst, mit seiner Blutungsstärke; Basaltemperatur, Zervixschleim, Ovulations-, Schwangerschafts- und Progesterontests, sexuelle Aktivität, Verhütung, Schwangerschaft, Stillzeit, Wechseljahre, Zyklusmitteilungen"
+            "value" : "Jeder Tag einer Periode, den du einträgst, mit seiner Blutungsstärke; Basaltemperatur, Zervixschleim, Ovulations-, Schwangerschafts- und Progesterontests, sexuelle Aktivität, Verhütung, Schwangerschaft, Stillzeit, Wechseljahre, Blutungen während oder nach der Schwangerschaft oder nach den Wechseljahren, Zyklusmitteilungen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cada día de periodo que registras, con su flujo; temperatura basal, flujo cervical, pruebas de ovulación, embarazo y progesterona, actividad sexual, anticonceptivos, embarazo, lactancia, menopausia, avisos del ciclo"
+            "value" : "Cada día de periodo que registras, con su flujo; temperatura basal, flujo cervical, pruebas de ovulación, embarazo y progesterona, actividad sexual, anticonceptivos, embarazo, lactancia, menopausia, sangrado durante o después del embarazo o tras la menopausia, avisos del ciclo"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chaque jour de règles que vous enregistrez, avec son flux ; température basale, glaire cervicale, tests d'ovulation, de grossesse et de progestérone, activité sexuelle, contraception, grossesse, allaitement, ménopause, notifications de cycle"
+            "value" : "Chaque jour de règles que vous enregistrez, avec son flux ; température basale, glaire cervicale, tests d'ovulation, de grossesse et de progestérone, activité sexuelle, contraception, grossesse, allaitement, ménopause, saignements pendant ou après la grossesse ou après la ménopause, notifications de cycle"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Setiap hari menstruasi yang Anda catat, beserta alirannya; suhu tubuh basal, lendir serviks, tes ovulasi, kehamilan, dan progesteron, aktivitas seksual, kontrasepsi, kehamilan, menyusui, menopause, notifikasi siklus"
+            "value" : "Setiap hari menstruasi yang Anda catat, beserta alirannya; suhu tubuh basal, lendir serviks, tes ovulasi, kehamilan, dan progesteron, aktivitas seksual, kontrasepsi, kehamilan, menyusui, menopause, perdarahan selama atau setelah kehamilan atau setelah menopause, notifikasi siklus"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ogni giorno di ciclo che registri, con il suo flusso; temperatura basale, muco cervicale, test di ovulazione, gravidanza e progesterone, attività sessuale, contraccettivi, gravidanza, allattamento, menopausa, notifiche del ciclo"
+            "value" : "Ogni giorno di ciclo che registri, con il suo flusso; temperatura basale, muco cervicale, test di ovulazione, gravidanza e progesterone, attività sessuale, contraccettivi, gravidanza, allattamento, menopausa, sanguinamento durante o dopo la gravidanza o dopo la menopausa, notifiche del ciclo"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "記録した生理の各日とその出血量、基礎体温、頸管粘液、排卵・妊娠・プロゲステロン検査、性行為、避妊、妊娠、授乳、更年期、周期の通知"
+            "value" : "記録した生理の各日とその出血量、基礎体温、頸管粘液、排卵・妊娠・プロゲステロン検査、性行為、避妊、妊娠、授乳、更年期、妊娠中・産後・閉経後の出血、周期の通知"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "기록한 생리 기간의 각 날짜와 생리량, 기초 체온, 자궁 경부 점액, 배란·임신·프로게스테론 검사, 성생활, 피임, 임신, 수유, 폐경, 주기 알림"
+            "value" : "기록한 생리 기간의 각 날짜와 생리량, 기초 체온, 자궁 경부 점액, 배란·임신·프로게스테론 검사, 성생활, 피임, 임신, 수유, 폐경, 임신 중·출산 후·폐경 후 출혈, 주기 알림"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Każdy zapisany dzień miesiączki wraz z obfitością krwawienia; temperatura podstawowa, śluz szyjkowy, testy owulacyjne, ciążowe i progesteronowe, aktywność seksualna, antykoncepcja, ciąża, laktacja, menopauza, powiadomienia o cyklu"
+            "value" : "Każdy zapisany dzień miesiączki wraz z obfitością krwawienia; temperatura podstawowa, śluz szyjkowy, testy owulacyjne, ciążowe i progesteronowe, aktywność seksualna, antykoncepcja, ciąża, laktacja, menopauza, krwawienie w trakcie lub po ciąży albo po menopauzie, powiadomienia o cyklu"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cada dia de menstruação que você registra, com o fluxo; temperatura basal, muco cervical, testes de ovulação, gravidez e progesterona, atividade sexual, contraceptivos, gravidez, lactação, menopausa, notificações do ciclo"
+            "value" : "Cada dia de menstruação que você registra, com o fluxo; temperatura basal, muco cervical, testes de ovulação, gravidez e progesterona, atividade sexual, contraceptivos, gravidez, lactação, menopausa, sangramento durante ou após a gravidez ou após a menopausa, notificações do ciclo"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Каждый отмеченный день месячных и его обильность; базальная температура, цервикальная слизь, тесты на овуляцию, беременность и прогестерон, сексуальная активность, контрацепция, беременность, лактация, менопауза, уведомления о цикле"
+            "value" : "Каждый отмеченный день месячных и его обильность; базальная температура, цервикальная слизь, тесты на овуляцию, беременность и прогестерон, сексуальная активность, контрацепция, беременность, лактация, менопауза, кровотечения во время или после беременности или после менопаузы, уведомления о цикле"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kaydettiğiniz her regl günü ve akış miktarı; bazal vücut sıcaklığı, servikal mukus, yumurtlama, gebelik ve progesteron testleri, cinsel aktivite, doğum kontrolü, gebelik, emzirme, menopoz, döngü bildirimleri"
+            "value" : "Kaydettiğiniz her regl günü ve akış miktarı; bazal vücut sıcaklığı, servikal mukus, yumurtlama, gebelik ve progesteron testleri, cinsel aktivite, doğum kontrolü, gebelik, emzirme, menopoz, gebelik sırasında veya sonrasında ya da menopoz sonrası kanama, döngü bildirimleri"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你记录的每一个经期日及其流量；基础体温、宫颈黏液、排卵、妊娠和孕酮检测、性行为、避孕、怀孕、哺乳、更年期、周期通知"
+            "value" : "你记录的每一个经期日及其流量；基础体温、宫颈黏液、排卵、妊娠和孕酮检测、性行为、避孕、怀孕、哺乳、更年期、孕期或产后及绝经后出血、周期通知"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你記錄的每一個經期日及其流量；基礎體溫、子宮頸黏液、排卵、懷孕和黃體素檢測、性行為、避孕、懷孕、哺乳、更年期、週期通知"
+            "value" : "你記錄的每一個經期日及其流量；基礎體溫、子宮頸黏液、排卵、懷孕和黃體素檢測、性行為、避孕、懷孕、哺乳、更年期、孕期或產後及停經後出血、週期通知"
           }
         }
       }
@@ -19703,84 +19703,84 @@
         }
       }
     },
-    "Environmental and headphone audio levels, sound reduction" : {
+    "Environmental and headphone audio levels, sound reduction, loud noise notifications" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Umgebungs- und Kopfhörerlautstärke, Geräuschreduzierung"
+            "value" : "Umgebungs- und Kopfhörerlautstärke, Geräuschreduzierung, Mitteilungen zu lauten Geräuschen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Niveles de audio ambiental y de auriculares, reducción de sonido"
+            "value" : "Niveles de audio ambiental y de auriculares, reducción de sonido, avisos de ruido fuerte"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Niveaux sonores ambiants et des écouteurs, réduction du son"
+            "value" : "Niveaux sonores ambiants et des écouteurs, réduction du son, notifications de bruit fort"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tingkat audio lingkungan dan headphone, pengurangan suara"
+            "value" : "Tingkat audio lingkungan dan headphone, pengurangan suara, notifikasi kebisingan"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Livelli audio ambientali e delle cuffie, riduzione del suono"
+            "value" : "Livelli audio ambientali e delle cuffie, riduzione del suono, notifiche di rumore forte"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "環境音とヘッドフォンの音量レベル、騒音低減"
+            "value" : "環境音とヘッドフォンの音量レベル、騒音低減、大きな音の通知"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "주변 소음 및 헤드폰 오디오 레벨, 소음 감소"
+            "value" : "주변 소음 및 헤드폰 오디오 레벨, 소음 감소, 큰 소음 알림"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Poziom dźwięku otoczenia i słuchawek, redukcja dźwięku"
+            "value" : "Poziom dźwięku otoczenia i słuchawek, redukcja dźwięku, powiadomienia o głośnym hałasie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Níveis de áudio do ambiente e dos fones de ouvido, redução de som"
+            "value" : "Níveis de áudio do ambiente e dos fones de ouvido, redução de som, notificações de ruído alto"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Уровень шума окружения и наушников, шумоподавление"
+            "value" : "Уровень шума окружения и наушников, шумоподавление, уведомления о громком шуме"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ortam ve kulaklık ses seviyeleri, ses azaltma"
+            "value" : "Ortam ve kulaklık ses seviyeleri, ses azaltma, yüksek ses bildirimleri"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "环境和耳机音频音量、声音降低"
+            "value" : "环境和耳机音频音量、声音降低、噪音通知"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "環境和耳機音訊音量、聲音降低"
+            "value" : "環境和耳機音訊音量、聲音降低、噪音通知"
           }
         }
       }
