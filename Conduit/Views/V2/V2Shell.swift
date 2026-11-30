@@ -1025,7 +1025,7 @@ struct V2Shell: View {
             // Half open as a book, the columns meet at the crease, and a
             // hidden list shows again so no chat spans it (issue 3593).
             let fold = canSplit ? WindowFold.reading(proxy)?.sideBySideHalves(width: width) : nil
-            let split = V2SplitLayout.isSplit(width: width, showsList: chatListBeside || fold != nil)
+            let split = V2SplitLayout.isSplit(width: width, showsList: V2SplitLayout.showsList(userBeside: chatListBeside, fold: fold))
             let list = V2SplitLayout.ListColumn(window: width, stored: storedListWidth, dragged: draggedListWidth,
                                                 fold: fold, setAside: fold != nil && chatPanelWantsFoldHalf)
             let strip = V2StatusStrip(insets: proxy.safeAreaInsets, isPhone: UIDevice.current.userInterfaceIdiom == .phone)
@@ -2199,6 +2199,13 @@ enum V2SplitLayout {
     /// the placeholder, Settings in the column, or a group room.
     static func showsBesideChat(path: [V2Route], showsSettings: Bool, inRoom: Bool) -> Bool {
         path.contains(.conversation) && !showsSettings && !inRoom
+    }
+
+    /// Whether a wide window shows the list: as the user set it, and
+    /// always on a Duo half open as a book, so no chat spans the crease
+    /// (issue 3593); hidden again flat.
+    static func showsList(userBeside: Bool, fold: WindowFold.Halves?) -> Bool {
+        userBeside || fold != nil
     }
 
     /// Split, unless the user hid the list: then a wide window keeps one

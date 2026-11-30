@@ -34,6 +34,8 @@ struct WindowFold: Equatable {
     var splitsTopAndBottom: Bool { isActive && frame.width > frame.height }
 
     /// The halves a view `width` wide has either side of a book's crease,
+    /// left then right as the screen has them (Conduit ships no
+    /// right-to-left language, so the leading column is the left one),
     /// when both are wide enough for a column of their own (`minimum`);
     /// nil when the fold isn't half open as a book, or misses the view.
     func sideBySideHalves(width: CGFloat, minimum: CGFloat = WindowFold.minimumHalf) -> Halves? {
@@ -46,8 +48,9 @@ struct WindowFold: Equatable {
 
     /// The narrowest half a column goes into: under it the fold sits near
     /// the view's edge (a column beside the one the fold crosses), and the
-    /// view lays out as if there were none.
-    static let minimumHalf: CGFloat = 280
+    /// view lays out as if there were none. The Artifacts panel's least
+    /// width, the narrowest column the split layout draws.
+    static let minimumHalf: CGFloat = 300
 
     /// A view's width either side of a book's crease.
     struct Halves: Equatable {

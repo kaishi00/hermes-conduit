@@ -215,7 +215,9 @@ struct V2ConversationScreen: View {
     /// What the shell sets the list aside for, half open as a book: a
     /// panel this chat would show beside it. Only the tab on screen asks.
     private var wantsFoldHalf: Bool {
-        guard panelTakesFoldHalf, shell.isTabActive, appState.botChatComingOverAnother == nil else { return false }
+        // Not while Settings covers the chat: its panel can't be seen.
+        guard panelTakesFoldHalf, shell.isTabActive, !shell.isChatCovered,
+              appState.botChatComingOverAnother == nil else { return false }
         return (workPanelOpen && workProfile != nil) || (sidePanelOpen && appState.activeRoomSurface == nil)
     }
     private var showsSidePanel: Bool {

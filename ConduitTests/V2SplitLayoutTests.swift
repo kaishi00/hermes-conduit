@@ -504,6 +504,9 @@ extension SidebarLayoutTests {
         // starts at the crease) lays out as if there were none.
         let grazing = WindowFold(frame: CGRect(x: -10, y: 0, width: 20, height: 669), isActive: true)
         XCTAssertNil(grazing.sideBySideHalves(width: 391))
+        // A half narrower than the Artifacts panel's least width is no half.
+        let offCentre = WindowFold(frame: CGRect(x: 560, y: 0, width: 20, height: 669), isActive: true)
+        XCTAssertNil(offCentre.sideBySideHalves(width: 867))
     }
 
     func testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged() {
@@ -520,6 +523,11 @@ extension SidebarLayoutTests {
         XCTAssertNil(aside.crease)
         XCTAssertTrue(aside.isSetAside)
         XCTAssertTrue(aside.meetsAtFold)
+        // A list the user hid shows again half open as a book, and hides
+        // again flat.
+        XCTAssertTrue(V2SplitLayout.showsList(userBeside: false, fold: halves))
+        XCTAssertFalse(V2SplitLayout.showsList(userBeside: false, fold: nil))
+        XCTAssertTrue(V2SplitLayout.showsList(userBeside: true, fold: nil))
         // Without a fold the list is as wide as the user dragged it.
         let flat = V2SplitLayout.ListColumn(window: 1366, stored: 420)
         XCTAssertEqual(flat.width, 420)
