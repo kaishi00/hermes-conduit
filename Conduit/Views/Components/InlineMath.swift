@@ -85,6 +85,9 @@ enum InlineMathMarks {
     /// The longest formula typeset in a line, in UTF-16 units: a longer one
     /// stays as written, so no reply makes a picture too large to draw.
     static let maximumLength = 600
+    /// How far past `\(` its close is looked for: twice `maximumLength`, room
+    /// for the spaces around a formula that's as long as may be drawn.
+    static let searchLength = 2 * maximumLength
 
     /// The link addresses in `text`, where a `$` is never a formula.
     static func linkDestinations(in text: String) -> [NSRange] {
@@ -144,9 +147,12 @@ enum InlineMathMarks {
             let unit = units[index]
             if unit == backslash {
                 if index + 1 < units.count, units[index + 1] == 0x28 {
+                    // The close is looked for only as far as a formula may run,
+                    // so a paragraph of unclosed `\(` stays linear.
+                    let limit = min(units.count, index + 2 + searchLength + 2)
                     var close = index + 2
-                    while close + 1 < units.count, !(units[close] == backslash && units[close + 1] == 0x29) { close += 1 }
-                    if close + 1 < units.count {
+                    while close + 1 < limit, !(units[close] == backslash && units[close + 1] == 0x29) { close += 1 }
+                    if close + 1 < limit {
                         let latex = string(index + 2, close)
                         let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
                         let crossesBlankLine = latex.range(of: #"\n\s*\n"#, options: .regularExpression) != nil

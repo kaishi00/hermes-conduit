@@ -185,4 +185,10 @@ final class InlineMathTests: XCTestCase {
         let blocks = MarkdownParser.parse("$$$\nx$$")
         XCTAssertFalse(blocks.contains { if case .math = $0 { return true } else { return false } })
     }
+
+    func testManyUnclosedParenthesesStayTextQuickly() {
+        let source = String(repeating: "\\(a ", count: 20_000)
+        XCTAssertEqual(latex(source), [])
+        XCTAssertEqual(latex("\\(" + String(repeating: " ", count: 1_300) + "x\\)"), [])
+    }
 }
