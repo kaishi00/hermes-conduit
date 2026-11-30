@@ -718,7 +718,8 @@ struct SelectableTextView: UIViewRepresentable {
                 bridged.addAttribute(InlineMathMarks.pending, value: math, range: range)
             }
             if let url = run.imageURL, run.link != nil {
-                let alt = String(value[run.range].characters)
+                // A formula in the alt text reads as its source (issue 3572).
+                let alt = run[InlineMathAttribute.self]?.written ?? String(value[run.range].characters)
                 // Alt text with its own styles comes as several runs.
                 if let last = pictures.last, last.url == url, NSMaxRange(last.range) == range.location {
                     pictures[pictures.count - 1].range = NSUnionRange(last.range, range)

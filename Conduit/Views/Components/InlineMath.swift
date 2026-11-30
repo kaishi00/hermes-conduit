@@ -254,7 +254,7 @@ final class InlineTextMath: NSTextAttachment, InlineTextReadable {
         // TextKit 2 asks `image(for:…)` instead of a view, in the text view
         // and in the canvas that draws it until touched alike.
         allowsTextAttachmentView = false
-        accessibilityLabel = span.latex
+        accessibilityLabel = span.written
     }
 
     @available(*, unavailable)
@@ -325,6 +325,7 @@ final class InlineTextMath: NSTextAttachment, InlineTextReadable {
         var hasher = Hasher()
         hasher.combine(span)
         hasher.combine(fontSize)
+        hasher.combine(color.hash)
         return hasher.finalize()
     }
 }
