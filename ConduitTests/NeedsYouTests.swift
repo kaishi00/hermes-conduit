@@ -17,6 +17,18 @@ extension ChatOnScreenTests {
          "summary": "Run the migration?", "questions": kind == "question" ? 2 : 0, "at": at]
     }
 
+    /// A Duo's status strip, in a pushed chat, counts the waits in other
+    /// chats: the open chat's card is on screen, and with no strip there's
+    /// no button to count for (issue 3593).
+    func testADuosStripCountsOtherChatsWaitsOnly() throws {
+        let open = try XCTUnwrap(NeedsYouItem(host: needsYouWait("a1", "s1", at: 1), profile: "atlas"))
+        let other = try XCTUnwrap(NeedsYouItem(host: needsYouWait("a2", "s2", at: 2, kind: "question"), profile: "atlas"))
+        let isOpen: (NeedsYouItem) -> Bool = { $0.id == open.id }
+        XCTAssertEqual(StripNeedsYou.count(slot: true, waits: [open, other], isOpen: isOpen), 1)
+        XCTAssertEqual(StripNeedsYou.count(slot: true, waits: [open], isOpen: isOpen), 0, "only the open chat's wait: no button")
+        XCTAssertEqual(StripNeedsYou.count(slot: false, waits: [open, other], isOpen: isOpen), 0, "no strip: no button")
+    }
+
     func testNeedsYouReadsThePluginsWaitsAndSkipsOnesNamingNoChat() throws {
         let item = try XCTUnwrap(NeedsYouItem(host: needsYouWait("a1", "s1", at: 1_800_000_000), profile: "atlas"))
         XCTAssertEqual(item.kind, .approval)

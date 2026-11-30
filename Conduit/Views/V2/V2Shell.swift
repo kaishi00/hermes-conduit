@@ -146,6 +146,9 @@ struct V2ShellContext: Equatable {
         /// aside for a chat's panel: the chat's column then spans the
         /// shell from its leading edge, so they're the chat screen's too.
         var foldHalves: WindowFold.Halves?
+        /// The window has a Duo's side status strip (`V2StatusStrip`): a
+        /// page pushed over a tab's root lays its toolbar out in it.
+        var hasStatusStrip = false
         /// Split, with a chat open beside this tab's list.
         var hasChatBeside = false
         /// The tab's list column shows chat rows: its list or a project's
@@ -205,6 +208,7 @@ struct V2ShellContext: Equatable {
 
     var listBesideByFold: Bool { values.listBesideByFold }
     var foldHalves: WindowFold.Halves? { values.foldHalves }
+    var hasStatusStrip: Bool { values.hasStatusStrip }
 
     var isSplit: Bool {
         get { values.isSplit }
@@ -1063,7 +1067,7 @@ struct V2Shell: View {
                 .onPreferenceChange(V2ChatPanelWantsFoldHalfKey.self) { wants in
                     if chatPanelWantsFoldHalf != wants { chatPanelWantsFoldHalf = wants }
                 }
-                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, isPickingProfile: isPickingProfile)))
+                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, isPickingProfile: isPickingProfile)))
         }
     }
 
