@@ -202,6 +202,12 @@ struct V2ConversationScreen: View {
     /// a panel in the other (issue 3593). The shell's reading, once it has
     /// set the list aside and this screen spans its width.
     private var foldHalves: WindowFold.Halves? { shell.foldHalves }
+    /// How far the title moves from the bar's centre to the chat's half,
+    /// half open as a book with a panel beside the chat; 0 otherwise.
+    private var titleFoldShift: CGFloat {
+        guard let foldHalves, showsSidePanel || showsWorkPanel else { return 0 }
+        return -(foldHalves.crease + foldHalves.trailing) / 2
+    }
     /// Half open as a book with the list beside: a panel takes its half.
     private var panelTakesFoldHalf: Bool { shell.listBesideByFold }
     /// As wide as the user dragged it, less on a window without the room;
@@ -803,6 +809,11 @@ struct V2ConversationScreen: View {
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatIsRecoveringConnection)
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatHidesBriefReconnect)
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatNeedsSignIn)
+                // The bar spans the window: half open as a book beside a
+                // panel, the title centres on the chat's half instead of
+                // standing on the crease (issue 3593).
+                .frame(maxWidth: titleFoldShift == 0 ? nil : max(120, (foldHalves?.leading ?? 0) - 120))
+                .offset(x: titleFoldShift)
             }
         }
         // The big button does something else: a live call stays one
