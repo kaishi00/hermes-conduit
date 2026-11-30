@@ -185,7 +185,8 @@ class WorkflowContractTests(unittest.TestCase):
         day behind and still outran 1200 s on Xcode 27 (2026-11-13), and a UI
         shard builds clean on a night with no smoke build from its Xcode. A cached Smoke build gets 1500 s:
         a near-full rebuild from main's cache outran 1200 s (#2830)."""
-        expr = "BUILD_TIMEOUT_SECS: ${{ steps.cache.outputs.cache-matched-key && '1500' || '1800' }}"
+        expr = ("BUILD_TIMEOUT_SECS: ${{ (steps.cache.outputs.cache-matched-key"
+                " || steps.cache-legacy.outputs.cache-matched-key) && '1500' || '1800' }}")
         self.assertIn(expr, self._job_text("smoke"))
         for job in ("unit", "timing", "ui"):
             self.assertIn('BUILD_TIMEOUT_SECS: "1800"', _job_text(NIGHTLY, job), job)
@@ -860,9 +861,15 @@ class WorkflowContractTests(unittest.TestCase):
         with the same path list (a different list is a different cache)."""
         text = self._job_text("smoke")
         _assert_cache_round_trip(self, text, "continue-on-error: true", "smoke", keys_script=True)
-        # The finished build's save, and the unfinished one's, with one path list.
-        self.assertEqual(3, text.count(CACHE_PATH))
+        # Both restores, the finished build's save and the unfinished one's,
+        # with one path list.
+        self.assertEqual(4, text.count(CACHE_PATH))
         self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", text)
+        # The old-layout restore runs only after the new keys matched nothing.
+        legacy = _step_text(text, "Restore an older build cache")
+        self.assertIn("steps.cache.outputs.cache-matched-key == ''", legacy)
+        self.assertIn("restore-keys: ${{ steps.cache-key.outputs.legacy-keys }}", legacy)
+        self.assertLess(text.index("id: cache\n"), text.index("id: cache-legacy"))
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
         self.assertIn("ci-normalize-mtimes.py", build)
         self.assertIn("IgnoreFileSystemDeviceInodeChanges", build)

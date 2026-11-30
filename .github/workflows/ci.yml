@@ -455,6 +455,23 @@ jobs:
           key: ${{ steps.cache-key.outputs.key }}
           restore-keys: ${{ steps.cache-key.outputs.restore-keys }}
 
+      - name: Restore an older build cache
+        # A PR's builds from before ci-build-cache-keys.py's layout, only when
+        # the restore above matched nothing: in one list, the PR's own old
+        # build would beat main's new push build (the PR's ref is searched
+        # with every key first). Goes once main has push builds.
+        id: cache-legacy
+        if: >-
+          steps.cache.outputs.cache-matched-key == ''
+          && steps.cache-key.outputs.legacy-keys != ''
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ci-derived-data
+            !ci-derived-data/Logs
+          key: ${{ steps.cache-key.outputs.key }}
+          restore-keys: ${{ steps.cache-key.outputs.legacy-keys }}
+
       - name: Install xcodegen
         run: brew install xcodegen
 
@@ -473,9 +490,9 @@ jobs:
           # 1200 s three times in a row (#2830).
           # A clean build (no cache from this Xcode yet, as after an Xcode
           # move) gets 1800: the first Xcode 27 build outran 1200 s (#2319).
-          BUILD_TIMEOUT_SECS: ${{ steps.cache.outputs.cache-matched-key && '1500' || '1800' }}
+          BUILD_TIMEOUT_SECS: ${{ (steps.cache.outputs.cache-matched-key || steps.cache-legacy.outputs.cache-matched-key) && '1500' || '1800' }}
           # Named in the build's timing notice, to explain a clean build.
-          BUILD_CACHE: ${{ steps.cache.outputs.cache-matched-key || format('none matching {0}', steps.cache-key.outputs.key) }}
+          BUILD_CACHE: ${{ steps.cache.outputs.cache-matched-key || steps.cache-legacy.outputs.cache-matched-key || format('none matching {0}', steps.cache-key.outputs.key) }}
         run: bash scripts/ci-hosted-build.sh
 
       - name: No back-deployed Date comparisons or strong framework loads in the build

@@ -20,8 +20,11 @@ build made on another base:
 
 A push restores its branch's newest push build, then an entry from before
 this layout (`<xcode>-<image>-`), so the first push after the change isn't a
-clean build; a PR tries that last too, until main has a push build. Drop the
-old-layout key once every image in use has one.
+clean build. A PR gets that old-layout key separately (legacy-keys), for a
+second restore only when the first matched nothing: in the same list, the
+PR's own old-layout build would beat main's new push build, since the PR's
+ref is searched with every key first. Drop the old-layout keys once every
+image in use has a push build.
 
 An unfinished build (its budget stopped it, no error in a source file) is
 saved as `<key>-unfinished-<attempt>`, which the same restore keys reach, so a
@@ -31,6 +34,13 @@ rerun goes on from it instead of compiling the same files again.
 import argparse
 import os
 import sys
+
+
+def legacy_keys(kind, xcode, image, event):
+    """A PR's old-layout restore keys, tried only after cache_keys' missed."""
+    if event != "pull_request":
+        return []
+    return [f"dd-v1-{kind}-{xcode}-{image or 'image'}-"]
 
 
 def cache_keys(kind, xcode, image, event, sha, base_sha=""):
@@ -46,9 +56,6 @@ def cache_keys(kind, xcode, image, event, sha, base_sha=""):
             f"{own}-",
             f"{root}-push-{image}-",
             f"{root}-push-",
-            # Entries saved before this layout, until main's first push
-            # build under it (see below).
-            f"{root}-{image}-",
         ]
     return f"{root}-push-{image}-{sha}", [
         f"{root}-push-{image}-",
@@ -73,9 +80,13 @@ def main(argv=None):
     except ValueError as error:
         print(f"::error::{error}", file=sys.stderr)
         return 2
-    lines = [f"key={key}", "restore-keys<<RESTORE_KEYS", *restore, "RESTORE_KEYS"]
+    legacy = legacy_keys(args.kind, args.xcode, args.image, args.event)
+    lines = [f"key={key}", "restore-keys<<RESTORE_KEYS", *restore, "RESTORE_KEYS",
+             f"legacy-keys={' '.join(legacy)}"]
     print(f"build cache key: {key}")
     print("restore keys, in order: " + ", ".join(restore))
+    if legacy:
+        print("then, only if those match nothing: " + ", ".join(legacy))
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as handle:

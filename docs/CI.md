@@ -116,7 +116,7 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   2026-11-29 #3545 and #3550 ran out of their budget five times that way
   while main's newer build went unused. A PR's restore keys name its base
   commit, then fall back to its base branch's push builds, and none matches
-  a PR build on another base. A build its budget stopped (resume included)
+  a PR build on another base. Builds saved before this layout are a second restore, for a PR only when the first matched nothing (in one list the PR's own old build would win again); a push keeps them as its last restore key. A build its budget stopped (resume included)
   with no error in a source file leaves `ci-lane/build/budget-stopped`, and
   Smoke saves that unfinished DerivedData as `<key>-unfinished-<attempt>`,
   which the same restore keys reach, so a rerun goes on from it instead of

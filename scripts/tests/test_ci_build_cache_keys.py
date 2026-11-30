@@ -18,11 +18,12 @@ IMG = "20261125.1"
 
 
 def restore(key, restore_keys, own, base):
-    """Which entry GitHub hands back. own and base: entry names, oldest first."""
+    """Which entry GitHub hands back. own and base: entry names, oldest first.
+    The key matches exactly, then as a prefix, before any restore key."""
     for ref in (own, base):
         if key in ref:
             return key
-        for prefix in restore_keys:
+        for prefix in (key, *restore_keys):
             matches = [entry for entry in ref if entry.startswith(prefix)]
             if matches:
                 return matches[-1]
@@ -69,12 +70,25 @@ class CacheKeyTests(unittest.TestCase):
         self.assertFalse([p for p in restore_keys if pr.startswith(p)])
         self.assertTrue(key.startswith(restore_keys[0]))
 
-    def test_a_pr_takes_an_old_layout_build_only_when_nothing_new_matches(self):
+    def test_a_prs_old_layout_build_is_a_second_restore_after_a_miss(self):
+        """In one list, the PR's own old-layout build would beat main's new
+        push build (CodeRabbit on #3565), so it is never in restore_keys."""
         legacy = f"dd-v1-full-{X}-{IMG}-old"
         main, _ = keys.cache_keys("full", X, IMG, "push", "base1")
         key, restore_keys = keys.cache_keys("full", X, IMG, "pull_request", "m2", "base2")
-        self.assertEqual(legacy, restore(key, restore_keys, own=[], base=[legacy]))
-        self.assertEqual(main, restore(key, restore_keys, own=[], base=[legacy, main]))
+        self.assertEqual(main, restore(key, restore_keys, own=[legacy], base=[main]))
+        self.assertIsNone(restore(key, restore_keys, own=[legacy], base=[]))
+        self.assertEqual(legacy, restore(key, keys.legacy_keys("full", X, IMG, "pull_request"),
+                                         own=[legacy], base=[]))
+        self.assertEqual([], keys.legacy_keys("full", X, IMG, "push"))
+
+    def test_a_rerun_takes_its_own_unfinished_build_over_a_newer_one(self):
+        """The key also matches as a prefix before the restore keys, so a
+        rerun's unfinished build wins over a newer push on the same base."""
+        key, restore_keys = keys.cache_keys("full", X, IMG, "pull_request", "m2", "base2")
+        newer, _ = keys.cache_keys("full", X, IMG, "pull_request", "m3", "base2")
+        unfinished = key + "-unfinished-1"
+        self.assertEqual(unfinished, restore(key, restore_keys, own=[unfinished, newer], base=[]))
 
     def test_another_xcode_never_matches(self):
         main, _ = keys.cache_keys("full", "27.3-18A1", IMG, "push", "base1")
@@ -106,8 +120,8 @@ class CacheKeyTests(unittest.TestCase):
             f"dd-v1-full-{X}-pr-b2-\n"
             f"dd-v1-full-{X}-push-{IMG}-\n"
             f"dd-v1-full-{X}-push-\n"
-            f"dd-v1-full-{X}-{IMG}-\n"
-            "RESTORE_KEYS\n", text)
+            "RESTORE_KEYS\n"
+            f"legacy-keys=dd-v1-full-{X}-{IMG}-\n", text)
 
 
 if __name__ == "__main__":
