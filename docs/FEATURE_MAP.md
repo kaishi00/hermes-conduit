@@ -4565,7 +4565,7 @@ chat opened in place (done: read through `onChatRuntime`, with that
 dashboard's plugin and profile) · group rooms, voice modes, the
 Watch and CarPlay (not needed: no context ring)
 
-**Desktop app:** has it: the ring from the start, and a new chat's ring and Context panel read the baseline (desktop#877; `desktop/src/renderer/src/state/context.ts` contextBaselinePath, `desktop/src/renderer/src/state/useChat.ts`, `desktop/src/renderer/src/components/Composer.tsx`, `desktop/src/renderer/src/components/ContextPanel.tsx`).
+**Desktop app:** has it: the ring from the start, and a new chat's ring and Context panel read the baseline, and a model pick drops the last model's (desktop#877, desktop#879; `desktop/src/renderer/src/state/context.ts` contextBaselinePath, `desktop/src/renderer/src/state/useChat.ts`, `desktop/src/renderer/src/components/Composer.tsx`, `desktop/src/renderer/src/components/ContextPanel.tsx`).
 
 **Code**
 - Ring: `Conduit/Views/Components/ComposerBar.swift` (ContextRingView, the activeSessionId task's refreshContextUsage)
