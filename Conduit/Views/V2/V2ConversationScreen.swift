@@ -209,7 +209,10 @@ struct V2ConversationScreen: View {
     /// A Duo's outer screen, this chat pushed over its tab: the toolbar
     /// stands in the status strip in the tabs' place (issue 3593).
     private var showsStripNeedsYouSlot: Bool {
-        shell.hasStatusStrip && !shell.isSplit && shell.isTabActive && appState.offersNeedsYouList
+        // Not gated on offersNeedsYouList: the screen doesn't redraw for the
+        // store, so another dashboard's first wait would miss it; with
+        // nothing waiting the count is 0 anyway.
+        shell.hasStatusStrip && !shell.isSplit && shell.isTabActive
     }
 
     /// How far the title moves from the bar's centre to the chat's half,
@@ -946,6 +949,12 @@ struct StripNeedsYou: ViewModifier {
             // its wait is on screen while it's open.
             .onChange(of: appState.activeRoomSurface?.room.roomID) { read() }
             .onChange(of: slot) { read() }
+            // The list covers the chat, as the chat's other sheets do: what
+            // comes in under it is read once it closes (#1579).
+            .onChange(of: showsList) { _, covered in
+                appState.chatCoveredBySheet = covered
+                if !covered { appState.clearShownChatNotifications() }
+            }
             .sheet(isPresented: $showsList) {
                 NeedsYouSheet(store: appState.needsYou)
                     .presentationDetents([.medium, .large])
