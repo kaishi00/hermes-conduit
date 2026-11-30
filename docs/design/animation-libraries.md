@@ -10,7 +10,7 @@ README); sizes and dates move, so check again before adopting one.
 
 | Library | Use it for | Where |
 | --- | --- | --- |
-| [Motion](https://github.com/motiondivision/motion) | Springs, enter and exit, layout and reorder animation, drag | Desktop (`motion/react`), website (vanilla `animate`) |
+| [Motion](https://github.com/motiondivision/motion) | Springs, enter and exit, layout and reorder animation, drag | Desktop (`motion/react`) |
 | [thinking-orbs](https://github.com/Schoolees/thinking-orbs) | A small state orb for working, connecting, searching, listening, composing | Desktop, ported natively to the phone and Watch |
 | [SVG Spinners](https://github.com/n3r4zzurr0/svg-spinners) | Copy one or two CSS-animated spinners as the house spinner | Desktop, website (copied SVG, no dependency) |
 
@@ -36,7 +36,7 @@ it, it's unmaintained, or its license doesn't fit.
   needed), drag and pan with velocity (most of what use-gesture does), exit
   animation through `AnimatePresence` (CSS can't animate something React
   unmounts), and `layout` animation for lists that reorder (what auto-animate
-  does), with one API on both the desktop and the website.
+  does), with one API across the desktop.
 - Its springs take `visualDuration` and `bounce`, the same two numbers as
   SwiftUI's `.spring(duration:bounce:)`. Shared motion tokens (one "panel"
   spring, one "list" spring) can then mean the same thing on the phone and the
@@ -84,7 +84,8 @@ it, it's unmaintained, or its license doesn't fit.
 - MIT. Active (v4.5, Nov 2026).
 - Strong timelines and SVG tools, framework-free.
 - Skip: it overlaps Motion, and using both means two animation APIs. It would
-  be the pick only for the website if Motion weren't used there.
+  be the pick only for the website, which needed no library at all (see
+  Website below).
 
 ### react-spring
 
@@ -162,12 +163,17 @@ it, it's unmaintained, or its license doesn't fit.
 
 ### Website
 
-- No build step and about 13 kB of plain JS (`assets/v2/site.js`). Motion's
-  vanilla `animate` and `inView`, vendored as one ESM file, would cover tour
-  transitions and scroll reveals without a bundler. The site's global
-  reduced-motion rule (`site.css`) already turns CSS animation off; JS
-  animation has to check `matchMedia('(prefers-reduced-motion: reduce)')`
-  itself.
+- Built in hermes-conduit-website#28 with no library: IntersectionObserver,
+  CSS transitions and the Web Animations API in `assets/v2/site.js` (a few
+  dozen lines, where Motion's vanilla build would have been a vendored file
+  to keep current; the desktop's panel motion, desktop#853, made the same
+  call). Each section's blocks ease in once as they scroll into view, a beat
+  apart, with what's on screen at load left alone; the whole app tour
+  crossfades between screens from the direction of the tab picked. Only
+  transform and opacity move. The site's global reduced-motion rule
+  (`site.css`) turns CSS animation off, and the JS checks
+  `matchMedia('(prefers-reduced-motion: reduce)')` itself, since that rule
+  doesn't stop Web Animations.
 
 ### Phone, Watch and CarPlay (native, no libraries)
 
