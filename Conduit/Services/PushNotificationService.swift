@@ -1011,6 +1011,16 @@ final class PushNotificationService: ObservableObject {
     var sendRegistrationUpdate: @MainActor (URLRequest) async throws -> (Data, URLResponse) = {
         try await URLSession.shared.data(for: $0)
     }
+    /// Asks the relay for its metadata (`GET /v1/meta`); tests answer it
+    /// instead.
+    var sendMetaRequest: @MainActor (URLRequest) async throws -> (Data, URLResponse) = {
+        try await URLSession.shared.data(for: $0)
+    }
+    /// Sends a new registration to the relay (`POST /v1/installations`);
+    /// tests answer it instead.
+    var sendRegistrationCreate: @MainActor (URLRequest) async throws -> (Data, URLResponse) = {
+        try await URLSession.shared.data(for: $0)
+    }
     private var deviceToken: String?
     private var tokenContinuation: CheckedContinuation<String, Error>?
     /// Registration proof: the relay pushes a one-time nonce to the device
@@ -1721,7 +1731,7 @@ final class PushNotificationService: ObservableObject {
         var status: Int?
         var fetched: RelayMetaInfo?
         var forgotten = false
-        if let (data, response) = try? await URLSession.shared.data(for: request) {
+        if let (data, response) = try? await sendMetaRequest(request) {
             status = (response as? HTTPURLResponse)?.statusCode
             if status == 200 { fetched = try? JSONDecoder().decode(RelayMetaInfo.self, from: data) }
             forgotten = Self.relayForgotCredential(status: status, data: data)
@@ -3497,10 +3507,10 @@ final class PushNotificationService: ObservableObject {
         let watchToken = ringingWatchVoIPToken
         let locationToken = relayLocationToken
         var body = RegistrationRequest(bundleID: bundleID, deviceToken: deviceToken, environment: "production", preferences: preferences, voipToken: voipToken, watchVoipToken: watchToken, locationToken: locationToken)
-        var (data, response) = try await URLSession.shared.data(for: jsonRequest(path: "/v1/installations", method: "POST", body: body))
+        var (data, response) = try await sendRegistrationCreate(jsonRequest(path: "/v1/installations", method: "POST", body: body))
         if Self.requiresTokenProof(response: response, data: data) {
             body.tokenProof = try await proveDeviceToken(deviceToken)
-            (data, response) = try await URLSession.shared.data(for: jsonRequest(path: "/v1/installations", method: "POST", body: body))
+            (data, response) = try await sendRegistrationCreate(jsonRequest(path: "/v1/installations", method: "POST", body: body))
         }
         try validate(response: response, data: data)
         let responseBody = try JSONDecoder().decode(RegistrationResponse.self, from: data)

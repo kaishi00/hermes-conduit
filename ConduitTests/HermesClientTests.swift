@@ -5700,6 +5700,58 @@ extension HermesClientTests {
         incoming.disconnect()
     }
 
+    /// Issue 3613 (#3611's rule): a queue verb's `profile` refusal that
+    /// answers after the socket went to another profile's client is recorded
+    /// there, and the resend goes out through it.
+    func testAQueueVerbsProfileRefusalAnsweringAfterAHandOffLandsOnTheNewHolder() async throws {
+        let (outgoing, socket, transport) = try await connectedForHandOff(profile: "work")
+        outgoing.setSessionAuthorityForTesting(true)
+        let count = socket.sentTexts.count
+        let cancel = Task<QueuedPromptReceipt, Error> { try await outgoing.cancelQueuedPrompt("sess-q", admissionID: "adm-2") }
+        await waitForSends(count + 1, on: socket)
+        guard socket.sentTexts.count > count else { return XCTFail("the verb was never sent") }
+        let first = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[count].utf8)) as? [String: Any])
+        XCTAssertEqual(first["method"] as? String, "prompt.cancel")
+        XCTAssertEqual((first["params"] as? [String: Any])?["profile"] as? String, "work")
+
+        // The socket goes to the next profile's client while the verb waits.
+        let incoming = makeClient(transport: transport, profile: "home")
+        XCTAssertTrue(outgoing.handOffSocket(to: incoming, carryingSessions: ["sess-q"]))
+
+        try deliverReply([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(first["id"] as? Int),
+            "error": ["code": 4001, "message": "invalid_params", "data": ["reason": "invalid_params"]],
+        ], on: socket)
+        await waitForSends(count + 2, on: socket)
+        guard socket.sentTexts.count > count + 1 else { return XCTFail("the verb wasn't resent") }
+        let again = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[count + 1].utf8)) as? [String: Any])
+        XCTAssertEqual(again["method"] as? String, "prompt.cancel")
+        XCTAssertNil((again["params"] as? [String: Any])?["profile"], "resent without the profile")
+        try deliverReply([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(again["id"] as? Int),
+            "result": ["admission_id": "adm-2", "status": "terminal", "outcome": "cancelled", "sequence": 2],
+        ], on: socket)
+        let receipt = try await awaitResult(of: cancel, "the cancel")
+        XCTAssertEqual(receipt.status, .terminal)
+
+        // Recorded on the client holding the socket: its next verb goes
+        // without the profile at once.
+        let next = socket.sentTexts.count
+        let cancelAgain = Task<QueuedPromptReceipt, Error> { try await incoming.cancelQueuedPrompt("sess-h", admissionID: "adm-4") }
+        await waitForSends(next + 1, on: socket)
+        guard socket.sentTexts.count > next else { return XCTFail("the next verb wasn't sent") }
+        let straight = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[next].utf8)) as? [String: Any])
+        XCTAssertNil((straight["params"] as? [String: Any])?["profile"], "no refused round trip on the new holder")
+        try deliverReply([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(straight["id"] as? Int),
+            "result": ["admission_id": "adm-4", "status": "terminal", "outcome": "cancelled", "sequence": 3],
+        ], on: socket)
+        _ = try await awaitResult(of: cancelAgain, "the second cancel")
+        XCTAssertEqual(socket.sentTexts.count, next + 1)
+        outgoing.disconnect()
+        incoming.disconnect()
+    }
+
     func testAHandedOnSocketCarriesTheNextProfilesRequestsAndEvents() async throws {
         let (outgoing, socket, transport) = try await connectedForHandOff()
         var outgoingEvents = 0

@@ -18,6 +18,7 @@ final class HeldDashboardRequests {
         let method: String
         let path: String
         var query: String? = nil
+        var body: Data? = nil
     }
 
     let bridge: DashboardTicketBridge
@@ -41,7 +42,8 @@ final class HeldDashboardRequests {
             self.sent.append(Sent(
                 method: request.httpMethod ?? "GET",
                 path: request.url?.path ?? "",
-                query: request.url?.query
+                query: request.url?.query,
+                body: request.httpBody
             ))
             return try await withCheckedThrowingContinuation { continuation in
                 self.waiting.append((request.url ?? URL(fileURLWithPath: "/"), continuation))
