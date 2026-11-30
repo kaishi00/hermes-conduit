@@ -1536,7 +1536,7 @@ extension BotModeTests {
         func bot(_ color: String?) -> BotProfile {
             BotProfile(name: "raiden", botTitle: nil, displayName: "Raiden", profileDescription: "", model: nil,
                        provider: nil, hasAvatar: true, isPinned: false, isHiddenByMeta: false,
-                       appearanceColor: color, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                       appearanceColor: color, canonicalSession: nil, lastActive: nil)
         }
         let glow = ProfileGlowRGB(red: 0.5, green: 0.2, blue: 0.8)
         XCTAssertEqual(AppState.botColor(bot("#00ff00"), glow: glow), glow.color, "the glow wins")
@@ -2214,7 +2214,7 @@ extension BotModeTests {
         func bot(_ name: String, _ lastActive: Double?, hidden: Bool = false) -> BotProfile {
             BotProfile(name: name, botTitle: nil, displayName: name, profileDescription: "", model: nil,
                        provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: hidden,
-                       appearanceColor: nil, canonicalSession: nil, lastActive: lastActive, lastPreview: nil)
+                       appearanceColor: nil, canonicalSession: nil, lastActive: lastActive)
         }
         let roster = [bot("atlas", 10), bot("rei", nil), bot("furina", 30), bot("kai", 50, hidden: true), bot("nia", nil)]
         XCTAssertEqual(V2VoiceButton.botsToCall(roster).map(\.name), ["furina", "atlas", "rei", "nia"])
@@ -2438,7 +2438,7 @@ extension BotModeTests {
         func bot(_ name: String, pinned: Bool = false) -> BotProfile {
             BotProfile(name: name, botTitle: nil, displayName: name, profileDescription: "", model: nil,
                        provider: nil, hasAvatar: false, isPinned: pinned, isHiddenByMeta: false,
-                       appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                       appearanceColor: nil, canonicalSession: nil, lastActive: nil)
         }
         let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -2158,7 +2158,7 @@ extension AppStateMultiDashboardTests {
             name: "helper", botTitle: nil, displayName: "Helper", profileDescription: "", model: nil, provider: nil,
             hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
             canonicalSession: BotCanonicalSession(id: "helper-chat", resolvedID: nil, lastActive: nil, preview: nil),
-            lastActive: nil, lastPreview: nil
+            lastActive: nil
         )
         XCTAssertTrue(appState.canDeleteBot(bot))
         let pin = PinnedReply(sessionID: "helper-1", message: ChatMessage(id: "a", role: .assistant, content: "Plan", timestamp: ""),
@@ -4161,7 +4161,7 @@ extension AppStateMultiDashboardTests {
             name: name, botTitle: title, displayName: name, profileDescription: "", model: nil, provider: nil,
             hasAvatar: hasAvatar, isPinned: false, isHiddenByMeta: false, appearanceColor: "#3366ff",
             canonicalSession: BotCanonicalSession(id: "stored-\(name)", resolvedID: nil, lastActive: 1_800_000_000, preview: "Done"),
-            lastActive: nil, lastPreview: nil
+            lastActive: nil
         )
         bot.botMeta = ["title": .string(title ?? name), "sections": .array([.object(["key": .string("work")])])]
         bot.botMetaRevision = 7

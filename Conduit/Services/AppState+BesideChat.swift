@@ -88,7 +88,11 @@ extension AppState {
     /// sent just before the chat was left, whose row is here already
     /// without Hermes' id: the same words with no reply after them yet are
     /// that row. The same words again after a reply are a new message.
-    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String) {
+    /// `anchor`, the chat's last row as the message's turn began, puts it
+    /// right after that row, ahead of the turn's rows that came since (a
+    /// message read from the stored rows after its turn started; with no
+    /// anchor, `fromStore` puts it first, as the chat was empty then).
+    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String, after anchor: String? = nil, fromStore: Bool = false) {
         guard let chat = keptChat(answering: sessionId), !eventBelongsToActiveSession(sessionId),
               text.contains(where: { !$0.isWhitespace }) else { return }
         // Its next message from the box goes where this one came.
@@ -110,8 +114,61 @@ extension AppState {
             author: nil
         )
         row.rowId = rowId
-        chat.state.messages.append(row)
+        if let anchor, let index = rows.lastIndex(where: { $0.id == anchor }) {
+            chat.state.messages.insert(row, at: index + 1)
+        } else if fromStore, anchor == nil {
+            // The chat was empty when the turn began: its message comes first.
+            chat.state.messages.insert(row, at: 0)
+        } else {
+            chat.state.messages.append(row)
+        }
         besideChatLive.moved(chat)
+    }
+
+    /// A turn began in the pane's chat, or a chat window's, that its
+    /// message box didn't send. Hermes announces no message for it (issue
+    /// 3553), so it's read from the chat's newest stored rows, as the open
+    /// chat reads it (`noteTurnStartedElsewhere(sessionID:)`), and shows as
+    /// an announced one would.
+    func noteTurnStartedElsewhere(inKeptChat chat: BackgroundChat, sessionID: String) {
+        guard let runtime = keptChatRuntime(for: chat) else { return }
+        let anchor = chat.state.messages.last?.id
+        let knownStoredID = chat.durableSessionID
+            ?? conversationIdentityIndex.durableID(forRuntime: sessionID, profile: chat.profile)
+        let storedID = knownStoredID ?? sessionID
+        let key = ObjectIdentifier(chat.state)
+        let read = UUID()
+        keptTurnElsewhereReads[key] = read
+        Task { @MainActor [weak self] in
+            defer { if self?.keptTurnElsewhereReads[key] == read { self?.keptTurnElsewhereReads[key] = nil } }
+            for delay in Self.turnElsewhereMessageReadDelays {
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, self.keptTurnElsewhereReads[key] == read, chat.isRunning, self.isKeptChat(chat) else { return }
+                let done: Bool = await self.actAcrossAwaits(onRuntime: runtime) {
+                    guard self.isConnected, let client = self.client else { return true }
+                    let outcome = await self.foregroundPersistedTailOutcome(
+                        sessionId: storedID, profile: chat.profile, using: self.dashboardTicketBridge
+                    )
+                    guard self.client === client, self.keptTurnElsewhereReads[key] == read,
+                          chat.isRunning, self.isKeptChat(chat) else { return true }
+                    switch outcome {
+                    case .failed:
+                        return false
+                    case .unavailable, .unsupportedTailContract:
+                        return true
+                    case .hydrated(let transcript):
+                        // A page echoing a session id must echo this chat's. A chat known
+                        // only by its runtime id takes the stored id Hermes resolves it to.
+                        if knownStoredID != nil, let resolved = transcript.resolvedSessionId,
+                           !chat.sessionIDs.union([storedID]).contains(resolved) { return true }
+                        guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
+                        self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor, fromStore: true)
+                        return true
+                    }
+                }
+                if done { return }
+            }
+        }
     }
 
     /// A message's whole words, spacing aside: two messages that only start

@@ -128,9 +128,18 @@ final class SettingsSearchTests: XCTestCase {
 
     func testACardTitledLikeAnotherOnItsPageLandsOnTheCardsAroundIt() {
         let results = SettingsSearch.cardResults(pageTitles: [.model: "Models"])
-        let endpointModels = results.filter { $0.label == AppLocalization.string("Models", table: .settings) && $0.place.count > 1 }
-        XCTAssertFalse(endpointModels.isEmpty)
-        XCTAssertTrue(endpointModels.allSatisfy { $0.anchors.first != $0.label })
+        let models = AppLocalization.string("Models", table: .settings)
+        let providers = AppLocalization.string("Providers", table: .settings)
+        let endpoint = AppLocalization.string("Custom endpoint")
+        let modelCards = results.filter { $0.id.hasPrefix("card:") && $0.label == models }
+        // The Providers card's Models lands on Providers; the endpoint's on
+        // Custom endpoint, the card that opens it, then Providers.
+        XCTAssertEqual(modelCards.first { $0.place.count == 2 }?.anchors, [providers])
+        XCTAssertEqual(modelCards.first { $0.place.count == 3 }?.anchors, [endpoint, providers])
+        // A shared title on a card with nothing around it keeps its own.
+        let helper = AppLocalization.string("Helper models", table: .bots)
+        let outerHelper = results.first { $0.id.hasPrefix("card:") && $0.label == helper && $0.place.count == 1 }
+        XCTAssertEqual(outerHelper?.anchors.first, helper)
     }
 
     func testEveryBuiltInPersonalityHasItsShownName() {

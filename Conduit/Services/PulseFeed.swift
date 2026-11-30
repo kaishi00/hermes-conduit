@@ -324,7 +324,7 @@ struct PulseCard: Equatable, Identifiable {
         let key = news as NSString
         if let cached = formattedNewsCache.object(forKey: key) { return cached.value }
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        let value = (try? AttributedString(markdown: news, options: options)) ?? AttributedString(news)
+        let value = (try? AttributedString(markdown: MarkdownTildes.escapingLone(news), options: options)) ?? AttributedString(news)
         formattedNewsCache.setObject(FormattedNews(value), forKey: key, cost: news.utf8.count)
         return value
     }

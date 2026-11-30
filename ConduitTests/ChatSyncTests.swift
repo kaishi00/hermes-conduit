@@ -1180,4 +1180,61 @@ final class ChatSyncTests: XCTestCase {
         let second = await pollWait(appState)
         XCTAssertEqual([first, second], [12, 24])
     }
+
+    // MARK: - A turn another device started (issue 3553)
+
+    private func row(_ id: String, _ role: MessageRole, _ text: String, rowId: Int? = nil) -> ChatMessage {
+        var message = ChatMessage(id: id, role: role, content: text, timestamp: "1")
+        message.rowId = rowId
+        return message
+    }
+
+    func testTheStoredMessageStartingATurnIsTheNewestRowWithWords() {
+        let stored = [
+            row("u1", .user, "Earlier", rowId: 1),
+            row("a1", .assistant, "Earlier reply", rowId: 2),
+            row("u2", .user, "From my phone", rowId: 3)
+        ]
+        XCTAssertEqual(AppState.storedMessageStartingTurn(stored)?.rowId, 3)
+        // Tool steps after it don't hide it.
+        XCTAssertEqual(AppState.storedMessageStartingTurn(stored + [row("t1", .tool, "")])?.rowId, 3)
+        // A reply after the newest message: this turn's message isn't stored yet.
+        XCTAssertNil(AppState.storedMessageStartingTurn(Array(stored.prefix(2))))
+        XCTAssertNil(AppState.storedMessageStartingTurn(stored + [row("a2", .assistant, "Reply", rowId: 4)]))
+        // A stored message with no words isn't one.
+        XCTAssertNil(AppState.storedMessageStartingTurn([row("u", .user, "  ", rowId: 5)]))
+        // A message Hermes hasn't numbered isn't a stored one.
+        XCTAssertNil(AppState.storedMessageStartingTurn([row("u", .user, "Live only")]))
+        XCTAssertNil(AppState.storedMessageStartingTurn([]))
+    }
+
+    func testAnotherDevicesMessageIsDrawnWhereItsTurnBegan() {
+        let shown = [
+            row("u1", .user, "Earlier", rowId: 1),
+            row("a1", .assistant, "Earlier reply", rowId: 2),
+            row("think", .reasoning, "Thinking about it")
+        ]
+        let message = row("u3", .user, "From my phone", rowId: 3)
+        // The reasoning card came with the turn: the message goes above it.
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: shown, after: "a1"), .insert(2))
+        // A chat empty as the turn began: above everything the turn drew.
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: [row("think", .reasoning, "Hm")], after: nil), .insert(0))
+        // An anchor no longer drawn puts it at the end.
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: shown, after: "gone"), .insert(3))
+    }
+
+    func testAnotherDevicesMessageIsNeverDrawnTwice() {
+        let message = row("u3", .user, "From my phone", rowId: 3)
+        let drawn = [row("a1", .assistant, "Earlier reply", rowId: 2), message]
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: drawn, after: "a1"), .shown)
+        // A stored row older than one the chat already draws isn't this turn's.
+        let newer = [row("a4", .assistant, "Later reply", rowId: 4)]
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: newer, after: "a4"), .notYet)
+        // The chat's own latest message, drawn before Hermes numbered it, takes the id.
+        let sentHere = [row("a1", .assistant, "Earlier reply", rowId: 2), row("local", .user, "From  my phone")]
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: sentHere, after: "local"), .adopt(1))
+        // The same words after a reply are a new message.
+        let answered = sentHere + [row("a2", .assistant, "Sure")]
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: answered, after: "a2"), .insert(3))
+    }
 }

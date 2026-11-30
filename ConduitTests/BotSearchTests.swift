@@ -8,7 +8,7 @@ final class BotSearchTests: XCTestCase {
     private func bot(_ name: String, title: String? = nil, display: String = "") -> BotProfile {
         BotProfile(name: name, botTitle: title, displayName: display, profileDescription: "", model: nil,
                    provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-                   appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil)
+                   appearanceColor: nil, canonicalSession: nil, lastActive: nil)
     }
 
     func testEmptyQueryMatchesEveryBot() {

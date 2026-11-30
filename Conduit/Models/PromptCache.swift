@@ -71,7 +71,8 @@ enum PromptCacheState {
     /// Whole minutes left ("4 min", "1 hr, 5 min"), and "<1 min" in the last
     /// one: Hermes' rule, in the App Language.
     static func timeLeft(_ warmUntil: Double, now: Date = Date()) -> String {
-        let remaining = Int(warmUntil - now.timeIntervalSince1970)
+        // Clamped as a Double: Int() traps on a huge value.
+        let remaining = Int(min(max(0, warmUntil - now.timeIntervalSince1970), 365 * 86_400))
         let formatter = DateComponentsFormatter()
         formatter.unitsStyle = .abbreviated
         var calendar = Calendar.current
@@ -80,7 +81,7 @@ enum PromptCacheState {
         formatter.maximumUnitCount = 2
         formatter.allowedUnits = [.hour, .minute]
         guard remaining >= 60 else { return "<" + (formatter.string(from: 60) ?? "1m") }
-        return formatter.string(from: TimeInterval(remaining / 60 * 60)) ?? ""
+        return formatter.string(from: TimeInterval(remaining / 60 * 60)) ?? formatter.string(from: 60) ?? "1m"
     }
 
     /// The clock time it goes cold, in the App Language.

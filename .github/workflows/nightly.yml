@@ -518,16 +518,18 @@ jobs:
         # it on every push to main, so the night's main is usually an exact
         # hit (restore only: smoke saves it). Clean, three UI shards building
         # beside the unit shards and timing repeats took 1650-2100 s on Xcode
-        # 27, and two outran the 1800 s budget (2026-11-20).
+        # 27, and two outran the 1800 s budget (2026-11-20). The same keys
+        # as smoke's push (scripts/ci-build-cache-keys.py).
         id: cache-key
+        env:
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           kind=full
           xcode=$(xcodebuild -version | awk 'NR==1 {v=$2} /Build version/ {b=$3} END {print v "-" b}')
-          prefix="dd-v1-$kind-$xcode-${ImageVersion:-image}"
-          echo "build cache: $prefix (runner image ${ImageOS:-?} ${ImageVersion:-?})"
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "xcode-prefix=dd-v1-$kind-$xcode" >> "$GITHUB_OUTPUT"
+          echo "runner image ${ImageOS:-?} ${ImageVersion:-?}"
+          python3 scripts/ci-build-cache-keys.py --kind "$kind" --xcode "$xcode" \
+            --image "${ImageVersion:-image}" --event push --sha "$SHA"
 
       - name: Restore the build cache
         id: cache
@@ -536,10 +538,8 @@ jobs:
           path: |
             ci-derived-data
             !ci-derived-data/Logs
-          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.sha }}
-          restore-keys: |
-            ${{ steps.cache-key.outputs.prefix }}-
-            ${{ steps.cache-key.outputs.xcode-prefix }}-
+          key: ${{ steps.cache-key.outputs.key }}
+          restore-keys: ${{ steps.cache-key.outputs.restore-keys }}
 
       - name: Install xcodegen
         run: brew install xcodegen
@@ -554,7 +554,7 @@ jobs:
           # budget, as in PR CI (#2319).
           BUILD_TIMEOUT_SECS: "1800"
           # Named in the build's timing notice, to explain a clean build.
-          BUILD_CACHE: ${{ steps.cache.outputs.cache-matched-key || format('none saved under {0}', steps.cache-key.outputs.prefix) }}
+          BUILD_CACHE: ${{ steps.cache.outputs.cache-matched-key || format('none matching {0}', steps.cache-key.outputs.key) }}
         run: bash scripts/ci-hosted-build.sh
 
       - name: Run this shard's UI classes

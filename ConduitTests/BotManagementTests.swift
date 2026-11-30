@@ -185,12 +185,12 @@ extension BotModeTests {
         let teammate = BotProfile(
             name: "atlas", botTitle: nil, displayName: "", profileDescription: "Research",
             model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
-            appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil
+            appearanceColor: nil, canonicalSession: nil, lastActive: nil
         )
         let hidden = BotProfile(
             name: "ops-internal", botTitle: nil, displayName: "", profileDescription: "",
             model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: true,
-            appearanceColor: nil, canonicalSession: nil, lastActive: nil, lastPreview: nil
+            appearanceColor: nil, canonicalSession: nil, lastActive: nil
         )
         let custom = BotSoul.compose(
             name: "nova", title: "", description: "", customSoul: "You are Nova.",
@@ -507,7 +507,7 @@ extension BotModeTests {
         var source = BotProfile(
             name: "scout", botTitle: "Trip Scout", displayName: "", profileDescription: "Finds trips",
             model: nil, provider: nil, hasAvatar: true, isPinned: true, isHiddenByMeta: false,
-            appearanceColor: "blue", canonicalSession: nil, lastActive: nil, lastPreview: nil
+            appearanceColor: "blue", canonicalSession: nil, lastActive: nil
         )
         source.botMeta = [
             "title": .string("Trip Scout"), "color": .string("blue"),

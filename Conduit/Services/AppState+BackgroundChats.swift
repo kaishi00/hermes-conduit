@@ -624,6 +624,8 @@ extension AppState {
             // The chat on screen saves its own copy, once its open lands.
             let wasRunning = chat.isRunning
             act(on: chat) { applyLeftChatEvent(event, sessionID: id) }
+            // Its turn's end ends its message read here too (issue 3553).
+            if wasRunning, !chat.isRunning { keptTurnElsewhereReads[ObjectIdentifier(chat.state)] = nil }
             // A chat window still drawing it while its open lands (Open in
             // Main Window) reads its turn from the notice: a turn ending
             // now, or an open that fails, leaves its box current (#3180).
@@ -648,6 +650,10 @@ extension AppState {
             // A turn sent from its message box has a Live Activity too.
             LiveTurnActivities.shared?.observe(event, sessionID: id)
             noteKeptChatEvent(chat, sessionID: id)
+            // A turn its message box didn't send: its message is read in (issue 3553).
+            if case .messageStart = event, !wasRunning { noteTurnStartedElsewhere(inKeptChat: chat, sessionID: id) }
+            // A turn's end ends its read, so it never draws the next turn's message.
+            if wasRunning, !chat.isRunning { keptTurnElsewhereReads[ObjectIdentifier(chat.state)] = nil }
         }
         // Saved as its turn ends, and again for a completion that lands
         // after the turn's end (sessionBusy came first), whose final row

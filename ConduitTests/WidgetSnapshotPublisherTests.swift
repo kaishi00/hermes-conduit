@@ -184,7 +184,7 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
         let bot = BotProfile(name: "coder", botTitle: nil, displayName: "Coder", profileDescription: "", model: nil,
                              provider: nil, hasAvatar: false, isPinned: true, isHiddenByMeta: false, appearanceColor: nil,
                              canonicalSession: BotCanonicalSession(id: "bot-chat", resolvedID: nil, lastActive: 9, preview: nil),
-                             lastActive: nil, lastPreview: nil)
+                             lastActive: nil)
         // A workstream's tip after a branch, found by its lineage root.
         var branched = chat("tip", "coder")
         branched.lineageRootId = "work"

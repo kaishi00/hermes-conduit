@@ -4043,166 +4043,166 @@
         }
       }
     },
-    "Notifications name the chat and profile and show what Hermes said." : {
+    "Notifications name the chat, project, scheduled job or workstream they come from, and the bot, and show what Hermes said." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mitteilungen nennen Chat und Profil und zeigen, was Hermes gesagt hat."
+            "value" : "Mitteilungen nennen den Chat, das Projekt, den geplanten Job oder den Arbeitsstrang, aus dem sie kommen, und den Bot, und zeigen, was Hermes gesagt hat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las notificaciones indican el chat y el perfil y muestran lo que dijo Hermes."
+            "value" : "Las notificaciones indican el chat, proyecto, tarea programada o flujo de trabajo del que vienen, y el bot, y muestran lo que dijo Hermes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les notifications indiquent la discussion et le profil et montrent ce que Hermes a dit."
+            "value" : "Les notifications indiquent la discussion, le projet, la tâche planifiée ou le chantier d’où elles viennent, et le bot, et montrent ce que Hermes a dit."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pemberitahuan menyebut obrolan dan profil serta menampilkan ucapan Hermes."
+            "value" : "Pemberitahuan menyebut obrolan, proyek, tugas terjadwal, atau alur kerja asalnya, serta bot-nya, dan menampilkan ucapan Hermes."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le notifiche indicano la chat e il profilo e mostrano ciò che ha detto Hermes."
+            "value" : "Le notifiche indicano la chat, il progetto, l’attività pianificata o il flusso di lavoro da cui arrivano, e il bot, e mostrano ciò che ha detto Hermes."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知にはチャットとプロファイル、Hermes の発言が表示されます。"
+            "value" : "通知には送信元のチャット、プロジェクト、スケジュールされたジョブ、またはワークストリームとボット、そして Hermes の発言が表示されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "알림에 채팅과 프로필, Hermes가 한 말이 표시됩니다."
+            "value" : "알림에 보낸 곳(채팅, 프로젝트, 예약된 작업 또는 워크스트림)과 봇, 그리고 Hermes가 한 말이 표시됩니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Powiadomienia podają czat i profil oraz pokazują, co powiedział Hermes."
+            "value" : "Powiadomienia podają czat, projekt, zaplanowane zadanie lub wątek pracy, z którego pochodzą, oraz bota i pokazują, co powiedział Hermes."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As notificações mostram o chat, o perfil e o que o Hermes disse."
+            "value" : "As notificações mostram o chat, projeto, tarefa agendada ou fluxo de trabalho de onde vêm, o bot e o que o Hermes disse."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Уведомления называют чат и профиль и показывают, что сказал Hermes."
+            "value" : "Уведомления называют чат, проект, задание по расписанию или рабочий поток, откуда они пришли, и бота, и показывают, что сказал Hermes."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bildirimler sohbeti ve profili gösterir, Hermes'in söylediklerini de gösterir."
+            "value" : "Bildirimler geldikleri sohbeti, projeyi, zamanlanmış görevi veya iş akışını ve botu gösterir, Hermes’in söylediklerini de gösterir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知会显示聊天、配置文件以及 Hermes 说了什么。"
+            "value" : "通知会显示来自哪个聊天、项目、定时任务或工作流，以及机器人和 Hermes 说了什么。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知會顯示聊天、設定檔以及 Hermes 說了什麼。"
+            "value" : "通知會顯示來自哪個聊天、專案、排程工作或工作流程，以及機器人和 Hermes 說了什麼。"
           }
         }
       }
     },
-    "Notifications name the chat and profile, without what Hermes said." : {
+    "Notifications name the chat, project, scheduled job or workstream they come from, and the bot, without what Hermes said." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mitteilungen nennen Chat und Profil, ohne das, was Hermes gesagt hat."
+            "value" : "Mitteilungen nennen den Chat, das Projekt, den geplanten Job oder den Arbeitsstrang, aus dem sie kommen, und den Bot, ohne das, was Hermes gesagt hat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las notificaciones indican el chat y el perfil, sin lo que dijo Hermes."
+            "value" : "Las notificaciones indican el chat, proyecto, tarea programada o flujo de trabajo del que vienen, y el bot, sin lo que dijo Hermes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les notifications indiquent la discussion et le profil, sans ce que Hermes a dit."
+            "value" : "Les notifications indiquent la discussion, le projet, la tâche planifiée ou le chantier d’où elles viennent, et le bot, sans ce que Hermes a dit."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pemberitahuan menyebut obrolan dan profil, tanpa isi ucapan Hermes."
+            "value" : "Pemberitahuan menyebut obrolan, proyek, tugas terjadwal, atau alur kerja asalnya, serta bot-nya, tanpa isi ucapan Hermes."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le notifiche indicano la chat e il profilo, senza ciò che ha detto Hermes."
+            "value" : "Le notifiche indicano la chat, il progetto, l’attività pianificata o il flusso di lavoro da cui arrivano, e il bot, senza ciò che ha detto Hermes."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知にはチャットとプロファイルが表示されますが、Hermes の発言は表示されません。"
+            "value" : "通知には送信元のチャット、プロジェクト、スケジュールされたジョブ、またはワークストリームとボットが表示されますが、Hermes の発言は表示されません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "알림에 채팅과 프로필이 표시되며, Hermes가 한 말은 표시되지 않습니다."
+            "value" : "알림에 보낸 곳(채팅, 프로젝트, 예약된 작업 또는 워크스트림)과 봇이 표시되며, Hermes가 한 말은 표시되지 않습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Powiadomienia podają czat i profil, bez tego, co powiedział Hermes."
+            "value" : "Powiadomienia podają czat, projekt, zaplanowane zadanie lub wątek pracy, z którego pochodzą, oraz bota, bez tego, co powiedział Hermes."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As notificações mostram o chat e o perfil, sem o que o Hermes disse."
+            "value" : "As notificações mostram o chat, projeto, tarefa agendada ou fluxo de trabalho de onde vêm, e o bot, sem o que o Hermes disse."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Уведомления называют чат и профиль, но не показывают, что сказал Hermes."
+            "value" : "Уведомления называют чат, проект, задание по расписанию или рабочий поток, откуда они пришли, и бота, но не показывают, что сказал Hermes."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bildirimler sohbeti ve profili gösterir, Hermes'in söylediklerini göstermez."
+            "value" : "Bildirimler geldikleri sohbeti, projeyi, zamanlanmış görevi veya iş akışını ve botu gösterir, Hermes’in söylediklerini göstermez."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知会显示聊天和配置文件，但不显示 Hermes 说了什么。"
+            "value" : "通知会显示来自哪个聊天、项目、定时任务或工作流，以及机器人，但不显示 Hermes 说了什么。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知會顯示聊天和設定檔，但不顯示 Hermes 說了什麼。"
+            "value" : "通知會顯示來自哪個聊天、專案、排程工作或工作流程，以及機器人，但不顯示 Hermes 說了什麼。"
           }
         }
       }
