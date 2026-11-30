@@ -1439,6 +1439,47 @@ and the Watch (their taps come from UIKit and SwiftUI on the main thread)
 
 **Checked:** 2026-11-29, #3528 (the Watch also reaches the group's dashboards that sign in on their own; gap reworded); 2026-11-29, #3527 (the Watch calls other combined dashboards' bots in place; its gap narrowed); 2026-11-29, #3523 (the Watch pass, Eric's pick B: the Watch's Home lists the bots with their pictures and its call screen shows the bot's face in a state ring, as here; Starting a call has the rulings; the far bots gap moved there); 2026-11-29, #3520 (the Voice tab's agent rows show the agents' pictures); 2026-11-29, #3513 (#3511's reviews: the Watch picture gap recorded; the far dashboard's picture change, the release on a picture-less icon and the reconnect waits tested); 2026-11-29, #3511 (#3510's reviews: a picture-less icon lets the kept picture go; the far agent's picture and the reconnect fence tested without timing); 2026-11-29, #3510 (the agent's picture in a state ring on the voice screen, the orb without a picture file; tested); 2026-11-29, #3505 (from #3496's review: a delayed tab selection left from an earlier connection no longer clears the new connection's); 2026-11-29, #3496 (CarPlay redesign B: a tab bar home taking turns with the voice screen as the root template, so no ✕ and no flash on Mute; Chats first with Choose a chat first on, Browse and End to the first tab; no top bar, the More and Shortcuts grids gone; a far agent's chats backoff now starts over with another agent or the car leaving, the list no longer closes; tested); 2026-11-26, #3346 (from #3346's reviews: with no backoff armed and no read on its way, a far list that isn't read, its roster read failed after one landed, is asked for again; tested); 2026-11-26, #3346 (issue 3324: a far agent's chats backoff ends once a read of its profile lands, starts over for another agent and when the list closes; tested through `farChatsLoader` and `farChatsRetryWait`); 2026-11-23, #3146 (#3143: a far agent's profile its dashboard's read didn't list counts as unread); 2026-11-22, #3135 (#3133's review: a far agent's list stays loading and retries while its own profile's read failed); 2026-11-22, #3133 (a far agent's chat list placeholder and retry, its voice mode marker, a mode change an End doesn't call off); 2026-11-04, #1733 (every CarPlay template handler runs on the main thread).
 
+## A call's level bars
+
+What a call shows of its state: on the phone's V2 shell (the default), thin
+level bars in an arch over a soft glow, blue while connecting or listening,
+gold while the assistant speaks, grey when muted or idle, red on failure. No
+engine shares a playback level, so they ripple with the phase; Classic voice
+lifts them with the microphone while it listens. The legacy (V2 off) call
+screen draws the liquid glass orb instead (Liquid Orb Editor's Siri shader,
+MIT, vendored with its license), as does the call sheet's transcript view,
+small and still.
+
+**Siblings:** the phone's call screen, every live mode (done: thirty bars) ·
+Classic voice's sheet (done: the same bars, with the mic) · the minimised
+call bar (done: five bars, no glow) · the legacy call screen and the
+transcript view (the orb, see Rulings) · CarPlay (not needed: pre-drawn
+artwork, see CarPlayVoiceArtwork) · the Watch (not needed: its call face draws
+neither) · a call from Hermes (done: it opens the same call screen; the
+desktop's ring keeps its own card until answered) · Settings › Voice ›
+Animate the call orb (done on both: it holds the bars and the orb still) ·
+Text: the desktop's switch caption, in every language (done)
+
+**Desktop app:** has it: the call bar of every voice mode draws twelve of the phone's bars, rising with your microphone while it listens, and Settings › Voice › Animate the call orb (desktop#889).
+
+**Code**
+- The bars: `Conduit/Views/LiveVoiceCallSheet.swift` (V2CallLevelBars, v2Stage; LiveVoiceOrb.motion gives their motion), `Conduit/Views/MinimisedLiveVoiceBar.swift`, `Conduit/Views/VoiceConversationSheet.swift` (Classic, with the mic); desktop `desktop/src/renderer/src/state/callLevel.ts`, drawn by `desktop/src/renderer/src/components/CallLevelBars.tsx` in `desktop/src/renderer/src/components/VoiceCall.tsx` and `desktop/src/renderer/src/components/MicLevelBars.tsx`
+- The orb: `Conduit/Views/LiquidOrb/LiquidOrb.metal` (editor commit 8d1736e), `Conduit/Views/LiquidOrb/LiquidOrbView.swift`, LiveVoiceOrb in `Conduit/Views/LiveVoiceCallSheet.swift`
+- Motion and power: `Conduit/Voice/VoiceTypes.swift` (LiveVoiceOrbPower)
+- The switch: `Conduit/Views/VoiceSettingsView.swift`; desktop `desktop/src/renderer/src/components/VoiceModeSettings.tsx`
+- Tests: `ConduitTests/AppStateVoiceCapabilityTests.swift` (LiveVoiceOrb motion and look, LiveVoiceOrbPower, the orb's speech swell and shader), desktop `desktop/test/callLevel.test.ts`
+
+**Rulings**
+- Both apps draw what the phone's default shell draws: the level bars, in the same colours, arch and motion per phase. The desktop took the bars rather than a WebGL port of the orb, since V2 replaced the orb on the phone's call screen (2026-11-30, desktop#889; the port is #884's history).
+- The bars and the orb hold still under Reduce Motion, with Animate the call orb off, and on a phone running hot; the orb spends 60 frames a second only while speaking, 30 otherwise (#432).
+- Where the call has the microphone's level, the bars rise with it while listening: Classic on the phone, every mode on the desktop, whose call bar always showed it heard you (desktop#545).
+- Hidden from screen readers: the status words beside them say the same.
+
+**Open gaps**
+- Animate the call orb names the orb, though on V2 it holds the bars.
+
+**Checked:** 2026-11-30, #3575 (new entry: the phone's bars and orb, the desktop's bars in desktop#889)
+
 ## Voice in the chats list
 
 What voice leaves in the chats lists: saved calls, the chats calls were kept
@@ -8718,7 +8759,7 @@ capability pages' loading row (done, see Plugin catalog: browse and install)
 on the phone: its banner keeps its words; the desktop's rail tile draws a
 connecting orb) · CarPlay's Thinking artwork (gap: still frames could replace
 the cycling dots) · the Watch (gap: the port runs there, not drawn yet) · calls
-(not needed: a call keeps its liquid orb) · group rooms (not needed: a room's
+(not needed: a call shows its level bars, see A call's level bars) · group rooms (not needed: a room's
 "Talking now" dot stays) · the notifier (not needed: the plugin already sends
 the step and its category) · Text: the loading row's two strings, in every
 language (done)
@@ -8739,7 +8780,7 @@ language (done)
 **Open gaps**
 - CarPlay's Thinking artwork and the Watch don't draw orbs yet.
 
-**Checked:** 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
+**Checked:** 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
 
 ## Steps in a turn
 

@@ -161,11 +161,10 @@ it, it's unmaintained, or its license doesn't fit.
   (`reply-breath`), and the rail's reconnecting mark. A small thinking orb
   could replace the sweep and the breathing mark, with the state named for
   screen readers.
-- **Call orb**: `.voice-call-orb` is a CSS circle that pulses and scales,
-  while the phone's call orb is the liquid glass shader in
-  `Conduit/Views/LiquidOrb/`. The same shader's editor runs on the web, so
-  porting it to WebGL gives the desktop the phone's orb. That is a better
-  match than thinking-orbs for calls.
+- **Call level**: the phone's V2 call screen draws level bars
+  (`V2CallLevelBars`), not the liquid glass orb, which only the legacy shell
+  still shows. The desktop's call bar draws the same bars (desktop#889), so
+  the two apps match; see the feature map entry A call's level bars.
 - **Spinners**: the `spin` keyframe is used in several places; one copied SVG
   spinner keeps them alike.
 
