@@ -1476,7 +1476,7 @@ Text: the switch and its caption, in every language (done)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-30, #XXXX (new entry: the desktop draws the phone's shader, desktop#884)
+**Checked:** 2026-11-30, #3575 (new entry: the desktop draws the phone's shader, desktop#884)
 
 ## Voice in the chats list
 
