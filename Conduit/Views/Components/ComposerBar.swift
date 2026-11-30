@@ -3244,6 +3244,9 @@ struct ComposerBar: View {
         }
         let providers = dropped.filter { !WorkspaceDrag.isEntry($0) }
         guard !providers.isEmpty else { return }
+        // The cursor goes in the field, so typing goes with the files, as a
+        // Folder drop's path does (desktop#932).
+        isFocused = true
         let limitMegabytes = attachmentLimitMegabytes
         let files = providers.filter { !AttachmentDrop.isFolder($0) }
         let hasFolders = files.count < providers.count

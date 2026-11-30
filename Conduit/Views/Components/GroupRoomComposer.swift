@@ -1045,6 +1045,8 @@ struct GroupRoomComposer: View {
     }
 
     private func importPhotos(_ items: [PhotosPickerItem]) {
+        // The cursor goes in the field, so typing goes with the files (desktop#932).
+        isFocused = true
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
         let roomID = surface?.room.roomID
         Task {

@@ -25,11 +25,25 @@ struct ChatReadLedger: Codable, Equatable {
     var seenCounts: [String: [String: Int]] = [:]
     /// profile → durable ids the user marked unread on this device.
     var markedUnread: [String: [String]] = [:]
+    /// profile → durable id → when the user last had the chat on screen
+    /// (seconds since 1970). With the host's time of the chat's newest row
+    /// it shows, a count that grew only by hidden rows stays read (#3594).
+    var seenTimes: [String: [String: TimeInterval]] = [:]
 
     /// Upper bound on remembered watermarks per profile. Past it, entries for
     /// conversations missing from the current listing are dropped; they
     /// reseed as read if they come back, which is the safe default.
     static let maxSeenCountsPerProfile = 2_000
+}
+
+extension ChatReadLedger {
+    /// A ledger saved before a field existed reads it as empty.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        seenCounts = try container.decodeIfPresent([String: [String: Int]].self, forKey: .seenCounts) ?? [:]
+        markedUnread = try container.decodeIfPresent([String: [String]].self, forKey: .markedUnread) ?? [:]
+        seenTimes = try container.decodeIfPresent([String: [String: TimeInterval]].self, forKey: .seenTimes) ?? [:]
+    }
 }
 
 struct ChatReadState: Equatable {
@@ -102,6 +116,18 @@ struct ChatReadState: Equatable {
     /// dashboard) on the host had the chat, in host time (notifier plugin
     /// 0.12+). Runtime only: the host keeps the record and is asked again.
     private(set) var desktopSeenThrough: [String: [String: TimeInterval]] = [:]
+
+    /// What the host said about a chat's rows when the listing counted
+    /// `count` of them: when the newest row the chat shows landed (host
+    /// time), or nil when it shows none (notifier plugin 0.214+).
+    struct LastVisible: Equatable {
+        var count: Int
+        var at: TimeInterval?
+    }
+
+    /// profile → durable id → `LastVisible`. Runtime only: asked again for
+    /// a chat whose count moves.
+    private(set) var lastVisible: [String: [String: LastVisible]] = [:]
 
     init(ledger: ChatReadLedger = ChatReadLedger()) {
         self.ledger = ledger
@@ -195,7 +221,44 @@ struct ChatReadState: Equatable {
         if ledger.markedUnread[profile]?.contains(id) == true { return true }
         guard let count = session.messageCount,
               let seen = ledger.seenCounts[profile]?[id] else { return false }
-        return count > seen
+        return count > seen && !onlyHiddenRowsSinceSeen(session, profile: profile)
+    }
+
+    /// Whether every row added since the user last had the chat is one the
+    /// chat doesn't show: a workstream's wake, a silence marker, a
+    /// background turn's tool rows, a compaction's summary (#3594). Needs
+    /// the host's answer for the count listed now and the time it was seen.
+    func onlyHiddenRowsSinceSeen(_ session: SessionSummary, profile: String) -> Bool {
+        let id = Self.durableID(for: session)
+        guard let count = session.messageCount,
+              let entry = lastVisible[profile]?[id], entry.count == count,
+              let seenAt = ledger.seenTimes[profile]?[id] else { return false }
+        guard let visibleAt = entry.at else { return true }
+        return visibleAt <= seenAt + Self.activityClockSlack
+    }
+
+    /// Chats whose listed count is past what the user saw and that the host
+    /// hasn't been asked about at this count: the ones `lastVisible` can
+    /// keep read. Only those whose seen time is known.
+    func needsLastVisible(_ sessions: [SessionSummary], profile: String) -> [SessionSummary] {
+        sessions.filter { session in
+            let id = Self.durableID(for: session)
+            guard let count = session.messageCount, let seen = ledger.seenCounts[profile]?[id], count > seen,
+                  ledger.seenTimes[profile]?[id] != nil,
+                  ledger.markedUnread[profile]?.contains(id) != true else { return false }
+            return lastVisible[profile]?[id]?.count != count
+        }
+    }
+
+    /// Folds in the host's answer (durable id → `LastVisible`).
+    mutating func recordLastVisible(_ values: [String: LastVisible], profile: String) {
+        var current = lastVisible[profile] ?? [:]
+        for (id, value) in values { current[id] = value }
+        if current.count > ChatReadLedger.maxSeenCountsPerProfile {
+            let listed = Set(ledger.seenCounts[profile]?.keys.map { $0 } ?? [])
+            current = current.filter { listed.contains($0.key) }
+        }
+        if lastVisible[profile] != current { lastVisible[profile] = current }
     }
 
     /// The latest time Desktop had this conversation, under any of its ids.
@@ -244,6 +307,10 @@ struct ChatReadState: Equatable {
                    let activity = session.lastActivityAt, activity <= watermark {
                     counts[id] = max(count, counts[id] ?? 0)
                 }
+                // Only rows the chat doesn't show came in since it was seen.
+                if onlyHiddenRowsSinceSeen(session, profile: profile) {
+                    counts[id] = max(count, counts[id] ?? 0)
+                }
                 // Desktop had the chat when its latest activity landed, so
                 // everything in it was on a screen. Both times are the host's.
                 if let seenThrough = desktopSeenTime(for: session, profile: profile),
@@ -278,6 +345,10 @@ struct ChatReadState: Equatable {
         if ledger.seenCounts[profile] != counts {
             ledger.seenCounts[profile] = counts
         }
+        if let times = ledger.seenTimes[profile], times.count > counts.count {
+            let kept = times.filter { counts[$0.key] != nil }
+            if kept != times { ledger.seenTimes[profile] = kept }
+        }
         return seenThrough
     }
 
@@ -291,6 +362,11 @@ struct ChatReadState: Equatable {
             let seen = max(count, ledger.seenCounts[profile]?[id] ?? 0)
             if ledger.seenCounts[profile]?[id] != seen {
                 ledger.seenCounts[profile, default: [:]][id] = seen
+            }
+            // Whole seconds: a restamp within the same second doesn't rewrite the ledger.
+            let seenAt = date.timeIntervalSince1970.rounded(.down)
+            if ledger.seenTimes[profile]?[id] ?? -.infinity < seenAt {
+                ledger.seenTimes[profile, default: [:]][id] = seenAt
             }
         }
         let key = Self.key(profile, id)
@@ -393,6 +469,8 @@ struct ChatReadState: Equatable {
         let id = Self.durableID(for: session)
         let key = Self.key(profile, id)
         ledger.seenCounts[profile]?[id] = nil
+        ledger.seenTimes[profile]?[id] = nil
+        lastVisible[profile]?[id] = nil
         clearMark(session, profile: profile)
         pendingServerValues[key] = nil
         seenPendingRefresh[key] = nil
