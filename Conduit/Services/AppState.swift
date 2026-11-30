@@ -941,6 +941,15 @@ final class AppState: ObservableObject {
                     if farChat != nil, chatRuntimeState.promptCacheWarmUntil != nil {
                         updateChatRuntimeState { $0.promptCacheWarmUntil = nil }
                     }
+                    // A new chat's baseline was only ever that chat's.
+                    if runtime.contextIsBaseline {
+                        var next = runtime
+                        next.contextIsBaseline = false
+                        next.contextMax = 0
+                        next.contextUsed = 0
+                        next.contextPercent = 0
+                        runtime = next
+                    }
                     // A failed send's line under the composer was the chat
                     // left's; a reconnect's new id for the same one keeps it.
                     if let failure = sendFailureShown {

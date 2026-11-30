@@ -4007,14 +4007,20 @@ extension AppState {
         // A new chat Hermes hasn't built (on its gateway, every chat until
         // its first message) counts nothing yet: the plugin measures what it
         // starts with instead, so the ring shows that baseline.
-        if read?.contextMax ?? 0 == 0, messages.allSatisfy({ $0.role == .system }),
-           let baseline = await loadContextBaseline(),
-           self.client === client, activeSessionId == sessionId,
-           messages.allSatisfy({ $0.role == .system }),
-           // Hermes' own count, if one landed while the plugin measured, stands.
-           runtime.contextMax == 0 || runtime.contextIsBaseline {
-            applyContextBreakdown(baseline, baseline: true)
-            return baseline
+        if read?.contextMax ?? 0 == 0, messages.allSatisfy({ $0.role == .system }) {
+            let baseline = await loadContextBaseline()
+            // The plugin takes seconds: another chat, a first message, or
+            // Hermes' own count landing meanwhile each outrank what was read
+            // before it, the baseline and this read alike.
+            guard self.client === client, activeSessionId == sessionId,
+                  messages.allSatisfy({ $0.role == .system }),
+                  runtime.contextMax == 0 || runtime.contextIsBaseline else { return nil }
+            if let baseline {
+                applyContextBreakdown(baseline, baseline: true)
+                return baseline
+            }
+            // The baseline already shown stays rather than an empty count.
+            if runtime.contextIsBaseline { return nil }
         }
         // Context accounting is supplementary to chat recovery. Preserve
         // the latest stream/snapshot values when older gateways lack it.
