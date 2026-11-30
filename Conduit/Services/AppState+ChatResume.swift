@@ -152,10 +152,14 @@ extension AppState {
         chatViewportSnapshotProvider = nil
     }
 
+    /// `navigates`: false for a transition Conduit begins by itself (a
+    /// refresh, a resumed chat replaced), which no tap's route stands down
+    /// for (`chatNavigationGeneration`).
     @discardableResult
-    func beginExplicitChatViewportTransition(ownedBy widgetLease: WidgetLaunchLease? = nil) -> UInt64 {
+    func beginExplicitChatViewportTransition(ownedBy widgetLease: WidgetLaunchLease? = nil, navigates: Bool = true) -> UInt64 {
         if widgetLease == nil { widgetLaunchCoordinator.supersede() }
         else if widgetLease?.isCurrent != true { return chatViewportTransitionGeneration }
+        if navigates { chatNavigationGeneration &+= 1 }
         if let transition = chatViewportTransition {
             finishChatViewportTransition(generation: transition.generation)
         }
@@ -204,6 +208,9 @@ extension AppState {
     /// and the chat open before keeps its viewport. A tab switch that only
     /// hides the screen leaves the open to land.
     func standDownBotChatOnItsWay() {
+        // Leaving the chat's screen is the user's own move: a tap's route
+        // opening meanwhile stands down too (issue 3587).
+        chatNavigationGeneration &+= 1
         // A link's open still waiting for the connection or the roster has
         // no open on its way yet: a newer request stands it down, as a newer
         // tap would, leaving every viewport generation as it is (issue 2792).
@@ -661,7 +668,7 @@ extension AppState {
     func acceptChatResumeConversationReplacement(
         _ replacement: ChatResumeConversationReplacement
     ) -> UInt64 {
-        beginExplicitChatViewportTransition()
+        beginExplicitChatViewportTransition(navigates: false)
     }
 
     @discardableResult

@@ -3756,16 +3756,18 @@ final class AppStateChatResumeTests: XCTestCase {
     /// takes the screen; the route stands down instead of retrying, which
     /// took the screen back (a workstream's chat sliding back over its Bot
     /// Chat). A call's route goes on: its voice runs in that chat.
+    /// A refresh Conduit begins by itself (a turn that ended) is no such
+    /// move: the route still retries then.
     func testANotificationOpenTheUserNavigatedAwayFromStandsDown() async {
-        for call in [false, true] {
+        for (call, navigates) in [(false, true), (true, true), (false, false)] {
             let appReference = WeakAppStateReference()
             let harness = makeHarness(
                 lifecycleOperations: ChatResumeLifecycleOperations(
                     loadCatalog: { _, _ in [self.session("stored-a"), self.session("stored-b")] },
                     openSession: { _, _, _ in
                         // Back mid-open: the Bot Chat's open begins its own
-                        // navigation.
-                        appReference.value?.beginExplicitChatViewportTransition()
+                        // navigation (or, not navigating, a refresh).
+                        appReference.value?.beginExplicitChatViewportTransition(navigates: navigates)
                         throw ControlledLifecycleError.failed
                     },
                     refreshContext: { _, _ in }
@@ -3780,8 +3782,10 @@ final class AppStateChatResumeTests: XCTestCase {
                 call: call ? HermesCallRequest(id: "call-1", kind: .done, title: nil, sessionIDs: ["stored-a"]) : nil
             )
             let outcome = await harness.appState.openNotificationTargetOutcome(target)
-            XCTAssertEqual(outcome, call ? .retry : .superseded, "call: \(call)")
-            XCTAssertNil(harness.appState.notificationRouteFailure, "nothing held to say: call: \(call)")
+            XCTAssertEqual(outcome, call || !navigates ? .retry : .superseded, "call: \(call), navigates: \(navigates)")
+            if navigates {
+                XCTAssertNil(harness.appState.notificationRouteFailure, "nothing held to say: call: \(call)")
+            }
         }
     }
 
@@ -3808,6 +3812,8 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertFalse(appState.notificationRouteWasLeft(for: tap), "nothing since: the retry goes on")
         XCTAssertFalse(appState.notificationRouteWasLeft(for: other), "another tap's route isn't measured by it")
 
+        appState.beginExplicitChatViewportTransition(navigates: false)
+        XCTAssertFalse(appState.notificationRouteWasLeft(for: tap), "a refresh Conduit began isn't the user's: the retry goes on")
         appState.beginExplicitChatViewportTransition()
         XCTAssertTrue(appState.notificationRouteWasLeft(for: tap), "Back since: the retry stands down")
         appState.forgetNotificationOpenAttempt()

@@ -1175,6 +1175,11 @@ final class AppState: ObservableObject {
     @Published var preferredReturnSurfaceRequest: UInt64 = 0
     @Published var chatResumeRestorationRequest: ChatResumeRestorationRequest?
     @Published var chatViewportTransitionGeneration: UInt64 = 0
+    /// Counts the user's own moves on the chat screen (a chat, a Bot Chat or
+    /// a new chat opened, Back), not the viewport transitions Conduit begins
+    /// by itself (a refresh, a resumed chat replaced): a tap's route stands
+    /// down on these alone (issue 3587).
+    var chatNavigationGeneration: UInt64 = 0
     /// Keeps the current transcript visible while a notification destination is
     /// being prepared, so the chat never appears to jump to an empty canvas.
     @Published var isOpeningNotificationSession = false
@@ -3175,9 +3180,11 @@ final class AppState: ObservableObject {
     var chatViewportTransition: ChatViewportTransition?
     var activeNotificationOpenAttemptID: UUID?
     /// A notification route's latest attempt that ended still owning the
-    /// open: its tap and its viewport transition. A navigation since (Back,
-    /// a chat the user opened) is newer than the route (issue 3587).
-    var lastNotificationOpenAttempt: (target: ConduitNotificationTarget, transition: UInt64)?
+    /// open: its tap and `chatNavigationGeneration` then. A navigation since
+    /// (Back, a chat the user opened) is newer than the route (issue 3587).
+    var lastNotificationOpenAttempt: (target: ConduitNotificationTarget, navigation: UInt64)?
+    /// The attempt under way and `chatNavigationGeneration` as it began.
+    var notificationOpenAttemptStart: (id: UUID, navigation: UInt64)?
     var activeAutomaticSyncOperation: AutomaticSyncOperation?
     var activeAutomaticReconnectOperation: AutomaticReconnectOperation?
     var reconnectTask: ChatResumeReconnectCancellation?

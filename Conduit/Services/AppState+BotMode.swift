@@ -212,7 +212,7 @@ extension AppState {
             // It stands down rather than take the screen back on a retry
             // (issue 3587).
             guard notificationOpenAttemptIsCurrent(id: attemptID, transitionGeneration: transitionGeneration) else {
-                return notificationOpenOvertakenOutcome(for: target)
+                return notificationOpenOvertakenOutcome(for: target, attempt: attemptID)
             }
             holdNotificationRouteFailure(for: target, restoring: routeErrorBeforeOpen, transition: transitionGeneration)
             return .retry
@@ -278,7 +278,7 @@ extension AppState {
                 )
             }
         }
-        guard attemptIsCurrent else { return notificationOpenOvertakenOutcome(for: target) }
+        guard attemptIsCurrent else { return notificationOpenOvertakenOutcome(for: target, attempt: attemptID) }
         showSidebar = false
         return .opened
     }

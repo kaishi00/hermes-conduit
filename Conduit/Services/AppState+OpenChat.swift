@@ -1435,11 +1435,15 @@ extension AppState {
 
     /// What an attempt that no longer owns the open answers. A newer tap's
     /// run, or a reconnect's, cancelled it and decides for it (`.retry`,
-    /// which the route drops as cancelled). Otherwise the user went
-    /// somewhere since: it stands down. A call from Hermes still opens its
-    /// chat, where its voice runs, so its route goes on trying.
-    func notificationOpenOvertakenOutcome(for target: ConduitNotificationTarget) -> NotificationOpenOutcome {
-        Task.isCancelled || target.call != nil ? .retry : .superseded
+    /// which the route drops as cancelled). A move of the user's own since
+    /// it began (Back, another chat, another tap's open) stands it down; a
+    /// transition Conduit began by itself (a refresh) leaves it to retry.
+    /// A call from Hermes still opens its chat, where its voice runs, so
+    /// its route goes on trying.
+    func notificationOpenOvertakenOutcome(for target: ConduitNotificationTarget, attempt id: UUID) -> NotificationOpenOutcome {
+        if Task.isCancelled || target.call != nil { return .retry }
+        guard let start = notificationOpenAttemptStart, start.id == id else { return .superseded }
+        return start.navigation == chatNavigationGeneration ? .retry : .superseded
     }
 
     /// Whether the user went somewhere (Back, another chat) since the
@@ -1448,7 +1452,7 @@ extension AppState {
     /// on, as `notificationOpenOvertakenOutcome` says.
     func notificationRouteWasLeft(for target: ConduitNotificationTarget) -> Bool {
         guard target.call == nil, let last = lastNotificationOpenAttempt, last.target == target else { return false }
-        return !chatViewportTransitionIsCurrent(generation: last.transition)
+        return last.navigation != chatNavigationGeneration
     }
 
     /// A new tap's route starts: an earlier route's attempt is no measure
@@ -1668,7 +1672,7 @@ extension AppState {
         guard notificationOpenAttemptIsCurrent(
             id: notificationAttemptID,
             transitionGeneration: transitionGeneration
-        ) else { return notificationOpenOvertakenOutcome(for: target) }
+        ) else { return notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID) }
         // A push is a Bot Chat decision when its CONVERSATION is a bot's
         // canonical chat, never because of the profile it names. Every Hermes
         // profile is listed by `profiles.list` (the Bots roster), and the
@@ -1716,7 +1720,7 @@ extension AppState {
             guard notificationOpenAttemptIsCurrent(
                 id: notificationAttemptID,
                 transitionGeneration: transitionGeneration
-            ) else { return notificationOpenOvertakenOutcome(for: target) }
+            ) else { return notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID) }
             if notificationTargetIsBotChat(target) {
                 // Opened in Bots, never by switching: making the bot's
                 // profile this dashboard's workspace would turn its Bot Chat
@@ -1762,7 +1766,7 @@ extension AppState {
                 guard notificationOpenAttemptIsCurrent(
                     id: notificationAttemptID,
                     transitionGeneration: transitionGeneration
-                ) else { return notificationOpenOvertakenOutcome(for: target) }
+                ) else { return notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID) }
                 // A lookup that failed proves nothing either way: it is
                 // asked again on a retry, and nothing is adopted until then.
                 // During a call, the retry waits for the call to end.
@@ -1778,7 +1782,7 @@ extension AppState {
             guard notificationOpenAttemptIsCurrent(
                 id: notificationAttemptID,
                 transitionGeneration: transitionGeneration
-            ) else { return notificationOpenOvertakenOutcome(for: target) }
+            ) else { return notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID) }
             if pushesCanonicalChat {
                 traceStage = "bot chat"
                 return await routeBotOwnedNotification(
@@ -1806,7 +1810,7 @@ extension AppState {
             guard notificationOpenAttemptIsCurrent(
                 id: notificationAttemptID,
                 transitionGeneration: transitionGeneration
-            ) else { return notificationOpenOvertakenOutcome(for: target) }
+            ) else { return notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID) }
             if pushesCanonicalChat {
                 traceStage = "bot chat"
                 return await routeBotOwnedNotification(
@@ -1838,7 +1842,7 @@ extension AppState {
                 // anything else may pass on a retry.
                 guard sparesCalls, isCallEndingProfileSwitch else {
                     return notificationOpenAttemptIsCurrent(id: notificationAttemptID, transitionGeneration: transitionGeneration)
-                        ? .retry : notificationOpenOvertakenOutcome(for: target)
+                        ? .retry : notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID)
                 }
                 traceStage = "call in progress (profile switch)"
                 return callOutcome
@@ -1848,7 +1852,7 @@ extension AppState {
             id: notificationAttemptID,
             transitionGeneration: transitionGeneration
         ) else {
-            return notificationOpenOvertakenOutcome(for: target)
+            return notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID)
         }
         if let targetProfile, activeProfile != targetProfile { return .retry }
         guard client != nil else { return .retry }
@@ -1897,7 +1901,7 @@ extension AppState {
                 requiredViewportTransitionGeneration: transitionGeneration
             ) else {
                 return notificationOpenAttemptIsCurrent(id: notificationAttemptID, transitionGeneration: transitionGeneration)
-                    ? .retry : notificationOpenOvertakenOutcome(for: target)
+                    ? .retry : notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID)
             }
         }
         traceStage = "bot chat check"
@@ -1905,7 +1909,7 @@ extension AppState {
             id: notificationAttemptID,
             transitionGeneration: transitionGeneration
         ) else {
-            return notificationOpenOvertakenOutcome(for: target)
+            return notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID)
         }
         let requestedID = target.sessionId
         // The catalog is fresh, or (for an answered call) already lists the
@@ -2023,7 +2027,7 @@ extension AppState {
         guard notificationOpenAttemptIsCurrent(
             id: notificationAttemptID,
             transitionGeneration: transitionGeneration
-        ) else { return notificationOpenOvertakenOutcome(for: target) }
+        ) else { return notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID) }
         if opened {
             discardNotificationRouteFailure(for: target)
             return .opened
@@ -2311,6 +2315,7 @@ extension AppState {
             chatViewportTransitionIsCurrent(generation: $0.transition)
         } ?? false
         let transitionGeneration = beginExplicitChatViewportTransition()
+        notificationOpenAttemptStart = (id, chatNavigationGeneration)
         noteNotificationRouteAttempt(for: target, transition: transitionGeneration, heldWasCurrent: heldFailureWasCurrent)
         return (id, transitionGeneration)
     }
@@ -2318,8 +2323,8 @@ extension AppState {
     /// The attempt `beginNotificationOpenAttempt` began ends. One still
     /// owning the open is the route's latest (`notificationRouteWasLeft`).
     func endNotificationOpenAttempt(id: UUID, transitionGeneration: UInt64, target: ConduitNotificationTarget) {
-        if activeNotificationOpenAttemptID == id {
-            lastNotificationOpenAttempt = (target, transitionGeneration)
+        if let start = notificationOpenAttemptStart, start.id == id {
+            lastNotificationOpenAttempt = (target, start.navigation)
         }
         // Ends with no transcript of its own laid out (a profile switch
         // it lent the transition to marks a replacement but replaces no
@@ -2331,6 +2336,7 @@ extension AppState {
     private func finishNotificationOpenAttempt(id: UUID) {
         guard activeNotificationOpenAttemptID == id else { return }
         activeNotificationOpenAttemptID = nil
+        if notificationOpenAttemptStart?.id == id { notificationOpenAttemptStart = nil }
         isOpeningNotificationSession = false
     }
 
