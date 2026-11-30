@@ -138,6 +138,14 @@ struct V2ShellContext: Equatable {
         /// hid the list (`V2ChatListPreference`): the chat offers the
         /// list's toggle.
         var canSplit = false
+        /// A Duo half open as a book (issue 3593): the list shows beside
+        /// the chat whatever the user's toggle, and a chat's panel takes
+        /// the list's half rather than opening as a sheet.
+        var listBesideByFold = false
+        /// The halves either side of the crease while the list is set
+        /// aside for a chat's panel: the chat's column then spans the
+        /// shell from its leading edge, so they're the chat screen's too.
+        var foldHalves: WindowFold.Halves?
         /// Split, with a chat open beside this tab's list.
         var hasChatBeside = false
         /// The tab's list column shows chat rows: its list or a project's
@@ -194,6 +202,9 @@ struct V2ShellContext: Equatable {
     /// A chat's own keyboard shortcuts (⌘., ⌃⌘S, ⌥⌘A) reach it: its tab
     /// shows and Settings doesn't cover it (KeyboardShortcuts.swift).
     var chatTakesKeys: Bool { isTabActive && !isChatCovered }
+
+    var listBesideByFold: Bool { values.listBesideByFold }
+    var foldHalves: WindowFold.Halves? { values.foldHalves }
 
     var isSplit: Bool {
         get { values.isSplit }
@@ -801,6 +812,9 @@ struct V2Shell: View {
     private var barClearance: CGFloat { statusStrip == nil ? tabBarHeight : 0 }
     @AppStorage(V2MainButtonPreference.key) private var mainButtonNewChat = V2MainButtonPreference.defaultValue
     @AppStorage(V2ChatListPreference.key) private var chatListBeside = V2ChatListPreference.defaultValue
+    /// The open chat's Work or Artifacts panel wants a half of a Duo half
+    /// open as a book, the list's (`V2ChatPanelWantsFoldHalfKey`).
+    @State private var chatPanelWantsFoldHalf = false
     @AppStorage(V2SplitLayout.listWidths.key) private var storedListWidth = Double(V2SplitLayout.listWidths.standard)
     /// The list's width while its line is dragged (`ColumnDivider`).
     @State private var draggedListWidth: CGFloat?
@@ -1013,8 +1027,12 @@ struct V2Shell: View {
             // screen's sheet closed with them.
             let width = InterfaceOrientationGate.layoutWidth(live: proxy.size.width, kept: layoutWidth)
             let canSplit = V2SplitLayout.isSplit(width: width)
-            let split = V2SplitLayout.isSplit(width: width, showsList: chatListBeside)
-            let list = V2SplitLayout.ListColumn(window: width, stored: storedListWidth, dragged: draggedListWidth)
+            // Half open as a book, the columns meet at the crease, and a
+            // hidden list shows again so no chat spans it (issue 3593).
+            let fold = canSplit ? WindowFold.reading(proxy)?.sideBySideHalves(width: width) : nil
+            let split = V2SplitLayout.isSplit(width: width, showsList: V2SplitLayout.showsList(userBeside: chatListBeside, fold: fold))
+            let list = V2SplitLayout.ListColumn(window: width, stored: storedListWidth, dragged: draggedListWidth,
+                                                fold: fold, setAside: fold != nil && chatPanelWantsFoldHalf)
             let strip = V2StatusStrip(insets: proxy.safeAreaInsets, isPhone: UIDevice.current.userInterfaceIdiom == .phone)
             tabs(split: split, canSplit: canSplit, list: list)
                 // The bars and the screens' clearance under them read it
@@ -1039,7 +1057,12 @@ struct V2Shell: View {
                 // stack, and never grow past the column's width
                 // (`windowSideContent`, #1900).
                 .environment(\.windowSideInsets, WindowSideInsets(proxy.safeAreaInsets, width: proxy.size.width))
-                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, isPickingProfile: isPickingProfile)))
+                // Half open as a book with the list beside, a chat's panel
+                // takes the list's half, which the chat asks for here.
+                .onPreferenceChange(V2ChatPanelWantsFoldHalfKey.self) { wants in
+                    if chatPanelWantsFoldHalf != wants { chatPanelWantsFoldHalf = wants }
+                }
+                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, isPickingProfile: isPickingProfile)))
         }
     }
 
@@ -1351,7 +1374,9 @@ struct V2Shell: View {
         // (`tabBarClearance`).
         .overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
-                if strip == nil, split || (!conversationVisible && !pulseVisible) {
+                // The list set aside for a chat's panel takes its bar with
+                // it, as a chat pushed over the list on a phone does.
+                if strip == nil, (split && !list.isSetAside) || (!conversationVisible && !pulseVisible) {
                     HStack(spacing: 10) {
                         V2CapsuleTabBar(selection: $selectedTab, tabs: barTabs, dotted: dotted)
                         voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
@@ -1573,7 +1598,8 @@ struct V2Shell: View {
         let showsSettings = hostsSettings && selectedTab == .settings
         // The room for a chat kept beside the open one, and that chat
         // while the column shows a chat for it to sit beside.
-        let besideWidth = V2SplitLayout.besideChatWidth(chatRoom: (layoutWidth ?? 0) - column.width - 1)
+        // None either side of a book's crease: each half holds one column.
+        let besideWidth = column.meetsAtFold ? nil : V2SplitLayout.besideChatWidth(chatRoom: (layoutWidth ?? 0) - column.width - 1)
         let besideChat = V2SplitLayout.showsBesideChat(
             path: path.wrappedValue, showsSettings: showsSettings, inRoom: appState.activeRoomSurface != nil
         ) ? appState.besideChat : nil
@@ -1596,6 +1622,11 @@ struct V2Shell: View {
                     }
             }
             .frame(width: column.width)
+            // Set aside for the chat's panel: kept, so its stack and
+            // scroll survive, but neither seen nor reached.
+            .opacity(column.isSetAside ? 0 : 1)
+            .allowsHitTesting(!column.isSetAside)
+            .accessibilityHidden(column.isSetAside)
             // A chat's row offers Open Beside where the window has the room.
             .environment(\.v2BesideChatFits, besideWidth != nil)
             // The list's screens take the window's leading inset, never
@@ -1604,15 +1635,20 @@ struct V2Shell: View {
             .transformEnvironment(\.windowSideInsets) { $0 = $0?.reaching(.leading, width: column.width) }
             // Each column's backdrop stays in its own column.
             .v2ClippedToColumn(outerEdge: .leading)
-            ColumnDivider(
-                widths: V2SplitLayout.listWidths,
-                width: column.width,
-                room: column.room,
-                columnEdge: .leading,
-                label: AppLocalization.string("Chat list width"),
-                stored: $storedListWidth,
-                live: $draggedListWidth
-            )
+            if let crease = column.crease {
+                // The columns meet at a book's crease: nothing to drag.
+                V2FoldCrease(width: crease)
+            } else if !column.isSetAside {
+                ColumnDivider(
+                    widths: V2SplitLayout.listWidths,
+                    width: column.width,
+                    room: column.room,
+                    columnEdge: .leading,
+                    label: AppLocalization.string("Chat list width"),
+                    stored: $storedListWidth,
+                    live: $draggedListWidth
+                )
+            }
             ZStack {
                 Group {
                     if path.wrappedValue.contains(.conversation) {
@@ -1655,8 +1691,10 @@ struct V2Shell: View {
             // the list and the line between them leave.
             .transformEnvironment(\.windowSideInsets) { insets in
                 // With a chat kept beside it, that pane has the window's edge.
-                insets = insets?.reaching(besideShown == nil ? .trailing : [], width: insets?.width.map {
-                    $0 - column.width - 1 - (besideShown.map { $0 + 1 } ?? 0)
+                // Set aside, the list leaves it the window's leading edge too.
+                let edges: HorizontalEdge.Set = column.isSetAside ? [.leading, .trailing] : .trailing
+                insets = insets?.reaching(besideShown == nil ? edges : [], width: insets?.width.map {
+                    $0 - column.width - (column.isSetAside ? 0 : column.crease ?? 1) - (besideShown.map { $0 + 1 } ?? 0)
                 })
             }
             .v2ClippedToColumn(outerEdge: .trailing)
@@ -2103,8 +2141,27 @@ enum V2SplitLayout {
         let width: CGFloat
         /// The widest the list can be in this window.
         let room: CGFloat
+        /// A Duo half open as a book (issue 3593): the crease between the
+        /// columns, which the list's half ends at and the chat's starts
+        /// after. Nil on any other window, and while the list is set aside.
+        let crease: CGFloat?
+        /// Half open as a book, the chat's Work or Artifacts panel takes
+        /// the other half, so the list steps aside while it shows.
+        let isSetAside: Bool
 
-        init(window: CGFloat, stored: Double, dragged: CGFloat? = nil) {
+        /// `fold`: the halves either side of a book's crease, which the
+        /// columns meet at whatever the user dragged; `setAside`: the
+        /// chat's panel wants the list's half.
+        init(window: CGFloat, stored: Double, dragged: CGFloat? = nil, fold: WindowFold.Halves? = nil, setAside: Bool = false) {
+            if let fold {
+                width = setAside ? 0 : fold.leading
+                room = width
+                crease = setAside ? nil : fold.crease
+                isSetAside = setAside
+                return
+            }
+            crease = nil
+            isSetAside = false
             let keeping = V2SplitLayout.chatKeeps(window: window)
             let room = window - keeping - 1
             self.room = room
@@ -2112,6 +2169,10 @@ enum V2SplitLayout {
             width = dragged.map { max(V2SplitLayout.listWidths.minimum, min($0, room)) }
                 ?? V2SplitLayout.listWidths.resolved(stored, window: window, keeping: keeping)
         }
+
+        /// Whether the columns meet at a fold rather than at a line the
+        /// user drags (or the list is set aside for the chat's panel).
+        var meetsAtFold: Bool { crease != nil || isSetAside }
     }
 
     /// What the chat beside the list keeps in a window: its least width,
@@ -2143,6 +2204,13 @@ enum V2SplitLayout {
     /// the placeholder, Settings in the column, or a group room.
     static func showsBesideChat(path: [V2Route], showsSettings: Bool, inRoom: Bool) -> Bool {
         path.contains(.conversation) && !showsSettings && !inRoom
+    }
+
+    /// Whether a wide window shows the list: as the user set it, and
+    /// always on a Duo half open as a book, so no chat spans the crease
+    /// (issue 3593); hidden again flat.
+    static func showsList(userBeside: Bool, fold: WindowFold.Halves?) -> Bool {
+        userBeside || fold != nil
     }
 
     /// Split, unless the user hid the list: then a wide window keeps one

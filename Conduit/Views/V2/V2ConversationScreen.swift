@@ -189,17 +189,44 @@ struct V2ConversationScreen: View {
         appState.activeRoomSurface == nil && appState.chatServesBotWorkstreams ? appState.chatBotChatProfile : nil
     }
     private var showsWorkPanel: Bool {
-        workPanelOpen && fitsSidePanel && workProfile != nil && appState.botChatComingOverAnother == nil
+        workPanelOpen && fitsSidePanel && panelHasRoom && workProfile != nil && appState.botChatComingOverAnother == nil
     }
 
-    private var fitsSidePanel: Bool { ChatSidePanel.fits(width: screenWidth) }
-    /// As wide as the user dragged it, less on a window without the room.
+    /// A panel opens beside the chat, not as a sheet: on a window with the
+    /// room, or a Duo half open as a book, where the chat and its panel
+    /// meet at the crease (taking the list's half when it's beside).
+    private var fitsSidePanel: Bool { foldHalves != nil || panelTakesFoldHalf || ChatSidePanel.fits(width: screenWidth) }
+    /// The panel has its room now: the list's half is the chat's already.
+    private var panelHasRoom: Bool { foldHalves != nil || (!panelTakesFoldHalf && ChatSidePanel.fits(width: screenWidth)) }
+    /// A Duo half open as a book across this screen: the chat in one half,
+    /// a panel in the other (issue 3593). The shell's reading, once it has
+    /// set the list aside and this screen spans its width.
+    private var foldHalves: WindowFold.Halves? { shell.foldHalves }
+    /// How far the title moves from the bar's centre to the chat's half,
+    /// half open as a book with a panel beside the chat; 0 otherwise.
+    private var titleFoldShift: CGFloat {
+        guard let foldHalves, showsSidePanel || showsWorkPanel else { return 0 }
+        return -(foldHalves.crease + foldHalves.trailing) / 2
+    }
+    /// Half open as a book with the list beside: a panel takes its half.
+    private var panelTakesFoldHalf: Bool { shell.listBesideByFold }
+    /// As wide as the user dragged it, less on a window without the room;
+    /// the trailing half of a book's crease.
     private var sidePanelWidth: CGFloat {
+        if let foldHalves { return foldHalves.trailing }
         // A width dragged as the window narrows goes through the same bounds.
-        ChatSidePanel.widths.resolved(draggedSidePanelWidth.map { Double($0) } ?? storedSidePanelWidth, window: screenWidth, keeping: V2SplitLayout.minimumChatWidth)
+        return ChatSidePanel.widths.resolved(draggedSidePanelWidth.map { Double($0) } ?? storedSidePanelWidth, window: screenWidth, keeping: V2SplitLayout.minimumChatWidth)
+    }
+    /// What the shell sets the list aside for, half open as a book: a
+    /// panel this chat would show beside it. Only the tab on screen asks.
+    private var wantsFoldHalf: Bool {
+        // Not while Settings covers the chat: its panel can't be seen.
+        guard panelTakesFoldHalf, shell.isTabActive, !shell.isChatCovered,
+              appState.botChatComingOverAnother == nil else { return false }
+        return (workPanelOpen && workProfile != nil) || (sidePanelOpen && appState.activeRoomSurface == nil)
     }
     private var showsSidePanel: Bool {
-        sidePanelOpen && fitsSidePanel && appState.activeRoomSurface == nil && !showsWorkPanel
+        sidePanelOpen && fitsSidePanel && panelHasRoom && appState.activeRoomSurface == nil && !showsWorkPanel
             // The chat open before keeps its panels until the coming one lands.
             && appState.botChatComingOverAnother == nil
     }
@@ -215,7 +242,8 @@ struct V2ConversationScreen: View {
 
     /// The chat column's width, beside Artifacts when they show.
     private var chatColumnWidth: CGFloat {
-        showsSidePanel || showsWorkPanel ? screenWidth - sidePanelWidth - 1 : screenWidth
+        if showsSidePanel || showsWorkPanel, let foldHalves { return foldHalves.leading }
+        return showsSidePanel || showsWorkPanel ? screenWidth - sidePanelWidth - 1 : screenWidth
     }
 
     /// Expanded on a Mac and on an iPad with the room, so the voice button
@@ -245,16 +273,21 @@ struct V2ConversationScreen: View {
         HStack(spacing: 0) {
             chatColumn
             if showsSidePanel {
-                // Drags the panel's width (#1487).
-                ColumnDivider(
-                    widths: ChatSidePanel.widths,
-                    width: sidePanelWidth,
-                    room: screenWidth - V2SplitLayout.minimumChatWidth - 1,
-                    columnEdge: .trailing,
-                    label: AppLocalization.string("Artifacts width", table: .chat),
-                    stored: $storedSidePanelWidth,
-                    live: $draggedSidePanelWidth
-                )
+                if let foldHalves {
+                    // The chat and the panel meet at a book's crease.
+                    V2FoldCrease(width: foldHalves.crease)
+                } else {
+                    // Drags the panel's width (#1487).
+                    ColumnDivider(
+                        widths: ChatSidePanel.widths,
+                        width: sidePanelWidth,
+                        room: screenWidth - V2SplitLayout.minimumChatWidth - 1,
+                        columnEdge: .trailing,
+                        label: AppLocalization.string("Artifacts width", table: .chat),
+                        stored: $storedSidePanelWidth,
+                        live: $draggedSidePanelWidth
+                    )
+                }
                 ChatSidePanel(sessionIDs: sidePanelIDs, far: sidePanelFar, tab: $sidePanelTab) {
                     sidePanelOpen = false
                 }
@@ -268,7 +301,11 @@ struct V2ConversationScreen: View {
                 .transition(.move(edge: .trailing))
             }
             if showsWorkPanel, let workProfile {
-                Divider()
+                if let foldHalves {
+                    V2FoldCrease(width: foldHalves.crease)
+                } else {
+                    Divider()
+                }
                 BotWorkPanel(work: appState.chatBotWork, profile: workProfile, farDashboardID: appState.farChatDashboardID) {
                     workPanelOpen = false
                 }
@@ -279,6 +316,9 @@ struct V2ConversationScreen: View {
         }
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsSidePanel)
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsWorkPanel)
+        // The half a panel wants from the shell while a Duo is half open
+        // as a book.
+        .preference(key: V2ChatPanelWantsFoldHalfKey.self, value: wantsFoldHalf)
         .background {
             GeometryReader { proxy in
                 Color.clear
@@ -690,8 +730,10 @@ struct V2ConversationScreen: View {
             }
         }
         // A window wide enough for two columns: hide the list for the
-        // whole width, or bring it back beside the chat (#1164).
-        if shell.canSplit {
+        // whole width, or bring it back beside the chat (#1164). Not on a
+        // Duo half open as a book, where the list shows so no chat spans
+        // the crease (issue 3593).
+        if shell.canSplit, !panelTakesFoldHalf {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     // Its shortcut, too, does nothing behind a sheet.
@@ -767,6 +809,13 @@ struct V2ConversationScreen: View {
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatIsRecoveringConnection)
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatHidesBriefReconnect)
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatNeedsSignIn)
+                // The bar spans the window: half open as a book beside a
+                // panel, the title centres on the chat's half instead of
+                // standing on the crease (issue 3593). Padded, not offset:
+                // the bar takes taps only inside the item's own frame, so
+                // an offset title draws where it can't be tapped.
+                .frame(maxWidth: titleFoldShift == 0 ? nil : max(120, (foldHalves?.leading ?? 0) - 120))
+                .padding(.trailing, -2 * titleFoldShift)
             }
         }
         // The big button does something else: a live call stays one
