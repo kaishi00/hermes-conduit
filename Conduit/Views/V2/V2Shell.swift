@@ -861,6 +861,7 @@ struct V2Shell: View {
     private func standDownIfChatLeft() {
         guard !conversationPushed else { return }
         ResponsivenessSignposts.signposter.emitEvent("Chat popped")
+        appState.noteChatScreenLeft()
         appState.standDownBotChatOnItsWay()
     }
 

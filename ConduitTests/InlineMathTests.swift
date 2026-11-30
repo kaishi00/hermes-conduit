@@ -187,6 +187,9 @@ final class InlineMathTests: XCTestCase {
         XCTAssertEqual(latex("see <https://example.com/$x$> and $y$"), ["y"])
         XCTAssertEqual(latex("see https://example.com/?q=$filter$ now"), [])
         XCTAssertEqual(latex("get ftp://example.com/$x$ end"), [])
+        // A bare address ends at a `)` it didn't open, and keeps one it did (issue 3612).
+        XCTAssertEqual(latex("see (https://example.com/)$x$ end"), ["x"])
+        XCTAssertEqual(latex("see https://example.com/a_(b)$x$ end"), [])
         XCTAssertEqual(latex("[1]: https://example.com/$draft$"), [])
         let blocks = MarkdownParser.parse("$$$\nx$$")
         XCTAssertFalse(blocks.contains { if case .math = $0 { return true } else { return false } })

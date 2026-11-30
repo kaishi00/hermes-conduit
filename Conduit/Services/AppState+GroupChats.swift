@@ -1066,7 +1066,7 @@ extension AppState {
                 await refreshGroupRooms()
             }
             guard !Task.isCancelled, activeDashboardID == dashboardID else { return .retry }
-            if superseded { return .failed }
+            if superseded { return .superseded }
         }
         var listed = groupRooms.first(where: { $0.roomID == roomID })
         if listed == nil {
@@ -1079,12 +1079,12 @@ extension AppState {
             do {
                 let (state, _) = try await groupsState(client, roomID: roomID)
                 guard !Task.isCancelled, activeDashboardID == dashboardID else { return .retry }
-                if superseded { return .failed }
+                if superseded { return .superseded }
                 listed = state
             } catch {
                 guard !Task.isCancelled, activeDashboardID == dashboardID else { return .retry }
                 // Not the old tap's error over what opened since.
-                if superseded { return .failed }
+                if superseded { return .superseded }
                 guard HermesClient.isRoomNotFoundError(error) else { return .retry }
             }
         }

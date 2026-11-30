@@ -1223,6 +1223,22 @@ final class ChatSyncTests: XCTestCase {
         XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: shown, after: "gone"), .insert(3))
     }
 
+    /// Issue 3563: a page read for a kept chat's turn is that chat's when
+    /// it echoes the chat's stored id or one of its ids; a chat known only
+    /// by its runtime id takes the stored id Hermes resolves it to.
+    func testAKeptChatsTurnReadTakesOnlyItsOwnPage() {
+        let ids: Set<String> = ["runtime-1", "alias-1"]
+        XCTAssertTrue(AppState.keptTurnReadIsTheChats(resolved: "stored-1", knownStoredID: "stored-1", chatIDs: ids))
+        XCTAssertTrue(AppState.keptTurnReadIsTheChats(resolved: "alias-1", knownStoredID: "stored-1", chatIDs: ids))
+        XCTAssertFalse(AppState.keptTurnReadIsTheChats(resolved: "stored-2", knownStoredID: "stored-1", chatIDs: ids))
+        XCTAssertTrue(AppState.keptTurnReadIsTheChats(resolved: "stored-2", knownStoredID: nil, chatIDs: ids),
+                      "a runtime-only chat takes what Hermes resolves it to")
+        XCTAssertTrue(AppState.keptTurnReadIsTheChats(resolved: nil, knownStoredID: "stored-1", chatIDs: ids),
+                      "a page that echoes no id is taken")
+        XCTAssertEqual(OpenChatSync.wordsOnly("From  my\nphone "), "From my phone")
+        XCTAssertEqual(OpenChatSync.squashed("From  my\nphone "), "From my phone")
+    }
+
     func testAnotherDevicesMessageIsNeverDrawnTwice() {
         let message = row("u3", .user, "From my phone", rowId: 3)
         let drawn = [row("a1", .assistant, "Earlier reply", rowId: 2), message]

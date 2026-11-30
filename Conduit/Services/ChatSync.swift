@@ -627,6 +627,12 @@ struct OpenChatSync {
 
     /// The registry's preview shape: words joined by one space, cut at 160.
     static func squashed(_ text: String) -> String {
-        String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(160))
+        String(wordsOnly(text).prefix(160))
+    }
+
+    /// A message's whole words, spacing aside: two messages that only start
+    /// alike aren't the same one.
+    static func wordsOnly(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }

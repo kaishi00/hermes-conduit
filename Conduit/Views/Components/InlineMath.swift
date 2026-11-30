@@ -108,7 +108,28 @@ enum InlineMathMarks {
             found += pattern.matches(in: text, range: whole).map(\.range)
         }
         if text.contains("://") || text.contains("www."), let pattern = bareAddressPattern {
-            found += pattern.matches(in: text, range: whole).map(\.range)
+            // It ends at a `)` it didn't open, as MarkdownTildes reads it:
+            // `(https://example.com/)$x$` (issue 3612).
+            let units = Array(text.utf16)
+            found += pattern.matches(in: text, range: whole).map { match in
+                var depth = 0
+                var end = match.range.location
+                while end < NSMaxRange(match.range) {
+                    let unit = units[end]
+                    // An escaped `\(` or `\)` is the address's own.
+                    if unit == 0x5C, end + 1 < NSMaxRange(match.range) {
+                        end += 2
+                        continue
+                    }
+                    if unit == 0x28 { depth += 1 }
+                    if unit == 0x29 {
+                        if depth == 0 { break }
+                        depth -= 1
+                    }
+                    end += 1
+                }
+                return NSRange(location: match.range.location, length: end - match.range.location)
+            }
         }
         return found
     }

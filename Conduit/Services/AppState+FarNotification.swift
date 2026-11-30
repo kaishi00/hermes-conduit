@@ -90,7 +90,8 @@ extension AppState {
         let roomEpoch = groupRoomEpoch
         guard await readyKeptRuntimeForRooms(runtime, dashboardID) else { return .retry }
         guard keptRuntimeOpeningRoomsInPlace(dashboardID) === runtime else { return nil }
-        guard chatNavigationGeneration == navigation, groupRoomEpoch == roomEpoch else { return .failed }
+        // The user's move: a failure held from an earlier attempt goes too (issue 3610).
+        guard chatNavigationGeneration == navigation, groupRoomEpoch == roomEpoch else { return .superseded }
         let outcome = await actAcrossAwaits(onRuntime: runtime) { await openNotificationRoom(roomID) }
         closeFarRoomIfLetGo(runtime, dashboardID)
         if outcome == .opened {
@@ -144,7 +145,8 @@ extension AppState {
         func cancelledOrSupersededOutcome() -> NotificationOpenOutcome? {
             if Task.isCancelled { return .retry }
             if chatNavigationGeneration != navigation || groupRoomEpoch != roomEpoch {
-                return .failed
+                // The user's move: a failure held from an earlier attempt goes too (issue 3610).
+                return .superseded
             }
             return nil
         }

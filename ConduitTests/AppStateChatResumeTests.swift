@@ -3832,6 +3832,39 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertFalse(appState.notificationRouteWasLeft(for: call), "a call's chat still opens")
     }
 
+    /// Issue 3610: the user's own pop back to the list, and a room's chat in
+    /// another profile the user opened (through the route's open, not its
+    /// run), are moves of theirs: a waiting retry stands down, and the
+    /// user's open records no attempt over the route's.
+    func testAPopOrARoomChatTheUserOpenedStandsARouteRetryDown() async {
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                loadCatalog: { _, _ in [self.session("stored-a"), self.session("stored-b")] },
+                openSession: { _, _, _ in throw ControlledLifecycleError.failed },
+                refreshContext: { _, _ in }
+            )
+        )
+        let appState = harness.appState
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        let tap = ConduitNotificationTarget(profile: nil, sessionId: "stored-a", type: "response_ready")
+
+        let first = await appState.openNotificationTargetOutcome(tap)
+        XCTAssertEqual(first, .retry)
+        XCTAssertFalse(appState.notificationRouteWasLeft(for: tap))
+        appState.noteChatScreenLeft()
+        XCTAssertTrue(appState.notificationRouteWasLeft(for: tap), "the user's pop: the retry stands down")
+
+        appState.forgetNotificationOpenAttempt()
+        let again = await appState.openNotificationTargetOutcome(tap)
+        XCTAssertEqual(again, .retry)
+        let roomChat = ConduitNotificationTarget(profile: nil, sessionId: "stored-b", type: nil, isChatLink: true)
+        _ = await appState.openNotificationTargetOutcome(roomChat, asRoute: false)
+        XCTAssertEqual(appState.lastNotificationOpenAttempt?.target, tap, "the user's open records no attempt")
+        XCTAssertTrue(appState.notificationRouteWasLeft(for: tap), "the user's open stands the retry down")
+    }
+
     /// A refusal from an earlier resume doesn't carry over to this one.
     func testNotificationOpenRetryAfterAnEarlierRefusalStaysRetryable() async {
         var refuse = true
