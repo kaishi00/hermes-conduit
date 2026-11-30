@@ -4457,6 +4457,182 @@
         }
       }
     },
+    "Conduit is allowed on your local network: tap Allow when asked, or turn it on in Settings > Privacy & Security > Local Network." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit darf auf dein lokales Netzwerk zugreifen: Tippe auf Erlauben, wenn du gefragt wirst, oder aktiviere es unter Einstellungen > Datenschutz & Sicherheit > Lokales Netzwerk."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit is allowed on your local network: tap Allow when asked, or turn it on in Settings > Privacy & Security > Local Network."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit tiene permiso para usar tu red local: toca Permitir cuando se te pregunte o actívalo en Ajustes > Privacidad y seguridad > Red local."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit est autorisé sur votre réseau local : touchez Autoriser lorsque c'est demandé, ou activez-le dans Réglages > Confidentialité et sécurité > Réseau local."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit diizinkan di jaringan lokal Anda: ketuk Izinkan saat diminta, atau aktifkan di Pengaturan > Privasi & Keamanan > Jaringan Lokal."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit è autorizzato sulla rete locale: tocca Consenti quando richiesto, oppure attivalo in Impostazioni > Privacy e sicurezza > Rete locale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduitがローカルネットワークの使用を許可されていること：確認されたら「許可」をタップするか、設定 > プライバシーとセキュリティ > ローカルネットワークでオンにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit이 로컬 네트워크 사용을 허용받았어요: 물어보면 허용을 탭하거나 설정 > 개인정보 보호 및 보안 > 로컬 네트워크에서 켜세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit ma dostęp do sieci lokalnej: stuknij Pozwól, gdy pojawi się pytanie, albo włącz go w Ustawienia > Prywatność i ochrona > Sieć lokalna."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit tem permissão para usar sua rede local: toque em Permitir quando for perguntado ou ative em Ajustes > Privacidade e Segurança > Rede Local."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit разрешён доступ к локальной сети: нажмите «Разрешить», когда появится запрос, или включите его в разделе Настройки > Конфиденциальность и безопасность > Локальная сеть."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit'in yerel ağınızda izni var: sorulduğunda İzin Ver'e dokunun veya Ayarlar > Gizlilik ve Güvenlik > Yerel Ağ bölümünden açın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 已获准使用你的本地网络：系统询问时轻点“允许”，或在“设置 > 隐私与安全性 > 本地网络”中打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 已獲准使用你的區域網路：系統詢問時點一下「允許」，或在「設定 > 隱私權與安全性 > 區域網路」中開啟。"
+          }
+        }
+      }
+    },
+    "Conduit isn’t allowed on your local network, so it can’t reach the dashboard at this address. Turn on Local Network for Conduit in Settings > Privacy & Security > Local Network, then try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit darf nicht auf dein lokales Netzwerk zugreifen und erreicht das Dashboard unter dieser Adresse deshalb nicht. Aktiviere Lokales Netzwerk für Conduit unter Einstellungen > Datenschutz & Sicherheit > Lokales Netzwerk und versuche es erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit isn’t allowed on your local network, so it can’t reach the dashboard at this address. Turn on Local Network for Conduit in Settings > Privacy & Security > Local Network, then try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit no tiene permiso para usar tu red local, así que no puede acceder al panel en esta dirección. Activa Red local para Conduit en Ajustes > Privacidad y seguridad > Red local y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit n'est pas autorisé sur votre réseau local et ne peut donc pas atteindre le tableau de bord à cette adresse. Activez Réseau local pour Conduit dans Réglages > Confidentialité et sécurité > Réseau local, puis réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit tidak diizinkan di jaringan lokal Anda, jadi tidak dapat menjangkau dasbor di alamat ini. Aktifkan Jaringan Lokal untuk Conduit di Pengaturan > Privasi & Keamanan > Jaringan Lokal, lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit non è autorizzato sulla rete locale, quindi non può raggiungere la dashboard a questo indirizzo. Attiva Rete locale per Conduit in Impostazioni > Privacy e sicurezza > Rete locale, poi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduitはローカルネットワークの使用を許可されていないため、このアドレスのダッシュボードに接続できません。設定 > プライバシーとセキュリティ > ローカルネットワークでConduitをオンにしてから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit이 로컬 네트워크 사용을 허용받지 않아 이 주소의 대시보드에 접근할 수 없어요. 설정 > 개인정보 보호 및 보안 > 로컬 네트워크에서 Conduit을 켠 다음 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit nie ma dostępu do sieci lokalnej, więc nie może połączyć się z panelem pod tym adresem. Włącz Sieć lokalna dla Conduit w Ustawienia > Prywatność i ochrona > Sieć lokalna, a potem spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit não tem permissão para usar sua rede local, então não consegue acessar o painel neste endereço. Ative Rede Local para o Conduit em Ajustes > Privacidade e Segurança > Rede Local e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit не разрешён доступ к локальной сети, поэтому он не может связаться с дашбордом по этому адресу. Включите «Локальная сеть» для Conduit в разделе Настройки > Конфиденциальность и безопасность > Локальная сеть и повторите попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit'in yerel ağınızda izni yok, bu yüzden bu adresteki panele ulaşamıyor. Ayarlar > Gizlilik ve Güvenlik > Yerel Ağ bölümünde Conduit için Yerel Ağ'ı açın ve yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 未获准使用你的本地网络，因此无法访问此地址的仪表盘。请在“设置 > 隐私与安全性 > 本地网络”中为 Conduit 打开本地网络，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 未獲准使用你的區域網路，因此無法連到此位址的儀表板。請在「設定 > 隱私權與安全性 > 區域網路」中為 Conduit 開啟區域網路，然後再試一次。"
+          }
+        }
+      }
+    },
     "Conduit manages this header itself, so it can't be set here." : {
       "localizations" : {
         "de" : {
@@ -12829,6 +13005,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "區域網路 IP 位址"
+          }
+        }
+      }
+    },
+    "Local Network access is off" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugriff auf lokales Netzwerk ist aus"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local Network access is off"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El acceso a la red local está desactivado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accès au réseau local est désactivé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akses Jaringan Lokal nonaktif"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'accesso alla rete locale è disattivato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルネットワークへのアクセスがオフです"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 네트워크 접근이 꺼져 있어요"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dostęp do sieci lokalnej jest wyłączony"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O acesso à Rede Local está desativado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ к локальной сети выключен"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerel Ağ erişimi kapalı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地网络访问已关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "區域網路存取已關閉"
           }
         }
       }

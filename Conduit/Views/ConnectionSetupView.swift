@@ -675,6 +675,7 @@ struct ConnectionSetupView: View {
                 ConnectionSetupListItem(marker: .check, text: AppLocalization.string("You know the Hermes machine’s local IP address.", table: .connection))
                 ConnectionSetupListItem(marker: .check, text: AppLocalization.string("You know the dashboard port.", table: .connection))
                 ConnectionSetupListItem(marker: .check, text: AppLocalization.string("This device is on the same reachable network.", table: .connection))
+                ConnectionSetupListItem(marker: .check, text: AppLocalization.string("Conduit is allowed on your local network: tap Allow when asked, or turn it on in Settings > Privacy & Security > Local Network.", table: .connection))
             }
         }
     }
