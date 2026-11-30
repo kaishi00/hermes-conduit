@@ -11,6 +11,7 @@
 //
 
 import CryptoKit
+import HealthKit
 import XCTest
 @testable import Conduit
 
@@ -485,6 +486,105 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(engine.state.backfilledMetrics, walked)
     }
 
+    func testEveryMetricAndRecordIsAHealthKitTypeInItsUnit() {
+        // Issue 3577: the types are built from their identifiers' raw values,
+        // so a misspelt one would read nothing without a word. The simulator
+        // runs the newest iOS, which has them all.
+        for metric in HealthMetric.allCases {
+            guard let type = HealthKitDataSource.quantityType(metric) else {
+                XCTFail("\(metric.rawValue) is no HealthKit type")
+                continue
+            }
+            XCTAssertTrue(type.is(compatibleWith: HealthKitDataSource.unit(metric).0),
+                          "\(metric.rawValue) can't be read in \(metric.unit)")
+            let cumulative = type.aggregationStyle == .cumulative
+            XCTAssertEqual(metric.aggregation == .sum, cumulative, "\(metric.rawValue) is summed only if Health sums it")
+        }
+        for record in HealthRecord.allCases {
+            XCTAssertNotNil(HealthKitDataSource.categoryType(record), "\(record.rawValue) is no HealthKit type")
+        }
+        XCTAssertEqual(Set(HealthMetric.allCases.map(\.rawValue)).intersection(HealthRecord.allCases.map(\.rawValue)), [])
+    }
+
+    func testLoggedEntriesGoToAHostThatKeepsThem() async throws {
+        // Symptoms and other logged entries go as records, one stream per
+        // category, only to a plugin that lists them (0.213.0+).
+        let host = FakeHealthHost()
+        host.metrics = HealthMetric.allCases.map(\.rawValue) + ["sleep", "workout", "menstrual_flow"]
+        let engine = makeHealthEngine(source: FakeHealthSource())
+        var preferences = healthPreferences(history: .days30)
+        preferences.categories = [.activity, .symptoms]
+        func records(since count: Int) -> [[String: Any]] {
+            host.batches.dropFirst(count).flatMap { $0["events"] as? [[String: Any]] ?? [] }
+                .filter { $0["kind"] as? String == "record" }
+        }
+        _ = await engine.sync(preferences: preferences, deadline: .distantFuture, request: host.handle)
+        XCTAssertTrue(records(since: 0).isEmpty, "No records to a host that doesn't list them")
+        XCTAssertFalse(engine.state.hostKeepsAll(of: .symptoms))
+        XCTAssertFalse(engine.state.anchors.keys.contains { $0.hasPrefix(HealthEventStream.recordsPrefix) })
+
+        host.metrics = HealthMetric.allCases.map(\.rawValue) + HealthRecord.allCases.map(\.rawValue)
+            + ["sleep", "workout", "menstrual_flow"]
+        let sent = host.batches.count
+        _ = await engine.sync(preferences: preferences, deadline: .distantFuture, request: host.handle)
+        let headache = records(since: sent).first { $0["metric"] as? String == "headache" }
+        XCTAssertEqual((headache?["data"] as? [String: Any])?["value"] as? String, "moderate")
+        XCTAssertNotNil(records(since: sent).first { $0["metric"] as? String == "stand_hour" })
+        XCTAssertTrue(engine.state.hostKeepsAll(of: .symptoms))
+        XCTAssertEqual(engine.state.anchors.keys.filter { $0.hasPrefix(HealthEventStream.recordsPrefix) }.count, 2)
+
+        // Health asked for new types: the records streams read from the start.
+        engine.walkHistoryAgain()
+        XCTAssertFalse(engine.state.anchors.keys.contains { $0.hasPrefix(HealthEventStream.recordsPrefix) })
+        let again = host.batches.count
+        _ = await engine.sync(preferences: preferences, deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(records(since: again).count, 2, "The logged entries read again")
+    }
+
+    func testARecordStreamsKeyFollowsTheTypesTheHostKeeps() {
+        let some = HealthEventStream.records(.symptoms, [.headache, .fatigue]).key
+        XCTAssertEqual(some, HealthEventStream.records(.symptoms, [.fatigue, .headache]).key, "Order doesn't matter")
+        XCTAssertNotEqual(some, HealthEventStream.records(.symptoms, [.headache, .fatigue, .nausea]).key)
+        XCTAssertTrue(some.hasPrefix("records.symptoms."))
+    }
+
+    func testALoggedEntrysValueGoesInTheHostsWords() throws {
+        // Each type's numbers are HealthKit's own: vaginal bleeding doesn't
+        // number its values as a period's flow does.
+        let words = HealthKitDataSource.recordValue
+        XCTAssertEqual(words(HKCategoryValueSeverity.severe.rawValue, .severity), "severe")
+        XCTAssertEqual(words(HKCategoryValueSeverity.notPresent.rawValue, .severity), "not_present")
+        XCTAssertEqual(words(HKCategoryValueAppetiteChanges.decreased.rawValue, .appetite), "decreased")
+        XCTAssertEqual(words(HKCategoryValuePresence.notPresent.rawValue, .presence), "not_present")
+        XCTAssertEqual(words(HKCategoryValueCervicalMucusQuality.eggWhite.rawValue, .cervicalMucus), "egg_white")
+        XCTAssertEqual(words(HKCategoryValueContraceptive.intrauterineDevice.rawValue, .contraceptive),
+                       "intrauterine_device")
+        XCTAssertEqual(words(HKCategoryValueOvulationTestResult.luteinizingHormoneSurge.rawValue, .ovulation),
+                       "lh_surge")
+        XCTAssertEqual(words(HKCategoryValuePregnancyTestResult.positive.rawValue, .pregnancyTest), "positive")
+        XCTAssertEqual(words(HKCategoryValueProgesteroneTestResult.negative.rawValue, .progesteroneTest), "negative")
+        XCTAssertEqual(words(HKCategoryValueAppleStandHour.idle.rawValue, .standHour), "idle")
+        XCTAssertEqual(words(HKCategoryValueAppleWalkingSteadinessEvent.repeatVeryLow.rawValue, .walkingSteadiness),
+                       "repeat_very_low")
+        XCTAssertEqual(words(HKCategoryValueHeadphoneAudioExposureEvent.sevenDayLimit.rawValue, .headphoneAudio),
+                       "seven_day_limit")
+        XCTAssertEqual(words(HKCategoryValueEnvironmentalAudioExposureEvent.momentaryLimit.rawValue,
+                             .environmentalAudio), "momentary_limit")
+        XCTAssertNil(words(1, .entryOnly))
+        XCTAssertNil(words(99, .severity))
+        guard #available(iOS 18.0, *) else { throw XCTSkip("Vaginal bleeding values came with iOS 18") }
+        XCTAssertEqual(words(HKCategoryValueVaginalBleeding.heavy.rawValue, .bleeding), "heavy")
+        XCTAssertEqual(words(HKCategoryValueVaginalBleeding.none.rawValue, .bleeding), "none")
+        XCTAssertEqual(words(HKCategoryValueVaginalBleeding.light.rawValue, .bleeding), "light")
+    }
+
+    func testAPregnancyFitsTheHostButALongWorkoutDoesNot() {
+        let start = date("2026-06-01T00:00:00Z")
+        let months = start.addingTimeInterval(260 * 86_400)
+        XCTAssertTrue(HealthEvent(id: "P", kind: .record, metric: "pregnancy", start: start, end: months).fitsHost)
+        XCTAssertFalse(HealthEvent(id: "W", kind: .workout, metric: "workout", start: start, end: months).fitsHost)
+    }
+
     func testLowDataModeLeavesOlderHistoryForLater() async throws {
         let host = FakeHealthHost()
         let engine = makeHealthEngine(source: FakeHealthSource())
@@ -823,6 +923,21 @@ private final class FakeHealthSource: HealthDataSource {
             let reading = HealthEvent(id: "B1", kind: .sample, metric: "basal_energy", start: since,
                                       end: since.addingTimeInterval(60), value: 1.2, unit: "kcal")
             return HealthEventChanges(added: [reading], deleted: [], anchor: Data("b-anchor".utf8), more: false)
+        }
+        if case .records(let category, let records) = stream, anchor == nil {
+            let added: [HealthEvent] = records.compactMap { record in
+                switch record {
+                case .headache:
+                    return HealthEvent(id: "R-headache", kind: .record, metric: record.rawValue, start: since,
+                                       end: since.addingTimeInterval(3600), data: ["value": .text("moderate")])
+                case .standHour:
+                    return HealthEvent(id: "R-stand", kind: .record, metric: record.rawValue, start: since,
+                                       end: since.addingTimeInterval(3600), data: ["value": .text("stood")])
+                default:
+                    return nil
+                }
+            }
+            return HealthEventChanges(added: added, deleted: [], anchor: Data("r-\(category.rawValue)".utf8), more: false)
         }
         if stream == .cycle, anchor == nil {
             let day = HealthEvent(id: "C1", kind: .cycle, metric: "menstrual_flow", start: since,

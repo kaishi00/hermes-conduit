@@ -50,6 +50,12 @@ enum HealthEventStream: Hashable {
     /// The logged days of a period (Cycle tracking).
     case cycle
     case samples(HealthMetric)
+    /// A category's logged entries that the host keeps, read as one stream
+    /// (issue 3577).
+    case records(HealthCategory, [HealthRecord])
+
+    /// Where `records` streams' anchors start: walkHistoryAgain drops them all.
+    static let recordsPrefix = "records."
 
     var key: String {
         switch self {
@@ -57,7 +63,22 @@ enum HealthEventStream: Hashable {
         case .sleep: return "sleep"
         case .cycle: return "cycle"
         case .samples(let metric): return "samples.\(metric.rawValue)"
+        case .records(let category, let records):
+            // The types are in the key: when the host keeps more (a plugin
+            // update), the stream reads from the start for them, and the host
+            // keeps what it has by id.
+            return "\(Self.recordsPrefix)\(category.rawValue).\(Self.fingerprint(records.map(\.rawValue).sorted()))"
         }
+    }
+
+    /// FNV-1a over the names: the same on every launch, unlike hashValue.
+    private static func fingerprint(_ names: [String]) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in names.joined(separator: ",").utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01b3
+        }
+        return String(hash, radix: 16)
     }
 }
 
@@ -88,44 +109,224 @@ final class HealthKitDataSource: HealthDataSource {
 
     // MARK: Types
 
-    static func quantityType(_ metric: HealthMetric) -> HKQuantityType {
+    /// The type HealthKit reads `metric` from, or nil on an iOS that
+    /// doesn't have it yet (cycling metrics came with iOS 17, rowing and
+    /// paddling with 18, HRV RMSSD with 27): built from its identifier's
+    /// raw value, so one table covers every iOS this runs on.
+    static func quantityType(_ metric: HealthMetric) -> HKQuantityType? {
+        let identifier = HKQuantityTypeIdentifier(rawValue: "HKQuantityTypeIdentifier" + healthKitName(metric))
+        return HKObjectType.quantityType(forIdentifier: identifier)
+    }
+
+    /// The type a logged entry is read from, or nil on an iOS without it
+    /// (bleeding during or after pregnancy and sleep apnea notifications
+    /// came with iOS 18, hypertension notifications with 26.2, menopausal
+    /// state and bleeding after menopause with 27).
+    static func categoryType(_ record: HealthRecord) -> HKCategoryType? {
+        let identifier = HKCategoryTypeIdentifier(rawValue: "HKCategoryTypeIdentifier" + healthKitName(record))
+        return HKObjectType.categoryType(forIdentifier: identifier)
+    }
+
+    /// HealthKit's name for `metric`, after "HKQuantityTypeIdentifier".
+    static func healthKitName(_ metric: HealthMetric) -> String {
         switch metric {
-        case .steps: return HKQuantityType(.stepCount)
-        case .distanceWalkingRunning: return HKQuantityType(.distanceWalkingRunning)
-        case .distanceCycling: return HKQuantityType(.distanceCycling)
-        case .activeEnergy: return HKQuantityType(.activeEnergyBurned)
-        case .exerciseTime: return HKQuantityType(.appleExerciseTime)
-        case .standTime: return HKQuantityType(.appleStandTime)
-        case .flightsClimbed: return HKQuantityType(.flightsClimbed)
-        case .heartRate: return HKQuantityType(.heartRate)
-        case .restingHeartRate: return HKQuantityType(.restingHeartRate)
-        case .walkingHeartRateAverage: return HKQuantityType(.walkingHeartRateAverage)
-        case .heartRateVariability: return HKQuantityType(.heartRateVariabilitySDNN)
-        case .oxygenSaturation: return HKQuantityType(.oxygenSaturation)
-        case .respiratoryRate: return HKQuantityType(.respiratoryRate)
-        case .bloodPressureSystolic: return HKQuantityType(.bloodPressureSystolic)
-        case .bloodPressureDiastolic: return HKQuantityType(.bloodPressureDiastolic)
-        case .wristTemperature: return HKQuantityType(.appleSleepingWristTemperature)
-        case .bodyMass: return HKQuantityType(.bodyMass)
-        case .bodyFatPercentage: return HKQuantityType(.bodyFatPercentage)
-        case .height: return HKQuantityType(.height)
-        case .vo2Max: return HKQuantityType(.vo2Max)
-        case .walkingSpeed: return HKQuantityType(.walkingSpeed)
-        case .sixMinuteWalkDistance: return HKQuantityType(.sixMinuteWalkTestDistance)
-        case .basalEnergy: return HKQuantityType(.basalEnergyBurned)
-        case .timeInDaylight: return HKQuantityType(.timeInDaylight)
-        case .physicalEffort: return HKQuantityType(.physicalEffort)
-        case .runningSpeed: return HKQuantityType(.runningSpeed)
-        case .runningStrideLength: return HKQuantityType(.runningStrideLength)
-        case .runningGroundContactTime: return HKQuantityType(.runningGroundContactTime)
-        case .runningVerticalOscillation: return HKQuantityType(.runningVerticalOscillation)
-        case .runningPower: return HKQuantityType(.runningPower)
-        case .walkingStepLength: return HKQuantityType(.walkingStepLength)
-        case .walkingDoubleSupport: return HKQuantityType(.walkingDoubleSupportPercentage)
-        case .walkingAsymmetry: return HKQuantityType(.walkingAsymmetryPercentage)
-        case .stairAscentSpeed: return HKQuantityType(.stairAscentSpeed)
-        case .stairDescentSpeed: return HKQuantityType(.stairDescentSpeed)
-        case .walkingSteadiness: return HKQuantityType(.appleWalkingSteadiness)
+        case .steps: return "StepCount"
+        case .distanceWalkingRunning: return "DistanceWalkingRunning"
+        case .distanceCycling: return "DistanceCycling"
+        case .activeEnergy: return "ActiveEnergyBurned"
+        case .exerciseTime: return "AppleExerciseTime"
+        case .standTime: return "AppleStandTime"
+        case .flightsClimbed: return "FlightsClimbed"
+        case .heartRate: return "HeartRate"
+        case .restingHeartRate: return "RestingHeartRate"
+        case .walkingHeartRateAverage: return "WalkingHeartRateAverage"
+        case .heartRateVariability: return "HeartRateVariabilitySDNN"
+        case .oxygenSaturation: return "OxygenSaturation"
+        case .respiratoryRate: return "RespiratoryRate"
+        case .bloodPressureSystolic: return "BloodPressureSystolic"
+        case .bloodPressureDiastolic: return "BloodPressureDiastolic"
+        case .wristTemperature: return "AppleSleepingWristTemperature"
+        case .bodyMass: return "BodyMass"
+        case .bodyFatPercentage: return "BodyFatPercentage"
+        case .height: return "Height"
+        case .vo2Max: return "VO2Max"
+        case .walkingSpeed: return "WalkingSpeed"
+        case .sixMinuteWalkDistance: return "SixMinuteWalkTestDistance"
+        case .basalEnergy: return "BasalEnergyBurned"
+        case .timeInDaylight: return "TimeInDaylight"
+        case .physicalEffort: return "PhysicalEffort"
+        case .runningSpeed: return "RunningSpeed"
+        case .runningStrideLength: return "RunningStrideLength"
+        case .runningGroundContactTime: return "RunningGroundContactTime"
+        case .runningVerticalOscillation: return "RunningVerticalOscillation"
+        case .runningPower: return "RunningPower"
+        case .walkingStepLength: return "WalkingStepLength"
+        case .walkingDoubleSupport: return "WalkingDoubleSupportPercentage"
+        case .walkingAsymmetry: return "WalkingAsymmetryPercentage"
+        case .stairAscentSpeed: return "StairAscentSpeed"
+        case .stairDescentSpeed: return "StairDescentSpeed"
+        case .walkingSteadiness: return "AppleWalkingSteadiness"
+        case .moveTime: return "AppleMoveTime"
+        case .distanceSwimming: return "DistanceSwimming"
+        case .swimmingStrokes: return "SwimmingStrokeCount"
+        case .distanceWheelchair: return "DistanceWheelchair"
+        case .pushCount: return "PushCount"
+        case .distanceDownhillSnowSports: return "DistanceDownhillSnowSports"
+        case .distanceCrossCountrySkiing: return "DistanceCrossCountrySkiing"
+        case .distancePaddleSports: return "DistancePaddleSports"
+        case .distanceRowing: return "DistanceRowing"
+        case .distanceSkatingSports: return "DistanceSkatingSports"
+        case .nikeFuel: return "NikeFuel"
+        case .heartRateRecovery: return "HeartRateRecoveryOneMinute"
+        case .afibBurden: return "AtrialFibrillationBurden"
+        case .heartRateVariabilityRmssd: return "HeartRateVariabilityRMSSD"
+        case .bodyTemperature: return "BodyTemperature"
+        case .sleepingBreathingDisturbances: return "AppleSleepingBreathingDisturbances"
+        case .forcedExpiratoryVolume1: return "ForcedExpiratoryVolume1"
+        case .forcedVitalCapacity: return "ForcedVitalCapacity"
+        case .peakExpiratoryFlow: return "PeakExpiratoryFlowRate"
+        case .bodyMassIndex: return "BodyMassIndex"
+        case .leanBodyMass: return "LeanBodyMass"
+        case .waistCircumference: return "WaistCircumference"
+        case .cyclingSpeed: return "CyclingSpeed"
+        case .cyclingPower: return "CyclingPower"
+        case .cyclingCadence: return "CyclingCadence"
+        case .cyclingFtp: return "CyclingFunctionalThresholdPower"
+        case .crossCountrySkiingSpeed: return "CrossCountrySkiingSpeed"
+        case .paddleSportsSpeed: return "PaddleSportsSpeed"
+        case .rowingSpeed: return "RowingSpeed"
+        case .workoutEffort: return "WorkoutEffortScore"
+        case .estimatedWorkoutEffort: return "EstimatedWorkoutEffortScore"
+        case .basalBodyTemperature: return "BasalBodyTemperature"
+        case .environmentalAudioExposure: return "EnvironmentalAudioExposure"
+        case .headphoneAudioExposure: return "HeadphoneAudioExposure"
+        case .environmentalSoundReduction: return "EnvironmentalSoundReduction"
+        case .bloodGlucose: return "BloodGlucose"
+        case .insulinDelivery: return "InsulinDelivery"
+        case .inhalerUsage: return "InhalerUsage"
+        case .falls: return "NumberOfTimesFallen"
+        case .electrodermalActivity: return "ElectrodermalActivity"
+        case .perfusionIndex: return "PeripheralPerfusionIndex"
+        case .bloodAlcohol: return "BloodAlcoholContent"
+        case .alcoholicDrinks: return "NumberOfAlcoholicBeverages"
+        case .uvExposure: return "UVExposure"
+        case .underwaterDepth: return "UnderwaterDepth"
+        case .waterTemperature: return "WaterTemperature"
+        case .dietaryEnergy: return "DietaryEnergyConsumed"
+        case .dietaryWater: return "DietaryWater"
+        case .dietaryCaffeine: return "DietaryCaffeine"
+        case .dietaryProtein: return "DietaryProtein"
+        case .dietaryCarbohydrates: return "DietaryCarbohydrates"
+        case .dietarySugar: return "DietarySugar"
+        case .dietaryFiber: return "DietaryFiber"
+        case .dietaryFat: return "DietaryFatTotal"
+        case .dietaryFatSaturated: return "DietaryFatSaturated"
+        case .dietaryFatMonounsaturated: return "DietaryFatMonounsaturated"
+        case .dietaryFatPolyunsaturated: return "DietaryFatPolyunsaturated"
+        case .dietaryCholesterol: return "DietaryCholesterol"
+        case .dietarySodium: return "DietarySodium"
+        case .dietaryPotassium: return "DietaryPotassium"
+        case .dietaryChloride: return "DietaryChloride"
+        case .dietaryCalcium: return "DietaryCalcium"
+        case .dietaryIron: return "DietaryIron"
+        case .dietaryMagnesium: return "DietaryMagnesium"
+        case .dietaryPhosphorus: return "DietaryPhosphorus"
+        case .dietaryZinc: return "DietaryZinc"
+        case .dietaryCopper: return "DietaryCopper"
+        case .dietaryManganese: return "DietaryManganese"
+        case .dietarySelenium: return "DietarySelenium"
+        case .dietaryIodine: return "DietaryIodine"
+        case .dietaryChromium: return "DietaryChromium"
+        case .dietaryMolybdenum: return "DietaryMolybdenum"
+        case .dietaryVitaminA: return "DietaryVitaminA"
+        case .dietaryVitaminB6: return "DietaryVitaminB6"
+        case .dietaryVitaminB12: return "DietaryVitaminB12"
+        case .dietaryVitaminC: return "DietaryVitaminC"
+        case .dietaryVitaminD: return "DietaryVitaminD"
+        case .dietaryVitaminE: return "DietaryVitaminE"
+        case .dietaryVitaminK: return "DietaryVitaminK"
+        case .dietaryThiamin: return "DietaryThiamin"
+        case .dietaryRiboflavin: return "DietaryRiboflavin"
+        case .dietaryNiacin: return "DietaryNiacin"
+        case .dietaryFolate: return "DietaryFolate"
+        case .dietaryBiotin: return "DietaryBiotin"
+        case .dietaryPantothenicAcid: return "DietaryPantothenicAcid"
+        }
+    }
+
+    /// HealthKit's name for `record`, after "HKCategoryTypeIdentifier".
+    static func healthKitName(_ record: HealthRecord) -> String {
+        switch record {
+        case .abdominalCramps: return "AbdominalCramps"
+        case .bloating: return "Bloating"
+        case .constipation: return "Constipation"
+        case .diarrhea: return "Diarrhea"
+        case .heartburn: return "Heartburn"
+        case .nausea: return "Nausea"
+        case .vomiting: return "Vomiting"
+        case .appetiteChanges: return "AppetiteChanges"
+        case .chills: return "Chills"
+        case .dizziness: return "Dizziness"
+        case .fainting: return "Fainting"
+        case .fatigue: return "Fatigue"
+        case .fever: return "Fever"
+        case .generalizedBodyAche: return "GeneralizedBodyAche"
+        case .hotFlashes: return "HotFlashes"
+        case .chestTightnessOrPain: return "ChestTightnessOrPain"
+        case .coughing: return "Coughing"
+        case .rapidPoundingOrFlutteringHeartbeat: return "RapidPoundingOrFlutteringHeartbeat"
+        case .shortnessOfBreath: return "ShortnessOfBreath"
+        case .skippedHeartbeat: return "SkippedHeartbeat"
+        case .wheezing: return "Wheezing"
+        case .lowerBackPain: return "LowerBackPain"
+        case .headache: return "Headache"
+        case .memoryLapse: return "MemoryLapse"
+        case .moodChanges: return "MoodChanges"
+        case .lossOfSmell: return "LossOfSmell"
+        case .lossOfTaste: return "LossOfTaste"
+        case .runnyNose: return "RunnyNose"
+        case .soreThroat: return "SoreThroat"
+        case .sinusCongestion: return "SinusCongestion"
+        case .breastPain: return "BreastPain"
+        case .pelvicPain: return "PelvicPain"
+        case .vaginalDryness: return "VaginalDryness"
+        case .acne: return "Acne"
+        case .drySkin: return "DrySkin"
+        case .hairLoss: return "HairLoss"
+        case .nightSweats: return "NightSweats"
+        case .sleepChanges: return "SleepChanges"
+        case .bladderIncontinence: return "BladderIncontinence"
+        case .bleedingAfterMenopause: return "BleedingAfterMenopause"
+        case .bleedingAfterPregnancy: return "BleedingAfterPregnancy"
+        case .bleedingDuringPregnancy: return "BleedingDuringPregnancy"
+        case .cervicalMucusQuality: return "CervicalMucusQuality"
+        case .contraceptive: return "Contraceptive"
+        case .infrequentMenstrualCycles: return "InfrequentMenstrualCycles"
+        case .intermenstrualBleeding: return "IntermenstrualBleeding"
+        case .irregularMenstrualCycles: return "IrregularMenstrualCycles"
+        case .lactation: return "Lactation"
+        case .menopausalState: return "MenopausalState"
+        case .ovulationTestResult: return "OvulationTestResult"
+        case .persistentIntermenstrualBleeding: return "PersistentIntermenstrualBleeding"
+        case .pregnancy: return "Pregnancy"
+        case .pregnancyTestResult: return "PregnancyTestResult"
+        case .progesteroneTestResult: return "ProgesteroneTestResult"
+        case .prolongedMenstrualPeriods: return "ProlongedMenstrualPeriods"
+        case .sexualActivity: return "SexualActivity"
+        case .standHour: return "AppleStandHour"
+        case .lowCardioFitnessEvent: return "LowCardioFitnessEvent"
+        case .walkingSteadinessEvent: return "AppleWalkingSteadinessEvent"
+        case .highHeartRateEvent: return "HighHeartRateEvent"
+        case .lowHeartRateEvent: return "LowHeartRateEvent"
+        case .irregularHeartRhythmEvent: return "IrregularHeartRhythmEvent"
+        case .hypertensionEvent: return "HypertensionEvent"
+        case .sleepApneaEvent: return "SleepApneaEvent"
+        // Renamed from audioExposureEvent in iOS 14; the raw value kept the old name.
+        case .environmentalAudioExposureEvent: return "AudioExposureEvent"
+        case .headphoneAudioExposureEvent: return "HeadphoneAudioExposureEvent"
+        case .mindfulSession: return "MindfulSession"
+        case .handwashingEvent: return "HandwashingEvent"
+        case .toothbrushingEvent: return "ToothbrushingEvent"
         }
     }
 
@@ -148,6 +349,20 @@ final class HealthKitDataSource: HealthDataSource {
         case "kcal/(hr*kg)": return (.kilocalorie().unitDivided(by: .hour().unitMultiplied(by: .gramUnit(with: .kilo))), 1)
         case "cm": return (.meterUnit(with: .centi), 1)
         case "W": return (.watt(), 1)
+        case "L": return (.liter(), 1)
+        case "L/min": return (.liter().unitDivided(by: .minute()), 1)
+        case "mL": return (.literUnit(with: .milli), 1)
+        case "g": return (.gram(), 1)
+        case "mg": return (.gramUnit(with: .milli), 1)
+        case "mcg": return (.gramUnit(with: .micro), 1)
+        case "mg/dL": return (.gramUnit(with: .milli).unitDivided(by: .literUnit(with: .deci)), 1)
+        case "IU": return (.internationalUnit(), 1)
+        case "uS": return (.siemenUnit(with: .micro), 1)
+        case "dBASPL": return (.decibelAWeightedSoundPressureLevel(), 1)
+        case "score":
+            // Workout effort scores only exist from iOS 18.
+            if #available(iOS 18.0, *) { return (.appleEffortScore(), 1) }
+            return (.count(), 1)
         default: return (.count(), 1)
         }
     }
@@ -155,7 +370,12 @@ final class HealthKitDataSource: HealthDataSource {
     static func readTypes(for categories: Set<HealthCategory>) -> Set<HKObjectType> {
         var types: Set<HKObjectType> = []
         for category in categories {
-            for metric in category.metrics { types.insert(quantityType(metric)) }
+            for metric in category.metrics {
+                if let type = quantityType(metric) { types.insert(type) }
+            }
+            for record in category.records {
+                if let type = categoryType(record) { types.insert(type) }
+            }
             switch category {
             case .sleep: types.insert(HKCategoryType(.sleepAnalysis))
             case .cycle: types.insert(HKCategoryType(.menstrualFlow))
@@ -194,7 +414,8 @@ final class HealthKitDataSource: HealthDataSource {
     }
 
     func buckets(_ metric: HealthMetric, grain: HealthGrain, from: Date, to: Date, calendar: Calendar) async throws -> [HealthBucket] {
-        let type = Self.quantityType(metric)
+        // A type this iOS doesn't have has nothing to read.
+        guard let type = Self.quantityType(metric) else { return [] }
         let (unit, factor) = Self.unit(metric)
         let options: HKStatisticsOptions = metric.aggregation == .sum
             ? .cumulativeSum
@@ -278,9 +499,32 @@ final class HealthKitDataSource: HealthDataSource {
                     deleted: result.deletedObjects.map { $0.uuid.uuidString },
                     anchor: Self.archived(result.newAnchor),
                     more: result.addedSamples.count + result.deletedObjects.count >= limit)
+            case .records(_, let records):
+                // One query over the category's types, with one anchor. A
+                // long entry (a pregnancy) that began before `since` and
+                // still runs counts too.
+                let overlapping = HKQuery.predicateForSamples(withStart: since, end: nil, options: [])
+                let types = records.compactMap { record in Self.categoryType(record).map { (record, $0) } }
+                guard !types.isEmpty else { return HealthEventChanges(added: [], deleted: [], anchor: anchor, more: false) }
+                let byType = Dictionary(types.map { ($0.1.identifier, $0.0) }, uniquingKeysWith: { first, _ in first })
+                let predicates: [HKSamplePredicate<HKCategorySample>] = types.map { _, type in
+                    .categorySample(type: type, predicate: overlapping)
+                }
+                let descriptor = HKAnchoredObjectQueryDescriptor(predicates: predicates, anchor: previous, limit: limit)
+                let result = try await descriptor.result(for: store)
+                return HealthEventChanges(
+                    added: result.addedSamples.compactMap { sample in
+                        byType[sample.categoryType.identifier].flatMap { Self.recordEvent(sample, record: $0) }
+                    },
+                    deleted: result.deletedObjects.map { $0.uuid.uuidString },
+                    anchor: Self.archived(result.newAnchor),
+                    more: result.addedSamples.count + result.deletedObjects.count >= limit)
             case .samples(let metric):
+                guard let type = Self.quantityType(metric) else {
+                    return HealthEventChanges(added: [], deleted: [], anchor: anchor, more: false)
+                }
                 let descriptor = HKAnchoredObjectQueryDescriptor(
-                    predicates: [.quantitySample(type: Self.quantityType(metric), predicate: predicate)],
+                    predicates: [.quantitySample(type: type, predicate: predicate)],
                     anchor: previous, limit: limit)
                 let result = try await descriptor.result(for: store)
                 let (unit, factor) = Self.unit(metric)
@@ -303,7 +547,8 @@ final class HealthKitDataSource: HealthDataSource {
     func earliestDate() -> Date { store.earliestPermittedSampleDate() }
 
     func oldestReading(in categories: Set<HealthCategory>) async throws -> Date? {
-        var predicates: [HKSamplePredicate<HKSample>] = categories.flatMap(\.metrics).map { .sample(type: Self.quantityType($0)) }
+        var predicates: [HKSamplePredicate<HKSample>] = categories.flatMap(\.metrics).compactMap(Self.quantityType)
+            .map { .sample(type: $0) }
         if categories.contains(.sleep) { predicates.append(.sample(type: HKCategoryType(.sleepAnalysis))) }
         guard !predicates.isEmpty else { return nil }
         // One query across the types, sorted, so only the oldest comes back.
@@ -323,13 +568,26 @@ final class HealthKitDataSource: HealthDataSource {
             case .sleep: types.append(HKCategoryType(.sleepAnalysis))
             case .cycle: types.append(HKCategoryType(.menstrualFlow))
             case .workouts: types.append(HKObjectType.workoutType())
+            case .symptoms:
+                // Symptoms are all logged entries: every one of them wakes
+                // Conduit, since a user logs a handful a day at most.
+                types.append(contentsOf: category.records.compactMap(Self.categoryType).map { $0 as HKSampleType })
             default:
                 // One type per category is enough to wake Conduit: a pass
                 // reads every shared metric. Steps and heart rate change
                 // most often.
-                guard let metric = category.metrics.first(where: { $0 == .steps || $0 == .heartRate })
-                    ?? category.metrics.first else { continue }
-                types.append(Self.quantityType(metric))
+                if let type = (category.metrics.first(where: { $0 == .steps || $0 == .heartRate })
+                    ?? category.metrics.first).flatMap(Self.quantityType) {
+                    types.append(type)
+                }
+            }
+            // A logged entry (a mindful session, a Watch notification, a test
+            // result) changes no metric, so each one wakes Conduit too. Stand
+            // hours are left out: there are up to 24 a day, and steps wake
+            // Activity anyway.
+            if category != .symptoms {
+                types.append(contentsOf: category.records.filter { $0 != .standHour }
+                    .compactMap(Self.categoryType).map { $0 as HKSampleType })
             }
         }
         // Another stop or observe ran meanwhile: the latest one wins.
@@ -432,6 +690,157 @@ final class HealthKitDataSource: HealthDataSource {
         return HealthEvent(id: sample.uuid.uuidString, kind: .cycle, metric: HealthSyncState.cycleMetric,
                            start: sample.startDate, end: sample.endDate, data: data,
                            source: sample.sourceRevision.source.name)
+    }
+
+    /// A logged entry, as health_store.py keeps it: its type, and its value
+    /// in RECORD_VALUES' words where its type has one. Nil for a value this
+    /// release doesn't know (a newer iOS may add some).
+    static func recordEvent(_ sample: HKCategorySample, record: HealthRecord) -> HealthEvent? {
+        var data: [String: HealthValue] = [:]
+        if record.values != .entryOnly {
+            guard let value = recordValue(sample.value, record.values) else { return nil }
+            data["value"] = .text(value)
+        }
+        switch record {
+        case .sexualActivity:
+            if let used = sample.metadata?[HKMetadataKeySexualActivityProtectionUsed] as? NSNumber {
+                data["protection_used"] = .number(used.boolValue ? 1 : 0)
+            }
+        case .highHeartRateEvent, .lowHeartRateEvent:
+            if let threshold = sample.metadata?[HKMetadataKeyHeartRateEventThreshold] as? HKQuantity,
+               threshold.is(compatibleWith: .count().unitDivided(by: .minute())) {
+                data["threshold"] = .number(threshold.doubleValue(for: .count().unitDivided(by: .minute())).rounded())
+            }
+        case .environmentalAudioExposureEvent, .headphoneAudioExposureEvent:
+            if let level = sample.metadata?[HKMetadataKeyAudioExposureLevel] as? HKQuantity,
+               level.is(compatibleWith: .decibelAWeightedSoundPressureLevel()) {
+                data["level"] = .number(level.doubleValue(for: .decibelAWeightedSoundPressureLevel()).rounded())
+            }
+        default: break
+        }
+        return HealthEvent(id: sample.uuid.uuidString, kind: .record, metric: record.rawValue,
+                           start: sample.startDate, end: sample.endDate, data: data,
+                           source: sample.sourceRevision.source.name)
+    }
+
+    /// A category sample's value in the words the host keeps.
+    static func recordValue(_ value: Int, _ values: HealthRecordValues) -> String? {
+        switch values {
+        case .entryOnly:
+            return nil
+        case .severity:
+            switch HKCategoryValueSeverity(rawValue: value) {
+            case .unspecified: return "unspecified"
+            case .notPresent: return "not_present"
+            case .mild: return "mild"
+            case .moderate: return "moderate"
+            case .severe: return "severe"
+            default: return nil
+            }
+        case .appetite:
+            switch HKCategoryValueAppetiteChanges(rawValue: value) {
+            case .unspecified: return "unspecified"
+            case .noChange: return "no_change"
+            case .decreased: return "decreased"
+            case .increased: return "increased"
+            default: return nil
+            }
+        case .presence:
+            switch HKCategoryValuePresence(rawValue: value) {
+            case .present: return "present"
+            case .notPresent: return "not_present"
+            default: return nil
+            }
+        case .bleeding:
+            // Only bleeding during or after pregnancy (iOS 18) and after
+            // menopause (27) take these, so before 18 there are none.
+            guard #available(iOS 18.0, *), let bleeding = HKCategoryValueVaginalBleeding(rawValue: value) else {
+                return nil
+            }
+            switch bleeding {
+            case .unspecified: return "unspecified"
+            case HKCategoryValueVaginalBleeding.none: return "none"
+            case .light: return "light"
+            case .medium: return "medium"
+            case .heavy: return "heavy"
+            @unknown default: return nil
+            }
+        case .cervicalMucus:
+            switch HKCategoryValueCervicalMucusQuality(rawValue: value) {
+            case .dry: return "dry"
+            case .sticky: return "sticky"
+            case .creamy: return "creamy"
+            case .watery: return "watery"
+            case .eggWhite: return "egg_white"
+            default: return nil
+            }
+        case .contraceptive:
+            switch HKCategoryValueContraceptive(rawValue: value) {
+            case .unspecified: return "unspecified"
+            case .implant: return "implant"
+            case .injection: return "injection"
+            case .intrauterineDevice: return "intrauterine_device"
+            case .intravaginalRing: return "intravaginal_ring"
+            case .oral: return "oral"
+            case .patch: return "patch"
+            default: return nil
+            }
+        case .menopausal:
+            // Menopausal state came with iOS 27; before it there are none.
+            if #available(iOS 27.0, *), let state = HKCategoryValueMenopausalState(rawValue: value) {
+                switch state {
+                case HKCategoryValueMenopausalState.none: return "none"
+                case .perimenopause: return "perimenopause"
+                case .menopause: return "menopause"
+                default: return nil
+                }
+            }
+            return nil
+        case .ovulation:
+            switch HKCategoryValueOvulationTestResult(rawValue: value) {
+            case .negative: return "negative"
+            case .luteinizingHormoneSurge: return "lh_surge"
+            case .estrogenSurge: return "estrogen_surge"
+            case .indeterminate: return "indeterminate"
+            default: return nil
+            }
+        case .pregnancyTest:
+            switch HKCategoryValuePregnancyTestResult(rawValue: value) {
+            case .negative: return "negative"
+            case .positive: return "positive"
+            case .indeterminate: return "indeterminate"
+            default: return nil
+            }
+        case .progesteroneTest:
+            switch HKCategoryValueProgesteroneTestResult(rawValue: value) {
+            case .negative: return "negative"
+            case .positive: return "positive"
+            case .indeterminate: return "indeterminate"
+            default: return nil
+            }
+        case .standHour:
+            switch HKCategoryValueAppleStandHour(rawValue: value) {
+            case .stood: return "stood"
+            case .idle: return "idle"
+            default: return nil
+            }
+        case .lowCardioFitness:
+            return HKCategoryValueLowCardioFitnessEvent(rawValue: value) == .lowFitness ? "low_fitness" : nil
+        case .walkingSteadiness:
+            switch HKCategoryValueAppleWalkingSteadinessEvent(rawValue: value) {
+            case .initialLow: return "initial_low"
+            case .initialVeryLow: return "initial_very_low"
+            case .repeatLow: return "repeat_low"
+            case .repeatVeryLow: return "repeat_very_low"
+            default: return nil
+            }
+        case .environmentalAudio:
+            return HKCategoryValueEnvironmentalAudioExposureEvent(rawValue: value) == .momentaryLimit
+                ? "momentary_limit" : nil
+        case .headphoneAudio:
+            return HKCategoryValueHeadphoneAudioExposureEvent(rawValue: value) == .sevenDayLimit
+                ? "seven_day_limit" : nil
+        }
     }
 
     static func event(_ segment: HealthSleepSegment) -> HealthEvent {
