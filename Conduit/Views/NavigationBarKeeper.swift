@@ -198,7 +198,7 @@ struct NavigationBarKeeper: UIViewRepresentable {
             // The bar's size and item counts, so a trace for issue 3590 shows
             // whether the items were gone as well as the bar.
             let shape = String(
-                format: "%.0fx%.0f, items %d leading %d trailing",
+                format: "%.0fx%.0f, %d leading and %d trailing items",
                 bar.bounds.width, bar.bounds.height,
                 item.leftBarButtonItems?.count ?? 0, item.rightBarButtonItems?.count ?? 0
             )
