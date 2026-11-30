@@ -727,12 +727,10 @@ echo "** TEST BUILD SUCCEEDED **"
 """
 
 
-class BuildResumeTests(unittest.TestCase):
-    """A build its budget stopped with no source error goes on once from what
-    it compiled (TestFlight 283, 2026-11-25: a slow runner spent the 1500 s
-    budget on a healthy build)."""
+class _BuildScriptRun:
+    """Runs scripts/ci-build-for-testing.sh against BUILD_STUB."""
 
-    def _run(self, hang_runs, hang_error=False):
+    def _run(self, hang_runs, hang_error=False, project_yml=None, checkouts=None):
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = os.path.join(tmp, "bin")
             os.makedirs(bin_dir)
@@ -757,6 +755,11 @@ class BuildResumeTests(unittest.TestCase):
                 "GITHUB_ACTIONS": "",
             })
             env.pop("BUILD_AFTER", None)
+            if project_yml is not None:
+                with open(os.path.join(work, "project.yml"), "w") as fh:
+                    fh.write(project_yml)
+            for name in checkouts or []:
+                os.makedirs(os.path.join(env["DERIVED_DATA_PATH"], "SourcePackages", "checkouts", name))
             proc = subprocess.run(
                 ["bash", os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh")],
                 cwd=work, env=env, capture_output=True, text=True, timeout=120)
@@ -765,6 +768,12 @@ class BuildResumeTests(unittest.TestCase):
             stopped = os.path.exists(os.path.join(work, "ci-lane", "build", "build-stopped.log"))
             self.unfinished = os.path.exists(os.path.join(work, "ci-lane", "build", "budget-stopped"))
             return proc, builds, stopped
+
+
+class BuildResumeTests(_BuildScriptRun, unittest.TestCase):
+    """A build its budget stopped with no source error goes on once from what
+    it compiled (TestFlight 283, 2026-11-25: a slow runner spent the 1500 s
+    budget on a healthy build)."""
 
     def test_a_stopped_build_goes_on_once_and_passes(self):
         proc, builds, stopped = self._run("1")
@@ -789,6 +798,45 @@ class BuildResumeTests(unittest.TestCase):
         self.assertFalse(stopped)
         self.assertFalse(self.unfinished, "a build with a source error is never saved for a rerun")
         self.assertIn("error file=Conduit/App.swift,line=3,col=7::broken", proc.stdout)
+
+
+PINNED_PACKAGES = """name: Conduit
+packages:
+  # A comment inside the list.
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 153.0.0
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath.git
+    exactVersion: 1.7.3
+targets:
+  Conduit:
+    sources:
+      - path: Conduit
+        url: not-a-package
+"""
+
+
+class RestoredPackagesTests(_BuildScriptRun, unittest.TestCase):
+    """-skipPackageUpdates only when the restored DerivedData holds a checkout
+    of every package project.yml pins: with SwiftMath new on 2026-11-30
+    (#3580), a cache holding only WebRTC must let the build fetch it."""
+
+    def test_every_pinned_package_restored_skips_updates(self):
+        proc, builds, _ = self._run("", project_yml=PINNED_PACKAGES,
+                                    checkouts=["WebRTC", "swiftmath"])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("-skipPackageUpdates", builds[0])
+
+    def test_a_pinned_package_missing_from_the_cache_is_fetched(self):
+        proc, builds, _ = self._run("", project_yml=PINNED_PACKAGES, checkouts=["WebRTC"])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn("-skipPackageUpdates", builds[0])
+
+    def test_no_restored_checkouts_never_skips(self):
+        proc, builds, _ = self._run("", project_yml=PINNED_PACKAGES)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn("-skipPackageUpdates", builds[0])
 
 
 if __name__ == "__main__":

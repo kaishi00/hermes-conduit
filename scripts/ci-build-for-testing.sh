@@ -97,17 +97,39 @@ if [ -d "$DERIVED_DATA_PATH/Build/Intermediates.noindex" ]; then
 fi
 echo "build-for-testing: $build_kind build"
 
-# With the WebRTC checkout in the restored DerivedData, -skipPackageUpdates
-# resolves from it instead of the network. A new pinned version the checkout
-# lacks fails the build, and the clean retry below resolves it from scratch.
+# With the packages' checkouts in the restored DerivedData,
+# -skipPackageUpdates resolves from them instead of the network. A package
+# project.yml pins that the restored checkouts lack (one just added, like
+# SwiftMath on 2026-11-30) leaves the flag off, so the build fetches it. A new
+# pinned version of a package already there fails the build, and the clean
+# retry below resolves it from scratch.
 # Whether this xcodebuild knows the flag is asked once: an xcodebuild launch
 # took up to 30 s while the job's simulator booted (2026-10-15).
 skip_flag_supported=no
 case "$(xcodebuild -help 2>&1 || true)" in
   *-skipPackageUpdates*) skip_flag_supported=yes ;;
 esac
+# The checkout folder of every package project.yml pins: the last part of its
+# url, without .git.
+pinned_package_checkouts() {
+  [ -f project.yml ] || return 0
+  awk '/^packages:/ { p = 1; next } /^[^ #]/ { p = 0 }
+       p && $1 == "url:" { n = $2; sub(/\.git$/, "", n); sub(/.*\//, "", n); print n }' project.yml
+}
 skip_package_updates() {
   [ -d "$DERIVED_DATA_PATH/SourcePackages/checkouts" ] || return 0
+  local have name
+  have=$(ls "$DERIVED_DATA_PATH/SourcePackages/checkouts" | tr '[:upper:]' '[:lower:]')
+  for name in $(pinned_package_checkouts | tr '[:upper:]' '[:lower:]'); do
+    case "
+$have
+" in
+      *"
+$name
+"*) ;;
+      *) return 0 ;;
+    esac
+  done
   if [ "$skip_flag_supported" = "yes" ]; then echo "-skipPackageUpdates"; fi
 }
 

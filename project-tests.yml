@@ -10,5 +10,10 @@ include:
   - path: project.yml
 targets:
   Conduit:
+    # Every package project.yml's Conduit target depends on is listed again
+    # here: REPLACE drops them all, and a missing one fails every nightly
+    # unit and timing build (SwiftMath, 2026-11-30, #3580). The contract test
+    # test_app_only_overlay_keeps_every_package checks it.
     dependencies:REPLACE:
       - package: WebRTC
+      - package: SwiftMath
