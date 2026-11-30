@@ -1094,6 +1094,8 @@ final class PushNotificationService: ObservableObject {
         }
         // A stored registration keeps its level: Chat names is only a new
         // one's (issue 3592), so a Generic picked before it stays Generic.
+        // #3558's marker of a pick is read by nothing now.
+        UserDefaults.standard.removeObject(forKey: "conduit.notifications.detailChosen")
         NotificationSharedSettings.mirror(preferences)
         NotificationSharedSettings.appLanguage = AppLanguage.current.rawValue
         refreshEncryptionState()
