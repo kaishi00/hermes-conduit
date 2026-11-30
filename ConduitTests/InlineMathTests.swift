@@ -209,6 +209,13 @@ final class InlineMathTests: XCTestCase {
     /// that continues a paragraph keeps its formula, and an address may touch
     /// a formula's close.
     func testLinkAddressEdgeCases() {
+        // A label with brackets one level deep, or an escaped one, is still a whole link.
+        XCTAssertEqual(latex("see $[the [main] branch](https://example.com)$ here"), [])
+        XCTAssertEqual(latex("see $[a\\]b](https://example.com)$ here"), [])
+        // A refused pair's close opens nothing.
+        XCTAssertEqual(latex("so $$[docs](/help)$$ and $$x$$ holds"), ["x"])
+        // A definition after a thematic break is taken out of the text.
+        XCTAssertEqual(latex("Intro\n\n---\n[id]: /target/$x$"), [])
         XCTAssertEqual(latex("see $[docs](https://example.com)$ here"), [])
         XCTAssertEqual(latex("so $a$ and [docs](https://example.com)"), ["a"])
         XCTAssertEqual(latex("see $[docs](/help)$ here"), [], "a relative link held whole")

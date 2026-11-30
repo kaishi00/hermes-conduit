@@ -1485,7 +1485,9 @@ struct MessageBubble: View, Equatable {
                         let profile = written.profile ?? appState.composerOwnerProfile
                         let work = appState.chatBotWork
                         let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
-                        let link = BotWorkLinks.target(written, items: items)
+                        // The list is the chat's dashboard's: the far chat's, or the one in use.
+                        let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
+                        let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
                         if let farID = appState.farChatDashboardID {
                             _ = appState.openFarWorkstreamInPlace(
                                 link.sessionID,

@@ -135,6 +135,7 @@ enum InlineMathMarks {
             let line = ns.substring(with: previous)
             if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || line.range(of: #"^ {0,3}#{1,6}(?:[ \t]|$)"#, options: .regularExpression) != nil
+                || line.range(of: #"^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\n?$"#, options: .regularExpression) != nil
                 || found.last.map({ NSLocationInRange($0.location, previous) }) == true {
                 found.append(match.range)
             }
@@ -142,8 +143,13 @@ enum InlineMathMarks {
         return found
     }
 
-    private static let inlineLinkPattern = try? NSRegularExpression(pattern: #"\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
-    private static let linkDestinationPattern = try? NSRegularExpression(pattern: #"\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
+    /// An inline link's `(address "title")` after its `]`.
+    private static let destination = #"\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#
+    /// A link's `[label]`: escapes, and brackets one level deep, as the
+    /// parser takes them (`[the [main] branch]`, `[a\]b]`).
+    private static let label = #"\[(?:\\.|[^\[\]\\\n]|\[(?:\\.|[^\[\]\\\n])*\])*\]"#
+    private static let inlineLinkPattern = try? NSRegularExpression(pattern: label + destination)
+    private static let linkDestinationPattern = try? NSRegularExpression(pattern: #"\]"# + destination)
     private static let referenceDefinitionPattern = try? NSRegularExpression(pattern: #"^ {0,3}\[(?!\^)[^\]\n]+\]:[^\n]*"#, options: .anchorsMatchLines)
     private static let autolinkPattern = try? NSRegularExpression(pattern: #"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>"#)
     private static let bareAddressPattern = try? NSRegularExpression(pattern: #"\b(?:https?://|ftp://|www\.)(?:[^\s<$\\]|\\(?!\))|\$(?!\$))*"#)
@@ -162,11 +168,18 @@ enum InlineMathMarks {
         func isExcluded(_ at: Int) -> Bool { inLink(at) || code.contains { NSLocationInRange(at, $0) } }
         /// A formula from `start` to `end` may not touch a code span, open or
         /// close inside a link address, or hold a whole inline link's.
+        func holdsLink(_ start: Int, _ end: Int) -> Bool {
+            inlineLinks.contains { start < $0.location && NSMaxRange($0) <= end }
+        }
         func isRefused(_ start: Int, _ end: Int) -> Bool {
             inLink(start) || inLink(end - 1)
                 || code.contains { start < NSMaxRange($0) && $0.location < end }
-                || inlineLinks.contains { start < $0.location && NSMaxRange($0) <= end }
+                || holdsLink(start, end)
         }
+        // The close of a `$…$` refused for holding a whole link opens nothing:
+        // it's that pair's, not the next formula's (`$$[docs](/help)$$ and
+        // $$x$$`). Formulas inside its label are still read.
+        var spentCloses: Set<Int> = []
         func isSpace(_ at: Int) -> Bool {
             guard at >= 0, at < units.count else { return true }
             guard let scalar = Unicode.Scalar(units[at]) else { return false }
@@ -210,6 +223,7 @@ enum InlineMathMarks {
             guard unit == dollar else { index += 1; continue }
             let double = index + 1 < units.count && units[index + 1] == dollar
             let open = double ? 2 : 1
+            if spentCloses.contains(index) { index += open; continue }
             let from = index + open
             // Only a single dollar needs a character other than a space
             // beside it: `$$ x+y $$` is a formula, `$ x$` isn't.
@@ -237,7 +251,11 @@ enum InlineMathMarks {
             }
             let latex = closing.map { string(from, $0).trimmingCharacters(in: .whitespaces) } ?? ""
             guard let closing, !latex.isEmpty, latex.utf16.count <= maximumLength,
-                  !isRefused(index, closing + open) else { index += open; continue }
+                  !isRefused(index, closing + open) else {
+                if let closing, !latex.isEmpty, holdsLink(index, closing + open) { spentCloses.insert(closing) }
+                index += open
+                continue
+            }
             found.append((NSRange(location: index, length: closing + open - index), latex, double))
             index = closing + open
         }

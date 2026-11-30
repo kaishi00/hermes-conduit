@@ -633,23 +633,28 @@ extension BotModeTests {
         ]
         let bad = try XCTUnwrap(BotWorkLinks.split(
             "In motion: [Open W32](conduit://session/local-8e11e4767d55f0ce9692dc3ea899f893153eceebc4ef66c1)")?.links.first)
-        let fixed = BotWorkLinks.target(bad, items: items)
+        let fixed = BotWorkLinks.target(bad, items: items, listDashboard: nil)
         XCTAssertEqual(fixed.sessionID, "local-8e11e4767d55f0ce9692dc3ea839017b33e4848fa899f893153eceebc4ef66c1")
         XCTAssertEqual(fixed.ref, "W32")
         guard case .session(let id, _, _) = ConduitAppLink(url: fixed.url) else { return XCTFail("not a chat link") }
         XCTAssertEqual(id, fixed.sessionID)
         let listed = try XCTUnwrap(BotWorkLinks.split("[Open W32](conduit://session/20261129_w31)")?.links.first)
-        XCTAssertEqual(BotWorkLinks.target(listed, items: items), listed, "an id the list has opens as written")
+        XCTAssertEqual(BotWorkLinks.target(listed, items: items, listDashboard: nil), listed, "an id the list has opens as written")
         let unknown = try XCTUnwrap(BotWorkLinks.split("[Open W99](conduit://session/nowhere)")?.links.first)
-        XCTAssertEqual(BotWorkLinks.target(unknown, items: items), unknown, "a ref the list lacks opens as written")
-        // A dashboard the link was written with stays with the mended link (notifier issue 1164).
-        let elsewhere = ConduitAppLink.session(id: "local-8e11e4767d55f0ce", profile: "nahida", dashboard: "vps").url
+        XCTAssertEqual(BotWorkLinks.target(unknown, items: items, listDashboard: nil), unknown, "a ref the list lacks opens as written")
+        // A dashboard the link was written with stays with the mended link (notifier issue 1164),
+        // mended only from a list read on that dashboard.
+        let vps = "8F6B2C1E-0A3D-4E5F-9A7B-1C2D3E4F5A6B"
+        let elsewhere = ConduitAppLink.session(id: "local-8e11e4767d55f0ce", profile: "nahida", dashboard: vps).url
         let far = try XCTUnwrap(BotWorkLinks.split("[Open W32](\(elsewhere.absoluteString))")?.links.first)
-        guard case .session(_, let profile, let dashboard) = ConduitAppLink(url: BotWorkLinks.target(far, items: items).url) else {
+        guard case .session(_, let profile, let dashboard) = ConduitAppLink(url: BotWorkLinks.target(far, items: items, listDashboard: vps).url) else {
             return XCTFail("not a chat link")
         }
         XCTAssertEqual(profile, "nahida")
-        XCTAssertEqual(dashboard, "vps")
+        XCTAssertEqual(dashboard, vps)
+        // Another dashboard's list, or one of no known dashboard, leaves it as written.
+        XCTAssertEqual(BotWorkLinks.target(far, items: items, listDashboard: "0D1E2F3A-4B5C-6D7E-8F90-A1B2C3D4E5F6"), far)
+        XCTAssertEqual(BotWorkLinks.target(far, items: items, listDashboard: nil), far)
     }
 
     /// A Bot Chat reply's links to its work become cards under it; other

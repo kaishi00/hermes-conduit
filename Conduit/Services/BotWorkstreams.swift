@@ -1251,14 +1251,19 @@ enum BotWorkLinks {
     /// listed workstream's own chat, on the link's profile. The plugin puts
     /// such a link back before the reply is stored from notifier 0.208.3;
     /// this covers replies stored before it, and older plugins.
-    static func target(_ link: Link, items: [BotWorkItem], dashboard: String? = nil) -> Link {
+    /// `listDashboard` is the saved dashboard `items` were read on: a link
+    /// written for another dashboard is never mended from this one's list,
+    /// whose workstream wouldn't be there.
+    static func target(_ link: Link, items: [BotWorkItem], listDashboard: String?) -> Link {
         guard !items.contains(where: { $0.sessionID == link.sessionID }),
               let item = items.first(where: { $0.ref == link.ref && !$0.sessionID.isEmpty })
         else { return link }
-        // A dashboard the written link named stays with it (notifier issue 1164).
+        // A dashboard the written link named stays with it (notifier issue 1164),
+        // and only a list read on that dashboard mends it.
         var written: String?
         if case .session(_, _, let named) = ConduitAppLink(url: link.url) { written = named }
-        let url = ConduitAppLink.session(id: item.sessionID, profile: link.profile, dashboard: dashboard ?? written).url
+        if let written, written.lowercased() != listDashboard?.lowercased() { return link }
+        let url = ConduitAppLink.session(id: item.sessionID, profile: link.profile, dashboard: written).url
         return Link(ref: link.ref, sessionID: item.sessionID, profile: link.profile, url: url)
     }
 
