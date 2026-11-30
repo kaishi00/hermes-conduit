@@ -4566,7 +4566,7 @@ counts it)
 **Open gaps**
 - The desktop on the session authority (Webapp) shows 0% until the first reply: making a session ahead there would leave an empty stored chat.
 
-**Checked:** 2026-11-30, #PRNUM (added, with desktop#877).
+**Checked:** 2026-11-30, #3568 (added, with desktop#877).
 
 ## Reply speed
 
