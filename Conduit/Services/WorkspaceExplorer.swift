@@ -217,6 +217,7 @@ final class WorkspaceExplorer: ObservableObject {
         guard self.scope == scope else { return }
         dropStalePreviews(read: listed)
         dropGoneTabs(read: listed)
+        await reloadViewed(read: listed)
         await loadRecent()
         if let query = search?.query, !query.isEmpty {
             await runSearch(query)
@@ -796,6 +797,49 @@ final class WorkspaceExplorer: ObservableObject {
             guard read.contains(folder), !truncated.contains(folder) else { return false }
             return entries[folder]?.first(where: { $0.path == path })?.modified == modified
         }
+    }
+
+    /// The file on screen read again in place, its old text shown until the
+    /// new one lands: after a refresh whose listing can't vouch for the text
+    /// shown (the agent, a scheduled job or another app changed the file),
+    /// and from the reader's Reload, which reads it whatever the listing
+    /// says (`force`). Its folder's listing is read first, so the date a
+    /// save checks is never newer than the text shown; a folder this refresh
+    /// didn't read is asked on its own, outside the tree. A failure leaves
+    /// the text shown: a file that's gone goes with its tab.
+    func reloadViewed(read: Set<String> = [], force: Bool = false) async {
+        guard let appState, let scope, let viewed, !viewed.isDirectory, !previewLoading,
+              preview != nil || previewError != nil else { return }
+        guard openFiles.contains(where: { $0.path == viewed.path }) else { return }
+        if !force, previews[viewed.path] != nil { return }
+        let path = viewed.path
+        let ticket = generation
+        let owner = appState.workspaceRuntimeOwner(far)
+        let request = previewRequest
+        func current() -> Bool {
+            previewRequest == request && self.viewed?.path == path && isCurrent(ticket, owner, scope.profile)
+        }
+        var entry = viewed
+        if let parent = AppState.parentWorkspacePath(path), contains(path) {
+            let base = AppState.normalizedWorkspacePath(scope.root)
+            let folder = AppState.normalizedWorkspacePath(parent) == base ? scope.root : parent
+            if read.contains(folder) {
+                if let listed = listed(path) { entry = listed }
+            } else if canChange,
+                      let listing = try? await appState.workspaceFilesClient(profile: scope.profile, far: far)
+                          .list(root: scope.root, path: folder, keptIn: nil),
+                      let listed = listing.entries.first(where: { $0.path == path }) {
+                entry = listed
+            }
+            guard current() else { return }
+        }
+        guard let text = try? await appState.readWorkspaceText(path, profile: scope.profile, far: far),
+              current() else { return }
+        if let index = openFiles.firstIndex(where: { $0.path == path }) { openFiles[index] = entry }
+        if self.viewed != entry { self.viewed = entry }
+        if preview != text { preview = text }
+        previewError = nil
+        keepPreview(text, for: entry)
     }
 
     /// Whether `path`'s text is kept for its tab. Readable for tests.

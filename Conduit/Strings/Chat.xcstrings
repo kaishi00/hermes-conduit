@@ -32529,6 +32529,88 @@
         }
       }
     },
+    "This file changed on your Hermes host after you started editing. Saving asks before replacing it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei wurde auf deinem Hermes-Host geändert, nachdem du mit dem Bearbeiten begonnen hast. Beim Speichern wirst du gefragt, bevor sie ersetzt wird."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este archivo cambió en tu host de Hermes después de que empezaras a editarlo. Al guardar se te preguntará antes de reemplazarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce fichier a changé sur votre hôte Hermes après le début de vos modifications. L’enregistrement vous demandera avant de le remplacer."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File ini berubah di host Hermes Anda setelah Anda mulai mengeditnya. Saat menyimpan, Anda akan ditanya sebelum file ini diganti."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo file è cambiato sull’host Hermes dopo che hai iniziato a modificarlo. Al salvataggio ti verrà chiesto prima di sostituirlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集を始めた後に、このファイルは Hermes ホスト上で変更されました。保存すると、置き換える前に確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편집을 시작한 후 이 파일이 Hermes 호스트에서 변경되었습니다. 저장할 때 바꾸기 전에 확인합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten plik zmienił się na Twoim hoście Hermes po rozpoczęciu edycji. Przy zapisie zostaniesz zapytany, zanim zostanie zastąpiony."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este arquivo mudou no seu host Hermes depois que você começou a editá-lo. Ao salvar, você será perguntado antes de substituí-lo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот файл изменился на вашем хосте Hermes после того, как вы начали его редактировать. Перед заменой при сохранении появится вопрос."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu dosya, düzenlemeye başladıktan sonra Hermes sunucunuzda değişti. Kaydederken değiştirmeden önce sorulur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你开始编辑后，此文件已在 Hermes 主机上更改。保存时会先询问再替换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你開始編輯後，此檔案已在 Hermes 主機上變更。儲存時會先詢問再取代。"
+          }
+        }
+      }
+    },
     "This file couldn't be opened." : {
       "localizations" : {
         "de" : {
