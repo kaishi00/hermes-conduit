@@ -5683,6 +5683,23 @@ extension HermesClientTests {
         incoming.disconnect()
     }
 
+    /// Issue 3538: what the gateway refused on this socket, the next profile's
+    /// client knows too, so its first send doesn't pay the refused round trip.
+    func testAHandedOnSocketCarriesTheGatewaysRefusals() async throws {
+        let (outgoing, _, transport) = try await connectedForHandOff()
+        outgoing.gatewayRefusesQueued = true
+        outgoing.gatewayRefusesHiddenPrompts = true
+        let incoming = makeClient(transport: transport, profile: "work")
+        XCTAssertFalse(incoming.refusesQueuedPrompts)
+
+        XCTAssertTrue(outgoing.handOffSocket(to: incoming))
+        XCTAssertTrue(incoming.refusesQueuedPrompts)
+        XCTAssertTrue(incoming.gatewayRefusesHiddenPrompts)
+        XCTAssertTrue(outgoing.socketHolder === incoming)
+        outgoing.disconnect()
+        incoming.disconnect()
+    }
+
     func testAHandedOnSocketCarriesTheNextProfilesRequestsAndEvents() async throws {
         let (outgoing, socket, transport) = try await connectedForHandOff()
         var outgoingEvents = 0
