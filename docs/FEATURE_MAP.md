@@ -1067,11 +1067,13 @@ not needed) · text: no Settings caption or doc describes the bar's place
 On an iPhone Duo's inner screen half open, nothing a finger uses should sit
 on the crease (issue 3593, bpengu1n's proposal and mockups). So far that holds
 held like a book, on the split screens and the Tasks board (Open gaps lists
-the rest). There, a
-split window's columns meet at the fold, a hidden list shows again so no
-chat spans it, and a chat's Work or Artifacts panel takes the list's half,
-so the chat and its panel each have one. Fully open, closed, on any other
-device or before iOS 27.1, every layout is what it was.
+the rest). There, a split window's columns meet at the fold, a hidden list
+shows again so no chat spans it, and a chat's Work or Artifacts panel takes
+the list's half, so the chat and its panel each have one; the Tasks board
+turns a page at a time, each page's columns either side of the crease.
+Fully open, the Tasks board's columns fit the inner screen, four at once.
+Otherwise, fully open, closed, on any other device or before iOS 27.1, every
+layout is what it was.
 
 **Siblings:** the split layout's list column (Chats, Bots, and Pulse or
 Artifacts as a tab: it ends at the crease) · the line between the columns
@@ -1105,7 +1107,7 @@ Settings captions and README (none describe the split layout)
 - The fold: `Conduit/Views/Components/WindowFold.swift` (WindowFold: reading, sideBySideHalves, splitsSideBySide, splitsTopAndBottom; V2FoldCrease; V2ChatPanelWantsFoldHalfKey)
 - The columns: `Conduit/Views/V2/V2Shell.swift` (sizedTabs' fold, V2SplitLayout.ListColumn's fold, crease, isSetAside and meetsAtFold, V2ShellContext's listBesideByFold and foldHalves, splitColumns, the capsule bar's overlay in tabs)
 - A screen reading the fold itself: `Conduit/Views/Components/WindowFold.swift` (View.readsWindowFold)
-- The Tasks board: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanFoldBoardLayout: make, fitting, pages, anchor, markedLane), `Conduit/Views/KanbanViews.swift` (columnBoard, bookPage, foldLayout, bookTrailingInset, tappedColumn, boardColumn's width), `Conduit/Views/V2/V2TasksView.swift` (the segmented control's trailing padding)
+- The Tasks board: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanFoldBoardLayout: make, fitting, pages, anchor, markedLane, newTaskLane), `Conduit/Views/KanbanViews.swift` (columnBoard, bookPage, foldLayout, bookTrailingInset, tappedColumn, boardColumn's width), `Conduit/Views/V2/V2TasksView.swift` (the segmented control's trailing padding)
 - The chat's panels: `Conduit/Views/V2/V2ConversationScreen.swift` (foldHalves, fitsSidePanel, panelHasRoom, sidePanelWidth, wantsFoldHalf, chatColumnWidth, titleFoldShift, toolbarItems' list toggle and title)
 - Tests: `ConduitTests/V2SplitLayoutTests.swift` (testAFoldHalfOpenAsABookSplitsTheWindowInTwoHalves, testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged), `ConduitTests/KanbanColumnBoardTests.swift` (KanbanFoldBoardLayoutTests)
 
@@ -1114,7 +1116,7 @@ Settings captions and README (none describe the split layout)
 - Eric picked all four stages of issue 3593, in order: the chat screen, the folded outer strip, the other screens, the laptop control deck (2026-11-30, decision card). Conduit's own tab strip stays (The tabs in a Duo's status strip, #1945) rather than iOS's side tab bar: the tabs are Conduit's own, not a TabView (2026-11-30, #3602).
 - Half open as a book, a split window's list ends at the crease and the chat starts after it, whatever width the user dragged, which comes back flat. A list the user hid shows again so no chat, and no composer, spans the crease (the issue's "what not to do"), and hides again flat; the chat's list toggle leaves its header meanwhile, as it would do nothing. A chat's Work or Artifacts panel opens beside it, never as a sheet, by taking the list's half: the list steps aside (kept, so its stack and scroll survive) while the panel shows, and comes back when it closes; not while Settings covers the chat. The chat's title and its work line, which the navigation bar centres on the window, centre on the chat's half meanwhile (the simulator, 2026-11-30, #3602, mockup B).
 
-- On the Tasks board a Duo's columns are as wide as the screen allows for whole ones, at least 170 pt with their padding (two fit in the narrower half of a book beside the status strip) and at most 320; fully open that's four, the mockup's F1. Half open as a book the board pages (`.paging`), a page being the columns either side of the crease, known by its first lane, so a lane's chip turns to the page that holds it, stays marked while that page shows, and folding or opening keeps the lane in view; a new task lands in the page's first lane. Every other device keeps the fixed 270 pt columns (2026-11-30, #3649).
+- On the Tasks board a Duo's columns are as wide as the screen allows for whole ones, at least 170 pt with their padding (two fit in the narrower half of a book beside the status strip) and at most 320; fully open that's four, the mockup's F1. Half open as a book the board pages (`.paging`), a page being the columns either side of the crease, known by its first lane, so a lane's chip turns to the page that holds it, stays marked while that page shows, and folding or opening keeps the lane in view; a new task lands on the page in view, in the tapped lane if it takes new tasks, else the page's first lane that does (Running, which only Hermes fills, is page 2's first). Every other device keeps the fixed 270 pt columns (2026-11-30, #3649).
 
 **Open gaps**
 - Half open as a laptop (stage 4 of issue 3593): the Tasks board's columns fit the width but their cards cross the crease. Still to do in stage 3: Bots Home, Pulse, Settings, Artifacts and Bot Screen, and Tasks' Scheduled list, whose rows span a book's crease.

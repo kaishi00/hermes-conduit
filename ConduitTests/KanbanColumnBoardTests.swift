@@ -278,6 +278,22 @@ final class KanbanFoldBoardLayoutTests: XCTestCase {
         XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: nil, scrolled: "ready", perPage: 4, in: lanes), "ready")
     }
 
+    func testABooksNewTaskLandsOnThePageInView() throws {
+        let book = WindowFold(frame: crease, isActive: true)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 8))
+        // Page 2 starts with Running, which only Hermes moves tasks into.
+        let lane = layout.newTaskLane(tapped: nil, scrolled: "running", in: lanes)
+        XCTAssertEqual(lane, "blocked")
+        XCTAssertEqual(KanbanLanePolicy.newTaskInitialStatus(effectiveLane: lane), "blocked")
+        // The tapped lane, while its page shows and it takes new tasks.
+        XCTAssertEqual(layout.newTaskLane(tapped: "done", scrolled: "running", in: lanes), "done")
+        XCTAssertEqual(layout.newTaskLane(tapped: "review", scrolled: "running", in: lanes), "blocked")
+        XCTAssertEqual(layout.newTaskLane(tapped: "done", scrolled: "triage", in: lanes), "triage")
+        // Fully open the scrolled lane is the target, as before.
+        let flat = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: WindowFold(frame: crease, isActive: false), columnCount: 8))
+        XCTAssertNil(flat.newTaskLane(tapped: nil, scrolled: "running", in: lanes))
+    }
+
     func testABooksLastPageMayBeShort() throws {
         let book = WindowFold(frame: crease, isActive: true)
         let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 5))

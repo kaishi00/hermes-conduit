@@ -817,6 +817,17 @@ struct KanbanFoldBoardLayout: Equatable {
         return shown.contains(tappedIndex) ? tapped : scrolled
     }
 
+    /// Half open as a book, the lane a new task goes in: the tapped lane
+    /// if it shows and takes new tasks, else the first on the page in view
+    /// that does, else the page's first (which falls back to To Do). Nil
+    /// fully open, where the scrolled lane itself is the target.
+    func newTaskLane(tapped: String?, scrolled: String?, in names: [String]) -> String? {
+        guard let book, let scrolled, let start = names.firstIndex(of: scrolled) else { return nil }
+        let page = names[start..<min(names.count, start + book.perPage)]
+        if let tapped, page.contains(tapped), KanbanStatusPresentation.canCreateTask(in: tapped) { return tapped }
+        return page.first(where: KanbanStatusPresentation.canCreateTask(in:)) ?? scrolled
+    }
+
     /// The lane a page is known by, half open as a book (its first), so the
     /// board scrolls to the page that holds `status`; fully open, `status`.
     func anchor(for status: String, in names: [String]) -> String {

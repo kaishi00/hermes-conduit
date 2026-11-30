@@ -2202,9 +2202,16 @@ struct KanbanView: View {
                 // columns board that lane is the column it is scrolled to
                 // (KanbanLanePolicy.newTaskLane). Locked lanes collapse to
                 // the default unlocked landing status.
+                // Half open as a book, the lane on the page in view that
+                // takes a new task (the tapped one, else the page's first
+                // that does), so the task lands where the user is looking.
+                let names = visibleColumns.map(\.name)
+                let shownLane = foldLayout?.newTaskLane(
+                    tapped: tappedColumn, scrolled: scrolledColumn, in: names
+                ) ?? scrolledColumn
                 let lane = KanbanLanePolicy.newTaskLane(
                     columnsLayout: columnsLayout,
-                    scrolledColumn: scrolledColumn,
+                    scrolledColumn: shownLane,
                     selected: selectedLane,
                     columns: visibleColumns
                 )
