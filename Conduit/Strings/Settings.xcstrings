@@ -45620,7 +45620,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un informe que una tarea programada muestra en un Bot Chat aparece plegado en sus primeras líneas hasta que lo abres. Actívalo para mostrar cada informe completo; Mostrar menos sigue plegando uno."
+            "value" : "Un informe que una tarea programada muestra en un Bot Chat aparece plegado en sus primeras líneas hasta que lo abres. Actívalo para mostrar cada informe completo; Ver menos sigue plegando uno."
           }
         },
         "fr" : {
@@ -45662,13 +45662,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um relatório que uma tarefa agendada mostra em um Bot Chat fica recolhido nas primeiras linhas até você abri-lo. Ative para mostrar cada relatório por completo; Mostrar menos ainda recolhe um."
+            "value" : "Um relatório que uma tarefa agendada mostra em um Bot Chat fica recolhido nas primeiras linhas até você abri-lo. Ative para mostrar cada relatório por completo; Ver menos ainda recolhe um."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Отчёт, который запланированная задача показывает в чате бота, свёрнут до первых строк, пока вы его не откроете. Включите, чтобы показывать каждый отчёт полностью; «Свернуть» по-прежнему сворачивает отдельный отчёт."
+            "value" : "Отчёт, который запланированная задача показывает в чате бота, свёрнут до первых строк, пока вы его не откроете. Включите, чтобы показывать каждый отчёт полностью; «Показать меньше» по-прежнему сворачивает отдельный отчёт."
           }
         },
         "tr" : {
@@ -45686,7 +45686,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "排程工作在機器人聊天中顯示的報告會摺疊為前幾行，直到你展開。開啟後每份報告都完整顯示；「顯示較少」仍可摺疊單份報告。"
+            "value" : "排程工作在機器人聊天中顯示的報告會摺疊為前幾行，直到你展開。開啟後每份報告都完整顯示；「收起」仍可摺疊單份報告。"
           }
         }
       }
