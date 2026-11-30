@@ -162,6 +162,7 @@ struct NeedsYouSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: NeedsYouStore
 
     var body: some View {
@@ -202,6 +203,8 @@ struct NeedsYouSheet: View {
                 }
                 .scrollContentBackground(.hidden)
                 .listStyle(.insetGrouped)
+                // A row eases in as it arrives and out once it's answered.
+                .reorderMotion(store.everyItem.map(\.id), reduceMotion: reduceMotion)
             }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {

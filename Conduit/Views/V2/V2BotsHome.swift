@@ -94,10 +94,14 @@ extension EnvironmentValues {
 /// are talking now is ringed in gold and says so, in its place: like a bot,
 /// a room never moves for being busy.
 struct BotRoomGrid<Content: View>: View {
+    /// The rooms' ids in order, so a room moved (a drag, Reorder Group
+    /// Chats, another device's order) glides to its new place.
+    let order: [String]
     /// A room's tile dropped past the last one, by its room id.
     var onDropAtEnd: ((String) -> Void)?
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let columns = typeSize.isAccessibilitySize
@@ -106,6 +110,7 @@ struct BotRoomGrid<Content: View>: View {
         LazyVGrid(columns: columns, alignment: .center, spacing: 16) {
             content()
         }
+        .reorderMotion(order, reduceMotion: reduceMotion)
         // A drop between or after the rooms, not on one: the end.
         .onDrop(of: [UTType.text], delegate: RoomTileDrop(target: nil, targeted: .constant(false)) { dragged in
             onDropAtEnd?(dragged)
@@ -751,9 +756,13 @@ struct BotPortraitGrid<Item: Identifiable, Cell: View>: View {
     /// How many bots the size is chosen for: under category headings, all
     /// of Bots Home's, so every heading's faces are one size.
     var sizedFor: Int?
+    /// Whether a portrait moved glides there. Not while a search narrows
+    /// the grid: nothing lifts or moves then (#3484).
+    var moves = true
     @ViewBuilder let cell: (Item) -> Cell
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Any kind of cell: Bots Home's mixed grid of a combined group's bots
     /// (CombinedBotsHomeItem).
@@ -761,11 +770,13 @@ struct BotPortraitGrid<Item: Identifiable, Cell: View>: View {
         items: [Item],
         onDropAtEnd: ((String) -> Void)? = nil,
         sizedFor: Int? = nil,
+        moves: Bool = true,
         @ViewBuilder cell: @escaping (Item) -> Cell
     ) {
         self.items = items
         self.onDropAtEnd = onDropAtEnd
         self.sizedFor = sizedFor
+        self.moves = moves
         self.cell = cell
     }
 
@@ -783,6 +794,9 @@ struct BotPortraitGrid<Item: Identifiable, Cell: View>: View {
                 cell(item)
             }
         }
+        // A portrait moved (a drag, Reorder Bots, another device's order)
+        // glides to its new place; a bot never moves for being busy.
+        .reorderMotion(items.map(\.id), reduceMotion: reduceMotion, holds: !moves)
         // At accessibility sizes two columns hold faces grown from 72 (about
         // 115 pt); a larger step would spill into the next column.
         .environment(\.botPortraitSize, typeSize.isAccessibilitySize ? 72 : step.portrait)
@@ -804,9 +818,10 @@ extension BotPortraitGrid where Item == BotProfile {
         bots: [BotProfile],
         onDropAtEnd: ((String) -> Void)? = nil,
         sizedFor: Int? = nil,
+        moves: Bool = true,
         @ViewBuilder cell: @escaping (BotProfile) -> Cell
     ) {
-        self.init(items: bots, onDropAtEnd: onDropAtEnd, sizedFor: sizedFor, cell: cell)
+        self.init(items: bots, onDropAtEnd: onDropAtEnd, sizedFor: sizedFor, moves: moves, cell: cell)
     }
 }
 

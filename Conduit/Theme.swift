@@ -359,6 +359,19 @@ enum ConduitMotion {
     }
 }
 
+extension View {
+    /// Rows that glide to their new place when a list's order changes,
+    /// instead of jumping, and fade as they arrive or leave
+    /// (docs/design/animation-libraries.md, Lists that reorder): a chat that
+    /// moves up in Chats, a portrait or a group chat moved in Bots Home, a
+    /// card arriving in a Kanban lane, a Needs you row answered. Still under
+    /// Reduce Motion, and while `holds` (a list that's scrolling lands its
+    /// changes at once, issue 1583).
+    func reorderMotion<Order: Equatable>(_ order: Order, reduceMotion: Bool, holds: Bool = false) -> some View {
+        animation(reduceMotion || holds ? nil : ConduitMotion.easeSpring, value: order)
+    }
+}
+
 /// V2's shared press feedback: every tappable control scales to 0.95 on the
 /// overshoot spring, and holds still under Reduce Motion.
 struct PressableButtonStyle: ButtonStyle {

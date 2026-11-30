@@ -1808,6 +1808,8 @@ struct V2ChatsView: View {
         // Scrolling the list puts the keyboard away; the search stays.
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
+        // A chat with a new message glides up to its new place.
+        .reorderMotion(SessionNesting.shownOrder(sections.pinned, expanded: expanded) + SessionNesting.shownOrder(sections.recent, expanded: expanded), reduceMotion: reduceMotion, holds: listMoving || isSearching)
         // Right after launch the connection and the catalog publish many
         // times a second: a scroll draws them once it rests.
         .v2HoldsUpdatesWhileScrolling(updates)
@@ -2642,6 +2644,8 @@ struct V2ChatsView: View {
         // Scrolling the list puts the keyboard away; the search stays.
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
+        // Pinned chats glide when their order changes, as in Chats.
+        .reorderMotion(pinned.map(\.id), reduceMotion: reduceMotion, holds: listMoving || isSearching)
         .v2HoldsUpdatesWhileScrolling(updates)
         .modifier(V2SectionListRecovery(moving: $listMoving, generation: $listGeneration))
         .id(listGeneration)

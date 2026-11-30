@@ -1272,6 +1272,8 @@ struct KanbanView: View {
                         }
                     }
                 }
+                // A card moving into this lane eases in, one leaving eases out, and the rest glide.
+                .reorderMotion(column.tasks.map(\.id), reduceMotion: reduceMotion)
                 .padding(.bottom, 8)
             }
             .refreshable { await store.refresh(includeArchived: includeArchived) }
@@ -1314,6 +1316,7 @@ struct KanbanView: View {
                             }
                         }
                     }
+                    .reorderMotion(column.tasks.map(\.id), reduceMotion: reduceMotion)
                     .padding(.horizontal, 1)
                     .padding(.bottom, 14)
                 }
