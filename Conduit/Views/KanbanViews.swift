@@ -1232,6 +1232,15 @@ struct KanbanView: View {
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 
+    /// A lane's cards in the order it draws them: by profile while Running
+    /// is grouped, so a card moving between groups glides too.
+    private func laneOrder(_ column: KanbanColumn) -> [String] {
+        guard KanbanRunningGroupPolicy.shouldApply(lane: column.name, enabled: groupRunningByProfile) else {
+            return column.tasks.map(\.id)
+        }
+        return KanbanRunningGroupPolicy.group(column.tasks).flatMap(\.tasks).map(\.id)
+    }
+
     private func boardColumn(_ column: KanbanColumn) -> some View {
         let presentation = KanbanStatusPresentation.forStatus(column.name)
         return VStack(alignment: .leading, spacing: 9) {
@@ -1273,7 +1282,7 @@ struct KanbanView: View {
                     }
                 }
                 // A card moving into this lane eases in, one leaving eases out, and the rest glide.
-                .reorderMotion(column.tasks.map(\.id), reduceMotion: reduceMotion)
+                .reorderMotion(laneOrder(column), reduceMotion: reduceMotion)
                 .padding(.bottom, 8)
             }
             .refreshable { await store.refresh(includeArchived: includeArchived) }
@@ -1316,7 +1325,7 @@ struct KanbanView: View {
                             }
                         }
                     }
-                    .reorderMotion(column.tasks.map(\.id), reduceMotion: reduceMotion)
+                    .reorderMotion(laneOrder(column), reduceMotion: reduceMotion)
                     .padding(.horizontal, 1)
                     .padding(.bottom, 14)
                 }
