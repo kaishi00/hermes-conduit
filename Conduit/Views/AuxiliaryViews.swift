@@ -4100,7 +4100,6 @@ private struct GatewaySettingsDetail: View {
     let saveCustomHeaders: ([CustomHeader]) -> Void
     @State private var customHeaders: [CustomHeader]
     @State private var showCustomHeaders = false
-    @State private var connected: Bool
     @State private var reconnecting = false
     @State private var cloudflareEnabled: Bool
     @State private var clientID: String
@@ -4114,16 +4113,25 @@ private struct GatewaySettingsDetail: View {
         self.saveCloudflareAccess = saveCloudflareAccess; self.removeCloudflareAccess = removeCloudflareAccess
         self.saveCustomHeaders = saveCustomHeaders
         _customHeaders = State(initialValue: customHeaders)
-        _connected = State(initialValue: snapshot.isConnected)
         _cloudflareEnabled = State(initialValue: snapshot.cloudflareAccess != nil)
         _clientID = State(initialValue: snapshot.cloudflareAccess?.clientID ?? "")
+    }
+    private var statusText: String {
+        if appState.isConnected { return AppLocalization.string("Connected") }
+        return appState.isRecoveringConnection ? AppLocalization.string("Connecting…") : AppLocalization.string("Disconnected")
+    }
+    private var statusColor: Color {
+        appState.isConnected ? .green : (appState.isRecoveringConnection ? .orange : .red)
     }
     var body: some View {
         SettingsDetailContainer {
             ConduitSettingsSection(title: AppLocalization.string("Connection"), symbol: "radio", tint: .conduitAura) {
                 SettingsMetricRow(label: AppLocalization.string("Server", table: .settings), value: snapshot.server ?? "—", lineLimit: 1)
-                SettingsMetricRow(label: AppLocalization.string("Status"), value: connected ? AppLocalization.string("Connected") : AppLocalization.string("Disconnected"), valueColor: connected ? .green : .red, statusDot: connected ? .green : .red)
-                Button { Task { reconnecting = true; connected = await reconnect(); reconnecting = false } } label: { Label(reconnecting ? AppLocalization.string("Reconnecting…") : AppLocalization.string("Reconnect"), systemImage: "arrow.clockwise").frame(maxWidth: .infinity).padding(.vertical, 6).frame(minHeight: 44) }
+                // The live state, as the Settings row reads it: the snapshot
+                // is taken once when Settings opens, so a copy of it here
+                // said Disconnected again after a Reconnect (issue 3588).
+                SettingsMetricRow(label: AppLocalization.string("Status"), value: statusText, valueColor: statusColor, statusDot: statusColor)
+                Button { Task { reconnecting = true; _ = await reconnect(); reconnecting = false } } label: { Label(reconnecting ? AppLocalization.string("Reconnecting…") : AppLocalization.string("Reconnect"), systemImage: "arrow.clockwise").frame(maxWidth: .infinity).padding(.vertical, 6).frame(minHeight: 44) }
                     .disabled(reconnecting).conduitGlassControl(cornerRadius: 16, tint: .conduitAura.opacity(0.12))
                 Button { confirmingRestart = true } label: { Label("Restart Gateway", systemImage: "restart").frame(maxWidth: .infinity).padding(.vertical, 6).frame(minHeight: 44) }
                     .disabled(snapshot.server == nil || !appState.canRestartGateway)
