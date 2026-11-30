@@ -1097,6 +1097,10 @@ struct GroupRoomComposer: View {
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
         let roomID = surface?.room.roomID
         let files = providers.filter { !AttachmentDrop.isFolder($0) }
+        // The cursor goes in the field, so typing goes with the files (desktop#932),
+        // as in the chat: only folders attach nothing, so the keyboard stays down,
+        // and a drop on the full editor leaves its own field focused.
+        if !files.isEmpty, !isShowingFullEditor { isFocused = true }
         let folders = files.count < providers.count ? AttachmentDrop.folderNames(in: providers) : nil
         Task {
             let outcomes = await AttachmentDrop.stage(files, limitMegabytes: limit)

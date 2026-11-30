@@ -3246,6 +3246,10 @@ struct ComposerBar: View {
         guard !providers.isEmpty else { return }
         let limitMegabytes = attachmentLimitMegabytes
         let files = providers.filter { !AttachmentDrop.isFolder($0) }
+        // The cursor goes in the field, so typing goes with the files, as a
+        // Folder row's path does (desktop#932). Only folders: nothing attaches,
+        // so the keyboard stays down; the full editor keeps its own field.
+        if !files.isEmpty, !isShowingFullEditor { isFocused = true }
         let hasFolders = files.count < providers.count
         let folderNames = AttachmentDrop.folderNames(in: providers)
         Task {

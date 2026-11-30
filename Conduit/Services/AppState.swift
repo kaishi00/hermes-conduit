@@ -867,6 +867,14 @@ final class AppState: ObservableObject {
         get { shownRuntime.desktopViewsFetchedAt }
         set { shownRuntime.desktopViewsFetchedAt = newValue }
     }
+    var lastVisibleAskedAt: [String: Date] {
+        get { shownRuntime.lastVisibleAskedAt }
+        set { shownRuntime.lastVisibleAskedAt = newValue }
+    }
+    var lastVisibleFailureLogged: Bool {
+        get { shownRuntime.lastVisibleFailureLogged }
+        set { shownRuntime.lastVisibleFailureLogged = newValue }
+    }
     var desktopViewsCursor: [String: TimeInterval] {
         get { shownRuntime.desktopViewsCursor }
         set { shownRuntime.desktopViewsCursor = newValue }
