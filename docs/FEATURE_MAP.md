@@ -4549,14 +4549,16 @@ desktop#877: always drawn, a new chat reads the plugin's baseline) · the
 phone's Context sheet and the desktop's Context panel (done: the same
 reading, its categories included) · the notifier's `/context/baseline` route,
 capability, CHANGELOG and contract note (done, notifier#1181) · a Bot Chat
-and a project chat (done: the same composer) · group rooms, voice modes, the
+and a project chat (done: the same composer) · another combined dashboard's
+chat opened in place (done: read through `onChatRuntime`, with that
+dashboard's plugin and profile) · group rooms, voice modes, the
 Watch and CarPlay (not needed: no context ring)
 
 **Desktop app:** has it: the ring from the start, and a new chat's ring and Context panel read the baseline (desktop#877; `desktop/src/renderer/src/state/context.ts` contextBaselinePath, `desktop/src/renderer/src/state/useChat.ts`, `desktop/src/renderer/src/components/Composer.tsx`, `desktop/src/renderer/src/components/ContextPanel.tsx`).
 
 **Code**
 - Ring: `Conduit/Views/Components/ComposerBar.swift` (ContextRingView, the activeSessionId task's refreshContextUsage)
-- Reads: `Conduit/Services/AppState+Reconciliation.swift` (refreshContextUsage, loadContextBaseline, applyContextBreakdown), `Conduit/Services/AppState+StreamEvents.swift` (sessionInfo reads it again while contextMax is 0), `Conduit/Services/HermesClient.swift` (ContextBreakdown, baselineRoute)
+- Reads: `Conduit/Services/AppState+Reconciliation.swift` (refreshContextUsage, loadContextBaseline, applyContextBreakdown; a New Chat's create clears the last chat's window), `Conduit/Services/AppState+StreamEvents.swift` (sessionInfo reads it again while contextMax is 0 or only the baseline's; Hermes' own reading always replaces the baseline), `Conduit/Services/HermesClient.swift` (ContextBreakdown, baselineRoute)
 - Route: `notifier/dashboard/api/context_baseline.py`, `notifier/tests/test_context_baseline.py`, `notifier/upstream/test_new_chat_context_baseline.py`
 - Tests: `ConduitTests/HermesClientTests+Usage.swift` (testANewChatsContextBaselineRouteNamesItsModelAndRoute, testTheContextBaselineReadsAsABreakdown)
 

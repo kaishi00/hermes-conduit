@@ -2804,9 +2804,14 @@ extension AppState {
             setActiveSessionState(id: runtimeSessionID, title: AppLocalization.string("New conversation"))
             // The model shown is the previous chat's until Hermes reports
             // this one's (session.info), and this chat may run on another.
+            // So is its context: the new chat's ring reads its own baseline.
             runtime.model = ""
             runtime.provider = ""
             runtime.serviceTier = ""
+            runtime.contextMax = 0
+            runtime.contextUsed = 0
+            runtime.contextPercent = 0
+            runtime.contextIsBaseline = false
             keepDelegateAgents(of: [])
             shownChat.newChatOpenedSessionID = runtimeSessionID
             shownChat.newChatOpenedDurableSessionID = created.storedSessionId ?? runtimeSessionID
@@ -3871,7 +3876,10 @@ extension AppState {
         if let cwd = snapshot.cwd { next.cwd = cwd }
         if let percent = snapshot.contextPercent { next.contextPercent = normalizedContextPercent(percent, used: snapshot.contextUsed, max: snapshot.contextMax) }
         if let used = snapshot.contextUsed { next.contextUsed = used }
-        if let max = snapshot.contextMax { next.contextMax = max }
+        if let max = snapshot.contextMax {
+            next.contextMax = max
+            next.contextIsBaseline = false
+        }
         next.promptCacheWarmUntil = snapshot.promptCache.applied(to: next.promptCacheWarmUntil)
         if let count = snapshot.activeAgents { setActiveAgents(count) }
         if let reasoningEffort = snapshot.reasoningEffort {
@@ -3981,13 +3989,14 @@ extension AppState {
         return await refreshContextUsage(sessionId: sessionId, using: client)
     }
 
-    func applyContextBreakdown(_ breakdown: ContextBreakdown) {
+    func applyContextBreakdown(_ breakdown: ContextBreakdown, baseline: Bool = false) {
         // One runtime, one publication: these three arrive together while
         // the chat is opening.
         var next = runtime
         next.contextUsed = breakdown.resolvedUsed
         next.contextMax = breakdown.contextMax
         next.contextPercent = breakdown.resolvedPercent
+        next.contextIsBaseline = baseline
         setRuntime(next)
     }
 
@@ -4001,8 +4010,10 @@ extension AppState {
         if read?.contextMax ?? 0 == 0, messages.allSatisfy({ $0.role == .system }),
            let baseline = await loadContextBaseline(),
            self.client === client, activeSessionId == sessionId,
-           messages.allSatisfy({ $0.role == .system }) {
-            applyContextBreakdown(baseline)
+           messages.allSatisfy({ $0.role == .system }),
+           // Hermes' own count, if one landed while the plugin measured, stands.
+           runtime.contextMax == 0 || runtime.contextIsBaseline {
+            applyContextBreakdown(baseline, baseline: true)
             return baseline
         }
         // Context accounting is supplementary to chat recovery. Preserve
