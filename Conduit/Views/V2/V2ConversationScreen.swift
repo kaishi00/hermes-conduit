@@ -710,6 +710,38 @@ struct V2ConversationScreen: View {
     /// Motion.
     private var slidesBetweenChats: Bool { !shell.isSplit && !reduceMotion }
 
+    /// Needs you in a Duo's status strip, under the chat's menu. iOS keeps
+    /// a trailing item at the bar's top unless it asks for the strip
+    /// (the simulator, 2026-11-30): it does from iOS 27.1, the strip's
+    /// own.
+    @ToolbarContentBuilder
+    private var stripNeedsYouItem: some ToolbarContent {
+        if #available(iOS 27.1, *) {
+            stripNeedsYouToolbarItem.axisBehavior(.verticalPreferred)
+        } else {
+            stripNeedsYouToolbarItem
+        }
+    }
+
+    private var stripNeedsYouToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                Haptics.selection()
+                showsNeedsYou = true
+            } label: {
+                Image(systemName: "exclamationmark.bubble")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 40, height: 40)
+                    .overlay(alignment: .topTrailing) { NeedsYouCountBadge(count: stripWaits) }
+                    .modifier(V2PreGlassToolbarControl())
+            }
+            .accessibilityLabel(AppLocalization.string("Needs you"))
+            .accessibilityValue(AppLocalization.string("\(Int(stripWaits)) more waiting"))
+            .accessibilityIdentifier("conversation.stripNeedsYou")
+        }
+    }
+
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
         if workstreamGoesBack != nil {
@@ -843,27 +875,6 @@ struct V2ConversationScreen: View {
                 V2VoiceButton(context: .conversation, style: .toolbar)
             }
         }
-        // Waits in other chats, on a Duo's outer screen where the tabs and
-        // their lists give way to this chat's toolbar (issue 3593). The
-        // open chat's own wait is on screen, so it doesn't count.
-        if stripWaits > 0, appState.botChatComingOverAnother == nil {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Haptics.selection()
-                    showsNeedsYou = true
-                } label: {
-                    Image(systemName: "exclamationmark.bubble")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.primary)
-                        .frame(width: 40, height: 40)
-                        .overlay(alignment: .topTrailing) { NeedsYouCountBadge(count: stripWaits) }
-                        .modifier(V2PreGlassToolbarControl())
-                }
-                .accessibilityLabel(AppLocalization.string("Needs you"))
-                .accessibilityValue(AppLocalization.string("\(Int(stripWaits)) more waiting"))
-                .accessibilityIdentifier("conversation.stripNeedsYou")
-            }
-        }
         if appState.botChatComingOverAnother == nil {
             ToolbarItem(placement: .topBarTrailing) {
                 V2ConversationMenu(
@@ -880,6 +891,12 @@ struct V2ConversationScreen: View {
                     screens: appState.botScreenSupport(for: appState.farChatDashboardID)
                 )
             }
+        }
+        // Waits in other chats, on a Duo's outer screen where the tabs and
+        // their lists give way to this chat's toolbar (issue 3593). The
+        // open chat's own wait is on screen, so it doesn't count.
+        if stripWaits > 0, appState.botChatComingOverAnother == nil {
+            stripNeedsYouItem
         }
         // Artifacts beside the chat, on a window with room for both.
         if fitsSidePanel, appState.activeRoomSurface == nil {
