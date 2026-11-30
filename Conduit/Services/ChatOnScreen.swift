@@ -91,7 +91,8 @@ extension ChatOnScreen {
             /// Stop renewing; the last hold runs out on its own, so the
             /// reply's own hooks still see it.
             case stopRenewing
-            /// The user left the chat: the host holds nothing for this device.
+            /// The user left the chat, or a chat under another profile took
+            /// its place: the host holds nothing for this device there.
             case release(Claim)
         }
 
