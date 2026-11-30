@@ -289,7 +289,8 @@ private struct V2KeptChatComposer: View {
 /// closes once its chat is followed no longer: opened in the main window,
 /// deleted, a dashboard left, or any change of profile (a switch, one
 /// Hermes no longer has, one a sign-in brings). One the system brings back
-/// at a relaunch has no chat to show, and closes too.
+/// at a relaunch opens its chat again when it was kept, else closes too
+/// (AppState+ChatWindowRestore.swift, issue 931).
 struct V2ChatWindow: View {
     static let sceneID = "conduit-chat"
 
@@ -338,6 +339,8 @@ struct V2ChatWindow: View {
                 // Before its phase goes: closed while the app is active,
                 // it isn't kept to reopen.
                 appState.noteChatWindowGone(key)
+                // Closed while it waited for its chat: the reopen stops.
+                if reopening { appState.abandonChatWindowReopen(key) }
                 // Gone to the background first, as the main window does, so
                 // the last window closing still runs the background steps.
                 // Only a window that counted: one restored at a relaunch with

@@ -133,10 +133,12 @@ extension AppState {
         defer { reopeningChatWindowKeys.remove(key) }
         let deadline = Date().addingTimeInterval(60)
         var found = runtimeToReopen(saved)
-        while found == nil, Date() < deadline {
+        while found == nil, Date() < deadline, reopeningChatWindowKeys.contains(key) {
             try? await Task.sleep(nanoseconds: 500_000_000)
             found = runtimeToReopen(saved)
         }
+        // Its window was closed while it waited.
+        guard reopeningChatWindowKeys.contains(key) else { return false }
         guard let target = saved.durableSessionID ?? saved.sessionIDs.first else {
             forgetChatWindow(key)
             return false
@@ -170,8 +172,10 @@ extension AppState {
             )
             return false
         }
-        // Signed out, switched or opened another way meanwhile.
+        // Signed out, switched or opened another way meanwhile, or its
+        // window closed during the resume.
         if windowChat(key) != nil { return true }
+        guard reopeningChatWindowKeys.contains(key) else { return false }
         guard runtimeToReopen(saved) === runtime, windowChatIDs.count < Self.chatWindowLimit else {
             forgetChatWindow(key)
             return false
@@ -201,6 +205,13 @@ extension AppState {
         backgroundChats = BackgroundChat.adding(chat, to: currentBackgroundChats(), keeping: keptChatIDs)
         besideChatLive.moved(keeping: backgroundChats)
         return windowChat(key) != nil
+    }
+
+    /// The window waiting to reopen as `key` closed: the reopen stops, and
+    /// the window isn't kept.
+    func abandonChatWindowReopen(_ key: String) {
+        reopeningChatWindowKeys.remove(key)
+        forgetChatWindow(key)
     }
 
     private func forgetChatWindow(_ key: String) {
