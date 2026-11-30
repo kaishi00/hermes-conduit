@@ -733,7 +733,7 @@ struct V2ConversationScreen: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .frame(width: 40, height: 40)
-                    .overlay(alignment: .topTrailing) { NeedsYouCountBadge(count: stripWaits) }
+                    .overlay(alignment: .topTrailing) { NeedsYouCountBadge(count: stripWaits).accessibilityHidden(true) }
                     .modifier(V2PreGlassToolbarControl())
             }
             .accessibilityLabel(AppLocalization.string("Needs you"))
@@ -930,7 +930,7 @@ struct V2ConversationScreen: View {
 /// status strip shows in a pushed chat, and the list it opens (issue
 /// 3593). Its own modifier: the chat's chain is long enough already for
 /// the type checker.
-private struct StripNeedsYou: ViewModifier {
+struct StripNeedsYou: ViewModifier {
     @EnvironmentObject private var appState: AppState
     let slot: Bool
     @Binding var waits: Int
@@ -940,6 +940,9 @@ private struct StripNeedsYou: ViewModifier {
         content
             .onReceive(appState.needsYou.$items.combineLatest(appState.needsYou.$otherDashboards)) { _ in read() }
             .onChange(of: appState.activeSessionId) { read() }
+            // A room takes the chat's place without changing the open chat:
+            // its wait is on screen while it's open.
+            .onChange(of: appState.activeRoomSurface?.room.roomID) { read() }
             .onChange(of: slot) { read() }
             .sheet(isPresented: $showsList) {
                 NeedsYouSheet(store: appState.needsYou)
@@ -950,8 +953,14 @@ private struct StripNeedsYou: ViewModifier {
     }
 
     private func read() {
-        let count = slot ? appState.needsYou.everyItem.filter { !appState.isOpenChat($0) }.count : 0
+        let count = Self.count(slot: slot, waits: appState.needsYou.everyItem) { appState.isOpenChat($0) }
         if waits != count { waits = count }
+    }
+
+    /// Waits the button counts: every one but the open chat's, whose card
+    /// is on screen, and none without a strip to hold the button.
+    static func count(slot: Bool, waits: [NeedsYouItem], isOpen: (NeedsYouItem) -> Bool) -> Int {
+        slot ? waits.filter { !isOpen($0) }.count : 0
     }
 }
 
