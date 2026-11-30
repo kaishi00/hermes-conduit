@@ -4131,8 +4131,10 @@ enum MarkdownParser {
         if trimmed.hasPrefix("$$") { (open, close) = ("$$", "$$") } else if trimmed.hasPrefix("\\[") { (open, close) = ("\\[", "\\]") } else { return nil }
         let first = String(trimmed.dropFirst(open.count))
         guard !first.contains(close), !first.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        // The close is looked for in the next `mathBlockLookahead` lines, so
+        // a reply of thousands of `$$x` lines doesn't parse in n² time.
         var next = index + 1
-        while next < lines.count {
+        while next < min(lines.count, index + 1 + mathBlockLookahead) {
             let line = lines[next].trimmingCharacters(in: .whitespaces)
             if line.isEmpty { return nil }
             if line.hasSuffix(close) { return (close, first) }
@@ -4140,6 +4142,9 @@ enum MarkdownParser {
         }
         return nil
     }
+    /// How many lines past its opening line a block carrying its first line
+    /// may run (desktop's replyMath.ts BLOCK_LOOKAHEAD).
+    static let mathBlockLookahead = 200
     /// A line that's one formula: `$$…$$`, or `\[…\]` (issue 3572).
     private static func singleLineMath(_ value: String) -> String? {
         let open: String, close: String
