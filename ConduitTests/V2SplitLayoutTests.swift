@@ -483,6 +483,50 @@ extension SidebarLayoutTests {
         XCTAssertEqual(sheet.trailing, 110 + WindowCornerReach.gap)
     }
 
+    // MARK: - A Duo's fold (issue 3593)
+
+    func testAFoldHalfOpenAsABookSplitsTheWindowInTwoHalves() {
+        // The inner screen held like a book: 867 pt beside the 84 pt
+        // strip, the crease and its margins 20 pt wide at 466.
+        let book = WindowFold(frame: CGRect(x: 456, y: 0, width: 20, height: 669), isActive: true)
+        XCTAssertTrue(book.splitsSideBySide)
+        XCTAssertFalse(book.splitsTopAndBottom)
+        XCTAssertEqual(book.sideBySideHalves(width: 867), WindowFold.Halves(leading: 456, crease: 20, trailing: 391))
+        // Fully open the crease is inactive: a layout may span it.
+        let flat = WindowFold(frame: book.frame, isActive: false)
+        XCTAssertFalse(flat.splitsSideBySide)
+        XCTAssertNil(flat.sideBySideHalves(width: 867))
+        // Held like a laptop the crease runs side to side.
+        let laptop = WindowFold(frame: CGRect(x: 0, y: 465, width: 669, height: 20), isActive: true)
+        XCTAssertTrue(laptop.splitsTopAndBottom)
+        XCTAssertNil(laptop.sideBySideHalves(width: 669))
+        // A column the fold only grazes (the chat beside the list, which
+        // starts at the crease) lays out as if there were none.
+        let grazing = WindowFold(frame: CGRect(x: -10, y: 0, width: 20, height: 669), isActive: true)
+        XCTAssertNil(grazing.sideBySideHalves(width: 391))
+    }
+
+    func testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged() {
+        let halves = WindowFold.Halves(leading: 456, crease: 20, trailing: 391)
+        let column = V2SplitLayout.ListColumn(window: 867, stored: 560, dragged: 400, fold: halves)
+        XCTAssertEqual(column.width, 456)
+        XCTAssertEqual(column.room, 456)
+        XCTAssertEqual(column.crease, 20)
+        XCTAssertTrue(column.meetsAtFold)
+        XCTAssertFalse(column.isSetAside)
+        // The chat's Work or Artifacts panel takes the list's half.
+        let aside = V2SplitLayout.ListColumn(window: 867, stored: 560, fold: halves, setAside: true)
+        XCTAssertEqual(aside.width, 0)
+        XCTAssertNil(aside.crease)
+        XCTAssertTrue(aside.isSetAside)
+        XCTAssertTrue(aside.meetsAtFold)
+        // Without a fold the list is as wide as the user dragged it.
+        let flat = V2SplitLayout.ListColumn(window: 1366, stored: 420)
+        XCTAssertEqual(flat.width, 420)
+        XCTAssertNil(flat.crease)
+        XCTAssertFalse(flat.meetsAtFold)
+    }
+
     func testTheTabsStandInADuosStatusStripOnly() {
         // An iPhone Duo's outer screen: the strip's 84 pt on the right.
         let outer = V2StatusStrip(insets: EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 84), isPhone: true)

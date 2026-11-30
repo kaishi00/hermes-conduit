@@ -1059,6 +1059,56 @@ not needed) · text: no Settings caption or doc describes the bar's place
 
 **Checked:** 2026-11-13, #2380 (up to five icons with Pulse or Artifacts added, Pulse's wearing its dot; not yet seen on a Duo, see The tabs' order and the tab Conduit opens on); 2026-11-13, #2378 (the strip lists the tabs in the user's order, without the ones they hid; Siblings); 2026-11-11, #2185 (the pushed-page ruling cites toolbar buttons, not a search button); 2026-11-11, #2180 (a Settings page's search sits under its title, so it never stands over the main button; gap closed). Earlier 2026-11-10, #2126 (the tabs and the main button take iOS's 50 pt control column, icons only, below the window controls; issue 2118). Earlier 2026-11-07, added at #1945.
 
+## Layouts around a Duo's fold
+
+On an iPhone Duo's inner screen half open, nothing a finger uses sits on the
+crease (issue 3593, bpengu1n's proposal and mockups). Held like a book, a
+split window's columns meet at the fold, a hidden list shows again so no
+chat spans it, and a chat's Work or Artifacts panel takes the list's half,
+so the chat and its panel each have one. Fully open, closed, on any other
+device or before iOS 27.1, every layout is what it was.
+
+**Siblings:** the split layout's list column (Chats, Bots, and Pulse or
+Artifacts as a tab: it ends at the crease) · the line between the columns
+(Resizable columns on a split window: no line to drag while they meet at the
+fold) · hiding the list (the chat's toggle and Settings > Appearance: the
+list shows again while half open as a book, and is hidden again flat) · a
+chat beside the open one (no pane while half open as a book: each half
+holds one column) · Artifacts and a Bot Chat's Work panel beside the chat
+(Bot workstreams: the panel takes the list's half; on a phone, a sheet as
+before) · the tab bar under the list (the capsule goes with the list when
+the list steps aside; a Duo's status strip is unchanged) · the window's side
+safe area (A split window's columns fill the window: a list set aside
+leaves the chat both edges) · gap: half open as a laptop (the approval card
+and the composer below the fold, then the lower half as a control deck,
+companion preview or call controls: stage 4 of issue 3593) · gap: the folded
+outer screen's strip inside a chat (Work, Needs you and Talk: stage 2) · gap:
+Tasks, Bots Home, Pulse, Settings, Artifacts and Bot Screen around the fold
+(stage 3) · gap: a workstream's chat in the Work panel's place, with Back
+to Work (mockup A; today it opens over the Bot Chat) · not needed: the
+drawer shell (V2 off: a phone's layout), the Watch and CarPlay (no fold),
+Settings captions and README (none describe the split layout)
+
+**Desktop app:** not applicable: a computer's window has no fold.
+
+**Code**
+- The fold: `Conduit/Views/Components/WindowFold.swift` (WindowFold: reading, sideBySideHalves, splitsSideBySide, splitsTopAndBottom; readsWindowFold; V2FoldCrease; V2ChatPanelWantsFoldHalfKey; v2PanelTakesFoldHalf)
+- The columns: `Conduit/Views/V2/V2Shell.swift` (sizedTabs' fold, V2SplitLayout.ListColumn's fold, crease, isSetAside and meetsAtFold, splitColumns, the capsule bar's overlay in tabs)
+- The chat's panels: `Conduit/Views/V2/V2ConversationScreen.swift` (fold, foldHalves, fitsSidePanel, panelHasRoom, sidePanelWidth, wantsFoldHalf, chatColumnWidth)
+- Tests: `ConduitTests/V2SplitLayoutTests.swift` (testAFoldHalfOpenAsABookSplitsTheWindowInTwoHalves, testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged)
+
+**Rulings**
+- Layout follows the division region (`GeometryProxy.reservedRegions(kind: .division)`, iOS 27.1), read where each layout is measured, never the hinge (Apple keeps the hinge for effects) or the device: book and laptop are the crease's direction. The region's frame includes the margins iOS keeps clear of controls, and the halves either side of it are what a layout lays its columns in. A half under 280 pt means the fold only grazes the view (the chat column beside the list), which lays out as if there were none (2026-11-30, #PRNUM).
+- Eric picked all four stages of issue 3593, in order: the chat screen, the folded outer strip, the other screens, the laptop control deck (2026-11-30, decision card). Conduit's own tab strip stays (The tabs in a Duo's status strip, #1945) rather than iOS's side tab bar: the tabs are Conduit's own, not a TabView (2026-11-30, #PRNUM).
+- Half open as a book, a split window's list ends at the crease and the chat starts after it, whatever width the user dragged, which comes back flat. A list the user hid shows again so no chat, and no composer, spans the crease (the issue's "what not to do"), and hides again flat. A chat's Work or Artifacts panel opens beside it, never as a sheet, by taking the list's half: the list steps aside (kept, so its stack and scroll survive) while the panel shows, and comes back when it closes (2026-11-30, #PRNUM, mockup B).
+
+**Open gaps**
+- Half open as a laptop, the folded outer screen's strip in a chat, and the other screens: stages 2 to 4 of issue 3593.
+- A workstream opened from the Work panel opens over the Bot Chat, as on a phone, not in the panel's place (mockup A): the panel would need the workstream's chat followed without opening it.
+- Not seen on a Duo yet: the simulator's postures and TestFlight on hardware.
+
+**Checked:** 2026-11-30, added at #PRNUM.
+
 ## The tabs' order and the tab Conduit opens on
 
 Settings > Appearance > Tabs: the user drags the tabs into their own
@@ -11056,12 +11106,13 @@ layout)
 - The caption shows only with the setting that puts a line on a wide window: the list set beside the chat (V2), the persistent sidebar on (the drawer shell); a window too narrow to split still shows it (2026-10-29, #1492, from review).
 - A drag follows the pointer right to left too: there a leading column is on the right, so dragging left widens it. VoiceOver finds the line by its 12 pt grip, not the 1 pt line (2026-10-29, #1498, from #1492's review).
 - The drawer shell's sidebar is named "Chat list width" as V2's list is: both hold the chats (2026-10-29, #1498, from #1492's review).
+- On a Duo half open as a book the columns meet at the crease and neither line drags; the widths the user dragged come back flat (Layouts around a Duo's fold, 2026-11-30, #PRNUM).
 
 **Open gaps**
 - No resize cursor on a Mac: a Designed-for-iPad app can't set one from SwiftUI on iOS 17, so the line highlights on hover and a tooltip names it.
 - Not seen on a device yet: a Mac or iPad from TestFlight confirms it.
 
-**Checked:** 2026-10-29, #1498 (store rules, right to left, the grip's VoiceOver frame, the 1147 pt drop; Code, Rulings); 2026-10-29, #1492.
+**Checked:** 2026-11-30, #PRNUM (on a Duo half open as a book the columns meet at the fold; Rulings). Earlier 2026-10-29, #1498 (store rules, right to left, the grip's VoiceOver frame, the 1147 pt drop; Code, Rulings); 2026-10-29, #1492.
 
 ## Voice on a profile the dashboard didn't start with
 

@@ -165,6 +165,9 @@ struct V2ConversationScreen: View {
     @State private var sidePanelIDs: [String] = []
     @State private var sidePanelFar: FarChatOwner?
     @State private var screenWidth: CGFloat = 0
+    /// Where a Duo's fold crosses the screen (`WindowFold`).
+    @State private var fold: WindowFold?
+    @Environment(\.v2PanelTakesFoldHalf) private var panelTakesFoldHalf
     /// Whether `screenWidth` stays put while a bot's screen in full screen
     /// has the iPhone turned: not for a screen that opened during it.
     @State private var holdsWidth = true
@@ -189,17 +192,33 @@ struct V2ConversationScreen: View {
         appState.activeRoomSurface == nil && appState.chatServesBotWorkstreams ? appState.chatBotChatProfile : nil
     }
     private var showsWorkPanel: Bool {
-        workPanelOpen && fitsSidePanel && workProfile != nil && appState.botChatComingOverAnother == nil
+        workPanelOpen && fitsSidePanel && panelHasRoom && workProfile != nil && appState.botChatComingOverAnother == nil
     }
 
-    private var fitsSidePanel: Bool { ChatSidePanel.fits(width: screenWidth) }
-    /// As wide as the user dragged it, less on a window without the room.
+    /// A panel opens beside the chat, not as a sheet: on a window with the
+    /// room, or a Duo half open as a book, where the chat and its panel
+    /// meet at the crease (taking the list's half when it's beside).
+    private var fitsSidePanel: Bool { foldHalves != nil || panelTakesFoldHalf || ChatSidePanel.fits(width: screenWidth) }
+    /// The panel has its room now: the list's half is the chat's already.
+    private var panelHasRoom: Bool { foldHalves != nil || (!panelTakesFoldHalf && ChatSidePanel.fits(width: screenWidth)) }
+    /// A Duo half open as a book across this screen: the chat in one half,
+    /// a panel in the other (issue 3593).
+    private var foldHalves: WindowFold.Halves? { fold?.sideBySideHalves(width: screenWidth) }
+    /// As wide as the user dragged it, less on a window without the room;
+    /// the trailing half of a book's crease.
     private var sidePanelWidth: CGFloat {
+        if let foldHalves { return foldHalves.trailing }
         // A width dragged as the window narrows goes through the same bounds.
-        ChatSidePanel.widths.resolved(draggedSidePanelWidth.map { Double($0) } ?? storedSidePanelWidth, window: screenWidth, keeping: V2SplitLayout.minimumChatWidth)
+        return ChatSidePanel.widths.resolved(draggedSidePanelWidth.map { Double($0) } ?? storedSidePanelWidth, window: screenWidth, keeping: V2SplitLayout.minimumChatWidth)
+    }
+    /// What the shell sets the list aside for, half open as a book: a
+    /// panel this chat would show beside it. Only the tab on screen asks.
+    private var wantsFoldHalf: Bool {
+        guard panelTakesFoldHalf, shell.isTabActive, appState.botChatComingOverAnother == nil else { return false }
+        return (workPanelOpen && workProfile != nil) || (sidePanelOpen && appState.activeRoomSurface == nil)
     }
     private var showsSidePanel: Bool {
-        sidePanelOpen && fitsSidePanel && appState.activeRoomSurface == nil && !showsWorkPanel
+        sidePanelOpen && fitsSidePanel && panelHasRoom && appState.activeRoomSurface == nil && !showsWorkPanel
             // The chat open before keeps its panels until the coming one lands.
             && appState.botChatComingOverAnother == nil
     }
@@ -215,7 +234,8 @@ struct V2ConversationScreen: View {
 
     /// The chat column's width, beside Artifacts when they show.
     private var chatColumnWidth: CGFloat {
-        showsSidePanel || showsWorkPanel ? screenWidth - sidePanelWidth - 1 : screenWidth
+        if showsSidePanel || showsWorkPanel, let foldHalves { return foldHalves.leading }
+        return showsSidePanel || showsWorkPanel ? screenWidth - sidePanelWidth - 1 : screenWidth
     }
 
     /// Expanded on a Mac and on an iPad with the room, so the voice button
@@ -244,7 +264,10 @@ struct V2ConversationScreen: View {
     var body: some View {
         HStack(spacing: 0) {
             chatColumn
-            if showsSidePanel {
+            if showsSidePanel, let foldHalves {
+                // The chat and the panel meet at a book's crease.
+                V2FoldCrease(width: foldHalves.crease)
+            } else if showsSidePanel {
                 // Drags the panel's width (#1487).
                 ColumnDivider(
                     widths: ChatSidePanel.widths,
@@ -268,7 +291,11 @@ struct V2ConversationScreen: View {
                 .transition(.move(edge: .trailing))
             }
             if showsWorkPanel, let workProfile {
-                Divider()
+                if let foldHalves {
+                    V2FoldCrease(width: foldHalves.crease)
+                } else {
+                    Divider()
+                }
                 BotWorkPanel(work: appState.chatBotWork, profile: workProfile, farDashboardID: appState.farChatDashboardID) {
                     workPanelOpen = false
                 }
@@ -279,6 +306,10 @@ struct V2ConversationScreen: View {
         }
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsSidePanel)
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsWorkPanel)
+        // Where a Duo's fold crosses the screen, and the half a panel
+        // wants from the shell while it's half open as a book.
+        .readsWindowFold($fold)
+        .preference(key: V2ChatPanelWantsFoldHalfKey.self, value: wantsFoldHalf)
         .background {
             GeometryReader { proxy in
                 Color.clear
