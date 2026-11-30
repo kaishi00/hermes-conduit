@@ -1114,14 +1114,14 @@ Settings captions and README (none describe the split layout)
 - Eric picked all four stages of issue 3593, in order: the chat screen, the folded outer strip, the other screens, the laptop control deck (2026-11-30, decision card). Conduit's own tab strip stays (The tabs in a Duo's status strip, #1945) rather than iOS's side tab bar: the tabs are Conduit's own, not a TabView (2026-11-30, #3602).
 - Half open as a book, a split window's list ends at the crease and the chat starts after it, whatever width the user dragged, which comes back flat. A list the user hid shows again so no chat, and no composer, spans the crease (the issue's "what not to do"), and hides again flat; the chat's list toggle leaves its header meanwhile, as it would do nothing. A chat's Work or Artifacts panel opens beside it, never as a sheet, by taking the list's half: the list steps aside (kept, so its stack and scroll survive) while the panel shows, and comes back when it closes; not while Settings covers the chat. The chat's title and its work line, which the navigation bar centres on the window, centre on the chat's half meanwhile (the simulator, 2026-11-30, #3602, mockup B).
 
-- On the Tasks board a Duo's columns are as wide as the screen allows for whole ones, at least 170 pt with their padding (two fit in the narrower half of a book beside the status strip) and at most 320; fully open that's four, the mockup's F1. Half open as a book the board pages (`.paging`), a page being the columns either side of the crease, known by its first lane, so a lane's chip turns to the page that holds it and a new task lands in that page's first lane. Every other device keeps the fixed 270 pt columns (2026-11-30, #PRNUM).
+- On the Tasks board a Duo's columns are as wide as the screen allows for whole ones, at least 170 pt with their padding (two fit in the narrower half of a book beside the status strip) and at most 320; fully open that's four, the mockup's F1. Half open as a book the board pages (`.paging`), a page being the columns either side of the crease, known by its first lane, so a lane's chip turns to the page that holds it and a new task lands in that page's first lane. Every other device keeps the fixed 270 pt columns (2026-11-30, #3649).
 
 **Open gaps**
 - Half open as a laptop (stage 4 of issue 3593): the Tasks board's columns fit the width but their cards cross the crease. Still to do in stage 3: Bots Home, Pulse, Settings, Artifacts and Bot Screen, and Tasks' Scheduled list, whose rows span a book's crease.
 - A workstream opened from the Work panel opens over the Bot Chat, as on a phone, not in the panel's place (mockup A): the panel would need the workstream's chat followed without opening it.
 - Not seen on a Duo yet: the simulator's postures and TestFlight on hardware.
 
-**Checked:** 2026-11-30, #PRNUM (stage 3: the Tasks board around the fold, tested). Earlier 2026-11-30, #3630 (stage 2 moves to the strip's entry); 2026-11-30, added at #3602.
+**Checked:** 2026-11-30, #3649 (stage 3: the Tasks board around the fold, tested). Earlier 2026-11-30, #3630 (stage 2 moves to the strip's entry); 2026-11-30, added at #3602.
 
 ## The tabs' order and the tab Conduit opens on
 
@@ -11653,7 +11653,7 @@ board (upstream) · motion: a card arriving in a lane eases in and one leaving e
 **Open gaps**
 - The phone has no drag and drop between lanes; it moves a card through its menu or the task's Status.
 
-**Checked:** 2026-11-30, #PRNUM (a Duo's columns fit its inner screen and page around a book's crease, the chips turning to a lane's page). Earlier 2026-11-30, #3606 (issue 3585: the grouped order moved beside the grouping as `KanbanRunningGroupPolicy.flatOrder`, tested; no behavior change); 2026-11-30, #3582 (a lane grouping Running by profile animates on its grouped order); 2026-11-30, #3571 (a card arriving in or leaving a lane eases in or out, the rest glide; desktop#881 glides a card between columns); 2026-11-21, #2987 (seeded with desktop#286: the desktop's lane chips, sideways scrolling and right-click card menu).
+**Checked:** 2026-11-30, #3649 (a Duo's columns fit its inner screen and page around a book's crease, the chips turning to a lane's page). Earlier 2026-11-30, #3606 (issue 3585: the grouped order moved beside the grouping as `KanbanRunningGroupPolicy.flatOrder`, tested; no behavior change); 2026-11-30, #3582 (a lane grouping Running by profile animates on its grouped order); 2026-11-30, #3571 (a card arriving in or leaving a lane eases in or out, the rest glide; desktop#881 glides a card between columns); 2026-11-21, #2987 (seeded with desktop#286: the desktop's lane chips, sideways scrolling and right-click card menu).
 
 ## A blocked Kanban task
 
