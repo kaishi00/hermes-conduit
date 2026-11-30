@@ -8729,7 +8729,7 @@ language (done)
 **Open gaps**
 - CarPlay's Thinking artwork and the Watch don't draw orbs yet.
 
-**Checked:** 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
+**Checked:** 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
 
 ## Steps in a turn
 
