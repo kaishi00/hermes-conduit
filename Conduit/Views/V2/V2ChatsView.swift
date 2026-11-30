@@ -1808,6 +1808,8 @@ struct V2ChatsView: View {
         // Scrolling the list puts the keyboard away; the search stays.
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
+        // A chat with a new message glides up to its new place.
+        .reorderMotion(sections.pinned.map(\.id) + sections.recent.map(\.id), reduceMotion: reduceMotion, holds: listMoving)
         // Right after launch the connection and the catalog publish many
         // times a second: a scroll draws them once it rests.
         .v2HoldsUpdatesWhileScrolling(updates)

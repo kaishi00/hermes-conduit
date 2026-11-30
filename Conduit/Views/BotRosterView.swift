@@ -749,7 +749,7 @@ struct BotRosterView: View {
                     if !rooms.isEmpty {
                         // Its group chats after its bots, as Group Chats
                         // draws them.
-                        BotRoomGrid(onDropAtEnd: { dragged in
+                        BotRoomGrid(order: rooms.map(\.roomID), onDropAtEnd: { dragged in
                             // Past its last room: after it, and filed here.
                             dropRoom(dragged, onto: nil)
                             if homeRooms.contains(where: { $0.roomID == dragged }) {
@@ -1992,7 +1992,7 @@ struct BotRosterView: View {
                     // So the last linked room's faces go when it does.
                     .modifier(HomeRoomLooksReader())
             } else {
-                BotRoomGrid(onDropAtEnd: { dropRoom($0, onto: nil) }) { homeRoomTiles }
+                BotRoomGrid(order: homeRooms.map(\.roomID), onDropAtEnd: { dropRoom($0, onto: nil) }) { homeRoomTiles }
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                     .padding(.bottom, 16)
