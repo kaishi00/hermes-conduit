@@ -85,11 +85,12 @@ extension AppState {
         in dashboardID: UUID
     ) async -> NotificationOpenOutcome? {
         guard let runtime = keptRuntimeOpeningRoomsInPlace(dashboardID) else { return nil }
-        let viewport = chatViewportTransitionGeneration
+        // The user's moves only: a refresh Conduit begins doesn't drop it.
+        let navigation = chatNavigationGeneration
         let roomEpoch = groupRoomEpoch
         guard await readyKeptRuntimeForRooms(runtime, dashboardID) else { return .retry }
         guard keptRuntimeOpeningRoomsInPlace(dashboardID) === runtime else { return nil }
-        guard chatViewportTransitionGeneration == viewport, groupRoomEpoch == roomEpoch else { return .failed }
+        guard chatNavigationGeneration == navigation, groupRoomEpoch == roomEpoch else { return .failed }
         let outcome = await actAcrossAwaits(onRuntime: runtime) { await openNotificationRoom(roomID) }
         closeFarRoomIfLetGo(runtime, dashboardID)
         if outcome == .opened {
@@ -137,11 +138,12 @@ extension AppState {
         attempt: FarNotificationOpenAttempt
     ) async -> NotificationOpenOutcome? {
         guard target.call == nil, target.roomID == nil else { return nil }
-        let viewport = chatViewportTransitionGeneration
+        // The user's moves only: a refresh Conduit begins doesn't drop it.
+        let navigation = chatNavigationGeneration
         let roomEpoch = groupRoomEpoch
         func cancelledOrSupersededOutcome() -> NotificationOpenOutcome? {
             if Task.isCancelled { return .retry }
-            if chatViewportTransitionGeneration != viewport || groupRoomEpoch != roomEpoch {
+            if chatNavigationGeneration != navigation || groupRoomEpoch != roomEpoch {
                 return .failed
             }
             return nil
@@ -265,6 +267,7 @@ extension AppState {
             // would say it a second time (issue 3252).
             discardNotificationRouteFailure(for: target)
             return .failed
+        case .superseded: return .superseded
         case .unverified, .afterCall: return .failed
         }
     }

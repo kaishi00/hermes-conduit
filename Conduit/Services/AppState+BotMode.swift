@@ -209,9 +209,12 @@ extension AppState {
             // A superseded open (another tap, or a chat the user opened
             // meanwhile) neither holds nor restores: the line is the newer
             // open's.
-            if notificationOpenAttemptIsCurrent(id: attemptID, transitionGeneration: transitionGeneration) {
-                holdNotificationRouteFailure(for: target, restoring: routeErrorBeforeOpen, transition: transitionGeneration)
+            // It stands down rather than take the screen back on a retry
+            // (issue 3587).
+            guard notificationOpenAttemptIsCurrent(id: attemptID, transitionGeneration: transitionGeneration) else {
+                return notificationOpenOvertakenOutcome(for: target, attempt: attemptID)
             }
+            holdNotificationRouteFailure(for: target, restoring: routeErrorBeforeOpen, transition: transitionGeneration)
             return .retry
         }
         discardNotificationRouteFailure(for: target)
@@ -275,7 +278,7 @@ extension AppState {
                 )
             }
         }
-        guard attemptIsCurrent else { return .retry }
+        guard attemptIsCurrent else { return notificationOpenOvertakenOutcome(for: target, attempt: attemptID) }
         showSidebar = false
         return .opened
     }
