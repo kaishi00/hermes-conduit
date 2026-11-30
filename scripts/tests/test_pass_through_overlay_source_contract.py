@@ -22,11 +22,12 @@ COVER = SOURCES / "Views/V2/BotChatCoverFade.swift"
 
 HIT_TEST = re.compile(r"override func hitTest\(")
 
-# Every UIView in the app that can hand a touch on to whatever is under it
-# (its hitTest can answer nil), with why it's safe on iOS 17. One sitting at
-# the root of a SwiftUI representable over other content needs an
-# allowsHitTesting gate where SwiftUI places it; one inside a UIKit hierarchy
-# of its own doesn't.
+# Every hitTest override in the app that deliberately answers nil where
+# super would have answered the view itself, so the touch goes to whatever is
+# under it (found by its text: a literal or ternary nil), with why it's safe
+# on iOS 17. One at the root of a SwiftUI representable that stays mounted
+# over other content while it should take no touches needs an
+# allowsHitTesting gate where SwiftUI places it.
 # Keyed by file and the class whose hitTest it is, so a second one in a
 # reviewed file is new too.
 REVIEWED = {
@@ -35,9 +36,12 @@ REVIEWED = {
     ("Conduit/Views/Components/ImageGalleryViewer.swift", "ImageGalleryBarView"):
         "the gallery's chrome, inside the gallery's own UIKit view controller",
     ("Conduit/Views/Components/MarkdownSelectionHandles.swift", "MarkdownSelectionHandleContainerView"):
-        "the selection handles' layer, inside the transcript's UIKit text view",
+        "the cross-block selection chrome's root (a representable over the chat), mounted "
+        "only while a selection shows (MarkdownSelectionChromeRoot), never hidden in place",
 }
-CLASS = re.compile(r"\bclass\s+(\w+)")
+# The type a hitTest belongs to: the nearest class or extension declared
+# before it ("class var" and "class func" aren't declarations).
+DECLARATION = re.compile(r"\b(?:class|extension)\s+(?!var\b|func\b|let\b)(\w+)")
 
 
 def braced(source, start):
@@ -59,7 +63,7 @@ def pass_through_classes(source):
     names = []
     for match in HIT_TEST.finditer(source):
         if re.search(r"\breturn\s+nil\b|[?:]\s*nil\b", braced(source, match.start())):
-            classes = CLASS.findall(source[:match.start()])
+            classes = DECLARATION.findall(source[:match.start()])
             names.append(classes[-1] if classes else "?")
     return names
 
