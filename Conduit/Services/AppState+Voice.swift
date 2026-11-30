@@ -478,6 +478,7 @@ extension AppState {
         if previous == nil {
             recorder.chatID = chatID
             recorder.chatProfile = thread.flatMap { Self.voiceCallChatProfile(for: $0, profile: profile) }
+            recorder.ringID = liveHermesCall?.ringID
         }
         if resume != nil || previous != nil { recorder.note(AppLocalization.string("Voice call resumed")) }
         // A reconnect picks up where the call left off; a Hermes call
@@ -879,6 +880,7 @@ extension AppState {
                 }
                 request.chatID = nil
                 request.chatProfile = nil
+                request.ringID = nil
                 request.callID = UUID().uuidString
                 request.title = request.title ?? Self.fallbackVoiceCallTitle(at: entry.queuedAt)
                 settled.append((entry, .init(dashboard: entry.dashboard, profile: entry.profile, request: request, queuedAt: entry.queuedAt, jobSessionIDs: entry.jobSessionIDs, chatAttachment: nil)))

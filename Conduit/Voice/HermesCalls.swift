@@ -181,11 +181,16 @@ struct HermesCallOpening: Equatable {
     /// The chat's session ids, for answering the approval or question the
     /// call is about.
     let sessionIDs: [String]
+    /// The ring the call came in on, sent with the call's saves so its chat
+    /// hears what was said after the last hand-off (notifier#1205). A push
+    /// that lost its call object has no id; the call still came from a ring.
+    let ringID: String?
 
     static let maximumResultCharacters = 4_000
 
-    init(kind: HermesCallRequest.Kind?, title: String?, result: String?, reason: String? = nil, sessionIDs: [String] = []) {
+    init(kind: HermesCallRequest.Kind?, title: String?, result: String?, reason: String? = nil, sessionIDs: [String] = [], ringID: String? = nil) {
         self.kind = kind
+        self.ringID = ringID
         self.title = HermesCallRequest.cleanedTitle(title)
         self.reason = HermesCallRequest.cleanedReason(reason)
         self.sessionIDs = sessionIDs
