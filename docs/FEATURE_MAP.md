@@ -3931,7 +3931,7 @@ the Apple Watch · the notifier · README.md's feature list
 - A line that is only `\[1\]` (an escaped "[1]") reads as a formula block.
 - A very long reply's paragraph over 8 KB is cut at a space for drawing (MarkdownLargeDocument), and a cut inside a formula leaves both halves as written; `MarkdownInlineBalance` doesn't track `$` or `\(`.
 
-**Checked:** 2026-11-30, #3580 (new entry: inline `$…$` and `\(…\)` drawn in the line, single-line `\[…\]` a block, issue 3572; desktop#887 draws all four with KaTeX; README; from the reviews: `$$ x+y $$` with spaces, a link's address never a formula, a formula past 600 characters or 4096 points shows as written, a line of only dollars is no block, a block may carry its first and last lines on its delimiters, `$$\begin{aligned}` … `\end{aligned}$$`; a formula in a linked picture's alt text reads as its source, VoiceOver reads a formula as written)
+**Checked:** 2026-11-30, #3580 (new entry: inline `$…$` and `\(…\)` drawn in the line, single-line `\[…\]` a block, issue 3572; desktop#887 draws all four with KaTeX; README; from the reviews: `$$ x+y $$` with spaces, a link's address never a formula, a formula past 600 characters or 4096 points shows as written, a line of only dollars is no block, a block may carry its first and last lines on its delimiters, `$$\begin{aligned}` … `\end{aligned}$$`; a formula in a linked picture's alt text reads as its source, VoiceOver reads a formula as written; a reference definition, an autolink and a bare address keep their dollars, a line of only dollars opens no block, a `\(` looks for its close within 1,200 characters; the long-reply cut recorded as a gap)
 
 ## Line breaks in messages
 
