@@ -761,8 +761,6 @@ final class WorkspaceExplorer: ObservableObject {
 
     /// The viewed file after a save, its new date the next save checks.
     func saved(_ entry: WorkspaceEntry, text: String) {
-        // A reload that started before the save would land older text.
-        reloadTicket &+= 1
         if let index = openFiles.firstIndex(where: { $0.path == entry.path }) { openFiles[index] = entry }
         if var kept = previews[entry.path] {
             kept.preview.text = text
@@ -771,6 +769,8 @@ final class WorkspaceExplorer: ObservableObject {
             previews[entry.path] = kept
         }
         guard viewed?.path == entry.path else { return }
+        // A reload that started before the save would land older text.
+        reloadTicket &+= 1
         viewed = entry
         reloadError = nil
         if var preview {
