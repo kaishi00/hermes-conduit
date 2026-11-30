@@ -96,6 +96,43 @@ extension SessionNestingModelTests {
         XCTAssertEqual(sectionLayout(groups), [.today: ["untimed-top"], .older: ["old", "untimed"]])
     }
 
+    func testTheReorderValueFollowsTheDateSectionsTheListDraws() {
+        // B's message from yesterday, then A, whose own last word was days
+        // ago but whose job ran today: the list draws A's nest in Today.
+        let job = sectionRow("c", activity: at(day: 17, hour: 7))
+        let before = ChatListSection.byDate(
+            [
+                sectionRow("b", activity: at(day: 16, hour: 8)),
+                sectionRow("a", activity: at(day: 12, hour: 8), children: [job]),
+            ],
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        let shown = V2ChatsListItem.order(before.map(\.nodes), expanded: ["a"])
+        XCTAssertEqual(shown, ["a", "nest:a", "c", "b"])
+
+        // B gets a message today, newer than the job: it moves above A
+        // though the roots' raw order is the same, so the value changes.
+        let after = ChatListSection.byDate(
+            [
+                sectionRow("b", activity: at(day: 17, hour: 9)),
+                sectionRow("a", activity: at(day: 12, hour: 8), children: [job]),
+            ],
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        XCTAssertEqual(V2ChatsListItem.order(after.map(\.nodes), expanded: ["a"]), ["b", "a", "nest:a", "c"])
+
+        // In All by profile, group after group, each id under its row's
+        // scope: a chat moving to another profile's section moves in it.
+        let scoped = V2ChatsListItem.order(
+            [[sectionRow("x", activity: nil)], [sectionRow("y", activity: nil), sectionRow("z", activity: nil)]],
+            expanded: [],
+            scope: { $0.id == "x" ? "work\u{1F}" : "home\u{1F}" }
+        )
+        XCTAssertEqual(scoped, ["work\u{1F}x", "home\u{1F}y", "home\u{1F}z"])
+    }
+
     func testCollapsedSectionsRoundTripAndDefaultToTheOlderOnes() {
         XCTAssertEqual(ChatListSection.collapsed(from: ChatListSection.defaultCollapsedRaw), [.lastSevenDays, .older])
         XCTAssertEqual(ChatListSection.storageValue([.older, .pinned]), "pinned,older")
