@@ -145,7 +145,7 @@ final class PhoneSyncStateWriter: @unchecked Sendable {
         queue.sync { store.save(state) }
     }
 
-    /// Returns once every write queued before it has landed.
+    /// Returns once every write queued before it has been tried.
     func drain() {
         queue.sync {}
     }
@@ -403,7 +403,8 @@ final class PhoneSyncEngine: ObservableObject {
         }
     }
 
-    /// Returns once the writes this engine queued are on disk: a test that
+    /// Returns once every write this engine queued has been tried (a failed
+    /// one is not on disk, and its retry note may still be pending): a test that
     /// relaunches on the same folder, or changes the file itself, waits for
     /// them so a late one can't land over its own (2026-11-27 nightly).
     func waitForStateWrites() {

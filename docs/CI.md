@@ -160,8 +160,8 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   new Xcode build has no slim cache yet, so its timing repeats still build
   clean, now without the Watch app and extensions.
 - **Packages from the restored checkout.** When the restored DerivedData
-  holds a checkout of every package `project.yml` pins (WebRTC and
-  SwiftMath), the build passes `-skipPackageUpdates` and resolves from them
+  holds a checkout of every package `project.yml` pins by `url:` (WebRTC
+  and SwiftMath), the build passes `-skipPackageUpdates` and resolves from them
   instead of the network; a package the cache lacks, such as one just added,
   leaves the flag off so the build fetches it. A new pinned version of a
   package already there fails that build, and the clean retry resolves it
