@@ -160,10 +160,14 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   new Xcode build has no slim cache yet, so its timing repeats still build
   clean, now without the Watch app and extensions.
 - **Packages from the restored checkout.** When the restored DerivedData
-  holds the WebRTC checkout (the only package), the build passes
-  `-skipPackageUpdates` and resolves from it instead of the network. A new
-  pinned version fails that build, and the clean retry resolves it from the
-  network.
+  holds a checkout of every package `project.yml` pins (WebRTC and
+  SwiftMath), the build passes `-skipPackageUpdates` and resolves from them
+  instead of the network; a package the cache lacks, such as one just added,
+  leaves the flag off so the build fetches it. A new pinned version of a
+  package already there fails that build, and the clean retry resolves it
+  from the network. `project-tests.yml` replaces the Conduit target's
+  dependencies, so it lists every package again (a contract test checks it):
+  without SwiftMath every nightly unit and timing build failed on 2026-11-30.
 - **A generic build destination, built after the boot.** With nothing to
   compile, the first incremental builds still took 139-340 s: 4-64 s finding
   the pinned device, then 116-213 s with no output around "Resolve Package

@@ -385,7 +385,9 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(engine.prompts.map(\.id), ["ch_add"])
 
         // Relaunched on the same state (as its writer leaves it): still
-        // nothing to send.
+        // nothing to send. The first engine's queued writes land first, or
+        // one could land over the relaunched engine's state later on.
+        engine.waitForStateWrites()
         XCTAssertTrue(PhoneSyncStateStore(url: folder.appendingPathComponent("state.json")).save(engine.state))
         let relaunched = makePhoneEngine(source: source, folder: folder, defaults: defaults, keys: keys, now: { now })
         now += 60
@@ -464,6 +466,7 @@ extension HermesVoiceGatewayTimeoutTests {
         shared.otherProfiles = false
         relaunched.savePreferences(shared)
         let statePath = folder.appendingPathComponent("state.json")
+        relaunched.waitForStateWrites()
         try? FileManager.default.removeItem(at: statePath)
         try FileManager.default.createDirectory(at: statePath, withIntermediateDirectories: true)
         now += 60

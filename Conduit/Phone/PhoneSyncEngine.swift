@@ -144,6 +144,11 @@ final class PhoneSyncStateWriter: @unchecked Sendable {
     func saveNow(_ state: PhoneSyncState, to store: PhoneSyncStateStore) -> Bool {
         queue.sync { store.save(state) }
     }
+
+    /// Returns once every write queued before it has landed.
+    func drain() {
+        queue.sync {}
+    }
 }
 
 struct PhoneSyncKeyStore {
@@ -396,6 +401,13 @@ final class PhoneSyncEngine: ObservableObject {
             // Not on disk (still locked, or full): the next change writes again.
             if self?.saved == written { self?.saved = nil }
         }
+    }
+
+    /// Returns once the writes this engine queued are on disk: a test that
+    /// relaunches on the same folder, or changes the file itself, waits for
+    /// them so a late one can't land over its own (2026-11-27 nightly).
+    func waitForStateWrites() {
+        writer.drain()
     }
 
     /// Writes the state before going on, for a change an app closed in the

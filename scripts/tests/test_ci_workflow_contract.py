@@ -853,6 +853,21 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("dependencies:REPLACE:", overlay)
         self.assertNotIn("- target:", overlay)
 
+    def test_app_only_overlay_keeps_every_package(self):
+        """project-tests.yml REPLACEs the Conduit target's dependencies, so it
+        lists every package project.yml's Conduit target uses again: missing
+        SwiftMath (#3580) failed every nightly unit and timing build on
+        2026-11-30 with "Unable to resolve module dependency"."""
+        spec = _read(os.path.join(REPO_ROOT, "project.yml"))
+        target = re.search(r"^  Conduit:\n(.*?)(?=^  \S)", spec.split("\ntargets:\n", 1)[1],
+                           re.M | re.S).group(1)
+        app_packages = set(re.findall(r"^\s+- package: (\S+)", target, re.M))
+        self.assertIn("WebRTC", app_packages)
+        overlay = _read(os.path.join(REPO_ROOT, "project-tests.yml"))
+        replaced = overlay.split("dependencies:REPLACE:", 1)[1]
+        overlay_packages = set(re.findall(r"^\s+- package: (\S+)", replaced, re.M))
+        self.assertEqual(app_packages, overlay_packages)
+
     def test_smoke_job_builds_incrementally_and_pushes_save_the_full_build(self):
         """The smoke job restores the newest DerivedData it can reach (main's,
         and on a PR into pulse, linked-rooms or all-live that branch's) before
