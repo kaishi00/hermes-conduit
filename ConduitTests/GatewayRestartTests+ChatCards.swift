@@ -7,6 +7,16 @@ import XCTest
 extension GatewayRestartTests {
     private static let longAgo = "2020-01-01T10:00:00Z"
 
+    /// Waits for a finished plan's while (finishedPlanDelay) to end: polls up
+    /// to 5 s rather than sleeping a fixed 150 ms, which a busy nightly
+    /// runner's main actor outran (2026-11-26 and 11-27).
+    private func waitForTheWhile(_ gone: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !gone() && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     private func nowStamp(_ offset: TimeInterval = 0) -> String {
         ISO8601DateFormatter().string(from: Date().addingTimeInterval(offset))
     }
@@ -246,7 +256,7 @@ extension GatewayRestartTests {
                                  todoRow("t2", output: result([("1", "A", "completed"), ("2", "B", "completed")]), at: nowStamp())],
                                 for: cardsChat)
         XCTAssertTrue(cards.planExpanded, "a plan that just finished stays open a while")
-        try await Task.sleep(for: .milliseconds(200))
+        try await waitForTheWhile { !cards.planExpanded && !cards.showsPlan }
         XCTAssertFalse(cards.planExpanded)
         XCTAssertFalse(cards.showsPlan, "a finished plan goes after a while, line and all")
     }
@@ -276,7 +286,7 @@ extension GatewayRestartTests {
         cards.transcriptChanged([todoRow("t3", output: result([("1", "A", "completed"), ("2", "B", "completed")], revision: 3),
                                          at: nowStamp())], for: cardsChat)
         XCTAssertTrue(cards.showsPlan, "a plan that just finished shows ✓ for a while")
-        try await Task.sleep(for: .milliseconds(150))
+        try await waitForTheWhile { !cards.showsPlan }
         XCTAssertFalse(cards.showsPlan)
     }
 
@@ -285,7 +295,7 @@ extension GatewayRestartTests {
         cards.transcriptChanged([reply("r", "hi")], for: cardsChat)
         cards.transcriptChanged([reply("r", "hi"),
                                  todoRow("t1", output: result([("1", "A", "completed")]), at: nowStamp())], for: cardsChat)
-        try await Task.sleep(for: .milliseconds(150))
+        try await waitForTheWhile { !cards.showsPlan }
         XCTAssertFalse(cards.showsPlan, "the first plan finished and went")
         let announced = cards.announcement
 
@@ -296,7 +306,7 @@ extension GatewayRestartTests {
                                          at: nowStamp())], for: cardsChat)
         XCTAssertEqual(cards.announcement, announced + 1, "a new plan announces itself")
         XCTAssertTrue(cards.showsPlan, "an announced plan is on screen, not left hidden with the old one")
-        try await Task.sleep(for: .milliseconds(150))
+        try await waitForTheWhile { !cards.showsPlan }
         XCTAssertFalse(cards.showsPlan, "and it goes after its own while")
     }
 
@@ -323,7 +333,7 @@ extension GatewayRestartTests {
         cards.transcriptChanged([reply("r", "hi"),
                                  todoRow("t1", output: result([("1", "A", "completed")]), at: nowStamp())], for: cardsChat)
         cards.setPlanExpanded(true)
-        try await Task.sleep(for: .milliseconds(150))
+        try await waitForTheWhile { !cards.showsPlan }
         XCTAssertFalse(cards.showsPlan, "an opened finished plan still goes after a while")
     }
 
