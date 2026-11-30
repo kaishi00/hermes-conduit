@@ -1232,13 +1232,15 @@ struct KanbanView: View {
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 
-    /// A lane's cards in the order it draws them: by profile while Running
-    /// is grouped, so a card moving between groups glides too.
+    /// A lane's rows in the order it draws them: by profile, headers
+    /// included, while Running is grouped, so a card moving between groups
+    /// glides too.
     private func laneOrder(_ column: KanbanColumn) -> [String] {
         guard KanbanRunningGroupPolicy.shouldApply(lane: column.name, enabled: groupRunningByProfile) else {
             return column.tasks.map(\.id)
         }
-        return KanbanRunningGroupPolicy.group(column.tasks).flatMap(\.tasks).map(\.id)
+        // Each group's header too, so a card that ends a group moves the rest.
+        return KanbanRunningGroupPolicy.group(column.tasks).flatMap { ["group:" + $0.id] + $0.tasks.map(\.id) }
     }
 
     private func boardColumn(_ column: KanbanColumn) -> some View {

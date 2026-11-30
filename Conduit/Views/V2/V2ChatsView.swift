@@ -1809,7 +1809,7 @@ struct V2ChatsView: View {
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
         // A chat with a new message glides up to its new place.
-        .reorderMotion((V2ChatsListItem.items(sections.pinned, expanded: expanded) + V2ChatsListItem.items(sections.recent, expanded: expanded)).map(\.id), reduceMotion: reduceMotion, holds: listMoving || isSearching)
+        .reorderMotion((V2ChatsListItem.items(sections.pinned, expanded: expanded, scope: rowScope) + V2ChatsListItem.items(sections.recent, expanded: expanded, scope: rowScope)).map(\.id), reduceMotion: reduceMotion, holds: listMoving || isSearching)
         // Right after launch the connection and the catalog publish many
         // times a second: a scroll draws them once it rests.
         .v2HoldsUpdatesWhileScrolling(updates)
