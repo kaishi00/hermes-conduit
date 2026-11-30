@@ -432,6 +432,9 @@ struct KanbanView: View {
     /// the crease (issue 3593, KanbanFoldBoardLayout).
     @State private var boardFold: WindowFold?
     @State private var boardWidth: CGFloat = 0
+    /// The lane whose chip was tapped last: half open as a book the board
+    /// scrolls to its page, and the chip stays marked while that page shows.
+    @State private var tappedColumn: String?
     /// Permanent deletion from a card is a TWO-STEP action (V2): BOTH card
     /// entry points (ellipsis menu and context menu) stage the task here
     /// TOGETHER WITH the loaded board/server context that staged it, and
@@ -1186,15 +1189,31 @@ struct KanbanView: View {
         }
         // Folding to a book or opening flat keeps the lane in view: as a
         // book the board scrolls by pages, known by their first lane.
-        .onChange(of: layout?.book?.perPage) { _, _ in
-            guard let scrolled = scrolledColumn else { return }
-            let anchor = layout?.anchor(for: scrolled, in: columns.map(\.name)) ?? scrolled
-            if anchor != scrolled { scrolledColumn = anchor }
+        .onChange(of: layout?.book?.perPage) { old, _ in
+            // The board's scroll view is a new one after the change, which
+            // starts at its leading edge: scroll it to the lane once it's up.
+            let names = columns.map(\.name)
+            guard let lane = KanbanFoldBoardLayout.markedLane(
+                tapped: tappedColumn, scrolled: scrolledColumn, perPage: old, in: names
+            ) else { return }
+            let target = layout?.anchor(for: lane, in: names) ?? lane
+            scrolledColumn = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(60))
+                scrolledColumn = target
+            }
         }
         // A lane that left the board, or another board, starts the board at
         // its leading edge rather than at a lane id that isn't there.
         .onChange(of: columns.map(\.name)) { _, names in
-            if let scrolled = scrolledColumn, !names.contains(scrolled) { scrolledColumn = nil }
+            guard let scrolled = scrolledColumn else { return }
+            if !names.contains(scrolled) {
+                scrolledColumn = nil
+            } else if let anchor = layout?.anchor(for: scrolled, in: names), anchor != scrolled {
+                // As a book a lane coming or going ahead of the page moves
+                // the pages' first lanes: keep the one that holds this lane.
+                scrolledColumn = anchor
+            }
         }
         .onChange(of: store.resolvedSelectedBoardSlug) { _, _ in scrolledColumn = nil }
         .overlay(alignment: .top) {
@@ -1216,7 +1235,10 @@ struct KanbanView: View {
     /// Every lane as a chip with its count; tapping one brings its column
     /// into view.
     private func columnJumpBar(_ columns: [KanbanColumn]) -> some View {
-        let current = KanbanColumnBoardPolicy.currentColumn(scrolledTo: scrolledColumn, in: columns)
+        let marked = KanbanFoldBoardLayout.markedLane(
+            tapped: tappedColumn, scrolled: scrolledColumn, perPage: foldLayout?.book?.perPage, in: columns.map(\.name)
+        )
+        let current = KanbanColumnBoardPolicy.currentColumn(scrolledTo: marked, in: columns)
         return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
@@ -1241,6 +1263,7 @@ struct KanbanView: View {
     private func columnJumpChip(_ summary: KanbanBoardColumnSummary, isCurrent: Bool) -> some View {
         let tint = KanbanStatusPresentation.forStatus(summary.status).tint
         return Button {
+            tappedColumn = summary.status
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
                 scrolledColumn = foldLayout?.anchor(for: summary.status, in: visibleColumns.map(\.name)) ?? summary.status
             }

@@ -750,7 +750,8 @@ struct KanbanFoldBoardLayout: Equatable {
     }
 
     /// A column's width with its padding, fully open (and half open as a
-    /// laptop, where the crease runs across the columns: stage 4).
+    /// laptop, where the crease runs across the columns: stage 4). As a
+    /// book each half has its own (Book's leading and trailing widths).
     let columnWidth: CGFloat
     let book: Book?
 
@@ -803,6 +804,17 @@ struct KanbanFoldBoardLayout: Equatable {
             let end = min(columns.count, start + book.perPage)
             return (columns[start..<middle], columns[middle..<end])
         }
+    }
+
+    /// The lane the jump bar marks: the lane whose chip was tapped while
+    /// the board still shows it (on a book's page, `perPage` columns from
+    /// the page's first), else the lane the board is scrolled to.
+    static func markedLane(tapped: String?, scrolled: String?, perPage: Int?, in names: [String]) -> String? {
+        guard let tapped, let scrolled,
+              let tappedIndex = names.firstIndex(of: tapped),
+              let scrolledIndex = names.firstIndex(of: scrolled) else { return scrolled }
+        let shown = scrolledIndex..<(scrolledIndex + max(1, perPage ?? 1))
+        return shown.contains(tappedIndex) ? tapped : scrolled
     }
 
     /// The lane a page is known by, half open as a book (its first), so the

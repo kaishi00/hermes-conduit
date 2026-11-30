@@ -267,6 +267,17 @@ final class KanbanFoldBoardLayoutTests: XCTestCase {
         XCTAssertEqual(layout.anchor(for: "running", in: lanes), "running")
     }
 
+    func testTheTappedLaneStaysMarkedWhileItsPageShows() {
+        // A book's page from Running holds Running, Blocked, Review and Done.
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "running", perPage: 4, in: lanes), "done")
+        // Swiped back a page: the scrolled lane again.
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "triage", perPage: 4, in: lanes), "triage")
+        // Fully open the board scrolls to the tapped lane itself.
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "done", perPage: nil, in: lanes), "done")
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "ready", perPage: nil, in: lanes), "ready")
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: nil, scrolled: "ready", perPage: 4, in: lanes), "ready")
+    }
+
     func testABooksLastPageMayBeShort() throws {
         let book = WindowFold(frame: crease, isActive: true)
         let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 5))
