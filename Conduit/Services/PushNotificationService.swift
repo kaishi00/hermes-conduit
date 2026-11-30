@@ -638,7 +638,7 @@ enum NotificationDetail: CaseIterable {
         switch self {
         case .generic: return AppLocalization.string("Notifications say only what happened, like “Response ready”.", table: .notifications)
         case .chatNames: return AppLocalization.string("Notifications name the chat, project, scheduled job or workstream they come from, and the bot, without what Hermes said.", table: .notifications)
-        case .previews: return AppLocalization.string("Notifications name the chat, project, scheduled job or workstream they come from, and the bot, and show what Hermes said.", table: .notifications)
+        case .previews: return AppLocalization.string("Notifications name the chat, project, scheduled job or workstream they come from, and the bot, and show what Hermes said. An approval shows its command, so you can approve it from the notification.", table: .notifications)
         }
     }
 }
@@ -2697,6 +2697,48 @@ final class PushNotificationService: ObservableObject {
               )
         else { return nil }
         return PulseQuietTarget(dashboardID: verified.record.dashboardID, gatewayID: verified.record.gatewayID)
+    }
+
+    /// What an approval notification's Approve or Reject answers (issue
+    /// 3548): the push's chat, profile, dashboard and relay gateway, and the
+    /// command it showed. Approve only on a push that verifies and carries
+    /// the command (as the extension decided when it gave it the button);
+    /// Reject on any approval push whose plugin takes it, a keyless
+    /// pairing's too. Each sealed push answers once. Nil for anything else,
+    /// which the buttons never act on.
+    func approvalAnswerTarget(_ userInfo: [AnyHashable: Any], approve: Bool) -> ApprovalAnswerTarget? {
+        let evaluation = NotificationE2E.evaluate(
+            userInfo,
+            records: Self.e2eKeyStore.records(),
+            knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
+            keysProvisioned: NotificationSharedSettings.keysProvisioned
+        )
+        let routing: [String: Any]
+        var replayKey: String?
+        switch evaluation {
+        case .verified(let verified):
+            guard verified.type == "approval.needed" else { return nil }
+            routing = verified.routingPayload
+            replayKey = verified.envelope.replayKey
+        case .legacy:
+            routing = NotificationE2E.plaintextRouting(userInfo)
+            guard routing["type"] as? String == "approval.needed", !approve else { return nil }
+        case .untrusted:
+            return nil
+        }
+        let decision = routing["decision"] as? [String: Any]
+        guard ApprovalNotifications.takesAnswers(decision),
+              let session = (decision?["session_key"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !session.isEmpty else { return nil }
+        let shown = replayKey == nil ? nil : ApprovalNotifications.shownCommand(decision)
+        if approve, shown == nil { return nil }
+        if let replayKey, !Self.e2eSeenStore.insert(replayKey, namespace: "answered") { return nil }
+        func text(_ key: String) -> String? {
+            let value = (routing[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return value.isEmpty ? nil : value
+        }
+        return ApprovalAnswerTarget(dashboardID: text("dashboard_id"), gatewayID: text("gateway_id"),
+                                    profile: text("profile"), sessionID: session, commandSHA: shown?.sha)
     }
 
     /// Quiet for today's retry stopped for a call its switch would have

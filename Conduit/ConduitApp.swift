@@ -190,6 +190,39 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             }
             return
         }
+        // Approve or Reject on an approval push (issue 3548): answered in the
+        // background, on the dashboard the push came from. One that didn't
+        // go says why, and that notification's tap opens the approval.
+        if ApprovalNotifications.isAnswerAction(response.actionIdentifier) {
+            let userInfo = request.content.userInfo
+            let approve = response.actionIdentifier == ApprovalNotifications.approveActionIdentifier
+            Task { @MainActor in
+                let target = PushNotificationService.shared.approvalAnswerTarget(userInfo, approve: approve)
+                var outcome = ApprovalAnswerOutcome.failed
+                if let target {
+                    // The connection's wait and the host's wait for Hermes
+                    // fit the time iOS gives a tap, with room left to post.
+                    outcome = await AppStateRuntimeRegistry.shared.appState.answerApprovalFromNotification(
+                        target, approve: approve, wait: .seconds(6), timeoutMilliseconds: 14_000)
+                }
+                if let notSent = ApprovalNotifications.notSentRequest(outcome, approve: approve,
+                                                                      sessionID: target?.sessionID, push: userInfo) {
+                    try? await UNUserNotificationCenter.current().add(notSent)
+                }
+                completionHandler()
+            }
+            return
+        }
+        if request.identifier.hasPrefix(ApprovalNotifications.notSentIdentifierPrefix),
+           !(request.trigger is UNPushNotificationTrigger) {
+            let push = ApprovalNotifications.notSentPush(request.content.userInfo)
+            Task { @MainActor in
+                // Opens the approval as a tap on its push would.
+                if let push { PushNotificationService.shared.receiveNotificationPayload(push) }
+                completionHandler()
+            }
+            return
+        }
         if request.identifier == PulseNotifications.retryIdentifier, !(request.trigger is UNPushNotificationTrigger) {
             let target = PulseNotifications.retryTarget(request.content.userInfo)
             Task { @MainActor in
@@ -288,8 +321,10 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             completionHandler([.banner, .list, .sound])
             return
         }
-        // Quiet for today that couldn't be done in the background says so wherever the user is.
-        if notification.request.identifier == PulseNotifications.retryIdentifier,
+        // Quiet for today, or an approval's answer, that couldn't be done in
+        // the background says so wherever the user is.
+        if notification.request.identifier == PulseNotifications.retryIdentifier
+            || notification.request.identifier.hasPrefix(ApprovalNotifications.notSentIdentifierPrefix),
            !(notification.request.trigger is UNPushNotificationTrigger) {
             completionHandler([.banner, .list])
             return
