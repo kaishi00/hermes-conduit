@@ -151,6 +151,42 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: workKey), BusyInputMode.queue.rawValue)
     }
 
+    /// Issue 3563: a message another device sent to the pane's chat, read
+    /// from the store, is placed as the open chat's is: first in a chat
+    /// that was empty, onto the chat's own unnumbered row, and not at all
+    /// when the chat draws a row numbered after it.
+    func testAKeptChatsStoredMessageIsPlacedAsTheOpenChatsIs() throws {
+        let (appState, _, _) = heldSwitchFixture()
+        let dashboardID = try XCTUnwrap(appState.activeDashboardID)
+        func message(_ id: String, _ role: MessageRole, _ text: String, rowId: Int? = nil) -> ChatMessage {
+            var message = ChatMessage(id: id, role: role, content: text, timestamp: "1")
+            message.rowId = rowId
+            return message
+        }
+        func keep(_ rows: [ChatMessage]) -> BackgroundChat {
+            let chat = BackgroundChat(sessionIDs: ["beside"], durableSessionID: "beside", title: "Beside", dashboardID: dashboardID,
+                                      profile: appState.activeProfile, isBotChat: false, rows: rows, streamingText: "")
+            appState.backgroundChats = [chat]
+            appState.besideChatIDs = ["beside"]
+            return chat
+        }
+
+        let empty = keep([message("think", .reasoning, "Hm")])
+        XCTAssertTrue(appState.noteUserMessageInBesideChat(sessionId: "beside", rowId: 3, text: "From my phone", fromStore: true))
+        XCTAssertEqual(empty.state.messages.map(\.id), ["user-row-3", "think"], "empty as the turn began: it comes first")
+
+        let sentHere = keep([message("a1", .assistant, "Earlier", rowId: 2), message("local", .user, "From  my phone")])
+        XCTAssertTrue(appState.noteUserMessageInBesideChat(sessionId: "beside", rowId: 3, text: "From my phone", after: "local", fromStore: true))
+        XCTAssertEqual(sentHere.state.messages.map(\.rowId), [2, 3], "the chat's own row takes Hermes' id")
+
+        let newer = keep([message("a4", .assistant, "Later", rowId: 4)])
+        XCTAssertFalse(appState.noteUserMessageInBesideChat(sessionId: "beside", rowId: 3, text: "From my phone", after: "a4", fromStore: true),
+                       "not this turn's yet: the read goes on")
+        XCTAssertEqual(newer.state.messages.count, 1)
+        appState.besideChatIDs = nil
+        appState.backgroundChats = []
+    }
+
     /// Issue 3536: on the Webapp the busy mode is read from and saved to
     /// the profile's config, through the dashboard on screen.
     func testTheWebappsBusyModeIsReadAndSavedThroughTheProfilesConfig() async throws {

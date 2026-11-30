@@ -1672,7 +1672,7 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         appState.errorMessage = nil
         box.whileReading = { appState.closeGroupRoom() }
         outcome = await appState.openNotificationRoom("room-1")
-        XCTAssertEqual(outcome, .failed)
+        XCTAssertEqual(outcome, .superseded)
         XCTAssertNil(appState.errorMessage)
 
         // Gone between the lookup and the open's own read: said, not silent.

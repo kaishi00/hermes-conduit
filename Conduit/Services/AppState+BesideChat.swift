@@ -92,20 +92,16 @@ extension AppState {
     /// right after that row, ahead of the turn's rows that came since (a
     /// message read from the stored rows after its turn started; with no
     /// anchor, `fromStore` puts it first, as the chat was empty then).
-    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String, after anchor: String? = nil, fromStore: Bool = false) {
+    /// A message read from the store (`fromStore`) is placed as the open
+    /// chat's is (`placeMessageOfTurnElsewhere`), so the two can't drift;
+    /// false only while it isn't this turn's yet, so the read goes on.
+    @discardableResult
+    func noteUserMessageInBesideChat(sessionId: String, rowId: Int?, text: String, after anchor: String? = nil, fromStore: Bool = false) -> Bool {
         guard let chat = keptChat(answering: sessionId), !eventBelongsToActiveSession(sessionId),
-              text.contains(where: { !$0.isWhitespace }) else { return }
+              text.contains(where: { !$0.isWhitespace }) else { return true }
         // Its next message from the box goes where this one came.
         noteKeptChatEvent(chat, sessionID: sessionId)
         let rows = chat.state.messages
-        if let rowId, rows.contains(where: { $0.rowId == rowId }) { return }
-        if let latest = rows.lastIndex(where: { $0.role == .user }),
-           rowId == nil || rows[latest].rowId == nil,
-           !rows[(latest + 1)...].contains(where: { $0.role == .assistant }),
-           Self.wordsOnly(rows[latest].content) == Self.wordsOnly(text) {
-            if rows[latest].rowId == nil, let rowId { chat.state.messages[latest].rowId = rowId }
-            return
-        }
         var row = ChatMessage(
             id: rowId.map { "user-row-\($0)" } ?? "user-\(UUID().uuidString)",
             role: .user,
@@ -114,15 +110,47 @@ extension AppState {
             author: nil
         )
         row.rowId = rowId
+        if fromStore {
+            switch Self.placeMessageOfTurnElsewhere(row, in: rows, after: anchor) {
+            case .shown:
+                return true
+            case .notYet:
+                return false
+            case .adopt(let index):
+                chat.state.messages[index].rowId = rowId
+            case .insert(let index):
+                chat.state.messages.insert(row, at: index)
+            }
+            besideChatLive.moved(chat)
+            return true
+        }
+        if let rowId, rows.contains(where: { $0.rowId == rowId }) { return true }
+        if let latest = rows.lastIndex(where: { $0.role == .user }),
+           rowId == nil || rows[latest].rowId == nil,
+           !rows[(latest + 1)...].contains(where: { $0.role == .assistant }),
+           OpenChatSync.wordsOnly(rows[latest].content) == OpenChatSync.wordsOnly(text) {
+            if rows[latest].rowId == nil, let rowId {
+                chat.state.messages[latest].rowId = rowId
+                besideChatLive.moved(chat)
+            }
+            return true
+        }
         if let anchor, let index = rows.lastIndex(where: { $0.id == anchor }) {
             chat.state.messages.insert(row, at: index + 1)
-        } else if fromStore, anchor == nil {
-            // The chat was empty when the turn began: its message comes first.
-            chat.state.messages.insert(row, at: 0)
         } else {
             chat.state.messages.append(row)
         }
         besideChatLive.moved(chat)
+        return true
+    }
+
+    /// Whether a stored page read for a kept chat's turn is that chat's: a
+    /// page echoing a session id must echo the chat's own (its stored id or
+    /// one of its ids). A chat known only by its runtime id takes whatever
+    /// stored id Hermes resolves it to.
+    nonisolated static func keptTurnReadIsTheChats(resolved: String?, knownStoredID: String?, chatIDs: Set<String>) -> Bool {
+        guard let knownStoredID, let resolved else { return true }
+        return chatIDs.union([knownStoredID]).contains(resolved)
     }
 
     /// A turn began in the pane's chat, or a chat window's, that its
@@ -157,24 +185,18 @@ extension AppState {
                     case .unavailable, .unsupportedTailContract:
                         return true
                     case .hydrated(let transcript):
-                        // A page echoing a session id must echo this chat's. A chat known
-                        // only by its runtime id takes the stored id Hermes resolves it to.
-                        if knownStoredID != nil, let resolved = transcript.resolvedSessionId,
-                           !chat.sessionIDs.union([storedID]).contains(resolved) { return true }
+                        guard Self.keptTurnReadIsTheChats(
+                            resolved: transcript.resolvedSessionId, knownStoredID: knownStoredID, chatIDs: chat.sessionIDs
+                        ) else { return true }
                         guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
-                        self.noteUserMessageInBesideChat(sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor, fromStore: true)
-                        return true
+                        return self.noteUserMessageInBesideChat(
+                            sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor, fromStore: true
+                        )
                     }
                 }
                 if done { return }
             }
         }
-    }
-
-    /// A message's whole words, spacing aside: two messages that only start
-    /// alike aren't the same one.
-    private static func wordsOnly(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Whether the chat on screen can stay beside another: an ordinary

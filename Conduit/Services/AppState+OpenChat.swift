@@ -516,7 +516,10 @@ extension AppState {
         let target = ConduitNotificationTarget(
             profile: profile, sessionId: chatID, dashboardID: activeDashboardID, type: nil, isChatLink: true
         )
-        let outcome = await openNotificationTargetOutcome(target)
+        // The user's own open, not a tap's route: it records no attempt and
+        // counts as the user's move, so a route waiting to retry another
+        // chat stands down (issue 3610).
+        let outcome = await openNotificationTargetOutcome(target, asRoute: false)
         // One attempt, never retried: a failure the route held back for a
         // retry is this open's last word.
         if outcome == .retry { publishNotificationRouteFailure(for: target) }
@@ -1461,6 +1464,15 @@ extension AppState {
         lastNotificationOpenAttempt = nil
     }
 
+    /// The chat's screen left every tab by the user's own pop (Back, the
+    /// edge swipe, Close beside the list): a move of theirs, so a route
+    /// waiting to retry stands down (issue 3610). Not while a route's
+    /// attempt is opening, which may close the chat for a room itself.
+    func noteChatScreenLeft() {
+        guard activeNotificationOpenAttemptID == nil, !NotificationRouteScope.running else { return }
+        chatNavigationGeneration &+= 1
+    }
+
     /// One open with no retry after it, so an `.unverified` failure says why
     /// at once. Only a call's own open uses it: that never spares calls, so
     /// it never gets `.afterCall`, which needs the route's wait (ConduitApp).
@@ -1525,17 +1537,23 @@ extension AppState {
 
     /// Routes a notification to its originating profile/session without
     /// allowing the ordinary cold-start session restoration to win first.
-    func openNotificationTargetOutcome(_ target: ConduitNotificationTarget) async -> NotificationOpenOutcome {
+    /// `asRoute`: false for an open the user asked for that goes the route's
+    /// way (a room's chat in another profile): it isn't the route's own run,
+    /// so it counts as the user's move and records no attempt (issue 3610).
+    func openNotificationTargetOutcome(_ target: ConduitNotificationTarget, asRoute: Bool = true) async -> NotificationOpenOutcome {
         // The user's moves while it runs (`chatNavigationGeneration`; the
         // route's own opens, in its scope, don't count): one it would retry
         // stands down instead, on any of its paths (a far dashboard's chat
         // or room, a hosted room), and so does a retry after one since
         // (`notificationRouteWasLeft`, issue 3587).
+        // The user's own open is one move of theirs, counted once here; its
+        // opens inside, like a route's, don't count again.
+        if !asRoute { chatNavigationGeneration &+= 1 }
         let navigation = chatNavigationGeneration
         var outcome = await NotificationRouteScope.$running.withValue(true) {
             await openNotificationTargetOutcomeRouted(target)
         }
-        if !Task.isCancelled {
+        if asRoute, !Task.isCancelled {
             lastNotificationOpenAttempt = (target, navigation)
             if outcome == .retry, target.call == nil, chatNavigationGeneration != navigation {
                 outcome = .superseded
