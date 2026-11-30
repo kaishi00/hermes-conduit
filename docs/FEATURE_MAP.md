@@ -4533,6 +4533,41 @@ README's "context meter" (done)
 
 **Checked:** 2026-11-22, #3075 (a chat opened in place from another combined dashboard shows and reads its own context use and its tokens-and-cost card on its runtime, and Compress Now runs there); 2026-11-18, #2757 (#2751 review: a shared id's card says why instead of "Couldn't load", the Bot Chat's id trimmed through canonicalSessionID); 2026-11-18, #2751 (issues 2739 and 2740: the open chat's card asks for its stored id, a read's failure fenced like its answer, Usage Details taken down with the chat it covered; the notifier route needed no change, it reads by the stored id); 2026-11-18, #2704 (added in #2703: issue 2699).
 
+## Context ring before the first message
+
+The composer's context ring shows in every chat from the start, a new one
+included, and before the first message it shows the baseline: the system
+prompt and tools counted against the model's window. Hermes only knows that
+once the chat's session exists and its agent is built, which it does right
+after `session.create` and says with a `session.info`; the chat then reads
+`session.context_breakdown`.
+
+**Siblings:** the phone's composer ring (done: always drawn; a New Chat's
+session is made as it opens, and a `session.info` while the window is still
+unknown reads the breakdown again) · the desktop's composer ring (done,
+desktop#877: always drawn, a new chat's session made ahead) · the phone's
+Context sheet and the desktop's Context panel (done: they read the same
+breakdown, the desktop's from the made-ahead session) · a Bot Chat and a
+project chat (done: the same composer) · group rooms, voice modes, the Watch
+and CarPlay (not needed: no context ring) · the notifier (not needed: Hermes
+counts it)
+
+**Desktop app:** has it: the ring from the start and the made-ahead session the first send takes (desktop#877; `desktop/src/renderer/src/state/preparedSession.ts`, `desktop/src/renderer/src/state/useChat.ts`, `desktop/src/renderer/src/components/Composer.tsx`, `desktop/src/renderer/src/components/ContextPanel.tsx`).
+
+**Code**
+- Ring: `Conduit/Views/Components/ComposerBar.swift` (ContextRingView, the activeSessionId task's refreshContextUsage)
+- Reads: `Conduit/Services/AppState+Reconciliation.swift` (refreshContextUsage, applyContextBreakdown), `Conduit/Services/AppState+StreamEvents.swift` (sessionInfo reads the breakdown again while contextMax is 0)
+
+**Rulings**
+- Shown from the start at 0% until Hermes says, never hidden for lack of a reading (Eric, 2026-11-30: "context ring doesn't show before first message").
+- Hermes' breakdown only, never Conduit's own count, as for Chat usage and Compress Now.
+- On the desktop the made-ahead session is the chat's: the first send takes it when its create params still match, and one made for other params, or a draft left, is closed. Only on `hermes dashboard`, where an empty session writes no row; the session authority stores one at create, so there the ring waits at 0% for the first reply.
+
+**Open gaps**
+- The desktop on the session authority (Webapp) shows 0% until the first reply: making a session ahead there would leave an empty stored chat.
+
+**Checked:** 2026-11-30, #PRNUM (added, with desktop#877).
+
 ## Reply speed
 
 Settings > Chat > Show reply speed (off by default, kept on each device) puts
