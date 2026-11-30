@@ -621,6 +621,8 @@ struct V2ConversationScreen: View {
                 appState: appState,
                 shell: shell
             )
+            // Only while it's up: hidden, it took every touch on iOS 17.
+            .modifier(BotChatCoverTakesTouches(shown: coverFade.shown))
         }
         .modifier(ChatBackSwipeGesture(
             enabled: swipesBack,

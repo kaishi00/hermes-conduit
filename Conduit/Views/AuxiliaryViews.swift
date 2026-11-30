@@ -944,6 +944,7 @@ struct SettingsView: View {
         ProfileSettingSection(title: AppLocalization.string("Safety"), symbol: "checkmark.shield", fields: [
             .init(key: "approvals.mode", label: AppLocalization.string("Approval mode", table: .settings), help: AppLocalization.string("Profile-wide default: manual asks every time; smart asks when risk warrants it; off is YOLO mode. When set to off, Hermes auto-approves everything and per-session YOLO toggles have no effect — that's a Hermes limitation, not a Conduit bug. To use per-session YOLO, set this to manual or smart.", table: .settings), control: .options(["manual", "smart", "off"], defaultValue: "smart")),
             .init(key: "approvals.timeout", label: AppLocalization.string("Approval timeout", table: .settings), help: AppLocalization.string("Seconds an approval request waits before it times out.", table: .settings), control: .number(defaultValue: 300), requiresSchema: true),
+            .init(key: "agent.clarify_timeout", label: AppLocalization.string("Question timeout", table: .settings), help: AppLocalization.string("Seconds a question from Hermes waits for your answer before Hermes goes on without one. 0 means no limit.", table: .settings), control: .number(defaultValue: 90), requiresSchema: true),
             .init(key: "approvals.mcp_reload_confirm", label: AppLocalization.string("Confirm connector reloads", table: .settings), help: AppLocalization.string("Ask before Hermes reloads its MCP connectors.", table: .settings), control: .toggle(defaultValue: true), requiresSchema: true),
             .init(key: "command_allowlist", label: AppLocalization.string("Command allowlist", table: .settings), help: AppLocalization.string("Command patterns you approved permanently, one per line. Remove a line to be asked again.", table: .settings), control: .stringList, requiresSchema: true),
             .init(key: "security.redact_secrets", label: AppLocalization.string("Redact secrets", table: .settings), help: AppLocalization.string("Hide detected credentials from tool output where possible.", table: .settings), control: .toggle(defaultValue: true)),
@@ -1771,6 +1772,7 @@ struct ChatSettingsDetail: View {
                     ChatTakeoverSettings()
                     StepSummarySettings()
                     ReplySpeedSettings()
+                    CronReportSettings()
                     PredictiveSettingsSection()
                     DeviceHapticsSettings()
                 }
@@ -2085,6 +2087,28 @@ private struct ReplySpeedSettings: View {
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
             Toggle(AppLocalization.string("Show reply speed", table: .settings), isOn: $enabled)
+                .tint(.conduitAccent)
+        }
+    }
+}
+
+/// Scheduled job reports (Cron jobs delivered to a bot in the feature map):
+/// a report a job only shows in a Bot Chat opens in full instead of folded
+/// to its first lines. Kept on this device, off by default.
+private struct CronReportSettings: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @AppStorage(CronReportCard.opensInFullKey) private var opensInFull = false
+
+    var body: some View {
+        ConduitSettingsSection(
+            title: AppLocalization.string("Scheduled job reports", table: .settings),
+            symbol: "clock.arrow.circlepath",
+            tint: .conduitAura
+        ) {
+            Text(AppLocalization.string("A report a scheduled job shows in a Bot Chat is folded to its first lines until you open it. Turn this on to show every report in full; Show less still folds one.", table: .settings))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+            Toggle(AppLocalization.string("Open reports in full", table: .settings), isOn: $opensInFull)
                 .tint(.conduitAccent)
         }
     }
