@@ -769,7 +769,10 @@ final class WorkspaceExplorer: ObservableObject {
             previews[entry.path] = kept
         }
         guard viewed?.path == entry.path else { return }
+        // A reload that started before the save would land older text.
+        reloadTicket &+= 1
         viewed = entry
+        reloadError = nil
         if var preview {
             preview.text = text
             preview.byteSize = text.utf8.count
@@ -820,12 +823,16 @@ final class WorkspaceExplorer: ObservableObject {
         guard let appState, let scope, let viewed, !viewed.isDirectory, !previewLoading,
               preview != nil || previewError != nil else { return }
         guard openFiles.contains(where: { $0.path == viewed.path }) else { return }
-        if !force, previews[viewed.path] != nil { return }
+        if !force, previews[viewed.path] != nil {
+            reloadError = nil
+            return
+        }
         // Not kept (past 2 MB), but listed just now at the date its text was
         // read at: still what the host has.
         if !force, let modified = viewed.modified, listed(viewed.path)?.modified == modified,
            let parent = AppState.parentWorkspacePath(viewed.path),
            read.contains(AppState.normalizedWorkspacePath(parent) == AppState.normalizedWorkspacePath(scope.root) ? scope.root : parent) {
+            reloadError = nil
             return
         }
         let path = viewed.path
