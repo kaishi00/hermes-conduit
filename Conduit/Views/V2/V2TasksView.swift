@@ -36,6 +36,9 @@ struct V2TasksView: View {
     @AppStorage("conduit.v2.tasksSegment") private var segmentRaw = Segment.board.rawValue
     /// How far a page slides: the pages' own width.
     @State private var pageWidth: CGFloat = 0
+    /// Where an iPhone Duo's fold crosses the page: half open as a book the
+    /// control stays in the leading half, clear of the crease (issue 3593).
+    @State private var fold: WindowFold?
 
     enum Segment: String, Hashable {
         case board
@@ -79,6 +82,7 @@ struct V2TasksView: View {
             } action: { width in
                 if abs(width - pageWidth) > 0.5 { pageWidth = width }
             }
+            .readsWindowFold($fold)
             .environmentObject(updates)
         }
         .onChange(of: shell.isTabActive, initial: true) { _, shown in
@@ -98,6 +102,7 @@ struct V2TasksView: View {
                     ]
                 )
                 .padding(.horizontal, 16)
+                .padding(.trailing, fold?.sideBySideHalves(width: pageWidth).map { $0.crease + $0.trailing } ?? 0)
                 .padding(.bottom, 10)
             }
         }

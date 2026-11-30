@@ -724,3 +724,91 @@ enum KanbanColumnBoardPolicy {
         return columns.first?.name
     }
 }
+
+// MARK: - Columns around a Duo's fold
+
+/// How the Tasks board's columns fill an iPhone Duo's inner screen (issue
+/// 3593, mockup F1). Fully open, as many whole columns as fit share the
+/// board's width, four on a Duo, where the fixed width showed three and part
+/// of a fourth. Half open as a book, the board turns a page at a time, each
+/// page a group of columns either side of the crease, so at rest no column
+/// spans it. Anywhere without a fold (any other device, or before iOS 27.1)
+/// there is no layout and the board keeps its fixed width.
+struct KanbanFoldBoardLayout: Equatable {
+    /// The columns either side of a book's crease, or nil fully open.
+    struct Book: Equatable {
+        let leadingCount: Int
+        let leadingColumnWidth: CGFloat
+        let leadingWidth: CGFloat
+        /// The crease and its margins, between the two groups.
+        let crease: CGFloat
+        let trailingCount: Int
+        let trailingColumnWidth: CGFloat
+        let trailingWidth: CGFloat
+
+        var perPage: Int { leadingCount + trailingCount }
+    }
+
+    /// A column's width with its padding, fully open (and half open as a
+    /// laptop, where the crease runs across the columns: stage 4).
+    let columnWidth: CGFloat
+    let book: Book?
+
+    /// The space between two columns, as the board has always drawn it.
+    static let spacing: CGFloat = 12
+    /// A column's padding either side of its cards.
+    static let columnPadding: CGFloat = 10
+    /// The narrowest column, with its padding: two fit in the narrower half
+    /// of a Duo held like a book, beside its status strip.
+    static let minimumColumn: CGFloat = 170
+    /// The widest column a few lanes stretch to, with its padding.
+    static let maximumColumn: CGFloat = 320
+
+    static func make(boardWidth: CGFloat, fold: WindowFold?, columnCount: Int) -> KanbanFoldBoardLayout? {
+        guard let fold, columnCount > 0, boardWidth >= minimumColumn * 2 + spacing else { return nil }
+        if let halves = fold.sideBySideHalves(width: boardWidth, minimum: minimumColumn) {
+            let leading = fitting(in: halves.leading, upTo: columnCount)
+            let trailing = fitting(in: halves.trailing, upTo: max(1, columnCount - leading.count))
+            return KanbanFoldBoardLayout(
+                columnWidth: leading.width,
+                book: Book(
+                    leadingCount: leading.count,
+                    leadingColumnWidth: leading.width,
+                    leadingWidth: halves.leading,
+                    crease: halves.crease,
+                    trailingCount: trailing.count,
+                    trailingColumnWidth: trailing.width,
+                    trailingWidth: halves.trailing
+                )
+            )
+        }
+        return KanbanFoldBoardLayout(columnWidth: fitting(in: boardWidth, upTo: columnCount).width, book: nil)
+    }
+
+    /// As many whole columns as fit `width`, at most `limit`, and their
+    /// width with padding.
+    static func fitting(in width: CGFloat, upTo limit: Int) -> (count: Int, width: CGFloat) {
+        let fit = Int(((width + spacing) / (minimumColumn + spacing)).rounded(.down))
+        let count = max(1, min(fit, limit))
+        let each = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
+        return (count, min(maximumColumn, each.rounded(.down)))
+    }
+
+    /// The board's columns a page at a time, half open as a book: the
+    /// leading group's, then the trailing group's. One page fully open.
+    func pages<Column>(_ columns: [Column]) -> [(leading: ArraySlice<Column>, trailing: ArraySlice<Column>)] {
+        guard let book else { return [(columns[...], [])] }
+        return stride(from: 0, to: columns.count, by: book.perPage).map { start in
+            let middle = min(columns.count, start + book.leadingCount)
+            let end = min(columns.count, start + book.perPage)
+            return (columns[start..<middle], columns[middle..<end])
+        }
+    }
+
+    /// The lane a page is known by, half open as a book (its first), so the
+    /// board scrolls to the page that holds `status`; fully open, `status`.
+    func anchor(for status: String, in names: [String]) -> String {
+        guard let book, let index = names.firstIndex(of: status) else { return status }
+        return names[index - index % book.perPage]
+    }
+}

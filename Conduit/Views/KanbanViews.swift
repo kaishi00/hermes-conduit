@@ -427,6 +427,11 @@ struct KanbanView: View {
     /// V2 columns: the lane the sideways board is scrolled to (its leading
     /// column), which the jump bar marks and sets.
     @State private var scrolledColumn: String?
+    /// Where an iPhone Duo's fold crosses the board, and the board's width:
+    /// the columns fit the inner screen, and half open as a book keep off
+    /// the crease (issue 3593, KanbanFoldBoardLayout).
+    @State private var boardFold: WindowFold?
+    @State private var boardWidth: CGFloat = 0
     /// Permanent deletion from a card is a TWO-STEP action (V2): BOTH card
     /// entry points (ellipsis menu and context menu) stage the task here
     /// TOGETHER WITH the loaded board/server context that staged it, and
@@ -762,6 +767,12 @@ struct KanbanView: View {
         // the Sessions and Cron tabs; a second backdrop here painted an
         // inset rectangle over the drawer's own.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .readsWindowFold($boardFold)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            if abs(width - boardWidth) > 0.5 { boardWidth = width }
+        }
         .sheet(item: $selectedTask) { task in
             KanbanTaskDetailView(task: task)
                 .environment(store)
@@ -1133,25 +1144,52 @@ struct KanbanView: View {
     /// dragged the board up and down instead of on to the next lanes.
     private var columnBoard: some View {
         let columns = visibleColumns
+        let layout = foldLayout
         return VStack(spacing: 8) {
             columnJumpBar(columns)
-            ScrollView(.horizontal, showsIndicators: false) {
-                // Eager: eight-odd lanes, every one laid out and in the
-                // accessibility tree, not only those on screen.
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(columns) { column in
-                        boardColumn(column)
-                            .id(column.name)
+                .padding(.trailing, bookTrailingInset)
+            if let layout, let book = layout.book {
+                // Half open as a book: a page at a time, each page's columns
+                // either side of the crease, so at rest none spans it.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(Array(layout.pages(columns).enumerated()), id: \.offset) { _, page in
+                            bookPage(page, book: book)
+                                .id(page.leading.first?.name ?? "")
+                        }
                     }
+                    .scrollTargetLayout()
+                    .padding(.bottom, 14)
                 }
-                .scrollTargetLayout()
-                .padding(.horizontal, 2)
-                .padding(.bottom, 14)
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $scrolledColumn, anchor: .leading)
+                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    // Eager: eight-odd lanes, every one laid out and in the
+                    // accessibility tree, not only those on screen.
+                    HStack(alignment: .top, spacing: KanbanFoldBoardLayout.spacing) {
+                        ForEach(columns) { column in
+                            boardColumn(column, width: layout?.columnWidth)
+                                .id(column.name)
+                        }
+                    }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, layout == nil ? 2 : 0)
+                    .padding(.bottom, 14)
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollPosition(id: $scrolledColumn, anchor: .leading)
+                // Sideways only, whatever a column holds.
+                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             }
-            .scrollTargetBehavior(.viewAligned)
-            .scrollPosition(id: $scrolledColumn, anchor: .leading)
-            // Sideways only, whatever a column holds.
-            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+        }
+        // Folding to a book or opening flat keeps the lane in view: as a
+        // book the board scrolls by pages, known by their first lane.
+        .onChange(of: layout?.book?.perPage) { _, _ in
+            guard let scrolled = scrolledColumn else { return }
+            let anchor = layout?.anchor(for: scrolled, in: columns.map(\.name)) ?? scrolled
+            if anchor != scrolled { scrolledColumn = anchor }
         }
         // A lane that left the board, or another board, starts the board at
         // its leading edge rather than at a lane id that isn't there.
@@ -1204,7 +1242,7 @@ struct KanbanView: View {
         let tint = KanbanStatusPresentation.forStatus(summary.status).tint
         return Button {
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
-                scrolledColumn = summary.status
+                scrolledColumn = foldLayout?.anchor(for: summary.status, in: visibleColumns.map(\.name)) ?? summary.status
             }
         } label: {
             HStack(spacing: 6) {
@@ -1242,7 +1280,49 @@ struct KanbanView: View {
         return KanbanRunningGroupPolicy.flatOrder(for: column.tasks)
     }
 
-    private func boardColumn(_ column: KanbanColumn) -> some View {
+    /// The board's layout on an iPhone Duo's inner screen; nil anywhere
+    /// else, and on the iPhone's lane chips.
+    private var foldLayout: KanbanFoldBoardLayout? {
+        guard columnsLayout else { return nil }
+        return KanbanFoldBoardLayout.make(boardWidth: boardWidth, fold: boardFold, columnCount: visibleColumns.count)
+    }
+
+    /// Half open as a book, the controls above the board stay in the
+    /// leading half, clear of the crease: the width they leave.
+    private var bookTrailingInset: CGFloat {
+        guard let book = foldLayout?.book else { return 0 }
+        return book.crease + book.trailingWidth
+    }
+
+    /// One page of the board half open as a book: its leading columns, the
+    /// crease, its trailing columns.
+    private func bookPage(
+        _ page: (leading: ArraySlice<KanbanColumn>, trailing: ArraySlice<KanbanColumn>),
+        book: KanbanFoldBoardLayout.Book
+    ) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            HStack(alignment: .top, spacing: KanbanFoldBoardLayout.spacing) {
+                ForEach(page.leading) { column in
+                    boardColumn(column, width: book.leadingColumnWidth)
+                }
+            }
+            .frame(width: book.leadingWidth, alignment: .leading)
+            Color.clear
+                .frame(width: book.crease)
+                .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: KanbanFoldBoardLayout.spacing) {
+                ForEach(page.trailing) { column in
+                    boardColumn(column, width: book.trailingColumnWidth)
+                }
+            }
+            .frame(width: book.trailingWidth, alignment: .leading)
+        }
+        .frame(width: boardWidth, alignment: .leading)
+    }
+
+    /// A lane's column; `width` is its width with padding (a Duo's fitted
+    /// columns), nil for the board's usual 270.
+    private func boardColumn(_ column: KanbanColumn, width: CGFloat? = nil) -> some View {
         let presentation = KanbanStatusPresentation.forStatus(column.name)
         return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
@@ -1288,8 +1368,8 @@ struct KanbanView: View {
             }
             .refreshable { await store.refresh(includeArchived: includeArchived) }
         }
-        .frame(width: 250)
-        .padding(10)
+        .frame(width: width.map { $0 - KanbanFoldBoardLayout.columnPadding * 2 } ?? 250)
+        .padding(KanbanFoldBoardLayout.columnPadding)
         .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
@@ -1961,6 +2041,7 @@ struct KanbanView: View {
 
         if !isSelectionActive {
             searchAndFilterBar
+                .padding(.trailing, bookTrailingInset)
         }
     }
 
