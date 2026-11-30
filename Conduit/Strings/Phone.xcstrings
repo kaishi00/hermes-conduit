@@ -1915,88 +1915,6 @@
         }
       }
     },
-    "Blood oxygen, respiratory rate, blood pressure, sleeping wrist temperature" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Blutsauerstoff, Atemfrequenz, Blutdruck, Handgelenktemperatur im Schlaf"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oxígeno en sangre, frecuencia respiratoria, presión arterial, temperatura de la muñeca durante el sueño"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oxygène sanguin, fréquence respiratoire, tension artérielle, température du poignet pendant le sommeil"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oksigen darah, laju pernapasan, tekanan darah, suhu pergelangan tangan saat tidur"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ossigeno nel sangue, frequenza respiratoria, pressione sanguigna, temperatura del polso durante il sonno"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "血中酸素、呼吸数、血圧、睡眠中の手首皮膚温"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "혈중 산소, 호흡수, 혈압, 수면 중 손목 온도"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Natlenienie krwi, częstość oddechu, ciśnienie krwi, temperatura nadgarstka podczas snu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oxigênio no sangue, frequência respiratória, pressão arterial, temperatura do pulso durante o sono"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Кислород в крови, частота дыхания, артериальное давление, температура запястья во сне"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kan oksijeni, solunum hızı, kan basıncı, uyku sırasında bilek sıcaklığı"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "血氧、呼吸频率、血压、睡眠时手腕温度"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "血氧、呼吸速率、血壓、睡眠期間手腕溫度"
-          }
-        }
-      }
-    },
     "Body measurements" : {
       "localizations" : {
         "de" : {
@@ -5625,88 +5543,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "心臟"
-          }
-        }
-      }
-    },
-    "Heart rate, resting and walking heart rate, heart rate variability" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herzfrequenz, Ruhe- und Gehherzfrequenz, Herzfrequenzvariabilität"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frecuencia cardiaca, frecuencia cardiaca en reposo y al caminar, variabilidad de la frecuencia cardiaca"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fréquence cardiaque, fréquence cardiaque au repos et à la marche, variabilité de la fréquence cardiaque"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detak jantung, detak jantung istirahat dan saat berjalan, variabilitas detak jantung"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frequenza cardiaca, frequenza cardiaca a riposo e durante la camminata, variabilità della frequenza cardiaca"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "心拍数、安静時心拍数、歩行時平均心拍数、心拍変動"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "심박수, 휴식 시 및 걷기 심박수, 심박 변이"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tętno, tętno spoczynkowe i podczas chodzenia, zmienność rytmu serca"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frequência cardíaca, frequência cardíaca em repouso e ao caminhar, variabilidade da frequência cardíaca"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Частота пульса, пульс в покое и при ходьбе, вариабельность сердечного ритма"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nabız, dinlenme ve yürüme nabzı, kalp atış hızı değişkenliği"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "心率、静息心率和步行心率、心率变异性"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "心率、休息心率和步行心率、心率變異度"
           }
         }
       }
@@ -14169,88 +14005,6 @@
         }
       }
     },
-    "Weight, body fat, height" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gewicht, Körperfett, Größe"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Peso, grasa corporal, altura"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Poids, masse graisseuse, taille"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Berat badan, lemak tubuh, tinggi badan"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Peso, grasso corporeo, altezza"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "体重、体脂肪率、身長"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "체중, 체지방, 신장"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Waga, tkanka tłuszczowa, wzrost"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Peso, gordura corporal, altura"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вес, процент жира, рост"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kilo, vücut yağı, boy"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "体重、体脂率、身高"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "體重、體脂肪率、身高"
-          }
-        }
-      }
-    },
     "What to share" : {
       "localizations" : {
         "de" : {
@@ -18801,334 +18555,6 @@
         }
       }
     },
-    "Steps, distance, active and resting energy, exercise and stand time, flights climbed, time in daylight, physical effort" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schritte, Distanz, aktive Energie und Ruheenergie, Trainings- und Stehzeit, gestiegene Etagen, Zeit bei Tageslicht, körperliche Anstrengung"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pasos, distancia, energía activa y en reposo, minutos de ejercicio y de pie, pisos subidos, tiempo con luz natural, esfuerzo físico"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pas, distance, énergie active et au repos, temps d'exercice et de station debout, étages gravis, temps à la lumière du jour, effort physique"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Langkah, jarak, energi aktif dan istirahat, waktu latihan dan berdiri, lantai yang dinaiki, waktu di bawah cahaya siang, usaha fisik"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passi, distanza, energia attiva e a riposo, minuti di esercizio e in piedi, piani saliti, tempo alla luce del giorno, sforzo fisico"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "歩数、距離、アクティブエネルギーと安静時エネルギー、エクササイズ時間とスタンド時間、上った階数、日光を浴びた時間、運動強度"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "걸음 수, 거리, 활동 및 휴식 에너지, 운동 및 일어서기 시간, 오른 층수, 햇빛 노출 시간, 신체 활동 강도"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kroki, dystans, energia aktywna i spoczynkowa, czas ćwiczeń i stania, pokonane piętra, czas na świetle dziennym, wysiłek fizyczny"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passos, distância, energia ativa e em repouso, tempo de exercício e em pé, lances de escada, tempo à luz do dia, esforço físico"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Шаги, расстояние, активная энергия и энергия покоя, время упражнений и разминки, пройдено пролётов, время при дневном свете, физическая нагрузка"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adımlar, mesafe, etkin ve dinlenme enerjisi, egzersiz ve ayakta durma süresi, çıkılan kat, gün ışığında geçen süre, fiziksel efor"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "步数、距离、活动能量和静息能量、锻炼和站立时间、已爬楼层、日光下时间、体能消耗"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "步數、距離、活動能量與靜止能量、運動和站立時間、爬升樓層、日照時間、體能消耗"
-          }
-        }
-      }
-    },
-    "Cardio fitness (VO2 max), walking speed, six-minute walk, running speed, stride length, ground contact time, vertical oscillation and power" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cardiofitness (VO2 max), Gehgeschwindigkeit, Sechs-Minuten-Gehtest, Laufgeschwindigkeit, Schrittlänge, Bodenkontaktzeit, vertikale Bewegung und Leistung"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capacidad cardiorrespiratoria (VO2 max), velocidad al caminar, caminata de seis minutos, velocidad de carrera, longitud de zancada, tiempo de contacto con el suelo, oscilación vertical y potencia"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Forme cardio (VO2 max), vitesse de marche, marche de six minutes, vitesse de course, longueur de foulée, temps de contact au sol, oscillation verticale et puissance"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kebugaran kardio (VO2 max), kecepatan berjalan, jalan enam menit, kecepatan lari, panjang langkah, waktu kontak tanah, osilasi vertikal, dan daya"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capacità cardiorespiratoria (VO2 max), velocità della camminata, camminata di sei minuti, velocità di corsa, lunghezza della falcata, tempo di contatto con il suolo, oscillazione verticale e potenza"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "心肺機能（VO2 max）、歩行速度、6分間歩行、ランニング速度、ストライド、接地時間、上下動、パワー"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "심폐 건강(VO2 max), 걷기 속도, 6분 걷기, 달리기 속도, 보폭, 지면 접촉 시간, 수직 진폭 및 파워"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wydolność kardio (VO2 max), szybkość chodzenia, test sześciominutowego marszu, szybkość biegu, długość kroku, czas kontaktu z podłożem, oscylacja pionowa i moc"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Condicionamento cardiorrespiratório (VO2 max), velocidade da caminhada, caminhada de seis minutos, velocidade de corrida, comprimento da passada, tempo de contato com o solo, oscilação vertical e potência"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Кардиотренированность (VO2 max), скорость ходьбы, шестиминутная ходьба, скорость бега, длина шага, время контакта с землёй, вертикальные колебания и мощность"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kardiyo uygunluk (VO2 max), yürüme hızı, altı dakika yürüme, koşu hızı, adım uzunluğu, yerle temas süresi, dikey salınım ve güç"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有氧适能（VO2 max）、步行速度、六分钟步行、跑步速度、步幅、触地时间、垂直振幅和功率"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有氧適能（VO2 max）、步行速度、六分鐘步行、跑步速度、步幅、觸地時間、垂直振幅和功率"
-          }
-        }
-      }
-    },
-    "Step length, double support time, walking asymmetry, stair speed, walking steadiness" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schrittlänge, Zeit mit beiden Füßen am Boden, Gangasymmetrie, Treppengeschwindigkeit, Gangstabilität"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Longitud del paso, tiempo con doble apoyo, asimetría al caminar, velocidad en escaleras, estabilidad al caminar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Longueur du pas, temps de double appui, asymétrie de la marche, vitesse dans les escaliers, stabilité de la marche"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panjang langkah, waktu tumpuan ganda, asimetri berjalan, kecepatan tangga, kestabilan berjalan"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lunghezza del passo, tempo di doppio appoggio, asimmetria della camminata, velocità sulle scale, stabilità della camminata"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "歩幅、両脚支持時間、歩行非対称性、階段の速度、歩行安定性"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "보폭, 양발 지지 시간, 보행 비대칭, 계단 속도, 보행 안정성"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Długość kroku, czas podwójnego podparcia, asymetria chodu, szybkość na schodach, stabilność chodu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comprimento do passo, tempo de apoio duplo, assimetria da caminhada, velocidade na escada, estabilidade da caminhada"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Длина шага, время двойной опоры, асимметрия ходьбы, скорость на лестнице, устойчивость ходьбы"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adım uzunluğu, çift destek süresi, yürüme asimetrisi, merdiven hızı, yürüme dengesi"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "步长、双支撑时间、步行不对称性、楼梯速度、步行稳定性"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "步長、雙腳支撐時間、步行不對稱、樓梯速度、步行穩定度"
-          }
-        }
-      }
-    },
-    "Each day of a period you log, with its flow" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jeder Tag einer Periode, den du einträgst, mit seiner Blutungsstärke"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cada día de periodo que registras, con su flujo"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chaque jour de règles que vous enregistrez, avec son flux"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Setiap hari menstruasi yang Anda catat, beserta alirannya"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ogni giorno di ciclo che registri, con il suo flusso"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記録した生理の各日とその出血量"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "기록한 생리 기간의 각 날짜와 생리량"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Każdy zapisany dzień miesiączki wraz z obfitością krwawienia"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cada dia de menstruação que você registra, com o fluxo"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Каждый отмеченный день месячных и его обильность"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kaydettiğiniz her regl günü ve akış miktarı"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你记录的每一个经期日及其流量"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你記錄的每一個經期日及其流量"
-          }
-        }
-      }
-    },
     "Update the Conduit plugin on this host to share all of these." : {
       "localizations" : {
         "de" : {
@@ -19289,6 +18715,1236 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此主機暫不接收全部內容。"
+          }
+        }
+      }
+    },
+    "Symptoms" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symptome"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Síntomas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symptômes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gejala"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sintomi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "症状"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "증상"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Objawy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sintomas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Симптомы"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belirtiler"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "症状"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "症狀"
+          }
+        }
+      }
+    },
+    "Hearing" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hören"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audición"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audition"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pendengaran"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Udito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聴覚"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "청각"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Słuch"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audição"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слух"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İşitme"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听力"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽力"
+          }
+        }
+      }
+    },
+    "Nutrition" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ernährung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrición"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrition"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrisi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alimentazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "栄養"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "영양"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odżywianie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrição"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Питание"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beslenme"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "营养"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "營養"
+          }
+        }
+      }
+    },
+    "Other data" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere Daten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otros datos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autres données"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data Lainnya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altri dati"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他のデータ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기타 데이터"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inne dane"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outros Dados"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другие данные"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer Veriler"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他資料"
+          }
+        }
+      }
+    },
+    "Steps, distance (walking, running, cycling, swimming, wheelchair, snow sports, paddling, rowing, skating), active and resting energy, exercise, move and stand time, stand hours, flights climbed, wheelchair pushes, swimming strokes, time in daylight, physical effort" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schritte, Distanz (Gehen, Laufen, Radfahren, Schwimmen, Rollstuhl, Wintersport, Paddeln, Rudern, Skaten), aktive Energie und Ruheenergie, Trainings-, Bewegungs- und Stehzeit, Stehstunden, gestiegene Etagen, Rollstuhlschübe, Schwimmzüge, Zeit bei Tageslicht, körperliche Anstrengung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasos, distancia (caminar, correr, ciclismo, natación, silla de ruedas, deportes de nieve, remo de pala, remo, patinaje), energía activa y en reposo, minutos de ejercicio, de movimiento y de pie, horas de pie, pisos subidos, impulsos en silla de ruedas, brazadas, tiempo con luz natural, esfuerzo físico"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas, distance (marche, course, vélo, natation, fauteuil roulant, sports de neige, pagaie, aviron, patinage), énergie active et au repos, temps d'exercice, de mouvement et de station debout, heures debout, étages gravis, poussées en fauteuil roulant, mouvements de nage, temps à la lumière du jour, effort physique"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Langkah, jarak (jalan, lari, bersepeda, renang, kursi roda, olahraga salju, dayung, mendayung, seluncur), energi aktif dan istirahat, waktu latihan, bergerak, dan berdiri, jam berdiri, lantai yang dinaiki, dorongan kursi roda, kayuhan renang, waktu di bawah cahaya siang, usaha fisik"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passi, distanza (camminata, corsa, ciclismo, nuoto, sedia a rotelle, sport sulla neve, pagaia, canottaggio, pattinaggio), energia attiva e a riposo, minuti di esercizio, di movimento e in piedi, ore in piedi, piani saliti, spinte in sedia a rotelle, bracciate, tempo alla luce del giorno, sforzo fisico"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歩数、距離（ウォーキング、ランニング、サイクリング、スイミング、車椅子、スノースポーツ、パドル、ローイング、スケート）、アクティブエネルギーと安静時エネルギー、エクササイズ時間、ムーブ時間、スタンド時間、スタンド時間（時間単位）、上った階数、車椅子のプッシュ回数、ストローク数、日光を浴びた時間、運動強度"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "걸음 수, 거리(걷기, 달리기, 사이클, 수영, 휠체어, 스노 스포츠, 패들, 로잉, 스케이팅), 활동 및 휴식 에너지, 운동·움직이기·일어서기 시간, 일어선 시간(시간 단위), 오른 층수, 휠체어 푸시 횟수, 수영 스트로크, 햇빛 노출 시간, 신체 활동 강도"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kroki, dystans (chód, bieg, rower, pływanie, wózek, sporty zimowe, wiosłowanie pagajem, wioślarstwo, łyżwy i rolki), energia aktywna i spoczynkowa, czas ćwiczeń, ruchu i stania, godziny na stojąco, pokonane piętra, pchnięcia wózka, ruchy pływackie, czas na świetle dziennym, wysiłek fizyczny"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passos, distância (caminhada, corrida, ciclismo, natação, cadeira de rodas, esportes na neve, canoagem, remo, patinação), energia ativa e em repouso, tempo de exercício, de movimento e em pé, horas em pé, lances de escada, impulsos na cadeira de rodas, braçadas, tempo à luz do dia, esforço físico"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Шаги, расстояние (ходьба, бег, велосипед, плавание, кресло-коляска, зимние виды спорта, гребля на байдарке, академическая гребля, катание на коньках и роликах), активная энергия и энергия покоя, время упражнений, движения и стояния, часы с разминкой, пройдено пролётов, толчки коляски, гребки в плавании, время при дневном свете, физическая нагрузка"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adımlar, mesafe (yürüme, koşu, bisiklet, yüzme, tekerlekli sandalye, kar sporları, kürek, kano, paten), etkin ve dinlenme enerjisi, egzersiz, hareket ve ayakta durma süresi, ayakta durma saatleri, çıkılan kat, tekerlekli sandalye itişleri, yüzme kulaçları, gün ışığında geçen süre, fiziksel efor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步数、距离（步行、跑步、骑行、游泳、轮椅、雪上运动、桨板、划船、滑冰）、活动能量和静息能量、锻炼、活动和站立时间、站立小时数、已爬楼层、轮椅推行次数、划水次数、日光下时间、体能消耗"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步數、距離（步行、跑步、騎車、游泳、輪椅、雪上運動、划槳、划船、溜冰）、活動能量與靜止能量、運動、活動和站立時間、站立小時數、爬升樓層、輪椅推行次數、划水次數、日照時間、體能消耗"
+          }
+        }
+      }
+    },
+    "Heart rate, resting and walking heart rate, heart rate variability, heart rate recovery, AFib history, high, low and irregular rhythm notifications" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herzfrequenz, Ruhe- und Gehherzfrequenz, Herzfrequenzvariabilität, Herzfrequenzerholung, Vorhofflimmern-Verlauf, Mitteilungen zu hoher, niedriger und unregelmäßiger Herzfrequenz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frecuencia cardiaca, en reposo y al caminar, variabilidad de la frecuencia cardiaca, recuperación cardiaca, historial de fibrilación auricular, avisos de frecuencia alta, baja y ritmo irregular"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fréquence cardiaque, au repos et en marchant, variabilité de la fréquence cardiaque, récupération cardiaque, historique de fibrillation auriculaire, notifications de rythme élevé, bas et irrégulier"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detak jantung, detak jantung saat istirahat dan berjalan, variabilitas detak jantung, pemulihan detak jantung, riwayat AFib, notifikasi detak tinggi, rendah, dan ritme tidak teratur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frequenza cardiaca, a riposo e in camminata, variabilità della frequenza cardiaca, recupero cardiaco, cronologia della fibrillazione atriale, notifiche di frequenza alta, bassa e ritmo irregolare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心拍数、安静時と歩行時の心拍数、心拍変動、心拍数の回復、心房細動履歴、高心拍数・低心拍数・不規則な心拍の通知"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "심박수, 휴식 및 걷기 심박수, 심박 변이, 심박수 회복, 심방세동 기록, 높은·낮은 심박수 및 불규칙한 리듬 알림"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tętno, tętno spoczynkowe i podczas marszu, zmienność rytmu serca, regeneracja tętna, historia migotania przedsionków, powiadomienia o wysokim, niskim i nieregularnym rytmie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frequência cardíaca, em repouso e ao caminhar, variabilidade da frequência cardíaca, recuperação cardíaca, histórico de fibrilação atrial, notificações de frequência alta, baixa e ritmo irregular"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пульс, пульс в покое и при ходьбе, вариабельность сердечного ритма, восстановление пульса, история мерцательной аритмии, уведомления о высоком, низком и нерегулярном ритме"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nabız, dinlenme ve yürüme nabzı, kalp atış hızı değişkenliği, nabız toparlanması, AFib geçmişi, yüksek, düşük ve düzensiz ritim bildirimleri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心率、静息和步行心率、心率变异性、心率恢复、房颤历史、心率过高、过低和心律不齐通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心率、靜止和步行心率、心率變異度、心率恢復、心房顫動歷史、心率過高、過低和心律不整通知"
+          }
+        }
+      }
+    },
+    "Weight, body fat, height, BMI, lean body mass, waist circumference" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gewicht, Körperfett, Größe, BMI, fettfreie Körpermasse, Taillenumfang"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peso, grasa corporal, altura, IMC, masa corporal magra, perímetro de cintura"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poids, masse grasse, taille, IMC, masse maigre, tour de taille"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berat badan, lemak tubuh, tinggi, BMI, massa tubuh tanpa lemak, lingkar pinggang"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peso, grasso corporeo, altezza, IMC, massa magra, circonferenza vita"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "体重、体脂肪率、身長、BMI、除脂肪体重、ウエスト周囲径"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "체중, 체지방, 키, BMI, 제지방량, 허리둘레"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waga, tkanka tłuszczowa, wzrost, BMI, beztłuszczowa masa ciała, obwód talii"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peso, gordura corporal, altura, IMC, massa magra, circunferência da cintura"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вес, процент жира, рост, ИМТ, безжировая масса тела, окружность талии"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilo, vücut yağı, boy, VKİ, yağsız vücut kütlesi, bel çevresi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "体重、体脂率、身高、BMI、去脂体重、腰围"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "體重、體脂肪率、身高、BMI、除脂體重、腰圍"
+          }
+        }
+      }
+    },
+    "Blood oxygen, respiratory rate, blood pressure, body and sleeping wrist temperature, breathing disturbances, lung function, hypertension notifications" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blutsauerstoff, Atemfrequenz, Blutdruck, Körper- und Handgelenkstemperatur im Schlaf, Atemstörungen, Lungenfunktion, Bluthochdruck-Mitteilungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oxígeno en sangre, frecuencia respiratoria, presión arterial, temperatura corporal y de la muñeca al dormir, alteraciones respiratorias, función pulmonar, avisos de hipertensión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oxygène sanguin, fréquence respiratoire, tension artérielle, température corporelle et du poignet pendant le sommeil, perturbations respiratoires, fonction pulmonaire, notifications d'hypertension"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oksigen darah, laju pernapasan, tekanan darah, suhu tubuh dan suhu pergelangan tangan saat tidur, gangguan pernapasan, fungsi paru-paru, notifikasi hipertensi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ossigeno nel sangue, frequenza respiratoria, pressione sanguigna, temperatura corporea e del polso durante il sonno, disturbi respiratori, funzionalità polmonare, notifiche di ipertensione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血中酸素、呼吸数、血圧、体温と睡眠中の手首の皮膚温、呼吸の乱れ、肺機能、高血圧の通知"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "혈중 산소, 호흡수, 혈압, 체온 및 수면 중 손목 온도, 호흡 장애, 폐 기능, 고혈압 알림"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Natlenienie krwi, częstość oddechów, ciśnienie krwi, temperatura ciała i nadgarstka podczas snu, zaburzenia oddychania, czynność płuc, powiadomienia o nadciśnieniu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oxigênio no sangue, frequência respiratória, pressão arterial, temperatura corporal e do pulso durante o sono, distúrbios respiratórios, função pulmonar, notificações de hipertensão"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кислород в крови, частота дыхания, давление, температура тела и запястья во сне, нарушения дыхания, функция лёгких, уведомления о гипертонии"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kan oksijeni, solunum hızı, tansiyon, vücut ve uyku sırasında bilek sıcaklığı, solunum bozuklukları, akciğer fonksiyonu, hipertansiyon bildirimleri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血氧、呼吸频率、血压、体温和睡眠时手腕温度、呼吸紊乱、肺功能、高血压通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血氧、呼吸速率、血壓、體溫和睡眠時手腕溫度、呼吸中斷、肺功能、高血壓通知"
+          }
+        }
+      }
+    },
+    "Cardio fitness (VO2 max) and its notifications, walking speed, six-minute walk, running and cycling speed, power and form, cycling cadence and FTP, skiing, paddling and rowing speed, workout effort" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cardiofitness (VO2 max) und ihre Mitteilungen, Gehgeschwindigkeit, Sechs-Minuten-Gehtest, Lauf- und Radgeschwindigkeit, Leistung und Laufform, Trittfrequenz und FTP, Ski-, Paddel- und Rudergeschwindigkeit, Trainingsintensität"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capacidad cardiorrespiratoria (VO2 max) y sus avisos, velocidad al caminar, caminata de seis minutos, velocidad, potencia y técnica de carrera y ciclismo, cadencia y FTP en bici, velocidad de esquí, remo de pala y remo, esfuerzo del entrenamiento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forme cardio (VO2 max) et ses notifications, vitesse de marche, marche de six minutes, vitesse, puissance et foulée à la course et à vélo, cadence et FTP à vélo, vitesse en ski, à la pagaie et à l'aviron, effort d'entraînement"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kebugaran kardio (VO2 max) dan notifikasinya, kecepatan berjalan, jalan enam menit, kecepatan, daya, dan bentuk lari serta bersepeda, kadens dan FTP sepeda, kecepatan ski, dayung, dan mendayung, usaha latihan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capacità cardiorespiratoria (VO2 max) e le sue notifiche, velocità della camminata, camminata di sei minuti, velocità, potenza e tecnica di corsa e ciclismo, cadenza e FTP in bici, velocità di sci, pagaia e canottaggio, sforzo dell'allenamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心肺機能（VO2 max）とその通知、歩行速度、6分間歩行、ランニングとサイクリングの速度・パワー・フォーム、ケイデンスとFTP、スキー・パドル・ローイングの速度、ワークアウトの負荷"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "심폐 건강(VO2 max) 및 알림, 걷기 속도, 6분 걷기, 달리기와 사이클의 속도·파워·자세, 사이클 케이던스와 FTP, 스키·패들·로잉 속도, 운동 강도"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wydolność kardio (VO2 max) i jej powiadomienia, szybkość chodzenia, test sześciominutowego marszu, szybkość, moc i technika biegu oraz jazdy na rowerze, kadencja i FTP, szybkość na nartach, z pagajem i w wioślarstwie, wysiłek treningu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condicionamento cardiorrespiratório (VO2 max) e suas notificações, velocidade da caminhada, caminhada de seis minutos, velocidade, potência e técnica de corrida e ciclismo, cadência e FTP no ciclismo, velocidade no esqui, na canoagem e no remo, esforço do treino"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кардиотренированность (VO2 max) и уведомления о ней, скорость ходьбы, шестиминутная ходьба, скорость, мощность и техника бега и езды на велосипеде, каденс и FTP, скорость на лыжах, в гребле на байдарке и академической гребле, нагрузка тренировки"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kardiyo uygunluk (VO2 max) ve bildirimleri, yürüme hızı, altı dakika yürüme, koşu ve bisiklette hız, güç ve form, bisiklet pedal hızı ve FTP, kayak, kano ve kürek hızı, antrenman eforu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有氧适能（VO2 max）及其通知、步行速度、六分钟步行、跑步和骑行的速度、功率和姿态、踏频和 FTP、滑雪、桨板和划船速度、体能训练强度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有氧適能（VO2 max）及其通知、步行速度、六分鐘步行、跑步和騎車的速度、功率和姿態、踏頻和 FTP、滑雪、划槳和划船速度、體能訓練強度"
+          }
+        }
+      }
+    },
+    "Step length, double support time, walking asymmetry, stair speed, walking steadiness and its notifications" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schrittlänge, Zeit mit beiden Füßen am Boden, Gangasymmetrie, Treppengeschwindigkeit, Gangstabilität und ihre Mitteilungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longitud del paso, tiempo con doble apoyo, asimetría al caminar, velocidad en escaleras, estabilidad al caminar y sus avisos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longueur de pas, temps de double appui, asymétrie de la marche, vitesse dans les escaliers, stabilité de la marche et ses notifications"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panjang langkah, waktu tumpuan ganda, asimetri berjalan, kecepatan naik turun tangga, kestabilan berjalan dan notifikasinya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lunghezza del passo, tempo di doppio appoggio, asimmetria della camminata, velocità sulle scale, stabilità della camminata e le sue notifiche"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歩幅、両脚支持時間、歩行非対称性、階段の速度、歩行安定性とその通知"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보폭, 이중 지지 시간, 보행 비대칭, 계단 속도, 보행 안정성 및 알림"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Długość kroku, czas podwójnego podparcia, asymetria chodu, szybkość na schodach, stabilność chodu i jej powiadomienia"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprimento do passo, tempo de apoio duplo, assimetria ao caminhar, velocidade na escada, estabilidade ao caminhar e suas notificações"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Длина шага, время двойной опоры, асимметрия ходьбы, скорость на лестнице, устойчивость при ходьбе и уведомления о ней"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adım uzunluğu, çift destek süresi, yürüme asimetrisi, merdiven hızı, yürüme dengesi ve bildirimleri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步长、双支撑时间、步行不对称性、上下楼梯速度、步行稳定性及其通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步長、雙腳支撐時間、步行不對稱性、上下樓梯速度、步行穩定度及其通知"
+          }
+        }
+      }
+    },
+    "Each day of a period you log, with its flow; basal body temperature, cervical mucus, ovulation, pregnancy and progesterone tests, sexual activity, contraceptives, pregnancy, lactation, menopause, cycle notifications" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeder Tag einer Periode, den du einträgst, mit seiner Blutungsstärke; Basaltemperatur, Zervixschleim, Ovulations-, Schwangerschafts- und Progesterontests, sexuelle Aktivität, Verhütung, Schwangerschaft, Stillzeit, Wechseljahre, Zyklusmitteilungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada día de periodo que registras, con su flujo; temperatura basal, flujo cervical, pruebas de ovulación, embarazo y progesterona, actividad sexual, anticonceptivos, embarazo, lactancia, menopausia, avisos del ciclo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque jour de règles que vous enregistrez, avec son flux ; température basale, glaire cervicale, tests d'ovulation, de grossesse et de progestérone, activité sexuelle, contraception, grossesse, allaitement, ménopause, notifications de cycle"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setiap hari menstruasi yang Anda catat, beserta alirannya; suhu tubuh basal, lendir serviks, tes ovulasi, kehamilan, dan progesteron, aktivitas seksual, kontrasepsi, kehamilan, menyusui, menopause, notifikasi siklus"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni giorno di ciclo che registri, con il suo flusso; temperatura basale, muco cervicale, test di ovulazione, gravidanza e progesterone, attività sessuale, contraccettivi, gravidanza, allattamento, menopausa, notifiche del ciclo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記録した生理の各日とその出血量、基礎体温、頸管粘液、排卵・妊娠・プロゲステロン検査、性行為、避妊、妊娠、授乳、更年期、周期の通知"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기록한 생리 기간의 각 날짜와 생리량, 기초 체온, 자궁 경부 점액, 배란·임신·프로게스테론 검사, 성생활, 피임, 임신, 수유, 폐경, 주기 알림"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Każdy zapisany dzień miesiączki wraz z obfitością krwawienia; temperatura podstawowa, śluz szyjkowy, testy owulacyjne, ciążowe i progesteronowe, aktywność seksualna, antykoncepcja, ciąża, laktacja, menopauza, powiadomienia o cyklu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada dia de menstruação que você registra, com o fluxo; temperatura basal, muco cervical, testes de ovulação, gravidez e progesterona, atividade sexual, contraceptivos, gravidez, lactação, menopausa, notificações do ciclo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый отмеченный день месячных и его обильность; базальная температура, цервикальная слизь, тесты на овуляцию, беременность и прогестерон, сексуальная активность, контрацепция, беременность, лактация, менопауза, уведомления о цикле"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydettiğiniz her regl günü ve akış miktarı; bazal vücut sıcaklığı, servikal mukus, yumurtlama, gebelik ve progesteron testleri, cinsel aktivite, doğum kontrolü, gebelik, emzirme, menopoz, döngü bildirimleri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你记录的每一个经期日及其流量；基础体温、宫颈黏液、排卵、妊娠和孕酮检测、性行为、避孕、怀孕、哺乳、更年期、周期通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你記錄的每一個經期日及其流量；基礎體溫、子宮頸黏液、排卵、懷孕和黃體素檢測、性行為、避孕、懷孕、哺乳、更年期、週期通知"
+          }
+        }
+      }
+    },
+    "Each symptom you log, such as headache, fatigue or nausea, with how severe it was" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Symptom, das du einträgst, etwa Kopfschmerzen, Müdigkeit oder Übelkeit, mit seiner Stärke"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada síntoma que registras, como dolor de cabeza, fatiga o náuseas, con su intensidad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque symptôme que vous enregistrez, comme un mal de tête, de la fatigue ou des nausées, avec son intensité"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setiap gejala yang Anda catat, seperti sakit kepala, kelelahan, atau mual, beserta tingkat keparahannya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni sintomo che registri, come mal di testa, stanchezza o nausea, con la sua intensità"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記録した各症状（頭痛、疲労、吐き気など）とその程度"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두통, 피로, 메스꺼움 등 기록한 각 증상과 그 정도"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Każdy zapisany objaw, np. ból głowy, zmęczenie czy nudności, wraz z jego nasileniem"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada sintoma que você registra, como dor de cabeça, fadiga ou náusea, com sua intensidade"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый отмеченный симптом, например головная боль, усталость или тошнота, и его выраженность"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydettiğiniz her belirti (baş ağrısı, yorgunluk, bulantı gibi) ve şiddeti"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你记录的每一种症状（如头痛、疲劳或恶心）及其严重程度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你記錄的每一種症狀（如頭痛、疲勞或噁心）及其嚴重程度"
+          }
+        }
+      }
+    },
+    "Environmental and headphone audio levels, sound reduction" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umgebungs- und Kopfhörerlautstärke, Geräuschreduzierung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niveles de audio ambiental y de auriculares, reducción de sonido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niveaux sonores ambiants et des écouteurs, réduction du son"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tingkat audio lingkungan dan headphone, pengurangan suara"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Livelli audio ambientali e delle cuffie, riduzione del suono"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "環境音とヘッドフォンの音量レベル、騒音低減"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주변 소음 및 헤드폰 오디오 레벨, 소음 감소"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poziom dźwięku otoczenia i słuchawek, redukcja dźwięku"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Níveis de áudio do ambiente e dos fones de ouvido, redução de som"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уровень шума окружения и наушников, шумоподавление"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ortam ve kulaklık ses seviyeleri, ses azaltma"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "环境和耳机音频音量、声音降低"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "環境和耳機音訊音量、聲音降低"
+          }
+        }
+      }
+    },
+    "What you log: energy, water, caffeine, protein, carbohydrates, fat, vitamins and minerals" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was du einträgst: Energie, Wasser, Koffein, Eiweiß, Kohlenhydrate, Fett, Vitamine und Mineralstoffe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que registras: energía, agua, cafeína, proteínas, carbohidratos, grasas, vitaminas y minerales"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que vous enregistrez : énergie, eau, caféine, protéines, glucides, lipides, vitamines et minéraux"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yang Anda catat: energi, air, kafein, protein, karbohidrat, lemak, vitamin, dan mineral"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciò che registri: energia, acqua, caffeina, proteine, carboidrati, grassi, vitamine e minerali"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記録した内容：エネルギー、水分、カフェイン、タンパク質、炭水化物、脂質、ビタミン、ミネラル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기록한 항목: 에너지, 물, 카페인, 단백질, 탄수화물, 지방, 비타민 및 미네랄"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To, co zapisujesz: energia, woda, kofeina, białko, węglowodany, tłuszcz, witaminy i minerały"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que você registra: energia, água, cafeína, proteínas, carboidratos, gorduras, vitaminas e minerais"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "То, что вы записываете: энергия, вода, кофеин, белки, углеводы, жиры, витамины и минералы"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydettikleriniz: enerji, su, kafein, protein, karbonhidrat, yağ, vitaminler ve mineraller"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你记录的内容：能量、水、咖啡因、蛋白质、碳水化合物、脂肪、维生素和矿物质"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你記錄的內容：能量、水、咖啡因、蛋白質、碳水化合物、脂肪、維生素和礦物質"
+          }
+        }
+      }
+    },
+    "Blood glucose, insulin, inhaler use, falls, alcohol, UV exposure, diving depth and water temperature, electrodermal activity, perfusion index, mindful sessions, handwashing, toothbrushing" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blutzucker, Insulin, Inhalatornutzung, Stürze, Alkohol, UV-Belastung, Tauchtiefe und Wassertemperatur, elektrodermale Aktivität, Perfusionsindex, Achtsamkeitseinheiten, Händewaschen, Zähneputzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glucosa en sangre, insulina, uso del inhalador, caídas, alcohol, exposición UV, profundidad de buceo y temperatura del agua, actividad electrodérmica, índice de perfusión, sesiones de mindfulness, lavado de manos, cepillado de dientes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glycémie, insuline, utilisation de l'inhalateur, chutes, alcool, exposition aux UV, profondeur de plongée et température de l'eau, activité électrodermale, indice de perfusion, séances de pleine conscience, lavage des mains, brossage des dents"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glukosa darah, insulin, penggunaan inhaler, jatuh, alkohol, paparan UV, kedalaman menyelam dan suhu air, aktivitas elektrodermal, indeks perfusi, sesi mindfulness, cuci tangan, sikat gigi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glicemia, insulina, uso dell'inalatore, cadute, alcol, esposizione UV, profondità di immersione e temperatura dell'acqua, attività elettrodermica, indice di perfusione, sessioni di consapevolezza, lavaggio delle mani, spazzolamento dei denti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血糖値、インスリン、吸入器の使用、転倒、アルコール、紫外線、潜水深度と水温、皮膚電気活動、灌流指標、マインドフルネス、手洗い、歯磨き"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "혈당, 인슐린, 흡입기 사용, 넘어짐, 알코올, 자외선 노출, 잠수 깊이 및 수온, 피부 전기 활동, 관류 지수, 마음 챙김 세션, 손 씻기, 양치질"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glukoza we krwi, insulina, użycie inhalatora, upadki, alkohol, ekspozycja na UV, głębokość nurkowania i temperatura wody, aktywność elektrodermalna, wskaźnik perfuzji, sesje uważności, mycie rąk, mycie zębów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glicose no sangue, insulina, uso de inalador, quedas, álcool, exposição UV, profundidade de mergulho e temperatura da água, atividade eletrodérmica, índice de perfusão, sessões de mindfulness, lavagem das mãos, escovação dos dentes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Глюкоза в крови, инсулин, использование ингалятора, падения, алкоголь, УФ-излучение, глубина погружения и температура воды, электродермальная активность, индекс перфузии, сеансы осознанности, мытьё рук, чистка зубов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kan şekeri, insülin, inhaler kullanımı, düşmeler, alkol, UV maruziyeti, dalış derinliği ve su sıcaklığı, elektrodermal aktivite, perfüzyon indeksi, farkındalık seansları, el yıkama, diş fırçalama"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血糖、胰岛素、吸入器使用、摔倒、酒精、紫外线照射、潜水深度和水温、皮肤电活动、灌注指数、正念训练、洗手、刷牙"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血糖、胰島素、吸入器使用、跌倒、酒精、紫外線照射、潛水深度和水溫、皮膚電活動、灌注指數、正念時間、洗手、刷牙"
           }
         }
       }

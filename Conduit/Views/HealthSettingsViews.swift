@@ -258,7 +258,7 @@ struct HealthSettingsPage: View {
                     }
                 }
             }
-            Text("Hermes gets hourly and daily summaries computed by Apple Health, a summary of each night's sleep, each workout, and each day of a period you log. Detailed readings add every individual measurement, such as each heart rate reading.")
+            Text("Hermes gets hourly and daily summaries computed by Apple Health, a summary of each night's sleep, each workout, each day of a period you log, and each symptom or other entry you log. Detailed readings add every individual measurement, such as each heart rate reading.")
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
             if preferences.isOn {

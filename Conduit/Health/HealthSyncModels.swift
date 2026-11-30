@@ -28,6 +28,11 @@ enum HealthCategory: String, CaseIterable, Identifiable, Codable {
     case fitness
     case mobility
     case cycle
+    // Plugin 0.213.0+ (issue 3577).
+    case symptoms
+    case hearing
+    case nutrition
+    case other
 
     var id: String { rawValue }
 
@@ -42,20 +47,28 @@ enum HealthCategory: String, CaseIterable, Identifiable, Codable {
         case .fitness: return AppLocalization.string("Fitness", table: .phone)
         case .mobility: return AppLocalization.string("Mobility", table: .phone)
         case .cycle: return AppLocalization.string("Cycle tracking", table: .phone)
+        case .symptoms: return AppLocalization.string("Symptoms", table: .phone)
+        case .hearing: return AppLocalization.string("Hearing", table: .phone)
+        case .nutrition: return AppLocalization.string("Nutrition", table: .phone)
+        case .other: return AppLocalization.string("Other data", table: .phone)
         }
     }
 
     var summary: String {
         switch self {
-        case .activity: return AppLocalization.string("Steps, distance, active and resting energy, exercise and stand time, flights climbed, time in daylight, physical effort", table: .phone)
-        case .heart: return AppLocalization.string("Heart rate, resting and walking heart rate, heart rate variability", table: .phone)
+        case .activity: return AppLocalization.string("Steps, distance (walking, running, cycling, swimming, wheelchair, snow sports, paddling, rowing, skating), active and resting energy, exercise, move and stand time, stand hours, flights climbed, wheelchair pushes, swimming strokes, time in daylight, physical effort", table: .phone)
+        case .heart: return AppLocalization.string("Heart rate, resting and walking heart rate, heart rate variability, heart rate recovery, AFib history, high, low and irregular rhythm notifications", table: .phone)
         case .sleep: return AppLocalization.string("Time asleep and in bed, sleep stages", table: .phone)
         case .workouts: return AppLocalization.string("Each workout: type, time, duration, energy, distance, heart rate", table: .phone)
-        case .body: return AppLocalization.string("Weight, body fat, height", table: .phone)
-        case .vitals: return AppLocalization.string("Blood oxygen, respiratory rate, blood pressure, sleeping wrist temperature", table: .phone)
-        case .fitness: return AppLocalization.string("Cardio fitness (VO2 max), walking speed, six-minute walk, running speed, stride length, ground contact time, vertical oscillation and power", table: .phone)
-        case .mobility: return AppLocalization.string("Step length, double support time, walking asymmetry, stair speed, walking steadiness", table: .phone)
-        case .cycle: return AppLocalization.string("Each day of a period you log, with its flow", table: .phone)
+        case .body: return AppLocalization.string("Weight, body fat, height, BMI, lean body mass, waist circumference", table: .phone)
+        case .vitals: return AppLocalization.string("Blood oxygen, respiratory rate, blood pressure, body and sleeping wrist temperature, breathing disturbances, lung function, hypertension notifications", table: .phone)
+        case .fitness: return AppLocalization.string("Cardio fitness (VO2 max) and its notifications, walking speed, six-minute walk, running and cycling speed, power and form, cycling cadence and FTP, skiing, paddling and rowing speed, workout effort", table: .phone)
+        case .mobility: return AppLocalization.string("Step length, double support time, walking asymmetry, stair speed, walking steadiness and its notifications", table: .phone)
+        case .cycle: return AppLocalization.string("Each day of a period you log, with its flow; basal body temperature, cervical mucus, ovulation, pregnancy and progesterone tests, sexual activity, contraceptives, pregnancy, lactation, menopause, cycle notifications", table: .phone)
+        case .symptoms: return AppLocalization.string("Each symptom you log, such as headache, fatigue or nausea, with how severe it was", table: .phone)
+        case .hearing: return AppLocalization.string("Environmental and headphone audio levels, sound reduction", table: .phone)
+        case .nutrition: return AppLocalization.string("What you log: energy, water, caffeine, protein, carbohydrates, fat, vitamins and minerals", table: .phone)
+        case .other: return AppLocalization.string("Blood glucose, insulin, inhaler use, falls, alcohol, UV exposure, diving depth and water temperature, electrodermal activity, perfusion index, mindful sessions, handwashing, toothbrushing", table: .phone)
         }
     }
 
@@ -70,19 +83,28 @@ enum HealthCategory: String, CaseIterable, Identifiable, Codable {
         case .fitness: return "lungs"
         case .mobility: return "figure.walk.motion"
         case .cycle: return "drop"
+        case .symptoms: return "thermometer.medium"
+        case .hearing: return "ear"
+        case .nutrition: return "fork.knife"
+        case .other: return "square.grid.2x2"
         }
     }
 
     /// Whether raw readings exist to share for this category. Sleep,
-    /// workouts and the days of a period are always sent as their own events.
+    /// workouts, the days of a period and logged symptoms are always sent as
+    /// their own events. Cycle tracking's basal body temperature goes as
+    /// daily figures only.
     var hasDetailedReadings: Bool {
         switch self {
-        case .sleep, .workouts, .cycle: return false
+        case .sleep, .workouts, .cycle, .symptoms: return false
         default: return true
         }
     }
 
     var metrics: [HealthMetric] { HealthMetric.allCases.filter { $0.category == self } }
+
+    /// The logged entries this category shares, each as its own event.
+    var records: [HealthRecord] { HealthRecord.allCases.filter { $0.category == self } }
 }
 
 /// How a metric's buckets are computed: a sum (cumulative) or
@@ -132,6 +154,92 @@ enum HealthMetric: String, CaseIterable, Codable {
     case stairAscentSpeed = "stair_ascent_speed"
     case stairDescentSpeed = "stair_descent_speed"
     case walkingSteadiness = "walking_steadiness"
+    // Plugin 0.213.0+ (issue 3577): sent only to a host that lists them.
+    case moveTime = "move_time"
+    case distanceSwimming = "distance_swimming"
+    case swimmingStrokes = "swimming_strokes"
+    case distanceWheelchair = "distance_wheelchair"
+    case pushCount = "push_count"
+    case distanceDownhillSnowSports = "distance_downhill_snow_sports"
+    case distanceCrossCountrySkiing = "distance_cross_country_skiing"
+    case distancePaddleSports = "distance_paddle_sports"
+    case distanceRowing = "distance_rowing"
+    case distanceSkatingSports = "distance_skating_sports"
+    case nikeFuel = "nike_fuel"
+    case heartRateRecovery = "heart_rate_recovery"
+    case afibBurden = "afib_burden"
+    case heartRateVariabilityRmssd = "heart_rate_variability_rmssd"
+    case bodyTemperature = "body_temperature"
+    case sleepingBreathingDisturbances = "sleeping_breathing_disturbances"
+    case forcedExpiratoryVolume1 = "forced_expiratory_volume_1"
+    case forcedVitalCapacity = "forced_vital_capacity"
+    case peakExpiratoryFlow = "peak_expiratory_flow"
+    case bodyMassIndex = "body_mass_index"
+    case leanBodyMass = "lean_body_mass"
+    case waistCircumference = "waist_circumference"
+    case cyclingSpeed = "cycling_speed"
+    case cyclingPower = "cycling_power"
+    case cyclingCadence = "cycling_cadence"
+    case cyclingFtp = "cycling_ftp"
+    case crossCountrySkiingSpeed = "cross_country_skiing_speed"
+    case paddleSportsSpeed = "paddle_sports_speed"
+    case rowingSpeed = "rowing_speed"
+    case workoutEffort = "workout_effort"
+    case estimatedWorkoutEffort = "estimated_workout_effort"
+    case basalBodyTemperature = "basal_body_temperature"
+    case environmentalAudioExposure = "environmental_audio_exposure"
+    case headphoneAudioExposure = "headphone_audio_exposure"
+    case environmentalSoundReduction = "environmental_sound_reduction"
+    case bloodGlucose = "blood_glucose"
+    case insulinDelivery = "insulin_delivery"
+    case inhalerUsage = "inhaler_usage"
+    case falls = "falls"
+    case electrodermalActivity = "electrodermal_activity"
+    case perfusionIndex = "perfusion_index"
+    case bloodAlcohol = "blood_alcohol"
+    case alcoholicDrinks = "alcoholic_drinks"
+    case uvExposure = "uv_exposure"
+    case underwaterDepth = "underwater_depth"
+    case waterTemperature = "water_temperature"
+    case dietaryEnergy = "dietary_energy"
+    case dietaryWater = "dietary_water"
+    case dietaryCaffeine = "dietary_caffeine"
+    case dietaryProtein = "dietary_protein"
+    case dietaryCarbohydrates = "dietary_carbohydrates"
+    case dietarySugar = "dietary_sugar"
+    case dietaryFiber = "dietary_fiber"
+    case dietaryFat = "dietary_fat"
+    case dietaryFatSaturated = "dietary_fat_saturated"
+    case dietaryFatMonounsaturated = "dietary_fat_monounsaturated"
+    case dietaryFatPolyunsaturated = "dietary_fat_polyunsaturated"
+    case dietaryCholesterol = "dietary_cholesterol"
+    case dietarySodium = "dietary_sodium"
+    case dietaryPotassium = "dietary_potassium"
+    case dietaryChloride = "dietary_chloride"
+    case dietaryCalcium = "dietary_calcium"
+    case dietaryIron = "dietary_iron"
+    case dietaryMagnesium = "dietary_magnesium"
+    case dietaryPhosphorus = "dietary_phosphorus"
+    case dietaryZinc = "dietary_zinc"
+    case dietaryCopper = "dietary_copper"
+    case dietaryManganese = "dietary_manganese"
+    case dietarySelenium = "dietary_selenium"
+    case dietaryIodine = "dietary_iodine"
+    case dietaryChromium = "dietary_chromium"
+    case dietaryMolybdenum = "dietary_molybdenum"
+    case dietaryVitaminA = "dietary_vitamin_a"
+    case dietaryVitaminB6 = "dietary_vitamin_b6"
+    case dietaryVitaminB12 = "dietary_vitamin_b12"
+    case dietaryVitaminC = "dietary_vitamin_c"
+    case dietaryVitaminD = "dietary_vitamin_d"
+    case dietaryVitaminE = "dietary_vitamin_e"
+    case dietaryVitaminK = "dietary_vitamin_k"
+    case dietaryThiamin = "dietary_thiamin"
+    case dietaryRiboflavin = "dietary_riboflavin"
+    case dietaryNiacin = "dietary_niacin"
+    case dietaryFolate = "dietary_folate"
+    case dietaryBiotin = "dietary_biotin"
+    case dietaryPantothenicAcid = "dietary_pantothenic_acid"
 
     /// What every plugin with health sync keeps: a host whose status lists
     /// no metrics (before 0.208.0) gets only these.
@@ -159,13 +267,47 @@ enum HealthMetric: String, CaseIterable, Codable {
         case .walkingStepLength, .walkingDoubleSupport, .walkingAsymmetry, .stairAscentSpeed, .stairDescentSpeed,
              .walkingSteadiness:
             return .mobility
+        case .moveTime, .distanceSwimming, .swimmingStrokes, .distanceWheelchair, .pushCount,
+             .distanceDownhillSnowSports, .distanceCrossCountrySkiing, .distancePaddleSports, .distanceRowing,
+             .distanceSkatingSports, .nikeFuel:
+            return .activity
+        case .heartRateRecovery, .afibBurden, .heartRateVariabilityRmssd:
+            return .heart
+        case .bodyTemperature, .sleepingBreathingDisturbances, .forcedExpiratoryVolume1, .forcedVitalCapacity,
+             .peakExpiratoryFlow:
+            return .vitals
+        case .bodyMassIndex, .leanBodyMass, .waistCircumference:
+            return .body
+        case .cyclingSpeed, .cyclingPower, .cyclingCadence, .cyclingFtp, .crossCountrySkiingSpeed,
+             .paddleSportsSpeed, .rowingSpeed, .workoutEffort, .estimatedWorkoutEffort:
+            return .fitness
+        case .basalBodyTemperature:
+            return .cycle
+        case .environmentalAudioExposure, .headphoneAudioExposure, .environmentalSoundReduction:
+            return .hearing
+        case .bloodGlucose, .insulinDelivery, .inhalerUsage, .falls, .electrodermalActivity, .perfusionIndex,
+             .bloodAlcohol, .alcoholicDrinks, .uvExposure, .underwaterDepth, .waterTemperature:
+            return .other
+        case .dietaryEnergy, .dietaryWater, .dietaryCaffeine, .dietaryProtein, .dietaryCarbohydrates, .dietarySugar,
+             .dietaryFiber, .dietaryFat, .dietaryFatSaturated, .dietaryFatMonounsaturated,
+             .dietaryFatPolyunsaturated, .dietaryCholesterol, .dietarySodium, .dietaryPotassium, .dietaryChloride,
+             .dietaryCalcium, .dietaryIron, .dietaryMagnesium, .dietaryPhosphorus, .dietaryZinc, .dietaryCopper,
+             .dietaryManganese, .dietarySelenium, .dietaryIodine, .dietaryChromium, .dietaryMolybdenum,
+             .dietaryVitaminA, .dietaryVitaminB6, .dietaryVitaminB12, .dietaryVitaminC, .dietaryVitaminD,
+             .dietaryVitaminE, .dietaryVitaminK, .dietaryThiamin, .dietaryRiboflavin, .dietaryNiacin,
+             .dietaryFolate, .dietaryBiotin, .dietaryPantothenicAcid:
+            return .nutrition
         }
     }
 
     /// As health_store.py's METRICS says: totals for what adds up over a
     /// day, min/avg/max for the rest (physical effort is a rate).
     var aggregation: HealthAggregation {
-        category == .activity && self != .physicalEffort ? .sum : .stats
+        switch self {
+        case .physicalEffort: return .stats
+        case .insulinDelivery, .inhalerUsage, .falls, .alcoholicDrinks: return .sum
+        default: return category == .activity || category == .nutrition ? .sum : .stats
+        }
     }
 
     /// The unit the host stores, as health_store.py spells it.
@@ -187,6 +329,35 @@ enum HealthMetric: String, CaseIterable, Codable {
         case .physicalEffort: return "kcal/(hr*kg)"
         case .runningVerticalOscillation: return "cm"
         case .runningPower: return "W"
+        case .moveTime: return "min"
+        case .distanceSwimming, .distanceWheelchair, .distanceDownhillSnowSports, .distanceCrossCountrySkiing,
+             .distancePaddleSports, .distanceRowing, .distanceSkatingSports, .waistCircumference, .underwaterDepth: return "m"
+        case .swimmingStrokes, .pushCount, .nikeFuel, .sleepingBreathingDisturbances, .bodyMassIndex, .inhalerUsage,
+             .falls, .alcoholicDrinks, .uvExposure: return "count"
+        case .heartRateRecovery, .cyclingCadence: return "count/min"
+        case .afibBurden, .perfusionIndex, .bloodAlcohol: return "%"
+        case .heartRateVariabilityRmssd: return "ms"
+        case .bodyTemperature, .basalBodyTemperature, .waterTemperature: return "degC"
+        case .forcedExpiratoryVolume1, .forcedVitalCapacity: return "L"
+        case .peakExpiratoryFlow: return "L/min"
+        case .leanBodyMass: return "kg"
+        case .cyclingSpeed, .crossCountrySkiingSpeed, .paddleSportsSpeed, .rowingSpeed: return "m/s"
+        case .cyclingPower, .cyclingFtp: return "W"
+        case .workoutEffort, .estimatedWorkoutEffort: return "score"
+        case .environmentalAudioExposure, .headphoneAudioExposure, .environmentalSoundReduction: return "dBASPL"
+        case .bloodGlucose: return "mg/dL"
+        case .insulinDelivery: return "IU"
+        case .electrodermalActivity: return "uS"
+        case .dietaryEnergy: return "kcal"
+        case .dietaryWater: return "mL"
+        case .dietaryCaffeine, .dietaryCholesterol, .dietarySodium, .dietaryPotassium, .dietaryChloride,
+             .dietaryCalcium, .dietaryIron, .dietaryMagnesium, .dietaryPhosphorus, .dietaryZinc, .dietaryCopper,
+             .dietaryManganese, .dietaryVitaminB6, .dietaryVitaminC, .dietaryVitaminE, .dietaryThiamin,
+             .dietaryRiboflavin, .dietaryNiacin, .dietaryPantothenicAcid: return "mg"
+        case .dietaryProtein, .dietaryCarbohydrates, .dietarySugar, .dietaryFiber, .dietaryFat,
+             .dietaryFatSaturated, .dietaryFatMonounsaturated, .dietaryFatPolyunsaturated: return "g"
+        case .dietarySelenium, .dietaryIodine, .dietaryChromium, .dietaryMolybdenum, .dietaryVitaminA,
+             .dietaryVitaminB12, .dietaryVitaminD, .dietaryVitaminK, .dietaryFolate, .dietaryBiotin: return "mcg"
         }
     }
 
@@ -199,6 +370,151 @@ enum HealthMetric: String, CaseIterable, Codable {
             return true
         default:
             return false
+        }
+    }
+}
+
+/// What a logged entry's value is: which of HealthKit's category values its
+/// type takes, sent as the words health_store.py's RECORD_VALUES lists.
+enum HealthRecordValues {
+    /// The entry alone (a mindful session, a heart rate notification).
+    case entryOnly
+    case severity
+    case appetite
+    case presence
+    case bleeding
+    case cervicalMucus
+    case contraceptive
+    case menopausal
+    case ovulation
+    case pregnancyTest
+    case progesteroneTest
+    case standHour
+    case lowCardioFitness
+    case walkingSteadiness
+}
+
+/// Something Apple Health keeps as a logged entry rather than a number (a
+/// symptom, a test result, a notification the Watch gave, a stand hour),
+/// sent as a "record" event (plugin 0.213.0+, issue 3577) to a host whose
+/// status lists it. The raw values must match RECORDS in the notifier's
+/// health_store.py.
+enum HealthRecord: String, CaseIterable, Codable {
+    case abdominalCramps = "abdominal_cramps"
+    case bloating = "bloating"
+    case constipation = "constipation"
+    case diarrhea = "diarrhea"
+    case heartburn = "heartburn"
+    case nausea = "nausea"
+    case vomiting = "vomiting"
+    case appetiteChanges = "appetite_changes"
+    case chills = "chills"
+    case dizziness = "dizziness"
+    case fainting = "fainting"
+    case fatigue = "fatigue"
+    case fever = "fever"
+    case generalizedBodyAche = "generalized_body_ache"
+    case hotFlashes = "hot_flashes"
+    case chestTightnessOrPain = "chest_tightness_or_pain"
+    case coughing = "coughing"
+    case rapidPoundingOrFlutteringHeartbeat = "rapid_pounding_or_fluttering_heartbeat"
+    case shortnessOfBreath = "shortness_of_breath"
+    case skippedHeartbeat = "skipped_heartbeat"
+    case wheezing = "wheezing"
+    case lowerBackPain = "lower_back_pain"
+    case headache = "headache"
+    case memoryLapse = "memory_lapse"
+    case moodChanges = "mood_changes"
+    case lossOfSmell = "loss_of_smell"
+    case lossOfTaste = "loss_of_taste"
+    case runnyNose = "runny_nose"
+    case soreThroat = "sore_throat"
+    case sinusCongestion = "sinus_congestion"
+    case breastPain = "breast_pain"
+    case pelvicPain = "pelvic_pain"
+    case vaginalDryness = "vaginal_dryness"
+    case acne = "acne"
+    case drySkin = "dry_skin"
+    case hairLoss = "hair_loss"
+    case nightSweats = "night_sweats"
+    case sleepChanges = "sleep_changes"
+    case bladderIncontinence = "bladder_incontinence"
+    case bleedingAfterMenopause = "bleeding_after_menopause"
+    case cervicalMucusQuality = "cervical_mucus_quality"
+    case contraceptive = "contraceptive"
+    case infrequentMenstrualCycles = "infrequent_menstrual_cycles"
+    case intermenstrualBleeding = "intermenstrual_bleeding"
+    case irregularMenstrualCycles = "irregular_menstrual_cycles"
+    case lactation = "lactation"
+    case menopausalState = "menopausal_state"
+    case ovulationTestResult = "ovulation_test_result"
+    case persistentIntermenstrualBleeding = "persistent_intermenstrual_bleeding"
+    case pregnancy = "pregnancy"
+    case pregnancyTestResult = "pregnancy_test_result"
+    case progesteroneTestResult = "progesterone_test_result"
+    case prolongedMenstrualPeriods = "prolonged_menstrual_periods"
+    case sexualActivity = "sexual_activity"
+    case standHour = "stand_hour"
+    case lowCardioFitnessEvent = "low_cardio_fitness_event"
+    case walkingSteadinessEvent = "walking_steadiness_event"
+    case highHeartRateEvent = "high_heart_rate_event"
+    case lowHeartRateEvent = "low_heart_rate_event"
+    case irregularHeartRhythmEvent = "irregular_heart_rhythm_event"
+    case hypertensionEvent = "hypertension_event"
+    case mindfulSession = "mindful_session"
+    case handwashingEvent = "handwashing_event"
+    case toothbrushingEvent = "toothbrushing_event"
+
+    var category: HealthCategory {
+        switch self {
+        case .abdominalCramps, .bloating, .constipation, .diarrhea, .heartburn, .nausea, .vomiting,
+             .appetiteChanges, .chills, .dizziness, .fainting, .fatigue, .fever, .generalizedBodyAche, .hotFlashes,
+             .chestTightnessOrPain, .coughing, .rapidPoundingOrFlutteringHeartbeat, .shortnessOfBreath,
+             .skippedHeartbeat, .wheezing, .lowerBackPain, .headache, .memoryLapse, .moodChanges, .lossOfSmell,
+             .lossOfTaste, .runnyNose, .soreThroat, .sinusCongestion, .breastPain, .pelvicPain, .vaginalDryness,
+             .acne, .drySkin, .hairLoss, .nightSweats, .sleepChanges, .bladderIncontinence:
+            return .symptoms
+        case .bleedingAfterMenopause, .cervicalMucusQuality, .contraceptive, .infrequentMenstrualCycles,
+             .intermenstrualBleeding, .irregularMenstrualCycles, .lactation, .menopausalState, .ovulationTestResult,
+             .persistentIntermenstrualBleeding, .pregnancy, .pregnancyTestResult, .progesteroneTestResult,
+             .prolongedMenstrualPeriods, .sexualActivity:
+            return .cycle
+        case .standHour:
+            return .activity
+        case .lowCardioFitnessEvent:
+            return .fitness
+        case .walkingSteadinessEvent:
+            return .mobility
+        case .highHeartRateEvent, .lowHeartRateEvent, .irregularHeartRhythmEvent:
+            return .heart
+        case .hypertensionEvent:
+            return .vitals
+        case .mindfulSession, .handwashingEvent, .toothbrushingEvent:
+            return .other
+        }
+    }
+
+    var values: HealthRecordValues {
+        switch self {
+        case .abdominalCramps, .bloating, .constipation, .diarrhea, .heartburn, .nausea, .vomiting, .chills,
+             .dizziness, .fainting, .fatigue, .fever, .generalizedBodyAche, .hotFlashes, .chestTightnessOrPain,
+             .coughing, .rapidPoundingOrFlutteringHeartbeat, .shortnessOfBreath, .skippedHeartbeat, .wheezing,
+             .lowerBackPain, .headache, .memoryLapse, .lossOfSmell, .lossOfTaste, .runnyNose, .soreThroat,
+             .sinusCongestion, .breastPain, .pelvicPain, .vaginalDryness, .acne, .drySkin, .hairLoss, .nightSweats,
+             .bladderIncontinence: return .severity
+        case .appetiteChanges: return .appetite
+        case .moodChanges, .sleepChanges: return .presence
+        case .bleedingAfterMenopause: return .bleeding
+        case .cervicalMucusQuality: return .cervicalMucus
+        case .contraceptive: return .contraceptive
+        case .menopausalState: return .menopausal
+        case .ovulationTestResult: return .ovulation
+        case .pregnancyTestResult: return .pregnancyTest
+        case .progesteroneTestResult: return .progesteroneTest
+        case .standHour: return .standHour
+        case .lowCardioFitnessEvent: return .lowCardioFitness
+        case .walkingSteadinessEvent: return .walkingSteadiness
+        default: return .entryOnly
         }
     }
 }
@@ -251,6 +567,9 @@ enum HealthSyncLimits {
     /// (health_store.py's _parse_event): one past it, or one that ends
     /// before it starts, stays on the iPhone (notifier issue 555).
     static let longestEvent: TimeInterval = 7 * 24 * 3600
+    /// The longest logged entry it keeps (MAX_RECORD_DAYS): a pregnancy, a
+    /// contraceptive or lactation runs for months, and may end ahead of now.
+    static let longestRecord: TimeInterval = 3660 * 24 * 3600
 
     /// The first day history may start on: the first local midnight whose
     /// sleep window, which opens 12 hours before it, is not before

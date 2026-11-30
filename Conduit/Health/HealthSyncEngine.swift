@@ -84,12 +84,20 @@ struct HealthSyncState: Codable, Equatable {
     /// Whether the host keeps the logged days of a period (plugin 0.208.0+).
     var hostKeepsCycle: Bool { hostMetrics?.contains(Self.cycleMetric) == true }
 
+    /// The logged entries the host keeps (plugin 0.213.0+, issue 3577);
+    /// none for an older plugin, which would leave them out.
+    var hostRecords: Set<HealthRecord> {
+        Set((hostMetrics ?? []).compactMap(HealthRecord.init(rawValue:)))
+    }
+
     static let cycleMetric = "menstrual_flow"
 
     /// Whether the host keeps everything `category` shares, as far as its
     /// last status said (Settings asks for a plugin update otherwise).
     func hostKeepsAll(of category: HealthCategory) -> Bool {
-        category == .cycle ? hostKeepsCycle : category.metrics.allSatisfy(hostKeeps.contains)
+        let records = hostRecords
+        return category.metrics.allSatisfy(hostKeeps.contains) && category.records.allSatisfy(records.contains)
+            && (category != .cycle || hostKeepsCycle)
     }
 
     /// What an older plugin, whose status lists no metrics, keeps.
@@ -287,9 +295,11 @@ final class HealthSyncEngine: ObservableObject {
     func walkHistoryAgain() {
         guard readStateIfNeeded() else { return }
         let added = Set(HealthMetric.allCases).subtracting(HealthMetric.keptByEveryHost)
-        guard state.hostKeepsCycle || !state.hostKeeps.isDisjoint(with: added) else { return }
+        guard state.hostKeepsCycle || !state.hostKeeps.isDisjoint(with: added) || !state.hostRecords.isEmpty else { return }
         let streams = Set([HealthEventStream.cycle.key] + added.map { HealthEventStream.samples($0).key })
-        let anchors = state.anchors.filter { !streams.contains($0.key) }
+        let anchors = state.anchors.filter {
+            !streams.contains($0.key) && !$0.key.hasPrefix(HealthEventStream.recordsPrefix)
+        }
         guard state.backfilledMetrics != [] || anchors.count != state.anchors.count else { return }
         state.backfilledMetrics = []
         state.anchors = anchors
@@ -732,14 +742,23 @@ private struct Session {
         }
     }
 
-    /// New and deleted workouts, sleep stages and (where the user chose
-    /// detailed readings) raw readings, each stream from its own anchor.
+    /// New and deleted workouts, sleep stages, period days, logged entries
+    /// and (where the user chose detailed readings) raw readings, each
+    /// stream from its own anchor.
     mutating func sendEvents() async throws {
         guard let since = engine.state.historyStart else { return }
         var streams: [HealthEventStream] = []
         if categories.contains(.workouts) { streams.append(.workouts) }
         if categories.contains(.sleep) { streams.append(.sleep) }
         if categories.contains(.cycle), engine.state.hostKeepsCycle { streams.append(.cycle) }
+        // Each category's logged entries (a symptom, a test result, a heart
+        // notification) the host keeps, with or without detailed readings:
+        // an entry has no total to stand in for it.
+        let kept = engine.state.hostRecords
+        for category in HealthCategory.allCases where categories.contains(category) {
+            let records = category.records.filter(kept.contains)
+            if !records.isEmpty { streams.append(.records(category, records)) }
+        }
         for category in HealthCategory.allCases where categories.contains(category) && preferences.detailed.contains(category) {
             streams.append(contentsOf: metrics(in: category).map(HealthEventStream.samples))
         }
