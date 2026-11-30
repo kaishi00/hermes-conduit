@@ -1463,7 +1463,7 @@ Text: the desktop's switch caption, in every language (done)
 **Desktop app:** has it: the call bar of every voice mode draws twelve of the phone's bars, rising with your microphone while it listens, and Settings › Voice › Animate the call orb (desktop#889).
 
 **Code**
-- The bars: `Conduit/Views/LiveVoiceCallSheet.swift` (V2CallLevelBars, v2Stage; LiveVoiceOrb.motion gives their motion), `Conduit/Views/MinimisedLiveVoiceBar.swift`, `Conduit/Views/VoiceConversationSheet.swift` (Classic, with the mic); desktop `desktop/src/renderer/src/state/callLevel.ts`, drawn by `desktop/src/renderer/src/components/CallLevelBars.tsx` in `desktop/src/renderer/src/components/VoiceCall.tsx` and `desktop/src/renderer/src/components/MicOrb.tsx`
+- The bars: `Conduit/Views/LiveVoiceCallSheet.swift` (V2CallLevelBars, v2Stage; LiveVoiceOrb.motion gives their motion), `Conduit/Views/MinimisedLiveVoiceBar.swift`, `Conduit/Views/VoiceConversationSheet.swift` (Classic, with the mic); desktop `desktop/src/renderer/src/state/callLevel.ts`, drawn by `desktop/src/renderer/src/components/CallLevelBars.tsx` in `desktop/src/renderer/src/components/VoiceCall.tsx` and `desktop/src/renderer/src/components/MicLevelBars.tsx`
 - The orb: `Conduit/Views/LiquidOrb/LiquidOrb.metal` (editor commit 8d1736e), `Conduit/Views/LiquidOrb/LiquidOrbView.swift`, LiveVoiceOrb in `Conduit/Views/LiveVoiceCallSheet.swift`
 - Motion and power: `Conduit/Voice/VoiceTypes.swift` (LiveVoiceOrbPower)
 - The switch: `Conduit/Views/VoiceSettingsView.swift`; desktop `desktop/src/renderer/src/components/VoiceModeSettings.tsx`
