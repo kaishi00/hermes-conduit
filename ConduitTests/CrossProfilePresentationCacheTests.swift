@@ -5468,7 +5468,7 @@ extension CrossProfilePresentationCacheTests {
         appState.groupRoomEpoch &+= 1
         try await held.answer(["ok": true, "approvals": []])
         let supersededOutcome = await supersededTask.value
-        XCTAssertEqual(supersededOutcome, .failed, "navigation during async wait drops old tap silently")
+        XCTAssertEqual(supersededOutcome, .superseded, "navigation during async wait drops old tap silently (issue 3610)")
         XCTAssertNil(appState.errorMessage)
         XCTAssertEqual(script.opened.count, openedBeforeSuperseded)
 
@@ -6734,7 +6734,7 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(replacedOutcome, "replaced kept runtime returns nil so switch fallback can handle it")
         XCTAssertNil(appState.activeRoomSurface)
 
-        // 2. Navigation supersession during `readyKeptRuntimeForRooms` returns `.failed` silently.
+        // 2. Navigation supersession during `readyKeptRuntimeForRooms` returns `.superseded` silently (issue 3610).
         let replacedKept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
         replacedKept.runtime.dashboardTicketBridge = held.bridge
         replacedKept.runtime.notifierPlugin.state = .unknown
@@ -6744,7 +6744,7 @@ extension CrossProfilePresentationCacheTests {
         appState.groupRoomEpoch &+= 1
         try await held.answer(["ok": true])
         let supersededOutcome = await supersededTask.value
-        XCTAssertEqual(supersededOutcome, .failed)
+        XCTAssertEqual(supersededOutcome, .superseded)
         XCTAssertNil(appState.activeRoomSurface)
         XCTAssertNil(appState.errorMessage)
 
