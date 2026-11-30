@@ -5709,6 +5709,7 @@ extension HermesClientTests {
         let count = socket.sentTexts.count
         let cancel = Task<QueuedPromptReceipt, Error> { try await outgoing.cancelQueuedPrompt("sess-q", admissionID: "adm-2") }
         await waitForSends(count + 1, on: socket)
+        guard socket.sentTexts.count > count else { return XCTFail("the verb was never sent") }
         let first = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[count].utf8)) as? [String: Any])
         XCTAssertEqual(first["method"] as? String, "prompt.cancel")
         XCTAssertEqual((first["params"] as? [String: Any])?["profile"] as? String, "work")
@@ -5722,6 +5723,7 @@ extension HermesClientTests {
             "error": ["code": 4001, "message": "invalid_params", "data": ["reason": "invalid_params"]],
         ], on: socket)
         await waitForSends(count + 2, on: socket)
+        guard socket.sentTexts.count > count + 1 else { return XCTFail("the verb wasn't resent") }
         let again = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[count + 1].utf8)) as? [String: Any])
         XCTAssertEqual(again["method"] as? String, "prompt.cancel")
         XCTAssertNil((again["params"] as? [String: Any])?["profile"], "resent without the profile")
@@ -5737,6 +5739,7 @@ extension HermesClientTests {
         let next = socket.sentTexts.count
         let cancelAgain = Task<QueuedPromptReceipt, Error> { try await incoming.cancelQueuedPrompt("sess-h", admissionID: "adm-4") }
         await waitForSends(next + 1, on: socket)
+        guard socket.sentTexts.count > next else { return XCTFail("the next verb wasn't sent") }
         let straight = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[next].utf8)) as? [String: Any])
         XCTAssertNil((straight["params"] as? [String: Any])?["profile"], "no refused round trip on the new holder")
         try deliverReply([

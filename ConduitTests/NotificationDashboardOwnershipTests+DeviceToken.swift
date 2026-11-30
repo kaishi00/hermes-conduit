@@ -344,7 +344,12 @@ extension NotificationDashboardOwnershipTests {
             let response = try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
             return (Data(#"{"credential":"credential-2","installation":{"id":"installation-2"}}"#.utf8), response)
         }
-        defer { service.sendRegistrationCreate = { _ in throw URLError(.cancelled) } }
+        // The metadata read after it: no live request.
+        service.sendMetaRequest = { _ in throw URLError(.notConnectedToInternet) }
+        defer {
+            service.sendRegistrationCreate = { _ in throw URLError(.cancelled) }
+            service.sendMetaRequest = { _ in throw URLError(.cancelled) }
+        }
 
         await service.registerAgainAfterRelayForgot()
         XCTAssertEqual(creates, 1)
