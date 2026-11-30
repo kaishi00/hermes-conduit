@@ -591,7 +591,7 @@ struct BotRosterView: View {
         // Both grids sized for every match, so hidden faces match the rest.
         let sizedFor = found.count + foundHidden.count
         if !found.isEmpty {
-            BotPortraitGrid(items: found, sizedFor: sizedFor) { item in
+            BotPortraitGrid(items: found, sizedFor: sizedFor, moves: false) { item in
                 switch item.kind {
                 case .own(let bot):
                     portrait(bot, mixedKey: mixed ? item.id : nil, arranges: false)
@@ -603,7 +603,7 @@ struct BotRosterView: View {
             .rosterListRow(divider: false)
         }
         if !foundHidden.isEmpty {
-            BotPortraitGrid(bots: foundHidden, sizedFor: sizedFor) { portrait($0, arranges: false) }
+            BotPortraitGrid(bots: foundHidden, sizedFor: sizedFor, moves: false) { portrait($0, arranges: false) }
                 .opacity(0.6)
                 .rosterListRow(divider: false)
         }
