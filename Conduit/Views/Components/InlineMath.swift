@@ -112,20 +112,22 @@ enum InlineMathMarks {
         return found
     }
     private static let linkDestinationPattern = try? NSRegularExpression(pattern: #"\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
-    private static let referenceDefinitionPattern = try? NSRegularExpression(pattern: #"^ {0,3}\[[^\]\n]+\]:[^\n]*"#, options: .anchorsMatchLines)
+    private static let referenceDefinitionPattern = try? NSRegularExpression(pattern: #"^ {0,3}\[(?!\^)[^\]\n]+\]:[^\n]*"#, options: .anchorsMatchLines)
     private static let autolinkPattern = try? NSRegularExpression(pattern: #"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>"#)
-    private static let bareAddressPattern = try? NSRegularExpression(pattern: #"\b(?:https?://|www\.)[^\s<]*"#)
+    private static let bareAddressPattern = try? NSRegularExpression(pattern: #"\b(?:https?://|www\.)(?:[^\s<]*[^\s<$])?"#)
 
     /// The formulas in `text`, outside its code spans and link addresses, at
     /// most `maximum`.
     static func spans(in text: String) -> [(range: NSRange, latex: String, display: Bool)] {
         let units = Array(text.utf16)
-        // A link's address is as much the reply's own text as a code span:
-        // a `$` in it is never a formula.
-        let code = ReplyHTML.codeSpans(in: text) + linkDestinations(in: text)
-        func inCode(_ at: Int) -> Bool { code.contains { NSLocationInRange(at, $0) } }
+        // A link address keeps its own dollars: a formula may not open or
+        // close inside one, though it may hold one (`$$\text{https://…}$$`).
+        let code = ReplyHTML.codeSpans(in: text)
+        let links = linkDestinations(in: text)
+        func inLink(_ at: Int) -> Bool { links.contains { NSLocationInRange(at, $0) } }
+        func inCode(_ at: Int) -> Bool { inLink(at) || code.contains { NSLocationInRange(at, $0) } }
         func overlapsCode(_ start: Int, _ end: Int) -> Bool {
-            code.contains { start < NSMaxRange($0) && $0.location < end }
+            inLink(start) || inLink(end - 1) || code.contains { start < NSMaxRange($0) && $0.location < end }
         }
         func isSpace(_ at: Int) -> Bool {
             guard at >= 0, at < units.count else { return true }
