@@ -1241,6 +1241,11 @@ enum InlineMarkdownContent {
         // Foundation as marks and come back as their styles (ReplyHTML).
         // A web picture's address goes to Foundation as a mark too, since it
         // drops the address of a picture inside a link (InlinePictureMarks).
+        // A formula inside a sentence goes to Foundation as a mark first,
+        // so its Markdown (a `\(` escape, `*` and `_`) and its `<` never
+        // reach it (InlineMathMarks, issue 3572).
+        let math = InlineMathMarks.marking(source)
+        let source = math?.text ?? source
         let pictures = InlinePictureMarks.marking(source)
         let pictured = pictures?.text ?? source
         let marked = ReplyHTML.marking(pictured)
@@ -1253,6 +1258,7 @@ enum InlineMarkdownContent {
         )) ?? AttributedString(source)
         if let marked { attributed = ReplyHTML.applying(marked.styles, to: attributed) }
         if let pictures { attributed = InlinePictureMarks.applying(pictures.urls, to: attributed) }
+        if let math { attributed = InlineMathMarks.applying(math.spans, to: attributed) }
         // Foundation draws a hard break as a line separator; a newline is
         // what the reply wrote and what selection copies. One walk, so a
         // paragraph of many short lines stays linear.
@@ -2158,6 +2164,16 @@ struct MarkdownTableRowView: View {
             if value != nil {
                 hasLink = true
                 stop.pointee = true
+            }
+        }
+        // A formula drawn in the line (InlineTextMath) draws only in a text
+        // view: SwiftUI's Text has no attachments.
+        if !hasLink {
+            bridged.enumerateAttribute(.attachment, in: NSRange(location: 0, length: bridged.length)) { value, _, stop in
+                if value is InlineTextMath {
+                    hasLink = true
+                    stop.pointee = true
+                }
             }
         }
         return hasLink
@@ -4093,9 +4109,13 @@ enum MarkdownParser {
         }
     }
     private static func mathBlockOpening(_ value: String) -> String? { value == "$$" ? "$$" : (value == "\\[" ? "\\]" : nil) }
+    /// A line that's one formula: `$$…$$`, or `\[…\]` (issue 3572).
     private static func singleLineMath(_ value: String) -> String? {
-        guard value.hasPrefix("$$"), value.hasSuffix("$$"), value.count > 4 else { return nil }
-        return String(value.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
+        let open: String, close: String
+        if value.hasPrefix("$$") { (open, close) = ("$$", "$$") } else if value.hasPrefix("\\[") { (open, close) = ("\\[", "\\]") } else { return nil }
+        guard value.hasSuffix(close), value.count > open.count + close.count else { return nil }
+        let formula = String(value.dropFirst(open.count).dropLast(close.count)).trimmingCharacters(in: .whitespaces)
+        return formula.isEmpty ? nil : formula
     }
     private static func directiveStart(_ value: String) -> String? {
         guard value.hasPrefix(":::") else { return nil }

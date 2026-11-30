@@ -712,6 +712,11 @@ struct SelectableTextView: UIViewRepresentable {
         for run in value.runs {
             let range = NSRange(run.range, in: value)
             guard range.length > 0 else { continue }
+            // A formula inside a sentence, drawn in the line once the runs'
+            // fonts and colors are in (InlineMathMarks, issue 3572).
+            if let math = run[InlineMathAttribute.self] {
+                bridged.addAttribute(InlineMathMarks.pending, value: math, range: range)
+            }
             if let url = run.imageURL, run.link != nil {
                 let alt = String(value[run.range].characters)
                 // Alt text with its own styles comes as several runs.
@@ -801,6 +806,7 @@ struct SelectableTextView: UIViewRepresentable {
             }
         }
         placeInlinePictures(pictures, in: bridged, defaultFont: defaultFont)
+        InlineMathMarks.place(in: bridged, defaultFont: defaultFont, defaultColor: defaultColor)
         return bridged
     }
 

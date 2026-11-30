@@ -12,10 +12,12 @@
 
 import UIKit
 
-final class InlineTextPicture: NSTextAttachment {
+final class InlineTextPicture: NSTextAttachment, InlineTextReadable {
     let pictureURL: URL
     let altText: String
     let side: CGFloat
+
+    var readableText: String { altText }
 
     init(url: URL, altText: String, font: UIFont) {
         self.pictureURL = url
@@ -150,11 +152,12 @@ enum InlineTextPictures {
     /// `text` read with each picture as its alt text, as Copy gives it, and
     /// for each of its UTF-16 offsets the drawn text's: a pinned passage
     /// (taken through Copy) is found in what the reply reads, and flashed
-    /// where it's drawn. Nil when `text` draws no picture.
+    /// where it's drawn. A formula drawn in a line reads as written
+    /// (InlineTextMath). Nil when `text` draws neither.
     static func readable(_ text: NSAttributedString) -> (string: String, drawnOffsets: [Int])? {
         var pieces: [(range: NSRange, alt: String)] = []
         text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length), options: []) { value, range, _ in
-            if let picture = value as? InlineTextPicture { pieces.append((range, picture.altText)) }
+            if let drawn = value as? any InlineTextReadable { pieces.append((range, drawn.readableText)) }
         }
         guard !pieces.isEmpty else { return nil }
         let drawn = text.string as NSString
@@ -401,6 +404,11 @@ enum InlinePictureMarks {
         var text = ""
         for run in attributed.runs {
             let characters = attributed[run.range].characters
+            // A formula reads as written (InlineMathMarks).
+            if let math = run[InlineMathAttribute.self] {
+                text += String(repeating: math.written, count: characters.count)
+                continue
+            }
             text += run.imageURL == nil ? String(characters) : String(characters.filter { $0 != emptyAlt })
         }
         return text

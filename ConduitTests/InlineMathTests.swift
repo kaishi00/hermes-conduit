@@ -1,0 +1,125 @@
+import SwiftUI
+import XCTest
+@testable import Conduit
+
+/// A formula inside a sentence draws in the line, and the standard
+/// delimiters read as math (issue 3572).
+@MainActor
+final class InlineMathTests: XCTestCase {
+    private func bridged(_ source: String, font: UIFont = .systemFont(ofSize: 17)) -> NSAttributedString {
+        SelectableTextView.bridge(
+            InlineMarkdownContent.attributed(source: source, references: .empty),
+            defaultFont: font,
+            defaultColor: .label,
+            linkColor: .link
+        )
+    }
+
+    private func formulas(in text: NSAttributedString) -> [InlineTextMath] {
+        var found: [InlineTextMath] = []
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length), options: []) { value, _, _ in
+            if let formula = value as? InlineTextMath { found.append(formula) }
+        }
+        return found
+    }
+
+    private func latex(_ source: String) -> [String] {
+        InlineMathMarks.spans(in: source).map(\.latex)
+    }
+
+    func testDollarsAndParenthesesDrawAFormulaInTheLine() {
+        for source in ["The energy is $E=mc^2$.", "The energy is \\(E=mc^2\\)."] {
+            let text = bridged(source)
+            XCTAssertEqual(text.string, "The energy is \u{FFFC}.", source)
+            let formula = formulas(in: text).first
+            XCTAssertEqual(formula?.span.latex, "E=mc^2", source)
+            XCTAssertEqual(formula?.span.written, source.dropFirst("The energy is ".count).dropLast().description, source)
+            XCTAssertNotNil(formula?.image(forBounds: .zero, textContainer: nil, characterIndex: 0), source)
+        }
+    }
+
+    func testTheFormulaSitsOnTheLinesBaseline() throws {
+        let formula = try XCTUnwrap(formulas(in: bridged("Let $x$ be")).first)
+        XCTAssertGreaterThan(formula.bounds.width, 0)
+        XCTAssertGreaterThan(formula.bounds.height, 0)
+        // Its foot below the baseline, as a letter's descender is.
+        XCTAssertLessThanOrEqual(formula.bounds.minY, 0)
+        XCTAssertGreaterThan(formula.bounds.maxY, 0)
+    }
+
+    func testAFormulaWiderThanItsLineIsScaledToFit() throws {
+        let formula = try XCTUnwrap(formulas(in: bridged("So $a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p$ holds")).first)
+        let fitted = formula.fitted(to: 40)
+        XCTAssertEqual(fitted.width, 40)
+        XCTAssertLessThan(fitted.height, formula.bounds.height)
+        XCTAssertEqual(formula.fitted(to: 10_000), formula.bounds)
+    }
+
+    func testMarkdownInsideAFormulaIsLeftToTheFormula() {
+        let text = bridged("Let $a_1 * b_2 * c$ and $x<y$ hold")
+        XCTAssertEqual(formulas(in: text).map(\.span.latex), ["a_1 * b_2 * c", "x<y"])
+        XCTAssertEqual(text.string, "Let \u{FFFC} and \u{FFFC} hold")
+    }
+
+    func testPricesShellVariablesAndEscapedDollarsStayText() {
+        XCTAssertEqual(latex("It costs $5 and $10 today"), [])
+        XCTAssertEqual(latex("Use $HOME and $PATH here"), [])
+        XCTAssertEqual(latex("A refund of $20,000 or $30,000."), [])
+        XCTAssertEqual(latex("No $ x$ spaces $x $ either"), [])
+        XCTAssertEqual(latex("Escaped \\$x\\$ stays"), [])
+        XCTAssertEqual(bridged("It costs $5 and $10 today").string, "It costs $5 and $10 today")
+    }
+
+    func testCodeSpansKeepTheirDelimiters() {
+        XCTAssertEqual(latex("Run `echo $x$` then $y$"), ["y"])
+        let text = bridged("Run `echo $x$ \\(z\\)` then")
+        XCTAssertTrue(formulas(in: text).isEmpty)
+        XCTAssertEqual(text.string, "Run echo $x$ \\(z\\) then")
+    }
+
+    func testParenthesesRunAcrossALineBreakNotABlankLine() {
+        XCTAssertEqual(latex("Across \\(a +\nb\\) a break"), ["a +\nb"])
+        XCTAssertEqual(latex("Not across \\(a\n\nb\\) a blank line"), [])
+    }
+
+    func testDoubleDollarsInsideASentenceTypesetInDisplayStyle() {
+        let spans = InlineMathMarks.spans(in: "so $$\\frac{a}{b}$$ is it")
+        XCTAssertEqual(spans.map(\.latex), ["\\frac{a}{b}"])
+        XCTAssertEqual(spans.first?.display, true)
+    }
+
+    func testAFormulaThatCantBeTypesetKeepsItsSource() {
+        let text = bridged("Bad $\\frac{a$ here")
+        XCTAssertTrue(formulas(in: text).isEmpty)
+        XCTAssertEqual(text.string, "Bad $\\frac{a$ here")
+    }
+
+    func testCopyAndAPinnedPassageReadTheFormulaAsWritten() {
+        let text = bridged("The energy is \\(E=mc^2\\) here")
+        XCTAssertEqual(MarkdownProseRun.copyableText(text).string, "The energy is \\(E=mc^2\\) here")
+        XCTAssertEqual(InlineTextPictures.readable(text)?.string, "The energy is \\(E=mc^2\\) here")
+    }
+
+    func testACopiedTableReadsTheFormulaAsWritten() {
+        let plain = MarkdownTableLayout.plainText(headers: ["Law"], rows: [["$F=ma$"]], references: .empty)
+        XCTAssertEqual(plain, "Law\n$F=ma$")
+    }
+
+    func testATableCellWithAFormulaDrawsAsText() {
+        XCTAssertTrue(MarkdownTableRowView.cellDrawsAsText(
+            source: "$F=ma$",
+            selectsText: false,
+            references: .empty,
+            foregroundStyle: .primary,
+            usesAccentSurface: false,
+            font: .systemFont(ofSize: 15)
+        ))
+    }
+
+    func testBracketsOnALineOfTheirOwnAreAFormulaBlock() {
+        let blocks = MarkdownParser.parse("Block B:\n\\[E=mc^2\\]")
+        XCTAssertTrue(blocks.contains { if case .math("E=mc^2") = $0 { return true } else { return false } })
+        let dollars = MarkdownParser.parse("Block A:\n$$E=mc^2$$")
+        XCTAssertTrue(dollars.contains { if case .math("E=mc^2") = $0 { return true } else { return false } })
+    }
+}

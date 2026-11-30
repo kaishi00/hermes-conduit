@@ -38,6 +38,11 @@ packages:
   WebRTC:
     url: https://github.com/stasel/WebRTC
     exactVersion: 153.0.0
+  # A formula inside a sentence is typeset on the phone, in the line
+  # (InlineMath.swift, issue 3572): SwiftMath, MIT, pinned to a release.
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    exactVersion: 1.7.3
 # Each shipped target that calls a required-reason API keeps its
 # PrivacyInfo.xcprivacy at its folder's root; xcodegen bundles it with that
 # folder's sources (ConduitTests/PrivacyManifestTests.swift checks them).
@@ -76,6 +81,7 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
     dependencies:
       - package: WebRTC
+      - package: SwiftMath
       # Image Playground makes bot, profile and group pictures on iOS 18.1+
       # (ImagePlaygroundPicture.swift); weak, since iOS 17 has no framework.
       - sdk: ImagePlayground.framework
