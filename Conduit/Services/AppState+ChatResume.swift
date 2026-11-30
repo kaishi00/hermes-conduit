@@ -152,10 +152,16 @@ extension AppState {
         chatViewportSnapshotProvider = nil
     }
 
+    /// `navigates`: false for a transition Conduit begins by itself (a
+    /// refresh, a resumed chat replaced), which no tap's route stands down
+    /// for (`chatNavigationGeneration`).
     @discardableResult
-    func beginExplicitChatViewportTransition(ownedBy widgetLease: WidgetLaunchLease? = nil) -> UInt64 {
+    func beginExplicitChatViewportTransition(ownedBy widgetLease: WidgetLaunchLease? = nil, navigates: Bool = true) -> UInt64 {
         if widgetLease == nil { widgetLaunchCoordinator.supersede() }
         else if widgetLease?.isCurrent != true { return chatViewportTransitionGeneration }
+        // A tap's route opening its own chat (`NotificationRouteScope`) is
+        // no move of the user's.
+        if navigates, !NotificationRouteScope.running { chatNavigationGeneration &+= 1 }
         if let transition = chatViewportTransition {
             finishChatViewportTransition(generation: transition.generation)
         }
@@ -661,7 +667,7 @@ extension AppState {
     func acceptChatResumeConversationReplacement(
         _ replacement: ChatResumeConversationReplacement
     ) -> UInt64 {
-        beginExplicitChatViewportTransition()
+        beginExplicitChatViewportTransition(navigates: false)
     }
 
     @discardableResult

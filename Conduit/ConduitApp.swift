@@ -575,7 +575,17 @@ struct ConduitApp: App {
                 }
                 // A new tap: a failure an earlier tap's route held is older
                 // news, even for the same chat.
-                if notifications.pendingRouteIsFresh { appState.forgetNotificationRouteFailure() }
+                if notifications.pendingRouteIsFresh {
+                    appState.forgetNotificationRouteFailure()
+                    appState.forgetNotificationOpenAttempt()
+                } else if appState.notificationRouteWasLeft(for: target) {
+                    // The user went somewhere since its last attempt (Back,
+                    // another chat): its retry stands down rather than take
+                    // the screen back, saying nothing (issue 3587).
+                    appState.discardNotificationRouteFailure(for: target)
+                    notifications.clearPendingTarget(target)
+                    return
+                }
                 guard notifications.beginNotificationRoute(target) else {
                     // Its window ran out while the app was offline: the
                     // attempts it did make held their last failure, and this
@@ -632,6 +642,11 @@ struct ConduitApp: App {
                     // It said it opens when the call ends; never a call's
                     // own open, which switches during its call.
                     notifications.notificationRouteAwaitsCall(target)
+                case .superseded:
+                    // The user went somewhere while it opened: the screen is
+                    // theirs, so it isn't tried again (issue 3587).
+                    appState.discardNotificationRouteFailure(for: target)
+                    notifications.clearPendingTarget(target)
                 }
             }
             // A tapped invite to a room opens its join card (Linked Rooms)

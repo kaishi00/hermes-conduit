@@ -1142,7 +1142,9 @@ extension AppState {
         // opened in place acts there (AppState+FarChat.swift).
         if await onChatRuntime(unreachable: (), { await self.refreshActiveSession() }) != nil { return }
         guard let client, let sessionId = activeSessionId, !isChatRefreshing else { return }
-        let transitionGeneration = beginExplicitChatViewportTransition()
+        // The same chat read again, often with no tap (a turn that ended,
+        // a far chat's sync): no tap's route stands down for it.
+        let transitionGeneration = beginExplicitChatViewportTransition(navigates: false)
         markChatViewportReplacement()
         isChatRefreshing = true
         defer { isChatRefreshing = false }

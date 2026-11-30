@@ -1054,10 +1054,11 @@ extension AppState {
         guard let client, isConnected else { return .retry }
         let dashboardID = activeDashboardID
         // A chat or room opened while Hermes is asked owns the screen: the
-        // tap is dropped, not opened over it.
-        let viewport = chatViewportTransitionGeneration
+        // tap is dropped, not opened over it. The user's moves only: a
+        // refresh Conduit begins doesn't drop it (issue 3587).
+        let navigation = chatNavigationGeneration
         let roomEpoch = groupRoomEpoch
-        var superseded: Bool { chatViewportTransitionGeneration != viewport || groupRoomEpoch != roomEpoch }
+        var superseded: Bool { chatNavigationGeneration != navigation || groupRoomEpoch != roomEpoch }
         if !groupRoomsListed || !groupRooms.contains(where: { $0.roomID == roomID }) {
             if groupCapabilities == nil {
                 await refreshGroupChatSupport()
@@ -1099,7 +1100,7 @@ extension AppState {
         // Gone between the lookup and the open's own read, which closes with
         // nothing said; unless a room, chat or dashboard opened since.
         if let gone = roomFoundGoneOnOpen, gone.roomID == roomID, gone.epoch == groupRoomEpoch,
-           chatViewportTransitionGeneration == viewport, activeDashboardID == dashboardID,
+           chatNavigationGeneration == navigation, activeDashboardID == dashboardID,
            activeRoomSurface == nil, errorMessage == nil {
             showChatOpenFailure(AppLocalization.string("That chat is no longer available."))
         }

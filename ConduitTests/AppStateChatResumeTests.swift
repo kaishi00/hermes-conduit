@@ -3752,6 +3752,86 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(result.outcome, .retry)
     }
 
+    /// Issue 3587: Back (or another chat) while a route's open is under way
+    /// takes the screen; the route stands down instead of retrying, which
+    /// took the screen back (a workstream's chat sliding back over its Bot
+    /// Chat). A call's route goes on: its voice runs in that chat.
+    /// A refresh Conduit begins by itself (a turn that ended) is no such
+    /// move: the route still retries then.
+    func testANotificationOpenTheUserNavigatedAwayFromStandsDown() async {
+        for (call, navigates) in [(false, true), (true, true), (false, false)] {
+            let appReference = WeakAppStateReference()
+            let harness = makeHarness(
+                lifecycleOperations: ChatResumeLifecycleOperations(
+                    loadCatalog: { _, _ in [self.session("stored-a"), self.session("stored-b")] },
+                    openSession: { _, _, _ in
+                        // Back mid-open: the Bot Chat's open begins its own
+                        // navigation (or, not navigating, a refresh). A tap
+                        // of the user's runs outside the route's scope.
+                        NotificationRouteScope.$running.withValue(false) {
+                            _ = appReference.value?.beginExplicitChatViewportTransition(navigates: navigates)
+                        }
+                        throw ControlledLifecycleError.failed
+                    },
+                    refreshContext: { _, _ in }
+                )
+            )
+            appReference.value = harness.appState
+            let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+            harness.appState.connection = connection
+            harness.appState.client = HermesClient(connection: connection, profile: "default")
+            let target = ConduitNotificationTarget(
+                profile: nil, sessionId: "stored-a", type: call ? HermesCallRequest.type : "response_ready",
+                call: call ? HermesCallRequest(id: "call-1", kind: .done, title: nil, sessionIDs: ["stored-a"]) : nil
+            )
+            let outcome = await harness.appState.openNotificationTargetOutcome(target)
+            XCTAssertEqual(outcome, call || !navigates ? .retry : .superseded, "call: \(call), navigates: \(navigates)")
+            if navigates {
+                XCTAssertNil(harness.appState.notificationRouteFailure, "nothing held to say: call: \(call)")
+            }
+        }
+    }
+
+    /// Issue 3587: a navigation between a failed attempt and its retry is
+    /// newer than the route, so the retry stands down; a retry with nothing
+    /// in between, a new tap, or a call's route goes on.
+    func testARouteRetryAfterTheUserNavigatedAwayStandsDown() async {
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                loadCatalog: { _, _ in [self.session("stored-a")] },
+                openSession: { _, _, _ in throw ControlledLifecycleError.failed },
+                refreshContext: { _, _ in }
+            )
+        )
+        let appState = harness.appState
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        let tap = ConduitNotificationTarget(profile: nil, sessionId: "stored-a", type: "response_ready")
+        let other = ConduitNotificationTarget(profile: nil, sessionId: "stored-b", type: "response_ready")
+
+        let first = await appState.openNotificationTargetOutcome(tap)
+        XCTAssertEqual(first, .retry)
+        XCTAssertFalse(appState.notificationRouteWasLeft(for: tap), "nothing since (its own open isn't the user's): the retry goes on")
+        XCTAssertFalse(appState.notificationRouteWasLeft(for: other), "another tap's route isn't measured by it")
+
+        appState.beginExplicitChatViewportTransition(navigates: false)
+        XCTAssertFalse(appState.notificationRouteWasLeft(for: tap), "a refresh Conduit began isn't the user's: the retry goes on")
+        appState.beginExplicitChatViewportTransition()
+        XCTAssertTrue(appState.notificationRouteWasLeft(for: tap), "Back since: the retry stands down")
+        appState.forgetNotificationOpenAttempt()
+        XCTAssertFalse(appState.notificationRouteWasLeft(for: tap), "a new tap starts over")
+
+        let call = ConduitNotificationTarget(
+            profile: nil, sessionId: "stored-a", type: HermesCallRequest.type,
+            call: HermesCallRequest(id: "call-1", kind: .done, title: nil, sessionIDs: ["stored-a"])
+        )
+        let callAttempt = await appState.openNotificationTargetOutcome(call)
+        XCTAssertEqual(callAttempt, .retry)
+        appState.beginExplicitChatViewportTransition()
+        XCTAssertFalse(appState.notificationRouteWasLeft(for: call), "a call's chat still opens")
+    }
+
     /// A refusal from an earlier resume doesn't carry over to this one.
     func testNotificationOpenRetryAfterAnEarlierRefusalStaysRetryable() async {
         var refuse = true

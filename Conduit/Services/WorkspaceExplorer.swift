@@ -42,6 +42,9 @@ final class WorkspaceExplorer: ObservableObject {
     @Published private(set) var preview: WorkspaceFilePreview?
     @Published private(set) var previewError: String?
     @Published private(set) var previewLoading = false
+    /// Why reading the file on screen again failed: its last text still
+    /// shows, said to be possibly out of date, until a read lands.
+    @Published private(set) var reloadError: String?
     /// The files opened since the folder did, one tab each (issue 1438),
     /// the viewed one among them; the oldest goes past `openFilesLimit`.
     @Published private(set) var openFiles: [WorkspaceEntry] = []
@@ -70,6 +73,8 @@ final class WorkspaceExplorer: ObservableObject {
     /// after a newer answer doesn't turn it off again.
     private var pluginAsk = 0
     private var previewRequest: UUID?
+    /// Bumped by each `reloadViewed`: only the latest one's text shows.
+    private var reloadTicket = 0
     /// Each open tab's text as last read, so going back to a tab shows it
     /// at once instead of reading the file again (issue 2355), with the
     /// date its folder listed it at then. A refresh keeps one only while
@@ -180,7 +185,9 @@ final class WorkspaceExplorer: ObservableObject {
 
     /// The open folders again, in place: after Hermes changed files, a
     /// pull to refresh, or a change made here.
-    func refresh() async {
+    /// With `rereadingViewed` false the file on screen isn't read again: a
+    /// change made here (a save puts its own text on the tab).
+    func refresh(rereadingViewed: Bool = true) async {
         guard let scope else { return }
         // A reply link's read from before this refresh may hold text from
         // before the change it follows, and an open, during the refresh or
@@ -217,6 +224,7 @@ final class WorkspaceExplorer: ObservableObject {
         guard self.scope == scope else { return }
         dropStalePreviews(read: listed)
         dropGoneTabs(read: listed)
+        if rereadingViewed { await reloadViewed(read: listed) }
         await loadRecent()
         if let query = search?.query, !query.isEmpty {
             await runSearch(query)
@@ -511,6 +519,7 @@ final class WorkspaceExplorer: ObservableObject {
         previewRequest = request
         viewed = entry
         viewedLine = line
+        reloadError = nil
         if let index = openFiles.firstIndex(where: { $0.path == entry.path }) {
             openFiles[index] = entry
         } else {
@@ -618,6 +627,7 @@ final class WorkspaceExplorer: ObservableObject {
 
     func closeFile() {
         previewRequest = nil
+        reloadError = nil
         viewed = nil
         viewedLine = nil
         preview = nil
@@ -684,7 +694,7 @@ final class WorkspaceExplorer: ObservableObject {
             try await action(appState.workspaceFilesClient(profile: scope.profile, far: far), scope.root)
             guard isCurrent(ticket, owner, scope.profile) else { return nil }
             Haptics.success()
-            if refreshing { await refresh() }
+            if refreshing { await refresh(rereadingViewed: false) }
             return nil
         } catch {
             guard isCurrent(ticket, owner, scope.profile) else { return nil }
@@ -693,7 +703,7 @@ final class WorkspaceExplorer: ObservableObject {
             // host has rather than a guess to repeat (notifier issue 834).
             // A refusal changed nothing, and a stale save keeps its date.
             if refreshing, case DashboardTicketBridgeError.http(status: 504, _) = error {
-                await refresh()
+                await refresh(rereadingViewed: false)
                 // Another folder opened meanwhile: this failure isn't its.
                 guard isCurrent(ticket, owner, scope.profile) else { return nil }
             }
@@ -759,7 +769,10 @@ final class WorkspaceExplorer: ObservableObject {
             previews[entry.path] = kept
         }
         guard viewed?.path == entry.path else { return }
+        // A reload that started before the save would land older text.
+        reloadTicket &+= 1
         viewed = entry
+        reloadError = nil
         if var preview {
             preview.text = text
             preview.byteSize = text.utf8.count
@@ -796,6 +809,73 @@ final class WorkspaceExplorer: ObservableObject {
             guard read.contains(folder), !truncated.contains(folder) else { return false }
             return entries[folder]?.first(where: { $0.path == path })?.modified == modified
         }
+    }
+
+    /// The file on screen read again in place, its old text shown until the
+    /// new one lands: after a refresh whose listing can't vouch for the text
+    /// shown (the agent, a scheduled job or another app changed the file),
+    /// and from the reader's Reload, which reads it whatever the listing
+    /// says (`force`). Its folder's listing is read first, so the date a
+    /// save checks is never newer than the text shown; a folder this refresh
+    /// didn't read is asked on its own, outside the tree. A failure leaves
+    /// the text shown: a file that's gone goes with its tab.
+    func reloadViewed(read: Set<String> = [], force: Bool = false) async {
+        guard let appState, let scope, let viewed, !viewed.isDirectory, !previewLoading,
+              preview != nil || previewError != nil else { return }
+        guard openFiles.contains(where: { $0.path == viewed.path }) else { return }
+        if !force, previews[viewed.path] != nil {
+            reloadError = nil
+            return
+        }
+        // Not kept (past 2 MB), but listed just now at the date its text was
+        // read at: still what the host has.
+        if !force, let modified = viewed.modified, listed(viewed.path)?.modified == modified,
+           let parent = AppState.parentWorkspacePath(viewed.path),
+           read.contains(AppState.normalizedWorkspacePath(parent) == AppState.normalizedWorkspacePath(scope.root) ? scope.root : parent) {
+            reloadError = nil
+            return
+        }
+        let path = viewed.path
+        let ticket = generation
+        let owner = appState.workspaceRuntimeOwner(far)
+        let request = previewRequest
+        // A later reload of the same file wins over this one.
+        reloadTicket &+= 1
+        let reload = reloadTicket
+        func current() -> Bool {
+            reloadTicket == reload && previewRequest == request && self.viewed?.path == path
+                && isCurrent(ticket, owner, scope.profile)
+        }
+        var entry = viewed
+        if let parent = AppState.parentWorkspacePath(path), contains(path) {
+            let base = AppState.normalizedWorkspacePath(scope.root)
+            let folder = AppState.normalizedWorkspacePath(parent) == base ? scope.root : parent
+            if read.contains(folder) {
+                if let listed = listed(path) { entry = listed }
+            } else if canChange,
+                      let listing = try? await appState.workspaceFilesClient(profile: scope.profile, far: far)
+                          .list(root: scope.root, path: folder, keptIn: nil),
+                      let listed = listing.entries.first(where: { $0.path == path }) {
+                entry = listed
+            }
+            guard current() else { return }
+        }
+        let text: WorkspaceFilePreview
+        do {
+            text = try await appState.readWorkspaceText(path, profile: scope.profile, far: far)
+        } catch is CancellationError {
+            return
+        } catch {
+            if current() { reloadError = UserFacingError.message(for: error) }
+            return
+        }
+        guard current() else { return }
+        reloadError = nil
+        if let index = openFiles.firstIndex(where: { $0.path == path }) { openFiles[index] = entry }
+        if self.viewed != entry { self.viewed = entry }
+        if preview != text { preview = text }
+        previewError = nil
+        keepPreview(text, for: entry)
     }
 
     /// Whether `path`'s text is kept for its tab. Readable for tests.
