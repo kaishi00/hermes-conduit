@@ -128,8 +128,10 @@ struct ChatReadState: Equatable {
         /// climbs back to the same number doesn't reuse it.
         var activity: TimeInterval? = nil
 
+        /// A chat listed without an activity time has nothing to tell a fall
+        /// and climb back from, so no answer holds for it.
         func answers(_ session: SessionSummary) -> Bool {
-            session.messageCount == count && session.lastActivityAt == activity
+            session.lastActivityAt != nil && session.messageCount == count && session.lastActivityAt == activity
         }
     }
 
@@ -251,7 +253,7 @@ struct ChatReadState: Equatable {
         sessions.filter { session in
             let id = Self.durableID(for: session)
             guard let count = session.messageCount, let seen = ledger.seenCounts[profile]?[id], count > seen,
-                  ledger.seenTimes[profile]?[id] != nil,
+                  ledger.seenTimes[profile]?[id] != nil, session.lastActivityAt != nil,
                   ledger.markedUnread[profile]?.contains(id) != true else { return false }
             return lastVisible[profile]?[id]?.answers(session) != true
         }
@@ -315,8 +317,11 @@ struct ChatReadState: Equatable {
                     counts[id] = max(count, counts[id] ?? 0)
                 }
                 // Only rows the chat doesn't show came in since it was seen.
+                // Hermes flagged it for the same rows, so its flag is cleared
+                // too (the caller), and the user's other devices read it.
                 if onlyHiddenRowsSinceSeen(session, profile: profile) {
                     counts[id] = max(count, counts[id] ?? 0)
+                    seenThrough.insert(id)
                 } else if let entry = lastVisible[profile]?[id], !entry.answers(session) {
                     // The chat moved since the host answered: that answer is spent.
                     lastVisible[profile]?[id] = nil

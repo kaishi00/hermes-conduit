@@ -1030,8 +1030,13 @@ extension AppState {
         guard isSceneActive, let bridge = dashboardTicketBridge else { return }
         guard case .reported(_, let capabilities) = notifierPlugin.state, capabilities.contains("last-visible") else { return }
         let profile = activeProfile
+        let now = Date()
+        // At most once a desktop-views interval per profile, so a chat the
+        // host can't answer for isn't asked about on every poll.
+        if let last = lastVisibleAskedAt[profile], now.timeIntervalSince(last) < Self.desktopViewsInterval { return }
         let asking = Array(chatReadState.needsLastVisible(readStateSessions, profile: profile).prefix(Self.lastVisibleBatch))
         guard !asking.isEmpty else { return }
+        lastVisibleAskedAt[profile] = now
         // Hermes stores a chat's rows under its stored id; a compressed
         // chat's new rows land in its newest segment, which the row names.
         var byStoredID: [String: LastVisibleAsk] = [:]
@@ -1048,9 +1053,13 @@ extension AppState {
             response = try await bridge.requestJSON(path: path, method: "POST", body: ["ids": Array(byStoredID.keys)])
         } catch {
             // The chats stay unread by their count, as before; the next poll asks again.
-            sessionCatalogLog.debug("Last visible read failed: \(LogRedaction.describing(error), privacy: .public)")
+            if !lastVisibleFailureLogged {
+                lastVisibleFailureLogged = true
+                sessionCatalogLog.debug("Last visible read failed: \(LogRedaction.describing(error), privacy: .public)")
+            }
             return
         }
+        lastVisibleFailureLogged = false
         guard isSceneActive, bridge === dashboardTicketBridge, profile == activeProfile,
               let values = Self.lastVisibleValues(from: response, asked: byStoredID), !values.isEmpty
         else { return }
