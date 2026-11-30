@@ -4569,7 +4569,7 @@ Watch and CarPlay (not needed: no context ring)
 
 **Code**
 - Ring: `Conduit/Views/Components/ComposerBar.swift` (ContextRingView, the activeSessionId task's refreshContextUsage)
-- Reads: `Conduit/Services/AppState+Reconciliation.swift` (refreshContextUsage, loadContextBaseline, applyContextBreakdown; a New Chat's create clears the last chat's window), `Conduit/Services/AppState+StreamEvents.swift` (sessionInfo reads it again while contextMax is 0 or only the baseline's; Hermes' own reading always replaces the baseline), `Conduit/Views/ModelPickerView.swift` (a model switch reads a baseline again), `Conduit/Services/HermesClient.swift` (ContextBreakdown, baselineRoute)
+- Reads: `Conduit/Services/AppState+Reconciliation.swift` (refreshContextUsage, loadContextBaseline, applyContextBreakdown; a New Chat's create clears the last chat's window), `Conduit/Services/AppState.swift` (activeSessionId's didSet: opening another chat drops a baseline), `Conduit/Services/AppState+StreamEvents.swift` (sessionInfo reads it again while contextMax is 0 or only the baseline's; Hermes' own reading always replaces the baseline), `Conduit/Views/ModelPickerView.swift` (a model switch reads a baseline again), `Conduit/Services/HermesClient.swift` (ContextBreakdown, baselineRoute)
 - Route: `notifier/dashboard/api/context_baseline.py`, `notifier/tests/test_context_baseline.py`, `notifier/upstream/test_new_chat_context_baseline.py`
 - Tests: `ConduitTests/HermesClientTests+Usage.swift` (testANewChatsContextBaselineRouteNamesItsModelAndRoute, testTheContextBaselineReadsAsABreakdown)
 
