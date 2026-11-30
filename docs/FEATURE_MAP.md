@@ -1047,7 +1047,7 @@ not needed) · text: no Settings caption or doc describes the bar's place
 - `Conduit/Views/V2/V2Shell.swift` (V2StatusStrip with columnWidth and columnOuterMargin, V2StripTabBar, stripTabs, tabs' strip, sizedTabs, barClearance, V2ShellContext's hasStatusStrip)
 - A pushed chat's Needs you button: `Conduit/Views/V2/V2ConversationScreen.swift` (showsStripNeedsYouSlot, stripWaits, StripNeedsYou and its count, stripNeedsYouItem with axisBehavior(.verticalPreferred), toolbarItems)
 - The main button's size in the strip: `Conduit/Views/V2/V2VoiceButton.swift` (v2MainButtonDiameter, read by V2VoiceButton and V2NewChatButton)
-- Tests: `ConduitTests/V2SplitLayoutTests.swift` (testTheTabsStandInADuosStatusStripOnly; `ConduitTests/NeedsYouTests.swift` (testADuosStripCountsOtherChatsWaitsOnly))
+- Tests: `ConduitTests/V2SplitLayoutTests.swift` (testTheTabsStandInADuosStatusStripOnly), `ConduitTests/NeedsYouTests.swift` (testADuosStripCountsOtherChatsWaitsOnly)
 
 **Rulings**
 - The tabs stand in the strip whenever the window has one: a phone window whose safe area has a side inset of 72 pt or more on one side and none on the other (the Duo's is 84 pt). A landscape iPhone's sensor insets both sides, and an iPad or Mac window has none, so they keep the floating bar (Eric, 2026-11-07, #1945, picked from four mockups: option D, a tester's ask to put the bar under the wifi and battery).
