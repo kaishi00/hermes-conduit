@@ -409,7 +409,8 @@ struct V2ConversationScreen: View {
         .background { SystemBackSwipeGate(blocked: workstreamGoesBack != nil) }
         // A swipe back let go can leave the list's hidden bar over the
         // chat (a Bot Chat or room grown from its portrait, Eric
-        // 2026-11-06): the chat's title, Back and ⋯ come back.
+        // 2026-11-06): the chat's title, Back and ⋯ come back. So does a
+        // bar lost on a trip to another app or a resize (issue 3590).
         // With it, the probe that notes where each finger lands, for the
         // swipe home (one modifier: a second tipped the body past the
         // type checker's limit).

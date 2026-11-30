@@ -2221,6 +2221,63 @@ extension BotModeTests {
         keeper.removeFromSuperview()
     }
 
+    /// A chat's bar left hidden or faded while the app was away comes back
+    /// once the app is in front again, and after the page changes size; a
+    /// bar whose own view was left hidden comes back too (issue 3590: on a
+    /// Duo unfolded in landscape the list toggle, Back and ⋯ were gone
+    /// after a trip to another app until the view changed).
+    @MainActor
+    func testTheBarKeeperShowsTheBarAgainOnComingBackAndAfterAResize() {
+        let root = UIViewController()
+        let page = UIViewController()
+        let navigation = UINavigationController()
+        navigation.setViewControllers([root, page], animated: false)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = navigation
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        let keeper = NavigationBarKeeper.KeeperView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        page.view.addSubview(keeper)
+        keeper.layoutIfNeeded()
+        XCTAssertTrue(keeper.page === page)
+
+        func waitForTheBar(_ what: String) {
+            let shown = expectation(description: what)
+            func poll(_ triesLeft: Int) {
+                let bar = navigation.navigationBar
+                if !navigation.isNavigationBarHidden, !bar.isHidden, bar.alpha == 1 { return shown.fulfill() }
+                guard triesLeft > 0 else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { poll(triesLeft - 1) }
+            }
+            poll(100)
+            wait(for: [shown], timeout: 3)
+        }
+
+        // Back from another app with the bar faded out.
+        navigation.navigationBar.alpha = 0
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        waitForTheBar("the bar is back on coming back")
+
+        // Unfolded or turned: the page lays out at a new size.
+        navigation.setNavigationBarHidden(true, animated: false)
+        keeper.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
+        keeper.layoutIfNeeded()
+        waitForTheBar("the bar is back after a resize")
+
+        // The bar's own view left hidden while the stack says it shows.
+        navigation.navigationBar.isHidden = true
+        keeper.restoreBar(.cameBack)
+        XCTAssertFalse(navigation.navigationBar.isHidden)
+
+        // Another screen on top: its bar is its own, whatever the return.
+        navigation.pushViewController(UIViewController(), animated: false)
+        navigation.navigationBar.alpha = 0
+        keeper.restoreBar(.cameBack)
+        XCTAssertEqual(navigation.navigationBar.alpha, 0)
+        keeper.removeFromSuperview()
+    }
+
     /// Bots Home's voice button lists the shown bots to call, the one that
     /// talked last first, ties in roster order (Eric 2026-11-03).
     func testBotsHomesVoiceButtonListsTheBotUsedLastFirst() {
