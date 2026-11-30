@@ -171,6 +171,10 @@ struct V2ConversationScreen: View {
     /// The Bot Chat's Work panel: beside the chat on a window with room,
     /// else a sheet.
     @State private var workPanelOpen = false
+    /// Waits in other chats, read for the Needs you button a Duo's status
+    /// strip shows in a pushed chat (issue 3593); 0 elsewhere.
+    @State private var stripWaits = 0
+    @State private var showsNeedsYou = false
     /// Which Bot Chat or workstream the screen showed last, so going from
     /// one to the other slides (`BotChatSwap`).
     @State private var shownChat = BotChatSwap.Shown()
@@ -202,6 +206,12 @@ struct V2ConversationScreen: View {
     /// a panel in the other (issue 3593). The shell's reading, once it has
     /// set the list aside and this screen spans its width.
     private var foldHalves: WindowFold.Halves? { shell.foldHalves }
+    /// A Duo's outer screen, this chat pushed over its tab: the toolbar
+    /// stands in the status strip in the tabs' place (issue 3593).
+    private var showsStripNeedsYouSlot: Bool {
+        shell.hasStatusStrip && !shell.isSplit && shell.isTabActive && appState.offersNeedsYouList
+    }
+
     /// How far the title moves from the bar's centre to the chat's half,
     /// half open as a book with a panel beside the chat; 0 otherwise.
     private var titleFoldShift: CGFloat {
@@ -421,6 +431,10 @@ struct V2ConversationScreen: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbarItems }
+        // On a Duo's outer screen the tabs give way to a pushed chat's own
+        // toolbar in the status strip: Needs you stays one tap away there
+        // (issue 3593, mockup C). Only a change of the count redraws.
+        .modifier(StripNeedsYou(slot: showsStripNeedsYouSlot, waits: $stripWaits, showsList: $showsNeedsYou))
         // The bot's overview and Edit Bot cover the chat too, and a room's
         // settings, info, picture picker and disband prompt cover the room
         // (issue 2064).
@@ -696,6 +710,38 @@ struct V2ConversationScreen: View {
     /// Motion.
     private var slidesBetweenChats: Bool { !shell.isSplit && !reduceMotion }
 
+    /// Needs you in a Duo's status strip, under the chat's menu. iOS keeps
+    /// a trailing item at the bar's top unless it asks for the strip
+    /// (the simulator, 2026-11-30): it does from iOS 27.1, the strip's
+    /// own.
+    @ToolbarContentBuilder
+    private var stripNeedsYouItem: some ToolbarContent {
+        if #available(iOS 27.1, *) {
+            stripNeedsYouToolbarItem.axisBehavior(.verticalPreferred)
+        } else {
+            stripNeedsYouToolbarItem
+        }
+    }
+
+    private var stripNeedsYouToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                Haptics.selection()
+                showsNeedsYou = true
+            } label: {
+                Image(systemName: "exclamationmark.bubble")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 40, height: 40)
+                    .overlay(alignment: .topTrailing) { NeedsYouCountBadge(count: stripWaits).accessibilityHidden(true) }
+                    .modifier(V2PreGlassToolbarControl())
+            }
+            .accessibilityLabel(AppLocalization.string("Needs you"))
+            .accessibilityValue(AppLocalization.string("\(Int(stripWaits)) more waiting"))
+            .accessibilityIdentifier("conversation.stripNeedsYou")
+        }
+    }
+
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
         if workstreamGoesBack != nil {
@@ -846,6 +892,12 @@ struct V2ConversationScreen: View {
                 )
             }
         }
+        // Waits in other chats, on a Duo's outer screen where the tabs and
+        // their lists give way to this chat's toolbar (issue 3593). The
+        // open chat's own wait is on screen, so it doesn't count.
+        if stripWaits > 0, appState.botChatComingOverAnother == nil {
+            stripNeedsYouItem
+        }
         // Artifacts beside the chat, on a window with room for both.
         if fitsSidePanel, appState.activeRoomSurface == nil {
             ToolbarItem(placement: .topBarTrailing) {
@@ -871,6 +923,46 @@ struct V2ConversationScreen: View {
                 .accessibilityIdentifier("conversation.sidePanelToggle")
             }
         }
+    }
+}
+
+/// The count of waits in other chats for the Needs you button a Duo's
+/// status strip shows in a pushed chat, and the list it opens (issue
+/// 3593). Its own modifier: the chat's chain is long enough already for
+/// the type checker.
+struct StripNeedsYou: ViewModifier {
+    @EnvironmentObject private var appState: AppState
+    let slot: Bool
+    @Binding var waits: Int
+    @Binding var showsList: Bool
+
+    func body(content: Content) -> some View {
+        content
+            // A @Published publisher fires before the store holds the new
+            // list: read it on the next turn of the main queue, once it does.
+            .onReceive(appState.needsYou.$items.combineLatest(appState.needsYou.$otherDashboards).receive(on: DispatchQueue.main)) { _ in read() }
+            .onChange(of: appState.activeSessionId) { read() }
+            // A room takes the chat's place without changing the open chat:
+            // its wait is on screen while it's open.
+            .onChange(of: appState.activeRoomSurface?.room.roomID) { read() }
+            .onChange(of: slot) { read() }
+            .sheet(isPresented: $showsList) {
+                NeedsYouSheet(store: appState.needsYou)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    .environmentObject(appState)
+            }
+    }
+
+    private func read() {
+        let count = Self.count(slot: slot, waits: appState.needsYou.everyItem) { appState.isOpenChat($0) }
+        if waits != count { waits = count }
+    }
+
+    /// Waits the button counts: every one but the open chat's, whose card
+    /// is on screen, and none without a strip to hold the button.
+    static func count(slot: Bool, waits: [NeedsYouItem], isOpen: (NeedsYouItem) -> Bool) -> Int {
+        slot ? waits.filter { !isOpen($0) }.count : 0
     }
 }
 
