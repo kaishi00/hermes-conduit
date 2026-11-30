@@ -127,8 +127,9 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   smoke saves, restore only, since 2026-11-20: clean, two of three UI shards
   outran 1800 s beside the other nightly jobs) restore the newest matching entry before
   building (from the same runner
-  image if there is one, otherwise from any image with the same Xcode build,
-  which happens while GitHub rolls out a new image), so a PR recompiles only
+  image if there is one, otherwise a push build from any image with the same
+  Xcode build, which happens while GitHub rolls out a new image; a build
+  saved before the per-base layout is reached from the same image only), so a PR recompiles only
   what it changed since its own last build or, on its first run, main's latest merge. Xcode trusts a restored build only when each input's file
   info matches exactly, and a fresh checkout stamps every file with the clone
   time, so `ci-build-for-testing.sh` first gives every tracked file (and the

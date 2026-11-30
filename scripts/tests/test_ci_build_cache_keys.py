@@ -121,7 +121,25 @@ class CacheKeyTests(unittest.TestCase):
             f"dd-v1-full-{X}-push-{IMG}-\n"
             f"dd-v1-full-{X}-push-\n"
             "RESTORE_KEYS\n"
-            f"legacy-keys=dd-v1-full-{X}-{IMG}-\n", text)
+            "legacy-keys<<LEGACY_KEYS\n"
+            f"dd-v1-full-{X}-{IMG}-\n"
+            "LEGACY_KEYS\n", text)
+
+    def test_no_old_layout_key_matches_a_new_layout_build(self):
+        """The old any-image prefix would match every new-layout entry, a PR's
+        builds on other bases among them, so it is left out (DeepSeek on #3565)."""
+        other, _ = keys.cache_keys("full", X, IMG, "pull_request", "m1", "base1")
+        push, _ = keys.cache_keys("full", X, IMG, "push", "s1")
+        for prefix in keys.legacy_keys("full", X, IMG, "pull_request"):
+            self.assertFalse(other.startswith(prefix) or push.startswith(prefix), prefix)
+
+    def test_a_missing_image_warns(self):
+        import contextlib, io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, keys.main(["--kind", "full", "--xcode", X, "--event", "push",
+                                           "--sha", "s1"]))
+        self.assertIn("::warning::no runner image given", err.getvalue())
 
 
 if __name__ == "__main__":
