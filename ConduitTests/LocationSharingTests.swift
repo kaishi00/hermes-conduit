@@ -859,6 +859,21 @@ extension NotificationE2ETests {
         XCTAssertTrue(otherPass.hasUnsent, "Sharing is bound to another dashboard: its queue stays")
     }
 
+    /// Issue 3517: the pass's writes carry its Cookie and no Origin, which
+    /// the gateway's Webapp refuses unless it's webapp.public_url (#3516).
+    func testAHostPassWriteCarriesItsCookieAndNoOrigin() throws {
+        let pass = LocationHostPass(
+            dashboardID: UUID(), baseURL: "https://one.example", headers: ["Cookie": "session=s"], expiresAt: nil, savedAt: Date()
+        )
+        let request = try LocationHostClient.makeRequest(pass: pass, path: "\(LocationHostClient.base)/update", method: "POST", body: ["lat": 1])
+        XCTAssertEqual(request.url?.absoluteString, "https://one.example\(LocationHostClient.base)/update")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "session=s")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Origin"))
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertThrowsError(try LocationHostClient.makeRequest(pass: pass, path: "@other.example/x", method: "POST", body: nil))
+    }
+
     /// A host pass read during a connect is kept only while nothing signed
     /// the dashboard out or moved the binding (issue 2562).
     @MainActor

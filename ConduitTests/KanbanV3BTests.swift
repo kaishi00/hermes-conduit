@@ -1026,6 +1026,22 @@ final class KanbanV3BTests: XCTestCase {
         XCTAssertEqual(groups[2].tasks.map(\.id), ["c"])
     }
 
+    /// Issue 3585: the grouped lane's reorder order carries each group's
+    /// header, so a lone card reassigned between groups changes the order.
+    func testTheGroupedRunningLanesOrderChangesWhenALoneCardMovesGroup() {
+        let before = KanbanRunningGroupPolicy.flatOrder(for: [
+            makeTask(id: "a", assignee: "coder"),
+            makeTask(id: "b", assignee: "reviewer"),
+        ])
+        XCTAssertEqual(before, ["group:coder", "a", "group:reviewer", "b"])
+        let after = KanbanRunningGroupPolicy.flatOrder(for: [
+            makeTask(id: "a", assignee: "reviewer"),
+            makeTask(id: "b", assignee: "reviewer"),
+        ])
+        XCTAssertEqual(after, ["group:reviewer", "a", "b"])
+        XCTAssertNotEqual(before, after)
+    }
+
     func testGroupingDeterministicCaseInsensitiveOrderWithTieBreak() {
         let tasks = [
             makeTask(id: "1", assignee: "B"),

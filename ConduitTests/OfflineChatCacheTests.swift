@@ -1091,6 +1091,26 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(rows.unsavedReplySpeed)
     }
 
+    /// Issue 3560: the Context sheet's Prompt cache row hides under a saved
+    /// copy of another chat, as Reply speed does.
+    func testASavedCopyOfAnotherChatShowsNoPromptCache() throws {
+        let (live, _, _) = makeAppState()
+        live.activeSessionId = "live-b"
+        live.updateChatRuntimeState { $0.promptCacheWarmUntil = 1_900_000_000 }
+        XCTAssertNil(live.savedCopyScrollSessionKey)
+        XCTAssertEqual(live.promptCacheWarmUntilOnScreen, 1_900_000_000, "the open chat's own deadline shows")
+
+        let (appState, store, dashboard) = makeAppState()
+        seedCopy(store, dashboard: dashboard)
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        appState.activeSessionId = "live-b"
+        // Set after the switch, which clears the chat left's deadline.
+        appState.updateChatRuntimeState { $0.promptCacheWarmUntil = 1_900_000_000 }
+        XCTAssertNotNil(appState.savedCopyScrollSessionKey, "The copy is drawn under its own key")
+        XCTAssertEqual(appState.chatRuntimeState.promptCacheWarmUntil, 1_900_000_000)
+        XCTAssertNil(appState.promptCacheWarmUntilOnScreen)
+    }
+
     /// While Hermes is on its way the copy reads as the chat and takes a
     /// message to send once the chat is ready. Only a real offline state
     /// calls it a copy.

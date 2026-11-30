@@ -37,4 +37,10 @@ extension AppState {
         guard let speeds = openChatReplySpeeds, speeds.chatID == activeSessionId else { return nil }
         return speeds
     }
+
+    /// The Context sheet's Prompt cache deadline: the open chat's, none
+    /// while a saved copy of another chat is on screen (#3550, issue 3560).
+    var promptCacheWarmUntilOnScreen: Double? {
+        savedCopyScrollSessionKey == nil ? chatRuntimeState.promptCacheWarmUntil : nil
+    }
 }

@@ -321,6 +321,13 @@ enum KanbanRunningGroupPolicy {
         lane == "running" && enabled
     }
 
+    /// The grouped Running lane's reorder order: each group's header, then
+    /// its cards, so a card reassigned to another group, even one that ends
+    /// its group, glides there (issue 3585).
+    static func flatOrder(for tasks: [KanbanTask]) -> [String] {
+        group(tasks).flatMap { ["group:" + $0.id] + $0.tasks.map(\.id) }
+    }
+
     static func group(_ tasks: [KanbanTask]) -> [Group] {
         var buckets: [String: [KanbanTask]] = [:]
         for task in tasks {
