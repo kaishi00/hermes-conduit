@@ -4130,7 +4130,8 @@ enum MarkdownParser {
         let open: String, close: String
         if trimmed.hasPrefix("$$") { (open, close) = ("$$", "$$") } else if trimmed.hasPrefix("\\[") { (open, close) = ("\\[", "\\]") } else { return nil }
         let first = String(trimmed.dropFirst(open.count))
-        guard !first.contains(close), !first.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        // A line of only dollars (`$$$`) opens nothing, as singleLineMath reads it.
+        guard !first.contains(close), !first.allSatisfy({ $0 == "$" || $0.isWhitespace }) else { return nil }
         // The close is looked for in the next `mathBlockLookahead` lines, so
         // a reply of thousands of `$$x` lines doesn't parse in n² time.
         var next = index + 1

@@ -86,14 +86,32 @@ enum InlineMathMarks {
     /// stays as written, so no reply makes a picture too large to draw.
     static let maximumLength = 600
 
-    /// The address of each Markdown link in `text`, `[…](here)`.
+    /// The link addresses in `text`, where a `$` is never a formula.
     static func linkDestinations(in text: String) -> [NSRange] {
-        guard text.contains("]("), let pattern = linkDestinationPattern else { return [] }
-        return pattern.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map {
-            NSRange(location: $0.range.location + 1, length: $0.range.length - 1)
+        let whole = NSRange(location: 0, length: (text as NSString).length)
+        var found: [NSRange] = []
+        if text.contains("]("), let pattern = linkDestinationPattern {
+            found += pattern.matches(in: text, range: whole).map {
+                NSRange(location: $0.range.location + 1, length: $0.range.length - 1)
+            }
         }
+        // A reference definition's line, an autolink's `<…>` and a bare web
+        // address are link addresses too (desktop's replyMath.ts).
+        if text.contains("]:"), let pattern = referenceDefinitionPattern {
+            found += pattern.matches(in: text, range: whole).map(\.range)
+        }
+        if text.contains("<"), let pattern = autolinkPattern {
+            found += pattern.matches(in: text, range: whole).map(\.range)
+        }
+        if text.contains("://") || text.contains("www."), let pattern = bareAddressPattern {
+            found += pattern.matches(in: text, range: whole).map(\.range)
+        }
+        return found
     }
     private static let linkDestinationPattern = try? NSRegularExpression(pattern: #"\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
+    private static let referenceDefinitionPattern = try? NSRegularExpression(pattern: #"^ {0,3}\[[^\]\n]+\]:[^\n]*"#, options: .anchorsMatchLines)
+    private static let autolinkPattern = try? NSRegularExpression(pattern: #"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>"#)
+    private static let bareAddressPattern = try? NSRegularExpression(pattern: #"\b(?:https?://|www\.)[^\s<]*"#)
 
     /// The formulas in `text`, outside its code spans and link addresses, at
     /// most `maximum`.
