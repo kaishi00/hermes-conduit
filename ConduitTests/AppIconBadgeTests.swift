@@ -69,3 +69,14 @@ extension NotificationCopyTests {
         XCTAssertNil(AppIconBadge.chat(userInfo: [:], mode: .chats))
     }
 }
+
+extension NotificationCopyTests {
+    func testBadgeReadsAListedChatAsReadOnlyWhenEveryRowOfItIs() {
+        // Issue 3480: the same rule for the list on screen and another combined dashboard's chats read in place.
+        let chat = AppIconBadge.Chat(ids: ["s1", "stored1"], waits: false)
+        XCTAssertTrue(AppIconBadge.isRead(chat, rows: [(ids: ["stored1"], unread: false), (ids: ["s9"], unread: true)]))
+        XCTAssertFalse(AppIconBadge.isRead(chat, rows: [(ids: ["s1"], unread: false), (ids: ["stored1"], unread: true)]))
+        XCTAssertFalse(AppIconBadge.isRead(chat, rows: [(ids: ["s9"], unread: false)]), "a chat no row lists stays counted")
+        XCTAssertFalse(AppIconBadge.isRead(chat, rows: []))
+    }
+}

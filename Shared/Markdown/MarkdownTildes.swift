@@ -60,6 +60,12 @@ enum MarkdownTildes {
                 var end = index
                 var depth = 0
                 while end < characters.count, !characters[end].isWhitespace, characters[end] != "<" {
+                    // An escaped `\(` or `\)` is the address's own, never a
+                    // bracket that opens or closes (issue 3557).
+                    if characters[end] == "\\", end + 1 < characters.count, !characters[end + 1].isWhitespace {
+                        end += 2
+                        continue
+                    }
                     if characters[end] == "(" { depth += 1 }
                     if characters[end] == ")" {
                         if depth == 0 { break }
@@ -83,8 +89,8 @@ enum MarkdownTildes {
     }
 
     /// Whether a bare address the parser links starts here: the `://`
-    /// after a scheme (`https://example.com/~me`), or `www.` at the start
-    /// of a word.
+    /// after `http`, `https` or `ftp` (`https://example.com/~me`), the only
+    /// schemes it links bare (issue 3557), or `www.` at the start of a word.
     private static func bareLinkFollows(_ characters: [Character], at index: Int) -> Bool {
         func matches(_ text: String) -> Bool {
             let mark = Array(text)
@@ -92,12 +98,15 @@ enum MarkdownTildes {
         }
         if characters[index] == ":" {
             guard index > 0, matches("://") else { return false }
-            let before = characters[index - 1]
-            return before.isASCII && before.isLetter
+            var start = index
+            while start > 0, characters[start - 1].isASCII, characters[start - 1].isLetter { start -= 1 }
+            return Self.bareSchemes.contains(String(characters[start..<index]).lowercased())
         }
         guard matches("www.") else { return false }
         return index == 0 || characters[index - 1].isWhitespace || "(*_".contains(characters[index - 1])
     }
+
+    private static let bareSchemes: Set<String> = ["http", "https", "ftp"]
 
     private static func runLength(of mark: Character, in characters: [Character], from start: Int) -> Int {
         var end = start
@@ -119,7 +128,7 @@ enum MarkdownTildes {
     }
 
     /// Just past an autolink: `<https://example.com/~me>` (a scheme of a
-    /// letter then one or more letters, digits, `+`, `.` or `-`, a colon,
+    /// letter then 1 to 31 letters, digits, `+`, `.` or `-`, a colon,
     /// then no spaces or `<`) or `<kei~chan@example.com>` (an address with
     /// no spaces), both as CommonMark reads them.
     private static func autolinkEnd(in characters: [Character], from start: Int) -> Int? {
@@ -132,7 +141,8 @@ enum MarkdownTildes {
         let inside = characters[(start + 1)..<close]
         if let colon = inside.firstIndex(of: ":") {
             let scheme = inside[inside.startIndex..<colon]
-            if scheme.count >= 2, let first = scheme.first, first.isASCII, first.isLetter,
+            // CommonMark's scheme is 2 to 32 characters (issue 3557).
+            if scheme.count >= 2, scheme.count <= 32, let first = scheme.first, first.isASCII, first.isLetter,
                scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }) {
                 return close + 1
             }

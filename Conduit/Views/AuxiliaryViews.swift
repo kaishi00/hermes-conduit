@@ -4847,94 +4847,101 @@ private struct NotificationsSettingsDetail: View {
                         Text("Checking compatibility…")
                             .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
-                    } else if notifications.relayForgotRegistration {
-                        // The relay answers but no longer knows this iPhone:
-                        // not "couldn't reach", which reads as an outage.
-                        Text(verbatim: PushNotificationService.relayForgotRegistrationNotice)
-                            .scaledFont(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else if let meta = notifications.relayMeta {
-                        compatibilityRow(
-                            title: AppLocalization.string("Push relay", table: .settings),
-                            version: meta.version,
-                            mark: meta.supportsDecisionCards ? .supported : .updateNeeded,
-                            detail: meta.supportsDecisionCards
-                                ? AppLocalization.string("Supports decision cards", table: .settings)
-                                : AppLocalization.string("Decision cards need a relay update", table: .settings)
-                        )
-                        let pairings = NotificationDashboardPairings(
-                            gateways: meta.gateways,
-                            activeDashboardID: appState.activeDashboardID,
-                            savedDashboardIDs: appState.savedDashboardRegistry.dashboards.map(\.id),
-                            activeDashboardGatewayIDs: appState.activeDashboardRelayGatewayIDs
-                        )
-                        // Without a selected dashboard there is nothing to
-                        // pair yet (and `pairings` is empty); the pairing
-                        // section says to connect.
-                        if pairings.thisDashboard.isEmpty, appState.activeDashboardID != nil {
-                            compatibilityRow(
-                                title: AppLocalization.string("Not paired", table: .settings),
-                                version: nil,
-                                mark: .actionNeeded,
-                                detail: appState.notifierPlugin.reports("pairing")
-                                    ? AppLocalization.string("Notifications from this dashboard don't reach this iPhone yet. Pair it below.", table: .settings)
-                                    : AppLocalization.string("Notifications from this dashboard don't reach this iPhone yet. Create a pairing code below.", table: .settings)
-                            )
-                        }
-                        ForEach(pairings.thisDashboard) { gateway in
-                            gatewayRow(gateway)
-                        }
-                        if notifications.canRotateEncryptionKeys(gatewayIDs: pairings.thisDashboard.map(\.id)) {
-                            Button {
-                                notifications.requestEncryptionKeyRotation()
-                                Task { await appState.provisionNotificationEncryptionNow() }
-                            } label: {
-                                Label(AppLocalization.string("Rotate encryption keys", table: .settings), systemImage: "arrow.triangle.2.circlepath")
-                            }
-                            .scaledFont(.footnote)
-                            // A tap while keys are being set up would only
-                            // wait for the next connect.
-                            .disabled(notifications.isProvisioningEncryption)
-                            Text("Conduit gives this dashboard's hosts new keys by itself every 7 days. The old keys still open notifications already on their way for 7 days.")
-                                .scaledFont(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        // One host, one set of commands, however many of its
-                        // pairings are behind. The host row above already
-                        // offers them when the plugin itself reports it is
-                        // behind.
-                        // Not on a host that manages the plugin: it isn't
-                        // Conduit's to update there.
-                        if !appState.notifierPlugin.needsAttention,
-                           pairings.thisDashboard.contains(where: { Self.isOutdated($0) && !managesPairing($0) }) {
-                            pluginPageLink(AppLocalization.string("Update the Conduit plugin"))
-                        }
-                        ForEach(pairings.unscoped) { gateway in
-                            compatibilityRow(
-                                title: gateway.name,
-                                version: gateway.pluginVersion,
-                                mark: .actionNeeded,
-                                detail: AppLocalization.string("Paired before Conduit supported several dashboards, so its notifications can't be opened. Pair it again from the dashboard it belongs to.", table: .settings)
-                            )
-                        }
-                        if pairings.otherDashboardsCount > 0 {
-                            Text("\(pairings.otherDashboardsCount) more pairings belong to your other dashboards.")
-                                .scaledFont(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        if pairings.unrecognizedCount > 0 {
-                            Text("\(pairings.unrecognizedCount) more pairings don't match any dashboard saved on this iPhone.")
-                                .scaledFont(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    } else if notifications.relayMetaFetchFailed {
-                        Text("Couldn't reach the push relay to check compatibility.")
-                            .scaledFont(.footnote)
-                            .foregroundStyle(.secondary)
                     } else {
-                        Text("Compatibility unknown. Your relay predates version reporting; decision cards may not be available until it updates.")
-                            .scaledFont(.footnote)
-                            .foregroundStyle(.secondary)
+                        // The relay answers but no longer knows this iPhone: not
+                        // "couldn't reach", which reads as an outage. It sits above
+                        // the relay's rows and the pairings, which still show (issue 3502).
+                        if notifications.relayForgotRegistration {
+                            Text(verbatim: PushNotificationService.relayForgotRegistrationNotice)
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let meta = notifications.relayMeta {
+                            compatibilityRow(
+                                title: AppLocalization.string("Push relay", table: .settings),
+                                version: meta.version,
+                                mark: meta.supportsDecisionCards ? .supported : .updateNeeded,
+                                detail: meta.supportsDecisionCards
+                                    ? AppLocalization.string("Supports decision cards", table: .settings)
+                                    : AppLocalization.string("Decision cards need a relay update", table: .settings)
+                            )
+                            let pairings = NotificationDashboardPairings(
+                                gateways: meta.gateways,
+                                activeDashboardID: appState.activeDashboardID,
+                                savedDashboardIDs: appState.savedDashboardRegistry.dashboards.map(\.id),
+                                activeDashboardGatewayIDs: appState.activeDashboardRelayGatewayIDs
+                            )
+                            // Without a selected dashboard there is nothing to
+                            // pair yet (and `pairings` is empty); the pairing
+                            // section says to connect.
+                            if pairings.thisDashboard.isEmpty, appState.activeDashboardID != nil {
+                                compatibilityRow(
+                                    title: AppLocalization.string("Not paired", table: .settings),
+                                    version: nil,
+                                    mark: .actionNeeded,
+                                    detail: appState.notifierPlugin.reports("pairing")
+                                        ? AppLocalization.string("Notifications from this dashboard don't reach this iPhone yet. Pair it below.", table: .settings)
+                                        : AppLocalization.string("Notifications from this dashboard don't reach this iPhone yet. Create a pairing code below.", table: .settings)
+                                )
+                            }
+                            ForEach(pairings.thisDashboard) { gateway in
+                                gatewayRow(gateway)
+                            }
+                            if notifications.canRotateEncryptionKeys(gatewayIDs: pairings.thisDashboard.map(\.id)) {
+                                Button {
+                                    notifications.requestEncryptionKeyRotation()
+                                    Task { await appState.provisionNotificationEncryptionNow() }
+                                } label: {
+                                    Label(AppLocalization.string("Rotate encryption keys", table: .settings), systemImage: "arrow.triangle.2.circlepath")
+                                }
+                                .scaledFont(.footnote)
+                                // A tap while keys are being set up would only
+                                // wait for the next connect.
+                                .disabled(notifications.isProvisioningEncryption)
+                                Text("Conduit gives this dashboard's hosts new keys by itself every 7 days. The old keys still open notifications already on their way for 7 days.")
+                                    .scaledFont(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            // One host, one set of commands, however many of its
+                            // pairings are behind. The host row above already
+                            // offers them when the plugin itself reports it is
+                            // behind.
+                            // Not on a host that manages the plugin: it isn't
+                            // Conduit's to update there.
+                            if !appState.notifierPlugin.needsAttention,
+                               pairings.thisDashboard.contains(where: { Self.isOutdated($0) && !managesPairing($0) }) {
+                                pluginPageLink(AppLocalization.string("Update the Conduit plugin"))
+                            }
+                            ForEach(pairings.unscoped) { gateway in
+                                compatibilityRow(
+                                    title: gateway.name,
+                                    version: gateway.pluginVersion,
+                                    mark: .actionNeeded,
+                                    detail: AppLocalization.string("Paired before Conduit supported several dashboards, so its notifications can't be opened. Pair it again from the dashboard it belongs to.", table: .settings)
+                                )
+                            }
+                            if pairings.otherDashboardsCount > 0 {
+                                Text("\(pairings.otherDashboardsCount) more pairings belong to your other dashboards.")
+                                    .scaledFont(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if pairings.unrecognizedCount > 0 {
+                                Text("\(pairings.unrecognizedCount) more pairings don't match any dashboard saved on this iPhone.")
+                                    .scaledFont(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else if notifications.relayForgotRegistration {
+                            // The notice above says it.
+                            EmptyView()
+                        } else if notifications.relayMetaFetchFailed {
+                            Text("Couldn't reach the push relay to check compatibility.")
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Compatibility unknown. Your relay predates version reporting; decision cards may not be available until it updates.")
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .task {

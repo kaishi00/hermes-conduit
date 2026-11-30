@@ -1680,6 +1680,13 @@ final class HermesClient: ObservableObject {
         // The same socket, so the same server and the same fences.
         speaksSessionAuthority = predecessor.speaksSessionAuthority
         sendsChangeEvents = predecessor.sendsChangeEvents
+        // What this gateway refused, it refuses on this socket too, so no send pays the refused round trip
+        // again after a profile switch (issue 3538).
+        gatewayRefusesQueueVerbProfile = predecessor.gatewayRefusesQueueVerbProfile
+        gatewayRefusesVoiceTurn = predecessor.gatewayRefusesVoiceTurn
+        gatewayRefusesTitlePreview = predecessor.gatewayRefusesTitlePreview
+        gatewayRefusesQueued = predecessor.gatewayRefusesQueued
+        gatewayRefusesHiddenPrompts = predecessor.gatewayRefusesHiddenPrompts
         executionGenerations.merge(predecessor.executionGenerations) { mine, _ in mine }
         sessionRevisions.merge(predecessor.sessionRevisions) { mine, _ in mine }
         sessionProfiles.merge(predecessor.sessionProfiles) { mine, _ in mine }

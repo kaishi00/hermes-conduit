@@ -91,4 +91,16 @@ final class ChatKanbanTasksTests: XCTestCase {
         XCTAssertTrue(finished.settled)
         XCTAssertFalse(finished.working)
     }
+
+    /// #3509: the background-work line keeps reading while something runs,
+    /// and a side that never answered gets a minute (reads at 0, 15, 30, 45
+    /// and 60 s) after the line settles, not 45 s.
+    func testTheLineReadsForAMinuteWhileASideHasntAnswered() {
+        XCTAssertTrue(ChatKanbanTasks.shouldKeepReading(settled: false, unanswered: false, failedRounds: 0))
+        XCTAssertTrue(ChatKanbanTasks.shouldKeepReading(settled: false, unanswered: true, failedRounds: 9))
+        XCTAssertFalse(ChatKanbanTasks.shouldKeepReading(settled: true, unanswered: false, failedRounds: 1))
+        let rounds = (1...10).filter { ChatKanbanTasks.shouldKeepReading(settled: true, unanswered: true, failedRounds: $0) }
+        XCTAssertEqual(rounds, [1, 2, 3, 4])
+        XCTAssertEqual(Double(rounds.count) * 15, 60, "four waits of 15 s after the first read reach the read at 60 s")
+    }
 }
