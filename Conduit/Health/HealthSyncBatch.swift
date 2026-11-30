@@ -60,6 +60,8 @@ enum HealthEventKind: String {
     case sample
     /// A logged day of a period (plugin 0.208.0+).
     case cycle
+    /// A logged symptom or other entry (HealthRecord, plugin 0.213.0+).
+    case record
 }
 
 /// A workout, a sleep stage segment, a logged day of a period or a raw
@@ -78,7 +80,8 @@ struct HealthEvent: Equatable {
     /// Whether the host keeps this one. A newer plugin leaves the others
     /// out on its own; an older one refused the whole batch over one.
     var fitsHost: Bool {
-        end >= start && end.timeIntervalSince(start) <= HealthSyncLimits.longestEvent
+        end >= start && end.timeIntervalSince(start)
+            <= (kind == .record ? HealthSyncLimits.longestRecord : HealthSyncLimits.longestEvent)
     }
 }
 

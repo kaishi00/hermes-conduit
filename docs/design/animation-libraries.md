@@ -144,20 +144,27 @@ it, it's unmaintained, or its license doesn't fit.
 - **Panels**: the glass island collapsing (Ctrl+\), the Work card, docked
   chats, sheets and over-window panes appear and vanish at once today because
   CSS can't animate an unmount. `AnimatePresence` with one shared panel spring.
-- **Lists that reorder**: the Bots sidebar and rail faces when a bot starts
-  working or a group chat moves up, Needs you cards arriving and leaving,
-  Kanban cards changing column. Motion `layout` makes a move readable instead
-  of a jump.
+- **Lists that reorder**: built in desktop#881 with no library
+  (`state/listMotion.ts`, a small FLIP on the Web Animations API, as the
+  panels did): the Bots sidebar and rail faces when a bot starts working or a
+  group chat moves up, a chat moving up in Chats, Needs you cards easing in
+  as they arrive and out once answered, Kanban cards gliding to another
+  column. Rows carry `data-motion-key`; only transform and opacity move, a
+  move under way carries on from where it is, and nothing moves on a list's
+  first draw or under Reduce Motion. The phone's lists glide with
+  `reorderMotion` (`Conduit/Theme.swift`): Chats (still while it scrolls),
+  Bots Home's portraits and group chats, and the Needs you sheet. A phone
+  Kanban card leaves one lane and arrives in the other rather than gliding
+  across, since each lane scrolls by itself.
 - **Working indicators**: the work ring (`.work-ring`) and the background-work
   sweep (`.bot-side-working`) in `styles/app.css`, the streaming reply mark
   (`reply-breath`), and the rail's reconnecting mark. A small thinking orb
   could replace the sweep and the breathing mark, with the state named for
   screen readers.
-- **Call orb**: `.voice-call-orb` is a CSS circle that pulses and scales,
-  while the phone's call orb is the liquid glass shader in
-  `Conduit/Views/LiquidOrb/`. The same shader's editor runs on the web, so
-  porting it to WebGL gives the desktop the phone's orb. That is a better
-  match than thinking-orbs for calls.
+- **Call level**: the phone's V2 call screen draws level bars
+  (`V2CallLevelBars`), not the liquid glass orb, which only the legacy shell
+  still shows. The desktop's call bar draws the same bars (desktop#889), so
+  the two apps match; see the feature map entry A call's level bars.
 - **Spinners**: the `spin` keyframe is used in several places; one copied SVG
   spinner keeps them alike.
 

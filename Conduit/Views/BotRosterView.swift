@@ -591,7 +591,7 @@ struct BotRosterView: View {
         // Both grids sized for every match, so hidden faces match the rest.
         let sizedFor = found.count + foundHidden.count
         if !found.isEmpty {
-            BotPortraitGrid(items: found, sizedFor: sizedFor) { item in
+            BotPortraitGrid(items: found, sizedFor: sizedFor, moves: false) { item in
                 switch item.kind {
                 case .own(let bot):
                     portrait(bot, mixedKey: mixed ? item.id : nil, arranges: false)
@@ -603,7 +603,7 @@ struct BotRosterView: View {
             .rosterListRow(divider: false)
         }
         if !foundHidden.isEmpty {
-            BotPortraitGrid(bots: foundHidden, sizedFor: sizedFor) { portrait($0, arranges: false) }
+            BotPortraitGrid(bots: foundHidden, sizedFor: sizedFor, moves: false) { portrait($0, arranges: false) }
                 .opacity(0.6)
                 .rosterListRow(divider: false)
         }
@@ -749,7 +749,7 @@ struct BotRosterView: View {
                     if !rooms.isEmpty {
                         // Its group chats after its bots, as Group Chats
                         // draws them.
-                        BotRoomGrid(onDropAtEnd: { dragged in
+                        BotRoomGrid(order: rooms.map(\.roomID), onDropAtEnd: { dragged in
                             // Past its last room: after it, and filed here.
                             dropRoom(dragged, onto: nil)
                             if homeRooms.contains(where: { $0.roomID == dragged }) {
@@ -1992,7 +1992,7 @@ struct BotRosterView: View {
                     // So the last linked room's faces go when it does.
                     .modifier(HomeRoomLooksReader())
             } else {
-                BotRoomGrid(onDropAtEnd: { dropRoom($0, onto: nil) }) { homeRoomTiles }
+                BotRoomGrid(order: homeRooms.map(\.roomID), onDropAtEnd: { dropRoom($0, onto: nil) }) { homeRoomTiles }
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                     .padding(.bottom, 16)

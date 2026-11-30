@@ -1691,6 +1691,25 @@ struct V2ChatsView: View {
             displayedSessionsEmpty: displayed.isEmpty && contentRows.isEmpty,
             isLoadingList: appState.isLoadingChatList
         )
+        // The sections the list draws, worked out once: the rows read
+        // them, and so does the reorder motion's value, so the two can't
+        // drift apart.
+        let byProfile = layout.liveSections && appState.allProfilesGroupsByProfile
+        let profiles = byProfile ? profileGroups(sections) : []
+        let dashboards = byProfile ? combinedDashboardGroups(sections) : []
+        let dateGroups = byProfile ? [] : ChatListSection.byDate(sections.recent)
+        // Every row's id, section after section in the order the list
+        // draws them (rows a collapsed section or a profile's "Show more"
+        // hides included): a chat with a new message moving into Today,
+        // or a nest a new job lifted there, changes it even when its place
+        // among the recent roots didn't. In All by profile, profile-major.
+        let motionOrder = V2ChatsListItem.order(
+            byProfile
+                ? profiles.map(\.items) + dashboards.map(\.items)
+                : [sections.pinned] + dateGroups.map(\.nodes),
+            expanded: expanded,
+            scope: rowScope
+        )
         return List {
             if barStacked == false {
                 searchField
@@ -1760,14 +1779,14 @@ struct V2ChatsView: View {
                 .listRowSeparator(.hidden)
             }
 
-            if layout.liveSections && appState.allProfilesGroupsByProfile {
+            if byProfile {
                 // A section per profile, its pinned chats first; then a
                 // section per other combined dashboard's profile, under its
                 // badge.
-                ForEach(profileGroups(sections), id: \.profile) { group in
+                ForEach(profiles, id: \.profile) { group in
                     profileSection(group.profile, nodes: group.items, expanded: expanded)
                 }
-                ForEach(combinedDashboardGroups(sections), id: \.id) { group in
+                ForEach(dashboards, id: \.id) { group in
                     combinedDashboardSection(group.dashboardID, profile: group.profile, nodes: group.items, expanded: expanded)
                 }
             } else {
@@ -1776,7 +1795,7 @@ struct V2ChatsView: View {
                 }
 
                 if layout.liveSections {
-                    ForEach(ChatListSection.byDate(sections.recent)) { group in
+                    ForEach(dateGroups) { group in
                         collapsibleSection(group.section, nodes: group.nodes, expanded: expanded)
                     }
                 }
@@ -1808,6 +1827,8 @@ struct V2ChatsView: View {
         // Scrolling the list puts the keyboard away; the search stays.
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
+        // A chat with a new message glides up to its new place.
+        .reorderMotion(motionOrder, reduceMotion: reduceMotion, holds: listMoving || isSearching)
         // Right after launch the connection and the catalog publish many
         // times a second: a scroll draws them once it rests.
         .v2HoldsUpdatesWhileScrolling(updates)
@@ -2642,6 +2663,8 @@ struct V2ChatsView: View {
         // Scrolling the list puts the keyboard away; the search stays.
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
+        // Pinned chats glide when their order changes, as in Chats.
+        .reorderMotion(pinned.map(\.id), reduceMotion: reduceMotion, holds: listMoving || isSearching)
         .v2HoldsUpdatesWhileScrolling(updates)
         .modifier(V2SectionListRecovery(moving: $listMoving, generation: $listGeneration))
         .id(listGeneration)
@@ -2768,6 +2791,16 @@ struct V2ChatsListItem: Identifiable, Equatable {
     /// it sits at the top or in a nest, so moving between them is a move.
     /// `scope` leads every id: in All, the row's profile, since another
     /// profile can hold a chat with the same id (a cloned profile).
+    /// The ids of `groups`' rows, group after group, each as `items`
+    /// lists it: the value the list's reorder motion watches.
+    static func order(
+        _ groups: [[SessionNesting.Node]],
+        expanded: Set<String>,
+        scope: (SessionSummary) -> String = { _ in "" }
+    ) -> [String] {
+        groups.flatMap { items($0, expanded: expanded, scope: scope) }.map(\.id)
+    }
+
     static func items(
         _ nodes: [SessionNesting.Node],
         expanded: Set<String>,
