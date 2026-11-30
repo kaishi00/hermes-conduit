@@ -811,9 +811,11 @@ struct V2ConversationScreen: View {
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatNeedsSignIn)
                 // The bar spans the window: half open as a book beside a
                 // panel, the title centres on the chat's half instead of
-                // standing on the crease (issue 3593).
+                // standing on the crease (issue 3593). Padded, not offset:
+                // the bar takes taps only inside the item's own frame, so
+                // an offset title draws where it can't be tapped.
                 .frame(maxWidth: titleFoldShift == 0 ? nil : max(120, (foldHalves?.leading ?? 0) - 120))
-                .offset(x: titleFoldShift)
+                .padding(.trailing, -2 * titleFoldShift)
             }
         }
         // The big button does something else: a live call stays one
