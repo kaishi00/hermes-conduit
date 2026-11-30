@@ -938,7 +938,9 @@ struct StripNeedsYou: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onReceive(appState.needsYou.$items.combineLatest(appState.needsYou.$otherDashboards)) { _ in read() }
+            // A @Published publisher fires before the store holds the new
+            // list: read it on the next turn of the main queue, once it does.
+            .onReceive(appState.needsYou.$items.combineLatest(appState.needsYou.$otherDashboards).receive(on: DispatchQueue.main)) { _ in read() }
             .onChange(of: appState.activeSessionId) { read() }
             // A room takes the chat's place without changing the open chat:
             // its wait is on screen while it's open.
