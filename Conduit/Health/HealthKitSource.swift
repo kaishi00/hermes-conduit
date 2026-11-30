@@ -321,7 +321,8 @@ final class HealthKitDataSource: HealthDataSource {
         case .irregularHeartRhythmEvent: return "IrregularHeartRhythmEvent"
         case .hypertensionEvent: return "HypertensionEvent"
         case .sleepApneaEvent: return "SleepApneaEvent"
-        case .environmentalAudioExposureEvent: return "EnvironmentalAudioExposureEvent"
+        // Renamed from audioExposureEvent in iOS 14; the raw value kept the old name.
+        case .environmentalAudioExposureEvent: return "AudioExposureEvent"
         case .headphoneAudioExposureEvent: return "HeadphoneAudioExposureEvent"
         case .mindfulSession: return "MindfulSession"
         case .handwashingEvent: return "HandwashingEvent"
