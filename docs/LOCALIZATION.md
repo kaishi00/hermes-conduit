@@ -180,8 +180,8 @@ phone writes the chrome and the host sends the content: the title comes
 from the event type, or from the `title_label` the notifier plugin sends,
 joined with the chat's `session_title` and where the chat lives
 (`place`: its scheduled job, workstream or project, which the host sends
-as written), and the subtitle names the profile. How much of that shows is Show in notifications (Chat names until the
-user picks one): Generic keeps
+as written), and the subtitle names the profile. How much of that shows is Show in notifications (Chat names for a new
+registration): Generic keeps
 the generic title and body for the type; Chat names shows the title
 Conduit writes and the profile over the generic body; Full previews adds
 the host's own text as the body. A plaintext
