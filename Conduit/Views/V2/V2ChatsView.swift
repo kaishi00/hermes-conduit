@@ -3350,7 +3350,7 @@ struct V2ProjectRow: View {
                         V2StatusGlyph(status: .running)
                         Text("\(runningCount) running")
                             .scaledFont(.footnote.weight(.semibold))
-                            .foregroundStyle(Color.conduitAccent)
+                            .foregroundStyle(V2SessionStatus.running.color)
                     }
                 }
             }

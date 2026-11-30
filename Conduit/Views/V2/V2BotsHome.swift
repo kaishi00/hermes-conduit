@@ -1194,22 +1194,37 @@ enum BotPortraitStatus: Equatable {
         switch self {
         case .needsYou: return .orange
         // Running work is blue, as on its work cards (Eric 2026-11-20, design D).
-        case .working: return .blue
-        case .helping, .agents, .inRooms, .replying: return .conduitAccent
+        // A bot at work is the working blue, as its orb is; gold is for
+        // buttons (docs/design/animation-libraries.md, Eric 2026-11-29).
+        case .working, .replying: return .blue
+        case .helping, .agents, .inRooms: return .conduitAccent
         case .waitingOn, .idle: return .secondary
         }
     }
 
+    /// The orb a bot at work shows in place of a symbol: what its live
+    /// reply is doing, else working.
+    var orb: OrbState? {
+        switch self {
+        case .working: return .working
+        // Its reply waits on the person: the symbol, not a bot at work.
+        case .replying(let step) where ConduitOrb.waitsOnPerson(step): return nil
+        case .replying(let step): return step.map { ConduitOrb.state(for: $0) } ?? .composing
+        default: return nil
+        }
+    }
+
+    /// The pill's symbol; working and replying draw `orb` instead, unless
+    /// the reply waits on the person.
     var symbol: String? {
         switch self {
         case .needsYou: return "exclamationmark.circle.fill"
         case .helping: return "arrowshape.turn.up.left.fill"
-        case .working: return "arrow.triangle.2.circlepath"
         case .agents: return "person.2.fill"
         case .inRooms: return "bubble.left.and.bubble.right.fill"
         case .waitingOn: return "hourglass"
-        case .replying: return "ellipsis.bubble.fill"
-        case .idle: return nil
+        case .replying(let step) where ConduitOrb.waitsOnPerson(step): return "ellipsis.bubble.fill"
+        case .working, .replying, .idle: return nil
         }
     }
 }
@@ -1520,7 +1535,7 @@ struct BotPortraitCell<MenuContent: View>: View {
                 Haptics.light()
                 statusTapped(status)
             } label: {
-                BotStatusPill(status: status, onFace: onFace)
+                BotStatusPill(status: status, onFace: onFace, moving: isShown)
             }
             .alignmentGuide(.bottom) { onFace ? $0[VerticalAlignment.center] : $0[.bottom] }
             .buttonStyle(PressableButtonStyle())
@@ -1789,6 +1804,8 @@ struct BotStatusPill: View {
     /// On the face's lower edge (Eric, 2026-11-19, 1b): smaller, on an
     /// opaque ground so the face doesn't show through, its target the pill.
     var onFace = false
+    /// Whether Bots Home shows: a kept tab not showing holds the orb still.
+    var moving = true
 
     /// The ⓘ's words, which another combined dashboard's portrait shares.
     static var overviewTitle: String { AppLocalization.string("Overview", table: .bots) }
@@ -1798,7 +1815,10 @@ struct BotStatusPill: View {
 
     var body: some View {
         HStack(spacing: onFace ? 3 : 4) {
-            if let symbol = status.symbol {
+            if let orb = status.orb {
+                // What the bot is doing now, drawn rather than named by a symbol.
+                ConduitOrb(state: orb, displaySize: onFace ? 13 : 16, moving: moving)
+            } else if let symbol = status.symbol {
                 Image(systemName: symbol)
                     .scaledFont(.caption2.weight(.bold))
                     .accessibilityHidden(true)

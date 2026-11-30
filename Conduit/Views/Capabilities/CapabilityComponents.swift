@@ -382,16 +382,38 @@ enum CapabilityFormat {
 /// A section's one row while its list is read: a catalog that answers
 /// slowly says so rather than showing nothing.
 struct CapabilityLoadingRow: View {
+    /// How long a read runs before the row says it's slow, as on the desktop.
+    static let slowAfter: Duration = .seconds(10)
+    @State private var slow = false
+
     var body: some View {
+        // Hermes is looking its list up: a searching orb, and after a while
+        // that it's taking longer than usual (the Plugins catalog can take
+        // ten seconds or more; docs/design/animation-libraries.md, Eric
+        // 2026-11-29). The desktop's PageLoading says the same.
         HStack(spacing: 10) {
-            ProgressView()
-            Text("Loading…")
-                .scaledFont(.subheadline)
-                .foregroundStyle(.secondary)
+            ConduitOrb(state: .searching, displaySize: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Loading from Hermes…")
+                    .scaledFont(.subheadline)
+                    .foregroundStyle(.secondary)
+                if slow {
+                    Text("This is taking longer than usual.")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.tertiary)
+                        .transition(.opacity)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
+        .task {
+            // Gone before the time's up (the list answered): nothing to say.
+            guard (try? await Task.sleep(for: Self.slowAfter)) != nil, !Task.isCancelled else { return }
+            withAnimation(ConduitMotion.settle) { slow = true }
+        }
     }
 }
 

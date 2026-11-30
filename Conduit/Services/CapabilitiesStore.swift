@@ -75,6 +75,10 @@ final class CapabilitiesStore {
         /// The answer Settings keeps for the Conduit plugin's status too.
         static let plugins = AppState.KeptRoute.pluginsHub
         static let pluginCatalog = "/api/dashboard/plugins/catalog"
+        /// The Conduit plugin's copy of it (notifier#1166): built once and
+        /// kept on the host, with only the fields the apps read. A Hermes or
+        /// plugin without it answers 501 or no route, and Hermes' own is read.
+        static let keptPluginCatalog = "/api/plugins/conduit_push/plugin-catalog"
         /// Where the terminal toolset runs, for its page.
         static let terminalBackends = "/api/tools/terminal/backends"
 
@@ -145,6 +149,11 @@ final class CapabilitiesStore {
     /// The newest read of the catalog: only it clears the flag. Its own
     /// count, since a change bumps `pluginsEpoch` without a read.
     @ObservationIgnored private var pluginCatalogRead = 0
+    /// Bumped by a read and by a change to the catalog's installed flags: a
+    /// read asked before such a change no longer commits. Turning a plugin on
+    /// or off changes only the installed list (`pluginsEpoch`), so the
+    /// catalog read on its way still lands.
+    @ObservationIgnored private var pluginCatalogEpoch = 0
     /// The last read of the catalog failed: with none shown, the tab says
     /// so with Try Again rather than leaving the catalog out.
     private(set) var pluginCatalogFailed = false
@@ -1275,40 +1284,108 @@ final class CapabilitiesStore {
         let token = generation
         pluginsEpoch &+= 1
         let epoch = pluginsEpoch
+        pluginCatalogEpoch &+= 1
+        let catalogEpoch = pluginCatalogEpoch
         pluginCatalogRead &+= 1
         let catalogRead = pluginCatalogRead
         pluginCatalogLoading = true
         defer { if token == generation, catalogRead == pluginCatalogRead { pluginCatalogLoading = false } }
         async let hubResponse = read(scoped(KeptRoute.plugins), keptAs: KeptRoute.plugins, in: answers)
         // The same for every profile: kept once per dashboard.
-        async let catalogResponse = try? read(KeptRoute.pluginCatalog, keptAs: KeptRoute.pluginCatalog, in: dashboardAnswers)
+        async let catalogResponse = try? readPluginCatalog()
+        // The installed list shows as soon as Hermes lists it: the catalog
+        // (about 10 MB, ten seconds or more on a large host) follows on its
+        // own rather than holding it (Eric, 2026-11-29).
         do {
             let plugins = AgentPluginRow.list(from: try await hubResponse)
-            let catalog = await catalogResponse
-            if token == generation, catalogRead == pluginCatalogRead, !Task.isCancelled {
-                if catalog != nil { pluginCatalogFailed = false } else if epoch == pluginsEpoch { pluginCatalogFailed = true }
+            if token == generation, epoch == pluginsEpoch {
+                self.plugins = plugins
+                pluginsError = nil
+                showsKept.remove(.plugins)
+                pluginsLoaded = true
             }
-            guard token == generation, epoch == pluginsEpoch else { return }
-            self.plugins = plugins
-            // A catalog read that fails keeps the catalog shown: a kept one
-            // asks again when the tab next shows.
-            if let catalog {
-                pluginCatalog = PluginCatalogEntry.list(from: catalog)
-                showsKept.remove(.pluginCatalog)
-            }
-            pluginsError = nil
-            showsKept.remove(.plugins)
         } catch {
-            let catalog = await catalogResponse
-            if token == generation, catalogRead == pluginCatalogRead, !Task.isCancelled {
-                if catalog != nil { pluginCatalogFailed = false } else if epoch == pluginsEpoch { pluginCatalogFailed = true }
-            }
             // A read cut off by leaving the tab isn't a failure: the tab
             // asks again when it next shows, as the Connectors tab does.
-            guard token == generation, epoch == pluginsEpoch, !(error is CancellationError) else { return }
-            pluginsError = UserFacingError.message(for: error)
+            if token == generation, epoch == pluginsEpoch, !(error is CancellationError) {
+                pluginsError = UserFacingError.message(for: error)
+                pluginsLoaded = true
+            }
         }
-        pluginsLoaded = true
+        let catalog = await catalogResponse
+        if token == generation, catalogRead == pluginCatalogRead, !Task.isCancelled {
+            if catalog != nil { pluginCatalogFailed = false } else if catalogEpoch == pluginCatalogEpoch { pluginCatalogFailed = true }
+        }
+        guard token == generation, catalogEpoch == pluginCatalogEpoch else { return }
+        // A catalog read that fails keeps the catalog shown: a kept one
+        // asks again when the tab next shows.
+        if let catalog {
+            pluginCatalog = PluginCatalogEntry.list(from: catalog)
+            showsKept.remove(.pluginCatalog)
+        }
+    }
+
+    /// The catalog, the same for every profile and kept once per dashboard:
+    /// the Conduit plugin's copy, or Hermes' own on a host without it.
+    private func readPluginCatalog() async throws -> [String: Any] {
+        let answers = dashboardAnswers
+        let token = generation
+        do {
+            return try await read(
+                KeptRoute.keptPluginCatalog,
+                keptAs: KeptRoute.pluginCatalog,
+                in: answers,
+                keeping: Self.catalogToKeep
+            )
+        } catch {
+            guard Self.readsHermesCatalog(after: error) else { throw error }
+            // Another dashboard or profile since: its requester mustn't fill
+            // this dashboard's kept copy.
+            guard token == generation else { throw CancellationError() }
+            return try await read(
+                KeptRoute.pluginCatalog,
+                keptAs: KeptRoute.pluginCatalog,
+                in: answers,
+                keeping: Self.catalogToKeep
+            )
+        }
+    }
+
+    /// The plugin's copy isn't there (an older plugin, no route), this
+    /// Hermes builds its catalog another way (501), or the build failed
+    /// (500): Hermes' own route may still answer, as on the desktop.
+    static func readsHermesCatalog(after error: Error) -> Bool {
+        guard case DashboardTicketBridgeError.http(let status, _) = error else { return false }
+        return [404, 405, 500, 501].contains(status)
+    }
+
+    /// How long a kept entry's description runs.
+    nonisolated static let keptCatalogDescriptionLength = 200
+
+    /// What the phone keeps of the catalog, under its 2 MB cap for a kept
+    /// answer (about 2,700 entries): what the list's cards draw, each
+    /// description cut short. An entry's page fills in from Hermes' answer.
+    nonisolated static func catalogToKeep(_ answer: [String: Any]) -> [String: Any] {
+        let listKeys = ["name", "title", "tier", "installed", "update_available", "maintainer", "category", "image", "repo"]
+        let entries = (answer["entries"] as? [Any] ?? []).compactMap { value -> [String: Any]? in
+            guard let row = value as? [String: Any] else { return nil }
+            var kept: [String: Any] = [:]
+            for key in listKeys {
+                guard let field = row[key] else { continue }
+                if let text = field as? String, text.isEmpty { continue }
+                kept[key] = field
+            }
+            if let description = row["description"] as? String, !description.isEmpty {
+                kept["description"] = description.count > keptCatalogDescriptionLength
+                    ? String(description.prefix(keptCatalogDescriptionLength - 1)) + "…"
+                    : description
+            }
+            return kept
+        }
+        var kept: [String: Any] = ["entries": entries]
+        if let removed = answer["removed"] { kept["removed"] = removed }
+        if let generated = answer["generated_at"] { kept["generated_at"] = generated }
+        return kept
     }
 
     /// Hermes' plugin routes act on the dashboard's own (default) profile
@@ -1433,6 +1510,7 @@ final class CapabilitiesStore {
         await keepCatalog(installed: installed, in: answers, where: matches)
         guard token == generation else { return }
         pluginsEpoch &+= 1
+        pluginCatalogEpoch &+= 1
         for index in pluginCatalog.indices where matches(pluginCatalog[index].name, pluginCatalog[index].installed) {
             pluginCatalog[index].installed = installed
             pluginCatalog[index].updateAvailable = false

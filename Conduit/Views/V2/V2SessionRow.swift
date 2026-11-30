@@ -54,7 +54,9 @@ enum V2SessionStatus: Equatable {
 
     var color: Color {
         switch self {
-        case .running: return .conduitAccent
+        // The working blue the orbs draw in: gold is for buttons
+        // (docs/design/animation-libraries.md, Eric 2026-11-29).
+        case .running: return .blue
         case .approval: return .conduitAttention
         case .voice: return .conduitAura
         case .scheduled: return .conduitScheduled
@@ -87,16 +89,14 @@ enum V2SessionStatus: Equatable {
     }
 }
 
-/// The status glyph: a gold spinner while running, else the status symbol.
+/// The status glyph: the working orb while running, else the status symbol.
 struct V2StatusGlyph: View {
     let status: V2SessionStatus
 
     var body: some View {
         Group {
             if status == .running {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(Color.conduitAccent)
+                ConduitOrb(state: .working, displaySize: 14)
             } else if let symbol = status.symbol {
                 Image(systemName: symbol)
                     .scaledFont(.caption.weight(.semibold))
