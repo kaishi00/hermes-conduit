@@ -3246,13 +3246,16 @@ extension AppStateMultiDashboardTests {
         let refresh = Task { await explorer.refresh() }
         try await held.answer(["entries": files.map { ["name": $0.name, "path": $0.path, "isDirectory": false] }],
                               toPathEnding: "/api/fs/list")
+        // The file on screen is read again in place (PocketManey, Reddit).
+        try await held.answer(["text": "let a = 2", "language": "swift"], toPathEnding: "/api/fs/read-text")
         await refresh.value
+        XCTAssertEqual(explorer.preview?.text, "let a = 2", "the file on screen shows its new text")
         XCTAssertFalse(explorer.keepsPrefetchedText, "a link's read from before a refresh isn't taken up")
         XCTAssertFalse(explorer.keepsPreview(of: files[1].path))
         let viewing = Task { await explorer.view(files[1]) }
         try await held.answer(["text": "notes again", "language": "markdown"], toPathEnding: "/api/fs/read-text")
         await viewing.value
-        XCTAssertEqual(reads(), 5)
+        XCTAssertEqual(reads(), 6)
         XCTAssertEqual(explorer.preview?.text, "notes again")
 
         // An upload of several files changes with no refresh each, then
@@ -3273,12 +3276,82 @@ extension AppStateMultiDashboardTests {
         let unknown = await givenUp.value
         XCTAssertNotNil(unknown, "the failure is still shown")
         XCTAssertEqual(listings(), listedBefore + 1, "the folder is read again after a change nobody saw end")
+        XCTAssertEqual(reads(), 6, "a change made here doesn't read the file on screen again")
         _ = await explorer.change { _, _ in throw DashboardTicketBridgeError.http(status: 409, detail: "") }
         XCTAssertEqual(listings(), listedBefore + 1, "a refusal reads nothing again")
 
         explorer.closeTab(files[1].path)
         XCTAssertFalse(explorer.keepsPreview(of: files[1].path), "a closed tab's text goes")
         explorer.close()
+    }
+
+    /// A file open in the reader shows what the host has now (PocketManey,
+    /// Reddit 2026-11-30: a research file a scheduled job rewrote kept its
+    /// old text, Refresh too): a refresh whose listing dates the file anew
+    /// reads it again in place, its old text shown meanwhile; one that
+    /// lists it at the same date reads nothing; Refresh in the reader reads
+    /// it whatever the listing says, its folder's date first.
+    func testAnOpenFileChangedOnTheHostShowsItsNewTextOnRefresh() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        appState.setNotifierPluginStateForTesting(.reported(version: "0.202.9", capabilities: [WorkspaceFilesClient.capability]))
+        let explorer = WorkspaceExplorer()
+        explorer.attach(appState)
+        func listing(_ mtime: Int) -> [String: Any] {
+            ["ok": true, "entries": [["name": "notes.md", "path": "/w/notes.md", "isDirectory": false, "mtime": mtime]]]
+        }
+        let recent: [String: Any] = ["ok": true, "entries": [Any]()]
+        let open = Task { await explorer.open(root: "/w", profile: appState.activeProfile) }
+        try await held.answer(listing(100), toPathEnding: "/workspace/list")
+        try await held.answer(recent, toPathEnding: "/workspace/recent")
+        await open.value
+        let file = try XCTUnwrap(explorer.rows().first?.entry)
+        let viewing = Task { await explorer.view(file) }
+        try await held.answer(["text": "first", "language": "markdown"], toPathEnding: "/api/fs/read-text")
+        await viewing.value
+        func reads() -> Int { held.sent.filter { $0.path.hasSuffix("/api/fs/read-text") }.count }
+        XCTAssertEqual(reads(), 1)
+
+        // Listed at the same date: the text shown stands.
+        let unchanged = Task { await explorer.refresh() }
+        try await held.answer(listing(100), toPathEnding: "/workspace/list")
+        try await held.answer(recent, toPathEnding: "/workspace/recent")
+        await unchanged.value
+        XCTAssertEqual(reads(), 1, "a file its listing vouches for isn't read again")
+
+        // Listed at a new date: read again, the old text shown meanwhile.
+        let changed = Task { await explorer.refresh() }
+        try await held.answer(listing(200), toPathEnding: "/workspace/list")
+        for _ in 0..<1_000 where reads() < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(explorer.preview?.text, "first", "the old text shows until the new one lands")
+        XCTAssertFalse(explorer.previewLoading)
+        try await held.answer(["text": "second", "language": "markdown"], toPathEnding: "/api/fs/read-text")
+        try await held.answer(recent, toPathEnding: "/workspace/recent")
+        await changed.value
+        XCTAssertEqual(explorer.preview?.text, "second")
+        XCTAssertEqual(explorer.viewed?.modified, Date(timeIntervalSince1970: 200), "a save checks the new date")
+        XCTAssertEqual(explorer.openFiles.first?.modified, Date(timeIntervalSince1970: 200))
+
+        // Refresh in the reader: its folder's listing, then the text.
+        let forced = Task { await explorer.reloadViewed(force: true) }
+        try await held.answer(listing(300), toPathEnding: "/workspace/list")
+        try await held.answer(["text": "third", "language": "markdown"], toPathEnding: "/api/fs/read-text")
+        await forced.value
+        let order = held.sent.suffix(2).map(\.path)
+        XCTAssertEqual(order, ["/api/plugins/conduit_push/workspace/list", "/api/fs/read-text"], "the date is read before the text")
+        XCTAssertEqual(explorer.preview?.text, "third")
+        XCTAssertEqual(explorer.viewed?.modified, Date(timeIntervalSince1970: 300))
+        XCTAssertTrue(explorer.keepsPreview(of: file.path))
+        XCTAssertNil(explorer.reloadError)
+
+        // A read that fails keeps the text shown and says the refresh failed.
+        let failing = Task { await explorer.reloadViewed(force: true) }
+        try await held.answer(listing(300), toPathEnding: "/workspace/list")
+        try await held.answer(["detail": "down"], toPathEnding: "/api/fs/read-text", status: 500)
+        await failing.value
+        XCTAssertEqual(explorer.preview?.text, "third", "the last text stays")
+        XCTAssertNotNil(explorer.reloadError)
+        explorer.close()
+        XCTAssertNil(explorer.reloadError)
     }
 
     func testATappedFileNameAsksThePluginAndALaterTapWins() async throws {
