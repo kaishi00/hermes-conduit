@@ -4509,7 +4509,7 @@ unchanged; its estimates caption still holds) · group rooms, voice modes,
 the Watch and CarPlay (not needed: no context ring or chat list menu) ·
 README's "context meter" (done)
 
-**Desktop app:** has it: the Context panel with tokens, cost and Compress Now (`desktop/src/renderer/src/components/ContextPanel.tsx`, desktop#20).
+**Desktop app:** has it: the Context panel with tokens, cost and Compress Now (`desktop/src/renderer/src/components/ContextPanel.tsx`, desktop#20); Compress Now, `/compress`, `/compact` and a Bot Chat's `/new` go to Hermes' compression route as the phone's do, a `compress` mutation on the Webapp, which refuses them through `slash.exec`, and `session.compress` on the older gateway (`desktop/src/renderer/src/state/compress.ts`, desktop#873).
 
 **Code**
 - Reads: `Conduit/Models/SessionUsage.swift` (route, CostStatus, SessionUsageReadout and its notFound), `Conduit/Services/AppState+Usage.swift` (loadOpenChatUsage and openChatUsageSessionID, loadSessionUsage and its stillAsked fence)
