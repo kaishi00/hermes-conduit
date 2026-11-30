@@ -16,29 +16,35 @@ extension AppState {
     /// on the dashboard in use, or another combined dashboard through its
     /// kept connection, never through a switch (Conduit is in the
     /// background). Conduit may be waking, still connecting: it waits up to
-    /// `wait` for a connection, then gives the request
+    /// `wait` for the connection the answer goes through (the kept one for
+    /// another dashboard's push, not the one in use), then gives the request
     /// `timeoutMilliseconds`, which the host spends waiting for Hermes to
     /// take the answer, so the whole fits the time iOS gives a tap.
     func answerApprovalFromNotification(_ target: ApprovalAnswerTarget, approve: Bool, wait: Duration,
-                                        timeoutMilliseconds: Int = 15_000) async -> ApprovalAnswerOutcome {
+                                        timeoutMilliseconds: Int) async -> ApprovalAnswerOutcome {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: wait)
-        while dashboardTicketBridge == nil || activeDashboardID == nil, clock.now < deadline, !Task.isCancelled {
+        let quiet = PulseQuietTarget(dashboardID: target.dashboardID, gatewayID: target.gatewayID)
+        var bridge: DashboardTicketBridge?
+        while !Task.isCancelled {
+            // Whose push it is needs the dashboard in use to have loaded.
+            if activeDashboardID != nil {
+                switch pulseQuietOwnership(quiet) {
+                case .route:
+                    bridge = dashboardTicketBridge
+                case .switchFirst(let id):
+                    // Another combined dashboard's, through the connection it keeps.
+                    bridge = keptDashboardRuntimes[id]?.bridge
+                case .failClosed:
+                    // A dashboard this phone no longer has, or a malformed
+                    // one: nothing to send it through.
+                    return .unavailable
+                }
+            }
+            if bridge != nil || clock.now >= deadline { break }
             try? await Task.sleep(for: .seconds(1))
         }
-        guard !Task.isCancelled else { return .failed }
-        let quiet = PulseQuietTarget(dashboardID: target.dashboardID, gatewayID: target.gatewayID)
-        let bridge: DashboardTicketBridge?
-        switch pulseQuietOwnership(quiet) {
-        case .route:
-            bridge = dashboardTicketBridge
-        case .switchFirst(let id):
-            // Another combined dashboard's, through the connection it keeps.
-            bridge = keptDashboardRuntimes[id]?.bridge
-        case .failClosed:
-            bridge = nil
-        }
-        guard let bridge else { return .failed }
+        guard !Task.isCancelled, let bridge else { return .failed }
         let path = DashboardPath.withProfile(ApprovalNotifications.answerPath, profile: target.profile ?? "default")
         do {
             let response = try await bridge.requestJSON(path: path, method: "POST", body: target.body(approve: approve),
@@ -64,6 +70,7 @@ extension ApprovalNotifications {
         content.body = switch outcome {
         case .notWaiting: AppLocalization.string("Hermes wasn't waiting on it any more. Tap to open the chat.", table: .notifications)
         case .changed: AppLocalization.string("Hermes is waiting on another command now. Tap to review it.", table: .notifications)
+        case .unavailable: AppLocalization.string("Conduit couldn't answer it from the notification. Tap to answer it in the chat.", table: .notifications)
         case .failed, .answered: AppLocalization.string("Conduit couldn't reach Hermes in time. Tap to answer it in the chat.", table: .notifications)
         }
         if let plist = push as? [String: Any], PropertyListSerialization.propertyList(plist, isValidFor: .binary) {

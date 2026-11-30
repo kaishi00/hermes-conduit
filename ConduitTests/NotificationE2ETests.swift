@@ -62,6 +62,54 @@ final class NotificationE2ETests: XCTestCase {
         ]
     }
 
+    /// e2e.seal_event for an approval.needed push from a plugin that takes
+    /// answers from it ("Clear the cache", command `rm -rf build` with its
+    /// sha256, session sess-1, profile coder) at iat 1760000000 (issue 3548).
+    private static let approvalEnvelope: [String: Any] = [
+        "v": 1,
+        "kid": kid,
+        "msg": "approval:32ba15c2742bb0a492258d4258b1225e",
+        "iat": 1_760_000_000,
+        "tok": "5d671a3554c84fb7",
+        "z": 1,
+        "req": "",
+        "n": "CAgICAgICAgICAgI",
+        "ct": "SOzxStcrriOwQa1bH9SKBwKyK13GOkECr0B6umKoPLN2fL2Em6VyzPF5-QCb7blYBSHLFMtyyqC0CN00NNJSGbqgBEF4zXURTC755r5pkywgwGR2-53TrEKRELGAZCbC1A8XyrZ1R9Iw5fqynZgkfmzUVIk3Gm6E4prEZBQjH0d_UWoBp0Z6s8irX6z6QHRs-TsXPaKNebxHEN39xHTwu673aLxu-wTF8QHqMmUxJF5iH8pt1y0M6ojUThLYhJyvkG3J2ZsXG1cqDO15HpOMG9IDtII",
+    ]
+
+    // MARK: Answering an approval from its notification
+
+    func testASealedApprovalPushAnswersOnceAndApprovesOnlyItsCommand() throws {
+        let push = delivered(envelope: Self.approvalEnvelope, type: "approval.needed")
+        let seen = E2ESeenStore(url: nil)
+        func target(_ userInfo: [AnyHashable: Any], approve: Bool, records: [E2EKeyRecord]? = nil) -> ApprovalAnswerTarget? {
+            PushNotificationService.approvalAnswerTarget(userInfo, approve: approve, records: records ?? [record],
+                                                         knownGatewayIDs: [], keysProvisioned: false, seen: seen, now: now)
+        }
+        let approved = try XCTUnwrap(target(push, approve: true))
+        XCTAssertEqual(approved.sessionID, "sess-1")
+        XCTAssertEqual(approved.profile, "coder")
+        XCTAssertEqual(approved.commandSHA, ApprovalNotifications.commandSHA("rm -rf build"))
+        // Each sealed push answers once: a second tap, or a replay, can't.
+        XCTAssertNil(target(push, approve: true))
+        XCTAssertNil(target(push, approve: false))
+        // One that doesn't verify answers nothing.
+        XCTAssertNil(target(delivered(envelope: Self.approvalEnvelope, type: "approval.needed"), approve: false, records: []))
+        // A plaintext approval push from a plugin that takes answers: Reject only.
+        let decision: [String: Any] = ["kind": "approval", "session_key": "sess-2", "description": "Clear the cache",
+                                       "choices": ["once", "deny"], "push_answers": true,
+                                       "command": "rm -rf build", "command_sha": ApprovalNotifications.commandSHA("rm -rf build")]
+        let routing: [String: Any] = ["type": "approval.needed", "session_id": "sess-2", "decision": decision]
+        let plaintext: [AnyHashable: Any] = ["aps": ["alert": "Approval needed"], "conduit": routing]
+        XCTAssertNil(PushNotificationService.approvalAnswerTarget(plaintext, approve: true, records: [], knownGatewayIDs: [],
+                                                                  keysProvisioned: false, seen: seen, now: now))
+        let rejected = try XCTUnwrap(PushNotificationService.approvalAnswerTarget(plaintext, approve: false, records: [],
+                                                                                  knownGatewayIDs: [], keysProvisioned: false,
+                                                                                  seen: seen, now: now))
+        XCTAssertEqual(rejected.sessionID, "sess-2")
+        XCTAssertNil(rejected.commandSHA, "a plaintext push never names a command")
+    }
+
     // MARK: Derivation and wire format
 
     func testKeyDerivationMatchesThePlugin() {

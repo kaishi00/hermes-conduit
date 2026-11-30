@@ -26,8 +26,9 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A freeze saves what the chat did just before (#1533).
         MainThreadHangWatchdog.shared.start()
         UNUserNotificationCenter.current().delegate = self
-        // A "Hermes wants to talk" notification's Talk button (#449), and a
-        // Pulse push's Quiet for today.
+        // A "Hermes wants to talk" notification's Talk button (#449), a
+        // Pulse push's Quiet for today, and an approval's Approve, Reject
+        // and Review (issue 3548).
         NotificationCategories.register()
         // Bots Home's tip (BotsHomeGesturesTip), hidden in UI tests and
         // the App Store screenshots.
@@ -198,7 +199,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             let approve = response.actionIdentifier == ApprovalNotifications.approveActionIdentifier
             Task { @MainActor in
                 let target = PushNotificationService.shared.approvalAnswerTarget(userInfo, approve: approve)
-                var outcome = ApprovalAnswerOutcome.failed
+                var outcome = ApprovalAnswerOutcome.unavailable
                 if let target {
                     // The connection's wait and the host's wait for Hermes
                     // fit the time iOS gives a tap, with room left to post.

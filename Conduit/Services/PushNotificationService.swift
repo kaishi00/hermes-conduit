@@ -2707,11 +2707,25 @@ final class PushNotificationService: ObservableObject {
     /// pairing's too. Each sealed push answers once. Nil for anything else,
     /// which the buttons never act on.
     func approvalAnswerTarget(_ userInfo: [AnyHashable: Any], approve: Bool) -> ApprovalAnswerTarget? {
+        Self.approvalAnswerTarget(userInfo, approve: approve, records: Self.e2eKeyStore.records(),
+                                  knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
+                                  keysProvisioned: NotificationSharedSettings.keysProvisioned,
+                                  seen: Self.e2eSeenStore)
+    }
+
+    /// What Approve or Reject on `userInfo` answers, from its verified data
+    /// only; nil when it can't answer: Approve on a push that showed no
+    /// command, a push that doesn't verify, or one already answered (each
+    /// sealed push answers once, by its replay key in `seen`).
+    static func approvalAnswerTarget(_ userInfo: [AnyHashable: Any], approve: Bool, records: [E2EKeyRecord],
+                                     knownGatewayIDs: Set<String>, keysProvisioned: Bool, seen: E2ESeenStore,
+                                     now: Date = Date()) -> ApprovalAnswerTarget? {
         let evaluation = NotificationE2E.evaluate(
             userInfo,
-            records: Self.e2eKeyStore.records(),
-            knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
-            keysProvisioned: NotificationSharedSettings.keysProvisioned
+            records: records,
+            knownGatewayIDs: knownGatewayIDs,
+            keysProvisioned: keysProvisioned,
+            now: now
         )
         let routing: [String: Any]
         var replayKey: String?
@@ -2732,7 +2746,7 @@ final class PushNotificationService: ObservableObject {
               !session.isEmpty else { return nil }
         let shown = replayKey == nil ? nil : ApprovalNotifications.shownCommand(decision)
         if approve, shown == nil { return nil }
-        if let replayKey, !Self.e2eSeenStore.insert(replayKey, namespace: "answered") { return nil }
+        if let replayKey, !seen.insert(replayKey, namespace: "answered", now: now) { return nil }
         func text(_ key: String) -> String? {
             let value = (routing[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return value.isEmpty ? nil : value

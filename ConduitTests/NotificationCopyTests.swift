@@ -264,6 +264,9 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertNotEqual(ApprovalNotifications.notSentIdentifier(sessionID: "sk-2"), failed?.identifier)
         XCTAssertEqual(ApprovalNotifications.notSentRequest(.notWaiting, approve: true, sessionID: nil, push: push)?.content.body,
                        "Hermes wasn't waiting on it any more. Tap to open the chat.")
+        // One that never left the phone doesn't blame the connection.
+        XCTAssertEqual(ApprovalNotifications.notSentRequest(.unavailable, approve: true, sessionID: nil, push: push)?.content.body,
+                       "Conduit couldn't answer it from the notification. Tap to answer it in the chat.")
     }
 
     func testUnlabelledPushKeepsTheHostText() {

@@ -105,6 +105,9 @@ enum ApprovalAnswerOutcome: Equatable {
     case changed
     /// The host couldn't be reached, didn't take it in time, or refused it.
     case failed
+    /// It never left the phone: the push no longer verifies or was answered
+    /// already, or its dashboard is gone from this phone.
+    case unavailable
 
     /// `POST /waiting/approval`'s answer.
     static func from(_ response: [String: Any]) -> ApprovalAnswerOutcome {
