@@ -194,7 +194,7 @@ struct ConnectionDropHistory: Equatable {
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.timeZone = timeZone
         clock.dateFormat = "HH:mm:ss"
-        var lines = [total == 1 ? "Conduit connection drops since launch: 1" : "Conduit connection drops since launch: \(total)"]
+        var lines = ["Conduit connection drops since launch: \(total)"]
         lines += drops.map { drop -> String in
             let open = drop.connectedFor.map { ", open \(Self.duration($0))" } ?? ""
             return "\(clock.string(from: drop.at))\(open): \(drop.cause ?? "cause not reported")"
