@@ -4581,7 +4581,7 @@ Watch and CarPlay (not needed: no context ring)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-30, #3568 (added, with desktop#877 and notifier#1181).
+**Checked:** 2026-11-30, #3576 (a late baseline for another model yields), #3568 (added, with desktop#877 and notifier#1181).
 
 ## Reply speed
 
