@@ -195,6 +195,7 @@ final class InlineMathTests: XCTestCase {
     func testAFormulaMayHoldAnAddressAndAFootnoteIsNoAddress() {
         XCTAssertEqual(latex("so $$\\text{docs: https://example.com/a}$$ holds"), ["\\text{docs: https://example.com/a}"])
         XCTAssertEqual(latex("see https://example.com/?a=$b$c now"), [])
+        XCTAssertEqual(latex("only $5 at https://example.com/buy$ today"), [])
         XCTAssertEqual(latex("[^1]: The energy is $E=mc^2$."), ["E=mc^2"])
     }
 }
