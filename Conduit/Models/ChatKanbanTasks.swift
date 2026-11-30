@@ -56,6 +56,13 @@ struct ChatKanbanTasks: Equatable {
         !settled || (unanswered && failedRounds < unansweredRounds)
     }
 
+    /// The unanswered rounds counted after this read: none while work runs,
+    /// so the minute starts again each time the line settles.
+    static func failedRounds(after previous: Int, settled: Bool, unanswered: Bool) -> Int {
+        guard settled else { return 0 }
+        return unanswered ? previous + 1 : previous
+    }
+
     /// False when this Hermes doesn't stamp cards with their chat: nothing to show.
     var supported = false
     var tasks: [ChatKanbanTask] = []
