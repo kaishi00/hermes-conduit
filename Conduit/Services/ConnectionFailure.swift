@@ -199,7 +199,9 @@ enum ConnectionFailureClassifier {
     static let failedPathKey = "_NSURLErrorNWPathKey"
 
     /// Whether `path` (the value under `failedPathKey`) was refused by Local
-    /// Network privacy. A seam so tests can stand in for a real path.
+    /// Network privacy. The reason exists since iOS 14.2 (watchOS 7.1),
+    /// below every deployment target. A seam so tests can stand in for a
+    /// real path.
     nonisolated(unsafe) static var pathDeniesLocalNetwork: (Any) -> Bool = { value in
         guard let path = value as? nw_path_t else { return false }
         return nw_path_get_unsatisfied_reason(path) == nw_path_unsatisfied_reason_local_network_denied

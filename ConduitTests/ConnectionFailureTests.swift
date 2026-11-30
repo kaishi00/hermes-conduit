@@ -131,6 +131,7 @@ final class ConnectionFailureTests: XCTestCase {
         }
         XCTAssertEqual(ConnectionFailureClassifier.classify(refused(.notConnectedToInternet, "denied")), .localNetworkDenied)
         XCTAssertEqual(ConnectionFailureClassifier.classify(refused(.cannotConnectToHost, "denied")), .localNetworkDenied)
+        XCTAssertEqual(ConnectionFailureClassifier.classify(refused(.timedOut, "denied")), .localNetworkDenied)
         XCTAssertEqual(ConnectionFailureClassifier.classify(refused(.notConnectedToInternet, "other")), .offline)
         // Bridged through NSError, as URLProtocol test seams deliver it.
         let bridged = NSError(domain: NSURLErrorDomain, code: URLError.notConnectedToInternet.rawValue, userInfo: [ConnectionFailureClassifier.failedPathKey: "denied"])
