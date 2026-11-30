@@ -45444,6 +45444,252 @@
           }
         }
       }
+    },
+    "Scheduled job reports" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berichte geplanter Aufgaben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informes de tareas programadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapports des tâches planifiées"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laporan tugas terjadwal"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report delle attività pianificate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スケジュールジョブのレポート"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예약 작업 보고서"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raporty zaplanowanych zadań"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relatórios de tarefas agendadas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отчёты запланированных задач"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış görev raporları"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时任务报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排程工作報告"
+          }
+        }
+      }
+    },
+    "Open reports in full" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berichte vollständig öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir los informes completos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir les rapports en entier"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka laporan secara penuh"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri i report per intero"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レポートを全文で開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보고서 전체 열기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwieraj raporty w całości"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir relatórios por completo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открывать отчёты полностью"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raporları tam olarak aç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整展开报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整展開報告"
+          }
+        }
+      }
+    },
+    "A report a scheduled job shows in a Bot Chat is folded to its first lines until you open it. Turn this on to show every report in full; Show less still folds one." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Bericht, den eine geplante Aufgabe in einem Bot-Chat zeigt, ist auf seine ersten Zeilen eingeklappt, bis du ihn öffnest. Schalte dies ein, um jeden Bericht vollständig zu zeigen; Weniger anzeigen klappt einen trotzdem ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un informe que una tarea programada muestra en un Bot Chat aparece plegado en sus primeras líneas hasta que lo abres. Actívalo para mostrar cada informe completo; Mostrar menos sigue plegando uno."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un rapport qu’une tâche planifiée affiche dans un Bot Chat est replié sur ses premières lignes jusqu’à ce que vous l’ouvriez. Activez cette option pour afficher chaque rapport en entier ; Afficher moins en replie toujours un."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laporan yang ditampilkan tugas terjadwal di Bot Chat dilipat ke baris pertamanya sampai Anda membukanya. Aktifkan ini untuk menampilkan setiap laporan secara penuh; Tampilkan lebih sedikit tetap melipatnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un report che un’attività pianificata mostra in una Bot Chat è ripiegato sulle prime righe finché non lo apri. Attiva questa opzione per mostrare ogni report per intero; Mostra meno ne ripiega comunque uno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スケジュールジョブがボットチャットに表示するレポートは、開くまで最初の数行に折りたたまれます。オンにするとすべてのレポートを全文で表示します。「表示を減らす」で個別に折りたためます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예약 작업이 봇 채팅에 표시하는 보고서는 열 때까지 처음 몇 줄로 접혀 있습니다. 켜면 모든 보고서를 전체로 표시하며, 간단히 보기로 개별 보고서를 접을 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raport, który zaplanowane zadanie pokazuje w czacie bota, jest zwinięty do pierwszych wierszy, dopóki go nie otworzysz. Włącz, aby pokazywać każdy raport w całości; Pokaż mniej nadal go zwija."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um relatório que uma tarefa agendada mostra em um Bot Chat fica recolhido nas primeiras linhas até você abri-lo. Ative para mostrar cada relatório por completo; Mostrar menos ainda recolhe um."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отчёт, который запланированная задача показывает в чате бота, свёрнут до первых строк, пока вы его не откроете. Включите, чтобы показывать каждый отчёт полностью; «Свернуть» по-прежнему сворачивает отдельный отчёт."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış bir görevin Bot Sohbeti'nde gösterdiği rapor, siz açana kadar ilk satırlarına katlanır. Her raporu tam göstermek için bunu açın; Daha az göster yine de birini katlar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时任务在机器人聊天中显示的报告会折叠为前几行，直到你展开。开启后每份报告都完整显示；“收起”仍可折叠单份报告。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排程工作在機器人聊天中顯示的報告會摺疊為前幾行，直到你展開。開啟後每份報告都完整顯示；「顯示較少」仍可摺疊單份報告。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
