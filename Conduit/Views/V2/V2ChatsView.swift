@@ -1809,7 +1809,7 @@ struct V2ChatsView: View {
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
         // A chat with a new message glides up to its new place.
-        .reorderMotion((V2ChatsListItem.items(sections.pinned, expanded: expanded, scope: rowScope) + V2ChatsListItem.items(sections.recent, expanded: expanded, scope: rowScope)).map(\.id), reduceMotion: reduceMotion, holds: listMoving || isSearching)
+        .reorderMotion(drawnOrder(sections, expanded: expanded), reduceMotion: reduceMotion, holds: listMoving || isSearching)
         // Right after launch the connection and the catalog publish many
         // times a second: a scroll draws them once it rests.
         .v2HoldsUpdatesWhileScrolling(updates)
@@ -1884,6 +1884,24 @@ struct V2ChatsView: View {
     private func withSectionToggleAnimation(rows: Int, _ change: () -> Void) {
         let animates = toggleClock.animates(listMoving: listMoving, rows: rows)
         withListToggle(animates: animates, reduceMotion: reduceMotion, change)
+    }
+
+    /// The rows' ids in the order the list draws them, its sections'
+    /// order included: a chat with a new message moving into Today, or a
+    /// nest a new job lifted there, changes it even when its place among
+    /// the recent roots didn't. In All by profile, profile-major, as the
+    /// profile sections and the other combined dashboards' draw them.
+    private func drawnOrder(
+        _ sections: (pinned: [SessionNesting.Node], recent: [SessionNesting.Node]),
+        expanded: Set<String>
+    ) -> [String] {
+        let groups: [[SessionNesting.Node]]
+        if layout.liveSections && appState.allProfilesGroupsByProfile {
+            groups = profileGroups(sections).map(\.items) + combinedDashboardGroups(sections).map(\.items)
+        } else {
+            groups = [sections.pinned] + ChatListSection.byDate(sections.recent).map(\.nodes)
+        }
+        return V2ChatsListItem.order(groups, expanded: expanded, scope: rowScope)
     }
 
     /// A list section whose header opens and closes it (#696).
@@ -2772,6 +2790,16 @@ struct V2ChatsListItem: Identifiable, Equatable {
     /// it sits at the top or in a nest, so moving between them is a move.
     /// `scope` leads every id: in All, the row's profile, since another
     /// profile can hold a chat with the same id (a cloned profile).
+    /// The ids of `groups`' rows, group after group, each as `items`
+    /// lists it: the value the list's reorder motion watches.
+    static func order(
+        _ groups: [[SessionNesting.Node]],
+        expanded: Set<String>,
+        scope: (SessionSummary) -> String = { _ in "" }
+    ) -> [String] {
+        groups.flatMap { items($0, expanded: expanded, scope: scope) }.map(\.id)
+    }
+
     static func items(
         _ nodes: [SessionNesting.Node],
         expanded: Set<String>,

@@ -96,6 +96,34 @@ extension SessionNestingModelTests {
         XCTAssertEqual(sectionLayout(groups), [.today: ["untimed-top"], .older: ["old", "untimed"]])
     }
 
+    func testTheReorderValueFollowsTheDateSectionsTheListDraws() {
+        // B's message from yesterday, then A, whose own last word was days
+        // ago but whose job ran today: the list draws A's nest in Today.
+        let job = sectionRow("c", activity: at(day: 17, hour: 7))
+        let before = ChatListSection.byDate(
+            [
+                sectionRow("b", activity: at(day: 16, hour: 8)),
+                sectionRow("a", activity: at(day: 12, hour: 8), children: [job]),
+            ],
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        let shown = V2ChatsListItem.order(before.map(\.nodes), expanded: ["a"])
+        XCTAssertEqual(shown, ["a", "nest:a", "c", "b"])
+
+        // B gets a message today, newer than the job: it moves above A
+        // though the roots' raw order is the same, so the value changes.
+        let after = ChatListSection.byDate(
+            [
+                sectionRow("b", activity: at(day: 17, hour: 9)),
+                sectionRow("a", activity: at(day: 12, hour: 8), children: [job]),
+            ],
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        XCTAssertEqual(V2ChatsListItem.order(after.map(\.nodes), expanded: ["a"]), ["b", "a", "nest:a", "c"])
+    }
+
     func testCollapsedSectionsRoundTripAndDefaultToTheOlderOnes() {
         XCTAssertEqual(ChatListSection.collapsed(from: ChatListSection.defaultCollapsedRaw), [.lastSevenDays, .older])
         XCTAssertEqual(ChatListSection.storageValue([.older, .pinned]), "pinned,older")
