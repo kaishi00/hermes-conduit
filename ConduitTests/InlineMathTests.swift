@@ -156,4 +156,25 @@ final class InlineMathTests: XCTestCase {
         let price = MarkdownParser.parse("$$5 is the price\nfor two\n\nAfter")
         XCTAssertFalse(price.contains { if case .math = $0 { return true } else { return false } })
     }
+
+    func testVoiceOverAndAPicturesAltTextReadTheFormulaAsWritten() throws {
+        let formula = try XCTUnwrap(formulas(in: bridged("Let $x$ be")).first)
+        XCTAssertEqual(formula.accessibilityLabel, "$x$")
+        let text = bridged("[![$x$](https://example.org/icon.png) Open](https://example.org)")
+        var alts: [String] = []
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length), options: []) { value, _, _ in
+            if let picture = value as? InlineTextPicture { alts.append(picture.readableText) }
+        }
+        XCTAssertEqual(alts, ["$x$"])
+    }
+
+    func testABlockCarryingItsFirstLineLooksForItsCloseWithin200Lines() {
+        func isMath(_ inner: Int) -> Bool {
+            let source = "$$a\n" + String(repeating: "b\n", count: inner) + "c$$"
+            return MarkdownParser.parse(source).contains { if case .math = $0 { return true } else { return false } }
+        }
+        // The close on the 200th line after the opener, then on the 201st.
+        XCTAssertTrue(isMath(199))
+        XCTAssertFalse(isMath(200))
+    }
 }
