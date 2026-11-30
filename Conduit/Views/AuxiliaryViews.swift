@@ -1772,6 +1772,7 @@ struct ChatSettingsDetail: View {
                     ChatTakeoverSettings()
                     StepSummarySettings()
                     ReplySpeedSettings()
+                    CronReportSettings()
                     PredictiveSettingsSection()
                     DeviceHapticsSettings()
                 }
@@ -2086,6 +2087,28 @@ private struct ReplySpeedSettings: View {
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
             Toggle(AppLocalization.string("Show reply speed", table: .settings), isOn: $enabled)
+                .tint(.conduitAccent)
+        }
+    }
+}
+
+/// Scheduled job reports (Cron jobs delivered to a bot in the feature map):
+/// a report a job only shows in a Bot Chat opens in full instead of folded
+/// to its first lines. Kept on this device, off by default.
+private struct CronReportSettings: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @AppStorage(CronReportCard.opensInFullKey) private var opensInFull = false
+
+    var body: some View {
+        ConduitSettingsSection(
+            title: AppLocalization.string("Scheduled job reports", table: .settings),
+            symbol: "clock.arrow.circlepath",
+            tint: .conduitAura
+        ) {
+            Text(AppLocalization.string("A report a scheduled job shows in a Bot Chat is folded to its first lines until you open it. Turn this on to show every report in full; Show less still folds one.", table: .settings))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+            Toggle(AppLocalization.string("Open reports in full", table: .settings), isOn: $opensInFull)
                 .tint(.conduitAccent)
         }
     }

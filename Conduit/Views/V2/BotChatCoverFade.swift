@@ -188,6 +188,20 @@ final class BotChatCoverShown: ObservableObject {
     @Published var covers = false
 }
 
+/// Lets touches reach the cover only while it's up. Hidden, SwiftUI doesn't
+/// hit-test it at all: on iOS 17 the hidden cover, a hosted UIKit view over
+/// the whole chat, took every touch (the composer, the transcript's scroll,
+/// every button in a row), though its UIKit views pass them through (App
+/// Store review, iOS 17.7, 2026-11-29; iOS 18 and later let them through).
+/// A modifier of its own, so the cover's lift redraws only the cover.
+struct BotChatCoverTakesTouches: ViewModifier {
+    @ObservedObject var shown: BotChatCoverShown
+
+    func body(content: Content) -> some View {
+        content.allowsHitTesting(shown.covers)
+    }
+}
+
 /// Keeps the chat under a Bot Chat's cover from VoiceOver while the cover
 /// is up. A modifier of its own, so the cover's lift redraws only this and
 /// not the conversation screen.

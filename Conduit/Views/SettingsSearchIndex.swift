@@ -38,6 +38,7 @@ extension SettingsSearch {
         Card(page: .chat, title: .key("Chats open on your computer", .settings), within: [], rows: [.key("Take over automatically")]),
         Card(page: .chat, title: .key("Step summaries", .settings), within: [], rows: [.key("Describe finished steps")]),
         Card(page: .chat, title: .key("Reply speed", .settings), within: [], rows: [.key("Show reply speed", .settings)]),
+        Card(page: .chat, title: .key("Scheduled job reports", .settings), within: [], rows: [.key("Open reports in full", .settings)]),
         Card(page: .chat, title: .key("Predictive"), within: [], rows: [.key("Predictive")]),
         Card(page: .chat, title: .key("Haptic feedback"), within: [], rows: [.key("Haptic feedback")]),
         Card(page: .chat, title: .key("Suggested replies", .settings), within: [.key("Predictive")], rows: [.key("Suggest replies"), .key("How many")]),
