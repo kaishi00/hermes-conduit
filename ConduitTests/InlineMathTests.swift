@@ -216,6 +216,8 @@ final class InlineMathTests: XCTestCase {
         XCTAssertEqual(latex("so $$[docs](/help)$$ and $$x$$ holds"), ["x"])
         // Even when a formula in the label stops the scan before it.
         XCTAssertEqual(latex("so $$[a $y$ b](/help)$$ and $$z$$ holds"), ["y", "z"])
+        // A dollar after the link that couldn't have closed the pair is left to open its own.
+        XCTAssertEqual(latex("so $[a $y$ b](/help)$$x$$ holds"), ["y", "x"])
         // A definition after a thematic break is taken out of the text.
         XCTAssertEqual(latex("Intro\n\n---\n[id]: /target/$x$"), [])
         XCTAssertEqual(latex("see $[docs](https://example.com)$ here"), [])
