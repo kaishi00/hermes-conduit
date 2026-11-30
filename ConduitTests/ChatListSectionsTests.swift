@@ -122,6 +122,15 @@ extension SessionNestingModelTests {
             calendar: sectionCalendar
         )
         XCTAssertEqual(V2ChatsListItem.order(after.map(\.nodes), expanded: ["a"]), ["b", "a", "nest:a", "c"])
+
+        // In All by profile, group after group, each id under its row's
+        // scope: a chat moving to another profile's section moves in it.
+        let scoped = V2ChatsListItem.order(
+            [[sectionRow("x", activity: nil)], [sectionRow("y", activity: nil), sectionRow("z", activity: nil)]],
+            expanded: [],
+            scope: { $0.id == "x" ? "work\u{1F}" : "home\u{1F}" }
+        )
+        XCTAssertEqual(scoped, ["work\u{1F}x", "home\u{1F}y", "home\u{1F}z"])
     }
 
     func testCollapsedSectionsRoundTripAndDefaultToTheOlderOnes() {

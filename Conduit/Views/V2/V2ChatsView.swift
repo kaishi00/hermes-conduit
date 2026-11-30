@@ -1691,6 +1691,25 @@ struct V2ChatsView: View {
             displayedSessionsEmpty: displayed.isEmpty && contentRows.isEmpty,
             isLoadingList: appState.isLoadingChatList
         )
+        // The sections the list draws, worked out once: the rows read
+        // them, and so does the reorder motion's value, so the two can't
+        // drift apart.
+        let byProfile = layout.liveSections && appState.allProfilesGroupsByProfile
+        let profiles = byProfile ? profileGroups(sections) : []
+        let dashboards = byProfile ? combinedDashboardGroups(sections) : []
+        let dateGroups = byProfile ? [] : ChatListSection.byDate(sections.recent)
+        // Every row's id, section after section in the order the list
+        // draws them (rows a collapsed section or a profile's "Show more"
+        // hides included): a chat with a new message moving into Today,
+        // or a nest a new job lifted there, changes it even when its place
+        // among the recent roots didn't. In All by profile, profile-major.
+        let motionOrder = V2ChatsListItem.order(
+            byProfile
+                ? profiles.map(\.items) + dashboards.map(\.items)
+                : [sections.pinned] + dateGroups.map(\.nodes),
+            expanded: expanded,
+            scope: rowScope
+        )
         return List {
             if barStacked == false {
                 searchField
@@ -1760,14 +1779,14 @@ struct V2ChatsView: View {
                 .listRowSeparator(.hidden)
             }
 
-            if layout.liveSections && appState.allProfilesGroupsByProfile {
+            if byProfile {
                 // A section per profile, its pinned chats first; then a
                 // section per other combined dashboard's profile, under its
                 // badge.
-                ForEach(profileGroups(sections), id: \.profile) { group in
+                ForEach(profiles, id: \.profile) { group in
                     profileSection(group.profile, nodes: group.items, expanded: expanded)
                 }
-                ForEach(combinedDashboardGroups(sections), id: \.id) { group in
+                ForEach(dashboards, id: \.id) { group in
                     combinedDashboardSection(group.dashboardID, profile: group.profile, nodes: group.items, expanded: expanded)
                 }
             } else {
@@ -1776,7 +1795,7 @@ struct V2ChatsView: View {
                 }
 
                 if layout.liveSections {
-                    ForEach(ChatListSection.byDate(sections.recent)) { group in
+                    ForEach(dateGroups) { group in
                         collapsibleSection(group.section, nodes: group.nodes, expanded: expanded)
                     }
                 }
@@ -1809,7 +1828,7 @@ struct V2ChatsView: View {
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
         // A chat with a new message glides up to its new place.
-        .reorderMotion(drawnOrder(sections, expanded: expanded), reduceMotion: reduceMotion, holds: listMoving || isSearching)
+        .reorderMotion(motionOrder, reduceMotion: reduceMotion, holds: listMoving || isSearching)
         // Right after launch the connection and the catalog publish many
         // times a second: a scroll draws them once it rests.
         .v2HoldsUpdatesWhileScrolling(updates)
@@ -1884,24 +1903,6 @@ struct V2ChatsView: View {
     private func withSectionToggleAnimation(rows: Int, _ change: () -> Void) {
         let animates = toggleClock.animates(listMoving: listMoving, rows: rows)
         withListToggle(animates: animates, reduceMotion: reduceMotion, change)
-    }
-
-    /// The rows' ids in the order the list draws them, its sections'
-    /// order included: a chat with a new message moving into Today, or a
-    /// nest a new job lifted there, changes it even when its place among
-    /// the recent roots didn't. In All by profile, profile-major, as the
-    /// profile sections and the other combined dashboards' draw them.
-    private func drawnOrder(
-        _ sections: (pinned: [SessionNesting.Node], recent: [SessionNesting.Node]),
-        expanded: Set<String>
-    ) -> [String] {
-        let groups: [[SessionNesting.Node]]
-        if layout.liveSections && appState.allProfilesGroupsByProfile {
-            groups = profileGroups(sections).map(\.items) + combinedDashboardGroups(sections).map(\.items)
-        } else {
-            groups = [sections.pinned] + ChatListSection.byDate(sections.recent).map(\.nodes)
-        }
-        return V2ChatsListItem.order(groups, expanded: expanded, scope: rowScope)
     }
 
     /// A list section whose header opens and closes it (#696).
