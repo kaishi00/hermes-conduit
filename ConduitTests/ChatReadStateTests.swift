@@ -592,4 +592,107 @@ final class ChatReadStateTests: XCTestCase {
         other.observe([marked], profile: profile, now: t0)
         XCTAssertTrue(other.isUnread(marked, profile: profile, now: t0), "Mark as unread elsewhere")
     }
+
+    // MARK: Hidden rows (#3594)
+
+    func testRowsTheChatDoesNotShowKeepItRead() {
+        var state = ChatReadState()
+        let seen = row("bot", count: 41, lastActivityAt: t0.timeIntervalSince1970 - 300)
+        state.observe([seen], profile: profile, now: t0)
+        state.markSeen(seen, profile: profile, at: t0)
+
+        // A workstream's wake, a [SILENT] reply and tool rows: the count grows.
+        let wokeAt = t0.timeIntervalSince1970 + 10
+        let woke = row("bot", count: 45, lastActivityAt: wokeAt)
+        state.observe([woke], profile: profile, now: t0)
+        XCTAssertTrue(state.isUnread(woke, profile: profile, now: t0), "Unread by count until the host answers")
+        XCTAssertEqual(state.needsLastVisible([woke], profile: profile).map(\.id), ["bot"])
+
+        // The host: the newest row the chat shows landed before it was seen.
+        state.recordLastVisible(["bot": .init(count: 45, at: t0.timeIntervalSince1970 - 60, activity: wokeAt)], profile: profile)
+        XCTAssertFalse(state.isUnread(woke, profile: profile, now: t0))
+        XCTAssertTrue(state.needsLastVisible([woke], profile: profile).isEmpty, "Asked once per count")
+        // The next listing takes the count as seen.
+        state.observe([woke], profile: profile, now: t0)
+        XCTAssertEqual(state.ledger.seenCounts[profile]?["bot"], 45)
+
+        // A reply the chat shows: unread again, whatever the host said at the old count.
+        let repliedAt = t0.timeIntervalSince1970 + 120
+        let replied = row("bot", count: 47, lastActivityAt: repliedAt)
+        state.observe([replied], profile: profile, now: t0)
+        XCTAssertTrue(state.isUnread(replied, profile: profile, now: t0))
+        state.recordLastVisible(["bot": .init(count: 47, at: repliedAt, activity: repliedAt)], profile: profile)
+        XCTAssertTrue(state.isUnread(replied, profile: profile, now: t0))
+    }
+
+    func testAChatThatShowsNothingYetStaysReadAndAnUnknownSeenTimeKeepsTheCount() {
+        var state = ChatReadState()
+        let seen = row("bot", count: 2, lastActivityAt: t0.timeIntervalSince1970 - 300)
+        state.observe([seen], profile: profile, now: t0)
+        state.markSeen(seen, profile: profile, at: t0)
+        let hidden = row("bot", count: 5, lastActivityAt: t0.timeIntervalSince1970 + 10)
+        state.recordLastVisible(["bot": .init(count: 5, at: nil, activity: t0.timeIntervalSince1970 + 10)], profile: profile)
+        XCTAssertFalse(state.isUnread(hidden, profile: profile, now: t0))
+        // Listed without an activity time, no answer holds and none is asked for.
+        let timeless = row("bot", count: 5)
+        XCTAssertTrue(state.isUnread(timeless, profile: profile, now: t0))
+        XCTAssertTrue(state.needsLastVisible([timeless], profile: profile).isEmpty)
+
+        // Seeded from a listing, never seen here: no time to compare with.
+        var fresh = ChatReadState()
+        fresh.observe([row("other", count: 3)], profile: profile, now: t0)
+        let grown = row("other", count: 6, lastActivityAt: t0.timeIntervalSince1970)
+        XCTAssertTrue(fresh.needsLastVisible([grown], profile: profile).isEmpty)
+        fresh.recordLastVisible(["other": .init(count: 6, at: nil, activity: t0.timeIntervalSince1970)], profile: profile)
+        XCTAssertTrue(fresh.isUnread(grown, profile: profile, now: t0))
+    }
+
+    func testAnAnswerIsSpentOnceTheChatMovesEvenBackToTheSameCount() {
+        var state = ChatReadState()
+        let seen = row("bot", count: 41, lastActivityAt: t0.timeIntervalSince1970 - 300)
+        state.observe([seen], profile: profile, now: t0)
+        state.markSeen(seen, profile: profile, at: t0)
+        let woke = row("bot", count: 45, lastActivityAt: t0.timeIntervalSince1970 + 10)
+        state.recordLastVisible(["bot": .init(count: 45, at: t0.timeIntervalSince1970 - 300, activity: t0.timeIntervalSince1970 + 10)], profile: profile)
+        XCTAssertFalse(state.isUnread(woke, profile: profile, now: t0))
+        // Same count, later activity (rows set aside, then a reply the chat shows).
+        let replied = row("bot", count: 45, lastActivityAt: t0.timeIntervalSince1970 + 90)
+        XCTAssertFalse(state.onlyHiddenRowsSinceSeen(replied, profile: profile))
+        XCTAssertEqual(state.needsLastVisible([replied], profile: profile).map(\.id), ["bot"], "Asked again")
+        state.observe([replied], profile: profile, now: t0)
+        XCTAssertNil(state.lastVisible[profile]?["bot"], "The old answer is dropped")
+    }
+
+    func testHermesFlagOnHiddenRowsIsClearedWithTheCount() {
+        var state = ChatReadState()
+        let seen = row("bot", count: 41, unread: false, lastActivityAt: t0.timeIntervalSince1970 - 300, watermark: t0.timeIntervalSince1970 - 300)
+        state.observe([seen], profile: profile, now: t0)
+        state.markSeen(seen, profile: profile, at: t0)
+        // The background turn moved Hermes' flag too.
+        let wokeAt = t0.timeIntervalSince1970 + 10
+        let woke = row("bot", count: 45, unread: true, lastActivityAt: wokeAt, watermark: t0.timeIntervalSince1970 - 300)
+        state.recordLastVisible(["bot": .init(count: 45, at: t0.timeIntervalSince1970 - 300, activity: wokeAt)], profile: profile)
+        XCTAssertEqual(state.observe([woke], profile: profile, now: t0), ["bot"], "Handed back so Hermes' flag is cleared")
+        XCTAssertEqual(state.ledger.seenCounts[profile]?["bot"], 45)
+    }
+
+    func testALedgerSavedBeforeSeenTimesStillLoads() throws {
+        let old = #"{"seenCounts":{"default":{"a":3}},"markedUnread":{"default":["b"]}}"#
+        let ledger = try JSONDecoder().decode(ChatReadLedger.self, from: Data(old.utf8))
+        XCTAssertEqual(ledger.seenCounts, ["default": ["a": 3]])
+        XCTAssertEqual(ledger.markedUnread, ["default": ["b"]])
+        XCTAssertEqual(ledger.seenTimes, [:])
+        let roundTrip = try JSONDecoder().decode(ChatReadLedger.self, from: JSONEncoder().encode(ledger))
+        XCTAssertEqual(roundTrip, ledger)
+    }
+
+    func testTheLastVisibleReplyIsReadPerAskedChat() {
+        let asked: [String: AppState.LastVisibleAsk] = [
+            "tip": .init(durableID: "root", count: 9, activity: 30), "plain": .init(durableID: "plain", count: 4, activity: nil)]
+        let values = AppState.lastVisibleValues(
+            from: ["ok": true, "sessions": ["tip": NSNumber(value: 12.5), "plain": NSNull(), "stranger": NSNumber(value: 1)]],
+            asked: asked)
+        XCTAssertEqual(values, ["root": .init(count: 9, at: 12.5, activity: 30), "plain": .init(count: 4, at: nil)])
+        XCTAssertNil(AppState.lastVisibleValues(from: ["ok": false], asked: asked))
+    }
 }

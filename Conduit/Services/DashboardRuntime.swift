@@ -363,6 +363,10 @@ final class DashboardRuntime: ObservableObject {
     var desktopViewsFailureLogged: Bool = false
     var desktopViewsFetchedAt: [String: Date] = [:]
     var desktopViewsCursor: [String: TimeInterval] = [:]
+    /// When each profile was last asked for last-visible, and whether a failed
+    /// ask has been logged since one went through.
+    var lastVisibleAskedAt: [String: Date] = [:]
+    var lastVisibleFailureLogged: Bool = false
     /// The Bot Chats left this run, by dashboard and bot (`keepBotChatCopy`).
     var keptBotChatCopies: [String: AppState.KeptBotChatCopy] = [:]
     /// The last chats left after Load earlier brought in older rows, newest

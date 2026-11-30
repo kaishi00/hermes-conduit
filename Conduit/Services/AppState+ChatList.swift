@@ -921,6 +921,7 @@ extension AppState {
     func refreshLiveSessionStatuses() async -> Bool {
         // Its own task: a slow plugin read must not hold up live status.
         Task { [weak self] in await self?.refreshDesktopViewsIfDue() }
+        Task { [weak self] in await self?.refreshLastVisibleIfNeeded() }
         // The other combined dashboards' rows, through their kept connections.
         if sceneIsInView { Task { [weak self] in await self?.refreshFarLiveSessionStatusesIfDue() } }
         guard sceneIsInView, let client, isConnected else { return false }
@@ -1018,6 +1019,81 @@ extension AppState {
         guard !update.seen.isEmpty else { return }
         updateChatReadState { $0.recordDesktopViews(update.seen, profile: profile) }
         observeChatReadState()
+    }
+
+    /// Asks the host when each chat that looks unread last got a row the
+    /// chat shows (notifier plugin 0.214+), so a bot's background turn (a
+    /// workstream's wake, a silence marker, tool rows, a compaction) doesn't
+    /// mark its chat unread with nothing new to read (#3594). Only chats
+    /// whose count moved since they were last asked about go out.
+    func refreshLastVisibleIfNeeded() async {
+        guard isSceneActive, let bridge = dashboardTicketBridge else { return }
+        guard case .reported(_, let capabilities) = notifierPlugin.state, capabilities.contains("last-visible") else { return }
+        let profile = activeProfile
+        let now = Date()
+        // At most once a desktop-views interval per profile, so a chat the
+        // host can't answer for isn't asked about on every poll.
+        if let last = lastVisibleAskedAt[profile], now.timeIntervalSince(last) < Self.desktopViewsInterval { return }
+        let asking = Array(chatReadState.needsLastVisible(readStateSessions, profile: profile).prefix(Self.lastVisibleBatch))
+        guard !asking.isEmpty else { return }
+        lastVisibleAskedAt[profile] = now
+        // Hermes stores a chat's rows under its stored id; a compressed
+        // chat's new rows land in its newest segment, which the row names.
+        var byStoredID: [String: LastVisibleAsk] = [:]
+        for session in asking {
+            guard let count = session.messageCount else { continue }
+            byStoredID[session.storedSessionId ?? session.id] = LastVisibleAsk(
+                durableID: ChatReadState.durableID(for: session), count: count, activity: session.lastActivityAt)
+        }
+        let path = DashboardPath.withProfile(
+            "/api/plugins/conduit_push/sessions/last-visible", profile: profile,
+            parameter: notifierPlugin.dashboardProfileParameter)
+        let response: [String: Any]
+        do {
+            response = try await bridge.requestJSON(path: path, method: "POST", body: ["ids": Array(byStoredID.keys)])
+        } catch {
+            // The chats stay unread by their count, as before; the next poll asks again.
+            if !lastVisibleFailureLogged {
+                lastVisibleFailureLogged = true
+                sessionCatalogLog.debug("Last visible read failed: \(LogRedaction.describing(error), privacy: .public)")
+            }
+            return
+        }
+        lastVisibleFailureLogged = false
+        guard isSceneActive, bridge === dashboardTicketBridge, profile == activeProfile,
+              let values = Self.lastVisibleValues(from: response, asked: byStoredID), !values.isEmpty
+        else { return }
+        updateChatReadState { $0.recordLastVisible(values, profile: profile) }
+        observeChatReadState()
+    }
+
+    /// The most chats one last-visible read asks about (the plugin's cap).
+    static let lastVisibleBatch = 200
+
+    /// One chat a last-visible read asks about, as it was listed then.
+    struct LastVisibleAsk {
+        var durableID: String
+        var count: Int
+        var activity: TimeInterval?
+    }
+
+    /// Parses the plugin's `last-visible` reply into each asked chat's
+    /// `LastVisible`, keyed by durable id, or nil when it isn't a successful read.
+    nonisolated static func lastVisibleValues(
+        from response: [String: Any],
+        asked: [String: LastVisibleAsk]
+    ) -> [String: ChatReadState.LastVisible]? {
+        guard response["ok"] as? Bool == true, let sessions = response["sessions"] as? [String: Any] else { return nil }
+        var values: [String: ChatReadState.LastVisible] = [:]
+        for (storedID, value) in sessions {
+            guard let chat = asked[storedID] else { continue }
+            if value is NSNull {
+                values[chat.durableID] = .init(count: chat.count, at: nil, activity: chat.activity)
+            } else if let number = value as? NSNumber, number.doubleValue.isFinite {
+                values[chat.durableID] = .init(count: chat.count, at: number.doubleValue, activity: chat.activity)
+            }
+        }
+        return values
     }
 
     func resetDesktopViews(host: String?) {
@@ -1130,7 +1206,7 @@ extension AppState {
 
     /// The rows the chat list shows with read state: the chats plus cron
     /// runs, which the Cron filter lists (#485).
-    private var readStateSessions: [SessionSummary] {
+    var readStateSessions: [SessionSummary] {
         activeProfileSessions + activeProfileCronSessions
     }
 
