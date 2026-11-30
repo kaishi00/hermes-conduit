@@ -114,14 +114,13 @@ enum InlineMathMarks {
     /// The inline links' addresses, `](…)`: a formula holding a whole one
     /// would hide the link, so none may (issue 3591).
     static func inlineLinkDestinations(in text: String) -> [NSRange] {
-        guard text.contains("]("), let pattern = linkDestinationPattern else { return [] }
-        return pattern.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map {
-            NSRange(location: $0.range.location + 1, length: $0.range.length - 1)
-        }
+        // A whole link, its `[label]` too: `](x)` with no label is text.
+        guard text.contains("]("), let pattern = inlineLinkPattern else { return [] }
+        return pattern.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map(\.range)
     }
 
     /// The reference definitions' lines the parser takes out of the text:
-    /// one at the start, after a blank line or after another definition. One
+    /// one at the start, after a blank line, a heading or another definition. One
     /// that continues a paragraph is drawn as text, so its formulas draw
     /// (issue 3591).
     static func referenceDefinitions(in text: String) -> [NSRange] {
@@ -134,6 +133,7 @@ enum InlineMathMarks {
             let previous = ns.lineRange(for: NSRange(location: start - 1, length: 0))
             let line = ns.substring(with: previous)
             if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || line.range(of: #"^ {0,3}#{1,6}(?:[ \t]|$)"#, options: .regularExpression) != nil
                 || found.last.map({ NSLocationInRange($0.location, previous) }) == true {
                 found.append(match.range)
             }
@@ -141,6 +141,7 @@ enum InlineMathMarks {
         return found
     }
 
+    private static let inlineLinkPattern = try? NSRegularExpression(pattern: #"\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
     private static let linkDestinationPattern = try? NSRegularExpression(pattern: #"\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
     private static let referenceDefinitionPattern = try? NSRegularExpression(pattern: #"^ {0,3}\[(?!\^)[^\]\n]+\]:[^\n]*"#, options: .anchorsMatchLines)
     private static let autolinkPattern = try? NSRegularExpression(pattern: #"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>"#)

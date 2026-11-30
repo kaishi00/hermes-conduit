@@ -210,6 +210,9 @@ final class InlineMathTests: XCTestCase {
     func testLinkAddressEdgeCases() {
         XCTAssertEqual(latex("see $[docs](https://example.com)$ here"), [])
         XCTAssertEqual(latex("so $a$ and [docs](https://example.com)"), ["a"])
+        XCTAssertEqual(latex("see $[docs](/help)$ here"), [], "a relative link held whole")
+        XCTAssertEqual(latex("Let $\\text{](x)}$ hold"), ["\\text{](x)}"], "no label, no link")
+        XCTAssertEqual(latex("# Heading\n[id]: /target/$x$"), [], "a definition after a heading is one")
         XCTAssertEqual(latex("The values:\n[Speed]: $v = d/t$"), ["v = d/t"])
         XCTAssertEqual(latex("[1]: https://example.com/a\n[2]: https://example.com/$b$"), [])
         XCTAssertEqual(latex("so \\(\\text{https://example.com}\\) holds"), ["\\text{https://example.com}"])

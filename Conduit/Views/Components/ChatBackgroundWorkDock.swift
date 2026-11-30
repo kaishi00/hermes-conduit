@@ -85,7 +85,9 @@ struct ChatBackgroundWorkDock: View {
                 if await readTasks() { tasksAnswered = true }
                 if await readProcesses() { processesAnswered = true }
                 let unanswered = !tasksAnswered || !processesAnswered
-                if unanswered { failedFirst += 1 }
+                // Counted only once the line settles, so failures while work still
+                // runs don't use up the minute after it (issue 3509).
+                if unanswered && line.settled { failedFirst += 1 }
                 guard ChatKanbanTasks.shouldKeepReading(settled: line.settled, unanswered: unanswered, failedRounds: failedFirst) else { return }
                 try? await Task.sleep(for: ChatKanbanTasks.refreshInterval)
             } while !Task.isCancelled
