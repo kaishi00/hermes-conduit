@@ -5819,6 +5819,21 @@ struct MCPReloadOutcome: Equatable {
 }
 
 struct ContextBreakdown {
+    /// A new chat's context before its first message, measured by the
+    /// plugin (`GET /context/baseline`, plugin 0.212.0+): the same shape.
+    static let baselineCapability = "context-baseline"
+    static let baselinePath = "/api/plugins/conduit_push/context/baseline"
+
+    /// The baseline's route for the chat's model and route, without its
+    /// profile, which the request adds (`DashboardPath.withProfile`).
+    static func baselineRoute(model: String, provider: String) -> String {
+        let query = [("model", model), ("provider", provider)].compactMap { name, value -> String? in
+            guard !value.isEmpty, let encoded = DashboardPath.encodedQueryComponent(value) else { return nil }
+            return "\(name)=\(encoded)"
+        }
+        return query.isEmpty ? baselinePath : "\(baselinePath)?\(query.joined(separator: "&"))"
+    }
+
     var categories: [(id: String, label: String, tokens: Int, color: String)]
     var contextMax: Int
     var contextPercent: Double

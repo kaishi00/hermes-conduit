@@ -3993,16 +3993,45 @@ extension AppState {
 
     @discardableResult
     private func refreshContextUsage(sessionId: String, using client: HermesClient) async -> ContextBreakdown? {
-        do {
-            let breakdown = try await client.contextBreakdown(sessionId)
-            guard self.client === client, activeSessionId == sessionId else { return nil }
-            applyContextBreakdown(breakdown)
-            return breakdown
-        } catch {
-            // Context accounting is supplementary to chat recovery. Preserve
-            // the latest stream/snapshot values when older gateways lack it.
-            return nil
+        let read = try? await client.contextBreakdown(sessionId)
+        guard self.client === client, activeSessionId == sessionId else { return nil }
+        // A new chat Hermes hasn't built (on its gateway, every chat until
+        // its first message) counts nothing yet: the plugin measures what it
+        // starts with instead, so the ring shows that baseline.
+        if read?.contextMax ?? 0 == 0, messages.allSatisfy({ $0.role == .system }),
+           let baseline = await loadContextBaseline(),
+           self.client === client, activeSessionId == sessionId,
+           messages.allSatisfy({ $0.role == .system }) {
+            applyContextBreakdown(baseline)
+            return baseline
         }
+        // Context accounting is supplementary to chat recovery. Preserve
+        // the latest stream/snapshot values when older gateways lack it.
+        guard let read else { return nil }
+        applyContextBreakdown(read)
+        return read
+    }
+
+    /// A new chat's context before its first message, measured by the
+    /// plugin as Hermes' `prompt-size` does, against the window of the
+    /// chat's model (`GET /context/baseline`, plugin 0.212.0+). Nil when
+    /// the plugin can't say or the dashboard changed while it was asked.
+    func loadContextBaseline() async -> ContextBreakdown? {
+        guard isConnected, let owner = currentDashboardRuntimeOwner() else { return nil }
+        switch notifierPlugin.state {
+        case .predatesCapabilities: return nil
+        case .reported(_, let capabilities) where !capabilities.contains(ContextBreakdown.baselineCapability): return nil
+        default: break
+        }
+        let path = DashboardPath.withProfile(
+            ContextBreakdown.baselineRoute(model: runtime.model, provider: runtime.provider),
+            profile: conversationIdentityProfile
+        )
+        // Hermes builds a whole inspection agent for it: seconds on a slow host.
+        guard let response = try? await owner.bridge.requestJSON(path: path, timeoutMilliseconds: 60_000),
+              ownsDashboardRuntime(owner) else { return nil }
+        let breakdown = ContextBreakdown(from: AnyCodable(jsonObject: response))
+        return breakdown.contextMax > 0 ? breakdown : nil
     }
 
     func normalizedContextPercent(_ percent: Double, used: Int?, max: Int?) -> Double {
