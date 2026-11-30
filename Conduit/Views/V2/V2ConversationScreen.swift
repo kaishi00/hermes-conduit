@@ -267,20 +267,22 @@ struct V2ConversationScreen: View {
     var body: some View {
         HStack(spacing: 0) {
             chatColumn
-            if showsSidePanel, let foldHalves {
-                // The chat and the panel meet at a book's crease.
-                V2FoldCrease(width: foldHalves.crease)
-            } else if showsSidePanel {
-                // Drags the panel's width (#1487).
-                ColumnDivider(
-                    widths: ChatSidePanel.widths,
-                    width: sidePanelWidth,
-                    room: screenWidth - V2SplitLayout.minimumChatWidth - 1,
-                    columnEdge: .trailing,
-                    label: AppLocalization.string("Artifacts width", table: .chat),
-                    stored: $storedSidePanelWidth,
-                    live: $draggedSidePanelWidth
-                )
+            if showsSidePanel {
+                if let foldHalves {
+                    // The chat and the panel meet at a book's crease.
+                    V2FoldCrease(width: foldHalves.crease)
+                } else {
+                    // Drags the panel's width (#1487).
+                    ColumnDivider(
+                        widths: ChatSidePanel.widths,
+                        width: sidePanelWidth,
+                        room: screenWidth - V2SplitLayout.minimumChatWidth - 1,
+                        columnEdge: .trailing,
+                        label: AppLocalization.string("Artifacts width", table: .chat),
+                        stored: $storedSidePanelWidth,
+                        live: $draggedSidePanelWidth
+                    )
+                }
                 ChatSidePanel(sessionIDs: sidePanelIDs, far: sidePanelFar, tab: $sidePanelTab) {
                     sidePanelOpen = false
                 }
