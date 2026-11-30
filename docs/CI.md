@@ -94,7 +94,10 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   `project-tests.yml`.
 - **Incremental builds from an earlier build.** Builds on `main` save their
   DerivedData to the Actions cache, keyed by project kind,
-  Xcode build and runner image (`dd-v1-<kind>-<xcode>-<image>-<sha>`): the
+  Xcode build and runner image (the full app's keys come from
+  `scripts/ci-build-cache-keys.py`: `dd-v1-full-<xcode>-push-<image>-<sha>`
+  for a push, `dd-v1-full-<xcode>-pr-<base sha>-<image>-<sha>` for a PR;
+  the slim build keeps `dd-v1-slim-<xcode>-<image>-<sha>`): the
   smoke job of every push to `main` that builds saves the full app (right
   after its build and weak-imports check, before its tests: its UI smoke runs
   another 3-5 minutes, and a PR opened meanwhile restored an older build and
@@ -105,7 +108,19 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   entries, a PR's base branch's and main's). A PR's Smoke run saves its
   build too (since 2026-11-16), so the PR's next push, often a review fix,
   restores the PR's own last build and recompiles only what changed since,
-  not the PR again on top of main's (or its base branch's) build; it costs about half a minute of upload
+  not the PR again on top of main's (or its base branch's) build. Only a
+  build made on the same base commit, though: GitHub searches a run's own
+  ref with the key and every restore key before its base branch's, so with
+  one shared prefix a "Merge main" push restored the PR's build from before
+  main moved and recompiled everything main had merged since, and on
+  2026-11-29 #3545 and #3550 ran out of their budget five times that way
+  while main's newer build went unused. A PR's restore keys name its base
+  commit, then fall back to its base branch's push builds, and none matches
+  a PR build on another base. A build its budget stopped (resume included)
+  with no error in a source file leaves `ci-lane/build/budget-stopped`, and
+  Smoke saves that unfinished DerivedData as `<key>-unfinished-<attempt>`,
+  which the same restore keys reach, so a rerun goes on from it instead of
+  stopping at the same place again. A PR's save costs about half a minute of upload
   per run and more churn under the repository's cache limit, where main's
   newest entry, which every run can fall back to, stays. A failed save only warns. The
   smoke job, the nightly unit shards and the nightly UI shards (the full app
@@ -368,7 +383,7 @@ nightly-only families, on the slim build and cache) and `ui` (one job per UI sha
 |---|---|---|
 | `plan` | ubuntu | Only what `smoke` needs to start: the **smoke selection** (`plan-tests.py smoke`: `unit-csv`, `ui-csv`) and whether the PR or push needs the smoke job at all (`smoke`, below). About 20 seconds, so the macOS job starts almost at once. |
 | `self-test` (`Validate & self-test`) | ubuntu | Inventory validation (`plan-tests.py validate`), localization coverage, the recommended plugin version, the feature map's paths and entry shape (each entry's Desktop app line included) and, on a PR, that each entry it adds or edits names the PR on its Checked line (`check-feature-map.py`, given the base's map from `HEAD^1` and, on a PR into `linked-rooms` or `all-live` that merges main, main's maps where the PR and its base meet main, so the entries a merge of main brings in keep main's Checked lines (if GitHub can't say whether the PR merges main or give those maps, it warns and checks without them, so those entries fail as the PR's edits until a re-run); its notifier/ and desktop/ paths are looked up on the plugin's and the desktop app's main, so a file removed there turns every PR red until the map follows, and a GitHub outage during that lookup only warns), the **nightly partition** check (`plan-tests.py hosted`) and the CI-tooling regression suites (`plan-tests.py` tests, destination lookup, gate/contract tests, the bash wrapper tests included), concurrent with `smoke`. |
-| `smoke` (`Smoke`) | xcode-27 | The only macOS job: restores the PR's own last build, else main's build cache (on a PR into `linked-rooms` or `all-live`, that branch's when it has one), builds the app and every test target once while the simulator boots (the compile gate; a build its budget stopped goes on once), then runs the pinned unit tests (one invocation, no test retried; an invocation that lost its simulator runtime before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) and, on a push, the pinned UI tests (one invocation, one targeted retry) on that build. Saves the full build cache after the build and its weak-imports check and before the tests: a push's for later PRs, a PR's for its own next push. |
+| `smoke` (`Smoke`) | xcode-27 | The only macOS job: restores the PR's own last build on the same base commit, else main's newest push build (on a PR into `linked-rooms` or `all-live`, that branch's when it has one), builds the app and every test target once while the simulator boots (the compile gate; a build its budget stopped goes on once), then runs the pinned unit tests (one invocation, no test retried; an invocation that lost its simulator runtime before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) and, on a push, the pinned UI tests (one invocation, one targeted retry) on that build. Saves the full build cache after the build and its weak-imports check and before the tests: a push's for later PRs, a PR's for its own next push on the same base; a build its budget stopped is saved as unfinished, for the rerun. |
 | `ci-gate` | ubuntu | The single stable branch-protection verdict (`CI Gate`), aggregating `plan`, `smoke` and `self-test` via `scripts/ci-gate.py`. |
 
 The self-test job's timeout layering holds: each synthetic hang in the suites

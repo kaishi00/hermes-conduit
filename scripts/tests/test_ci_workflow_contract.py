@@ -91,13 +91,13 @@ def _job_keys(path):
             if re.match(r"^  [A-Za-z0-9_-]+:$", line)]
 
 
-def _assert_cache_round_trip(tc, text, saver, label):
+def _assert_cache_round_trip(tc, text, saver, label, keys_script=False):
     """A job restores the newest DerivedData it can reach before building and
     saves its own only after a successful build, with the same path list (a
-    different list is a different cache)."""
+    different list is a different cache). The full-app cache takes its keys
+    from ci-build-cache-keys.py (keys_script); the slim one keeps its prefix."""
     tc.assertIn("uses: actions/cache/restore@v5", text, label)
     tc.assertIn("uses: actions/cache/save@v5", text, label)
-    tc.assertEqual(2, text.count(CACHE_PATH), label)
     tc.assertLess(text.index("actions/cache/restore@v5"),
                   text.index("bash scripts/ci-hosted-build.sh"), label)
     tc.assertLess(text.index("bash scripts/ci-hosted-build.sh"),
@@ -107,6 +107,12 @@ def _assert_cache_round_trip(tc, text, saver, label):
     tc.assertIn("steps.cache.outputs.cache-hit != 'true'", text, label)
     tc.assertNotIn("head_ref", text, f"{label}: the cache must not be keyed or gated by head_ref (it is empty on push events)")
     tc.assertIn(saver, text, label)
+    if keys_script:
+        tc.assertIn("python3 scripts/ci-build-cache-keys.py --kind \"$kind\"", text, label)
+        tc.assertIn("key: ${{ steps.cache-key.outputs.key }}\n"
+                    "          restore-keys: ${{ steps.cache-key.outputs.restore-keys }}\n", text, label)
+        return
+    tc.assertEqual(2, text.count(CACHE_PATH), label)
     tc.assertIn("dd-v1-$kind-$xcode-${ImageVersion:-image}", text, label)
     # The key still names the image, and the image-specific prefix is tried
     # before the any-image one.
@@ -798,11 +804,12 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' }}", remove)
         unit = _step_text(self._job_text("smoke"), "Run the curated unit smoke classes")
         self.assertNotIn("if:", unit, "the unit step runs only after a good build")
-        # A failed step fails the job; only the cache save may fail quietly
+        # A failed step fails the job; only the cache saves may fail quietly
         # (an Actions cache outage is no verdict on the change).
         job = self._job_text("smoke")
-        save = _step_text(job, "Save the build cache")
-        self.assertEqual(job.count("continue-on-error"), save.count("continue-on-error"),
+        saves = (_step_text(job, "Save the build cache")
+                 + _step_text(job, "Save the unfinished build"))
+        self.assertEqual(job.count("continue-on-error"), saves.count("continue-on-error"),
                          "a failed step must fail the job")
 
     def test_unit_smoke_step_runs_the_curated_classes_once_and_retries_no_test(self):
@@ -852,7 +859,10 @@ class WorkflowContractTests(unittest.TestCase):
         for its own next push; always the full app), after a successful build,
         with the same path list (a different list is a different cache)."""
         text = self._job_text("smoke")
-        _assert_cache_round_trip(self, text, "continue-on-error: true", "smoke")
+        _assert_cache_round_trip(self, text, "continue-on-error: true", "smoke", keys_script=True)
+        # The finished build's save, and the unfinished one's, with one path list.
+        self.assertEqual(3, text.count(CACHE_PATH))
+        self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", text)
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
         self.assertIn("ci-normalize-mtimes.py", build)
         self.assertIn("IgnoreFileSystemDeviceInodeChanges", build)
@@ -861,6 +871,23 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('[ -d "$DERIVED_DATA_PATH/SourcePackages/checkouts" ] || return 0', build,
                       "-skipPackageUpdates only when the restored cache holds the checkout")
         self.assertIn('${package_flag:+"$package_flag"}', build)
+
+    def test_an_unfinished_build_is_saved_for_the_rerun(self):
+        """A build its budget stopped with no source error leaves a marker,
+        and only then does smoke save its DerivedData, under the run's key
+        plus -unfinished-<attempt>, so a rerun goes on from it (#3545's three
+        attempts each stopped at the same place, 2026-11-29)."""
+        smoke = self._job_text("smoke")
+        step = _step_text(smoke, "Save the unfinished build")
+        self.assertIn("failure()", step)
+        self.assertIn("steps.build.outcome == 'failure'", step)
+        self.assertIn("hashFiles('ci-lane/build/budget-stopped') != ''", step)
+        self.assertIn("continue-on-error: true", step)
+        self.assertIn("key: ${{ steps.cache-key.outputs.key }}-unfinished-${{ github.run_attempt }}", step)
+        self.assertLess(smoke.index("name: Save the build cache"), smoke.index("name: Save the unfinished build"))
+        build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
+        marker = build[build.index('rm -f "$LOG_DIR/budget-stopped"'):]
+        self.assertIn('if [ "$status" -eq 124 ]', marker.split("\nfi\n")[0])
 
     def test_the_resume_stops_build_services_only_on_hosted_runners(self):
         """Before a budget-stopped build goes on, the leftover build service and
@@ -1080,9 +1107,9 @@ class NightlyWorkflowTests(unittest.TestCase):
         self.assertLess(ui.index("actions/cache/restore@v5"),
                         ui.index("bash scripts/ci-hosted-build.sh"),
                         "the cache is restored before the build")
-        self.assertIn("key: ${{ steps.cache-key.outputs.prefix }}-${{ github.sha }}", ui)
-        self.assertIn("            ${{ steps.cache-key.outputs.prefix }}-\n"
-                      "            ${{ steps.cache-key.outputs.xcode-prefix }}-\n", ui)
+        self.assertIn("--event push --sha \"$SHA\"", ui, "the push keys smoke saves under on main")
+        self.assertIn("key: ${{ steps.cache-key.outputs.key }}\n"
+                      "          restore-keys: ${{ steps.cache-key.outputs.restore-keys }}\n", ui)
         smoke = _job_text(WORKFLOW, "smoke")
         self.assertIn("kind=full", smoke)
         self.assertIn(CACHE_PATH, smoke)

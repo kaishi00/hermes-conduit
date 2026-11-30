@@ -419,10 +419,21 @@ jobs:
 
       - name: Pick the build cache
         # DerivedData from the newest build of the same project and Xcode
-        # that this run can reach (see "Save the build cache"), the same
-        # runner image preferred, so ci-build-for-testing.sh recompiles only
-        # what changed since. A new Xcode starts clean.
+        # that this run can reach, the same runner image preferred, so
+        # ci-build-for-testing.sh recompiles only what changed since. A new
+        # Xcode starts clean. A PR restores its own last build only when it
+        # was made on the same base commit, else its base branch's newest
+        # push build: GitHub searches a run's own ref with every key before
+        # the base branch's, so with one shared prefix a "Merge main" push
+        # restored the PR's build from before main moved and recompiled
+        # everything main had merged since (#3545 and #3550 ran out of
+        # their budget five times that way, 2026-11-29). The keys and why:
+        # scripts/ci-build-cache-keys.py.
         id: cache-key
+        env:
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           # The full app, as every push to main builds and saves it: a PR
@@ -430,11 +441,9 @@ jobs:
           # app-only build (project-tests.yml, kind slim) is nightly's.
           kind=full
           xcode=$(xcodebuild -version | awk 'NR==1 {v=$2} /Build version/ {b=$3} END {print v "-" b}')
-          prefix="dd-v1-$kind-$xcode-${ImageVersion:-image}"
-          echo "build cache: $prefix (runner image ${ImageOS:-?} ${ImageVersion:-?})"
-          echo "kind=$kind" >> "$GITHUB_OUTPUT"
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "xcode-prefix=dd-v1-$kind-$xcode" >> "$GITHUB_OUTPUT"
+          echo "runner image ${ImageOS:-?} ${ImageVersion:-?}"
+          python3 scripts/ci-build-cache-keys.py --kind "$kind" --xcode "$xcode" \
+            --image "${ImageVersion:-image}" --event "$EVENT" --sha "$SHA" --base-sha "$BASE_SHA"
 
       - name: Restore the build cache
         id: cache
@@ -443,12 +452,8 @@ jobs:
           path: |
             ci-derived-data
             !ci-derived-data/Logs
-          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.sha }}
-          # Same runner image first; while GitHub rolls out a new image, any
-          # build from the same Xcode (a mismatch only rebuilds more).
-          restore-keys: |
-            ${{ steps.cache-key.outputs.prefix }}-
-            ${{ steps.cache-key.outputs.xcode-prefix }}-
+          key: ${{ steps.cache-key.outputs.key }}
+          restore-keys: ${{ steps.cache-key.outputs.restore-keys }}
 
       - name: Install xcodegen
         run: brew install xcodegen
@@ -470,7 +475,7 @@ jobs:
           # move) gets 1800: the first Xcode 27 build outran 1200 s (#2319).
           BUILD_TIMEOUT_SECS: ${{ steps.cache.outputs.cache-matched-key && '1500' || '1800' }}
           # Named in the build's timing notice, to explain a clean build.
-          BUILD_CACHE: ${{ steps.cache.outputs.cache-matched-key || format('none saved under {0}', steps.cache-key.outputs.prefix) }}
+          BUILD_CACHE: ${{ steps.cache.outputs.cache-matched-key || format('none matching {0}', steps.cache-key.outputs.key) }}
         run: bash scripts/ci-hosted-build.sh
 
       - name: No back-deployed Date comparisons or strong framework loads in the build
@@ -504,7 +509,29 @@ jobs:
           path: |
             ci-derived-data
             !ci-derived-data/Logs
-          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.sha }}
+          key: ${{ steps.cache-key.outputs.key }}
+
+      - name: Save the unfinished build
+        # A build its budget stopped twice (the build script's resume
+        # included) with no error in a source file leaves DerivedData that
+        # holds everything it compiled. Saved under its own key, which this
+        # run's restore keys reach, a rerun goes on from it instead of
+        # compiling the same files again: #3545's three attempts each
+        # restored the same old build and stopped at the same place
+        # (2026-11-29). Never a cache hit (the full key stays free for the
+        # finished build) and never restored by main, whose keys don't match
+        # a PR's.
+        if: >-
+          failure()
+          && steps.build.outcome == 'failure'
+          && hashFiles('ci-lane/build/budget-stopped') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ci-derived-data
+            !ci-derived-data/Logs
+          key: ${{ steps.cache-key.outputs.key }}-unfinished-${{ github.run_attempt }}
 
       - name: Run the curated unit smoke classes
         # A few pinned tests per risk area (scripts/smoke-suite.json, capped),
