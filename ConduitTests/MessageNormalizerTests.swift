@@ -625,15 +625,16 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(legacy.detail, .previews, "Show previews on before #1415 is Full previews")
     }
 
-    func testChatNamesStandsInForAGenericNobodyPicked() throws {
+    /// Issue 3592: Chat names is a new registration's level; a stored
+    /// Generic, picked or from before the flag, stays Generic.
+    func testChatNamesIsANewRegistrationsLevelAndAStoredGenericStays() throws {
+        XCTAssertEqual(ConduitNotificationPreferences().detail, .chatNames, "a new registration")
         let stored = try JSONDecoder().decode(ConduitNotificationPreferences.self, from: Data(
             #"{"show_previews": false, "show_chat_names": false}"#.utf8))
-        XCTAssertEqual(stored.detail, .generic, "what the relay keeps")
-        XCTAssertEqual(stored.adoptingChatNamesDefault(chosen: false).detail, .chatNames, "never picked: Chat names")
-        XCTAssertEqual(stored.adoptingChatNamesDefault(chosen: true).detail, .generic, "a picked Generic stays")
-        var previews = stored
-        previews.detail = .previews
-        XCTAssertEqual(previews.adoptingChatNamesDefault(chosen: false).detail, .previews, "never takes a level down")
+        XCTAssertEqual(stored.detail, .generic, "a stored Generic stays")
+        let beforeTheFlag = try JSONDecoder().decode(ConduitNotificationPreferences.self, from: Data(
+            #"{"show_previews": false}"#.utf8))
+        XCTAssertEqual(beforeTheFlag.detail, .generic, "a registration from before Chat names was Generic, and stays")
     }
 
     func testNotificationPreferencesRoundTripAttentionSoundKey() throws {
