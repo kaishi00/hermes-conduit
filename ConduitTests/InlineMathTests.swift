@@ -39,12 +39,17 @@ final class InlineMathTests: XCTestCase {
     }
 
     func testTheFormulaSitsOnTheLinesBaseline() throws {
-        let formula = try XCTUnwrap(formulas(in: bridged("Let $x$ be")).first)
+        let formula = try XCTUnwrap(formulas(in: bridged("Let $x_1$ be")).first)
         XCTAssertGreaterThan(formula.bounds.width, 0)
         XCTAssertGreaterThan(formula.bounds.height, 0)
-        // Its foot below the baseline, as a letter's descender is.
-        XCTAssertLessThanOrEqual(formula.bounds.minY, 0)
+        // A subscript's foot below the baseline, as a letter's descender is.
+        XCTAssertLessThan(formula.bounds.minY, 0)
         XCTAssertGreaterThan(formula.bounds.maxY, 0)
+        // A letter with no descender sits on it, give or take a rounded
+        // pixel of the picture.
+        let letter = try XCTUnwrap(formulas(in: bridged("Let $x$ be")).first)
+        XCTAssertEqual(letter.bounds.minY, 0, accuracy: 1)
+        XCTAssertGreaterThan(letter.bounds.maxY, 0)
     }
 
     func testAFormulaWiderThanItsLineIsScaledToFit() throws {
