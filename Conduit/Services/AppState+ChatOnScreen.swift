@@ -17,11 +17,13 @@ import UIKit
 extension AppState {
     /// The chat on screen now: the open, live one, with Conduit active and
     /// neither the list nor a group room covering it. Nil when the plugin
-    /// doesn't take reports.
+    /// doesn't take reports. Held under the profile whose turns run in it: a
+    /// Bot Chat's bot, whose reply hooks read their own profile's holds, so
+    /// one held under the workspace's profile never quieted its replies.
     var chatOnScreenClaim: ChatOnScreen.Claim? {
         guard chatOnScreenSender != nil || ChatOnScreen.isTaken(by: notifierPlugin),
               let sessionID = chatShownOnScreen else { return nil }
-        return ChatOnScreen.Claim(profile: activeProfile, sessionIDs: chatOwnSessionIDs(for: sessionID))
+        return ChatOnScreen.Claim(profile: persistedTailProfile(for: sessionID), sessionIDs: chatOwnSessionIDs(for: sessionID))
     }
 
     /// The open chat's id while it's on screen: Conduit active, the chat

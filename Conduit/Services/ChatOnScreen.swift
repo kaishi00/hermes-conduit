@@ -91,7 +91,8 @@ extension ChatOnScreen {
             /// Stop renewing; the last hold runs out on its own, so the
             /// reply's own hooks still see it.
             case stopRenewing
-            /// The user left the chat: the host holds nothing for this device.
+            /// The user left the chat, or a chat under another profile took
+            /// its place: the host holds nothing for this device there.
             case release(Claim)
         }
 
@@ -109,8 +110,10 @@ extension ChatOnScreen {
                     actions.append(.stopRenewing)
                 }
                 // The same chat learning another id mid-turn: the next hold
-                // replaces this one, with nothing let go in between.
-                if !(wanted != nil && turnRunning) {
+                // replaces this one, with nothing let go in between. Under
+                // another profile (a Bot Chat's bot) it lands in another
+                // file, so this one is let go.
+                if !(wanted != nil && turnRunning && wanted?.profile == held.profile) {
                     actions.append(.release(held))
                 }
                 self.held = nil

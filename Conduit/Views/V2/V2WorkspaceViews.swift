@@ -1223,6 +1223,7 @@ enum WorkspaceFileKind: Equatable {
 struct WorkspaceFileSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var explorer: WorkspaceExplorer
     let entry: WorkspaceEntry
 
@@ -1249,6 +1250,9 @@ struct WorkspaceFileSheet: View {
     @State private var discardingAll = false
     @State private var failure: String?
     @State private var findRequest = 0
+    /// Tabs whose file changed on the host while their changes were being
+    /// typed: the editor says so, and a save asks before replacing it.
+    @State private var changedOnHost: Set<String> = []
 
     private var shown: WorkspaceEntry { explorer.viewed ?? entry }
     private var editing: Bool { drafts[shown.path] != nil }
@@ -1273,8 +1277,20 @@ struct WorkspaceFileSheet: View {
         NavigationStack {
             Group {
                 if editing {
-                    WorkspaceCodeEditor(text: draft, language: explorer.preview?.language ?? "text", findRequest: findRequest)
-                        .id(shown.path)
+                    VStack(spacing: 0) {
+                        if changedOnHost.contains(shown.path), drafts[shown.path]?.changed == true {
+                            Label(AppLocalization.string("This file changed on your Hermes host after you started editing. Saving asks before replacing it.", table: .chat),
+                                  systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(.bar)
+                        }
+                        WorkspaceCodeEditor(text: draft, language: explorer.preview?.language ?? "text", findRequest: findRequest)
+                            .id(shown.path)
+                    }
                 } else {
                     reader
                 }
@@ -1294,6 +1310,16 @@ struct WorkspaceFileSheet: View {
         .onDisappear { explorer.keepsOpen = [] }
         // The viewed file went after a refresh, with no other tab to show.
         .onChange(of: explorer.viewedGone) { dismiss() }
+        // Back in the app: the file may have changed meanwhile (a scheduled
+        // job, another app), so the open folders and the file are read again.
+        .onChange(of: scenePhase) { old, phase in
+            guard phase == .active, old != .active else { return }
+            Task { await explorer.refresh() }
+        }
+        // The file read again: a draft without changes takes the new text,
+        // and one with changes says the file moved on.
+        .onChange(of: explorer.viewed) { followHost() }
+        .onChange(of: explorer.preview?.text) { followHost() }
         .alert(AppLocalization.string("This file changed on your Hermes host", table: .chat), isPresented: Binding(
             get: { conflicted != nil }, set: { if !$0 { conflicted = nil } }
         )) {
@@ -1313,6 +1339,7 @@ struct WorkspaceFileSheet: View {
                 guard let file = discarding else { return }
                 discarding = nil
                 drafts[file.path] = nil
+                changedOnHost.remove(file.path)
                 if closingTab == file.path { close(file) }
                 closingTab = nil
             }
@@ -1324,6 +1351,7 @@ struct WorkspaceFileSheet: View {
         .alert(AppLocalization.string("Discard unsaved changes?"), isPresented: $discardingAll) {
             Button(AppLocalization.string("Discard Draft"), role: .destructive) {
                 drafts = [:]
+                changedOnHost = []
                 dismiss()
             }
             Button(AppLocalization.string("Keep Editing", table: .chat), role: .cancel) {}
@@ -1339,6 +1367,25 @@ struct WorkspaceFileSheet: View {
 
     /// Closing this tab once its changes are discarded.
     @State private var closingTab: String?
+
+    /// After the file on screen was read again at another date (or, with
+    /// no dates, to other text): a draft without changes takes the new text,
+    /// unless only part of it came (too big) or it isn't text, when the
+    /// reader shows it instead; a draft with changes keeps them and says the
+    /// file changed on the host.
+    private func followHost() {
+        guard let viewed = explorer.viewed, let edited = drafts[viewed.path], let preview = explorer.preview else { return }
+        let moved = viewed.modified != edited.readAt
+            || (viewed.modified == nil && edited.readAt == nil && preview.text != edited.original)
+        guard moved else { return }
+        if edited.changed {
+            changedOnHost.insert(viewed.path)
+        } else if preview.binary || preview.truncated {
+            drafts[viewed.path] = nil
+        } else {
+            drafts[viewed.path] = Draft(text: preview.text, original: preview.text, readAt: viewed.modified)
+        }
+    }
 
     /// The open files, one tab each: a dot on one with changes, and its
     /// own close button (issue 1438).
@@ -1414,6 +1461,7 @@ struct WorkspaceFileSheet: View {
             discarding = file
         } else {
             drafts[file.path] = nil
+            changedOnHost.remove(file.path)
             close(file)
         }
     }
@@ -1438,7 +1486,10 @@ struct WorkspaceFileSheet: View {
             ToolbarItem(placement: .cancellationAction) {
                 // Asks first, as the swipe does, when the draft has changes.
                 Button(AppLocalization.string("Cancel")) {
-                    if drafts[shown.path]?.changed == true { discarding = shown } else { drafts[shown.path] = nil }
+                    if drafts[shown.path]?.changed == true { discarding = shown } else {
+                        drafts[shown.path] = nil
+                        changedOnHost.remove(shown.path)
+                    }
                 }
             }
             ToolbarItemGroup(placement: .primaryAction) {
@@ -1472,9 +1523,20 @@ struct WorkspaceFileSheet: View {
                     }
                     .accessibilityLabel(showsSource ? AppLocalization.string("Show Formatted", table: .chat) : AppLocalization.string("Show Source", table: .chat))
                 }
+                if explorer.preview != nil || explorer.previewError != nil {
+                    // Reads the file again, whatever its folder's listing says.
+                    Button {
+                        Task { await explorer.reloadViewed(force: true) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel(AppLocalization.string("Refresh"))
+                    .keyboardShortcut("r", modifiers: .command)
+                }
                 if canEdit {
                     Button(AppLocalization.string("Edit")) {
                         let text = explorer.preview?.text ?? ""
+                        changedOnHost.remove(shown.path)
                         // A file opened from search has no date of its own:
                         // its folder's listing gives the one the save checks.
                         drafts[shown.path] = Draft(text: text, original: text,
@@ -1508,6 +1570,11 @@ struct WorkspaceFileSheet: View {
                     ScrollView([.vertical]) {
                         VStack(alignment: .leading, spacing: 12) {
                             metadata(preview)
+                            if let reloadError = explorer.reloadError {
+                                Label(AppLocalization.string("Refresh failed: \(reloadError)"), systemImage: "exclamationmark.circle")
+                                    .scaledFont(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                             if WorkspaceFileKind(name: shown.name) == .markdown, !showsSource, explorer.viewedLine == nil {
                                 // Draws web pictures only (no gateway media here).
                                 let _ = imageGallery.update { [text = preview.text] in
@@ -1595,6 +1662,7 @@ struct WorkspaceFileSheet: View {
         // Still this folder's file, even if its connection dropped as the
         // save landed: the tab shows what the host took.
         explorer.saved(saved ?? file, text: text)
+        changedOnHost.remove(file.path)
         if let typed = drafts[file.path]?.text, typed != text {
             // Typed while the save ran: kept as changes on the saved file.
             drafts[file.path] = Draft(text: typed, original: text, readAt: saved?.modified)
