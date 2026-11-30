@@ -212,13 +212,6 @@ struct V2ConversationScreen: View {
         shell.hasStatusStrip && !shell.isSplit && shell.isTabActive && appState.offersNeedsYouList
     }
 
-    private func readStripWaits() {
-        let count = showsStripNeedsYouSlot
-            ? appState.needsYou.everyItem.filter { !appState.isOpenChat($0) }.count
-            : 0
-        if stripWaits != count { stripWaits = count }
-    }
-
     /// How far the title moves from the bar's centre to the chat's half,
     /// half open as a book with a panel beside the chat; 0 otherwise.
     private var titleFoldShift: CGFloat {
@@ -441,15 +434,7 @@ struct V2ConversationScreen: View {
         // On a Duo's outer screen the tabs give way to a pushed chat's own
         // toolbar in the status strip: Needs you stays one tap away there
         // (issue 3593, mockup C). Only a change of the count redraws.
-        .onReceive(appState.needsYou.$items.combineLatest(appState.needsYou.$otherDashboards)) { _ in readStripWaits() }
-        .onChange(of: appState.activeSessionId) { readStripWaits() }
-        .onChange(of: showsStripNeedsYouSlot) { readStripWaits() }
-        .sheet(isPresented: $showsNeedsYou) {
-            NeedsYouSheet(store: appState.needsYou)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .environmentObject(appState)
-        }
+        .modifier(StripNeedsYou(slot: showsStripNeedsYouSlot, waits: $stripWaits, showsList: $showsNeedsYou))
         // The bot's overview and Edit Bot cover the chat too, and a room's
         // settings, info, picture picker and disband prompt cover the room
         // (issue 2064).
@@ -921,6 +906,35 @@ struct V2ConversationScreen: View {
                 .accessibilityIdentifier("conversation.sidePanelToggle")
             }
         }
+    }
+}
+
+/// The count of waits in other chats for the Needs you button a Duo's
+/// status strip shows in a pushed chat, and the list it opens (issue
+/// 3593). Its own modifier: the chat's chain is long enough already for
+/// the type checker.
+private struct StripNeedsYou: ViewModifier {
+    @EnvironmentObject private var appState: AppState
+    let slot: Bool
+    @Binding var waits: Int
+    @Binding var showsList: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(appState.needsYou.$items.combineLatest(appState.needsYou.$otherDashboards)) { _ in read() }
+            .onChange(of: appState.activeSessionId) { read() }
+            .onChange(of: slot) { read() }
+            .sheet(isPresented: $showsList) {
+                NeedsYouSheet(store: appState.needsYou)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    .environmentObject(appState)
+            }
+    }
+
+    private func read() {
+        let count = slot ? appState.needsYou.everyItem.filter { !appState.isOpenChat($0) }.count : 0
+        if waits != count { waits = count }
     }
 }
 

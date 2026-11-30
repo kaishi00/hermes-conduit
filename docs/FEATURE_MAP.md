@@ -1045,7 +1045,7 @@ not needed) · text: no Settings caption or doc describes the bar's place
 
 **Code**
 - `Conduit/Views/V2/V2Shell.swift` (V2StatusStrip with columnWidth and columnOuterMargin, V2StripTabBar, stripTabs, tabs' strip, sizedTabs, barClearance, V2ShellContext's hasStatusStrip)
-- A pushed chat's Needs you button: `Conduit/Views/V2/V2ConversationScreen.swift` (showsStripNeedsYouSlot, readStripWaits, stripWaits, toolbarItems)
+- A pushed chat's Needs you button: `Conduit/Views/V2/V2ConversationScreen.swift` (showsStripNeedsYouSlot, stripWaits, StripNeedsYou, toolbarItems)
 - The main button's size in the strip: `Conduit/Views/V2/V2VoiceButton.swift` (v2MainButtonDiameter, read by V2VoiceButton and V2NewChatButton)
 - Tests: `ConduitTests/V2SplitLayoutTests.swift` (testTheTabsStandInADuosStatusStripOnly)
 
