@@ -165,8 +165,6 @@ struct V2ConversationScreen: View {
     @State private var sidePanelIDs: [String] = []
     @State private var sidePanelFar: FarChatOwner?
     @State private var screenWidth: CGFloat = 0
-    /// Where a Duo's fold crosses the screen (`WindowFold`).
-    @State private var fold: WindowFold?
     /// Whether `screenWidth` stays put while a bot's screen in full screen
     /// has the iPhone turned: not for a screen that opened during it.
     @State private var holdsWidth = true
@@ -201,8 +199,9 @@ struct V2ConversationScreen: View {
     /// The panel has its room now: the list's half is the chat's already.
     private var panelHasRoom: Bool { foldHalves != nil || (!panelTakesFoldHalf && ChatSidePanel.fits(width: screenWidth)) }
     /// A Duo half open as a book across this screen: the chat in one half,
-    /// a panel in the other (issue 3593).
-    private var foldHalves: WindowFold.Halves? { fold?.sideBySideHalves(width: screenWidth) }
+    /// a panel in the other (issue 3593). The shell's reading, once it has
+    /// set the list aside and this screen spans its width.
+    private var foldHalves: WindowFold.Halves? { shell.foldHalves }
     /// Half open as a book with the list beside: a panel takes its half.
     private var panelTakesFoldHalf: Bool { shell.listBesideByFold }
     /// As wide as the user dragged it, less on a window without the room;
@@ -311,9 +310,8 @@ struct V2ConversationScreen: View {
         }
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsSidePanel)
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsWorkPanel)
-        // Where a Duo's fold crosses the screen, and the half a panel
-        // wants from the shell while it's half open as a book.
-        .readsWindowFold($fold)
+        // The half a panel wants from the shell while a Duo is half open
+        // as a book.
         .preference(key: V2ChatPanelWantsFoldHalfKey.self, value: wantsFoldHalf)
         .background {
             GeometryReader { proxy in

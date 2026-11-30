@@ -76,30 +76,6 @@ extension WindowFold {
     }
 }
 
-private struct WindowFoldReader: ViewModifier {
-    @Binding var fold: WindowFold?
-
-    func body(content: Content) -> some View {
-        content.background {
-            GeometryReader { proxy in
-                let reading = WindowFold.reading(proxy)
-                Color.clear
-                    .onChange(of: reading, initial: true) { _, reading in
-                        if fold != reading { fold = reading }
-                    }
-            }
-        }
-    }
-}
-
-extension View {
-    /// Keeps `fold` to where the fold crosses this view, as iOS moves it
-    /// (half open, fully open, closed, turned).
-    func readsWindowFold(_ fold: Binding<WindowFold?>) -> some View {
-        modifier(WindowFoldReader(fold: fold))
-    }
-}
-
 /// What stands over a book's crease between two columns: the line between
 /// them, centred, with the crease's margins either side of it. Nothing to
 /// drag: the columns meet at the fold whatever the user dragged.
