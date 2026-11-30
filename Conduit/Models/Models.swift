@@ -2087,6 +2087,9 @@ struct RuntimeState: Equatable {
     var contextPercent: Double = 0
     var contextUsed: Int = 0
     var contextMax: Int = 0
+    /// The context shown is the plugin's baseline for a chat Hermes
+    /// hasn't counted yet, so Hermes' first reading replaces it.
+    var contextIsBaseline: Bool = false
     /// Until when the open chat's prompt cache is warm (epoch seconds, 0
     /// cold); nil while unknown (PromptCache.swift).
     var promptCacheWarmUntil: Double? = nil

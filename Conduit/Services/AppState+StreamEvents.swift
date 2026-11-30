@@ -779,6 +779,14 @@ extension AppState {
             if let running = snapshot.running {
                 setRunning(running)
             }
+            // A new chat's agent is built right after its create and says so
+            // here: from then its breakdown counts the system prompt and
+            // tools against the model's window, so the ring shows that
+            // baseline before the first message, not 0% until a reply. The
+            // plugin's baseline stands in only until Hermes counts it.
+            if runtime.contextMax == 0 || runtime.contextIsBaseline {
+                Task { await refreshContextUsage() }
+            }
 
         case .sessionTitle:
             // Title pushes are catalog events and are handled before the
@@ -862,6 +870,7 @@ extension AppState {
             updated.contextPercent = normalizedContextPercent(percent, used: used, max: max)
             updated.contextUsed = used
             updated.contextMax = max
+            updated.contextIsBaseline = false
             setRuntime(updated)
 
         case .usageTick(_, let context, let promptCache):
@@ -870,6 +879,7 @@ extension AppState {
                 updated.contextPercent = normalizedContextPercent(context.percent, used: context.used, max: context.max)
                 updated.contextUsed = context.used
                 updated.contextMax = context.max
+                updated.contextIsBaseline = false
             }
             updated.promptCacheWarmUntil = promptCache.applied(to: updated.promptCacheWarmUntil)
             setRuntime(updated)

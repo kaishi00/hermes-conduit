@@ -277,6 +277,25 @@ extension HermesClientTests {
         )
     }
 
+    func testANewChatsContextBaselineRouteNamesItsModelAndRoute() {
+        XCTAssertEqual(ContextBreakdown.baselineRoute(model: "", provider: ""), "/api/plugins/conduit_push/context/baseline")
+        XCTAssertEqual(
+            DashboardPath.withProfile(ContextBreakdown.baselineRoute(model: "a&b", provider: "anthropic"), profile: "work"),
+            "/api/plugins/conduit_push/context/baseline?model=a%26b&provider=anthropic&profile=work"
+        )
+    }
+
+    func testTheContextBaselineReadsAsABreakdown() {
+        let baseline = ContextBreakdown(from: AnyCodable(jsonObject: [
+            "categories": [["id": "system_prompt", "label": "System prompt", "tokens": 6400],
+                           ["id": "tool_definitions", "label": "Tool definitions", "tokens": 15000]],
+            "context_used": 21400, "context_max": 200000, "context_percent": 11, "estimated_total": 21400,
+        ] as [String: Any]))
+        XCTAssertEqual(baseline.contextMax, 200000)
+        XCTAssertEqual(baseline.resolvedUsed, 21400)
+        XCTAssertEqual(baseline.categories.map(\.tokens), [6400, 15000])
+    }
+
     func testAUsage404SaysWhichOfItsThreeThingsItIs() {
         let path = DashboardPath.withProfile(SessionUsage.route(sessionID: "s1") ?? "", profile: "work")
         // The notifier's words for a chat with no row.

@@ -4544,6 +4544,45 @@ README's "context meter" (done)
 
 **Checked:** 2026-11-22, #3075 (a chat opened in place from another combined dashboard shows and reads its own context use and its tokens-and-cost card on its runtime, and Compress Now runs there); 2026-11-18, #2757 (#2751 review: a shared id's card says why instead of "Couldn't load", the Bot Chat's id trimmed through canonicalSessionID); 2026-11-18, #2751 (issues 2739 and 2740: the open chat's card asks for its stored id, a read's failure fenced like its answer, Usage Details taken down with the chat it covered; the notifier route needed no change, it reads by the stored id); 2026-11-18, #2704 (added in #2703: issue 2699).
 
+## Context ring before the first message
+
+The composer's context ring shows in every chat from the start, a new one
+included, and before the first message it shows the baseline: the system
+prompt, rules, skills, memory and tools counted against the model's window.
+Hermes counts that only for a session whose agent is built, which a new chat
+on the Hermes gateway (the Webapp) doesn't have until its first message, so
+the plugin measures it the way Hermes' `prompt-size` does.
+
+**Siblings:** the phone's composer ring (done: always drawn; a new chat's
+breakdown read again when Hermes says its agent is built, and the plugin's
+baseline while Hermes knows no window) · the desktop's composer ring (done,
+desktop#877: always drawn, a new chat reads the plugin's baseline) · the
+phone's Context sheet and the desktop's Context panel (done: the same
+reading, its categories included) · the notifier's `/context/baseline` route,
+capability, CHANGELOG and contract note (done, notifier#1181) · a Bot Chat
+and a project chat (done: the same composer) · another combined dashboard's
+chat opened in place (done: read through `onChatRuntime`, with that
+dashboard's plugin and profile) · group rooms, voice modes, the
+Watch and CarPlay (not needed: no context ring)
+
+**Desktop app:** has it: the ring from the start, and a new chat's ring and Context panel read the baseline (desktop#877; `desktop/src/renderer/src/state/context.ts` contextBaselinePath, `desktop/src/renderer/src/state/useChat.ts`, `desktop/src/renderer/src/components/Composer.tsx`, `desktop/src/renderer/src/components/ContextPanel.tsx`).
+
+**Code**
+- Ring: `Conduit/Views/Components/ComposerBar.swift` (ContextRingView, the activeSessionId task's refreshContextUsage)
+- Reads: `Conduit/Services/AppState+Reconciliation.swift` (refreshContextUsage, loadContextBaseline, applyContextBreakdown; a New Chat's create clears the last chat's window), `Conduit/Services/AppState+StreamEvents.swift` (sessionInfo reads it again while contextMax is 0 or only the baseline's; Hermes' own reading always replaces the baseline), `Conduit/Views/ModelPickerView.swift` (a model switch reads a baseline again), `Conduit/Services/HermesClient.swift` (ContextBreakdown, baselineRoute)
+- Route: `notifier/dashboard/api/context_baseline.py`, `notifier/tests/test_context_baseline.py`, `notifier/upstream/test_new_chat_context_baseline.py`
+- Tests: `ConduitTests/HermesClientTests+Usage.swift` (testANewChatsContextBaselineRouteNamesItsModelAndRoute, testTheContextBaselineReadsAsABreakdown)
+
+**Rulings**
+- Shown from the start at 0% until there's a reading, never hidden for lack of one (Eric, 2026-11-30: "context ring doesn't show before first message").
+- Before the first message, Hermes' own count where it has one (a built agent's breakdown on `hermes dashboard`), else the plugin's measure: Hermes' `prompt-size` for the profile, in a process of its own, at Hermes' 4 characters a token, against `get_model_context_length` for the chat's model. Never Conduit's own count, and never a session made ahead, which the Webapp would store as an empty chat (2026-11-30).
+- The measure is the profile's, cached for 10 minutes; a model picked before the first message reads its own window.
+
+**Open gaps**
+- None known.
+
+**Checked:** 2026-11-30, #3568 (added, with desktop#877 and notifier#1181).
+
 ## Reply speed
 
 Settings > Chat > Show reply speed (off by default, kept on each device) puts
