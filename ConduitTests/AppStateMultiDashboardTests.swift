@@ -3273,10 +3273,10 @@ extension AppStateMultiDashboardTests {
         }
         try await held.answer(["entries": files.map { ["name": $0.name, "path": $0.path, "isDirectory": false] }],
                               toPathEnding: "/api/fs/list")
-        try await held.answer(["text": "notes again", "language": "markdown"], toPathEnding: "/api/fs/read-text")
         let unknown = await givenUp.value
         XCTAssertNotNil(unknown, "the failure is still shown")
         XCTAssertEqual(listings(), listedBefore + 1, "the folder is read again after a change nobody saw end")
+        XCTAssertEqual(reads(), 6, "a change made here doesn't read the file on screen again")
         _ = await explorer.change { _, _ in throw DashboardTicketBridgeError.http(status: 409, detail: "") }
         XCTAssertEqual(listings(), listedBefore + 1, "a refusal reads nothing again")
 
@@ -3341,7 +3341,17 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(explorer.preview?.text, "third")
         XCTAssertEqual(explorer.viewed?.modified, Date(timeIntervalSince1970: 300))
         XCTAssertTrue(explorer.keepsPreview(of: file.path))
+        XCTAssertNil(explorer.reloadError)
+
+        // A read that fails keeps the text shown and says the refresh failed.
+        let failing = Task { await explorer.reloadViewed(force: true) }
+        try await held.answer(listing(300), toPathEnding: "/workspace/list")
+        try await held.answer(["detail": "down"], toPathEnding: "/api/fs/read-text", status: 500)
+        await failing.value
+        XCTAssertEqual(explorer.preview?.text, "third", "the last text stays")
+        XCTAssertNotNil(explorer.reloadError)
         explorer.close()
+        XCTAssertNil(explorer.reloadError)
     }
 
     func testATappedFileNameAsksThePluginAndALaterTapWins() async throws {

@@ -32546,7 +32546,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce fichier a changé sur votre hôte Hermes après le début de vos modifications. L’enregistrement vous demandera avant de le remplacer."
+            "value" : "Ce fichier a changé sur votre hôte Hermes après le début de vos modifications. À l’enregistrement, une confirmation vous sera demandée avant de le remplacer."
           }
         },
         "id" : {
