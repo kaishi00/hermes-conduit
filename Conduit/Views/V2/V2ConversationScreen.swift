@@ -171,6 +171,10 @@ struct V2ConversationScreen: View {
     /// The Bot Chat's Work panel: beside the chat on a window with room,
     /// else a sheet.
     @State private var workPanelOpen = false
+    /// Waits in other chats, read for the Needs you button a Duo's status
+    /// strip shows in a pushed chat (issue 3593); 0 elsewhere.
+    @State private var stripWaits = 0
+    @State private var showsNeedsYou = false
     /// Which Bot Chat or workstream the screen showed last, so going from
     /// one to the other slides (`BotChatSwap`).
     @State private var shownChat = BotChatSwap.Shown()
@@ -202,6 +206,19 @@ struct V2ConversationScreen: View {
     /// a panel in the other (issue 3593). The shell's reading, once it has
     /// set the list aside and this screen spans its width.
     private var foldHalves: WindowFold.Halves? { shell.foldHalves }
+    /// A Duo's outer screen, this chat pushed over its tab: the toolbar
+    /// stands in the status strip in the tabs' place (issue 3593).
+    private var showsStripNeedsYouSlot: Bool {
+        shell.hasStatusStrip && !shell.isSplit && shell.isTabActive && appState.offersNeedsYouList
+    }
+
+    private func readStripWaits() {
+        let count = showsStripNeedsYouSlot
+            ? appState.needsYou.everyItem.filter { !appState.isOpenChat($0) }.count
+            : 0
+        if stripWaits != count { stripWaits = count }
+    }
+
     /// How far the title moves from the bar's centre to the chat's half,
     /// half open as a book with a panel beside the chat; 0 otherwise.
     private var titleFoldShift: CGFloat {
@@ -421,6 +438,18 @@ struct V2ConversationScreen: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbarItems }
+        // On a Duo's outer screen the tabs give way to a pushed chat's own
+        // toolbar in the status strip: Needs you stays one tap away there
+        // (issue 3593, mockup C). Only a change of the count redraws.
+        .onReceive(appState.needsYou.$items.combineLatest(appState.needsYou.$otherDashboards)) { _ in readStripWaits() }
+        .onChange(of: appState.activeSessionId) { readStripWaits() }
+        .onChange(of: showsStripNeedsYouSlot) { readStripWaits() }
+        .sheet(isPresented: $showsNeedsYou) {
+            NeedsYouSheet(store: appState.needsYou)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .environmentObject(appState)
+        }
         // The bot's overview and Edit Bot cover the chat too, and a room's
         // settings, info, picture picker and disband prompt cover the room
         // (issue 2064).
@@ -827,6 +856,27 @@ struct V2ConversationScreen: View {
            ChatVoiceButtonAction.headerCallButton(chatVoiceButtonAction) {
             ToolbarItem(placement: .topBarTrailing) {
                 V2VoiceButton(context: .conversation, style: .toolbar)
+            }
+        }
+        // Waits in other chats, on a Duo's outer screen where the tabs and
+        // their lists give way to this chat's toolbar (issue 3593). The
+        // open chat's own wait is on screen, so it doesn't count.
+        if stripWaits > 0, appState.botChatComingOverAnother == nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Haptics.selection()
+                    showsNeedsYou = true
+                } label: {
+                    Image(systemName: "exclamationmark.bubble")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 40, height: 40)
+                        .overlay(alignment: .topTrailing) { NeedsYouCountBadge(count: stripWaits) }
+                        .modifier(V2PreGlassToolbarControl())
+                }
+                .accessibilityLabel(AppLocalization.string("Needs you"))
+                .accessibilityValue(AppLocalization.string("\(Int(stripWaits)) more waiting"))
+                .accessibilityIdentifier("conversation.stripNeedsYou")
             }
         }
         if appState.botChatComingOverAnother == nil {
