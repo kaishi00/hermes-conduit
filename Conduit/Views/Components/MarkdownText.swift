@@ -1241,8 +1241,13 @@ enum InlineMarkdownContent {
         // Foundation as marks and come back as their styles (ReplyHTML).
         // A web picture's address goes to Foundation as a mark too, since it
         // drops the address of a picture inside a link (InlinePictureMarks).
-        let pictures = InlinePictureMarks.marking(source)
-        let pictured = pictures?.text ?? source
+        // A formula inside a sentence goes to Foundation as a mark first,
+        // so its Markdown (a `\(` escape, `*` and `_`) and its `<` never
+        // reach it (InlineMathMarks, issue 3572).
+        let math = InlineMathMarks.marking(source)
+        let mathMarked = math?.text ?? source
+        let pictures = InlinePictureMarks.marking(mathMarked)
+        let pictured = pictures?.text ?? mathMarked
         let marked = ReplyHTML.marking(pictured)
         // A lone ~ is a range or "about", never half a strikethrough
         // (MarkdownTildes).
@@ -1253,6 +1258,7 @@ enum InlineMarkdownContent {
         )) ?? AttributedString(source)
         if let marked { attributed = ReplyHTML.applying(marked.styles, to: attributed) }
         if let pictures { attributed = InlinePictureMarks.applying(pictures.urls, to: attributed) }
+        if let math { attributed = InlineMathMarks.applying(math.spans, to: attributed) }
         // Foundation draws a hard break as a line separator; a newline is
         // what the reply wrote and what selection copies. One walk, so a
         // paragraph of many short lines stays linear.
@@ -2158,6 +2164,16 @@ struct MarkdownTableRowView: View {
             if value != nil {
                 hasLink = true
                 stop.pointee = true
+            }
+        }
+        // A formula drawn in the line (InlineTextMath) draws only in a text
+        // view: SwiftUI's Text has no attachments.
+        if !hasLink {
+            bridged.enumerateAttribute(.attachment, in: NSRange(location: 0, length: bridged.length)) { value, _, stop in
+                if value is InlineTextMath {
+                    hasLink = true
+                    stop.pointee = true
+                }
             }
         }
         return hasLink
@@ -3707,7 +3723,7 @@ enum MarkdownParser {
             // a construct this renderer supports; accepted as an edge case.
             if let close = mathClose {
                 visibleLines.append(line)
-                if trimmed == close { mathClose = nil }
+                if trimmed.hasSuffix(close) { mathClose = nil }
                 index += 1
                 continue
             }
@@ -3723,8 +3739,8 @@ enum MarkdownParser {
                 index += 1
                 continue
             }
-            if let close = mathBlockOpening(trimmed) {
-                mathClose = close
+            if let start = mathBlockStart(lines, at: index) {
+                mathClose = start.close
                 visibleLines.append(line)
                 index += 1
                 continue
@@ -3831,11 +3847,20 @@ enum MarkdownParser {
             }
 
             if let inlineMath = singleLineMath(trimmed) { blocks.append(.math(inlineMath)); index += 1; continue }
-            if let closing = mathBlockOpening(trimmed) {
+            if let start = mathBlockStart(lines, at: index) {
                 index += 1
-                var math: [String] = []
-                while index < lines.count, lines[index].trimmingCharacters(in: .whitespaces) != closing { math.append(lines[index]); index += 1 }
-                if index < lines.count { index += 1 }
+                var math = start.first.isEmpty ? [] : [start.first]
+                while index < lines.count {
+                    let next = lines[index].trimmingCharacters(in: .whitespaces)
+                    index += 1
+                    if next == start.close { break }
+                    // `\end{aligned}$$`: the block's last line carries its close.
+                    if next.hasSuffix(start.close) {
+                        math.append(String(next.dropLast(start.close.count)))
+                        break
+                    }
+                    math.append(lines[index - 1])
+                }
                 blocks.append(.math(math.joined(separator: "\n")))
                 continue
             }
@@ -3988,7 +4013,7 @@ enum MarkdownParser {
             while index < lines.count {
                 let candidate = lines[index]
                 let next = candidate.trimmingCharacters(in: .whitespaces)
-                if next.isEmpty || ReplyHTML.startsPage(candidate) || ReplyHTML.opensFold(candidate) || MarkdownFence.opening(next) != nil || mathBlockOpening(next) != nil || singleLineMath(next) != nil || directiveStart(next) != nil || (recognizesGatewayMedia && GatewayMediaTags.segments(in: next) != nil) || directiveSegments(in: next, recognizesGatewayMedia: recognizesGatewayMedia) != nil || imageMarkdown(next) != nil || directImageURL(next) != nil || isDivider(next) || heading(next) != nil || next.hasPrefix(">") || unorderedItem(next) != nil || orderedItem(next) != nil || isTableHeader(lines, at: index) { break }
+                if next.isEmpty || ReplyHTML.startsPage(candidate) || ReplyHTML.opensFold(candidate) || MarkdownFence.opening(next) != nil || mathBlockStart(lines, at: index) != nil || singleLineMath(next) != nil || directiveStart(next) != nil || (recognizesGatewayMedia && GatewayMediaTags.segments(in: next) != nil) || directiveSegments(in: next, recognizesGatewayMedia: recognizesGatewayMedia) != nil || imageMarkdown(next) != nil || directImageURL(next) != nil || isDivider(next) || heading(next) != nil || next.hasPrefix(">") || unorderedItem(next) != nil || orderedItem(next) != nil || isTableHeader(lines, at: index) { break }
                 paragraph.append(candidate); index += 1
             }
             blocks.append(.paragraph(paragraph.joined(separator: "\n")))
@@ -4093,9 +4118,41 @@ enum MarkdownParser {
         }
     }
     private static func mathBlockOpening(_ value: String) -> String? { value == "$$" ? "$$" : (value == "\\[" ? "\\]" : nil) }
+    /// A formula block starting at `lines[index]`: a `$$` or `\[` line, or
+    /// one carrying the formula's first line (`$$\begin{aligned}`), which
+    /// opens a block only when a line ending in its close follows before a
+    /// blank line, so "$$5 is the price" stays a paragraph (issue 3572).
+    /// Nil for a line that's a whole formula (singleLineMath).
+    private static func mathBlockStart(_ lines: [String], at index: Int) -> (close: String, first: String)? {
+        let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
+        if let close = mathBlockOpening(trimmed) { return (close, "") }
+        guard singleLineMath(trimmed) == nil else { return nil }
+        let open: String, close: String
+        if trimmed.hasPrefix("$$") { (open, close) = ("$$", "$$") } else if trimmed.hasPrefix("\\[") { (open, close) = ("\\[", "\\]") } else { return nil }
+        let first = String(trimmed.dropFirst(open.count))
+        // A line of only dollars (`$$$`) opens nothing, as singleLineMath reads it.
+        guard !first.contains(close), !first.allSatisfy({ $0 == "$" || $0.isWhitespace }) else { return nil }
+        // The close is looked for in the next `mathBlockLookahead` lines, so
+        // a reply of thousands of `$$x` lines doesn't parse in n² time.
+        var next = index + 1
+        while next < min(lines.count, index + 1 + mathBlockLookahead) {
+            let line = lines[next].trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { return nil }
+            if line.hasSuffix(close) { return (close, first) }
+            next += 1
+        }
+        return nil
+    }
+    /// How many lines past its opening line a block carrying its first line
+    /// may run (desktop's replyMath.ts BLOCK_LOOKAHEAD).
+    static let mathBlockLookahead = 200
+    /// A line that's one formula: `$$…$$`, or `\[…\]` (issue 3572).
     private static func singleLineMath(_ value: String) -> String? {
-        guard value.hasPrefix("$$"), value.hasSuffix("$$"), value.count > 4 else { return nil }
-        return String(value.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
+        let open: String, close: String
+        if value.hasPrefix("$$") { (open, close) = ("$$", "$$") } else if value.hasPrefix("\\[") { (open, close) = ("\\[", "\\]") } else { return nil }
+        guard value.hasSuffix(close), value.count > open.count + close.count else { return nil }
+        let formula = String(value.dropFirst(open.count).dropLast(close.count)).trimmingCharacters(in: .whitespaces)
+        return formula.allSatisfy({ $0 == "$" || $0.isWhitespace }) ? nil : formula
     }
     private static func directiveStart(_ value: String) -> String? {
         guard value.hasPrefix(":::") else { return nil }
