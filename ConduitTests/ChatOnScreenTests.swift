@@ -409,6 +409,22 @@ final class ChatOnScreenTests: XCTestCase {
         XCTAssertEqual(recorder.reports.first?.ids, ["rt-atlas"])
     }
 
+    func testMovingToABotChatLetsTheWorkspacesHoldGoUnderItsOwnPath() async throws {
+        let recorder = OnScreenRecorder()
+        let appState = makeAppState(recorder: recorder)
+        openChat("rt-plain", in: appState)
+        appState.handleStreamEvent(.sessionBusy(sessionId: "rt-plain", busy: true))
+        try await recorder.waitFor(count: 1)
+        XCTAssertEqual(recorder.reports.first?.path, ChatOnScreen.path)
+
+        // The Bot Chat's holds land in its bot's profile, so the workspace's goes.
+        appState.botChatSessionProfiles["rt-atlas"] = "atlas"
+        openChat("rt-atlas", in: appState)
+        try await recorder.waitFor(count: 2)
+        XCTAssertEqual(recorder.reports[1].path, ChatOnScreen.path, "Released where it was held")
+        XCTAssertEqual(recorder.reports[1].hold, 0)
+    }
+
     func testAPluginWithoutTheRouteIsNeverAsked() async throws {
         let appState = makeAppState(recorder: nil)
         openChat("rt-old", in: appState)
