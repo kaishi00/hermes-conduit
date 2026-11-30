@@ -858,15 +858,22 @@ class WorkflowContractTests(unittest.TestCase):
         lists every package project.yml's Conduit target uses again: missing
         SwiftMath (#3580) failed every nightly unit and timing build on
         2026-11-30 with "Unable to resolve module dependency"."""
-        spec = _read(os.path.join(REPO_ROOT, "project.yml"))
-        target = re.search(r"^  Conduit:\n(.*?)(?=^  \S)", spec.split("\ntargets:\n", 1)[1],
-                           re.M | re.S).group(1)
-        app_packages = set(re.findall(r"^\s+- package: (\S+)", target, re.M))
+        def conduit_packages(path, key):
+            # The Conduit target's own list under `key`, and nothing from any
+            # other target: its block runs to the next target, the list to the
+            # next key of the target (no PyYAML on the CI image).
+            spec = _read(os.path.join(REPO_ROOT, path))
+            targets = spec.split("\ntargets:\n", 1)[1]
+            block = re.search(r"^  Conduit:\n(.*?)(?=^  \S|\Z)", targets, re.M | re.S)
+            self.assertIsNotNone(block, f"{path} has a Conduit target")
+            listed = re.search(r"^    " + re.escape(key) + r":\n((?:      .*\n|[ \t]*\n)*)",
+                               block.group(1), re.M)
+            self.assertIsNotNone(listed, f"{path}'s Conduit target has {key}")
+            return set(re.findall(r"^      - package: (\S+)", listed.group(1), re.M))
+
+        app_packages = conduit_packages("project.yml", "dependencies")
         self.assertIn("WebRTC", app_packages)
-        overlay = _read(os.path.join(REPO_ROOT, "project-tests.yml"))
-        replaced = overlay.split("dependencies:REPLACE:", 1)[1]
-        overlay_packages = set(re.findall(r"^\s+- package: (\S+)", replaced, re.M))
-        self.assertEqual(app_packages, overlay_packages)
+        self.assertEqual(app_packages, conduit_packages("project-tests.yml", "dependencies:REPLACE"))
 
     def test_smoke_job_builds_incrementally_and_pushes_save_the_full_build(self):
         """The smoke job restores the newest DerivedData it can reach (main's,

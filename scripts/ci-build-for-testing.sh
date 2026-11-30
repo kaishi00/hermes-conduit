@@ -110,7 +110,8 @@ case "$(xcodebuild -help 2>&1 || true)" in
   *-skipPackageUpdates*) skip_flag_supported=yes ;;
 esac
 # The checkout folder of every package project.yml pins: the last part of its
-# url, without .git.
+# url, without .git. Only `url:` pins are read (both packages are pinned that
+# way); a package pinned another way would need adding here.
 pinned_package_checkouts() {
   [ -f project.yml ] || return 0
   awk '/^packages:/ { p = 1; next } /^[^ #]/ { p = 0 }

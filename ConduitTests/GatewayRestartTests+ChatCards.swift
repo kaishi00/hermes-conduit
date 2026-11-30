@@ -10,11 +10,12 @@ extension GatewayRestartTests {
     /// Waits for a finished plan's while (finishedPlanDelay) to end: polls up
     /// to 5 s rather than sleeping a fixed 150 ms, which a busy nightly
     /// runner's main actor outran (2026-11-26 and 11-27).
-    private func waitForTheWhile(_ gone: () -> Bool) async throws {
+    private func waitForTheWhile(_ gone: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !gone() && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
+        if !gone() { XCTFail("the finished plan's while didn't end within 5 s", file: file, line: line) }
     }
 
     private func nowStamp(_ offset: TimeInterval = 0) -> String {
