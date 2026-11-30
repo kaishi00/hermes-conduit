@@ -1061,8 +1061,9 @@ not needed) · text: no Settings caption or doc describes the bar's place
 
 ## Layouts around a Duo's fold
 
-On an iPhone Duo's inner screen half open, nothing a finger uses sits on the
-crease (issue 3593, bpengu1n's proposal and mockups). Held like a book, a
+On an iPhone Duo's inner screen half open, nothing a finger uses should sit
+on the crease (issue 3593, bpengu1n's proposal and mockups). So far that holds
+held like a book, on the split screens (Open gaps lists the rest). There, a
 split window's columns meet at the fold, a hidden list shows again so no
 chat spans it, and a chat's Work or Artifacts panel takes the list's half,
 so the chat and its panel each have one. Fully open, closed, on any other
