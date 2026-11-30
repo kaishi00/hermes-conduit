@@ -1567,7 +1567,9 @@ struct WorkspaceFileSheet: View {
                 } description: {
                     Text("Use Share or Save from the file's menu to open it in another app.")
                     if let reloadError = explorer.reloadError {
-                        Text(AppLocalization.string("Refresh failed: \(reloadError)"))
+                        Label(AppLocalization.string("Refresh failed: \(reloadError)"), systemImage: "exclamationmark.circle")
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                 }
             } else {

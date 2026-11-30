@@ -458,9 +458,20 @@ extension AppState {
     /// `bridge` reaches, the one it was just paired on, whichever dashboard
     /// is on screen by now. True once it's gone (or was never paired there).
     private func removeForgottenPairing(_ installationID: String, profile: String, bridge: DashboardTicketBridge) async -> Bool {
+        await Self.removeForgottenPairing(installationID, profile: profile) { path, body in
+            try await bridge.requestJSON(path: path, method: "POST", body: body)
+        }
+    }
+
+    /// The removal itself, with the request as a seam for tests.
+    static func removeForgottenPairing(
+        _ installationID: String,
+        profile: String,
+        post: (String, [String: Any]) async throws -> [String: Any]
+    ) async -> Bool {
         do {
-            let response = try await bridge.requestJSON(path: DashboardPath.withProfile(PushNotificationService.pairRemovePath, profile: profile),
-                                                        method: "POST", body: ["installation_id": installationID])
+            let response = try await post(DashboardPath.withProfile(PushNotificationService.pairRemovePath, profile: profile),
+                                          ["installation_id": installationID])
             return PushNotificationService.changedDevices(response: response) != nil
         } catch DashboardTicketBridgeError.http(let status, _) where status == 404 || status == 409 {
             // The plugin refused it (404: not paired with that device; 409:

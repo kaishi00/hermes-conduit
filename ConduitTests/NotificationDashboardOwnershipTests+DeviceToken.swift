@@ -291,6 +291,97 @@ extension NotificationDashboardOwnershipTests {
         XCTAssertFalse(service.watchRingsForAnotherIPhone)
     }
 
+    /// Issue 3502: the relay forgot this iPhone. It registers again once a
+    /// launch, and a failure keeps the old registration for the next one.
+    func testRegisteringAgainAfterTheRelayForgotHappensOnceAndAFailureKeepsTheOld() async throws {
+        let stored: [String: Any] = [
+            "credential": "credential-1",
+            "installationID": "installation-1",
+            "relayURL": "https://relay.example.com",
+            "deviceToken": "abcd",
+            "preferences": try JSONSerialization.jsonObject(with: JSONEncoder().encode(ConduitNotificationPreferences())),
+        ]
+        KeychainHelper.savePushRegistration(try JSONSerialization.data(withJSONObject: stored))
+        let service = PushNotificationService(retryDelay: .zero)
+        service.didReceiveDeviceToken(Data([0xab, 0xcd]))
+
+        var creates = 0
+        service.sendRegistrationCreate = { request in
+            creates += 1
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/v1/installations")
+            let response = try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 500, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"error":"down"}"#.utf8), response)
+        }
+        defer { service.sendRegistrationCreate = { _ in throw URLError(.cancelled) } }
+
+        await service.registerAgainAfterRelayForgot()
+        XCTAssertEqual(creates, 1)
+        XCTAssertEqual(service.installationID, "installation-1", "a failure keeps the old registration")
+        XCTAssertNil(service.forgottenInstallationID)
+        XCTAssertNotNil(service.lastError)
+
+        // Once a launch: the next try waits for the next launch.
+        await service.registerAgainAfterRelayForgot()
+        XCTAssertEqual(creates, 1)
+    }
+
+    func testRegisteringAgainAfterTheRelayForgotTakesTheNewInstallation() async throws {
+        let stored: [String: Any] = [
+            "credential": "credential-1",
+            "installationID": "installation-1",
+            "relayURL": "https://relay.example.com",
+            "deviceToken": "abcd",
+            "preferences": try JSONSerialization.jsonObject(with: JSONEncoder().encode(ConduitNotificationPreferences())),
+        ]
+        KeychainHelper.savePushRegistration(try JSONSerialization.data(withJSONObject: stored))
+        let service = PushNotificationService(retryDelay: .zero)
+        service.didReceiveDeviceToken(Data([0xab, 0xcd]))
+
+        var creates = 0
+        service.sendRegistrationCreate = { request in
+            creates += 1
+            let response = try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"credential":"credential-2","installation":{"id":"installation-2"}}"#.utf8), response)
+        }
+        defer { service.sendRegistrationCreate = { _ in throw URLError(.cancelled) } }
+
+        await service.registerAgainAfterRelayForgot()
+        XCTAssertEqual(creates, 1)
+        XCTAssertEqual(service.installationID, "installation-2")
+        XCTAssertEqual(service.forgottenInstallationID, "installation-1", "the old one's pairings go next")
+        XCTAssertFalse(service.relayForgotRegistration)
+        await service.registerAgainAfterRelayForgot()
+        XCTAssertEqual(creates, 1, "once a launch")
+    }
+
+    /// Issue 3502: removing the forgotten installation's pairing. A 404 or
+    /// 409 means nothing of it is left; any other failure is tried again.
+    func testTheForgottenPairingsRemovalCountsARefusalAsGone() async {
+        func removal(_ answer: Result<[String: Any], Error>) async -> (Bool, String?, String?) {
+            var path: String?
+            var sentID: String?
+            let removed = await AppState.removeForgottenPairing("installation-1", profile: "work") { requestPath, body in
+                path = requestPath
+                sentID = body["installation_id"] as? String
+                return try answer.get()
+            }
+            return (removed, path, sentID)
+        }
+        let done = await removal(.success(["ok": true, "devices": [[String: Any]]()]))
+        XCTAssertTrue(done.0)
+        XCTAssertEqual(done.2, "installation-1")
+        XCTAssertTrue(done.1?.contains("work") == true, done.1 ?? "")
+        let notPaired = await removal(.failure(DashboardTicketBridgeError.http(status: 404, detail: "")))
+        XCTAssertTrue(notPaired.0, "404: not paired with that device")
+        let profileUnpaired = await removal(.failure(DashboardTicketBridgeError.http(status: 409, detail: "")))
+        XCTAssertTrue(profileUnpaired.0, "409: the profile isn't paired")
+        let down = await removal(.failure(DashboardTicketBridgeError.http(status: 500, detail: "")))
+        XCTAssertFalse(down.0, "tried again on a later refresh")
+        let unconfirmed = await removal(.success(["ok": false]))
+        XCTAssertFalse(unconfirmed.0)
+    }
+
     private func savedWatchToken() -> String? {
         guard let saved = KeychainHelper.loadPushRegistration(),
               let json = try? JSONSerialization.jsonObject(with: saved) as? [String: Any] else { return nil }

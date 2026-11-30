@@ -73,7 +73,9 @@ final class WorkspaceExplorer: ObservableObject {
     /// after a newer answer doesn't turn it off again.
     private var pluginAsk = 0
     private var previewRequest: UUID?
-    /// Bumped by each `reloadViewed`: only the latest one's text shows.
+    /// Bumped by each `reloadViewed` and by a save of the viewed file: only
+    /// the latest one's text shows, so a reload that started before a save
+    /// never lands the older text over it.
     private var reloadTicket = 0
     /// Each open tab's text as last read, so going back to a tab shows it
     /// at once instead of reading the file again (issue 2355), with the

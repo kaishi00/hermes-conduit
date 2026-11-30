@@ -151,6 +151,93 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: workKey), BusyInputMode.queue.rawValue)
     }
 
+    /// Issue 3536: on the Webapp the busy mode is read from and saved to
+    /// the profile's config, through the dashboard on screen.
+    func testTheWebappsBusyModeIsReadAndSavedThroughTheProfilesConfig() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        defaults.set("server-a", forKey: AppState.chatResumeServerIdentityKey)
+        appState.setActiveProfileForTesting("work")
+        let workKey = "\(AppState.busyInputModeCachePrefix)server-a|work"
+        let client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://hermes.example", ticket: "ticket"),
+            profile: "work"
+        )
+        client.setSessionAuthorityForTesting(true)
+        appState.client = client
+        func configRequests() -> [HeldDashboardRequests.Sent] { held.sent.filter { $0.path.hasSuffix("/api/config") } }
+
+        // A read applies the profile's value and keeps it under its key.
+        let read = Task { await appState.loadBusyInputMode(using: client) }
+        try await held.answer(["display": ["busy_input_mode": "queue"]], toPathEnding: "/api/config")
+        await read.value
+        XCTAssertEqual(appState.busyInputMode, .queue)
+        XCTAssertEqual(defaults.string(forKey: workKey), BusyInputMode.queue.rawValue)
+        XCTAssertEqual(configRequests().last?.query?.contains("profile=work"), true, configRequests().last?.query ?? "")
+
+        // One a profile switch outdates lands nothing.
+        let outdated = Task { await appState.loadBusyInputMode(using: client) }
+        for _ in 0..<1_000 where configRequests().count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        appState.setActiveProfileForTesting("home")
+        try await held.answer(["display": ["busy_input_mode": "steer"]], toPathEnding: "/api/config")
+        await outdated.value
+        XCTAssertNotEqual(appState.busyInputMode, .steer, "the read for the profile that went shows nothing")
+        XCTAssertEqual(defaults.string(forKey: workKey), BusyInputMode.queue.rawValue)
+        appState.setActiveProfileForTesting("work")
+        XCTAssertEqual(appState.busyInputMode, .queue)
+
+        // A save PUTs display.busy_input_mode into the profile's config.
+        let save = Task { await appState.setBusyInputMode(.steer) }
+        try await held.answer(["display": ["busy_input_mode": "queue"], "model": "m"], toPathEnding: "/api/config")
+        try await held.answer(["ok": true], toPathEnding: "/api/config")
+        let saved = await save.value
+        XCTAssertTrue(saved)
+        let put = try XCTUnwrap(configRequests().last)
+        XCTAssertEqual(put.method, "PUT")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: put.body ?? Data()) as? [String: Any])
+        let config = try XCTUnwrap(body["config"] as? [String: Any])
+        XCTAssertEqual((config["display"] as? [String: Any])?["busy_input_mode"] as? String, "steer")
+        XCTAssertEqual(config["model"] as? String, "m", "the rest of the config goes back as read")
+        XCTAssertEqual(body["profile"] as? String, "work")
+        XCTAssertEqual(defaults.string(forKey: workKey), BusyInputMode.steer.rawValue)
+
+        // A save that fails puts the previous mode back and says so.
+        let failing = Task { await appState.setBusyInputMode(.interrupt) }
+        try await held.answer(["display": ["busy_input_mode": "steer"]], toPathEnding: "/api/config")
+        try await held.answer(["detail": "down"], toPathEnding: "/api/config", status: 500)
+        let failed = await failing.value
+        XCTAssertFalse(failed)
+        XCTAssertEqual(appState.busyInputMode, .steer)
+        XCTAssertNotNil(appState.errorMessage)
+    }
+
+    /// Issue 3536 with #3535: a Webapp save cut short by a dashboard switch
+    /// puts nothing back and reports nothing on the dashboard switched to.
+    func testAWebappBusyModeSaveCutShortByASwitchPutsNothingBack() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        appState.setActiveProfileForTesting("work")
+        let client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://hermes.example", ticket: "ticket"),
+            profile: "work"
+        )
+        client.setSessionAuthorityForTesting(true)
+        appState.client = client
+        appState.busyInputMode = .queue
+
+        let save = Task { await appState.setBusyInputMode(.steer) }
+        for _ in 0..<1_000 where !held.sent.contains(where: { $0.path.hasSuffix("/api/config") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        await appState.switchDashboard(to: vps.id)
+        appState.errorMessage = nil
+        let modeAfterSwitch = appState.busyInputMode
+        try await held.answer(["display": [String: Any]()], toPathEnding: "/api/config")
+        let saved = await save.value
+        XCTAssertFalse(saved)
+        XCTAssertEqual(appState.busyInputMode, modeAfterSwitch, "the switch's mode stands")
+        XCTAssertNil(appState.errorMessage, "nothing to report on the dashboard switched to")
+        XCTAssertFalse(held.sent.contains(where: { $0.method == "PUT" }), "nothing is written to the old dashboard")
+    }
+
     // MARK: - Agent settings scope
 
     func testAgentSettingsScopeTellsApartDashboardsWhosePathsDifferInCase() {
@@ -3350,6 +3437,37 @@ extension AppStateMultiDashboardTests {
         await failing.value
         XCTAssertEqual(explorer.preview?.text, "third", "the last text stays")
         XCTAssertNotNil(explorer.reloadError)
+
+        // A refresh that lists it at the same date clears the failure.
+        let vouched = Task { await explorer.refresh() }
+        try await held.answer(listing(300), toPathEnding: "/workspace/list")
+        try await held.answer(recent, toPathEnding: "/workspace/recent")
+        await vouched.value
+        XCTAssertNil(explorer.reloadError, "a listing that vouches for the text clears the failure")
+
+        // So does a save of the file.
+        let failingAgain = Task { await explorer.reloadViewed(force: true) }
+        try await held.answer(listing(300), toPathEnding: "/workspace/list")
+        try await held.answer(["detail": "down"], toPathEnding: "/api/fs/read-text", status: 500)
+        await failingAgain.value
+        XCTAssertNotNil(explorer.reloadError)
+        var savedEntry = try XCTUnwrap(explorer.viewed)
+        savedEntry.modified = Date(timeIntervalSince1970: 400)
+        explorer.saved(savedEntry, text: "saved")
+        XCTAssertNil(explorer.reloadError, "a save clears the failure")
+        XCTAssertEqual(explorer.preview?.text, "saved")
+
+        // A reload held when the file is saved never lands its older text.
+        let readsBefore = reads()
+        let heldReload = Task { await explorer.reloadViewed(force: true) }
+        try await held.answer(listing(400), toPathEnding: "/workspace/list")
+        for _ in 0..<1_000 where reads() <= readsBefore { try await Task.sleep(for: .milliseconds(10)) }
+        savedEntry.modified = Date(timeIntervalSince1970: 500)
+        explorer.saved(savedEntry, text: "saved again")
+        try await held.answer(["text": "older", "language": "markdown"], toPathEnding: "/api/fs/read-text")
+        await heldReload.value
+        XCTAssertEqual(explorer.preview?.text, "saved again", "the save outdates the held reload")
+        XCTAssertEqual(explorer.viewed?.modified, Date(timeIntervalSince1970: 500))
         explorer.close()
         XCTAssertNil(explorer.reloadError)
     }

@@ -2448,6 +2448,8 @@ final class HermesClient: ObservableObject {
 
     #if DEBUG
     func setDroppedForTesting(_ dropped: Bool) { hasDropped = dropped }
+    /// As if `gateway.ready` named the session authority (the Webapp).
+    func setSessionAuthorityForTesting(_ authority: Bool) { speaksSessionAuthority = authority }
     #endif
 
     func disconnect() {

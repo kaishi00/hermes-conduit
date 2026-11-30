@@ -194,19 +194,26 @@ struct NavigationBarKeeper: UIViewRepresentable {
             let hidden = navigation.isNavigationBarHidden
             let viewHidden = !hidden && bar.isHidden
             let faded = bar.alpha < 1
+            let item = page.navigationItem
+            // The bar's size and item counts, so a trace for issue 3590 shows
+            // whether the items were gone as well as the bar.
+            let shape = String(
+                format: "%.0fx%.0f, items %d leading %d trailing",
+                bar.bounds.width, bar.bounds.height,
+                item.leftBarButtonItems?.count ?? 0, item.rightBarButtonItems?.count ?? 0
+            )
             guard hidden || viewHidden || faded else {
                 if look == .cameBack {
-                    let item = page.navigationItem
-                    ChatViewportTrace.shared.log(String(
-                        format: "navigation bar shown on coming back: %.0fx%.0f, items %d leading %d trailing",
-                        bar.bounds.width, bar.bounds.height,
-                        item.leftBarButtonItems?.count ?? 0, item.rightBarButtonItems?.count ?? 0
-                    ))
+                    ChatViewportTrace.shared.log("navigation bar shown on coming back: \(shape)")
                 }
                 return
             }
             let state = hidden ? "hidden" : viewHidden ? "view hidden" : String(format: "at alpha %.2f", bar.alpha)
-            ChatViewportTrace.shared.log("navigation bar \(state) \(look.rawValue), shown again")
+            ChatViewportTrace.shared.log(
+                look == .cameBack
+                    ? "navigation bar \(state) \(look.rawValue), shown again: \(shape)"
+                    : "navigation bar \(state) \(look.rawValue), shown again"
+            )
             if hidden { navigation.setNavigationBarHidden(false, animated: false) }
             if viewHidden { bar.isHidden = false }
             bar.alpha = 1
