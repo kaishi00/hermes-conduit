@@ -392,7 +392,7 @@ extension AppState {
     /// in again can't get past it.
     static func failureKeepsOfflineChat(_ failure: ConnectionFailure) -> Bool {
         switch failure {
-        case .hostNotFound, .unreachable, .connectionRefused, .timedOut, .offline, .dashboardUnavailable, .accessDenied:
+        case .hostNotFound, .unreachable, .connectionRefused, .timedOut, .offline, .localNetworkDenied, .dashboardUnavailable, .accessDenied:
             return true
         default:
             return false

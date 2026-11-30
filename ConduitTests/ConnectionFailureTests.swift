@@ -120,6 +120,34 @@ final class ConnectionFailureTests: XCTestCase {
         XCTAssertEqual(ConnectionFailureClassifier.classify(URLError(.notConnectedToInternet)), .offline)
     }
 
+    func testLocalNetworkPrivacyRefusalSaysSoWhateverTheCode() {
+        // Desktop issue 902: Local Network privacy refusing the dashboard's
+        // address is named from the failed path, never the error's text.
+        let original = ConnectionFailureClassifier.pathDeniesLocalNetwork
+        defer { ConnectionFailureClassifier.pathDeniesLocalNetwork = original }
+        ConnectionFailureClassifier.pathDeniesLocalNetwork = { ($0 as? String) == "denied" }
+        let refused = { (code: URLError.Code, path: String) in
+            URLError(code, userInfo: [ConnectionFailureClassifier.failedPathKey: path])
+        }
+        XCTAssertEqual(ConnectionFailureClassifier.classify(refused(.notConnectedToInternet, "denied")), .localNetworkDenied)
+        XCTAssertEqual(ConnectionFailureClassifier.classify(refused(.cannotConnectToHost, "denied")), .localNetworkDenied)
+        XCTAssertEqual(ConnectionFailureClassifier.classify(refused(.notConnectedToInternet, "other")), .offline)
+        // Bridged through NSError, as URLProtocol test seams deliver it.
+        let bridged = NSError(domain: NSURLErrorDomain, code: URLError.notConnectedToInternet.rawValue, userInfo: [ConnectionFailureClassifier.failedPathKey: "denied"])
+        XCTAssertEqual(ConnectionFailureClassifier.classify(bridged), .localNetworkDenied)
+
+        let presentation = ConnectionFailurePresentation.presenting(.localNetworkDenied)
+        XCTAssertEqual(presentation.title, "Local Network access is off")
+        XCTAssertTrue(presentation.message.contains("Settings > Privacy & Security > Local Network"))
+        XCTAssertEqual(presentation.helpDestination, .network)
+        XCTAssertTrue(presentation.offersRecoveryActions)
+    }
+
+    func testOnlyARealPathCountsAsALocalNetworkRefusal() {
+        XCTAssertFalse(ConnectionFailureClassifier.pathDeniesLocalNetwork("unsatisfied (Local network prohibited)"))
+        XCTAssertEqual(ConnectionFailureClassifier.classify(URLError(.notConnectedToInternet)), .offline)
+    }
+
     func testNetworkConnectionLostClassifiesAsUnreachable() {
         XCTAssertEqual(ConnectionFailureClassifier.classify(URLError(.networkConnectionLost)), .unreachable)
     }

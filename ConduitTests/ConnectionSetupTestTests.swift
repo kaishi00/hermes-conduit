@@ -591,7 +591,7 @@ final class ConnectionSetupTestTests: XCTestCase {
     func testTransportFailuresTargetConnectionDetails() {
         let transportFailures: [ConnectionFailure] = [
             .hostNotFound, .unreachable, .connectionRefused, .timedOut,
-            .offline, .tlsUntrusted, .tlsBadDate, .tlsFailure, .tlsHostnameMismatch, .tlsNotStandardsCompliant,
+            .offline, .localNetworkDenied, .tlsUntrusted, .tlsBadDate, .tlsFailure, .tlsHostnameMismatch, .tlsNotStandardsCompliant,
             .insecureTransport, .invalidAddress
         ]
         for failure in transportFailures {

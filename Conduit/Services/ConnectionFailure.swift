@@ -11,6 +11,7 @@
 //
 
 import Foundation
+import Network
 import Security
 
 /// The semantic failure categories the login/connection pipeline can produce.
@@ -25,6 +26,10 @@ enum ConnectionFailure: Equatable {
     case connectionRefused
     case timedOut
     case offline
+    /// Local Network privacy refused Conduit the dashboard's address: the
+    /// user turned it off, or a refusal was saved without asking (desktop
+    /// issue 902). Read from the path URLSession failed on, never its text.
+    case localNetworkDenied
 
     // TLS (classified, never bypassed — issue #129).
     case tlsUntrusted
@@ -188,7 +193,22 @@ enum ConnectionFailureClassifier {
         }
     }
 
+    /// The key URLSession's transport errors carry the failed Network path
+    /// under: its unsatisfied reason says whether Local Network privacy
+    /// refused the connection.
+    static let failedPathKey = "_NSURLErrorNWPathKey"
+
+    /// Whether `path` (the value under `failedPathKey`) was refused by Local
+    /// Network privacy. A seam so tests can stand in for a real path.
+    nonisolated(unsafe) static var pathDeniesLocalNetwork: (Any) -> Bool = { value in
+        guard let path = value as? nw_path_t else { return false }
+        return nw_path_get_unsatisfied_reason(path) == nw_path_unsatisfied_reason_local_network_denied
+    }
+
     static func classify(_ urlError: URLError) -> ConnectionFailure {
+        if let path = urlError.userInfo[failedPathKey], pathDeniesLocalNetwork(path) {
+            return .localNetworkDenied
+        }
         switch urlError.code {
         case .badURL:
             return .invalidAddress
@@ -416,6 +436,7 @@ extension ConnectionFailure {
         case .unreachable, .connectionRefused: return AppLocalization.string("Couldn’t reach Hermes", table: .connection)
         case .timedOut: return AppLocalization.string("Connection timed out", table: .connection)
         case .offline: return AppLocalization.string("No network connection", table: .connection)
+        case .localNetworkDenied: return AppLocalization.string("Local Network access is off", table: .connection)
         case .tlsUntrusted: return AppLocalization.string("Secure connection failed", table: .connection)
         case .tlsBadDate: return AppLocalization.string("Certificate date problem", table: .connection)
         case .tlsFailure: return AppLocalization.string("Secure connection failed", table: .connection)
@@ -448,6 +469,8 @@ extension ConnectionFailure {
             return AppLocalization.string("The dashboard did not respond in time. Check the address, the network connection, and whether the Hermes dashboard is running.", table: .connection)
         case .offline:
             return AppLocalization.string("This device doesn’t appear to have a network connection. Reconnect to Wi-Fi or cellular and try again.", table: .connection)
+        case .localNetworkDenied:
+            return AppLocalization.string("Conduit isn’t allowed on your local network, so it can’t reach the dashboard at this address. Turn on Local Network for Conduit in Settings > Privacy & Security > Local Network, then try again.", table: .connection)
         case .tlsUntrusted:
             return AppLocalization.string("Conduit reached the server, but iOS does not trust its TLS certificate. If you use your own certificate authority, make sure its root certificate is installed and trusted on this device.", table: .connection)
         case .tlsBadDate:
@@ -487,7 +510,7 @@ extension ConnectionFailure {
         switch self {
         case .invalidAddress: return .start
         case .insecureTransport: return .dashboard
-        case .hostNotFound, .unreachable, .connectionRefused, .timedOut, .offline, .accessDenied: return .network
+        case .hostNotFound, .unreachable, .connectionRefused, .timedOut, .offline, .localNetworkDenied, .accessDenied: return .network
         case .tlsUntrusted, .tlsBadDate, .tlsFailure, .tlsHostnameMismatch, .tlsNotStandardsCompliant: return .tls
         case .authenticationRejected: return .credentials
         case .rateLimited: return nil
