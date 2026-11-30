@@ -82,10 +82,26 @@ enum InlineMathMarks {
         return (result as String, marked)
     }
 
-    /// The formulas in `text`, outside its code spans, at most `maximum`.
+    /// The longest formula typeset in a line, in UTF-16 units: a longer one
+    /// stays as written, so no reply makes a picture too large to draw.
+    static let maximumLength = 600
+
+    /// The address of each Markdown link in `text`, `[…](here)`.
+    static func linkDestinations(in text: String) -> [NSRange] {
+        guard text.contains("]("), let pattern = linkDestinationPattern else { return [] }
+        return pattern.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map {
+            NSRange(location: $0.range.location + 1, length: $0.range.length - 1)
+        }
+    }
+    private static let linkDestinationPattern = try? NSRegularExpression(pattern: #"\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
+
+    /// The formulas in `text`, outside its code spans and link addresses, at
+    /// most `maximum`.
     static func spans(in text: String) -> [(range: NSRange, latex: String, display: Bool)] {
         let units = Array(text.utf16)
-        let code = ReplyHTML.codeSpans(in: text)
+        // A link's address is as much the reply's own text as a code span:
+        // a `$` in it is never a formula.
+        let code = ReplyHTML.codeSpans(in: text) + linkDestinations(in: text)
         func inCode(_ at: Int) -> Bool { code.contains { NSLocationInRange(at, $0) } }
         func overlapsCode(_ start: Int, _ end: Int) -> Bool {
             code.contains { start < NSMaxRange($0) && $0.location < end }
@@ -116,7 +132,7 @@ enum InlineMathMarks {
                         let latex = string(index + 2, close)
                         let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
                         let crossesBlankLine = latex.range(of: #"\n\s*\n"#, options: .regularExpression) != nil
-                        if !trimmed.isEmpty, !crossesBlankLine, !overlapsCode(index, close + 2) {
+                        if !trimmed.isEmpty, trimmed.utf16.count <= maximumLength, !crossesBlankLine, !overlapsCode(index, close + 2) {
                             found.append((NSRange(location: index, length: close + 2 - index), trimmed, false))
                             index = close + 2
                             continue
@@ -131,14 +147,21 @@ enum InlineMathMarks {
             let double = index + 1 < units.count && units[index + 1] == dollar
             let open = double ? 2 : 1
             let from = index + open
-            guard from < units.count, !isSpace(from), units[from] != dollar else { index += open; continue }
+            // Only a single dollar needs a character other than a space
+            // beside it: `$$ x+y $$` is a formula, `$ x$` isn't.
+            guard from < units.count, units[from] != dollar, double || !isSpace(from) else { index += open; continue }
             var cursor = from
             var closing: Int?
             while cursor < units.count, units[cursor] != newline {
-                if units[cursor] == backslash { cursor += 2; continue }
+                if units[cursor] == backslash {
+                    // A backslash ending the line is a line break, not an escape.
+                    if cursor + 1 < units.count, units[cursor + 1] == newline { break }
+                    cursor += 2
+                    continue
+                }
                 if units[cursor] == dollar {
                     if double {
-                        if cursor + 1 < units.count, units[cursor + 1] == dollar, !isSpace(cursor - 1) { closing = cursor }
+                        if cursor + 1 < units.count, units[cursor + 1] == dollar { closing = cursor }
                     } else if !isSpace(cursor - 1),
                               !(cursor + 1 < units.count && units[cursor + 1] == dollar),
                               !isWordCharacter(cursor + 1) {
@@ -148,8 +171,9 @@ enum InlineMathMarks {
                 }
                 cursor += 1
             }
-            guard let closing, !overlapsCode(index, closing + open) else { index += open; continue }
-            let latex = string(from, closing).trimmingCharacters(in: .whitespaces)
+            let latex = closing.map { string(from, $0).trimmingCharacters(in: .whitespaces) } ?? ""
+            guard let closing, !latex.isEmpty, latex.utf16.count <= maximumLength,
+                  !overlapsCode(index, closing + open) else { index += open; continue }
             found.append((NSRange(location: index, length: closing + open - index), latex, double))
             index = closing + open
         }
@@ -319,6 +343,9 @@ enum InlineMathRenderer {
         init(_ value: Metrics?) { self.value = value }
     }
 
+    /// A formula drawn larger than this, in points, shows as written.
+    static let maximumSide: CGFloat = 4096
+
     private static let lock = NSLock()
     private static let metricsCache: NSCache<NSString, MetricsBox> = {
         let cache = NSCache<NSString, MetricsBox>()
@@ -369,7 +396,8 @@ enum InlineMathRenderer {
             textAlignment: .left
         )
         let (error, image, layout) = math.asImage()
-        guard error == nil, let image, let layout, image.size.width > 0, image.size.height > 0 else { return nil }
+        guard error == nil, let image, let layout, image.size.width > 0, image.size.height > 0,
+              image.size.width <= maximumSide, image.size.height <= maximumSide else { return nil }
         // Where MathImage put the baseline: centered in the picture, the
         // formula at least half the font size tall.
         let height = max(layout.ascent + layout.descent, fontSize / 2)

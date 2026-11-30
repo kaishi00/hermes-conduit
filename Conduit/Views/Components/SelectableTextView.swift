@@ -862,6 +862,8 @@ struct SelectableTextView: UIViewRepresentable {
             }
             if let icon {
                 var attributes = bridged.attributes(at: picture.range.location, effectiveRange: nil)
+                // A formula in the alt text goes with it: the icon draws.
+                attributes[InlineMathMarks.pending] = nil
                 attributes[.attachment] = icon
                 changes.append((picture.range, NSAttributedString(string: "\u{FFFC}", attributes: attributes)))
             } else if picture.alt == standIn {

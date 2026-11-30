@@ -3929,7 +3929,7 @@ the Apple Watch · the notifier · README.md's feature list
 - The phone typesets with SwiftMath and the desktop with KaTeX, so a command one knows and the other doesn't draws on one and shows its source on the other.
 - A line that is only `\[1\]` (an escaped "[1]") reads as a formula block.
 
-**Checked:** 2026-11-30, #3580 (new entry: inline `$…$` and `\(…\)` drawn in the line, single-line `\[…\]` a block, issue 3572; desktop#887 draws all four with KaTeX; README)
+**Checked:** 2026-11-30, #3580 (new entry: inline `$…$` and `\(…\)` drawn in the line, single-line `\[…\]` a block, issue 3572; desktop#887 draws all four with KaTeX; README; from the reviews: `$$ x+y $$` with spaces, a link's address never a formula, a formula past 600 characters or 4096 points shows as written, a line of only dollars is no block)
 
 ## Line breaks in messages
 

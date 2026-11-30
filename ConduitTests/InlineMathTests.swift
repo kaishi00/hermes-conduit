@@ -122,4 +122,29 @@ final class InlineMathTests: XCTestCase {
         let dollars = MarkdownParser.parse("Block A:\n$$E=mc^2$$")
         XCTAssertTrue(dollars.contains { if case .math("E=mc^2") = $0 { return true } else { return false } })
     }
+
+    func testDoubleDollarsMayHaveSpacesInside() {
+        XCTAssertEqual(latex("so $$ x+y $$ holds"), ["x+y"])
+        XCTAssertEqual(latex("so $$  $$ holds"), [])
+    }
+
+    func testALinksAddressIsNeverAFormula() {
+        XCTAssertEqual(latex("[price $x$](https://example.com/?a=$b$c)"), ["x"])
+        XCTAssertEqual(latex("[go](https://example.com/$x$)"), [])
+    }
+
+    func testABackslashEndingTheLineEndsTheSearch() {
+        XCTAssertEqual(latex("$a\\\nb$"), [])
+    }
+
+    func testAVeryLongFormulaStaysAsWritten() {
+        let long = String(repeating: "x+", count: 400) + "x"
+        XCTAssertEqual(latex("so $\(long)$ holds"), [])
+        XCTAssertEqual(latex("so \\(\(long)\\) holds"), [])
+    }
+
+    func testALineOfOnlyDollarsIsNoFormulaBlock() {
+        let blocks = MarkdownParser.parse("$$$$$$")
+        XCTAssertFalse(blocks.contains { if case .math = $0 { return true } else { return false } })
+    }
 }

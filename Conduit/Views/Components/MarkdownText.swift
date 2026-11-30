@@ -4115,7 +4115,7 @@ enum MarkdownParser {
         if value.hasPrefix("$$") { (open, close) = ("$$", "$$") } else if value.hasPrefix("\\[") { (open, close) = ("\\[", "\\]") } else { return nil }
         guard value.hasSuffix(close), value.count > open.count + close.count else { return nil }
         let formula = String(value.dropFirst(open.count).dropLast(close.count)).trimmingCharacters(in: .whitespaces)
-        return formula.isEmpty ? nil : formula
+        return formula.allSatisfy({ $0 == "$" || $0.isWhitespace }) ? nil : formula
     }
     private static func directiveStart(_ value: String) -> String? {
         guard value.hasPrefix(":::") else { return nil }
