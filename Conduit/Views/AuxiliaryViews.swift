@@ -4193,8 +4193,8 @@ private struct AppearanceSettingsDetail: View {
                     if supportsMultipleWindows {
                         Toggle("Reopen Chat Windows", isOn: Binding(get: { reopenChatWindows }, set: {
                             Haptics.selection()
+                            // Writes the switch's own setting too, which this view follows.
                             appState.setReopenChatWindows($0)
-                            reopenChatWindows = $0
                         }))
                         .tint(.conduitAccent)
                         Text("When Conduit opens again after you quit it, chats that had a window of their own open in it again.")

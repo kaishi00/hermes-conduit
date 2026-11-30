@@ -133,13 +133,22 @@ extension AppState {
         defer { reopeningChatWindowKeys.remove(key) }
         let deadline = Date().addingTimeInterval(60)
         var found = runtimeToReopen(saved)
-        while found == nil, Date() < deadline, !Task.isCancelled {
+        while found == nil, Date() < deadline {
             try? await Task.sleep(nanoseconds: 500_000_000)
             found = runtimeToReopen(saved)
         }
-        guard let runtime = found, windowChatIDs.count < Self.chatWindowLimit,
-              let target = saved.durableSessionID ?? saved.sessionIDs.first else {
+        guard let target = saved.durableSessionID ?? saved.sessionIDs.first else {
             forgetChatWindow(key)
+            return false
+        }
+        // Its dashboard didn't connect on its bot in time (a host down at
+        // launch, another bot on screen), or every window is taken: it
+        // stays kept for the next launch, and the notice says so.
+        guard let runtime = found, windowChatIDs.count < Self.chatWindowLimit else {
+            showNotice(
+                AppLocalization.string("“\(saved.title)” didn’t reopen in its own window.", table: .chat),
+                systemImage: "macwindow.badge.plus"
+            )
             return false
         }
         let resumed: SessionResumeResult

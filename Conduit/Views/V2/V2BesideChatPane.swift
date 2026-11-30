@@ -327,7 +327,11 @@ struct V2ChatWindow: View {
         }
         // Kept to reopen once it shows its chat (AppState+ChatWindowRestore.swift).
         .onChange(of: chat != nil, initial: true) { _, shows in
-            if let key, shows { appState.noteChatWindowShown(key) }
+            guard let key, shows else { return }
+            appState.noteChatWindowShown(key)
+            // A window that reopened its chat counts from now, as its phase
+            // may not change again.
+            appState.noteScenePhase(scenePhase, scene: "chat-window:\(key)")
         }
         .onDisappear {
             if let key {
