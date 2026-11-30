@@ -36,11 +36,18 @@ import os
 import sys
 
 
+def old_layout_keys(kind, xcode, image):
+    """Restore keys for entries saved before this layout: the same image only.
+    The old any-image prefix, dd-v1-<kind>-<xcode>-, would also match every
+    new-layout entry, a PR's builds on other bases among them."""
+    return [f"dd-v1-{kind}-{xcode}-{image or 'image'}-"]
+
+
 def legacy_keys(kind, xcode, image, event):
     """A PR's old-layout restore keys, tried only after cache_keys' missed."""
     if event != "pull_request":
         return []
-    return [f"dd-v1-{kind}-{xcode}-{image or 'image'}-"]
+    return old_layout_keys(kind, xcode, image)
 
 
 def cache_keys(kind, xcode, image, event, sha, base_sha=""):
@@ -60,8 +67,9 @@ def cache_keys(kind, xcode, image, event, sha, base_sha=""):
     return f"{root}-push-{image}-{sha}", [
         f"{root}-push-{image}-",
         f"{root}-push-",
-        # Entries saved before this layout.
-        f"{root}-{image}-",
+        # Entries saved before this layout (a push's ref holds no PR builds,
+        # so one list is safe here).
+        *old_layout_keys(kind, xcode, image),
     ]
 
 
@@ -81,8 +89,11 @@ def main(argv=None):
         print(f"::error::{error}", file=sys.stderr)
         return 2
     legacy = legacy_keys(args.kind, args.xcode, args.image, args.event)
+    if not args.image:
+        print("::warning::no runner image given; the keys name 'image', so only builds "
+              "saved without one can match", file=sys.stderr)
     lines = [f"key={key}", "restore-keys<<RESTORE_KEYS", *restore, "RESTORE_KEYS",
-             f"legacy-keys={' '.join(legacy)}"]
+             "legacy-keys<<LEGACY_KEYS", *legacy, "LEGACY_KEYS"]
     print(f"build cache key: {key}")
     print("restore keys, in order: " + ", ".join(restore))
     if legacy:

@@ -207,6 +207,21 @@ if [ "$status" -ne 0 ] && [ "$status" -ne 124 ] && [ "$build_kind" = "incrementa
   start_sampler
   XCODEBUILD_POLL_INTERVAL_S=2 run_build || status=$?
 fi
+# The deadline kills xcodebuild's process group, but the build service it
+# started, and that service's compiler jobs, are not in it (the 283 run's
+# cleanup still found a swift-frontend). One left running would hold the
+# build database the next run opens, or write into DerivedData while Smoke
+# saves it as an unfinished build. Hosted runners only: on a developer Mac
+# these could be the user's own Xcode builds.
+stop_build_services() {
+  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+    pkill -x SWBBuildService 2>/dev/null || true
+    pkill -x XCBBuildService 2>/dev/null || true
+    pkill -x swift-frontend 2>/dev/null || true
+    sleep 2
+  fi
+}
+
 # A build its budget stopped (exit 124) with no error in a source file gets
 # one more run on the same DerivedData, which goes on from what the first one
 # compiled. The budget is there to stop a wedged xcodebuild, and a slow hosted
@@ -220,17 +235,7 @@ if [ "$status" -eq 124 ] \
   echo "::warning title=Build ran out of its ${BUILD_TIMEOUT_SECS}s budget::no error in a source file; going on from what it compiled, with ${BUILD_RESUME_TIMEOUT_SECS}s more"
   stop_sampler
   mv "$LOG_DIR/build.log" "$LOG_DIR/build-stopped.log"
-  # The deadline kills xcodebuild's process group, but the build service it
-  # started, and that service's compiler jobs, are not in it (the 283 run's
-  # cleanup still found a swift-frontend). One left running would hold the
-  # build database the next run opens. Hosted runners only: on a developer
-  # Mac these could be the user's own Xcode builds.
-  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
-    pkill -x SWBBuildService 2>/dev/null || true
-    pkill -x XCBBuildService 2>/dev/null || true
-    pkill -x swift-frontend 2>/dev/null || true
-    sleep 2
-  fi
+  stop_build_services
   build_kind="$build_kind, resumed"
   BUILD_TIMEOUT_SECS="$BUILD_RESUME_TIMEOUT_SECS"
   status=0
@@ -248,6 +253,7 @@ duration=$(( $(date +%s) - start ))
 rm -f "$LOG_DIR/budget-stopped"
 if [ "$status" -eq 124 ] \
   && ! grep -E ':[0-9]+:[0-9]+: error:' "$LOG_DIR/build.log" | grep -F "$PWD/" >/dev/null; then
+  stop_build_services
   echo "$build_kind" > "$LOG_DIR/budget-stopped"
 fi
 

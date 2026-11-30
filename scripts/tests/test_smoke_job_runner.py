@@ -763,6 +763,7 @@ class BuildResumeTests(unittest.TestCase):
             with open(env["STUB_LOG"]) as fh:
                 builds = [line for line in fh if line.startswith("BUILD|")]
             stopped = os.path.exists(os.path.join(work, "ci-lane", "build", "build-stopped.log"))
+            self.unfinished = os.path.exists(os.path.join(work, "ci-lane", "build", "budget-stopped"))
             return proc, builds, stopped
 
     def test_a_stopped_build_goes_on_once_and_passes(self):
@@ -773,17 +774,20 @@ class BuildResumeTests(unittest.TestCase):
         self.assertIn("Build ran out of its 2s budget", proc.stdout)
         self.assertIn("with 3s more", proc.stdout)
         self.assertIn("(clean, resumed)", proc.stdout)
+        self.assertFalse(self.unfinished, "a finished build is saved the usual way")
 
     def test_a_build_stopped_twice_fails(self):
         proc, builds, _ = self._run("1,2")
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(len(builds), 2, "only one more run")
+        self.assertTrue(self.unfinished, "Smoke saves what it compiled for the rerun (#3565)")
 
     def test_a_stopped_build_with_a_source_error_is_not_resumed(self):
         proc, builds, stopped = self._run("1", hang_error=True)
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(len(builds), 1)
         self.assertFalse(stopped)
+        self.assertFalse(self.unfinished, "a build with a source error is never saved for a rerun")
         self.assertIn("error file=Conduit/App.swift,line=3,col=7::broken", proc.stdout)
 
 

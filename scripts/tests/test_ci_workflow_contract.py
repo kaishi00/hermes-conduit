@@ -897,17 +897,24 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('if [ "$status" -eq 124 ]', marker.split("\nfi\n")[0])
 
     def test_the_resume_stops_build_services_only_on_hosted_runners(self):
-        """Before a budget-stopped build goes on, the leftover build service and
-        compiler jobs are stopped, on hosted runners only: on a developer Mac
-        they could be the user's own Xcode builds (#3295)."""
+        """Before a budget-stopped build goes on, and before a build stopped
+        twice is marked to be saved as unfinished (#3565), the leftover build
+        service and compiler jobs are stopped, on hosted runners only: on a
+        developer Mac they could be the user's own Xcode builds (#3295)."""
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
-        resume = build[build.index('if [ "$status" -eq 124 ]'):]
-        guard = resume.index('if [ "${GITHUB_ACTIONS:-}" = "true" ]; then')
-        guard_end = resume.index("\n  fi\n", guard)
+        helper = build[build.index("stop_build_services() {"):]
+        helper = helper[:helper.index("\n}\n")]
+        guard = helper.index('if [ "${GITHUB_ACTIONS:-}" = "true" ]; then')
+        guard_end = helper.index("\n  fi")
         for name in ("SWBBuildService", "XCBBuildService", "swift-frontend"):
-            kill = resume.index("pkill -x " + name)
+            kill = helper.index("pkill -x " + name)
             self.assertTrue(guard < kill < guard_end, name + " is stopped outside the hosted guard")
-        self.assertLess(guard_end, resume.index("XCODEBUILD_POLL_INTERVAL_S=2 run_build"))
+        self.assertEqual(3, build.count("pkill -x "), "only the helper stops build services")
+        resume = build[build.index('if [ "$status" -eq 124 ]'):]
+        self.assertLess(resume.index("stop_build_services"),
+                        resume.index("XCODEBUILD_POLL_INTERVAL_S=2 run_build"))
+        marker = build[build.index('rm -f "$LOG_DIR/budget-stopped"'):]
+        self.assertLess(marker.index("stop_build_services"), marker.index('> "$LOG_DIR/budget-stopped"'))
 
     def test_a_failed_build_posts_its_source_errors(self):
         """A failed build posts its first source errors as annotations, which
