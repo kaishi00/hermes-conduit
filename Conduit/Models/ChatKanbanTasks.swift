@@ -45,6 +45,23 @@ struct ChatKanbanTasks: Equatable {
     static let path = "/api/plugins/conduit_push/sessions/kanban-tasks"
     /// Between two reads while a task is still open.
     static let refreshInterval: Duration = .seconds(15)
+    /// Rounds a side that hasn't answered yet keeps the line reading after
+    /// it settles: five reads, 15 s apart, cover a minute.
+    static let unansweredRounds = 5
+
+    /// Whether the background-work line reads again: while something still
+    /// runs, or, once it settles, while a side that never answered is still
+    /// inside its minute (`failedRounds` counts that round already).
+    static func shouldKeepReading(settled: Bool, unanswered: Bool, failedRounds: Int) -> Bool {
+        !settled || (unanswered && failedRounds < unansweredRounds)
+    }
+
+    /// The unanswered rounds counted after this read: none while work runs,
+    /// so the minute starts again each time the line settles.
+    static func failedRounds(after previous: Int, settled: Bool, unanswered: Bool) -> Int {
+        guard settled else { return 0 }
+        return unanswered ? previous + 1 : previous
+    }
 
     /// False when this Hermes doesn't stamp cards with their chat: nothing to show.
     var supported = false

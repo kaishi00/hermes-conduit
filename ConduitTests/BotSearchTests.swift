@@ -11,6 +11,24 @@ final class BotSearchTests: XCTestCase {
                    appearanceColor: nil, canonicalSession: nil, lastActive: nil)
     }
 
+    /// Issue 3490: Bots Home's search counts the group's grid once per
+    /// Hermes plus the hidden bots, and this dashboard's matches stay mixed
+    /// while another dashboard's bots are there, whatever matches.
+    func testBotsHomeSearchCountsTheGridAndHiddenBotsAndStaysMixed() {
+        let far = UUID()
+        let section = CombinedDashboardBotsSection(
+            dashboardID: far, badge: V2DashboardBadge(letter: "V", colorIndex: 1, name: "VPS"), bots: [bot("atlas")], avatars: [:]
+        )
+        let own = [CombinedBotsHomeItem(dashboardID: nil, kind: .own(bot("coder"))), CombinedBotsHomeItem(dashboardID: nil, kind: .own(bot("writer")))]
+        let group = own + [CombinedBotsHomeItem(dashboardID: far, kind: .other(bot("atlas"), section))]
+        XCTAssertEqual(BotsHomeSearch.botCount(items: group, hidden: 2), 5)
+        XCTAssertFalse(BotsHomeSearch.isMixed(items: own))
+        XCTAssertTrue(BotsHomeSearch.isMixed(items: group))
+        // A query matching only this dashboard's bots: the matches hold no
+        // other dashboard's, and the decision still reads the whole grid.
+        XCTAssertFalse(group.filter { BotSearch.matches($0.bot, query: "coder") }.containsOther)
+    }
+
     func testEmptyQueryMatchesEveryBot() {
         XCTAssertTrue(BotSearch.matches(bot("curie"), query: ""))
         XCTAssertTrue(BotSearch.matches(bot("curie"), query: "   "))

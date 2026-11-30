@@ -57,7 +57,10 @@ struct V2BotsView: View {
     /// the grid draws them, and this dashboard's hidden ones.
     private var botCount: Int {
         let visible = appState.shownBotRoster.filter { !$0.isHiddenByMeta }
-        return appState.combinedBotsHomeItems(own: visible).count + (appState.shownBotRoster.count - visible.count)
+        return BotsHomeSearch.botCount(
+            items: appState.combinedBotsHomeItems(own: visible),
+            hidden: appState.shownBotRoster.count - visible.count
+        )
     }
 
     /// The field stays up while it holds a query, even if the bots shrink

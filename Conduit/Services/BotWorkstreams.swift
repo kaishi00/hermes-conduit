@@ -1255,7 +1255,10 @@ enum BotWorkLinks {
         guard !items.contains(where: { $0.sessionID == link.sessionID }),
               let item = items.first(where: { $0.ref == link.ref && !$0.sessionID.isEmpty })
         else { return link }
-        let url = ConduitAppLink.session(id: item.sessionID, profile: link.profile, dashboard: dashboard).url
+        // A dashboard the written link named stays with it (notifier issue 1164).
+        var written: String?
+        if case .session(_, _, let named) = ConduitAppLink(url: link.url) { written = named }
+        let url = ConduitAppLink.session(id: item.sessionID, profile: link.profile, dashboard: dashboard ?? written).url
         return Link(ref: link.ref, sessionID: item.sessionID, profile: link.profile, url: url)
     }
 

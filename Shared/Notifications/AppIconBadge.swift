@@ -41,6 +41,15 @@ enum AppIconBadge {
         func shares(_ ids: [String]) -> Bool { !Set(self.ids).isDisjoint(with: ids) }
     }
 
+    /// Whether a listed chat is read: some row this device lists shares its
+    /// ids, and none of those rows is unread. `rows` are a list's rows' ids
+    /// and their read flag: the list on screen's, or another combined
+    /// dashboard's whose chats this phone reads in place (issue 3480).
+    static func isRead(_ chat: Chat, rows: [(ids: [String], unread: Bool)]) -> Bool {
+        let its = rows.filter { chat.shares($0.ids) }
+        return !its.isEmpty && !its.contains { $0.unread }
+    }
+
     /// What Conduit last counted, for the extension to count a push in.
     struct Ledger: Codable, Equatable {
         /// The chats Conduit knows wait on the user.

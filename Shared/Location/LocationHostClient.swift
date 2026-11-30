@@ -54,15 +54,16 @@ enum LocationHostClient {
         return characters
     }()
 
-    /// The JSON object the dashboard answers with.
-    static func requestJSON(
+    /// The request `requestJSON` sends: the pass's headers on its own
+    /// dashboard's address, and no Origin (issue 3517 tests it).
+    static func makeRequest(
         pass: LocationHostPass,
         path: String,
         method: String,
         body: [String: Any]?,
         timeout: TimeInterval = 15,
         now: Date = Date()
-    ) async throws -> [String: Any] {
+    ) throws -> URLRequest {
         guard pass.isUsable(at: now) else { throw LocationHostError.signInRequired }
         guard let url = URL(string: pass.baseURL + path), let base = URL(string: pass.baseURL),
               url.scheme == base.scheme, url.host == base.host, url.port == base.port else {
@@ -79,6 +80,19 @@ enum LocationHostClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
+        return request
+    }
+
+    /// The JSON object the dashboard answers with.
+    static func requestJSON(
+        pass: LocationHostPass,
+        path: String,
+        method: String,
+        body: [String: Any]?,
+        timeout: TimeInterval = 15,
+        now: Date = Date()
+    ) async throws -> [String: Any] {
+        let request = try makeRequest(pass: pass, path: path, method: method, body: body, timeout: timeout, now: now)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw LocationHostError.http(status: 0, detail: "No response from the dashboard.")

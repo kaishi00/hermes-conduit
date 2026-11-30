@@ -91,4 +91,33 @@ final class ChatKanbanTasksTests: XCTestCase {
         XCTAssertTrue(finished.settled)
         XCTAssertFalse(finished.working)
     }
+
+    /// #3509: the background-work line keeps reading while something runs,
+    /// and a side that never answered gets a minute (reads at 0, 15, 30, 45
+    /// and 60 s) after the line settles, not 45 s.
+    func testTheLineReadsForAMinuteWhileASideHasntAnswered() {
+        XCTAssertTrue(ChatKanbanTasks.shouldKeepReading(settled: false, unanswered: false, failedRounds: 0))
+        XCTAssertTrue(ChatKanbanTasks.shouldKeepReading(settled: false, unanswered: true, failedRounds: 9))
+        XCTAssertFalse(ChatKanbanTasks.shouldKeepReading(settled: true, unanswered: false, failedRounds: 1))
+        let rounds = (1...10).filter { ChatKanbanTasks.shouldKeepReading(settled: true, unanswered: true, failedRounds: $0) }
+        XCTAssertEqual(rounds, [1, 2, 3, 4])
+        XCTAssertEqual(Double(rounds.count) * 15, 60, "four waits of 15 s after the first read reach the read at 60 s")
+    }
+
+    func testFailedRoundsStartAgainWhenTheLineReopens() {
+        var failed = 0
+        // Settled and unanswered four times: one round from the end.
+        for _ in 0..<4 { failed = ChatKanbanTasks.failedRounds(after: failed, settled: true, unanswered: true) }
+        XCTAssertEqual(failed, 4)
+        // Work opens: unanswered reads while it runs count nothing and reset the minute.
+        failed = ChatKanbanTasks.failedRounds(after: failed, settled: false, unanswered: true)
+        XCTAssertEqual(failed, 0)
+        XCTAssertTrue(ChatKanbanTasks.shouldKeepReading(settled: false, unanswered: true, failedRounds: failed))
+        // It settles again: a whole minute of reads follows.
+        failed = ChatKanbanTasks.failedRounds(after: failed, settled: true, unanswered: true)
+        XCTAssertEqual(failed, 1)
+        XCTAssertTrue(ChatKanbanTasks.shouldKeepReading(settled: true, unanswered: true, failedRounds: failed))
+        // An answered round keeps the count.
+        XCTAssertEqual(ChatKanbanTasks.failedRounds(after: 3, settled: true, unanswered: false), 3)
+    }
 }

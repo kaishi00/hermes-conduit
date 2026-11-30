@@ -1239,8 +1239,7 @@ struct KanbanView: View {
         guard KanbanRunningGroupPolicy.shouldApply(lane: column.name, enabled: groupRunningByProfile) else {
             return column.tasks.map(\.id)
         }
-        // Each group's header too, so a card that ends a group moves the rest.
-        return KanbanRunningGroupPolicy.group(column.tasks).flatMap { ["group:" + $0.id] + $0.tasks.map(\.id) }
+        return KanbanRunningGroupPolicy.flatOrder(for: column.tasks)
     }
 
     private func boardColumn(_ column: KanbanColumn) -> some View {

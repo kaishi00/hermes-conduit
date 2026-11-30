@@ -258,8 +258,15 @@ enum HiddenChatSources {
 
         var isEmpty: Bool { byOwner.isEmpty }
 
+        /// A row's tag comes from Hermes as written while a choice is saved
+        /// under the listed profile's name, so "Work" finds "work"'s choice
+        /// (issue 3498).
         func hidden(dashboard: String, profile: String) -> Set<SessionSource> {
-            byOwner[HiddenChatProjects.owner(dashboard: dashboard, profile: profile)] ?? []
+            if let exact = byOwner[HiddenChatProjects.owner(dashboard: dashboard, profile: profile)] { return exact }
+            let prefix = "\(dashboard)|"
+            return byOwner.first { key, _ in
+                key.hasPrefix(prefix) && AppState.profilesMatch(String(key.dropFirst(prefix.count)), profile)
+            }?.value ?? []
         }
     }
 

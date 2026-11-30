@@ -725,7 +725,10 @@ extension AppState {
         } catch {
             // As for the sibling savers: a save that fails after a dashboard
             // or profile switch leaves the mode that one restored, and has
-            // nothing to report to the page on screen.
+            // nothing to report to the page on screen. Split in two on
+            // purpose (issue 3538): a nil owner (no runtime was on screen
+            // when the save started) falls through to put the mode back and
+            // report, which the siblings' single guard would skip.
             if let owner, !ownsDashboardRuntime(owner) { return false }
             guard profile == activeProfile else { return false }
             busyInputMode = previous

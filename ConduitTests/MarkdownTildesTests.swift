@@ -55,6 +55,25 @@ final class MarkdownTildesTests: XCTestCase {
         // The address ends at its link's ")" or the bracket around it, so ranges after it still count.
         XCTAssertEqual(MarkdownTildes.escapingLone("[home](https://x.y/~me)1~2,3~4"), #"[home](https://x.y/~me)1\~2,3\~4"#)
         XCTAssertEqual(MarkdownTildes.escapingLone("(see https://x.y/a_(b)~c)1~2"), #"(see https://x.y/a_(b)~c)1\~2"#)
+        // Issue 3557: only http, https and ftp are linked bare, and an escaped
+        // parenthesis in an address isn't counted.
+        XCTAssertEqual(MarkdownTildes.escapingLone("irc://a~1 and 3~5"), #"irc://a\~1 and 3\~5"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone("ftp://x.y/~me 3~5"), #"ftp://x.y/~me 3\~5"#)
+        XCTAssertEqual(MarkdownTildes.escapingLone(#"[home](https://x.y/a\(b)1~2,3~4"#), #"[home](https://x.y/a\(b)1\~2,3\~4"#)
+    }
+
+    func testAnAutolinksSchemeIsAtMost32Characters() {
+        let scheme = String(repeating: "a", count: 33)
+        XCTAssertEqual(MarkdownTildes.escapingLone("<\(scheme):x~1>"), "<\(scheme):x\\~1>")
+        let fits = String(repeating: "a", count: 32)
+        XCTAssertEqual(MarkdownTildes.escapingLone("<\(fits):x~1>"), "<\(fits):x~1>")
+    }
+
+    func testAnEmailAutolinkDrawsAsALinkWithItsTilde() throws {
+        let drawn = InlineMarkdownContent.attributed(source: "<kei~chan@example.com> 1~2", references: .empty)
+        XCTAssertEqual(String(drawn.characters), "kei~chan@example.com 1~2")
+        let link = try XCTUnwrap(drawn.runs.compactMap(\.link).first)
+        XCTAssertTrue(link.absoluteString.hasSuffix("kei~chan@example.com"), link.absoluteString)
     }
 
     func testABareAddressKeepsItsTilde() {

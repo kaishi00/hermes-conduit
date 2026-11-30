@@ -585,9 +585,7 @@ struct BotRosterView: View {
         // With the other dashboards' bots on Bots Home (matching or not),
         // this dashboard's wear its badge and offer no Reorder Bots, as in
         // the group's mixed grid, whose order they follow.
-        let mixed = items.contains {
-            if case .other = $0.kind { return true } else { return false }
-        }
+        let mixed = BotsHomeSearch.isMixed(items: items)
         // Both grids sized for every match, so hidden faces match the rest.
         let sizedFor = found.count + foundHidden.count
         if !found.isEmpty {
@@ -596,6 +594,7 @@ struct BotRosterView: View {
                 case .own(let bot):
                     portrait(bot, mixedKey: mixed ? item.id : nil, arranges: false)
                 case .other(_, let section):
+                    // Nothing reads the order while it doesn't arrange.
                     farPortrait(item, section: section, shown: [], arranges: false)
                 }
             }
@@ -694,9 +693,7 @@ struct BotRosterView: View {
         // way to the grid. One Hermes saved twice lists its bots once, so
         // only bots another Hermes adds count (issue 2640).
         let items = appState.combinedBotsHomeItems(own: visibleBots)
-        let othersShown = items.contains {
-            if case .other = $0.kind { return true } else { return false }
-        }
+        let othersShown = items.containsOther
         // Headings when any bot is in a category; the lone and paired
         // layouts give way to them, as to the other dashboards' bots.
         let sections = appState.botCategorySections(items)

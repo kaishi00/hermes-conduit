@@ -61,6 +61,10 @@ struct CombinedBotsHomeItem: Identifiable {
     }
 
     var id: String { CombinedBotsHomeOrder.key(dashboardID, bot.name) }
+
+    var isOther: Bool {
+        if case .other = kind { return true } else { return false }
+    }
 }
 
 /// Bots Home's order for a combined group's bots: one list of keys (the
@@ -155,7 +159,7 @@ extension AppState {
     func combinedBotsHomeItems(own: [BotProfile]) -> [CombinedBotsHomeItem] {
         let (shown, twins) = combinedBotsHomeGroup(own: own)
         // Only this dashboard's bots: its own order, as before the group.
-        let othersShown = shown.contains { if case .other = $0.kind { return true } else { return false } }
+        let othersShown = shown.containsOther
         guard othersShown || !twins.isEmpty else { return shown }
         // A bot kept as another dashboard's copy than before (a switch
         // between two dashboards of one Hermes) takes the place its twins
@@ -698,4 +702,28 @@ extension AppState {
 @MainActor
 private final class CombinedSwitchUnderWay {
     var finished = false
+}
+
+extension Array where Element == CombinedBotsHomeItem {
+    /// Another combined dashboard's bot is among them: Bots Home then draws
+    /// the group's mixed grid (issue 3490).
+    var containsOther: Bool { contains(where: \.isOther) }
+}
+
+/// Bots Home's search decisions, kept out of the views so they're tested
+/// (issue 3490).
+enum BotsHomeSearch {
+    /// Every bot Bots Home can show, for whether search is offered: the
+    /// group's grid (`items`, one copy per Hermes) and this dashboard's
+    /// hidden bots.
+    static func botCount(items: [CombinedBotsHomeItem], hidden: Int) -> Int {
+        items.count + hidden
+    }
+
+    /// Whether this dashboard's matches wear its badge and offer no
+    /// Reorder Bots: whenever another dashboard's bots are on Bots Home,
+    /// matching the query or not, as in the group's mixed grid.
+    static func isMixed(items: [CombinedBotsHomeItem]) -> Bool {
+        items.containsOther
+    }
 }

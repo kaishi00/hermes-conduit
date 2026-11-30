@@ -100,8 +100,8 @@ enum InlineMathMarks {
         }
         // A reference definition's line, an autolink's `<…>` and a bare web
         // address are link addresses too (desktop's replyMath.ts).
-        if text.contains("]:"), let pattern = referenceDefinitionPattern {
-            found += pattern.matches(in: text, range: whole).map(\.range)
+        if text.contains("]:") {
+            found += referenceDefinitions(in: text)
         }
         if text.contains("<"), let pattern = autolinkPattern {
             found += pattern.matches(in: text, range: whole).map(\.range)
@@ -111,10 +111,41 @@ enum InlineMathMarks {
         }
         return found
     }
+    /// The inline links' addresses, `](…)`: a formula holding a whole one
+    /// would hide the link, so none may (issue 3591).
+    static func inlineLinkDestinations(in text: String) -> [NSRange] {
+        // A whole link, its `[label]` too: `](x)` with no label is text.
+        guard text.contains("]("), let pattern = inlineLinkPattern else { return [] }
+        return pattern.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map(\.range)
+    }
+
+    /// The reference definitions' lines the parser takes out of the text:
+    /// one at the start, after a blank line, a heading or another definition. One
+    /// that continues a paragraph is drawn as text, so its formulas draw
+    /// (issue 3591).
+    static func referenceDefinitions(in text: String) -> [NSRange] {
+        guard let pattern = referenceDefinitionPattern else { return [] }
+        let ns = text as NSString
+        var found: [NSRange] = []
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let start = match.range.location
+            guard start > 0 else { found.append(match.range); continue }
+            let previous = ns.lineRange(for: NSRange(location: start - 1, length: 0))
+            let line = ns.substring(with: previous)
+            if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || line.range(of: #"^ {0,3}#{1,6}(?:[ \t]|$)"#, options: .regularExpression) != nil
+                || found.last.map({ NSLocationInRange($0.location, previous) }) == true {
+                found.append(match.range)
+            }
+        }
+        return found
+    }
+
+    private static let inlineLinkPattern = try? NSRegularExpression(pattern: #"\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
     private static let linkDestinationPattern = try? NSRegularExpression(pattern: #"\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
     private static let referenceDefinitionPattern = try? NSRegularExpression(pattern: #"^ {0,3}\[(?!\^)[^\]\n]+\]:[^\n]*"#, options: .anchorsMatchLines)
     private static let autolinkPattern = try? NSRegularExpression(pattern: #"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>"#)
-    private static let bareAddressPattern = try? NSRegularExpression(pattern: #"\b(?:https?://|www\.)(?:[^\s<$]|\$(?!\$))*"#)
+    private static let bareAddressPattern = try? NSRegularExpression(pattern: #"\b(?:https?://|www\.)(?:[^\s<$\\]|\\(?!\))|\$(?!\$))*"#)
 
     /// The formulas in `text`, outside its code spans and link addresses, at
     /// most `maximum`.
@@ -124,10 +155,16 @@ enum InlineMathMarks {
         // close inside one, though it may hold one (`$$\text{https://…}$$`).
         let code = ReplyHTML.codeSpans(in: text)
         let links = linkDestinations(in: text)
+        let inlineLinks = inlineLinkDestinations(in: text)
         func inLink(_ at: Int) -> Bool { links.contains { NSLocationInRange(at, $0) } }
-        func inCode(_ at: Int) -> Bool { inLink(at) || code.contains { NSLocationInRange(at, $0) } }
-        func overlapsCode(_ start: Int, _ end: Int) -> Bool {
-            inLink(start) || inLink(end - 1) || code.contains { start < NSMaxRange($0) && $0.location < end }
+        /// Inside a code span or a link address: never a formula's start.
+        func isExcluded(_ at: Int) -> Bool { inLink(at) || code.contains { NSLocationInRange(at, $0) } }
+        /// A formula from `start` to `end` may not touch a code span, open or
+        /// close inside a link address, or hold a whole inline link's.
+        func isRefused(_ start: Int, _ end: Int) -> Bool {
+            inLink(start) || inLink(end - 1)
+                || code.contains { start < NSMaxRange($0) && $0.location < end }
+                || inlineLinks.contains { start < $0.location && NSMaxRange($0) <= end }
         }
         func isSpace(_ at: Int) -> Bool {
             guard at >= 0, at < units.count else { return true }
@@ -145,7 +182,7 @@ enum InlineMathMarks {
         var found: [(range: NSRange, latex: String, display: Bool)] = []
         var index = 0
         while index < units.count, found.count < maximum {
-            if inCode(index) { index += 1; continue }
+            if isExcluded(index) { index += 1; continue }
             let unit = units[index]
             if unit == backslash {
                 if index + 1 < units.count, units[index + 1] == 0x28 {
@@ -158,7 +195,7 @@ enum InlineMathMarks {
                         let latex = string(index + 2, close)
                         let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
                         let crossesBlankLine = latex.range(of: #"\n\s*\n"#, options: .regularExpression) != nil
-                        if !trimmed.isEmpty, trimmed.utf16.count <= maximumLength, !crossesBlankLine, !overlapsCode(index, close + 2) {
+                        if !trimmed.isEmpty, trimmed.utf16.count <= maximumLength, !crossesBlankLine, !isRefused(index, close + 2) {
                             found.append((NSRange(location: index, length: close + 2 - index), trimmed, false))
                             index = close + 2
                             continue
@@ -199,7 +236,7 @@ enum InlineMathMarks {
             }
             let latex = closing.map { string(from, $0).trimmingCharacters(in: .whitespaces) } ?? ""
             guard let closing, !latex.isEmpty, latex.utf16.count <= maximumLength,
-                  !overlapsCode(index, closing + open) else { index += open; continue }
+                  !isRefused(index, closing + open) else { index += open; continue }
             found.append((NSRange(location: index, length: closing + open - index), latex, double))
             index = closing + open
         }

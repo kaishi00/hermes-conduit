@@ -1680,6 +1680,13 @@ final class HermesClient: ObservableObject {
         // The same socket, so the same server and the same fences.
         speaksSessionAuthority = predecessor.speaksSessionAuthority
         sendsChangeEvents = predecessor.sendsChangeEvents
+        // What this gateway refused, it refuses on this socket too, so no send pays the refused round trip
+        // again after a profile switch (issue 3538).
+        gatewayRefusesQueueVerbProfile = predecessor.gatewayRefusesQueueVerbProfile
+        gatewayRefusesVoiceTurn = predecessor.gatewayRefusesVoiceTurn
+        gatewayRefusesTitlePreview = predecessor.gatewayRefusesTitlePreview
+        gatewayRefusesQueued = predecessor.gatewayRefusesQueued
+        gatewayRefusesHiddenPrompts = predecessor.gatewayRefusesHiddenPrompts
         executionGenerations.merge(predecessor.executionGenerations) { mine, _ in mine }
         sessionRevisions.merge(predecessor.sessionRevisions) { mine, _ in mine }
         sessionProfiles.merge(predecessor.sessionProfiles) { mine, _ in mine }
@@ -3870,18 +3877,23 @@ final class HermesClient: ObservableObject {
                 }
             } catch let error as RpcError where params["voice_turn"] != nil && error.refusesUnknownParam("voice_turn") {
                 gatewayRefusesVoiceTurn = true
+                // And where the socket is now, should it have moved on meanwhile (issue 3538).
+                socketHolder.gatewayRefusesVoiceTurn = true
                 params.removeValue(forKey: "voice_turn")
             } catch let error as RpcError where params["title_preview"] != nil && error.refusesUnknownParam("title_preview") {
                 // A Hermes from before title previews: the prompt goes without.
                 gatewayRefusesTitlePreview = true
+                socketHolder.gatewayRefusesTitlePreview = true
                 params.removeValue(forKey: "title_preview")
             } catch let error as RpcError where queued && error.refusesUnknownParam("queued") {
                 gatewayRefusesQueued = true
+                socketHolder.gatewayRefusesQueued = true
                 throw QueueUnsupportedError()
             } catch let error as RpcError where hidden && error.refusesUnknownParam("display_kind") {
                 // Never resent without it: that would show Conduit's nudge as
                 // the user's own message.
                 gatewayRefusesHiddenPrompts = true
+                socketHolder.gatewayRefusesHiddenPrompts = true
                 throw HiddenPromptUnsupportedError()
             } catch let error as RpcError {
                 // Refused: Hermes admitted nothing under that id.

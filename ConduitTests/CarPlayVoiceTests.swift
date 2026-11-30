@@ -2133,8 +2133,13 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         XCTAssertFalse(harness.coordinator.isBrowsing)
         XCTAssertEqual(harness.coordinator.controls.picture?.url, far, "the picked agent's picture, before Ready")
 
-        // A new picture on the far dashboard reaches the car at Ready.
+        // A new picture on the far dashboard reaches the car at Ready. The
+        // refresh Ready schedules runs first and keeps the old one, so the
+        // new picture below comes from the far dashboard's own change
+        // (issue 3514).
         await harness.coordinator.waitForPresentation()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(harness.coordinator.controls.picture?.url, far, "nothing changed on the far dashboard yet")
         let farNew = folder.appendingPathComponent("far-new.png")
         try png.write(to: farNew)
         harness.appState.combinedDashboardBots[farDashboard.id] = CombinedDashboardBots(

@@ -642,6 +642,14 @@ extension BotModeTests {
         XCTAssertEqual(BotWorkLinks.target(listed, items: items), listed, "an id the list has opens as written")
         let unknown = try XCTUnwrap(BotWorkLinks.split("[Open W99](conduit://session/nowhere)")?.links.first)
         XCTAssertEqual(BotWorkLinks.target(unknown, items: items), unknown, "a ref the list lacks opens as written")
+        // A dashboard the link was written with stays with the mended link (notifier issue 1164).
+        let elsewhere = ConduitAppLink.session(id: "local-8e11e4767d55f0ce", profile: "nahida", dashboard: "vps").url
+        let far = try XCTUnwrap(BotWorkLinks.split("[Open W32](\(elsewhere.absoluteString))")?.links.first)
+        guard case .session(_, let profile, let dashboard) = ConduitAppLink(url: BotWorkLinks.target(far, items: items).url) else {
+            return XCTFail("not a chat link")
+        }
+        XCTAssertEqual(profile, "nahida")
+        XCTAssertEqual(dashboard, "vps")
     }
 
     /// A Bot Chat reply's links to its work become cards under it; other

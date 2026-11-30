@@ -9,7 +9,8 @@ import UserNotifications
 /// push in while Conduit isn't running.
 extension AppState {
     /// What moves the number: the list on screen and its read state, All's
-    /// rows and whether All is on, and every dashboard's waits.
+    /// rows and whether All is on, every dashboard's waits, and the other
+    /// combined dashboards' chats.
     func appIconBadgeChanges() -> AnyCancellable {
         let runtime = $runtimeOnScreen
             .map { runtime in
@@ -18,7 +19,9 @@ extension AppState {
             }
             .switchToLatest()
         let waits = Publishers.CombineLatest(needsYou.$items, needsYou.$otherDashboards).map { _ in () }
-        return runtime.merge(with: waits)
+        // Another combined dashboard's chats, read in place here (issue 3480).
+        let far = $combinedDashboardChats.map { _ in () }
+        return runtime.merge(with: waits, far)
             .sink { [weak self] _ in self?.scheduleAppIconBadgeRefresh() }
     }
 
@@ -133,10 +136,18 @@ extension AppState {
             }
             return read && !appIconBadgeWaits.contains { chat.shares($0.sessionIDs) }
         }
-        // Read: the list on screen has the chat, and it isn't unread.
-        guard ownership == .route else { return false }
-        let rows = appIconBadgeRows.filter { chat.shares(Self.ids($0)) }
-        return !rows.isEmpty && !rows.contains { isSessionUnread($0) }
+        // Read: the list on screen has the chat, and it isn't unread; or another combined dashboard's list
+        // has it read, as this phone reads its chats in place without switching (issue 3480). A dashboard
+        // this phone keeps no list of, and a push it can't place, stay counted.
+        switch ownership {
+        case .route:
+            return AppIconBadge.isRead(chat, rows: appIconBadgeRows.map { (Self.ids($0), isSessionUnread($0)) })
+        case .switchFirst(let dashboardID):
+            guard let far = combinedDashboardChats[dashboardID]?.sessions else { return false }
+            return AppIconBadge.isRead(chat, rows: far.map { (Self.ids($0), isFarSessionUnread($0, in: dashboardID)) })
+        case .failClosed:
+            return false
+        }
     }
 }
 

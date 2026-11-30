@@ -134,6 +134,10 @@ extension AppState {
             } else {
                 processes = try await client.backgroundProcesses(sessionId: sessionID)
             }
+        } catch let error as RpcError where error.code == HermesClient.methodNotFoundCode {
+            // An older Hermes without process.list: nothing runs there to
+            // show, so the read counts as answered (not a failure to retry).
+            processes = []
         } catch {
             return nil
         }

@@ -230,6 +230,17 @@ extension SessionNestingModelTests {
     /// Issue 3483: Filter > Sources > Show in Chats keeps each dashboard's
     /// profile's hidden sources apart, offers only other apps' sources, and
     /// spares a pinned chat, a listed wait and a source the filter chose.
+    /// Issue 3498: another dashboard's row carries Hermes' tag as written,
+    /// "Work", while that dashboard saved its choice under "work".
+    func testAHiddenSourceChoiceMatchesARowsProfileWhateverItsCase() {
+        let stored = HiddenChatSources.setting([.telegram], dashboard: "far", profile: "work", in: nil)
+        let choice = HiddenChatSources.Choice(stored)
+        XCTAssertEqual(choice.hidden(dashboard: "far", profile: "Work"), [.telegram])
+        XCTAssertEqual(choice.hidden(dashboard: "far", profile: " work "), [.telegram])
+        XCTAssertEqual(choice.hidden(dashboard: "near", profile: "Work"), [])
+        XCTAssertEqual(choice.hidden(dashboard: "far", profile: "worker"), [])
+    }
+
     func testHiddenChatSourcesArePerProfileAndSparePinnedWaitsAndChosenSources() {
         XCTAssertTrue(HiddenChatSources.isOffered(.telegram))
         XCTAssertTrue(HiddenChatSources.isOffered(.imessage))

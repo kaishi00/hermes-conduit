@@ -203,4 +203,21 @@ final class InlineMathTests: XCTestCase {
         XCTAssertEqual(latex("only $5 at https://example.com/buy$ today"), [])
         XCTAssertEqual(latex("[^1]: The energy is $E=mc^2$."), ["E=mc^2"])
     }
+
+    /// Issue 3591: a formula around a whole link is no formula, a definition
+    /// that continues a paragraph keeps its formula, and an address may touch
+    /// a formula's close.
+    func testLinkAddressEdgeCases() {
+        XCTAssertEqual(latex("see $[docs](https://example.com)$ here"), [])
+        XCTAssertEqual(latex("so $a$ and [docs](https://example.com)"), ["a"])
+        XCTAssertEqual(latex("see $[docs](/help)$ here"), [], "a relative link held whole")
+        XCTAssertEqual(latex("Let $\\text{](x)}$ hold"), ["\\text{](x)}"], "no label, no link")
+        XCTAssertEqual(latex("# Heading\n[id]: /target/$x$"), [], "a definition after a heading is one")
+        XCTAssertEqual(latex("The values:\n[Speed]: $v = d/t$"), ["v = d/t"])
+        XCTAssertEqual(latex("[1]: https://example.com/a\n[2]: https://example.com/$b$"), [])
+        XCTAssertEqual(latex("so \\(\\text{https://example.com}\\) holds"), ["\\text{https://example.com}"])
+        // A single dollar may be part of an address, so one touching it stays as written; $$…$$ doesn't.
+        XCTAssertEqual(latex("so $\\text{https://example.com}$ holds"), [])
+        XCTAssertEqual(latex("so $$\\text{https://example.com}$$ holds"), ["\\text{https://example.com}"])
+    }
 }
