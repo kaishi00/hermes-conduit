@@ -241,6 +241,16 @@ stop_sampler
 finished_at=$(now_iso)
 duration=$(( $(date +%s) - start ))
 
+# A build that ends stopped by its budget (after the resume above) with no
+# error in a source file is unfinished, not broken: ci.yml saves its
+# DerivedData under a key of its own so a rerun goes on from it
+# (ci-build-cache-keys.py). Anything else leaves no marker.
+rm -f "$LOG_DIR/budget-stopped"
+if [ "$status" -eq 124 ] \
+  && ! grep -E ':[0-9]+:[0-9]+: error:' "$LOG_DIR/build.log" | grep -F "$PWD/" >/dev/null; then
+  echo "$build_kind" > "$LOG_DIR/budget-stopped"
+fi
+
 xctestrun=""
 if [ "$status" -eq 0 ]; then
   xctestrun="$(ls -t "$DERIVED_DATA_PATH"/Build/Products/*.xctestrun 2>/dev/null | head -n 1 || true)"
