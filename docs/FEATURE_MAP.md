@@ -1094,13 +1094,13 @@ Settings captions and README (none describe the split layout)
 **Code**
 - The fold: `Conduit/Views/Components/WindowFold.swift` (WindowFold: reading, sideBySideHalves, splitsSideBySide, splitsTopAndBottom; readsWindowFold; V2FoldCrease; V2ChatPanelWantsFoldHalfKey; v2PanelTakesFoldHalf)
 - The columns: `Conduit/Views/V2/V2Shell.swift` (sizedTabs' fold, V2SplitLayout.ListColumn's fold, crease, isSetAside and meetsAtFold, splitColumns, the capsule bar's overlay in tabs)
-- The chat's panels: `Conduit/Views/V2/V2ConversationScreen.swift` (fold, foldHalves, fitsSidePanel, panelHasRoom, sidePanelWidth, wantsFoldHalf, chatColumnWidth)
+- The chat's panels: `Conduit/Views/V2/V2ConversationScreen.swift` (fold, foldHalves, fitsSidePanel, panelHasRoom, sidePanelWidth, wantsFoldHalf, chatColumnWidth, toolbarItems' list toggle)
 - Tests: `ConduitTests/V2SplitLayoutTests.swift` (testAFoldHalfOpenAsABookSplitsTheWindowInTwoHalves, testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged)
 
 **Rulings**
 - Layout follows the division region (`GeometryProxy.reservedRegions(kind: .division)`, iOS 27.1), read where each layout is measured, never the hinge (Apple keeps the hinge for effects) or the device: book and laptop are the crease's direction. The region's frame includes the margins iOS keeps clear of controls, and the halves either side of it are what a layout lays its columns in. A half under 280 pt means the fold only grazes the view (the chat column beside the list), which lays out as if there were none (2026-11-30, #3602).
 - Eric picked all four stages of issue 3593, in order: the chat screen, the folded outer strip, the other screens, the laptop control deck (2026-11-30, decision card). Conduit's own tab strip stays (The tabs in a Duo's status strip, #1945) rather than iOS's side tab bar: the tabs are Conduit's own, not a TabView (2026-11-30, #3602).
-- Half open as a book, a split window's list ends at the crease and the chat starts after it, whatever width the user dragged, which comes back flat. A list the user hid shows again so no chat, and no composer, spans the crease (the issue's "what not to do"), and hides again flat. A chat's Work or Artifacts panel opens beside it, never as a sheet, by taking the list's half: the list steps aside (kept, so its stack and scroll survive) while the panel shows, and comes back when it closes (2026-11-30, #3602, mockup B).
+- Half open as a book, a split window's list ends at the crease and the chat starts after it, whatever width the user dragged, which comes back flat. A list the user hid shows again so no chat, and no composer, spans the crease (the issue's "what not to do"), and hides again flat; the chat's list toggle leaves its header meanwhile, as it would do nothing. A chat's Work or Artifacts panel opens beside it, never as a sheet, by taking the list's half: the list steps aside (kept, so its stack and scroll survive) while the panel shows, and comes back when it closes (2026-11-30, #3602, mockup B).
 
 **Open gaps**
 - Half open as a laptop, the folded outer screen's strip in a chat, and the other screens: stages 2 to 4 of issue 3593.

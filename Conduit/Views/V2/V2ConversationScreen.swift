@@ -721,8 +721,10 @@ struct V2ConversationScreen: View {
             }
         }
         // A window wide enough for two columns: hide the list for the
-        // whole width, or bring it back beside the chat (#1164).
-        if shell.canSplit {
+        // whole width, or bring it back beside the chat (#1164). Not on a
+        // Duo half open as a book, where the list shows so no chat spans
+        // the crease (issue 3593).
+        if shell.canSplit, !panelTakesFoldHalf {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     // Its shortcut, too, does nothing behind a sheet.
