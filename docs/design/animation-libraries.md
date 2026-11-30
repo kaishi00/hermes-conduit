@@ -151,10 +151,11 @@ it, it's unmaintained, or its license doesn't fit.
   as they arrive and out once answered, Kanban cards gliding to another
   column. Rows carry `data-motion-key`; only transform and opacity move, a
   move under way carries on from where it is, and nothing moves on a list's
-  first draw or under Reduce Motion. The phone's lists do the same with
-  `reorderMotion` (`Conduit/Theme.swift`): Chats, Bots Home's portraits and
-  group chats, the Needs you sheet and each Kanban lane, still while a list
-  scrolls.
+  first draw or under Reduce Motion. The phone's lists glide with
+  `reorderMotion` (`Conduit/Theme.swift`): Chats (still while it scrolls),
+  Bots Home's portraits and group chats, and the Needs you sheet. A phone
+  Kanban card leaves one lane and arrives in the other rather than gliding
+  across, since each lane scrolls by itself.
 - **Working indicators**: the work ring (`.work-ring`) and the background-work
   sweep (`.bot-side-working`) in `styles/app.css`, the streaming reply mark
   (`reply-breath`), and the rail's reconnecting mark. A small thinking orb
