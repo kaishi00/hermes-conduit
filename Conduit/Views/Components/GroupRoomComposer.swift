@@ -1094,6 +1094,9 @@ struct GroupRoomComposer: View {
             Haptics.error()
             return
         }
+        // The cursor goes in the field, so typing goes with the files (desktop#932);
+        // a drop on the full editor leaves its own field focused.
+        if !isShowingFullEditor { isFocused = true }
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
         let roomID = surface?.room.roomID
         let files = providers.filter { !AttachmentDrop.isFolder($0) }
