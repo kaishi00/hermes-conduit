@@ -1245,9 +1245,9 @@ enum InlineMarkdownContent {
         // so its Markdown (a `\(` escape, `*` and `_`) and its `<` never
         // reach it (InlineMathMarks, issue 3572).
         let math = InlineMathMarks.marking(source)
-        let source = math?.text ?? source
-        let pictures = InlinePictureMarks.marking(source)
-        let pictured = pictures?.text ?? source
+        let mathMarked = math?.text ?? source
+        let pictures = InlinePictureMarks.marking(mathMarked)
+        let pictured = pictures?.text ?? mathMarked
         let marked = ReplyHTML.marking(pictured)
         // A lone ~ is a range or "about", never half a strikethrough
         // (MarkdownTildes).
