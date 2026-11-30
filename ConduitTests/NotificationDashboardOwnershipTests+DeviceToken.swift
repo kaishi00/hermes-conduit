@@ -12,6 +12,26 @@ import XCTest
 @testable import Conduit
 
 extension NotificationDashboardOwnershipTests {
+    /// Issue 3592: a stored Generic stays Generic at launch, for the app and
+    /// for the extension that reads the mirrored level.
+    func testAStoredGenericStaysGenericAtLaunch() throws {
+        var generic = ConduitNotificationPreferences()
+        generic.detail = .generic
+        let stored: [String: Any] = [
+            "credential": "credential-1",
+            "installationID": "installation-1",
+            "relayURL": "https://relay.example.com",
+            "preferences": try JSONSerialization.jsonObject(with: JSONEncoder().encode(generic)),
+        ]
+        KeychainHelper.savePushRegistration(try JSONSerialization.data(withJSONObject: stored))
+        UserDefaults.standard.set(false, forKey: "conduit.notifications.detailChosen")
+        let service = PushNotificationService(retryDelay: .zero)
+        XCTAssertEqual(service.preferences.detail, .generic)
+        XCTAssertFalse(NotificationSharedSettings.showChatNames)
+        XCTAssertFalse(NotificationSharedSettings.showPreviews)
+        XCTAssertNil(UserDefaults.standard.object(forKey: "conduit.notifications.detailChosen"), "#3558's marker goes")
+    }
+
     func testOnlyAPushTokenTheRelayDoesNotHaveGoesToIt() async throws {
         // Saved before the relay's token was recorded.
         let stored: [String: Any] = [

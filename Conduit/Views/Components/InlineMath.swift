@@ -253,6 +253,20 @@ enum InlineMathMarks {
             guard let closing, !latex.isEmpty, latex.utf16.count <= maximumLength,
                   !isRefused(index, closing + open) else {
                 if let closing, !latex.isEmpty, holdsLink(index, closing + open) { spentCloses.insert(closing) }
+                // A label's own dollars stop the scan before the pair's close
+                // (`$$[a $y$ b](/help)$$`): the close right after the link
+                // is still that pair's, when it would have closed it (on the
+                // same line, and a single one not run into another dollar or
+                // a word).
+                if closing == nil, let link = inlineLinks.first(where: { $0.location == from }) {
+                    let end = NSMaxRange(link)
+                    if end + open <= units.count,
+                       (0..<open).allSatisfy({ units[end + $0] == dollar }),
+                       !(from..<end).contains(where: { units[$0] == newline }),
+                       double || !(end + 1 < units.count && (units[end + 1] == dollar || isWordCharacter(end + 1))) {
+                        spentCloses.insert(end)
+                    }
+                }
                 index += open
                 continue
             }
