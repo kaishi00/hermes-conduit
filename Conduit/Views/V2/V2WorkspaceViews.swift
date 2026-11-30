@@ -1382,8 +1382,10 @@ struct WorkspaceFileSheet: View {
             changedOnHost.insert(viewed.path)
         } else if preview.binary || preview.truncated {
             drafts[viewed.path] = nil
+            changedOnHost.remove(viewed.path)
         } else {
             drafts[viewed.path] = Draft(text: preview.text, original: preview.text, readAt: viewed.modified)
+            changedOnHost.remove(viewed.path)
         }
     }
 
@@ -1564,6 +1566,9 @@ struct WorkspaceFileSheet: View {
                     Label(AppLocalization.string("Not a text file", table: .chat), systemImage: "doc.fill")
                 } description: {
                     Text("Use Share or Save from the file's menu to open it in another app.")
+                    if let reloadError = explorer.reloadError {
+                        Text(AppLocalization.string("Refresh failed: \(reloadError)"))
+                    }
                 }
             } else {
                 ScrollViewReader { proxy in
