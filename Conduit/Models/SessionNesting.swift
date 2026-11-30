@@ -17,14 +17,6 @@ import Foundation
 /// underneath. Roots keep the server's recent order; children sort newest
 /// first.
 enum SessionNesting {
-    /// The rows' ids in the order the list draws them, an open nest's
-    /// children under their parent, for the list's reorder motion.
-    static func shownOrder(_ nodes: [Node], expanded: Set<String>) -> [String] {
-        nodes.flatMap { node in
-            [node.id] + (expanded.contains(node.id) ? shownOrder(node.children, expanded: expanded) : [])
-        }
-    }
-
     struct Node: Identifiable, Equatable {
         let session: SessionSummary
         let children: [Node]
