@@ -548,6 +548,36 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(some.hasPrefix("records.symptoms."))
     }
 
+    func testALoggedEntrysValueGoesInTheHostsWords() throws {
+        // Each type's numbers are HealthKit's own: vaginal bleeding doesn't
+        // number its values as a period's flow does.
+        let words = HealthKitDataSource.recordValue
+        XCTAssertEqual(words(HKCategoryValueSeverity.severe.rawValue, .severity), "severe")
+        XCTAssertEqual(words(HKCategoryValueSeverity.notPresent.rawValue, .severity), "not_present")
+        XCTAssertEqual(words(HKCategoryValueAppetiteChanges.decreased.rawValue, .appetite), "decreased")
+        XCTAssertEqual(words(HKCategoryValuePresence.notPresent.rawValue, .presence), "not_present")
+        XCTAssertEqual(words(HKCategoryValueCervicalMucusQuality.eggWhite.rawValue, .cervicalMucus), "egg_white")
+        XCTAssertEqual(words(HKCategoryValueContraceptive.intrauterineDevice.rawValue, .contraceptive),
+                       "intrauterine_device")
+        XCTAssertEqual(words(HKCategoryValueOvulationTestResult.luteinizingHormoneSurge.rawValue, .ovulation),
+                       "lh_surge")
+        XCTAssertEqual(words(HKCategoryValuePregnancyTestResult.positive.rawValue, .pregnancyTest), "positive")
+        XCTAssertEqual(words(HKCategoryValueProgesteroneTestResult.negative.rawValue, .progesteroneTest), "negative")
+        XCTAssertEqual(words(HKCategoryValueAppleStandHour.idle.rawValue, .standHour), "idle")
+        XCTAssertEqual(words(HKCategoryValueAppleWalkingSteadinessEvent.repeatVeryLow.rawValue, .walkingSteadiness),
+                       "repeat_very_low")
+        XCTAssertEqual(words(HKCategoryValueHeadphoneAudioExposureEvent.sevenDayLimit.rawValue, .headphoneAudio),
+                       "seven_day_limit")
+        XCTAssertEqual(words(HKCategoryValueEnvironmentalAudioExposureEvent.momentaryLimit.rawValue,
+                             .environmentalAudio), "momentary_limit")
+        XCTAssertNil(words(1, .entryOnly))
+        XCTAssertNil(words(99, .severity))
+        guard #available(iOS 18.0, *) else { throw XCTSkip("Vaginal bleeding values came with iOS 18") }
+        XCTAssertEqual(words(HKCategoryValueVaginalBleeding.heavy.rawValue, .bleeding), "heavy")
+        XCTAssertEqual(words(HKCategoryValueVaginalBleeding.none.rawValue, .bleeding), "none")
+        XCTAssertEqual(words(HKCategoryValueVaginalBleeding.light.rawValue, .bleeding), "light")
+    }
+
     func testAPregnancyFitsTheHostButALongWorkoutDoesNot() {
         let start = date("2026-06-01T00:00:00Z")
         let months = start.addingTimeInterval(260 * 86_400)

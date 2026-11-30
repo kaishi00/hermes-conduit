@@ -119,8 +119,9 @@ final class HealthKitDataSource: HealthDataSource {
     }
 
     /// The type a logged entry is read from, or nil on an iOS without it
-    /// (hypertension notifications came with iOS 26.2, menopausal state and
-    /// bleeding after menopause with 27).
+    /// (bleeding during or after pregnancy and sleep apnea notifications
+    /// came with iOS 18, hypertension notifications with 26.2, menopausal
+    /// state and bleeding after menopause with 27).
     static func categoryType(_ record: HealthRecord) -> HKCategoryType? {
         let identifier = HKCategoryTypeIdentifier(rawValue: "HKCategoryTypeIdentifier" + healthKitName(record))
         return HKObjectType.categoryType(forIdentifier: identifier)
@@ -296,6 +297,8 @@ final class HealthKitDataSource: HealthDataSource {
         case .sleepChanges: return "SleepChanges"
         case .bladderIncontinence: return "BladderIncontinence"
         case .bleedingAfterMenopause: return "BleedingAfterMenopause"
+        case .bleedingAfterPregnancy: return "BleedingAfterPregnancy"
+        case .bleedingDuringPregnancy: return "BleedingDuringPregnancy"
         case .cervicalMucusQuality: return "CervicalMucusQuality"
         case .contraceptive: return "Contraceptive"
         case .infrequentMenstrualCycles: return "InfrequentMenstrualCycles"
@@ -317,6 +320,9 @@ final class HealthKitDataSource: HealthDataSource {
         case .lowHeartRateEvent: return "LowHeartRateEvent"
         case .irregularHeartRhythmEvent: return "IrregularHeartRhythmEvent"
         case .hypertensionEvent: return "HypertensionEvent"
+        case .sleepApneaEvent: return "SleepApneaEvent"
+        case .environmentalAudioExposureEvent: return "EnvironmentalAudioExposureEvent"
+        case .headphoneAudioExposureEvent: return "HeadphoneAudioExposureEvent"
         case .mindfulSession: return "MindfulSession"
         case .handwashingEvent: return "HandwashingEvent"
         case .toothbrushingEvent: return "ToothbrushingEvent"
@@ -569,9 +575,18 @@ final class HealthKitDataSource: HealthDataSource {
                 // One type per category is enough to wake Conduit: a pass
                 // reads every shared metric. Steps and heart rate change
                 // most often.
-                guard let type = (category.metrics.first(where: { $0 == .steps || $0 == .heartRate })
-                    ?? category.metrics.first).flatMap(Self.quantityType) else { continue }
-                types.append(type)
+                if let type = (category.metrics.first(where: { $0 == .steps || $0 == .heartRate })
+                    ?? category.metrics.first).flatMap(Self.quantityType) {
+                    types.append(type)
+                }
+            }
+            // A logged entry (a mindful session, a Watch notification, a test
+            // result) changes no metric, so each one wakes Conduit too. Stand
+            // hours are left out: there are up to 24 a day, and steps wake
+            // Activity anyway.
+            if category != .symptoms {
+                types.append(contentsOf: category.records.filter { $0 != .standHour }
+                    .compactMap(Self.categoryType).map { $0 as HKSampleType })
             }
         }
         // Another stop or observe ran meanwhile: the latest one wins.
@@ -695,6 +710,11 @@ final class HealthKitDataSource: HealthDataSource {
                threshold.is(compatibleWith: .count().unitDivided(by: .minute())) {
                 data["threshold"] = .number(threshold.doubleValue(for: .count().unitDivided(by: .minute())).rounded())
             }
+        case .environmentalAudioExposureEvent, .headphoneAudioExposureEvent:
+            if let level = sample.metadata?[HKMetadataKeyAudioExposureLevel] as? HKQuantity,
+               level.is(compatibleWith: .decibelAWeightedSoundPressureLevel()) {
+                data["level"] = .number(level.doubleValue(for: .decibelAWeightedSoundPressureLevel()).rounded())
+            }
         default: break
         }
         return HealthEvent(id: sample.uuid.uuidString, kind: .record, metric: record.rawValue,
@@ -731,8 +751,19 @@ final class HealthKitDataSource: HealthDataSource {
             default: return nil
             }
         case .bleeding:
-            // As a period's flow (cycleEvent): the same numbers.
-            return [1: "unspecified", 2: "light", 3: "medium", 4: "heavy", 5: "none"][value]
+            // Only bleeding during or after pregnancy (iOS 18) and after
+            // menopause (27) take these, so before 18 there are none.
+            guard #available(iOS 18.0, *), let bleeding = HKCategoryValueVaginalBleeding(rawValue: value) else {
+                return nil
+            }
+            switch bleeding {
+            case .unspecified: return "unspecified"
+            case HKCategoryValueVaginalBleeding.none: return "none"
+            case .light: return "light"
+            case .medium: return "medium"
+            case .heavy: return "heavy"
+            @unknown default: return nil
+            }
         case .cervicalMucus:
             switch HKCategoryValueCervicalMucusQuality(rawValue: value) {
             case .dry: return "dry"
@@ -802,6 +833,12 @@ final class HealthKitDataSource: HealthDataSource {
             case .repeatVeryLow: return "repeat_very_low"
             default: return nil
             }
+        case .environmentalAudio:
+            return HKCategoryValueEnvironmentalAudioExposureEvent(rawValue: value) == .momentaryLimit
+                ? "momentary_limit" : nil
+        case .headphoneAudio:
+            return HKCategoryValueHeadphoneAudioExposureEvent(rawValue: value) == .sevenDayLimit
+                ? "seven_day_limit" : nil
         }
     }
 

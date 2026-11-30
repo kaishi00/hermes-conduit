@@ -134033,84 +134033,84 @@
         }
       }
     },
-    "Share Apple Health data with Hermes so your agent can answer questions about your activity, sleep and workouts. It goes straight from this iPhone to your Hermes host, sealed end to end, and never through Conduit's notification relay." : {
+    "Share Apple Health data with Hermes so your agent can answer questions about your health, from activity, sleep and workouts to symptoms and nutrition. It goes straight from this iPhone to your Hermes host, sealed end to end, and never through Conduit's notification relay." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Teile Apple Health-Daten mit Hermes, damit dein Agent Fragen zu deiner Aktivität, deinem Schlaf und deinen Trainings beantworten kann. Die Daten gehen Ende-zu-Ende-verschlüsselt direkt von diesem iPhone an deinen Hermes-Host und nie über das Mitteilungs-Relay von Conduit."
+            "value" : "Teile Apple Health-Daten mit Hermes, damit dein Agent Fragen zu deiner Gesundheit beantworten kann, von Aktivität, Schlaf und Trainings bis zu Symptomen und Ernährung. Die Daten gehen Ende-zu-Ende-verschlüsselt direkt von diesem iPhone an deinen Hermes-Host und nie über das Mitteilungs-Relay von Conduit."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comparte datos de Salud con Hermes para que tu agente pueda responder preguntas sobre tu actividad, tu sueño y tus entrenamientos. Van directamente de este iPhone a tu host de Hermes, con cifrado de extremo a extremo, y nunca pasan por el relay de notificaciones de Conduit."
+            "value" : "Comparte datos de Salud con Hermes para que tu agente pueda responder preguntas sobre tu salud, desde la actividad, el sueño y los entrenamientos hasta los síntomas y la nutrición. Van directamente de este iPhone a tu host de Hermes, con cifrado de extremo a extremo, y nunca pasan por el relay de notificaciones de Conduit."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Partagez les données Santé avec Hermes pour que votre agent puisse répondre à des questions sur votre activité, votre sommeil et vos entraînements. Elles vont directement de cet iPhone à votre hôte Hermes, chiffrées de bout en bout, et ne passent jamais par le relais de notifications de Conduit."
+            "value" : "Partagez les données Santé avec Hermes pour que votre agent puisse répondre à des questions sur votre santé, de l’activité, du sommeil et des entraînements aux symptômes et à la nutrition. Elles vont directement de cet iPhone à votre hôte Hermes, chiffrées de bout en bout, et ne passent jamais par le relais de notifications de Conduit."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bagikan data Kesehatan dengan Hermes agar agen Anda dapat menjawab pertanyaan tentang aktivitas, tidur, dan olahraga Anda. Data dikirim langsung dari iPhone ini ke host Hermes Anda, terenkripsi end-to-end, dan tidak pernah melalui relai pemberitahuan Conduit."
+            "value" : "Bagikan data Kesehatan dengan Hermes agar agen Anda dapat menjawab pertanyaan tentang kesehatan Anda, dari aktivitas, tidur, dan olahraga hingga gejala dan nutrisi. Data dikirim langsung dari iPhone ini ke host Hermes Anda, terenkripsi end-to-end, dan tidak pernah melalui relai pemberitahuan Conduit."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Condividi i dati di Salute con Hermes così il tuo agente può rispondere a domande su attività, sonno e allenamenti. I dati vanno direttamente da questo iPhone al tuo host Hermes, con crittografia end-to-end, e mai attraverso il relay delle notifiche di Conduit."
+            "value" : "Condividi i dati di Salute con Hermes così il tuo agente può rispondere a domande sulla tua salute, da attività, sonno e allenamenti a sintomi e alimentazione. I dati vanno direttamente da questo iPhone al tuo host Hermes, con crittografia end-to-end, e mai attraverso il relay delle notifiche di Conduit."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ヘルスケアデータをHermesと共有すると、エージェントがあなたのアクティビティ、睡眠、ワークアウトに関する質問に答えられるようになります。データはエンドツーエンドで暗号化され、このiPhoneからHermesホストに直接送られます。Conduitの通知リレーを経由することはありません。"
+            "value" : "ヘルスケアデータをHermesと共有すると、エージェントがアクティビティ、睡眠、ワークアウトから症状や栄養まで、あなたの健康に関する質問に答えられるようになります。データはエンドツーエンドで暗号化され、このiPhoneからHermesホストに直接送られます。Conduitの通知リレーを経由することはありません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple 건강 데이터를 Hermes와 공유하면 에이전트가 활동, 수면, 운동에 관한 질문에 답할 수 있어요. 데이터는 종단 간 암호화되어 이 iPhone에서 Hermes 호스트로 바로 전송되며, Conduit의 알림 릴레이를 거치지 않아요."
+            "value" : "Apple 건강 데이터를 Hermes와 공유하면 에이전트가 활동, 수면, 운동부터 증상과 영양까지 건강에 관한 질문에 답할 수 있어요. 데이터는 종단 간 암호화되어 이 iPhone에서 Hermes 호스트로 바로 전송되며, Conduit의 알림 릴레이를 거치지 않아요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Udostępniaj dane z aplikacji Zdrowie Hermesowi, aby Twój agent mógł odpowiadać na pytania o Twoją aktywność, sen i treningi. Trafiają one bezpośrednio z tego iPhone’a do Twojego hosta Hermes, z szyfrowaniem end-to-end, i nigdy nie przechodzą przez przekaźnik powiadomień Conduit."
+            "value" : "Udostępniaj dane z aplikacji Zdrowie Hermesowi, aby Twój agent mógł odpowiadać na pytania o Twoje zdrowie, od aktywności, snu i treningów po objawy i odżywianie. Trafiają one bezpośrednio z tego iPhone’a do Twojego hosta Hermes, z szyfrowaniem end-to-end, i nigdy nie przechodzą przez przekaźnik powiadomień Conduit."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compartilhe dados do app Saúde com o Hermes para que seu agente possa responder perguntas sobre sua atividade, seu sono e seus exercícios. Eles vão direto deste iPhone para o seu host do Hermes, com criptografia de ponta a ponta, e nunca passam pela retransmissão de notificações do Conduit."
+            "value" : "Compartilhe dados do app Saúde com o Hermes para que seu agente possa responder perguntas sobre sua saúde, de atividade, sono e exercícios a sintomas e nutrição. Eles vão direto deste iPhone para o seu host do Hermes, com criptografia de ponta a ponta, e nunca passam pela retransmissão de notificações do Conduit."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Делитесь данными приложения «Здоровье» с Hermes, чтобы ваш агент мог отвечать на вопросы о вашей активности, сне и тренировках. Они передаются напрямую с этого iPhone на ваш хост Hermes со сквозным шифрованием и никогда не проходят через ретранслятор уведомлений Conduit."
+            "value" : "Делитесь данными приложения «Здоровье» с Hermes, чтобы ваш агент мог отвечать на вопросы о вашем здоровье, от активности, сна и тренировок до симптомов и питания. Они передаются напрямую с этого iPhone на ваш хост Hermes со сквозным шифрованием и никогда не проходят через ретранслятор уведомлений Conduit."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ajanınızın aktiviteniz, uykunuz ve antrenmanlarınız hakkındaki soruları yanıtlayabilmesi için Apple Sağlık verilerini Hermes ile paylaşın. Veriler uçtan uca şifreli olarak doğrudan bu iPhone'dan Hermes ana makinenize gider ve hiçbir zaman Conduit'in bildirim aktarıcısından geçmez."
+            "value" : "Ajanınızın aktivite, uyku ve antrenmanlardan semptomlara ve beslenmeye kadar sağlığınızla ilgili soruları yanıtlayabilmesi için Apple Sağlık verilerini Hermes ile paylaşın. Veriler uçtan uca şifreli olarak doğrudan bu iPhone'dan Hermes ana makinenize gider ve hiçbir zaman Conduit'in bildirim aktarıcısından geçmez."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "与 Hermes 共享“健康”数据，让你的代理能够回答有关你的活动、睡眠和体能训练的问题。数据以端到端加密方式从这台 iPhone 直接发送到你的 Hermes 主机，绝不经过 Conduit 的通知中继。"
+            "value" : "与 Hermes 共享“健康”数据，让你的代理能够回答有关你健康的问题，从活动、睡眠和体能训练到症状和营养。数据以端到端加密方式从这台 iPhone 直接发送到你的 Hermes 主机，绝不经过 Conduit 的通知中继。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "與 Hermes 分享「健康」資料，讓你的代理能回答有關你的活動、睡眠和體能訓練的問題。資料以端對端加密方式從這部 iPhone 直接傳送到你的 Hermes 主機，絕不經過 Conduit 的通知中繼。"
+            "value" : "與 Hermes 分享「健康」資料，讓你的代理能回答有關你健康的問題，從活動、睡眠和體能訓練到症狀和營養。資料以端對端加密方式從這部 iPhone 直接傳送到你的 Hermes 主機，絕不經過 Conduit 的通知中繼。"
           }
         }
       }

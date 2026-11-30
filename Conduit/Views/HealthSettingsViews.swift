@@ -37,7 +37,7 @@ struct HealthSettingsPage: View {
     var body: some View {
         SettingsDetailContainer {
             ConduitSettingsSection(title: AppLocalization.string("Health data for Hermes", table: .phone), symbol: "heart.text.square", tint: .pink) {
-                Text("Share Apple Health data with Hermes so your agent can answer questions about your activity, sleep and workouts. It goes straight from this iPhone to your Hermes host, sealed end to end, and never through Conduit's notification relay.")
+                Text("Share Apple Health data with Hermes so your agent can answer questions about your health, from activity, sleep and workouts to symptoms and nutrition. It goes straight from this iPhone to your Hermes host, sealed end to end, and never through Conduit's notification relay.")
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                 if !engine.source.isAvailable {

@@ -392,6 +392,8 @@ enum HealthRecordValues {
     case standHour
     case lowCardioFitness
     case walkingSteadiness
+    case environmentalAudio
+    case headphoneAudio
 }
 
 /// Something Apple Health keeps as a logged entry rather than a number (a
@@ -440,6 +442,8 @@ enum HealthRecord: String, CaseIterable, Codable {
     case sleepChanges = "sleep_changes"
     case bladderIncontinence = "bladder_incontinence"
     case bleedingAfterMenopause = "bleeding_after_menopause"
+    case bleedingAfterPregnancy = "bleeding_after_pregnancy"
+    case bleedingDuringPregnancy = "bleeding_during_pregnancy"
     case cervicalMucusQuality = "cervical_mucus_quality"
     case contraceptive = "contraceptive"
     case infrequentMenstrualCycles = "infrequent_menstrual_cycles"
@@ -461,6 +465,9 @@ enum HealthRecord: String, CaseIterable, Codable {
     case lowHeartRateEvent = "low_heart_rate_event"
     case irregularHeartRhythmEvent = "irregular_heart_rhythm_event"
     case hypertensionEvent = "hypertension_event"
+    case sleepApneaEvent = "sleep_apnea_event"
+    case environmentalAudioExposureEvent = "environmental_audio_exposure_event"
+    case headphoneAudioExposureEvent = "headphone_audio_exposure_event"
     case mindfulSession = "mindful_session"
     case handwashingEvent = "handwashing_event"
     case toothbrushingEvent = "toothbrushing_event"
@@ -474,7 +481,8 @@ enum HealthRecord: String, CaseIterable, Codable {
              .lossOfTaste, .runnyNose, .soreThroat, .sinusCongestion, .breastPain, .pelvicPain, .vaginalDryness,
              .acne, .drySkin, .hairLoss, .nightSweats, .sleepChanges, .bladderIncontinence:
             return .symptoms
-        case .bleedingAfterMenopause, .cervicalMucusQuality, .contraceptive, .infrequentMenstrualCycles,
+        case .bleedingAfterMenopause, .bleedingAfterPregnancy, .bleedingDuringPregnancy, .cervicalMucusQuality,
+             .contraceptive, .infrequentMenstrualCycles,
              .intermenstrualBleeding, .irregularMenstrualCycles, .lactation, .menopausalState, .ovulationTestResult,
              .persistentIntermenstrualBleeding, .pregnancy, .pregnancyTestResult, .progesteroneTestResult,
              .prolongedMenstrualPeriods, .sexualActivity:
@@ -487,8 +495,10 @@ enum HealthRecord: String, CaseIterable, Codable {
             return .mobility
         case .highHeartRateEvent, .lowHeartRateEvent, .irregularHeartRhythmEvent:
             return .heart
-        case .hypertensionEvent:
+        case .hypertensionEvent, .sleepApneaEvent:
             return .vitals
+        case .environmentalAudioExposureEvent, .headphoneAudioExposureEvent:
+            return .hearing
         case .mindfulSession, .handwashingEvent, .toothbrushingEvent:
             return .other
         }
@@ -504,7 +514,7 @@ enum HealthRecord: String, CaseIterable, Codable {
              .bladderIncontinence: return .severity
         case .appetiteChanges: return .appetite
         case .moodChanges, .sleepChanges: return .presence
-        case .bleedingAfterMenopause: return .bleeding
+        case .bleedingAfterMenopause, .bleedingAfterPregnancy, .bleedingDuringPregnancy: return .bleeding
         case .cervicalMucusQuality: return .cervicalMucus
         case .contraceptive: return .contraceptive
         case .menopausalState: return .menopausal
@@ -514,6 +524,8 @@ enum HealthRecord: String, CaseIterable, Codable {
         case .standHour: return .standHour
         case .lowCardioFitnessEvent: return .lowCardioFitness
         case .walkingSteadinessEvent: return .walkingSteadiness
+        case .environmentalAudioExposureEvent: return .environmentalAudio
+        case .headphoneAudioExposureEvent: return .headphoneAudio
         default: return .entryOnly
         }
     }
