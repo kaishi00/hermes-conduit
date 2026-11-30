@@ -201695,6 +201695,170 @@
           }
         }
       }
+    },
+    "Reopen Chat Windows" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chatfenster wieder öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reabrir ventanas de chat"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rouvrir les fenêtres de conversation"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka kembali jendela obrolan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riapri le finestre delle chat"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットウインドウを再び開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅 창 다시 열기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwieraj ponownie okna czatów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reabrir janelas de conversa"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Снова открывать окна чатов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet pencerelerini yeniden aç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新打开聊天窗口"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新開啟聊天視窗"
+          }
+        }
+      }
+    },
+    "When Conduit opens again after you quit it, chats that had a window of their own open in it again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn Conduit nach dem Beenden wieder startet, öffnen sich Chats, die ein eigenes Fenster hatten, wieder darin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando Conduit vuelve a abrirse después de salir, los chats que tenían ventana propia se abren de nuevo en ella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand Conduit se rouvre après que vous l’avez quitté, les conversations qui avaient leur propre fenêtre s’y rouvrent."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat Conduit dibuka lagi setelah Anda keluar, obrolan yang punya jendela sendiri terbuka lagi di jendela itu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando Conduit si riapre dopo che l’hai chiuso, le chat che avevano una finestra tutta loro si riaprono lì."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit を終了した後に再び開くと、専用のウインドウで開いていたチャットがそのウインドウで再び開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit를 종료한 뒤 다시 열면 별도 창에 있던 채팅이 그 창에서 다시 열립니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy Conduit otworzy się ponownie po zamknięciu, czaty, które miały osobne okno, znów się w nim otworzą."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando o Conduit abre de novo depois que você o fecha, as conversas que tinham janela própria abrem nela de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда Conduit снова открывается после выхода, чаты, у которых было отдельное окно, снова открываются в нём."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit'ten çıktıktan sonra yeniden açıldığında, kendi penceresi olan sohbetler yine o pencerede açılır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 Conduit 后再次打开时，原本有单独窗口的聊天会在窗口中重新打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束 Conduit 後再次開啟時，原本有單獨視窗的聊天會在視窗中重新開啟。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

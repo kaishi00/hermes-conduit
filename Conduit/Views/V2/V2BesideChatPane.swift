@@ -297,6 +297,9 @@ struct V2ChatWindow: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.scenePhase) private var scenePhase
     let key: String?
+    /// Opening its chat again after a relaunch (issue 931): it waits for it
+    /// rather than closing.
+    @State private var reopening = false
 
     private var chat: BackgroundChat? { key.flatMap { appState.windowChat($0) } }
 
@@ -305,12 +308,16 @@ struct V2ChatWindow: View {
             if let chat, let key {
                 V2BesideChatPane(chat: chat, windowKey: key)
             } else {
-                // Closing (`closeWithoutAChat`); this view reads AppState
-                // already, so its backdrop doesn't observe it again.
+                // Closing (`closeWithoutAChat`), or reopening its chat; this
+                // view reads AppState already, so its backdrop doesn't
+                // observe it again.
                 ConduitBackdrop(drifts: false, glowTint: appState.profileGlowTint(appState.activeProfile))
+                    .overlay {
+                        if reopening { ProgressView() }
+                    }
             }
         }
-        .onAppear { closeWithoutAChat() }
+        .onAppear { reopenOrClose() }
         .onChange(of: appState.windowChatIDs) { _, _ in closeWithoutAChat() }
         .onChange(of: appState.windowChatOwners) { _, _ in closeWithoutAChat() }
         // On screen, it keeps the app's connection live while the main
@@ -318,8 +325,15 @@ struct V2ChatWindow: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if let key, chat != nil { appState.noteScenePhase(phase, scene: "chat-window:\(key)") }
         }
+        // Kept to reopen once it shows its chat (AppState+ChatWindowRestore.swift).
+        .onChange(of: chat != nil, initial: true) { _, shows in
+            if let key, shows { appState.noteChatWindowShown(key) }
+        }
         .onDisappear {
             if let key {
+                // Before its phase goes: closed while the app is active,
+                // it isn't kept to reopen.
+                appState.noteChatWindowGone(key)
                 // Gone to the background first, as the main window does, so
                 // the last window closing still runs the background steps.
                 // Only a window that counted: one restored at a relaunch with
@@ -334,8 +348,24 @@ struct V2ChatWindow: View {
         }
     }
 
+    /// A window that came back at a relaunch with a kept chat opens it
+    /// again (issue 931); any other window with no chat closes.
+    private func reopenOrClose() {
+        guard chat == nil else { return }
+        guard let key, appState.canReopenChatWindow(key) else {
+            dismissWindow()
+            return
+        }
+        reopening = true
+        Task { @MainActor in
+            let opened = await appState.reopenChatWindow(key)
+            reopening = false
+            if !opened { dismissWindow() }
+        }
+    }
+
     private func closeWithoutAChat() {
-        if chat == nil { dismissWindow() }
+        if chat == nil && !reopening { dismissWindow() }
     }
 }
 
