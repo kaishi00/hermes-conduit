@@ -1,8 +1,8 @@
 import Foundation
 
-/// A short train of thought for a finished turn's run of steps, under its
-/// icons on the collapsed line: what Hermes set out to do and why each step
-/// came next, about half a line per tool call. Automatic when switched on
+/// A short account of a finished turn's run of steps, under its icons on
+/// the collapsed line: what those steps did and what each one was for,
+/// about half a line per tool call. Automatic when switched on
 /// (Settings > Chat), or asked from a run's menu (Explain these steps).
 /// Conduit asks Hermes a side question, as `/btw` does: Hermes answers it
 /// from a copy of the live conversation that reuses the prompt cache and
@@ -217,9 +217,10 @@ enum ChatStepSummaries {
     }
 
     /// Whether a /btw asked exactly this, or a run's explanation, in
-    /// whichever language and word count it names, or the one-sentence
-    /// question an earlier Conduit asked: its answer, late or replayed, or another device's, is never
-    /// shown as a note.
+    /// whichever language and word count it names, or a question an earlier
+    /// Conduit asked (2.2.1 to 2.4's train of thought, or the one sentence
+    /// before that): its answer, late or replayed, or another device's, is
+    /// never shown as a note.
     static func isQuestion(_ text: String?) -> Bool {
         guard let text else { return false }
         // From the end: an explanation's listed calls come first and may
