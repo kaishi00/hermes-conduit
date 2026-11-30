@@ -138,6 +138,10 @@ struct V2ShellContext: Equatable {
         /// hid the list (`V2ChatListPreference`): the chat offers the
         /// list's toggle.
         var canSplit = false
+        /// A Duo half open as a book (issue 3593): the list shows beside
+        /// the chat whatever the user's toggle, and a chat's panel takes
+        /// the list's half rather than opening as a sheet.
+        var listBesideByFold = false
         /// Split, with a chat open beside this tab's list.
         var hasChatBeside = false
         /// The tab's list column shows chat rows: its list or a project's
@@ -194,6 +198,8 @@ struct V2ShellContext: Equatable {
     /// A chat's own keyboard shortcuts (⌘., ⌃⌘S, ⌥⌘A) reach it: its tab
     /// shows and Settings doesn't cover it (KeyboardShortcuts.swift).
     var chatTakesKeys: Bool { isTabActive && !isChatCovered }
+
+    var listBesideByFold: Bool { values.listBesideByFold }
 
     var isSplit: Bool {
         get { values.isSplit }
@@ -1048,11 +1054,10 @@ struct V2Shell: View {
                 .environment(\.windowSideInsets, WindowSideInsets(proxy.safeAreaInsets, width: proxy.size.width))
                 // Half open as a book with the list beside, a chat's panel
                 // takes the list's half, which the chat asks for here.
-                .environment(\.v2PanelTakesFoldHalf, fold != nil)
                 .onPreferenceChange(V2ChatPanelWantsFoldHalfKey.self) { wants in
                     if chatPanelWantsFoldHalf != wants { chatPanelWantsFoldHalf = wants }
                 }
-                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, isPickingProfile: isPickingProfile)))
+                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, isPickingProfile: isPickingProfile)))
         }
     }
 

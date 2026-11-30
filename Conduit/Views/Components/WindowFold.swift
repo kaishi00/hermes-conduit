@@ -123,16 +123,3 @@ struct V2ChatPanelWantsFoldHalfKey: PreferenceKey {
         value = value || nextValue()
     }
 }
-
-private struct V2PanelTakesFoldHalfKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// A Duo half open as a book with the list beside the chat: a chat's
-    /// panel opens beside it by taking the list's half, never as a sheet.
-    var v2PanelTakesFoldHalf: Bool {
-        get { self[V2PanelTakesFoldHalfKey.self] }
-        set { self[V2PanelTakesFoldHalfKey.self] = newValue }
-    }
-}

@@ -167,7 +167,6 @@ struct V2ConversationScreen: View {
     @State private var screenWidth: CGFloat = 0
     /// Where a Duo's fold crosses the screen (`WindowFold`).
     @State private var fold: WindowFold?
-    @Environment(\.v2PanelTakesFoldHalf) private var panelTakesFoldHalf
     /// Whether `screenWidth` stays put while a bot's screen in full screen
     /// has the iPhone turned: not for a screen that opened during it.
     @State private var holdsWidth = true
@@ -204,6 +203,8 @@ struct V2ConversationScreen: View {
     /// A Duo half open as a book across this screen: the chat in one half,
     /// a panel in the other (issue 3593).
     private var foldHalves: WindowFold.Halves? { fold?.sideBySideHalves(width: screenWidth) }
+    /// Half open as a book with the list beside: a panel takes its half.
+    private var panelTakesFoldHalf: Bool { shell.listBesideByFold }
     /// As wide as the user dragged it, less on a window without the room;
     /// the trailing half of a book's crease.
     private var sidePanelWidth: CGFloat {

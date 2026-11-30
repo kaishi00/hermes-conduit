@@ -1092,8 +1092,8 @@ Settings captions and README (none describe the split layout)
 **Desktop app:** not applicable: a computer's window has no fold.
 
 **Code**
-- The fold: `Conduit/Views/Components/WindowFold.swift` (WindowFold: reading, sideBySideHalves, splitsSideBySide, splitsTopAndBottom; readsWindowFold; V2FoldCrease; V2ChatPanelWantsFoldHalfKey; v2PanelTakesFoldHalf)
-- The columns: `Conduit/Views/V2/V2Shell.swift` (sizedTabs' fold, V2SplitLayout.ListColumn's fold, crease, isSetAside and meetsAtFold, splitColumns, the capsule bar's overlay in tabs)
+- The fold: `Conduit/Views/Components/WindowFold.swift` (WindowFold: reading, sideBySideHalves, splitsSideBySide, splitsTopAndBottom; readsWindowFold; V2FoldCrease; V2ChatPanelWantsFoldHalfKey)
+- The columns: `Conduit/Views/V2/V2Shell.swift` (sizedTabs' fold, V2SplitLayout.ListColumn's fold, crease, isSetAside and meetsAtFold, V2ShellContext's listBesideByFold, splitColumns, the capsule bar's overlay in tabs)
 - The chat's panels: `Conduit/Views/V2/V2ConversationScreen.swift` (fold, foldHalves, fitsSidePanel, panelHasRoom, sidePanelWidth, wantsFoldHalf, chatColumnWidth, toolbarItems' list toggle)
 - Tests: `ConduitTests/V2SplitLayoutTests.swift` (testAFoldHalfOpenAsABookSplitsTheWindowInTwoHalves, testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged)
 
