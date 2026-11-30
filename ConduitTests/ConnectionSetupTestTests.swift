@@ -591,7 +591,7 @@ final class ConnectionSetupTestTests: XCTestCase {
     func testTransportFailuresTargetConnectionDetails() {
         let transportFailures: [ConnectionFailure] = [
             .hostNotFound, .unreachable, .connectionRefused, .timedOut,
-            .offline, .tlsUntrusted, .tlsBadDate, .tlsFailure, .tlsHostnameMismatch, .tlsNotStandardsCompliant,
+            .offline, .localNetworkDenied, .tlsUntrusted, .tlsBadDate, .tlsFailure, .tlsHostnameMismatch, .tlsNotStandardsCompliant,
             .insecureTransport, .invalidAddress
         ]
         for failure in transportFailures {
@@ -610,7 +610,7 @@ final class ConnectionSetupTestTests: XCTestCase {
         for failure: ConnectionFailure in [.tlsUntrusted, .tlsBadDate, .tlsFailure, .tlsHostnameMismatch, .tlsNotStandardsCompliant] {
             XCTAssertTrue(ConnectionSetupTestRecoveryPlan.plan(for: .server, failure: failure).offersCertificateHelp, "\(failure)")
         }
-        for failure: ConnectionFailure in [.hostNotFound, .timedOut, .insecureTransport, .dashboardUnavailable, .accessDenied] {
+        for failure: ConnectionFailure in [.hostNotFound, .timedOut, .localNetworkDenied, .insecureTransport, .dashboardUnavailable, .accessDenied] {
             XCTAssertFalse(ConnectionSetupTestRecoveryPlan.plan(for: .server, failure: failure).offersCertificateHelp, "\(failure)")
         }
         XCTAssertFalse(ConnectionSetupTestRecoveryPlan.plan(for: .authentication, failure: .authenticationRejected).offersCertificateHelp)
