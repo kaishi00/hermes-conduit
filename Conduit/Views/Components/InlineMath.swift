@@ -99,7 +99,8 @@ enum InlineMathMarks {
             }
         }
         // A reference definition's line, an autolink's `<…>` and a bare web
-        // address are link addresses too (desktop's replyMath.ts).
+        // address are link addresses too (desktop's replyMath.ts). Bare means
+        // the schemes the parser links bare, ftp too, as MarkdownTildes reads them.
         if text.contains("]:") {
             found += referenceDefinitions(in: text)
         }
@@ -145,7 +146,7 @@ enum InlineMathMarks {
     private static let linkDestinationPattern = try? NSRegularExpression(pattern: #"\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)"#)
     private static let referenceDefinitionPattern = try? NSRegularExpression(pattern: #"^ {0,3}\[(?!\^)[^\]\n]+\]:[^\n]*"#, options: .anchorsMatchLines)
     private static let autolinkPattern = try? NSRegularExpression(pattern: #"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>"#)
-    private static let bareAddressPattern = try? NSRegularExpression(pattern: #"\b(?:https?://|www\.)(?:[^\s<$\\]|\\(?!\))|\$(?!\$))*"#)
+    private static let bareAddressPattern = try? NSRegularExpression(pattern: #"\b(?:https?://|ftp://|www\.)(?:[^\s<$\\]|\\(?!\))|\$(?!\$))*"#)
 
     /// The formulas in `text`, outside its code spans and link addresses, at
     /// most `maximum`.

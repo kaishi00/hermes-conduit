@@ -4029,9 +4029,13 @@ final class HermesClient: ObservableObject {
                 // Only a refusal of the profile itself, or one naming no key: one
                 // naming another key stands, never hidden behind a not_found.
                 && (error.refusesUnknownParam("profile") || (error.fields ?? []).isEmpty) {
-                result = try await rpc(method, params: params, scoped: false)
-                // Taken without it: later queue verbs go without it at once.
+                // Taken without it: later queue verbs go without it at once, here
+                // and where the socket is now, should it have moved on meanwhile;
+                // the resend goes there too, as sendPrompt's does (issue 3538).
                 gatewayRefusesQueueVerbProfile = true
+                let via = socketHolder
+                via.gatewayRefusesQueueVerbProfile = true
+                result = try await via.rpc(method, params: params, scoped: false)
             }
         }
         return QueuedPromptReceipt(object: result.objectValue ?? [:])

@@ -186,6 +186,7 @@ final class InlineMathTests: XCTestCase {
     func testEveryLinkAddressAndALineOfOnlyDollarsStayText() {
         XCTAssertEqual(latex("see <https://example.com/$x$> and $y$"), ["y"])
         XCTAssertEqual(latex("see https://example.com/?q=$filter$ now"), [])
+        XCTAssertEqual(latex("get ftp://example.com/$x$ end"), [])
         XCTAssertEqual(latex("[1]: https://example.com/$draft$"), [])
         let blocks = MarkdownParser.parse("$$$\nx$$")
         XCTAssertFalse(blocks.contains { if case .math = $0 { return true } else { return false } })
