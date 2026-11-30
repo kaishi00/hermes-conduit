@@ -123,6 +123,14 @@ struct ChatReadState: Equatable {
     struct LastVisible: Equatable {
         var count: Int
         var at: TimeInterval?
+        /// The chat's listed activity when the host was asked: an answer holds
+        /// only while both it and the count stand, so a count that falls and
+        /// climbs back to the same number doesn't reuse it.
+        var activity: TimeInterval? = nil
+
+        func answers(_ session: SessionSummary) -> Bool {
+            session.messageCount == count && session.lastActivityAt == activity
+        }
     }
 
     /// profile → durable id → `LastVisible`. Runtime only: asked again for
@@ -230,8 +238,7 @@ struct ChatReadState: Equatable {
     /// the host's answer for the count listed now and the time it was seen.
     func onlyHiddenRowsSinceSeen(_ session: SessionSummary, profile: String) -> Bool {
         let id = Self.durableID(for: session)
-        guard let count = session.messageCount,
-              let entry = lastVisible[profile]?[id], entry.count == count,
+        guard let entry = lastVisible[profile]?[id], entry.answers(session),
               let seenAt = ledger.seenTimes[profile]?[id] else { return false }
         guard let visibleAt = entry.at else { return true }
         return visibleAt <= seenAt + Self.activityClockSlack
@@ -246,7 +253,7 @@ struct ChatReadState: Equatable {
             guard let count = session.messageCount, let seen = ledger.seenCounts[profile]?[id], count > seen,
                   ledger.seenTimes[profile]?[id] != nil,
                   ledger.markedUnread[profile]?.contains(id) != true else { return false }
-            return lastVisible[profile]?[id]?.count != count
+            return lastVisible[profile]?[id]?.answers(session) != true
         }
     }
 
@@ -310,6 +317,9 @@ struct ChatReadState: Equatable {
                 // Only rows the chat doesn't show came in since it was seen.
                 if onlyHiddenRowsSinceSeen(session, profile: profile) {
                     counts[id] = max(count, counts[id] ?? 0)
+                } else if let entry = lastVisible[profile]?[id], !entry.answers(session) {
+                    // The chat moved since the host answered: that answer is spent.
+                    lastVisible[profile]?[id] = nil
                 }
                 // Desktop had the chat when its latest activity landed, so
                 // everything in it was on a screen. Both times are the host's.

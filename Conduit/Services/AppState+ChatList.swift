@@ -1034,10 +1034,11 @@ extension AppState {
         guard !asking.isEmpty else { return }
         // Hermes stores a chat's rows under its stored id; a compressed
         // chat's new rows land in its newest segment, which the row names.
-        var byStoredID: [String: (durableID: String, count: Int)] = [:]
+        var byStoredID: [String: LastVisibleAsk] = [:]
         for session in asking {
             guard let count = session.messageCount else { continue }
-            byStoredID[session.storedSessionId ?? session.id] = (ChatReadState.durableID(for: session), count)
+            byStoredID[session.storedSessionId ?? session.id] = LastVisibleAsk(
+                durableID: ChatReadState.durableID(for: session), count: count, activity: session.lastActivityAt)
         }
         let path = DashboardPath.withProfile(
             "/api/plugins/conduit_push/sessions/last-visible", profile: profile,
@@ -1060,20 +1061,27 @@ extension AppState {
     /// The most chats one last-visible read asks about (the plugin's cap).
     static let lastVisibleBatch = 200
 
+    /// One chat a last-visible read asks about, as it was listed then.
+    struct LastVisibleAsk {
+        var durableID: String
+        var count: Int
+        var activity: TimeInterval?
+    }
+
     /// Parses the plugin's `last-visible` reply into each asked chat's
     /// `LastVisible`, keyed by durable id, or nil when it isn't a successful read.
     nonisolated static func lastVisibleValues(
         from response: [String: Any],
-        asked: [String: (durableID: String, count: Int)]
+        asked: [String: LastVisibleAsk]
     ) -> [String: ChatReadState.LastVisible]? {
         guard response["ok"] as? Bool == true, let sessions = response["sessions"] as? [String: Any] else { return nil }
         var values: [String: ChatReadState.LastVisible] = [:]
         for (storedID, value) in sessions {
             guard let chat = asked[storedID] else { continue }
             if value is NSNull {
-                values[chat.durableID] = .init(count: chat.count, at: nil)
+                values[chat.durableID] = .init(count: chat.count, at: nil, activity: chat.activity)
             } else if let number = value as? NSNumber, number.doubleValue.isFinite {
-                values[chat.durableID] = .init(count: chat.count, at: number.doubleValue)
+                values[chat.durableID] = .init(count: chat.count, at: number.doubleValue, activity: chat.activity)
             }
         }
         return values

@@ -641,6 +641,22 @@ final class ChatReadStateTests: XCTestCase {
         XCTAssertTrue(fresh.isUnread(grown, profile: profile, now: t0))
     }
 
+    func testAnAnswerIsSpentOnceTheChatMovesEvenBackToTheSameCount() {
+        var state = ChatReadState()
+        let seen = row("bot", count: 41, lastActivityAt: t0.timeIntervalSince1970 - 300)
+        state.observe([seen], profile: profile, now: t0)
+        state.markSeen(seen, profile: profile, at: t0)
+        let woke = row("bot", count: 45, lastActivityAt: t0.timeIntervalSince1970 + 10)
+        state.recordLastVisible(["bot": .init(count: 45, at: t0.timeIntervalSince1970 - 300, activity: t0.timeIntervalSince1970 + 10)], profile: profile)
+        XCTAssertFalse(state.isUnread(woke, profile: profile, now: t0))
+        // Same count, later activity (rows set aside, then a reply the chat shows).
+        let replied = row("bot", count: 45, lastActivityAt: t0.timeIntervalSince1970 + 90)
+        XCTAssertFalse(state.onlyHiddenRowsSinceSeen(replied, profile: profile))
+        XCTAssertEqual(state.needsLastVisible([replied], profile: profile).map(\.id), ["bot"], "Asked again")
+        state.observe([replied], profile: profile, now: t0)
+        XCTAssertNil(state.lastVisible[profile]?["bot"], "The old answer is dropped")
+    }
+
     func testALedgerSavedBeforeSeenTimesStillLoads() throws {
         let old = #"{"seenCounts":{"default":{"a":3}},"markedUnread":{"default":["b"]}}"#
         let ledger = try JSONDecoder().decode(ChatReadLedger.self, from: Data(old.utf8))
@@ -652,11 +668,12 @@ final class ChatReadStateTests: XCTestCase {
     }
 
     func testTheLastVisibleReplyIsReadPerAskedChat() {
-        let asked: [String: (durableID: String, count: Int)] = ["tip": ("root", 9), "plain": ("plain", 4)]
+        let asked: [String: AppState.LastVisibleAsk] = [
+            "tip": .init(durableID: "root", count: 9, activity: 30), "plain": .init(durableID: "plain", count: 4, activity: nil)]
         let values = AppState.lastVisibleValues(
             from: ["ok": true, "sessions": ["tip": NSNumber(value: 12.5), "plain": NSNull(), "stranger": NSNumber(value: 1)]],
             asked: asked)
-        XCTAssertEqual(values, ["root": .init(count: 9, at: 12.5), "plain": .init(count: 4, at: nil)])
+        XCTAssertEqual(values, ["root": .init(count: 9, at: 12.5, activity: 30), "plain": .init(count: 4, at: nil)])
         XCTAssertNil(AppState.lastVisibleValues(from: ["ok": false], asked: asked))
     }
 }
