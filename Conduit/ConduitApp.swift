@@ -236,7 +236,10 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                 // A calendar change Hermes asked for: its card shows once fetched.
                 await AppStateRuntimeRegistry.shared.appState.handlePhoneChangesPush(request.content.userInfo)
             } else if request.trigger is UNPushNotificationTrigger {
-                PushNotificationService.shared.receiveNotificationPayload(request.content.userInfo)
+                // Reply's words (issue 3607) ride the route that opens the chat.
+                let reply = response.actionIdentifier == ChatReplyNotifications.replyActionIdentifier
+                    ? ChatReplyNotifications.replyText((response as? UNTextInputNotificationResponse)?.userText) : nil
+                PushNotificationService.shared.receiveNotificationPayload(request.content.userInfo, reply: reply)
             } else {
                 // Conduit posts only "Hermes wants to talk" and missed calls
                 // itself (#449). A missed call's Open Chat opens its chat
@@ -610,6 +613,11 @@ struct ConduitApp: App {
                     // this task.
                     if let call = target.call, notifications.pendingTarget == target, !appState.answerHermesCall(call) {
                         HermesNativeCalls.shared.routedAnswerFailed(target)
+                    }
+                    // A Reply's words go in the chat it opened, as if typed
+                    // and sent there (issue 3607).
+                    if let reply = target.reply, notifications.pendingTarget == target {
+                        appState.sendNotificationReply(reply)
                     }
                     notifications.clearPendingTarget(target)
                 case .retry, .unverified:

@@ -110,6 +110,14 @@ final class NotificationService: UNNotificationServiceExtension {
             ) {
                 content.categoryIdentifier = PulseNotifications.categoryIdentifier
             }
+            // A chat's reply offers Reply (issue 3607); a Pulse push keeps its own.
+            if content.categoryIdentifier.isEmpty, ChatReplyNotifications.offersReply(
+                type: verified.type,
+                sessionID: verified.routingPayload["session_id"] as? String,
+                roomID: ReadChatHint.roomThread(note)
+            ) {
+                content.categoryIdentifier = ChatReplyNotifications.categoryIdentifier
+            }
             // Pulse brought something up: the Pulse widget reads its cards
             // again, without Conduit running (issue 2190).
             if PulseNotifications.isPulse(titleLabel: verified.content["title_label"] as? String) {

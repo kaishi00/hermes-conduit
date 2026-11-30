@@ -813,3 +813,19 @@ extension AppState {
         return false
     }
 }
+
+// MARK: - Reply from a notification (issue 3607)
+
+extension AppState {
+    /// A reply push's Reply: its words, sent in the chat the push's route
+    /// just opened, as typed in its composer. With a turn running they wait
+    /// as the next turn (Queue) rather than steering it, and a slash isn't
+    /// read as a command. Words that didn't go stay in the composer.
+    func sendNotificationReply(_ text: String) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let sent = await self.submitComposer(text: text, busyMode: .queue, runsSlashCommands: false)
+            if !sent { self.prefillComposer(text) }
+        }
+    }
+}
