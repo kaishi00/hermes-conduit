@@ -213,6 +213,8 @@ final class InlineMathTests: XCTestCase {
         XCTAssertEqual(latex("The values:\n[Speed]: $v = d/t$"), ["v = d/t"])
         XCTAssertEqual(latex("[1]: https://example.com/a\n[2]: https://example.com/$b$"), [])
         XCTAssertEqual(latex("so \\(\\text{https://example.com}\\) holds"), ["\\text{https://example.com}"])
-        XCTAssertEqual(latex("so $\\text{https://example.com}$ holds"), ["\\text{https://example.com}"])
+        // A single dollar may be part of an address, so one touching it stays as written; $$…$$ doesn't.
+        XCTAssertEqual(latex("so $\\text{https://example.com}$ holds"), [])
+        XCTAssertEqual(latex("so $$\\text{https://example.com}$$ holds"), ["\\text{https://example.com}"])
     }
 }
