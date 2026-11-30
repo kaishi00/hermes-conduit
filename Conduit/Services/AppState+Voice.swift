@@ -478,8 +478,10 @@ extension AppState {
         if previous == nil {
             recorder.chatID = chatID
             recorder.chatProfile = thread.flatMap { Self.voiceCallChatProfile(for: $0, profile: profile) }
-            recorder.ringID = liveHermesCall?.ringID
         }
+        // A ring answered in the chat right after a call there goes on as
+        // that call, and is still Hermes' call: its ring goes with the saves.
+        if let ringID = liveHermesCall?.ringID { recorder.ringID = ringID }
         if resume != nil || previous != nil { recorder.note(AppLocalization.string("Voice call resumed")) }
         // A reconnect picks up where the call left off; a Hermes call
         // opens with its own news instead.
