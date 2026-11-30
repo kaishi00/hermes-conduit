@@ -238,7 +238,7 @@ final class InlineTextMath: NSTextAttachment, InlineTextReadable {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private var image: UIImage? {
+    private var typesetImage: UIImage? {
         InlineMathRenderer.image(
             latex: span.latex,
             fontSize: fontSize,
@@ -253,7 +253,7 @@ final class InlineTextMath: NSTextAttachment, InlineTextReadable {
         location: any NSTextLocation,
         textContainer: NSTextContainer?
     ) -> UIImage? {
-        image
+        typesetImage
     }
 
     override func image(
@@ -261,7 +261,7 @@ final class InlineTextMath: NSTextAttachment, InlineTextReadable {
         textContainer: NSTextContainer?,
         characterIndex charIndex: Int
     ) -> UIImage? {
-        image
+        typesetImage
     }
 
     override func attachmentBounds(
