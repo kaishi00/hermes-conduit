@@ -3922,6 +3922,7 @@ the Apple Watch · the notifier · README.md's feature list
 **Rulings**
 - A formula inside a sentence is typeset on the phone (SwiftMath) as the text is made, in the run's font size and color, on the line's baseline: the line takes its size from the first frame, nothing loads, and it draws in light and dark alike. One wider than its line is scaled down to fit. `$$…$$` inside a sentence typesets in display style. A formula block keeps its KaTeX page (2026-11-30, issue 3572).
 - A single dollar opens a formula only with a character other than a space right after it, and closes one only with a character other than a space right before it and no letter or digit right after it, on the same line, so "$5 and $10" and "$HOME and $PATH" stay text (Pandoc's rule, with letters too). `\$` is a dollar. `\(…\)` may run across a line break, not a blank line. Code spans and fenced code keep their delimiters. The desktop reads the same rule (2026-11-30, issue 3572).
+- A formula block is `$$` or `\[` on a line of its own up to the line that closes it, or a whole formula on one line; its first and last lines may sit on the delimiters (`$$\begin{aligned}` … `\end{aligned}$$`), which opens a block only when a line ending in its close comes before a blank line, so "$$5 is the price" stays text. The desktop reads blocks the same way (2026-11-30, issue 3572).
 - A formula that can't be typeset shows as written, delimiters and backslashes included. Copy, a pinned passage, Copy Table and VoiceOver read a drawn formula's source as written (2026-11-30, issue 3572).
 
 **Open gaps**
@@ -3929,7 +3930,7 @@ the Apple Watch · the notifier · README.md's feature list
 - The phone typesets with SwiftMath and the desktop with KaTeX, so a command one knows and the other doesn't draws on one and shows its source on the other.
 - A line that is only `\[1\]` (an escaped "[1]") reads as a formula block.
 
-**Checked:** 2026-11-30, #3580 (new entry: inline `$…$` and `\(…\)` drawn in the line, single-line `\[…\]` a block, issue 3572; desktop#887 draws all four with KaTeX; README; from the reviews: `$$ x+y $$` with spaces, a link's address never a formula, a formula past 600 characters or 4096 points shows as written, a line of only dollars is no block)
+**Checked:** 2026-11-30, #3580 (new entry: inline `$…$` and `\(…\)` drawn in the line, single-line `\[…\]` a block, issue 3572; desktop#887 draws all four with KaTeX; README; from the reviews: `$$ x+y $$` with spaces, a link's address never a formula, a formula past 600 characters or 4096 points shows as written, a line of only dollars is no block, a block may carry its first and last lines on its delimiters, `$$\begin{aligned}` … `\end{aligned}$$`)
 
 ## Line breaks in messages
 

@@ -147,4 +147,13 @@ final class InlineMathTests: XCTestCase {
         let blocks = MarkdownParser.parse("$$$$$$")
         XCTAssertFalse(blocks.contains { if case .math = $0 { return true } else { return false } })
     }
+
+    func testABlockMayCarryItsFirstAndLastLinesOnTheDelimiters() {
+        let blocks = MarkdownParser.parse("Then:\n$$\\begin{aligned}\na &= b\n\\end{aligned}$$\nAfter")
+        XCTAssertTrue(blocks.contains { if case .math("\\begin{aligned}\na &= b\n\\end{aligned}") = $0 { return true } else { return false } })
+        XCTAssertTrue(blocks.contains { if case .paragraph("After") = $0 { return true } else { return false } })
+        // Without a close before a blank line it's a paragraph.
+        let price = MarkdownParser.parse("$$5 is the price\nfor two\n\nAfter")
+        XCTAssertFalse(price.contains { if case .math = $0 { return true } else { return false } })
+    }
 }
