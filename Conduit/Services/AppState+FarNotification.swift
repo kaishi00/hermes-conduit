@@ -265,6 +265,7 @@ extension AppState {
             // would say it a second time (issue 3252).
             discardNotificationRouteFailure(for: target)
             return .failed
+        case .superseded: return .superseded
         case .unverified, .afterCall: return .failed
         }
     }
@@ -387,7 +388,7 @@ extension AppState {
             pendingNeedsYouReveal = NeedsYouReveal(opening: target.durableSessionID ?? target.sessionId)
         }
         let (attemptID, transition) = beginNotificationOpenAttempt(for: target)
-        defer { endNotificationOpenAttempt(id: attemptID, transitionGeneration: transition) }
+        defer { endNotificationOpenAttempt(id: attemptID, transitionGeneration: transition, target: target) }
         return await actAcrossAwaits(onRuntime: runtime) {
             await routeBotOwnedNotification(
                 target,

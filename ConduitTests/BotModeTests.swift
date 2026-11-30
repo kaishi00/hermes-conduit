@@ -4894,7 +4894,7 @@ final class BotModeTests: XCTestCase {
 
     /// A Bot Chat open a newer chat open overtook neither holds its failure
     /// for the route's end nor puts back the line: the screen is the newer
-    /// open's (issue 2324).
+    /// open's (issue 2324), and the route isn't tried again (issue 3587).
     func testASupersededBotChatOpenHoldsNoRouteFailure() async {
         let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
             loadCatalog: { _, _ in [] },
@@ -4929,7 +4929,7 @@ final class BotModeTests: XCTestCase {
             transitionGeneration: generation
         )
         XCTAssertFalse(appState.botRoster.isEmpty, "the roster names the bot")
-        XCTAssertEqual(outcome, .retry)
+        XCTAssertEqual(outcome, .superseded, "it stands down rather than take the screen back on a retry (issue 3587)")
         XCTAssertNil(appState.notificationRouteFailure, "a superseded open holds nothing")
     }
 

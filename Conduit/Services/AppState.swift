@@ -3174,6 +3174,10 @@ final class AppState: ObservableObject {
 
     var chatViewportTransition: ChatViewportTransition?
     var activeNotificationOpenAttemptID: UUID?
+    /// A notification route's latest attempt that ended still owning the
+    /// open: its tap and its viewport transition. A navigation since (Back,
+    /// a chat the user opened) is newer than the route (issue 3587).
+    var lastNotificationOpenAttempt: (target: ConduitNotificationTarget, transition: UInt64)?
     var activeAutomaticSyncOperation: AutomaticSyncOperation?
     var activeAutomaticReconnectOperation: AutomaticReconnectOperation?
     var reconnectTask: ChatResumeReconnectCancellation?
