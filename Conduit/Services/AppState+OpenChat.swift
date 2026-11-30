@@ -1526,7 +1526,21 @@ extension AppState {
     /// Routes a notification to its originating profile/session without
     /// allowing the ordinary cold-start session restoration to win first.
     func openNotificationTargetOutcome(_ target: ConduitNotificationTarget) async -> NotificationOpenOutcome {
-        let outcome = await openNotificationTargetOutcomeRouted(target)
+        // The user's moves while it runs (`chatNavigationGeneration`; the
+        // route's own opens, in its scope, don't count): one it would retry
+        // stands down instead, on any of its paths (a far dashboard's chat
+        // or room, a hosted room), and so does a retry after one since
+        // (`notificationRouteWasLeft`, issue 3587).
+        let navigation = chatNavigationGeneration
+        var outcome = await NotificationRouteScope.$running.withValue(true) {
+            await openNotificationTargetOutcomeRouted(target)
+        }
+        if !Task.isCancelled {
+            lastNotificationOpenAttempt = (target, navigation)
+            if outcome == .retry, target.call == nil, chatNavigationGeneration != navigation {
+                outcome = .superseded
+            }
+        }
         // A wait's notification whose id the open resolved to another (a
         // runtime id from an older notifier): its card is in the chat that
         // opened, so the reveal names that one (issue 1705).
@@ -1668,7 +1682,7 @@ extension AppState {
             pendingNeedsYouReveal = NeedsYouReveal(opening: target.durableSessionID ?? target.sessionId)
         }
         let (notificationAttemptID, transitionGeneration) = beginNotificationOpenAttempt(for: target)
-        defer { endNotificationOpenAttempt(id: notificationAttemptID, transitionGeneration: transitionGeneration, target: target) }
+        defer { endNotificationOpenAttempt(id: notificationAttemptID, transitionGeneration: transitionGeneration) }
         guard notificationOpenAttemptIsCurrent(
             id: notificationAttemptID,
             transitionGeneration: transitionGeneration
@@ -2320,12 +2334,8 @@ extension AppState {
         return (id, transitionGeneration)
     }
 
-    /// The attempt `beginNotificationOpenAttempt` began ends. One still
-    /// owning the open is the route's latest (`notificationRouteWasLeft`).
-    func endNotificationOpenAttempt(id: UUID, transitionGeneration: UInt64, target: ConduitNotificationTarget) {
-        if let start = notificationOpenAttemptStart, start.id == id {
-            lastNotificationOpenAttempt = (target, start.navigation)
-        }
+    /// The attempt `beginNotificationOpenAttempt` began ends.
+    func endNotificationOpenAttempt(id: UUID, transitionGeneration: UInt64) {
         // Ends with no transcript of its own laid out (a profile switch
         // it lent the transition to marks a replacement but replaces no
         // transcript): the viewport is released, not left frozen.
@@ -2353,4 +2363,11 @@ extension AppState {
         }
         return profiles.first { $0.caseInsensitiveCompare(normalized) == .orderedSame } ?? normalized
     }
+}
+
+/// Set while a tap's route runs (`openNotificationTargetOutcome`), and in
+/// the tasks it starts: the chats it opens are its own, not the user's
+/// moves that stand it down (`chatNavigationGeneration`, issue 3587).
+enum NotificationRouteScope {
+    @TaskLocal static var running = false
 }

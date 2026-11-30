@@ -3766,8 +3766,11 @@ final class AppStateChatResumeTests: XCTestCase {
                     loadCatalog: { _, _ in [self.session("stored-a"), self.session("stored-b")] },
                     openSession: { _, _, _ in
                         // Back mid-open: the Bot Chat's open begins its own
-                        // navigation (or, not navigating, a refresh).
-                        appReference.value?.beginExplicitChatViewportTransition(navigates: navigates)
+                        // navigation (or, not navigating, a refresh). A tap
+                        // of the user's runs outside the route's scope.
+                        NotificationRouteScope.$running.withValue(false) {
+                            _ = appReference.value?.beginExplicitChatViewportTransition(navigates: navigates)
+                        }
                         throw ControlledLifecycleError.failed
                     },
                     refreshContext: { _, _ in }
@@ -3809,7 +3812,7 @@ final class AppStateChatResumeTests: XCTestCase {
 
         let first = await appState.openNotificationTargetOutcome(tap)
         XCTAssertEqual(first, .retry)
-        XCTAssertFalse(appState.notificationRouteWasLeft(for: tap), "nothing since: the retry goes on")
+        XCTAssertFalse(appState.notificationRouteWasLeft(for: tap), "nothing since (its own open isn't the user's): the retry goes on")
         XCTAssertFalse(appState.notificationRouteWasLeft(for: other), "another tap's route isn't measured by it")
 
         appState.beginExplicitChatViewportTransition(navigates: false)
