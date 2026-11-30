@@ -3049,7 +3049,8 @@ it with or without the bot. The bot opens and reads the same pages through
 Hermes' own in-app browser tools (`desktop_preview`, then `drive_preview`
 and `annotate_preview`), which Hermes offers a chat on its desktop surface
 and Conduit for desktop answers. A message sent with the browser showing
-tells its turn which page is on screen and what's selected on it.
+tells its turn which page is on screen and what's selected on it, and one
+with no page tells it the browser is there and that the tools open a page.
 
 **Siblings:** the side panel's Browser tab in the main window and in a
 chat's own window (done) · a chat docked from another dashboard (done: its
@@ -3061,7 +3062,14 @@ and on the Viewing chip (done, desktop#858) · the
 turn-surface report's `browser` field and the line the model reads
 (`notifier/turn_surface.py` BROWSER_HINT; done, notifier #1165; it says to
 use the browser's tools before a browser of the bot's own, notifier #1171;
-see Where a message was sent) · Hermes' events and requests (`preview.open`,
+see Where a message was sent) · the report's `shared_browser` from a chat
+whose bot has the browser, and the line a turn with no page reads
+(BROWSER_READY_LINE; done, notifier #1173 with desktop#867) · what a chat
+Hermes runs without its desktop tools hears instead, with or without a page
+(BROWSER_OUT_OF_REACH, by the turn's platform; done, notifier #1173) · an
+old Bot Chat on the gateway's own listener, which Hermes carried over as a
+terminal chat and the plugin has it open as a desktop chat
+(`notifier/bot_chat_desktop.py`; done, notifier #1173) · Hermes' events and requests (`preview.open`,
 `preview.close`, `preview.read`, and `preview.act` for the bot's clicks,
 typing, scrolling, keys and highlights: done; `request.cancel` stops the
 action Hermes gave up on, in flight or still waiting its turn) · the guard that holds a press that buys, sends or
@@ -3079,7 +3087,7 @@ sign-in per dashboard address, apart from every bot's browsing) · Bot Screen
 beside the open one (gap: no browser beside them yet) · the phone, the
 iPad, the Watch and CarPlay (not needed: Eric, 2026-11-29, desktop-first and
 it may stay desktop-only) · Text: the desktop README (done: it describes the browser, not its look), the notifier
-README's turn-surface `browser` field and its changelog (done), what the
+README's turn-surface `browser` and `shared_browser` fields and its changelog (done), what the
 bot is told when it meets a password field, when a press is held, allowed
 late or refused, and what the user did in the page meanwhile (done,
 `desktop/src/main/sharedBrowserHands.ts`, `desktop/src/main/sharedBrowserGuard.ts`)
@@ -3095,8 +3103,9 @@ late or refused, and what the user did in the page meanwhile (done,
 - Vault fills: `desktop/src/main/sharedBrowserVault.ts` (VaultPins: open, evaluate, close; vaultRequest, loginsFor, pageOrigin), `desktop/src/main/sharedBrowser.ts` (pinned, showsDocument)
 - Its own window: `desktop/src/main/sharedBrowserWindows.ts`, `desktop/src/renderer/src/main.tsx` (the `#browser=` page)
 - The panel and the chat's side: `desktop/src/renderer/src/components/SharedBrowser.tsx` (SharedBrowserPanel, BrowserWindowPage), `desktop/src/renderer/src/state/sharedBrowser.ts` (useChatBrowser, viewedPage, askedDraft, shownBrowserWidth, coverPoints, reachesOver and drawnBox for a menu over the page's edge, botAtWork), `desktop/src/renderer/src/components/PanelTabs.tsx`, `desktop/src/renderer/src/components/Composer.tsx` (the Viewing chip), `desktop/src/renderer/src/components/Orb.tsx`
-- The page with a message: `desktop/src/renderer/src/state/turnSurface.ts` (setTurnViewing, reportBody's browser), `notifier/turn_surface.py` (parse_browser, browser_line, BROWSER_HINT)
-- Tests: `desktop/test/sharedBrowser.test.ts`, `desktop/test/sharedBrowserHands.test.ts`, `desktop/test/sharedBrowserGuard.test.ts`, `desktop/test/sharedBrowserVault.test.ts`, `notifier/tests/test_turn_surface.py`, `notifier/upstream/test_shared_browser.py` (Hermes' half, against a real gateway)
+- What a turn hears of the browser: `desktop/src/renderer/src/state/turnSurface.ts` (addTurnBrowser, turnBrowserOf, reportBody's browser and shared_browser), `notifier/turn_surface.py` (parse_browser, browser_line, desktop_chat, BROWSER_HINT, BROWSER_READY_LINE, BROWSER_OUT_OF_REACH)
+- An old Bot Chat as a desktop chat: `notifier/bot_chat_desktop.py` (as_desktop, install; it wraps Hermes' `gateway.session_local_migration.follow_bot_chat`)
+- Tests: `desktop/test/sharedBrowser.test.ts`, `desktop/test/sharedBrowserHands.test.ts`, `desktop/test/sharedBrowserGuard.test.ts`, `desktop/test/sharedBrowserVault.test.ts`, `notifier/tests/test_turn_surface.py`, `notifier/tests/test_bot_chat_desktop.py`, `notifier/upstream/test_shared_browser.py` (Hermes' half, against a real gateway, an old Bot Chat's carry-over included)
 
 **Rulings**
 - A collaborative, native browser, not a remote screen with input passed through (Eric, 2026-11-29): it looks, feels and behaves like a desktop browser, with native rendering, scrolling, selection, tabs, an address bar, navigation and sign-ins that stay. The user is an equal participant and browses with no bot activity at all. Desktop-first, and it may stay desktop-only; needing Conduit for desktop running is fine.
@@ -3111,17 +3120,22 @@ late or refused, and what the user did in the page meanwhile (done,
 - It looks like the rest of the app (Eric, 2026-11-29: "the panel also doesn't match everything else", "can we change the look of that as well"): the panel is the side panel's own card, like Work and Files, with the page set into it with rounded corners (desktop#851), and the Viewing chip is a chip in the files' row, like a file's (desktop#857).
 - While the bot is acting in the browser, the globe orb says so on the working line and on the Viewing chip ("maybe use one of those new animated orbs if it's actively using the browser?", Eric, 2026-11-29; desktop#858). Held for the user's OK or paused, it isn't acting: the line keeps its dot and the chip its globe.
 - The bot uses the shared browser before a browser of its own on the host: the page's line says so, and to load the tools first when Hermes deferred them (notifier #1171, after a bot on the Windows pass installed a browser's libraries on its host instead). A browser on the host can't see the user's page or their sign-ins, and the guard doesn't hold what it presses.
+- The bot hears of the browser with every message from a chat that has it, page or no page: with none, one short line says the browser is there and that `desktop_preview` and `drive_preview` open and use a page themselves, found through Hermes' tool search when it deferred them (notifier #1173 with desktop#867). Before it the bot heard of the browser only when a page went with the message, and one asked to "test drive" it with nothing open told the user the tools weren't there until a page was open and a message sent ("got a feeling this is wrong", Eric, 2026-11-29). The tools never needed a page: Hermes offers them to every chat on its desktop surface, which is every chat Conduit makes.
+- A Bot Chat has the browser like any chat Conduit makes, however old it is. On the gateway's own listener Hermes fixes a chat's surface when it adopts it, under the label its row carries, and an old Bot Chat's row says `tui`: Eric's bot was refused `desktop_preview` by name there ("needs a desktop-app session with a GUI surface"), in four of his six Bot Chats (2026-11-29). The plugin has Hermes open the profile's Bot Chat as a desktop chat (`gui`), and Hermes commits its tools itself at the chat's next open while idle; the plugin writes nothing to the store. Only the Bot Chat: a chat started in a terminal on purpose stays a terminal chat (notifier #1173). The repair lasts as long as any profile on the gateway has the plugin loaded (notifier #1174).
+- A bot is told only what its chat can do. A turn Hermes runs without the desktop tools (its platform isn't `desktop`) hears that the browser is out of that chat's reach, that opening a page or sending another message doesn't change that, and that it works in a chat started in Conduit, never the tools it would be refused (notifier #1173). The line says nothing of what kind of chat it is, so it holds for a terminal chat, a messaging chat and an old Bot Chat whose repair waits for its next open (notifier #1174).
 - This computer's own addresses are never opened in it, by address or by a page's request; a host's dev server pages stay in the workbench's Browser tabs.
 
 **Open gaps**
 - No browser beside a group room or the chat beside the open one.
+- A chat started in a terminal (Hermes' TUI or CLI) or on a messaging platform and opened in Conduit for desktop has the panel for the user but no tools for the bot: Hermes keeps it off its desktop surface, and its bot says so.
+- The old Bot Chat's repair leans on Hermes' own function for following a Bot Chat (`follow_bot_chat`); a Hermes that renames it leaves old Bot Chats terminal chats again, which the daily contract run shows (`notifier/upstream/test_shared_browser.py`).
 - The guard reads what a press lands on; an address the bot opens is not held, so a link that buys by its address alone would go through.
 - The key button fills sign-ins only; a saved card or address fills through the bot's `browser_vault`.
 - Tried on Windows 11 at 150% scaling (2026-11-29, over Remote Control: the panel and tabs, cookies per bot across a relaunch, the bot's reads, its hands in the panel and in the browser's own window, Pause, the guard card, the key button). Not yet tried: the Mac; Google sign-in past the email step (the page loads, and the client hints name Chromium, not Google Chrome, so Google may still refuse); a passkey through Windows Hello (the Windows dialog opens, offering a phone or a security key).
 - A session cookie ends with the app, as in a browser that doesn't restore its session (seen on the Windows pass: a cookie with no expiry was gone after a relaunch, one with a Max-Age stayed): a site that signs in with one isn't signed in after a relaunch, though its tab comes back.
 - A native tooltip (a `title`) that reaches over the page's edge is drawn behind the page; the app's own menus, lists, dialogs and tooltips make the page give way.
 
-**Checked:** 2026-11-29, #3562 (the look, the orb and the Windows pass: desktop#851, desktop#857, desktop#858, notifier #1171; before it #3547, the entry, with desktop#835, desktop#845 and notifier #1165)
+**Checked:** 2026-11-29, #3564 (a chat with the browser and no page says so to its turn, an old Bot Chat opens as a desktop chat, and a chat without the desktop tools is told so: notifier #1173 and #1174, desktop#867); 2026-11-29, #3562 (the look, the orb and the Windows pass: desktop#851, desktop#857, desktop#858, notifier #1171; before it #3547, the entry, with desktop#835, desktop#845 and notifier #1165)
 
 ## Bots Home
 
@@ -3623,7 +3637,7 @@ move of an old Bot Chat under its gateway, which keeps a bot reachable while its
 - Previews, quotes and speech: `Conduit/Services/PreviewText.swift` (strip), read by the chat list and spoken previews
 - Tool categories: `Shared/Widgets/HermesTurnActivity.swift`, and its twin, `notifier/live_activity.py` (`tool_category`, notifier #338)
 - The messaging protocol a bot is born with: `Conduit/Services/BotManagement.swift` (BotSoul)
-- An old Bot Chat moved under its gateway: `notifier/bot_chat_adopt.py` (notifier #492)
+- An old Bot Chat moved under its gateway: `notifier/bot_chat_adopt.py` (notifier #492); the chat it moves is a terminal chat to Hermes until `notifier/bot_chat_desktop.py` has it opened as a desktop chat (see Shared browser)
 
 **Rulings**
 - A tag is sent as typed; Conduit only adds a note naming the teammate, and the bot sends with its own `message_agent` tool. Nothing is delivered from the phone (upstream Desktop's mention middleware).
@@ -3645,7 +3659,7 @@ move of an old Bot Chat under its gateway, which keeps a bot reachable while its
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-11, #2225 (an @ list pick in a chat, by click or key, puts the cursor after the tag; the room list and Mention a Bot already did; the change itself was #2223); 2026-11-03, #1703 (the `bot-workstreams` qualifiers go now that Bot Mode is on main); 2026-11-03, #1701 (`bot-workstreams` merged into main for TestFlight, as its PRs left this entry); 2026-11-03, #1679 (on `bot-workstreams`, the @ list and Mention a Bot list the bots in the order set on Bots Home; tags and notes unchanged); 2026-11-01, #1619 (the working line also titles work tools, "Starting work…"; teammate deliveries' titles unchanged); 2026-11-01, #1604 (an old Bot Chat moved under its gateway by the plugin, notifier #492; Siblings, Code, Rulings); 2026-10-31, #1577 (TranscriptScroller is the scroller that hears first, now that chats draw on the transcript; Rulings); 2026-10-31, #1568 (teammates named, the @ list and Mention a Bot offered, and the note to the bot written from the kept bots until Hermes answers; a teammate's note reads the bots again once a change has landed, so the empty roster before Hermes answers never takes its name; Code); 2026-10-31, #1565 (the folded replies are worked out once per change of the rows drawn, not on each publish; Code); 2026-10-30, #1550 (a saved copy's notes and folded replies are drawn by the chat's own rows, folded as Hermes' rows will be); 2026-10-30, #1524 (Hermes Desktop's directives are read alongside, with their own entry, Cards made for Hermes Desktop); 2026-10-28, #1448 (an unnamed teammate is named by its id capitalized in its notes, replies and steps, through displayLabel); 2026-10-25, at #1259.
+**Checked:** 2026-11-29, #3564 (the moved Bot Chat opens as a desktop chat: notifier #1173, see Shared browser); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-11, #2225 (an @ list pick in a chat, by click or key, puts the cursor after the tag; the room list and Mention a Bot already did; the change itself was #2223); 2026-11-03, #1703 (the `bot-workstreams` qualifiers go now that Bot Mode is on main); 2026-11-03, #1701 (`bot-workstreams` merged into main for TestFlight, as its PRs left this entry); 2026-11-03, #1679 (on `bot-workstreams`, the @ list and Mention a Bot list the bots in the order set on Bots Home; tags and notes unchanged); 2026-11-01, #1619 (the working line also titles work tools, "Starting work…"; teammate deliveries' titles unchanged); 2026-11-01, #1604 (an old Bot Chat moved under its gateway by the plugin, notifier #492; Siblings, Code, Rulings); 2026-10-31, #1577 (TranscriptScroller is the scroller that hears first, now that chats draw on the transcript; Rulings); 2026-10-31, #1568 (teammates named, the @ list and Mention a Bot offered, and the note to the bot written from the kept bots until Hermes answers; a teammate's note reads the bots again once a change has landed, so the empty roster before Hermes answers never takes its name; Code); 2026-10-31, #1565 (the folded replies are worked out once per change of the rows drawn, not on each publish; Code); 2026-10-30, #1550 (a saved copy's notes and folded replies are drawn by the chat's own rows, folded as Hermes' rows will be); 2026-10-30, #1524 (Hermes Desktop's directives are read alongside, with their own entry, Cards made for Hermes Desktop); 2026-10-28, #1448 (an unnamed teammate is named by its id capitalized in its notes, replies and steps, through displayLabel); 2026-10-25, at #1259.
 
 ## Cron jobs delivered to a bot
 
@@ -11576,7 +11590,8 @@ Shortcut, a widget's button; Conduit for desktop reports the Mac or the
 user's Windows or Linux PC) and whether it was typed or spoken, with the
 hash of the exact text; that turn gets one line of context saying so (#888).
 Conduit for desktop also sends the page its shared browser shows beside the
-chat, which adds a line naming it (see Shared browser).
+chat, which adds a line naming it, or with no page says that the chat's bot
+has that browser, which adds a line saying so (see Shared browser).
 A send that failed drops its report. When the user turns on With each message
 (Settings > Calendar & phone > Focus and phone status), a second line gives
 the phone's battery, Low Power Mode, CarPlay and Focus as shared.
@@ -11589,14 +11604,15 @@ a call's request into an existing chat · a voice call's background job
 Shortcut's send · the Pulse widget's Do it (a widget's button) · the plugin's
 own Watch jobs and call chats (they name the Watch themselves) · the line
 and its hints the model reads (`notifier/turn_surface.py`: FORM_HINT,
-SPOKEN_HINT, BROWSER_HINT) · the gateway's own listener (Two Hermes servers) · conduit_show,
+SPOKEN_HINT, BROWSER_HINT, BROWSER_READY_LINE, and BROWSER_OUT_OF_REACH for a
+turn Hermes runs off its desktop surface) · the gateway's own listener (Two Hermes servers) · conduit_show,
 which keeps no call-screen card for a typed turn (Cards Hermes shows) · the
 notifier README's "Where in Conduit a message was sent" · the phone's state
 with each message (its switch and caption in Settings, `sharing.turn_status`,
 `notifier/phone_tool.py` turn_note, the README's "With each message", the
 using-calendar skill; see Phone data sync with the host)
 
-**Desktop app:** partly (desktop#98): the chat's sends report the Mac, or a Windows PC to a plugin listing `turn-surface-windows` (notifier #930), or a Linux PC to one listing `turn-surface-linux` (notifier #1165, desktop#835), with the page its shared browser shows to one listing `turn-surface-browser` (desktop#835), typed or spoken (a call's request) with whether replies are read aloud, waiting at most 600 ms, and a refused send drops its report, tried again after 1, 3 and 9 seconds on the dashboard it was made on (`desktop/src/renderer/src/state/turnSurface.ts`). Quick ask reports as the chat does, on the dashboard its window shows, and a call's background job reports its own prompt as spoken, dropped when Hermes refuses it (`desktop/src/renderer/src/state/voiceJobs.ts`, desktop#179). Rooms don't, as on the phone.
+**Desktop app:** partly (desktop#98): the chat's sends report the Mac, or a Windows PC to a plugin listing `turn-surface-windows` (notifier #930), or a Linux PC to one listing `turn-surface-linux` (notifier #1165, desktop#835), with the page its shared browser shows to one listing `turn-surface-browser` (desktop#835) and `shared_browser` from a chat whose bot has that browser (desktop#867), typed or spoken (a call's request) with whether replies are read aloud, waiting at most 600 ms, and a refused send drops its report, tried again after 1, 3 and 9 seconds on the dashboard it was made on (`desktop/src/renderer/src/state/turnSurface.ts`). Quick ask reports as the chat does, on the dashboard its window shows, and a call's background job reports its own prompt as spoken, dropped when Hermes refuses it (`desktop/src/renderer/src/state/voiceJobs.ts`, desktop#179). Rooms don't, as on the phone.
 
 **Code**
 - The report and discard: `Conduit/Services/TurnSurface.swift` (discardRetryDelays, discardMayGoLater), `Conduit/Services/AppState+TurnSurface.swift` (reportTurnSurface, discardTurnSurface)
@@ -11616,7 +11632,7 @@ using-calendar skill; see Phone data sync with the host)
 **Open gaps**
 - A continued voice job cancelled mid-submit repeats its cancel when the submit returns; a turn typed in the same chat in that window isn't held off, so the repeat can stop it (review of #2317; a one-RPC window, left for the maintainer).
 
-**Checked:** 2026-11-29, #3547 (the intro names a Linux PC and the page the desktop's shared browser shows, notifier #1165); 2026-11-19, #2827 (the intro names Conduit for desktop's surfaces, the Mac and a Windows PC, notifier #930); 2026-11-15, #2590 (all-live stage 2 merged into main with main's changes); 2026-11-15, #2579 (a kept chat's box reports a typed message and drops it when the send fails); 2026-11-13, #2362 (issue 2325: a continued job's hold ends with its submit's return, a failed cancel pumps the call's turns, a sent thread turn is matched by its chat; tests for both directions; the ruling names the call's thread turns); 2026-11-12, #2322 with notifier #751 (issue 888 stage 3: the phone's state with each message, opt-in; Siblings, Code, Rulings); 2026-11-12, #2317 (a continued job holds its chat from claim through submit from the call's thread turns too, and a sent thread turn holds it from continued jobs, review of #2310; a turn typed in the chat meanwhile isn't held, gap recorded); 2026-11-12, #2310 (issue 2295: a continued job cancelled mid-submit repeats its cancel; Bot Chat thread turns can't be cancelled by voice, so they needed no change); 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2282 (a continued job's cancel interrupts the chat only once its submit began; tests for a refused and a cancelled continued job); 2026-11-12, #2266 with notifier #734 (a voice call's background job and the Pulse widget's Do it report their surface; Siblings, Code, Rulings); 2026-11-11, #2237 (each retry of a discard checks the dashboard again, so a switch while it waits ends it; issue 2222 follow-up); 2026-11-11, #2230 (issue 2222: a send whose dashboard was switched away discards nothing, at every send site; Rulings; the plugin needed no change); 2026-11-11, #2218 (issue 2205: a Shortcut or widget send that has left its dashboard reports no turn surface; see Send to Hermes); 2026-11-11, #2173 (opens from an ordinary chat's ⋯ menu, issue 2132; "this chat" in the sheet's who-uses line; Rulings); 2026-11-08, #1987 with notifier #613 (a failed discard is tried again, a discard before its report holds the hash; notifier issue 610; Rulings, Code); 2026-11-05, #1815 with notifier #556 (the turn's tools read how its message was entered, turn_entry; Siblings, Code); 2026-11-02, #1631 (entry seeded with the discard; notifier #504).
+**Checked:** 2026-11-29, #3564 (the intro and the hints name the line for a chat with the shared browser and no page, notifier #1173); 2026-11-29, #3547 (the intro names a Linux PC and the page the desktop's shared browser shows, notifier #1165); 2026-11-19, #2827 (the intro names Conduit for desktop's surfaces, the Mac and a Windows PC, notifier #930); 2026-11-15, #2590 (all-live stage 2 merged into main with main's changes); 2026-11-15, #2579 (a kept chat's box reports a typed message and drops it when the send fails); 2026-11-13, #2362 (issue 2325: a continued job's hold ends with its submit's return, a failed cancel pumps the call's turns, a sent thread turn is matched by its chat; tests for both directions; the ruling names the call's thread turns); 2026-11-12, #2322 with notifier #751 (issue 888 stage 3: the phone's state with each message, opt-in; Siblings, Code, Rulings); 2026-11-12, #2317 (a continued job holds its chat from claim through submit from the call's thread turns too, and a sent thread turn holds it from continued jobs, review of #2310; a turn typed in the chat meanwhile isn't held, gap recorded); 2026-11-12, #2310 (issue 2295: a continued job cancelled mid-submit repeats its cancel; Bot Chat thread turns can't be cancelled by voice, so they needed no change); 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2282 (a continued job's cancel interrupts the chat only once its submit began; tests for a refused and a cancelled continued job); 2026-11-12, #2266 with notifier #734 (a voice call's background job and the Pulse widget's Do it report their surface; Siblings, Code, Rulings); 2026-11-11, #2237 (each retry of a discard checks the dashboard again, so a switch while it waits ends it; issue 2222 follow-up); 2026-11-11, #2230 (issue 2222: a send whose dashboard was switched away discards nothing, at every send site; Rulings; the plugin needed no change); 2026-11-11, #2218 (issue 2205: a Shortcut or widget send that has left its dashboard reports no turn surface; see Send to Hermes); 2026-11-11, #2173 (opens from an ordinary chat's ⋯ menu, issue 2132; "this chat" in the sheet's who-uses line; Rulings); 2026-11-08, #1987 with notifier #613 (a failed discard is tried again, a discard before its report holds the hash; notifier issue 610; Rulings, Code); 2026-11-05, #1815 with notifier #556 (the turn's tools read how its message was entered, turn_entry; Siblings, Code); 2026-11-02, #1631 (entry seeded with the discard; notifier #504).
 
 ## Back-deployed Foundation API in shipped targets
 
