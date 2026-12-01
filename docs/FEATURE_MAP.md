@@ -4468,6 +4468,7 @@ composers' camera access notice, which name recording a video
 - While it waits the composer says "Attaching…" (first in the chat's attachment strip; in the room's notices and its full editor), as the desktop's chip does; Send's touch-and-hold choices wait too, a chat's Return taps a warning haptic (a room's Return stays off with Send), and a chat takeover's resend waits for a Send tap once the drop is in (2026-12-01, #3718, from #3706's reviews).
 
 **Open gaps**
+- A drop still staging when its room is left (or its chat's draft changes) is followed only by the composer it started in: the room's files land nowhere and a reopened room doesn't wait for them, since the staging state is the composer's own. Rare (staging takes about a second), and holding it in AppState with the drafts would close it (2026-12-01, #3718, from CodeRabbit's review).
 - A dropped folder's files aren't attached for the user; they drop the files themselves.
 - Conduit for desktop has no Camera: no photo or video from the computer's camera in any composer (a picked file only). Left for the maintainer: webcam capture is a new screen and a macOS camera permission there.
 - Not device-tested yet: the recording cap's estimate of a Medium Quality copy's size (about 150 KB a second), and the microphone prompt the camera asks for on the first video.
