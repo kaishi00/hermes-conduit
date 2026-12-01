@@ -521,13 +521,15 @@ struct ChatView: View {
                 bottomBar
             }
         }
-        // On the chat's whole area, where the bar is anchored.
-        .readsChatFoldDeck($foldDeck)
         .v2EdgeBar(.bottom) {
             if composerFloats {
                 bottomBar
             }
         }
+        // Outside the bar, on the chat's whole area, where the bar is
+        // anchored: inside it the area shrinks as the deck grows, and the
+        // deck found no room under the crease and took itself down.
+        .readsChatFoldDeck($foldDeck)
         .onPreferenceChange(V2ComposerTypingKey.self) { typing in
             withAnimation(ConduitMotion.ease(reduceMotion: composerReduceMotion)) {
                 composerTyping = typing

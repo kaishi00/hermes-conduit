@@ -88,6 +88,14 @@ struct V2TasksView: View {
                 }
             }
             .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: selected)
+            // The page out of sight ends at the pages' trailing edge, not
+            // the screen's: on a Duo the status strip stands beyond it, and
+            // the Scheduled page showed there over the strip. Clipped side
+            // to side only, so the pages still scroll under the header.
+            .mask {
+                Rectangle()
+                    .padding(.vertical, -2000)
+            }
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { width in
