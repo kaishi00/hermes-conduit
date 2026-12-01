@@ -147,10 +147,7 @@ extension AppState {
         // launch, another bot on screen), or every window is taken: it
         // stays kept for the next launch, and the notice says so.
         guard let runtime = found, windowChatIDs.count < Self.chatWindowLimit else {
-            showNotice(
-                AppLocalization.string("“\(saved.title)” didn’t reopen in its own window.", table: .chat),
-                systemImage: "macwindow.badge.plus"
-            )
+            noteChatWindowNotReopened(saved)
             return false
         }
         let resumed: SessionResumeResult
@@ -165,19 +162,21 @@ extension AppState {
                 )
             }
         } catch {
-            forgetChatWindow(key)
-            showNotice(
-                AppLocalization.string("“\(saved.title)” didn’t reopen in its own window.", table: .chat),
-                systemImage: "macwindow.badge.plus"
-            )
+            // A dropped connection or a request that ran out of time may
+            // work next launch, so the window stays kept; a chat Hermes
+            // refused (deleted, or never there) is forgotten.
+            if !Self.isPassingReopenFailure(error) { forgetChatWindow(key) }
+            noteChatWindowNotReopened(saved)
             return false
         }
         // Signed out, switched or opened another way meanwhile, or its
         // window closed during the resume.
         if windowChat(key) != nil { return true }
         guard reopeningChatWindowKeys.contains(key) else { return false }
+        // Its dashboard switched bots or went away, or another window took
+        // the last place, while it resumed: it stays kept, and says so.
         guard runtimeToReopen(saved) === runtime, windowChatIDs.count < Self.chatWindowLimit else {
-            forgetChatWindow(key)
+            noteChatWindowNotReopened(saved)
             return false
         }
         let stored = resumed.storedSessionId ?? saved.durableSessionID ?? target
@@ -212,6 +211,24 @@ extension AppState {
     func abandonChatWindowReopen(_ key: String) {
         reopeningChatWindowKeys.remove(key)
         forgetChatWindow(key)
+    }
+
+    /// Whether a failed resume may work at the next launch: the connection
+    /// dropped or wasn't there, or Hermes didn't answer in time.
+    nonisolated static func isPassingReopenFailure(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        guard let hermes = error as? HermesError else { return false }
+        switch hermes {
+        case .notConnected, .connectionClosed, .timeout: return true
+        case .invalidUrl, .invalidResponse, .steerRejected: return false
+        }
+    }
+
+    private func noteChatWindowNotReopened(_ saved: SavedChatWindow) {
+        showNotice(
+            AppLocalization.string("“\(saved.title)” didn’t reopen in its own window.", table: .chat),
+            systemImage: "macwindow.badge.plus"
+        )
     }
 
     private func forgetChatWindow(_ key: String) {

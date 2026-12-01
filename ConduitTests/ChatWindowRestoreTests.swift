@@ -3,18 +3,11 @@ import XCTest
 
 /// Chat windows kept to reopen after a quit (issue 931).
 final class ChatWindowRestoreTests: XCTestCase {
-    private var defaults: UserDefaults!
-    private var suiteName: String!
-
-    override func setUp() {
-        super.setUp()
-        suiteName = "ChatWindowRestoreTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
-    }
+    private let suiteName = "ChatWindowRestoreTests-\(UUID().uuidString)"
+    private lazy var defaults = UserDefaults(suiteName: suiteName) ?? .standard
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
-        defaults = nil
         super.tearDown()
     }
 
@@ -55,5 +48,14 @@ final class ChatWindowRestoreTests: XCTestCase {
         SavedChatWindows.write([window("a")], defaults)
         SavedChatWindows.write([], defaults)
         XCTAssertNil(defaults.data(forKey: SavedChatWindows.listKey))
+    }
+
+    func testADroppedConnectionKeepsTheWindowAndARefusedChatDoesNot() {
+        XCTAssertTrue(AppState.isPassingReopenFailure(HermesError.connectionClosed))
+        XCTAssertTrue(AppState.isPassingReopenFailure(HermesError.notConnected))
+        XCTAssertTrue(AppState.isPassingReopenFailure(HermesError.timeout("session.resume")))
+        XCTAssertTrue(AppState.isPassingReopenFailure(CancellationError()))
+        XCTAssertFalse(AppState.isPassingReopenFailure(HermesError.invalidResponse))
+        XCTAssertFalse(AppState.isPassingReopenFailure(NSError(domain: "rpc", code: -32000)))
     }
 }
