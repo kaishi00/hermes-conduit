@@ -420,7 +420,8 @@ extension AppState {
             title: call.title ?? thread?.title,
             result: thread.flatMap { latestReplyInOpenChat($0) },
             reason: call.reason,
-            sessionIDs: call.sessionIDs + chatIDs.subtracting(call.sessionIDs).sorted()
+            sessionIDs: call.sessionIDs + chatIDs.subtracting(call.sessionIDs).sorted(),
+            ringID: call.id.isEmpty ? "hermes-call" : call.id
         )
         let profile = activeProfile
         let intent = PendingVoiceIntent(profile: profile, startsFreshConversation: false, source: .hermesCall)

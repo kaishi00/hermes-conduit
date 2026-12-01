@@ -115,6 +115,10 @@ struct VoiceTranscriptSaveRequest: Equatable, Codable {
     /// plugin that predates chat calls made a Bot Chat's call into a row in
     /// the bot's profile. The turns append there.
     var rowProfile: String? = nil
+    /// The ring a chat call from Hermes came in on (`conduit_call_user`):
+    /// the host then hands the chat what the user said after the call's
+    /// last hand-off (notifier#1205). Sent only with `chatID`.
+    var ringID: String? = nil
 }
 
 struct VoiceTranscriptSaveResult: Equatable {
@@ -276,6 +280,7 @@ final class VoiceHistoryClient {
             body["session_id"] = sessionID
         } else if let chatID = save.chatID, !chatID.isEmpty {
             body["chat_id"] = chatID
+            if let ringID = save.ringID, !ringID.isEmpty { body["ring_id"] = ringID }
         }
         if let title = save.title, !title.isEmpty { body["title"] = title }
         let response = try await send(Self.sessionsPath, profile: target, method: "POST", body: body)
@@ -419,6 +424,9 @@ final class VoiceTranscriptRecorder {
     var chatID: String?
     /// The profile `chatID` lives in, when it isn't `profile` (a Bot Chat).
     var chatProfile: String?
+    /// The ring a call from Hermes came in on, when this call is one: the
+    /// chat that placed it is handed what was said after its last hand-off.
+    var ringID: String?
     /// The host kept the call with `chatID`.
     private(set) var savedWithChat = false
     /// A reconnect in the same chat went on as this call: the newer
@@ -480,6 +488,7 @@ final class VoiceTranscriptRecorder {
             rowProfile = previous.rowProfile
             chatID = previous.chatID
             chatProfile = previous.chatProfile
+            ringID = previous.ringID
             savedWithChat = previous.savedWithChat
             turns = previous.turns
             written = previous.written
@@ -605,7 +614,8 @@ final class VoiceTranscriptRecorder {
             turns: pending,
             chatID: withChat ? chatID : nil,
             chatProfile: withChat ? chatProfile : nil,
-            rowProfile: rowProfile
+            rowProfile: rowProfile,
+            ringID: withChat ? ringID : nil
         )
         do {
             let result = try await save(request)
@@ -621,6 +631,7 @@ final class VoiceTranscriptRecorder {
             voiceHistoryLogger.notice("Voice call's chat is gone; saving the call as a new session")
             chatID = nil
             chatProfile = nil
+            ringID = nil
             savedWithChat = false
             written = 0
             callID = UUID().uuidString
@@ -653,7 +664,8 @@ final class VoiceTranscriptRecorder {
             title: nil, turns: [last],
             chatID: sessionID == nil ? chatID : nil,
             chatProfile: sessionID == nil ? chatProfile : nil,
-            rowProfile: rowProfile
+            rowProfile: rowProfile,
+            ringID: sessionID == nil && chatID != nil ? ringID : nil
         )
     }
 
@@ -669,7 +681,8 @@ final class VoiceTranscriptRecorder {
             title: sessionID == nil ? newRowTitle : nil, turns: pending,
             chatID: sessionID == nil ? chatID : nil,
             chatProfile: sessionID == nil ? chatProfile : nil,
-            rowProfile: rowProfile
+            rowProfile: rowProfile,
+            ringID: sessionID == nil && chatID != nil ? ringID : nil
         )
     }
 }

@@ -1,8 +1,8 @@
 import Foundation
 
-/// A short train of thought for a finished turn's run of steps, under its
-/// icons on the collapsed line: what Hermes set out to do and why each step
-/// came next, about half a line per tool call. Automatic when switched on
+/// A short account of a finished turn's run of steps, under its icons on
+/// the collapsed line: what those steps did and what each one was for,
+/// about half a line per tool call. Automatic when switched on
 /// (Settings > Chat), or asked from a run's menu (Explain these steps).
 /// Conduit asks Hermes a side question, as `/btw` does: Hermes answers it
 /// from a copy of the live conversation that reuses the prompt cache and
@@ -125,10 +125,10 @@ enum ChatStepSummaries {
     static let questionHead = "Look back at the tool calls you made just before your last reply"
     private static let questionTail = "Reply with the paragraph only."
 
-    /// A retrospective train of thought, not a list of tools or a report
-    /// of results: Hermes answers from the whole conversation, every call's
-    /// arguments and results included, so it can say what it set out to
-    /// do and why each step came next. The reply already gives the results.
+    /// What the steps did and what each was for, not a list of tools or a
+    /// report of results: Hermes answers from the whole conversation, every
+    /// call's arguments and results included, so it can say what it looked
+    /// for and why each step came next. The reply already gives the results.
     static func question(language: String, words: Int) -> String {
         "\(questionHead). \(questionScope) " + questionBody(language: language, words: words)
     }
@@ -138,6 +138,22 @@ enum ChatStepSummaries {
     private static let explainScope = "Tell only this run, nothing that came before or after."
 
     private static func questionBody(language: String, words: Int) -> String {
+        "In \(language), tell the user, looking back, what those steps did and what each one was for: "
+            + "what you were looking for, why each step followed the one before, and where a result led you to try something else. "
+            + "Your reply already gives the results, so mention one only where it changed what you did next. "
+            + "Name the real things you were after (the question, file, page or command), never the tool names: "
+            + "not \"I ran the terminal and used search\", but \"First I checked whether the sandbox was fresh, so…\". "
+            + "One natural, flowing paragraph of at most \(words) words, first person, past tense: "
+            + "no list, headings or preamble, and nothing about how many calls there were. "
+            + "It labels those steps, folded, in the user's chat app. "
+            + questionTail
+    }
+
+    /// The body until 2.5 asked for "the train of thought", which Anthropic's
+    /// models can read as a request for their hidden reasoning and refuse
+    /// with a usage-policy warning (araidai, 2026-11-30). Still recognized,
+    /// so an older device's question stays hidden.
+    private static func questionBodyBefore25(language: String, words: Int) -> String {
         "In \(language), tell the user, looking back, the train of thought that led you through them: "
             + "what you set out to find, why each step came next, and how what you learned changed your course. "
             + "Tell it as one coherent story of intentions, not a report of outcomes: your reply already gives the results, "
@@ -201,9 +217,10 @@ enum ChatStepSummaries {
     }
 
     /// Whether a /btw asked exactly this, or a run's explanation, in
-    /// whichever language and word count it names, or the one-sentence
-    /// question an earlier Conduit asked: its answer, late or replayed, or another device's, is never
-    /// shown as a note.
+    /// whichever language and word count it names, or a question an earlier
+    /// Conduit asked (2.2.1 to 2.4's train of thought, or the one sentence
+    /// before that): its answer, late or replayed, or another device's, is
+    /// never shown as a note.
     static func isQuestion(_ text: String?) -> Bool {
         guard let text else { return false }
         // From the end: an explanation's listed calls come first and may
@@ -212,10 +229,13 @@ enum ChatStepSummaries {
            let lead = text.range(of: "In ", options: .backwards, range: text.startIndex..<tell.lowerBound),
            let words = text[tell.upperBound...].firstMatch(of: #/at most (\d+) words/#),
            let count = Int(words.1) {
-            let body = questionBody(language: String(text[lead.upperBound..<tell.lowerBound]), words: count)
-            if text.hasPrefix(questionHead) { return text == "\(questionHead). \(questionScope) " + body }
-            if text.hasPrefix(explainHead + ":\n") { return text.hasSuffix("\n\(explainScope) " + body) }
-            return false
+            let language = String(text[lead.upperBound..<tell.lowerBound])
+            return [questionBody, questionBodyBefore25].contains { make in
+                let body = make(language, count)
+                if text.hasPrefix(questionHead) { return text == "\(questionHead). \(questionScope) " + body }
+                if text.hasPrefix(explainHead + ":\n") { return text.hasSuffix("\n\(explainScope) " + body) }
+                return false
+            }
         }
         // The question until 2.2.1.
         guard text.hasPrefix("Describe in one short sentence"),

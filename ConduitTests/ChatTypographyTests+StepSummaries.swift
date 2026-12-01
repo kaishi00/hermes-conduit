@@ -71,11 +71,15 @@ extension ChatTypographyTests {
         XCTAssertNil(ChatStepSummaries.cleaned("   "))
     }
 
-    func testTheQuestionAsksForATrainOfThoughtAndIsRecognizable() {
+    func testTheQuestionAsksWhatTheStepsWereForAndIsRecognizable() {
         let question = ChatStepSummaries.question(language: "French", words: 27)
         XCTAssertTrue(question.hasPrefix(ChatStepSummaries.questionHead))
-        XCTAssertTrue(question.contains("In French, tell the user, looking back, the train of thought"))
-        XCTAssertTrue(question.contains("not a report of outcomes"))
+        XCTAssertTrue(question.contains("In French, tell the user, looking back, what those steps did and what each one was for"))
+        XCTAssertTrue(question.contains("Your reply already gives the results"))
+        // Anthropic's models read "train of thought" as a request for their
+        // hidden reasoning and answer with a usage-policy warning.
+        XCTAssertFalse(question.localizedCaseInsensitiveContains("train of thought"))
+        XCTAssertFalse(question.localizedCaseInsensitiveContains("reasoning"))
         XCTAssertTrue(question.contains("Only the calls since the user's last message"))
         XCTAssertTrue(question.contains("at most 27 words"))
         XCTAssertTrue(question.contains("never the tool names"))
@@ -100,6 +104,31 @@ extension ChatTypographyTests {
             + "Reply with the sentence only."
         XCTAssertTrue(ChatStepSummaries.isQuestion(earlier))
         XCTAssertFalse(ChatStepSummaries.isQuestion("Describe in one short sentence what you just did"))
+        // So is the train-of-thought question a device before 2.5 asks.
+        XCTAssertTrue(ChatStepSummaries.isQuestion(Self.questionBefore25(language: "German", words: 18)))
+        XCTAssertTrue(ChatStepSummaries.isQuestion(
+            ChatStepSummaries.explainHead + ":\n1. terminal\n\nTell only this run, nothing that came before or after. "
+                + Self.bodyBefore25(language: "German", words: 36)))
+        XCTAssertFalse(ChatStepSummaries.isQuestion(
+            Self.questionBefore25(language: "German", words: 18).replacingOccurrences(of: "first person", with: "third person")))
+    }
+
+    private static func bodyBefore25(language: String, words: Int) -> String {
+        "In \(language), tell the user, looking back, the train of thought that led you through them: "
+            + "what you set out to find, why each step came next, and how what you learned changed your course. "
+            + "Tell it as one coherent story of intentions, not a report of outcomes: your reply already gives the results, "
+            + "so mention a result only where it changed what you did next. "
+            + "Name the real things you were after (the question, file, page or command), never the tool names: "
+            + "not \"I ran the terminal and used search\", but \"I first wanted to know whether the sandbox was fresh, so…\". "
+            + "One natural, flowing paragraph of at most \(words) words, first person, past tense: "
+            + "no list, headings or preamble, and nothing about how many calls there were. "
+            + "It labels those steps, folded, in the user's chat app. "
+            + "Reply with the paragraph only."
+    }
+
+    private static func questionBefore25(language: String, words: Int) -> String {
+        ChatStepSummaries.questionHead + ". Only the calls since the user's last message: earlier turns are context, not part of this story. "
+            + bodyBefore25(language: language, words: words)
     }
 
     func testAnExplanationCarriesTheRunsCallsAndIsRecognizable() {

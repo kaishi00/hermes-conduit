@@ -105,12 +105,18 @@ struct CronReportCard: View {
     let disclosureID: String
     @Environment(\.chatRowDisclosure) private var disclosure
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Settings > Chat > Scheduled job reports: every report opens in
+    /// full until the reader folds it (issue desktop#785).
+    @AppStorage(CronReportCard.opensInFullKey) private var opensInFull = false
     /// Nil until tapped here: a rebuilt row takes what the reader chose
     /// from `disclosure`.
     @State private var tapped: Bool?
 
+    /// Kept on this device, off by default (Eric, 2026-11-30).
+    static let opensInFullKey = "conduit.chat.cronReportsOpenInFull"
+
     private var expanded: Bool {
-        tapped ?? disclosure?.isExpanded(disclosureID, default: false) ?? false
+        tapped ?? disclosure?.isExpanded(disclosureID, default: opensInFull) ?? opensInFull
     }
 
     var body: some View {
