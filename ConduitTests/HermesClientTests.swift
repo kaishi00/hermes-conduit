@@ -5671,15 +5671,20 @@ extension HermesClientTests {
     func testAHandedOnSocketKeepsItsOpenTime() async throws {
         let (outgoing, socket, transport) = try await connectedForHandOff()
         let openedAt = try XCTUnwrap(outgoing.socketOpenedAt)
+        // Quiet longer than the tolerance below, so a quiet time reset at
+        // the hand-off can't pass for one carried over.
+        try await Task.sleep(for: .seconds(0.8))
         let incoming = makeClient(transport: transport, profile: "work")
         XCTAssertTrue(outgoing.handOffSocket(to: incoming))
         XCTAssertEqual(incoming.socketOpenedAt, openedAt)
-        XCTAssertEqual(incoming.quietInterval, outgoing.quietInterval, accuracy: 0.5, "Quiet since the gateway's last frame, not the switch")
+        XCTAssertGreaterThanOrEqual(incoming.quietInterval, 0.75, "Quiet since the gateway's last frame, not the switch")
         XCTAssertNil(incoming.lastDropDescription)
 
+        let dropped = Gate()
+        incoming.onDisconnected = { dropped.signal() }
         socket.closeCode = .goingAway
         socket.failReceive(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN)))
-        await flushMainActor()
+        try await dropped.wait("the gateway's close to reach the client holding the socket")
         XCTAssertEqual(incoming.lastDropDescription?.hasPrefix("closed by the gateway, code 1001"), true)
         XCTAssertEqual(incoming.socketOpenedAt, openedAt, "The open time outlives the drop, for the drop's report")
         outgoing.disconnect()

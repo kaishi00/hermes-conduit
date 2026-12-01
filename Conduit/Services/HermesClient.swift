@@ -1730,7 +1730,7 @@ final class HermesClient: ObservableObject {
         startKeepalive(for: socket)
         // The gateway's last frame on this socket, not the switch: the
         // keepalive's quiet time and a drop's "nothing heard for" go on
-        // from it.
+        // from it. After startKeepalive, whose reset this replaces.
         lastInboundAt = predecessor.lastInboundAt
         // A receive already waiting on the socket (URLSession's can't be
         // called off) brings its frame here, and this client reads on from
