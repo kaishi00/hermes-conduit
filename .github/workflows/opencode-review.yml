@@ -86,13 +86,8 @@ jobs:
           ALL_REVIEWERS: >-
             [{"reviewer": "DeepSeek, then Beam", "chain": [
                {"name": "DeepSeek V4.1 Flash", "model": "go-custom/deepseek-v4.1-flash", "key": "OPENCODE_GO_API_KEY"},
-               {"name": "DeepSeek V4.1 Flash", "model": "go-custom/deepseek-v4.1-flash", "key": "OPENCODE_GO_API_KEY_2"},
                {"name": "DeepSeek V4.1 Flash", "model": "commandcode/deepseek/deepseek-v4.1-flash", "key": "COMMANDCODE_API_KEY"},
-               {"name": "DeepSeek V4.1 Flash", "model": "commandcode/deepseek/deepseek-v4.1-flash", "key": "COMMANDCODE_API_KEY_2"},
-               {"name": "Beam", "model": "go-custom/beam-free", "key": "OPENCODE_GO_API_KEY"},
-               {"name": "Beam", "model": "go-custom/beam-free", "key": "OPENCODE_GO_API_KEY_2"},
-               {"name": "Beam", "model": "commandcode/reflection/beam:free", "key": "COMMANDCODE_API_KEY"},
-               {"name": "Beam", "model": "commandcode/reflection/beam:free", "key": "COMMANDCODE_API_KEY_2"}]},
+               {"name": "Beam", "model": "go-custom/beam-contributor", "key": "OPENCODE_GO_API_KEY"}]},
              {"reviewer": "GLM-5.3-Flash", "chain": [
                {"name": "GLM-5.3-Flash", "model": "zai-custom/glm-5.3-flash", "key": "ZAI_API_KEY"},
                {"name": "Step 5 Preview", "model": "stepfun/step-5-preview", "key": "STEPFUN_API_KEY"}]}]
@@ -559,9 +554,7 @@ jobs:
           CHAIN_MINUTES: "70"
           REPO_OWNER: ${{ github.repository_owner }}
           OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
-          OPENCODE_GO_API_KEY_2: ${{ secrets.OPENCODE_GO_API_KEY_2 }}
           COMMANDCODE_API_KEY: ${{ secrets.COMMANDCODE_API_KEY }}
-          COMMANDCODE_API_KEY_2: ${{ secrets.COMMANDCODE_API_KEY_2 }}
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
           STEPFUN_API_KEY: ${{ secrets.STEPFUN_API_KEY }}
           # The run's own token: this repo only, the job's permissions above,
@@ -587,7 +580,7 @@ jobs:
             # Only the attempt's own key reaches opencode, under the variable
             # its provider reads in opencode.json.
             declare -A keys
-            for k in OPENCODE_GO_API_KEY OPENCODE_GO_API_KEY_2 COMMANDCODE_API_KEY COMMANDCODE_API_KEY_2 ZAI_API_KEY STEPFUN_API_KEY; do
+            for k in OPENCODE_GO_API_KEY COMMANDCODE_API_KEY ZAI_API_KEY STEPFUN_API_KEY; do
               keys[$k]=${!k:-}
               unset "$k"
             done
