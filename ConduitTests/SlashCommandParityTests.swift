@@ -144,6 +144,40 @@ extension ComposerDraftStoreTests {
         )
     }
 
+    func testMCPReloadThatLeftServersOutNamesThem() {
+        // A reload that applied can still leave servers out (issue 3695).
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "unavailable": .array([.string("airtable"), .string(" notion "), .string("")])
+            ]))),
+            "MCP servers reloaded.\nThese MCP servers didn't connect: airtable, notion"
+        )
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "session": .string("busy"),
+                "unavailable": .array([.string("airtable")])
+            ]))),
+            "MCP servers reloaded. This chat takes the change once its reply finishes.\nThese MCP servers didn't connect: airtable"
+        )
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "message": .string("MCP servers reloaded (1 changed)"),
+                "unavailable": .array([.string("airtable")])
+            ]))),
+            "MCP servers reloaded (1 changed)\nThese MCP servers didn't connect: airtable"
+        )
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "unavailable": .array([])
+            ]))),
+            "MCP servers reloaded."
+        )
+    }
+
     func testMCPReloadThatConnectedNothingNamesTheServers() {
         let refusal = RpcError(
             code: 4001,
