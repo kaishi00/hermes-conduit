@@ -1153,10 +1153,10 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.content), ["Hi"], "the chat on screen drops its notes too, so leaving it saves none")
     }
 
-    /// Delete Saved Chats drops the notes of a chat followed after it was
-    /// left too: its copy is saved again when its reply settles, and would
-    /// carry them back (#3703's review).
-    func testDeleteSavedChatsDropsAFollowedChatsNotes() {
+    /// Delete Saved Chats stops following a chat left with its reply still
+    /// coming, so the reply's end can't save its copy, and its notes, again
+    /// (#3703's review).
+    func testDeleteSavedChatsStopsFollowingLeftChats() {
         let harness = makeHarness()
         let appState = harness.appState
         let state = ChatState()
@@ -1170,7 +1170,7 @@ final class AppStateChatResumeTests: XCTestCase {
         )]
 
         appState.deleteSavedChats()
-        XCTAssertEqual(state.messages.map(\.id), ["row-1"])
+        XCTAssertTrue(appState.backgroundChats.isEmpty)
     }
 
     /// A note whose command ended after its chat left the screen (a

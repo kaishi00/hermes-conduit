@@ -763,6 +763,8 @@ extension AppState {
         // the messages currently loaded in memory.
         offlineChatCache.removeSavedChats()
         keptBotChatCopies.removeAll()
+        // Chats followed after they were left stop being followed, so their
+        // reply's end saves no copy, and none of their notes, again.
         forgetLeftBackfilledTranscripts(dashboardID: nil)
         TranscriptImageCache.purge()
         TranscriptPictureMemory.forgetAll()
@@ -775,11 +777,6 @@ extension AppState {
         defaults.removeObject(forKey: localChatNoteCacheKey)
         if messages.contains(where: Self.isLocalNote) {
             messages.removeAll(where: Self.isLocalNote)
-        }
-        // And the chats followed after they were left, whose copies are
-        // saved again when their reply settles.
-        for chat in backgroundChats where chat.state.messages.contains(where: Self.isLocalNote) {
-            chat.state.messages.removeAll(where: Self.isLocalNote)
         }
         if connection == nil, let copy = offlineChatPresentation {
             // Until this launch's sign-in goes through, the copy is what keeps
