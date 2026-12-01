@@ -7,6 +7,7 @@ enum NotificationCategories {
     static func register(center: UNUserNotificationCenter = .current()) {
         center.setNotificationCategories([
             HermesCallNotifications.category(), HermesCallNotifications.missedCategory(), PulseNotifications.category(),
+            ApprovalNotifications.category(showingCommand: true), ApprovalNotifications.category(showingCommand: false),
             ChatReplyNotifications.category()
         ])
     }
@@ -69,5 +70,25 @@ extension PulseNotifications {
         let gateway = userInfo[retryGatewayKey] as? String
         guard dashboard != nil || gateway != nil else { return nil }
         return PulseQuietTarget(dashboardID: dashboard, gatewayID: gateway)
+    }
+}
+
+extension ApprovalNotifications {
+    /// An approval push's category (issue 3548): Approve (once, after the
+    /// phone is unlocked) only when the push shows the command; Reject and
+    /// Review always. Approve and Reject are answered in the background
+    /// (ConduitAppDelegate); Review opens the approval as a tap does.
+    static func category(showingCommand: Bool) -> UNNotificationCategory {
+        let approve = UNNotificationAction(identifier: approveActionIdentifier, title: AppLocalization.string("Approve"),
+                                           options: [.authenticationRequired])
+        let reject = UNNotificationAction(identifier: rejectActionIdentifier, title: AppLocalization.string("Reject"),
+                                          options: [.destructive])
+        let review = UNNotificationAction(identifier: reviewActionIdentifier, title: AppLocalization.string("Review"),
+                                          options: [.foreground])
+        return UNNotificationCategory(
+            identifier: showingCommand ? categoryIdentifier : rejectOnlyCategoryIdentifier,
+            actions: showingCommand ? [approve, reject, review] : [reject, review],
+            intentIdentifiers: [], options: []
+        )
     }
 }

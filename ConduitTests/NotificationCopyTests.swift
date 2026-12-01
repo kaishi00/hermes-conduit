@@ -199,6 +199,88 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertNil(PulseNotifications.retryTarget(PulseNotifications.retryRequest(target: nil).content.userInfo))
     }
 
+    func testApprovalPushesOfferApproveOnlyForACommandTheyShow() {
+        // Issue 3548 (Eric, 2026-11-30): never approve what wasn't shown.
+        let command = "rm -rf build"
+        let sha = ApprovalNotifications.commandSHA(command)
+        // As the plugin names it (events.command_sha).
+        XCTAssertEqual(sha, "17f69ae2697b61fda85f4efef12aad45a1bb7dda951b5dacf0132eb76e0807be")
+        let sealed: [String: Any] = ["kind": "approval", "session_key": "sk-1", "description": "Clear the cache",
+                                     "choices": ["once", "deny"], "push_answers": true,
+                                     "command": command, "command_sha": sha]
+        let category = { (decision: [String: Any]?, verified: Bool, previews: Bool) in
+            ApprovalNotifications.category(type: "approval.needed", decision: decision, verified: verified, showsPreviews: previews)
+        }
+        XCTAssertEqual(category(sealed, true, true), ApprovalNotifications.categoryIdentifier)
+        // Below Full previews, or not sealed: the command isn't shown.
+        XCTAssertEqual(category(sealed, true, false), ApprovalNotifications.rejectOnlyCategoryIdentifier)
+        XCTAssertEqual(category(sealed, false, true), ApprovalNotifications.rejectOnlyCategoryIdentifier)
+        // A command its sha doesn't name is no command.
+        var forged = sealed
+        forged["command"] = "rm -rf /"
+        XCTAssertNil(ApprovalNotifications.shownCommand(forged))
+        XCTAssertEqual(category(forged, true, true), ApprovalNotifications.rejectOnlyCategoryIdentifier)
+        var bare = sealed
+        bare.removeValue(forKey: "command")
+        XCTAssertEqual(category(bare, true, true), ApprovalNotifications.rejectOnlyCategoryIdentifier)
+        // A plugin that takes no answer, or another push: no buttons.
+        var older = sealed
+        older.removeValue(forKey: "push_answers")
+        XCTAssertNil(category(older, true, true))
+        XCTAssertNil(ApprovalNotifications.category(type: "input.needed", decision: sealed, verified: true, showsPreviews: true))
+        XCTAssertNil(category(nil, true, true))
+        XCTAssertEqual(ApprovalNotifications.body(description: "Clear the cache", command: command), "Clear the cache\n\nrm -rf build")
+
+        // Approve asks for the phone to be unlocked and runs in the background; Review opens Conduit.
+        let shown = ApprovalNotifications.category(showingCommand: true)
+        XCTAssertEqual(shown.identifier, ApprovalNotifications.categoryIdentifier)
+        XCTAssertEqual(shown.actions.map(\.identifier), [ApprovalNotifications.approveActionIdentifier,
+                                                         ApprovalNotifications.rejectActionIdentifier,
+                                                         ApprovalNotifications.reviewActionIdentifier])
+        XCTAssertEqual(shown.actions.map(\.title), ["Approve", "Reject", "Review"])
+        XCTAssertTrue(shown.actions[0].options.contains(.authenticationRequired))
+        XCTAssertFalse(shown.actions[0].options.contains(.foreground))
+        XCTAssertTrue(shown.actions[1].options.contains(.destructive))
+        XCTAssertTrue(shown.actions[2].options.contains(.foreground))
+        XCTAssertEqual(ApprovalNotifications.category(showingCommand: false).actions.map(\.identifier),
+                       [ApprovalNotifications.rejectActionIdentifier, ApprovalNotifications.reviewActionIdentifier])
+    }
+
+    func testAnApprovalAnswerThatDidNotGoSaysWhyAndOpensThePush() {
+        let target = ApprovalAnswerTarget(dashboardID: nil, gatewayID: "gw", profile: "work", sessionID: "sk-1", commandSHA: "ab")
+        XCTAssertEqual(target.body(approve: true) as NSDictionary, ["session_id": "sk-1", "choice": "once", "command_sha": "ab"])
+        let reject = ApprovalAnswerTarget(dashboardID: nil, gatewayID: nil, profile: nil, sessionID: "sk-1", commandSHA: nil)
+        XCTAssertEqual(reject.body(approve: false) as NSDictionary, ["session_id": "sk-1", "choice": "deny"])
+
+        XCTAssertEqual(ApprovalAnswerOutcome.from(["ok": true, "status": "answered", "choice": "once"]), .answered)
+        XCTAssertEqual(ApprovalAnswerOutcome.from(["status": "not_waiting"]), .notWaiting)
+        XCTAssertEqual(ApprovalAnswerOutcome.from(["status": "too_late"]), .notWaiting)
+        XCTAssertEqual(ApprovalAnswerOutcome.from(["status": "changed"]), .changed)
+        XCTAssertEqual(ApprovalAnswerOutcome.from(["status": "refused"]), .failed)
+        XCTAssertEqual(ApprovalAnswerOutcome.from(["status": "unconfirmed"]), .failed)
+        XCTAssertEqual(ApprovalAnswerOutcome.from([:]), .failed)
+
+        let push: [AnyHashable: Any] = ["aps": ["alert": "x"], "conduit": ["type": "approval.needed"]]
+        XCTAssertNil(ApprovalNotifications.notSentRequest(.answered, approve: true, sessionID: "sk-1", push: push))
+        let failed = ApprovalNotifications.notSentRequest(.failed, approve: true, sessionID: "sk-1", push: push)
+        XCTAssertEqual(failed?.content.title, "Not approved")
+        XCTAssertEqual(failed?.content.body, "Conduit couldn't reach Hermes in time. Tap to answer it in the chat.")
+        XCTAssertNil(failed?.trigger)
+        XCTAssertEqual((failed.flatMap { ApprovalNotifications.notSentPush($0.content.userInfo) }?["conduit"] as? [String: String])?["type"],
+                       "approval.needed")
+        let changed = ApprovalNotifications.notSentRequest(.changed, approve: false, sessionID: "sk-1", push: push)
+        XCTAssertEqual(changed?.content.title, "Not rejected")
+        XCTAssertEqual(changed?.content.body, "Hermes is waiting on another command now. Tap to review it.")
+        // One per chat.
+        XCTAssertEqual(changed?.identifier, failed?.identifier)
+        XCTAssertNotEqual(ApprovalNotifications.notSentIdentifier(sessionID: "sk-2"), failed?.identifier)
+        XCTAssertEqual(ApprovalNotifications.notSentRequest(.notWaiting, approve: true, sessionID: nil, push: push)?.content.body,
+                       "Hermes wasn't waiting on it any more. Tap to open the chat.")
+        // One that never left the phone doesn't blame the connection.
+        XCTAssertEqual(ApprovalNotifications.notSentRequest(.unavailable, approve: true, sessionID: nil, push: push)?.content.body,
+                       "Conduit couldn't answer it from the notification. Tap to answer it in the chat.")
+    }
+
     func testUnlabelledPushKeepsTheHostText() {
         // An older plugin, or a title that is content (a tool's prompt).
         let preview = NotificationCopy.preview(["title": "Head to the airport", "body": "Tap Go."])

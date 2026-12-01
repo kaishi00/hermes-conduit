@@ -48,10 +48,18 @@ final class NotificationService: UNNotificationServiceExtension {
             keysProvisioned: NotificationSharedSettings.keysProvisioned
         ) {
         case .legacy:
+            let routing = NotificationE2E.plaintextRouting(userInfo)
+            // Reject and Review on an approval: a plaintext push never
+            // carries the command Approve would need (issue 3548).
+            if let category = ApprovalNotifications.category(
+                type: type, decision: routing["decision"] as? [String: Any], verified: false, showsPreviews: false
+            ) {
+                content.categoryIdentifier = category
+            }
             // A keyless pairing's room push keeps one per room too (issue
             // 2064), noted like a verified one: the note only clears, and
             // replaces only another keyless push of the room.
-            let note = ReadChatHint.note(NotificationE2E.plaintextRouting(userInfo), plaintext: true)
+            let note = ReadChatHint.note(routing, plaintext: true)
             if let thread = ReadChatHint.roomThread(note) {
                 content.userInfo[ReadChatHint.userInfoKey] = note
                 // A lookup that stalls still delivers it as a keyless push
@@ -102,6 +110,20 @@ final class NotificationService: UNNotificationServiceExtension {
                 if let subtitle = names.subtitle { content.subtitle = subtitle }
             }
             content.userInfo[ReadChatHint.userInfoKey] = note
+            // Approve (with the command under the text) or Reject on an
+            // approval, where its plugin takes the answer (issue 3548):
+            // Approve only for a command Full previews shows.
+            let decision = verified.content["decision"] as? [String: Any]
+            if let category = ApprovalNotifications.category(
+                type: verified.type, decision: decision, verified: true,
+                showsPreviews: NotificationSharedSettings.showPreviews
+            ) {
+                content.categoryIdentifier = category
+                if category == ApprovalNotifications.categoryIdentifier,
+                   let shown = ApprovalNotifications.shownCommand(decision) {
+                    content.body = ApprovalNotifications.body(description: content.body, command: shown.command)
+                }
+            }
             // Quiet for today on a Pulse push, where its plugin takes it.
             if PulseNotifications.offersQuietToday(
                 titleLabel: verified.content["title_label"] as? String,
