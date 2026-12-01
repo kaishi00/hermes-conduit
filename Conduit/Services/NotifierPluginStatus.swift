@@ -61,6 +61,12 @@ struct NotifierPluginStatus: Equatable {
         /// it signs sessions with a key made per dashboard process (plugin
         /// 0.193.6+). The sign-in screen says why it asks again.
         var signInEndsOnRestart = false
+        /// Why it couldn't save a secret (`sign_in_ends_on_restart_reason`,
+        /// notifier issue 3662's half): "env" when the
+        /// HERMES_DASHBOARD_BASIC_AUTH_SECRET Hermes uses over config.yaml is
+        /// set but unusable, "unsaved" for anything else. Nil from an older
+        /// plugin, or when sign-ins don't end.
+        var signInEndsOnRestartReason: String?
     }
 
     /// The plugin version this Conduit build was made against: the least it
@@ -369,7 +375,10 @@ struct NotifierPluginStatus: Equatable {
             bootID: response["boot_id"] as? String,
             roomChatsKept: response["room_chats_kept"] as? Bool == true,
             degraded: degraded(from: response),
-            signInEndsOnRestart: response["sign_in_ends_on_restart"] as? Bool == true
+            signInEndsOnRestart: response["sign_in_ends_on_restart"] as? Bool == true,
+            signInEndsOnRestartReason: response["sign_in_ends_on_restart"] as? Bool == true
+                ? (response["sign_in_ends_on_restart_reason"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                : nil
         )
     }
 
@@ -411,8 +420,23 @@ struct NotifierPluginStatus: Equatable {
             return (defaults.stringArray(forKey: signInEndsOnRestartKey) ?? []).contains(dashboardID.uuidString)
         }
 
-        static func remember(signInEndsOnRestart: Bool, for dashboardID: UUID?, in defaults: UserDefaults) {
+        static let signInEndsOnRestartReasonKey = "notifierPluginSignInEndsOnRestartReason"
+
+        /// Why, as the plugin last said with it (`Runtime.signInEndsOnRestartReason`),
+        /// kept the same way: by dashboard, only while sign-ins end.
+        static func signInEndsOnRestartReason(for dashboardID: UUID?, in defaults: UserDefaults) -> String? {
+            guard let dashboardID, signInEndsOnRestart(for: dashboardID, in: defaults) else { return nil }
+            return (defaults.dictionary(forKey: signInEndsOnRestartReasonKey) as? [String: String])?[dashboardID.uuidString]
+        }
+
+        static func remember(signInEndsOnRestart: Bool, reason: String? = nil, for dashboardID: UUID?, in defaults: UserDefaults) {
             guard let dashboardID else { return }
+            var reasons = defaults.dictionary(forKey: signInEndsOnRestartReasonKey) as? [String: String] ?? [:]
+            let keptReason = signInEndsOnRestart ? reason : nil
+            if reasons[dashboardID.uuidString] != keptReason {
+                reasons[dashboardID.uuidString] = keptReason
+                defaults.set(reasons, forKey: signInEndsOnRestartReasonKey)
+            }
             var all = defaults.stringArray(forKey: signInEndsOnRestartKey) ?? []
             guard all.contains(dashboardID.uuidString) != signInEndsOnRestart else { return }
             if signInEndsOnRestart {

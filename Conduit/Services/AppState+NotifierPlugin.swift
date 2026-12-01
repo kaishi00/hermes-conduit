@@ -119,7 +119,10 @@ extension AppState {
         next.runtime = runtime
         if let runtime {
             NotifierPluginStatus.Remembered.remember(
-                signInEndsOnRestart: runtime.signInEndsOnRestart, for: activeDashboardID, in: defaults
+                signInEndsOnRestart: runtime.signInEndsOnRestart,
+                reason: runtime.signInEndsOnRestartReason,
+                for: activeDashboardID,
+                in: defaults
             )
         }
         next.managedBy = NotifierPluginStatus.managedBy(
@@ -176,7 +179,10 @@ extension AppState {
         next.runtime = NotifierPluginStatus.runtime(from: json)
         if let runtime = next.runtime {
             NotifierPluginStatus.Remembered.remember(
-                signInEndsOnRestart: runtime.signInEndsOnRestart, for: activeDashboardID, in: defaults
+                signInEndsOnRestart: runtime.signInEndsOnRestart,
+                reason: runtime.signInEndsOnRestartReason,
+                for: activeDashboardID,
+                in: defaults
             )
         }
         next.managedBy = NotifierPluginStatus.managedBy(from: json)
