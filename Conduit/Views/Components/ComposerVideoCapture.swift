@@ -5,7 +5,7 @@
 //  A video recorded with the composer's Camera, attached without saving it
 //  to the photo library. It's staged like a picked video (a file end to
 //  end, sent through `file.attach` with an `@file:` line), within the
-//  attachment size limit: the camera records at 720p for no longer than
+//  attachment size limit: the camera records at high quality for no longer than
 //  the limit allows once compressed, and a recording over the limit goes
 //  as a smaller copy, as Messages sends one.
 //
@@ -15,9 +15,11 @@ import UIKit
 import UniformTypeIdentifiers
 
 enum ComposerVideoCapture {
-    /// What the camera records at: sharp enough to read text and screens,
-    /// and a short clip fits the default limit as it is.
-    static let recordingQuality: UIImagePickerController.QualityType = .type1280x720
+    /// What the camera records at: its best, so a short clip, or any clip
+    /// under a raised limit, goes as sharp as it was filmed. Longer ones
+    /// go as the Medium Quality copy below. (The picker has no plain
+    /// 720p, only an I-frame 720p meant for editing, with far larger files.)
+    static let recordingQuality: UIImagePickerController.QualityType = .typeHigh
     /// The system camera's own default.
     static let longestRecording: TimeInterval = 10 * 60
     /// No limit leaves less than this.
@@ -63,7 +65,8 @@ enum ComposerVideoCapture {
         }
         let smaller = await compressedCopy(of: url)
         try? FileManager.default.removeItem(at: url)
-        guard let smaller else { return .failed(name) }
+        // Known to be over the limit, a copy that failed leaves it too large.
+        guard let smaller else { return size == nil ? .failed(name) : .tooLarge(name) }
         let smallerName = AttachmentTypePolicy.filename(suggested: nil, type: .mpeg4Movie)
         // Still over the limit, it's named as too large and removed.
         return AttachmentStaging.finishStaging(fileAt: smaller, name: smallerName, type: .mpeg4Movie, limitMegabytes: limitMegabytes)

@@ -84,13 +84,13 @@ extension ComposerAttachmentPolicyTests {
     }
 
     /// Over the limit it's compressed; a file no reader takes can't be,
-    /// and is named as one that couldn't be prepared, its copy removed.
+    /// and is named as too large, its copy removed.
     func testARecordingOverTheLimitThatCantBeCompressedIsLeftOut() async throws {
         let recorded = try AttachmentStaging.destination(for: "video.mov")
         try Data(repeating: 7, count: 2 * 1024 * 1024).write(to: recorded)
         let outcome = await ComposerVideoCapture.stage(recordingAt: recorded, limitMegabytes: 1)
-        guard case .failed(let name) = outcome else {
-            return XCTFail("expected a failed video, got \(outcome)")
+        guard case .tooLarge(let name) = outcome else {
+            return XCTFail("expected a too-large video, got \(outcome)")
         }
         XCTAssertEqual(name, "video.mov")
         XCTAssertFalse(FileManager.default.fileExists(atPath: recorded.path))
