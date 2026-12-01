@@ -359,6 +359,11 @@ struct GroupRoomComposer: View {
         if isUploading {
             notice(AppLocalization.string("Uploading files…", table: .rooms), color: .secondary)
         }
+        if draft.hasPrefix("/") {
+            // Nothing runs a slash command in a room, so none is suggested;
+            // say so rather than let it look like one (issue 3657).
+            notice(AppLocalization.string("Rooms don’t run slash commands, so this goes to the bots as written.", table: .rooms), color: .secondary)
+        }
         if appState.pendingRoomMessage != nil, !appState.activeRoomSendInFlight {
             // The pending row owns the composer; say why Send is off
             // instead of leaving a silently disabled button.
