@@ -471,9 +471,15 @@ struct V2ProfileStrip: View {
         return { move(key, onto: target) }
     }
 
-    /// A chip's drag and drop, while the row arranges.
+    /// A chip's drag and drop, while the row arranges. A drop whose text
+    /// is read late (its drag let go of the item) lands only on the
+    /// dashboard it started on, so it never rewrites another's order.
     private func dragging<Picture: View>(_ key: String, picture: Picture) -> ProfileChipDrag<some View> {
-        ProfileChipDrag(key: key, enabled: arranges, onDrop: { move($0, onto: key) }) {
+        let dashboard = appState.activeDashboardID
+        return ProfileChipDrag(key: key, enabled: arranges, onDrop: { dragged in
+            guard appState.activeDashboardID == dashboard else { return }
+            move(dragged, onto: key)
+        }) {
             // A drag preview is drawn outside the view's environment: the
             // picture gets AppState handed in (BotPortraitDrag's build 248).
             picture.environmentObject(appState)
@@ -494,7 +500,8 @@ struct V2ProfileStrip: View {
         let bot = bot(profile, in: dashboardID)
         let model = bot?.model?.trimmingCharacters(in: .whitespacesAndNewlines)
         return ProfileChipMenuItems(
-            name: bot?.displayLabel ?? appState.profileDisplayName(profile),
+            // Another dashboard's main profile goes by its own name there.
+            name: bot?.displayLabel ?? dashboardID.map { appState.farBotName(profile, on: $0) } ?? appState.profileDisplayName(profile),
             model: model?.isEmpty == false ? model : nil,
             onOverview: bot.map { bot -> () -> Void in { showOverview(bot, in: dashboardID) } },
             onMoveEarlier: step(key, by: -1),
