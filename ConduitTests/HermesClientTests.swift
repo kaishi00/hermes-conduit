@@ -2161,6 +2161,37 @@ final class HermesClientTests: XCTestCase {
         authority.disconnect()
     }
 
+    /// Desktop issue 987: `hermes dashboard`'s `reload.mcp` contract has no
+    /// `profile` and refuses the key, so a chat on another profile sends it
+    /// without one there; the listener takes the session's profile.
+    func testReloadMCPNamesNoProfileOnTheDashboardButDoesOnTheListener() async throws {
+        let (dashboard, dashboardSocket) = try await connectedClientForServerRequests(profile: "analyst")
+        try await advertise(dashboardSocket, result: [:])
+        XCTAssertFalse(dashboard.speaksSessionAuthority)
+        let before = dashboardSocket.sentTexts.count
+        let reload = Task { try await dashboard.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
+        let params = try await answerRequest(
+            on: dashboardSocket, after: before, method: "reload.mcp", result: ["status": "reloaded"]
+        )
+        _ = try await reload.value
+        XCTAssertEqual(params["session_id"] as? String, "runtime-1")
+        XCTAssertEqual(params["confirm"] as? Bool, true)
+        XCTAssertEqual(params["always"] as? Bool, true)
+        XCTAssertNil(params["profile"], "hermes dashboard refuses profile on reload.mcp")
+        dashboard.disconnect()
+
+        let (listener, listenerSocket) = try await authorityClient(profile: "analyst")
+        let sent = listenerSocket.sentTexts.count
+        let listenerReload = Task { try await listener.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
+        let listenerParams = try await answerRequest(
+            on: listenerSocket, after: sent, method: "reload.mcp", result: ["status": "reloaded"]
+        )
+        _ = try await listenerReload.value
+        XCTAssertEqual(listenerParams["profile"] as? String, "analyst", "the listener takes the session's profile")
+        XCTAssertNil(listenerParams["always"], "the listener refuses always")
+        listener.disconnect()
+    }
+
     func testAuthorityPromptCarriesASubmissionIDAndSteersNameTheTurn() async throws {
         let (client, socket) = try await authorityClient()
 

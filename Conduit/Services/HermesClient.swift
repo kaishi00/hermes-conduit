@@ -5125,11 +5125,18 @@ final class HermesClient: ObservableObject {
     /// `confirm` it may only ask (`confirm_required`, with what to send).
     /// `always` (`hermes dashboard` only; the gateway's listener refuses
     /// the key) also turns off approvals.mcp_reload_confirm.
+    /// `hermes dashboard`'s contract for `reload.mcp` has no `profile`
+    /// (Hermes 0.23.5 refuses it, "profile: Extra inputs are not
+    /// permitted", desktop issue 987) and its reload reaches every
+    /// profile's chats anyway, so there it goes unscoped; the listener
+    /// takes the session's profile.
     func reloadMCP(sessionId: String, confirm: Bool, always: Bool) async throws -> MCPReloadOutcome {
         var params: [String: Any] = ["session_id": sessionId]
         if confirm { params["confirm"] = true }
         if always, !speaksSessionAuthority { params["always"] = true }
-        let result = try await rpc("reload.mcp", params: params, timeout: Self.mcpReloadTimeout)
+        let result = try await rpc(
+            "reload.mcp", params: params, timeout: Self.mcpReloadTimeout, scoped: speaksSessionAuthority
+        )
         return MCPReloadOutcome(from: result)
     }
 
