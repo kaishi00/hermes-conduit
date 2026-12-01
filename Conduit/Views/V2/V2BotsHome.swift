@@ -1887,6 +1887,7 @@ struct BotOverviewSheet: View {
 
     enum Section: Hashable {
         case work
+        case holds
         case artifacts
     }
 
@@ -1923,7 +1924,16 @@ struct BotOverviewSheet: View {
                    chats: appState.botLiveChats(profile, leavingOut: snapshot?.knownSessionIDs ?? []))
     }
 
-    private var shown: Section { showsWork ? section : .artifacts }
+    /// Its Holds in the bot directory, where the plugin keeps one.
+    private var showsHolds: Bool { appState.servesBotDirectory(on: farDashboardID) }
+
+    /// The overview's sections here: Work and Holds where the plugin keeps
+    /// them, Artifacts always.
+    private var sections: [Section] {
+        (showsWork ? [.work] : []) + (showsHolds ? [.holds] : []) + [.artifacts]
+    }
+
+    private var shown: Section { sections.contains(section) ? section : sections[0] }
 
     var body: some View {
         NavigationStack {
@@ -1942,11 +1952,12 @@ struct BotOverviewSheet: View {
                 .padding(.top, 6)
                 // Without Work's picker under it, the artifacts' search
                 // field comes next: room between them.
-                .padding(.bottom, showsWork ? 0 : 12)
+                .padding(.bottom, sections.count > 1 ? 0 : 12)
                 .accessibilityIdentifier("botOverview.chat")
-                if showsWork {
-                    Picker(AppLocalization.string("Overview", table: .bots), selection: $section) {
-                        Text(AppLocalization.string("Work")).tag(Section.work)
+                if sections.count > 1 {
+                    Picker(AppLocalization.string("Overview", table: .bots), selection: Binding(get: { shown }, set: { section = $0 })) {
+                        if showsWork { Text(AppLocalization.string("Work")).tag(Section.work) }
+                        if showsHolds { Text(AppLocalization.string("Holds", table: .bots)).tag(Section.holds) }
                         Text(AppLocalization.string("Artifacts")).tag(Section.artifacts)
                     }
                     .pickerStyle(.segmented)
@@ -1957,6 +1968,8 @@ struct BotOverviewSheet: View {
                 switch shown {
                 case .work:
                     BotWorkPanel(work: work, profile: profile, farDashboardID: farDashboardID, onClose: onClose, showsHeader: false, onWillOpen: onWillOpenWork)
+                case .holds:
+                    BotHoldsList(profile: profile, botName: botName, farDashboardID: farDashboardID)
                 case .artifacts:
                     BotArtifactsList(profile: profile, farDashboardID: farDashboardID, willShowInChat: onClose)
                 }
