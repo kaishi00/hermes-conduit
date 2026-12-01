@@ -35,6 +35,9 @@ struct GroupChatView: View {
     /// The ended room someone else hosts whose Delete, from the menu,
     /// waits for its confirmation.
     @State private var copyPendingDelete: RoomCopy?
+    /// A Duo half open as a laptop: the bar under the transcript fills the
+    /// half under the crease (ChatFoldDeck).
+    @State private var foldDeck: ChatFoldDeck?
     @State private var showingInfo = false
     @State private var choosingPicture: GroupRoomPictureRequest?
     @State private var showingSettings = false
@@ -86,6 +89,8 @@ struct GroupChatView: View {
                 }
             }
         }
+        // On the room's whole area, where the bar is anchored.
+        .readsChatFoldDeck($foldDeck)
         .animation(.easeInOut(duration: 0.2), value: appState.minimisedLiveVoice)
         // Each bot's color, for its name, bubble, tags and "To" chip.
         .environment(\.groupMemberTints, appState.readingRoomRuntime { appState.groupMemberTints(members) })
@@ -155,6 +160,9 @@ struct GroupChatView: View {
                 GroupRoomComposer(members: members)
             }
         }
+        // A Duo half open as a laptop: the approvals and the composer
+        // under the crease, the transcript above it (issue 3593).
+        .chatFoldDeck(foldDeck)
     }
 
     /// A pill per member under the title, with how its turn went: the

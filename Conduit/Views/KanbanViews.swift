@@ -665,6 +665,14 @@ struct KanbanView: View {
     /// A would otherwise sit on top of B. Board selection within the same
     /// server does NOT dismiss them (their data is server-global), and
     /// ordinary board polling never changes this key.
+    /// Another board or server: no lane carries over, and a fold's scroll
+    /// still waiting (foldScrollToken) doesn't land on it.
+    private func clearLanes() {
+        scrolledColumn = nil
+        tappedColumn = nil
+        foldScrollToken += 1
+    }
+
     private var serverIdentityKey: String {
         "\(String(describing: bridgeIdentity))|\(appState.dashboardTicketBridge?.baseURL ?? "")|\(appState.activeDashboardID?.uuidString ?? "")"
     }
@@ -962,8 +970,14 @@ struct KanbanView: View {
             pendingBoardArchive = nil
             nudgeNoticeState.invalidateOnContextChange()
             exitSelectionMode()
+            clearLanes()
             // The new one's kept board, before the next frame.
             configureStore()
+        }
+        // Another board: no lane carries over. Here, not on the board
+        // itself, which isn't up while the next board loads.
+        .onChange(of: store.resolvedSelectedBoardSlug) { _, _ in
+            clearLanes()
         }
         // V3C: the authoritative board keeps polling during selection mode;
         // prune ghost selections against it (never transfer by index).
@@ -1222,18 +1236,6 @@ struct KanbanView: View {
                 // the pages' first lanes: keep the one that holds this lane.
                 scrolledColumn = anchor
             }
-        }
-        // Another board or server: no lane carries over, and a fold's
-        // scroll still waiting (foldScrollToken) doesn't land on it.
-        .onChange(of: store.resolvedSelectedBoardSlug) { _, _ in
-            scrolledColumn = nil
-            tappedColumn = nil
-            foldScrollToken += 1
-        }
-        .onChange(of: serverIdentityKey) { _, _ in
-            scrolledColumn = nil
-            tappedColumn = nil
-            foldScrollToken += 1
         }
         .overlay(alignment: .top) {
             if !store.isSelectedSnapshotLoaded, store.errorMessage == nil {

@@ -119,3 +119,87 @@ extension View {
         }
     }
 }
+
+/// A chat's lower half while a Duo is half open as a laptop (issue 3593,
+/// mockups D and E1): the transcript keeps above the crease, and the bar
+/// under it (the waiting card, the docks and the composer) fills from the
+/// crease down, so no row scrolls through the fold and nothing a finger
+/// uses sits on it. With the keyboard up there's no room under the crease
+/// and the chat lays out as it always did, the composer above the keyboard.
+struct ChatFoldDeck: Equatable {
+    /// The crease and the margins iOS keeps clear around it.
+    let crease: CGFloat
+    /// From the crease's bottom edge to the view's.
+    let lower: CGFloat
+
+    /// The bar's height: from the crease's top edge down.
+    var height: CGFloat { crease + lower }
+
+    /// Under this much room below the crease (the keyboard up, a fold near
+    /// the bottom edge) the chat keeps its usual layout.
+    static let minimumLower: CGFloat = 160
+    /// Nor when the transcript would get less than this above it.
+    static let minimumUpper: CGFloat = 200
+
+    /// The deck for a view `height` tall that `fold` crosses (in that
+    /// view's coordinates); nil unless it's half open as a laptop with room
+    /// either side.
+    static func make(height: CGFloat, fold: WindowFold?) -> ChatFoldDeck? {
+        guard let fold, fold.splitsTopAndBottom else { return nil }
+        let upper = fold.frame.minY.rounded(.down)
+        let lower = (height - fold.frame.maxY).rounded(.down)
+        guard upper >= minimumUpper, lower >= minimumLower else { return nil }
+        return ChatFoldDeck(crease: height - upper - lower, lower: lower)
+    }
+}
+
+extension View {
+    /// Keeps `deck` set to this view's ChatFoldDeck: a chat reads it on its
+    /// whole area, the bar's anchored at that area's bottom.
+    func readsChatFoldDeck(_ deck: Binding<ChatFoldDeck?>) -> some View {
+        background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onChange(of: ChatFoldDeck.make(height: proxy.size.height, fold: WindowFold.reading(proxy)), initial: true) { _, made in
+                        if deck.wrappedValue != made { deck.wrappedValue = made }
+                    }
+            }
+        }
+    }
+
+    /// A chat's bottom bar standing as the deck under a laptop's crease:
+    /// the crease's line over it, the bar's own content at the bottom, and
+    /// an opaque ground the whole way, so the transcript neither shows nor
+    /// takes a tap under it. Without a deck, the bar as it is.
+    func chatFoldDeck(_ deck: ChatFoldDeck?) -> some View {
+        modifier(ChatFoldDeckFrame(deck: deck))
+    }
+}
+
+private struct ChatFoldDeckFrame: ViewModifier {
+    let deck: ChatFoldDeck?
+
+    func body(content: Content) -> some View {
+        if let deck {
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(height: 1)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: max(1, deck.crease))
+                    .accessibilityHidden(true)
+                content
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .frame(height: deck.height, alignment: .top)
+            .background {
+                Rectangle()
+                    .fill(.background)
+                    .ignoresSafeArea(edges: [.bottom, .horizontal])
+            }
+            .contentShape(Rectangle())
+        } else {
+            content
+        }
+    }
+}

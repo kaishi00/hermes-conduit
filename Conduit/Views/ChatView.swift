@@ -33,6 +33,9 @@ struct ChatView: View {
     /// V2: the composer floats over the transcript, which scrolls on under
     /// it and fades, instead of ending at a hard edge above it.
     @Environment(\.v2ComposerRests) private var composerFloats
+    /// A Duo half open as a laptop: the bar under the transcript fills the
+    /// half under the crease (issue 3593, mockups D and E1).
+    @State private var foldDeck: ChatFoldDeck?
     /// Owns the viewport: follows the latest message, holds the reader's
     /// place while browsing, restores saved positions (#1533). It reads and
     /// sets the transcript's collection view directly (TranscriptView), so
@@ -325,6 +328,13 @@ struct ChatView: View {
     @ViewBuilder
     private var bottomBar: some View {
         VStack(spacing: 0) {
+            // Under a laptop's crease, the card the turn waits on comes
+            // first, under the crease, with Approve and Deny in reach
+            // (mockup D); the docks and the composer keep to the bottom.
+            if foldDeck != nil {
+                foldDeckCard
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
             // A live call swiped down keeps running; its bar sits here
             // (in V2, not while someone types in the composer). Beside the
             // list it stays while typing too: the list leaves its own bar
@@ -385,6 +395,8 @@ struct ChatView: View {
             // shows, not for every redraw of this view.
             ComposerBarGate(appState: appState).equatable()
         }
+        .chatFoldDeck(foldDeck)
+        .animation(ConduitMotion.ease(reduceMotion: composerReduceMotion), value: cardInDeckID)
         // ⌘. stops the reply, as the composer's Stop does, a draft in the
         // field or not. Only the chat on screen: a hidden tab keeps its
         // screens mounted, split Settings covers the chat without taking it
@@ -397,6 +409,28 @@ struct ChatView: View {
                 .frame(width: 0, height: 0)
                 .opacity(0)
                 .accessibilityHidden(true)
+        }
+    }
+
+    /// The card the turn waits on, drawn in the deck under a laptop's
+    /// crease (its row in the transcript says so): nil without a deck.
+    private var cardInDeckID: String? {
+        foldDeck == nil ? nil : appState.pendingClarifyMessageID
+    }
+
+    /// That card, scrolling on its own when it's taller than the room
+    /// over the docks.
+    @ViewBuilder
+    private var foldDeckCard: some View {
+        if let id = cardInDeckID, let message = appState.messages.last(where: { $0.id == id }) {
+            ScrollView {
+                ChatWaitingCard(message: message)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .id(id)
+            .transition(.opacity)
         }
     }
 
@@ -487,6 +521,8 @@ struct ChatView: View {
                 bottomBar
             }
         }
+        // On the chat's whole area, where the bar is anchored.
+        .readsChatFoldDeck($foldDeck)
         .v2EdgeBar(.bottom) {
             if composerFloats {
                 bottomBar
@@ -641,6 +677,9 @@ struct ChatView: View {
             )
             .ignoresSafeArea()
         }
+        // The card drawn in the deck under a laptop's crease: its row
+        // says where it went.
+        .transformEnvironment(\.chatRowState) { $0.cardInDeck = cardInDeckID }
         .onReceive(rowDisclosure.groupToggles.$revision) { stepToggleRevision = $0 }
         .onReceive(appState.liveTurn.$shape) { liveShape = $0 }
         // Inside the pinned replies' inset: before iOS 26 the transcript's
@@ -1593,14 +1632,18 @@ struct MessageBubble: View, Equatable {
             } else {
                 ToolCard(message: message)
             }
-        case .clarify:
-            ClarifyCard(message: message)
-        case .approval:
-            ApprovalCard(message: message)
-        case .inputPrompt:
-            InputPromptCard(message: message)
-        case .connection:
-            ConnectionCard(message: message)
+        case .clarify, .approval, .inputPrompt, .connection:
+            if rowState.cardInDeck == message.id {
+                // Drawn in the deck under a laptop's crease.
+                ChatCardInDeckNote()
+            } else {
+                switch message.role {
+                case .clarify: ClarifyCard(message: message)
+                case .approval: ApprovalCard(message: message)
+                case .inputPrompt: InputPromptCard(message: message)
+                default: ConnectionCard(message: message)
+                }
+            }
         case .system:
             // A call card finds its call through AppState: this redraws it
             // when the links change.
@@ -4238,6 +4281,19 @@ enum ClarifyCardLayout {
         case .singleQuestion: return false
         case .batch: return true
         }
+    }
+}
+
+/// A waiting card's row while the card is in the deck under a Duo's
+/// crease, half open as a laptop (ChatFoldDeck): one line saying where it
+/// is, so it isn't drawn twice.
+struct ChatCardInDeckNote: View {
+    var body: some View {
+        Label(AppLocalization.string("Waiting on you below", table: .chat), systemImage: "arrow.down.circle")
+            .scaledFont(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
     }
 }
 

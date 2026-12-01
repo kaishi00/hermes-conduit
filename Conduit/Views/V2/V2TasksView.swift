@@ -37,7 +37,8 @@ struct V2TasksView: View {
     /// How far a page slides: the pages' own width.
     @State private var pageWidth: CGFloat = 0
     /// Where an iPhone Duo's fold crosses the page: half open as a book the
-    /// control stays in the leading half, clear of the crease (issue 3593).
+    /// control and the Scheduled list stay in the leading half, clear of
+    /// the crease (issue 3593).
     @State private var fold: WindowFold?
 
     /// Half open as a book, the width beyond the leading half: the
