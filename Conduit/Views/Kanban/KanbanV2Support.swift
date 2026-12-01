@@ -817,6 +817,16 @@ struct KanbanFoldBoardLayout: Equatable {
         return shown.contains(tappedIndex) ? tapped : scrolled
     }
 
+    /// Where the board scrolls after folding or opening flat: the lane the
+    /// jump bar marked before (on the old layout's page, `oldPerPage`),
+    /// on the new layout's page as a book or itself flat. Nil before any
+    /// scroll.
+    static func laneAfterFold(tapped: String?, scrolled: String?, oldPerPage: Int?,
+                              new layout: KanbanFoldBoardLayout?, in names: [String]) -> String? {
+        guard let lane = markedLane(tapped: tapped, scrolled: scrolled, perPage: oldPerPage, in: names) else { return nil }
+        return layout?.anchor(for: lane, in: names) ?? lane
+    }
+
     /// Half open as a book, the lane a new task goes in: the tapped lane
     /// if it shows and takes new tasks, else the first on the page in view
     /// that does, else the page's first (which falls back to To Do). Nil

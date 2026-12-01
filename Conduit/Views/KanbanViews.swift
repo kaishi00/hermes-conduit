@@ -435,6 +435,10 @@ struct KanbanView: View {
     /// The lane whose chip was tapped last: half open as a book the board
     /// scrolls to its page, and the chip stays marked while that page shows.
     @State private var tappedColumn: String?
+    /// Bumped by a fold change and a chip tap: the scroll a fold change
+    /// puts off until its new scroll view is up lands only if neither came
+    /// after it.
+    @State private var foldScrollToken = 0
     /// Permanent deletion from a card is a TWO-STEP action (V2): BOTH card
     /// entry points (ellipsis menu and context menu) stage the task here
     /// TOGETHER WITH the loaded board/server context that staged it, and
@@ -1192,14 +1196,16 @@ struct KanbanView: View {
         .onChange(of: layout?.book?.perPage) { old, _ in
             // The board's scroll view is a new one after the change, which
             // starts at its leading edge: scroll it to the lane once it's up.
-            let names = columns.map(\.name)
-            guard let lane = KanbanFoldBoardLayout.markedLane(
-                tapped: tappedColumn, scrolled: scrolledColumn, perPage: old, in: names
+            guard let target = KanbanFoldBoardLayout.laneAfterFold(
+                tapped: tappedColumn, scrolled: scrolledColumn, oldPerPage: old,
+                new: layout, in: columns.map(\.name)
             ) else { return }
-            let target = layout?.anchor(for: lane, in: names) ?? lane
+            foldScrollToken += 1
+            let token = foldScrollToken
             scrolledColumn = nil
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(60))
+                guard token == foldScrollToken else { return }
                 scrolledColumn = target
             }
         }
@@ -1215,7 +1221,14 @@ struct KanbanView: View {
                 scrolledColumn = anchor
             }
         }
-        .onChange(of: store.resolvedSelectedBoardSlug) { _, _ in scrolledColumn = nil }
+        .onChange(of: store.resolvedSelectedBoardSlug) { _, _ in
+            scrolledColumn = nil
+            tappedColumn = nil
+        }
+        .onChange(of: serverIdentityKey) { _, _ in
+            scrolledColumn = nil
+            tappedColumn = nil
+        }
         .overlay(alignment: .top) {
             if !store.isSelectedSnapshotLoaded, store.errorMessage == nil {
                 Label("Loading \(store.selectedBoardMetadata?.name ?? store.resolvedSelectedBoardSlug)…", systemImage: "hourglass")
@@ -1264,6 +1277,7 @@ struct KanbanView: View {
         let tint = KanbanStatusPresentation.forStatus(summary.status).tint
         return Button {
             tappedColumn = summary.status
+            foldScrollToken += 1
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
                 scrolledColumn = foldLayout?.anchor(for: summary.status, in: visibleColumns.map(\.name)) ?? summary.status
             }

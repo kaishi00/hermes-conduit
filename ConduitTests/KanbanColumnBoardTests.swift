@@ -278,6 +278,20 @@ final class KanbanFoldBoardLayoutTests: XCTestCase {
         XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: nil, scrolled: "ready", perPage: 4, in: lanes), "ready")
     }
 
+    func testFoldingKeepsTheMarkedLaneInView() throws {
+        let book = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: WindowFold(frame: crease, isActive: true), columnCount: 8))
+        let flat = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: WindowFold(frame: crease, isActive: false), columnCount: 8))
+        // Book to flat: page 2 with Done tapped scrolls to Done itself.
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: "done", scrolled: "running", oldPerPage: 4, new: flat, in: lanes), "done")
+        // Book to flat, nothing tapped on the page: the page's first lane.
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: "todo", scrolled: "running", oldPerPage: 4, new: flat, in: lanes), "running")
+        // Flat to book: the lane scrolled to turns to the page that holds it.
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: nil, scrolled: "blocked", oldPerPage: nil, new: book, in: lanes), "running")
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: "ready", scrolled: "ready", oldPerPage: nil, new: book, in: lanes), "triage")
+        // Never scrolled: nothing to keep.
+        XCTAssertNil(KanbanFoldBoardLayout.laneAfterFold(tapped: nil, scrolled: nil, oldPerPage: 4, new: flat, in: lanes))
+    }
+
     func testABooksNewTaskLandsOnThePageInView() throws {
         let book = WindowFold(frame: crease, isActive: true)
         let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 8))

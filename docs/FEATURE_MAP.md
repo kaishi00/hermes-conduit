@@ -1107,7 +1107,7 @@ Settings captions and README (none describe the split layout)
 - The fold: `Conduit/Views/Components/WindowFold.swift` (WindowFold: reading, sideBySideHalves, splitsSideBySide, splitsTopAndBottom; V2FoldCrease; V2ChatPanelWantsFoldHalfKey)
 - The columns: `Conduit/Views/V2/V2Shell.swift` (sizedTabs' fold, V2SplitLayout.ListColumn's fold, crease, isSetAside and meetsAtFold, V2ShellContext's listBesideByFold and foldHalves, splitColumns, the capsule bar's overlay in tabs)
 - A screen reading the fold itself: `Conduit/Views/Components/WindowFold.swift` (View.readsWindowFold)
-- The Tasks board: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanFoldBoardLayout: make, fitting, pages, anchor, markedLane, newTaskLane), `Conduit/Views/KanbanViews.swift` (columnBoard, bookPage, foldLayout, bookTrailingInset, tappedColumn, boardColumn's width), `Conduit/Views/V2/V2TasksView.swift` (the segmented control's trailing padding)
+- The Tasks board: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanFoldBoardLayout: make, fitting, pages, anchor, markedLane, laneAfterFold, newTaskLane), `Conduit/Views/KanbanViews.swift` (columnBoard, bookPage, foldLayout, bookTrailingInset, tappedColumn, foldScrollToken, boardColumn's width), `Conduit/Views/V2/V2TasksView.swift` (the segmented control's trailing padding)
 - The chat's panels: `Conduit/Views/V2/V2ConversationScreen.swift` (foldHalves, fitsSidePanel, panelHasRoom, sidePanelWidth, wantsFoldHalf, chatColumnWidth, titleFoldShift, toolbarItems' list toggle and title)
 - Tests: `ConduitTests/V2SplitLayoutTests.swift` (testAFoldHalfOpenAsABookSplitsTheWindowInTwoHalves, testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged), `ConduitTests/KanbanColumnBoardTests.swift` (KanbanFoldBoardLayoutTests)
 
