@@ -5665,6 +5665,26 @@ extension HermesClientTests {
         )
     }
 
+    /// A socket handed on at a profile switch keeps its own open time, so a
+    /// later drop says how long the socket lived, not how long since the
+    /// switch (#3634's reviews); the next client starts with no drop cause.
+    func testAHandedOnSocketKeepsItsOpenTime() async throws {
+        let (outgoing, socket, transport) = try await connectedForHandOff()
+        let openedAt = try XCTUnwrap(outgoing.socketOpenedAt)
+        let incoming = makeClient(transport: transport, profile: "work")
+        XCTAssertTrue(outgoing.handOffSocket(to: incoming))
+        XCTAssertEqual(incoming.socketOpenedAt, openedAt)
+        XCTAssertNil(incoming.lastDropDescription)
+
+        socket.closeCode = .goingAway
+        socket.failReceive(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN)))
+        await flushMainActor()
+        XCTAssertEqual(incoming.lastDropDescription?.hasPrefix("closed by the gateway, code 1001"), true)
+        XCTAssertEqual(incoming.socketOpenedAt, openedAt, "The open time outlives the drop, for the drop's report")
+        outgoing.disconnect()
+        incoming.disconnect()
+    }
+
     func testAHeldSilenceMarkerStaysHeldAcrossASocketHandOff() async throws {
         // Issue 2700: a reply held while it could still be [SILENT] goes on
         // being held on the client the socket goes to.
