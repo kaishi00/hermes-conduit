@@ -18,7 +18,7 @@
             "reasoningEffort": "high"
           }
         },
-        "beam-free": {
+        "beam-contributor": {
           "name": "Beam",
           "interleaved": {
             "field": "reasoning_content"
@@ -34,8 +34,7 @@
         "apiKey": "{env:COMMANDCODE_API_KEY}"
       },
       "whitelist": [
-        "deepseek/deepseek-v4.1-flash",
-        "reflection/beam:free"
+        "deepseek/deepseek-v4.1-flash"
       ],
       "models": {
         "deepseek/deepseek-v4.1-flash": {
@@ -45,12 +44,6 @@
           },
           "options": {
             "reasoningEffort": "high"
-          }
-        },
-        "reflection/beam:free": {
-          "name": "Beam",
-          "interleaved": {
-            "field": "reasoning_content"
           }
         }
       }

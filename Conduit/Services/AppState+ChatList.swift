@@ -748,9 +748,14 @@ extension AppState {
         leaveComposerSends(dashboardID: dashboardID, keepingWordsOnTheirWay: keepingWordsOnTheirWay)
     }
 
+    /// One of the chat's own notes Conduit drew (`slash-`), never a row of Hermes'.
+    static func isLocalNote(_ message: ChatMessage) -> Bool {
+        message.role == .system && message.id.hasPrefix("slash-")
+    }
+
     /// Settings' Delete Saved Chats: every dashboard's saved Chats lists,
-    /// conversation copies, kept pictures and the answers its screens last
-    /// showed, on this phone. The chat in use and its picture reads carry
+    /// conversation copies, kept pictures, the chats' command notes and the
+    /// answers its screens last showed, on this phone. The chat in use and its picture reads carry
     /// on; the list is saved again once Hermes next sends it.
     func deleteSavedChats() {
         // Pending messages are the user's words, including those parked
@@ -764,6 +769,13 @@ extension AppState {
         HTMLPreviewDocuments.shared.removeAll()
         // The summaries describing runs of steps go with the chats.
         forgetStepSummaries(scopePrefix: nil)
+        // So do the chats' own notes (what commands printed), which Hermes
+        // never stores (issue 3696), the chat on screen's included: left
+        // there, leaving it would save them into its copies again.
+        defaults.removeObject(forKey: localChatNoteCacheKey)
+        if messages.contains(where: Self.isLocalNote) {
+            messages.removeAll(where: Self.isLocalNote)
+        }
         if connection == nil, let copy = offlineChatPresentation {
             // Until this launch's sign-in goes through, the copy is what keeps
             // the app and its Retry up: it stays, with nothing saved in it.

@@ -64,7 +64,7 @@ printf '%s' "$PROMPT" > "$FAKE/prompt"
 # Each attempt must start with opencode's "fork" remote gone.
 [ -e "$FAKE/no-fork-remote" ] || echo "stale fork remote" >> "$FAKE/stale"
 rm -f "$FAKE/no-fork-remote"
-for k in OPENCODE_GO_API_KEY_2 COMMANDCODE_API_KEY_2; do
+for k in OPENCODE_GO_API_KEY COMMANDCODE_API_KEY ZAI_API_KEY STEPFUN_API_KEY; do
   [ "$k" = "$var" ] || [ -z "${!k:-}" ] || echo "leak $k" >> "$FAKE/log"
 done
 what=$(awk -v m="$MODEL" -v k="$key" '$1 == m && $2 == k { w = $3 } END { print w ? w : "ok" }' "$FAKE/runs")
@@ -109,8 +109,7 @@ exit 0
 
 RESTORE = ["remote remove fork", "checkout -q -f --detach trusted-sha", "clean -q -ffdx"]
 
-KEYS = {"OPENCODE_GO_API_KEY": "go1", "OPENCODE_GO_API_KEY_2": "go2",
-        "COMMANDCODE_API_KEY": "cc1", "COMMANDCODE_API_KEY_2": "cc2", "ZAI_API_KEY": "zai",
+KEYS = {"OPENCODE_GO_API_KEY": "go1", "COMMANDCODE_API_KEY": "cc1", "ZAI_API_KEY": "zai",
         "STEPFUN_API_KEY": "step"}
 
 
@@ -220,7 +219,7 @@ class ReviewChainTests(unittest.TestCase):
     def test_each_attempt_drops_the_fork_remote_first(self):
         # opencode adds a "fork" remote on a fork's PR and fails if it's there,
         # so a fallback after a failed attempt must start without it (#1924).
-        run, log, out = self.run_chain(codes=[("go1", 429)], runs=[("go-custom/deepseek-v4.1-flash", "go2", "fail")])
+        run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "fail")])
         self.assertEqual(len(self.reviews(log)), 2, log)
         self.assertEqual(self.git_calls, ["rev-parse HEAD"] + RESTORE * 2)
         self.assertFalse(os.path.exists(os.path.join(self.fake_dir, "stale")),
@@ -237,10 +236,10 @@ class ReviewChainTests(unittest.TestCase):
         run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "tamper")])
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"],
-                                             ["go-custom/deepseek-v4.1-flash", "go2"]])
+                                             ["commandcode/deepseek/deepseek-v4.1-flash", "cc1"]])
         self.assertFalse(os.path.exists(os.path.join(self.fake_dir, "stale")), "an attempt ran on the PR's files")
         self.assertEqual(self.urls(), ["go1 https://opencode.ai/zen/go/v1/chat/completions",
-                                       "go2 https://opencode.ai/zen/go/v1/chat/completions"])
+                                       "cc1 https://api.commandcode.ai/provider/v1/chat/completions"])
 
     def test_no_attempt_runs_when_the_checkout_cant_be_restored(self):
         run, log, out = self.run_chain(no_restore=True)
@@ -262,7 +261,7 @@ class ReviewChainTests(unittest.TestCase):
         run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "locked")])
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"],
-                                             ["go-custom/deepseek-v4.1-flash", "go2"]])
+                                             ["commandcode/deepseek/deepseek-v4.1-flash", "cc1"]])
         self.assertFalse(os.path.exists(os.path.join(self.fake_dir, "stale")), "stale fork remote or checkout")
 
     def test_no_attempt_runs_without_the_checked_out_commit(self):
@@ -291,35 +290,34 @@ class ReviewChainTests(unittest.TestCase):
             host = re.match(r"https://([^/]+)/", provider["options"]["baseURL"]).group(1)
             self.assertIn(host, hosts, name)
 
-    def test_limited_keys_fall_through_to_command_code_then_beam(self):
-        run, log, out = self.run_chain(codes=[("go1", 429), ("go2", 429)])
+    def test_limited_keys_fall_through_to_command_code(self):
+        run, log, out = self.run_chain(codes=[("go1", 429)])
         self.assertEqual(self.reviews(log), [["commandcode/deepseek/deepseek-v4.1-flash", "cc1"]])
         self.assertIn("probe cc1 deepseek/deepseek-v4.1-flash", log)
 
-        run, log, out = self.run_chain(codes=[("go1", 429), ("go2", 429), ("cc1", 402), ("cc2", 429)])
+        run, log, out = self.run_chain(codes=[("go1", 429), ("cc1", 402)])
         self.assertEqual(run.returncode, 1, run.stdout)
         self.assertEqual(self.reviews(log), [])
 
     def test_unset_keys_are_skipped(self):
-        run, log, out = self.run_chain(codes=[("go1", 429)], unset=["OPENCODE_GO_API_KEY_2", "COMMANDCODE_API_KEY_2"])
+        run, log, out = self.run_chain(unset=["OPENCODE_GO_API_KEY"])
         self.assertEqual(self.reviews(log), [["commandcode/deepseek/deepseek-v4.1-flash", "cc1"]])
-        self.assertIn("OPENCODE_GO_API_KEY_2 isn't set", run.stdout)
+        self.assertIn("OPENCODE_GO_API_KEY isn't set", run.stdout)
 
     def test_failed_reviews_fall_through_to_beam(self):
         run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "fail"),
-                                             ("go-custom/deepseek-v4.1-flash", "go2", "fail"),
-                                             ("commandcode/deepseek/deepseek-v4.1-flash", "cc1", "fail"),
-                                             ("commandcode/deepseek/deepseek-v4.1-flash", "cc2", "fail")])
+                                             ("commandcode/deepseek/deepseek-v4.1-flash", "cc1", "fail")])
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertEqual(self.reviews(log)[-1], ["go-custom/beam-free", "go1"])
-        self.assertEqual(len(self.reviews(log)), 5)
+        self.assertEqual(self.reviews(log)[-1], ["go-custom/beam-contributor", "go1"])
+        self.assertEqual(len(self.reviews(log)), 3)
         self.assertIn("Review by Beam.", log[-1])
-        self.assertEqual(out["model"], "go-custom/beam-free")
+        self.assertEqual(out["model"], "go-custom/beam-contributor")
 
     def test_a_slow_model_skips_its_other_keys(self):
         run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "hang")])
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"], ["go-custom/beam-free", "go1"]])
+        self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"],
+                                             ["go-custom/beam-contributor", "go1"]])
         self.assertIn("trying the next model", run.stdout)
 
     def test_a_limit_hit_mid_review_tries_the_next_key(self):
@@ -327,14 +325,14 @@ class ReviewChainTests(unittest.TestCase):
                                        runs=[("go-custom/deepseek-v4.1-flash", "go1", "hang")])
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"],
-                                             ["go-custom/deepseek-v4.1-flash", "go2"]])
+                                             ["commandcode/deepseek/deepseek-v4.1-flash", "cc1"]])
         self.assertIn("trying the next key", run.stdout)
 
     def test_the_chain_stops_when_its_time_is_up(self):
         # Every review hangs and every key then refuses, so each pair would
         # run; 0.05 minutes (3 s) fits one 2 s review and a 1 s remainder,
         # which is too short to start another.
-        run, log, out = self.run_chain(codes=[("go1", "later"), ("go2", "later")], chain_minutes="0.05",
+        run, log, out = self.run_chain(codes=[("go1", "later"), ("cc1", "later")], chain_minutes="0.05",
                                        runs=[("go-custom/deepseek-v4.1-flash", "go1", "hang")])
         self.assertEqual(run.returncode, 1, run.stdout)
         self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go1"]])
@@ -342,11 +340,9 @@ class ReviewChainTests(unittest.TestCase):
 
     def test_each_fallback_is_labelled_with_its_own_model(self):
         run, log, out = self.run_chain(runs=[("go-custom/deepseek-v4.1-flash", "go1", "fail"),
-                                             ("go-custom/deepseek-v4.1-flash", "go2", "fail"),
-                                             ("commandcode/deepseek/deepseek-v4.1-flash", "cc1", "fail"),
-                                             ("commandcode/deepseek/deepseek-v4.1-flash", "cc2", "fail")])
+                                             ("commandcode/deepseek/deepseek-v4.1-flash", "cc1", "fail")])
         labels = [line.split("label: ", 1)[1] for line in log if line.startswith("review ")]
-        self.assertEqual(labels, ["Review by DeepSeek V4.1 Flash."] * 4 + ["Review by Beam."])
+        self.assertEqual(labels, ["Review by DeepSeek V4.1 Flash."] * 2 + ["Review by Beam."])
 
     def test_the_last_model_isnt_cut_short(self):
         # Step 5 Preview is the gate chain's last model, so nothing would
@@ -359,7 +355,7 @@ class ReviewChainTests(unittest.TestCase):
 
     def test_only_the_attempts_key_reaches_opencode(self):
         run, log, out = self.run_chain(codes=[("go1", 429)])
-        self.assertEqual(self.reviews(log), [["go-custom/deepseek-v4.1-flash", "go2"]])
+        self.assertEqual(self.reviews(log), [["commandcode/deepseek/deepseek-v4.1-flash", "cc1"]])
         self.assertFalse([line for line in log if line.startswith("leak ")], log)
 
     def test_glm_reviews_when_it_can(self):
