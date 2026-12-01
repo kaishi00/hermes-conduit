@@ -144,6 +144,15 @@ struct ChatFoldDeck: Equatable {
     /// The deck for a view `height` tall that `fold` crosses (in that
     /// view's coordinates); nil unless it's half open as a laptop with room
     /// either side.
+    /// Held like a laptop with the transcript's room above the crease,
+    /// whether or not the keyboard leaves room for a deck under it: a card
+    /// shown in the deck stays in the bar while the keyboard is up, so a
+    /// field in it keeps its focus and its draft.
+    static func isLaptop(fold: WindowFold?) -> Bool {
+        guard let fold, fold.splitsTopAndBottom else { return false }
+        return fold.frame.minY.rounded(.down) >= minimumUpper
+    }
+
     static func make(height: CGFloat, fold: WindowFold?) -> ChatFoldDeck? {
         guard let fold, fold.splitsTopAndBottom else { return nil }
         let upper = fold.frame.minY.rounded(.down)
@@ -156,12 +165,17 @@ struct ChatFoldDeck: Equatable {
 extension View {
     /// Keeps `deck` set to this view's ChatFoldDeck: a chat reads it on its
     /// whole area, the bar's anchored at that area's bottom.
-    func readsChatFoldDeck(_ deck: Binding<ChatFoldDeck?>) -> some View {
+    /// `laptop`: ChatFoldDeck.isLaptop, with or without room for the deck.
+    func readsChatFoldDeck(_ deck: Binding<ChatFoldDeck?>, laptop: Binding<Bool>) -> some View {
         background {
             GeometryReader { proxy in
+                let fold = WindowFold.reading(proxy)
                 Color.clear
-                    .onChange(of: ChatFoldDeck.make(height: proxy.size.height, fold: WindowFold.reading(proxy)), initial: true) { _, made in
+                    .onChange(of: ChatFoldDeck.make(height: proxy.size.height, fold: fold), initial: true) { _, made in
                         if deck.wrappedValue != made { deck.wrappedValue = made }
+                    }
+                    .onChange(of: ChatFoldDeck.isLaptop(fold: fold), initial: true) { _, isLaptop in
+                        if laptop.wrappedValue != isLaptop { laptop.wrappedValue = isLaptop }
                     }
             }
         }

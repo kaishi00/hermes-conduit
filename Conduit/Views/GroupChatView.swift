@@ -38,6 +38,9 @@ struct GroupChatView: View {
     /// A Duo half open as a laptop: the bar under the transcript fills the
     /// half under the crease (ChatFoldDeck).
     @State private var foldDeck: ChatFoldDeck?
+    /// Held like a laptop: a lone approval scrolls as several do, so it
+    /// and the composer fit the deck.
+    @State private var foldLaptop = false
     @State private var showingInfo = false
     @State private var choosingPicture: GroupRoomPictureRequest?
     @State private var showingSettings = false
@@ -90,7 +93,7 @@ struct GroupChatView: View {
             }
         }
         // On the room's whole area, where the bar is anchored.
-        .readsChatFoldDeck($foldDeck)
+        .readsChatFoldDeck($foldDeck, laptop: $foldLaptop)
         .animation(.easeInOut(duration: 0.2), value: appState.minimisedLiveVoice)
         // Each bot's color, for its name, bubble, tags and "To" chip.
         .environment(\.groupMemberTints, appState.readingRoomRuntime { appState.groupMemberTints(members) })
@@ -497,13 +500,16 @@ struct GroupChatView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            if approvals.count == 1 {
+            if approvals.count == 1, !foldLaptop {
                 cards
             } else {
                 // Several members waiting at once scroll in a bounded strip,
-                // so the transcript and composer keep their room.
+                // so the transcript and composer keep their room. In the
+                // deck under a laptop's crease, a lone one too, in the room
+                // over the composer.
                 ScrollView { cards }
-                    .frame(maxHeight: 300)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: foldDeck == nil ? 300 : .infinity)
             }
         }
     }

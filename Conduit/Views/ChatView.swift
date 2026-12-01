@@ -36,6 +36,12 @@ struct ChatView: View {
     /// A Duo half open as a laptop: the bar under the transcript fills the
     /// half under the crease (issue 3593, mockups D and E1).
     @State private var foldDeck: ChatFoldDeck?
+    /// Held like a laptop, the deck up or the keyboard over it.
+    @State private var foldLaptop = false
+    /// The card in the bar's height, so out of the deck it takes its own
+    /// height, up to `cardOutOfDeckMaximum`, and scrolls past that.
+    @State private var deckCardHeight: CGFloat = 0
+    private static let cardOutOfDeckMaximum: CGFloat = 200
     /// Owns the viewport: follows the latest message, holds the reader's
     /// place while browsing, restores saved positions (#1533). It reads and
     /// sets the transcript's collection view directly (TranscriptView), so
@@ -331,9 +337,9 @@ struct ChatView: View {
             // Under a laptop's crease, the card the turn waits on comes
             // first, under the crease, with Approve and Deny in reach
             // (mockup D); the docks and the composer keep to the bottom.
-            if foldDeck != nil {
+            if cardInDeckID != nil {
                 foldDeckCard
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    .frame(maxHeight: foldDeck == nil ? nil : .infinity, alignment: .top)
             }
             // A live call swiped down keeps running; its bar sits here
             // (in V2, not while someone types in the composer). Beside the
@@ -414,8 +420,12 @@ struct ChatView: View {
 
     /// The card the turn waits on, drawn in the deck under a laptop's
     /// crease (its row in the transcript says so): nil without a deck.
+    /// Held like a laptop it stays in the bar while the keyboard is up and
+    /// the deck down, over the composer: a field in it (a question's own
+    /// answer, an input request, Tell Hermes what to do instead) keeps its
+    /// focus and draft as the keyboard comes up.
     private var cardInDeckID: String? {
-        foldDeck == nil ? nil : appState.pendingClarifyMessageID
+        foldLaptop ? appState.pendingClarifyMessageID : nil
     }
 
     /// That card, scrolling on its own when it's taller than the room
@@ -423,12 +433,17 @@ struct ChatView: View {
     @ViewBuilder
     private var foldDeckCard: some View {
         if let id = cardInDeckID, let message = appState.messages.last(where: { $0.id == id }) {
+            // One structure in the deck or out of it, so the card keeps
+            // its identity: in the deck it takes the room over the docks,
+            // out of it its own height, scrolling past the maximum.
             ScrollView {
                 ChatWaitingCard(message: message)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { deckCardHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
+            .frame(height: foldDeck == nil ? min(deckCardHeight, Self.cardOutOfDeckMaximum) : nil)
             .id(id)
             .transition(.opacity)
         }
@@ -529,7 +544,7 @@ struct ChatView: View {
         // Outside the bar, on the chat's whole area, where the bar is
         // anchored: inside it the area shrinks as the deck grows, and the
         // deck found no room under the crease and took itself down.
-        .readsChatFoldDeck($foldDeck)
+        .readsChatFoldDeck($foldDeck, laptop: $foldLaptop)
         .onPreferenceChange(V2ComposerTypingKey.self) { typing in
             withAnimation(ConduitMotion.ease(reduceMotion: composerReduceMotion)) {
                 composerTyping = typing

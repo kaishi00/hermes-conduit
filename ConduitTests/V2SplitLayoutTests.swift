@@ -521,6 +521,10 @@ extension SidebarLayoutTests {
         // The keyboard up: the chat ends at its top, a few points under the
         // crease, so the chat keeps its usual layout.
         XCTAssertNil(ChatFoldDeck.make(height: 506, fold: laptop))
+        // Still held like a laptop, so a card shown in the deck stays in
+        // the bar, over the composer, with its focus.
+        XCTAssertTrue(ChatFoldDeck.isLaptop(fold: laptop))
+        XCTAssertFalse(ChatFoldDeck.isLaptop(fold: WindowFold(frame: laptop.frame, isActive: false)))
         // Fully open, held like a book, or no fold: no deck.
         XCTAssertNil(ChatFoldDeck.make(height: 880, fold: WindowFold(frame: laptop.frame, isActive: false)))
         XCTAssertNil(ChatFoldDeck.make(height: 880, fold: WindowFold(frame: CGRect(x: 456, y: 0, width: 20, height: 669), isActive: true)))
@@ -528,6 +532,7 @@ extension SidebarLayoutTests {
         // A crease near the chat's top leaves the transcript too little.
         let high = WindowFold(frame: CGRect(x: 0, y: 120, width: 669, height: 41), isActive: true)
         XCTAssertNil(ChatFoldDeck.make(height: 880, fold: high))
+        XCTAssertFalse(ChatFoldDeck.isLaptop(fold: high))
     }
 
     func testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged() {
