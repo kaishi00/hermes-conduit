@@ -242,6 +242,9 @@ struct ChatDeckWorkRow: View {
             }
             .padding(.horizontal, 16)
         }
+        // A horizontal scroll takes the height it's offered: only its chips',
+        // so the waiting card above keeps the deck's room.
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, items.isEmpty ? 0 : 6)
         .frame(height: items.isEmpty ? 0 : nil)
         .accessibilityHidden(items.isEmpty)
