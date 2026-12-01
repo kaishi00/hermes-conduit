@@ -5886,15 +5886,20 @@ struct MCPReloadOutcome: Equatable {
     var needsConfirmation: Bool
     /// Hermes' own words, when it sent some.
     var message: String?
+    /// The listener held back this chat's change while a turn runs or
+    /// waits (`session: busy`); the chat takes it once the turn ends.
+    var deferredForChat = false
 
-    init(needsConfirmation: Bool, message: String?) {
+    init(needsConfirmation: Bool, message: String?, deferredForChat: Bool = false) {
         self.needsConfirmation = needsConfirmation
         self.message = message
+        self.deferredForChat = deferredForChat
     }
 
     init(from codable: AnyCodable) {
         let object = codable.objectValue ?? [:]
         needsConfirmation = object["status"]?.stringValue == "confirm_required"
+        deferredForChat = object["session"]?.stringValue == "busy"
         let text = object["message"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         message = (text?.isEmpty ?? true) ? nil : text
     }

@@ -130,6 +130,11 @@ extension ComposerDraftStoreTests {
         XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: true, message: dashboard)), dashboard)
         XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: true, message: nil)), "Send /reload-mcp now to reload.")
         XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: false, message: nil)), "MCP servers reloaded.")
+        // The listener holds back a chat's change while its reply runs (desktop issue 987).
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object(["status": .string("reloaded"), "session": .string("busy")]))),
+            "MCP servers reloaded. This chat takes the change once its reply finishes."
+        )
         XCTAssertEqual(
             AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
                 "status": .string("reloaded"),
