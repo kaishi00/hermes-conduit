@@ -648,6 +648,7 @@ struct ConduitApp: App {
                 case .failed:
                     // The open already said why it can't; another try would
                     // only say it again.
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     notifications.clearPendingTarget(target)
                     if target.call != nil {
                         HermesNativeCalls.shared.routedAnswerFailed(target)
@@ -660,6 +661,7 @@ struct ConduitApp: App {
                     // The user went somewhere while it opened: the screen is
                     // theirs, so it isn't tried again (issue 3587).
                     appState.discardNotificationRouteFailure(for: target)
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     notifications.clearPendingTarget(target)
                 }
             }
