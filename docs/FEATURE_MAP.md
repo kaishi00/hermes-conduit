@@ -8469,7 +8469,7 @@ renames, moves and deletes from a heading's right-click menu, synced as
 - Another combined dashboard's chats can't be filed, from their row or their open chat's menus.
 - Hermes Desktop has no chat categories, so a chat filed in Conduit shows unfiled there.
 
-**Checked:** 2026-12-01, #PRNUM (added; issue 3658, with desktop#989)
+**Checked:** 2026-12-01, #3691 (added; issue 3658, with desktop#989)
 
 ## Done chats
 
