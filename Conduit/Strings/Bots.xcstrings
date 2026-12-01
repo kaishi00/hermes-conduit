@@ -56019,84 +56019,84 @@
         }
       }
     },
-    "What %@ told the bot directory it has, keeps or can get, so your other bots know to ask it. Only titles and where things are, never their contents." : {
+    "What %@ told the bot directory it has, keeps or can get, so your other bots know to ask it. Only titles, short descriptions and where things are, never their contents." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Was %@ im Bot-Verzeichnis angegeben hat, dass es hat, pflegt oder besorgen kann, damit deine anderen Bots wissen, dass sie es fragen können. Nur Titel und Orte, nie Inhalte."
+            "value" : "Was %@ im Bot-Verzeichnis angegeben hat, dass es hat, pflegt oder besorgen kann, damit deine anderen Bots wissen, dass sie es fragen können. Nur Titel, kurze Beschreibungen und Orte, nie Inhalte."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lo que %@ indicó en el directorio de bots que tiene, mantiene o puede conseguir, para que tus otros bots sepan pedírselo. Solo títulos y ubicaciones, nunca contenidos."
+            "value" : "Lo que %@ indicó en el directorio de bots que tiene, mantiene o puede conseguir, para que tus otros bots sepan pedírselo. Solo títulos, descripciones breves y ubicaciones, nunca contenidos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce que %@ a indiqué dans l’annuaire des bots qu’il a, tient à jour ou peut obtenir, pour que tes autres bots sachent le lui demander. Seulement des titres et des emplacements, jamais le contenu."
+            "value" : "Ce que %@ a indiqué dans l’annuaire des bots qu’il a, tient à jour ou peut obtenir, pour que tes autres bots sachent le lui demander. Seulement des titres, de courtes descriptions et des emplacements, jamais le contenu."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yang %@ catat di direktori bot sebagai miliknya, yang dikelolanya, atau bisa didapatkannya, agar bot kamu yang lain tahu untuk bertanya padanya. Hanya judul dan lokasi, tidak pernah isinya."
+            "value" : "Yang %@ catat di direktori bot sebagai miliknya, yang dikelolanya, atau bisa didapatkannya, agar bot kamu yang lain tahu untuk bertanya padanya. Hanya judul, deskripsi singkat, dan lokasi, tidak pernah isinya."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ciò che %@ ha indicato nell’elenco dei bot di avere, tenere aggiornato o poter procurare, così gli altri tuoi bot sanno di chiederlo a lui. Solo titoli e posizioni, mai i contenuti."
+            "value" : "Ciò che %@ ha indicato nell’elenco dei bot di avere, tenere aggiornato o poter procurare, così gli altri tuoi bot sanno di chiederlo a lui. Solo titoli, brevi descrizioni e posizioni, mai i contenuti."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ がボットディレクトリに登録した、持っている・管理している・入手できるもの。ほかのボットが誰に頼めばよいかわかります。タイトルと場所だけで、中身は含みません。"
+            "value" : "%@ がボットディレクトリに登録した、持っている・管理している・入手できるもの。ほかのボットが誰に頼めばよいかわかります。タイトル・短い説明・場所だけで、中身は含みません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@이(가) 봇 디렉터리에 등록한, 가지고 있거나 관리하거나 가져올 수 있는 것입니다. 다른 봇들이 누구에게 요청할지 알 수 있습니다. 제목과 위치만 있고 내용은 없습니다."
+            "value" : "%@이(가) 봇 디렉터리에 등록한, 가지고 있거나 관리하거나 가져올 수 있는 것입니다. 다른 봇들이 누구에게 요청할지 알 수 있습니다. 제목, 짧은 설명, 위치만 있고 내용은 없습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To, co %@ zgłosił w katalogu botów, że ma, aktualizuje lub może zdobyć, żeby Twoje inne boty wiedziały, kogo zapytać. Tylko tytuły i miejsca, nigdy zawartość."
+            "value" : "To, co %@ zgłosił w katalogu botów, że ma, aktualizuje lub może zdobyć, żeby Twoje inne boty wiedziały, kogo zapytać. Tylko tytuły, krótkie opisy i miejsca, nigdy zawartość."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O que %@ informou ao diretório de bots que tem, mantém ou pode conseguir, para que seus outros bots saibam pedir a ele. Só títulos e locais, nunca o conteúdo."
+            "value" : "O que %@ informou ao diretório de bots que tem, mantém ou pode conseguir, para que seus outros bots saibam pedir a ele. Só títulos, descrições curtas e locais, nunca o conteúdo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "То, что %@ указал в каталоге ботов как имеющееся у него, поддерживаемое или доступное, чтобы другие ваши боты знали, к кому обращаться. Только названия и места, никогда не содержимое."
+            "value" : "То, что %@ указал в каталоге ботов как имеющееся у него, поддерживаемое или доступное, чтобы другие ваши боты знали, к кому обращаться. Только названия, краткие описания и места, никогда не содержимое."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ adlı botun bot dizinine bildirdiği, sahip olduğu, güncel tuttuğu ya da edinebildiği şeyler; böylece diğer botların ona sorması gerektiğini bilir. Yalnızca başlıklar ve konumlar, asla içerik değil."
+            "value" : "%@ adlı botun bot dizinine bildirdiği, sahip olduğu, güncel tuttuğu ya da edinebildiği şeyler; böylece diğer botların ona sorması gerektiğini bilir. Yalnızca başlıklar, kısa açıklamalar ve konumlar, asla içerik değil."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 在机器人目录中登记的、它拥有、维护或可获取的内容，让你的其他机器人知道该找它。只有标题和位置，从不包含内容。"
+            "value" : "%@ 在机器人目录中登记的、它拥有、维护或可获取的内容，让你的其他机器人知道该找它。只有标题、简短说明和位置，从不包含内容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 在機器人目錄中登記的、它擁有、維護或可取得的內容，讓你的其他機器人知道該找它。只有標題和位置，從不包含內容。"
+            "value" : "%@ 在機器人目錄中登記的、它擁有、維護或可取得的內容，讓你的其他機器人知道該找它。只有標題、簡短說明和位置，從不包含內容。"
           }
         }
       }
@@ -56183,84 +56183,84 @@
         }
       }
     },
-    "Your bots register what they have, keep or can get, so the others know whom to ask. The directory holds titles and where things are, never their contents, and finding an entry gives a bot nothing: it still has to ask the bot that has it. A bot can make one of its entries more private; only you can open one up, here or in a bot's Holds." : {
+    "Your bots register what they have, keep or can get, so the others know whom to ask. The directory holds titles, short descriptions and where things are, never their contents, and finding an entry gives a bot nothing: it still has to ask the bot that has it. A bot can make one of its entries more private; only you can open one up, here or in a bot's Holds." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deine Bots tragen ein, was sie haben, pflegen oder besorgen können, damit die anderen wissen, wen sie fragen. Das Verzeichnis enthält Titel und Orte, nie Inhalte, und ein gefundener Eintrag gibt einem Bot nichts: Er muss trotzdem den Bot fragen, der es hat. Ein Bot kann einen seiner Einträge privater machen; öffnen kannst nur du, hier oder im Bestand eines Bots."
+            "value" : "Deine Bots tragen ein, was sie haben, pflegen oder besorgen können, damit die anderen wissen, wen sie fragen. Das Verzeichnis enthält Titel, kurze Beschreibungen und Orte, nie Inhalte, und ein gefundener Eintrag gibt einem Bot nichts: Er muss trotzdem den Bot fragen, der es hat. Ein Bot kann einen seiner Einträge privater machen; öffnen kannst nur du, hier oder im Bestand eines Bots."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus bots registran lo que tienen, mantienen o pueden conseguir, para que los demás sepan a quién pedírselo. El directorio guarda títulos y ubicaciones, nunca contenidos, y encontrar una entrada no le da nada a un bot: aún tiene que pedírselo al bot que lo tiene. Un bot puede hacer más privada una de sus entradas; solo tú puedes abrirla, aquí o en lo que tiene un bot."
+            "value" : "Tus bots registran lo que tienen, mantienen o pueden conseguir, para que los demás sepan a quién pedírselo. El directorio guarda títulos, descripciones breves y ubicaciones, nunca contenidos, y encontrar una entrada no le da nada a un bot: aún tiene que pedírselo al bot que lo tiene. Un bot puede hacer más privada una de sus entradas; solo tú puedes abrirla, aquí o en lo que tiene un bot."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tes bots enregistrent ce qu’ils ont, tiennent à jour ou peuvent obtenir, pour que les autres sachent à qui demander. L’annuaire contient des titres et des emplacements, jamais le contenu, et trouver une entrée ne donne rien à un bot : il doit encore la demander au bot qui l’a. Un bot peut rendre une de ses entrées plus privée ; toi seul peux l’ouvrir, ici ou dans ce que détient un bot."
+            "value" : "Tes bots enregistrent ce qu’ils ont, tiennent à jour ou peuvent obtenir, pour que les autres sachent à qui demander. L’annuaire contient des titres, de courtes descriptions et des emplacements, jamais le contenu, et trouver une entrée ne donne rien à un bot : il doit encore la demander au bot qui l’a. Un bot peut rendre une de ses entrées plus privée ; toi seul peux l’ouvrir, ici ou dans ce que détient un bot."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bot kamu mendaftarkan yang mereka miliki, kelola, atau bisa dapatkan, agar yang lain tahu harus bertanya ke siapa. Direktori menyimpan judul dan lokasi, tidak pernah isinya, dan menemukan entri tidak memberi bot apa pun: ia tetap harus meminta ke bot yang memilikinya. Bot bisa membuat entrinya lebih privat; hanya kamu yang bisa membukanya, di sini atau di daftar milik bot."
+            "value" : "Bot kamu mendaftarkan yang mereka miliki, kelola, atau bisa dapatkan, agar yang lain tahu harus bertanya ke siapa. Direktori menyimpan judul, deskripsi singkat, dan lokasi, tidak pernah isinya, dan menemukan entri tidak memberi bot apa pun: ia tetap harus meminta ke bot yang memilikinya. Bot bisa membuat entrinya lebih privat; hanya kamu yang bisa membukanya, di sini atau di daftar milik bot."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I tuoi bot registrano ciò che hanno, tengono aggiornato o possono procurare, così gli altri sanno a chi chiedere. L’elenco contiene titoli e posizioni, mai i contenuti, e trovare una voce non dà nulla a un bot: deve comunque chiederla al bot che ce l’ha. Un bot può rendere più privata una sua voce; solo tu puoi aprirla, qui o in ciò che possiede un bot."
+            "value" : "I tuoi bot registrano ciò che hanno, tengono aggiornato o possono procurare, così gli altri sanno a chi chiedere. L’elenco contiene titoli, brevi descrizioni e posizioni, mai i contenuti, e trovare una voce non dà nulla a un bot: deve comunque chiederla al bot che ce l’ha. Un bot può rendere più privata una sua voce; solo tu puoi aprirla, qui o in ciò che possiede un bot."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ボットは、持っている・管理している・入手できるものを登録し、ほかのボットが誰に頼めばよいかわかるようにします。ディレクトリにはタイトルと場所だけが入り、中身は入りません。項目を見つけてもボットは何も得られず、持っているボットに依頼する必要があります。ボットは自分の項目をより非公開にできますが、公開範囲を広げられるのはあなただけです(ここ、またはボットの保有一覧で)。"
+            "value" : "ボットは、持っている・管理している・入手できるものを登録し、ほかのボットが誰に頼めばよいかわかるようにします。ディレクトリにはタイトル・短い説明・場所だけが入り、中身は入りません。項目を見つけてもボットは何も得られず、持っているボットに依頼する必要があります。ボットは自分の項目をより非公開にできますが、公開範囲を広げられるのはあなただけです(ここ、またはボットの保有一覧で)。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "봇들은 가지고 있거나 관리하거나 가져올 수 있는 것을 등록해, 다른 봇들이 누구에게 요청할지 알게 합니다. 디렉터리에는 제목과 위치만 있고 내용은 없으며, 항목을 찾아도 봇이 얻는 것은 없습니다. 가진 봇에게 요청해야 합니다. 봇은 자기 항목을 더 비공개로 만들 수 있고, 공개 범위를 넓히는 것은 나만 할 수 있습니다(여기 또는 봇의 보유 목록에서)."
+            "value" : "봇들은 가지고 있거나 관리하거나 가져올 수 있는 것을 등록해, 다른 봇들이 누구에게 요청할지 알게 합니다. 디렉터리에는 제목, 짧은 설명, 위치만 있고 내용은 없으며, 항목을 찾아도 봇이 얻는 것은 없습니다. 가진 봇에게 요청해야 합니다. 봇은 자기 항목을 더 비공개로 만들 수 있고, 공개 범위를 넓히는 것은 나만 할 수 있습니다(여기 또는 봇의 보유 목록에서)."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Twoje boty rejestrują to, co mają, aktualizują lub mogą zdobyć, żeby inne wiedziały, kogo zapytać. Katalog zawiera tytuły i miejsca, nigdy zawartość, a znalezienie wpisu nic botowi nie daje: nadal musi poprosić bota, który to ma. Bot może uczynić swój wpis bardziej prywatnym; otworzyć go możesz tylko Ty, tutaj lub w tym, co posiada bot."
+            "value" : "Twoje boty rejestrują to, co mają, aktualizują lub mogą zdobyć, żeby inne wiedziały, kogo zapytać. Katalog zawiera tytuły, krótkie opisy i miejsca, nigdy zawartość, a znalezienie wpisu nic botowi nie daje: nadal musi poprosić bota, który to ma. Bot może uczynić swój wpis bardziej prywatnym; otworzyć go możesz tylko Ty, tutaj lub w tym, co posiada bot."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seus bots registram o que têm, mantêm ou podem conseguir, para que os outros saibam a quem pedir. O diretório guarda títulos e locais, nunca o conteúdo, e encontrar uma entrada não dá nada a um bot: ele ainda precisa pedir ao bot que tem. Um bot pode deixar uma entrada sua mais privada; só você pode abri-la, aqui ou no que um bot possui."
+            "value" : "Seus bots registram o que têm, mantêm ou podem conseguir, para que os outros saibam a quem pedir. O diretório guarda títulos, descrições curtas e locais, nunca o conteúdo, e encontrar uma entrada não dá nada a um bot: ele ainda precisa pedir ao bot que tem. Um bot pode deixar uma entrada sua mais privada; só você pode abri-la, aqui ou no que um bot possui."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваши боты регистрируют то, что у них есть, что они поддерживают или могут достать, чтобы другие знали, к кому обращаться. В каталоге только названия и места, никогда не содержимое, а найденная запись ничего боту не даёт: ему всё равно нужно попросить бота, у которого это есть. Бот может сделать свою запись более закрытой; открыть её можете только вы, здесь или в том, что хранит бот."
+            "value" : "Ваши боты регистрируют то, что у них есть, что они поддерживают или могут достать, чтобы другие знали, к кому обращаться. В каталоге только названия, краткие описания и места, никогда не содержимое, а найденная запись ничего боту не даёт: ему всё равно нужно попросить бота, у которого это есть. Бот может сделать свою запись более закрытой; открыть её можете только вы, здесь или в том, что хранит бот."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Botların sahip oldukları, güncel tuttukları ya da edinebildikleri şeyleri kaydeder; böylece diğerleri kime soracağını bilir. Dizinde yalnızca başlıklar ve konumlar bulunur, asla içerik değil; bir kaydı bulmak bota hiçbir şey vermez: yine de ona sahip olan bota sorması gerekir. Bir bot kendi kaydını daha özel yapabilir; açabilen yalnızca sensin, burada ya da bir botun sahip olduklarında."
+            "value" : "Botların sahip oldukları, güncel tuttukları ya da edinebildikleri şeyleri kaydeder; böylece diğerleri kime soracağını bilir. Dizinde yalnızca başlıklar, kısa açıklamalar ve konumlar bulunur, asla içerik değil; bir kaydı bulmak bota hiçbir şey vermez: yine de ona sahip olan bota sorması gerekir. Bir bot kendi kaydını daha özel yapabilir; açabilen yalnızca sensin, burada ya da bir botun sahip olduklarında."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的机器人会登记它们拥有、维护或可获取的内容，让其他机器人知道该找谁。目录只存标题和位置，从不存内容；找到条目不会让机器人得到任何东西，它仍需向拥有者请求。机器人可以让自己的条目更私密；只有你能放宽，在这里或在机器人的持有列表中。"
+            "value" : "你的机器人会登记它们拥有、维护或可获取的内容，让其他机器人知道该找谁。目录只存标题、简短说明和位置，从不存内容；找到条目不会让机器人得到任何东西，它仍需向拥有者请求。机器人可以让自己的条目更私密；只有你能放宽，在这里或在机器人的持有列表中。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的機器人會登記它們擁有、維護或可取得的內容，讓其他機器人知道該找誰。目錄只存標題和位置，從不存內容；找到條目不會讓機器人得到任何東西，它仍需向擁有者請求。機器人可以讓自己的條目更私密；只有你能放寬，在這裡或在機器人的持有清單中。"
+            "value" : "你的機器人會登記它們擁有、維護或可取得的內容，讓其他機器人知道該找誰。目錄只存標題、簡短說明和位置，從不存內容；找到條目不會讓機器人得到任何東西，它仍需向擁有者請求。機器人可以讓自己的條目更私密；只有你能放寬，在這裡或在機器人的持有清單中。"
           }
         }
       }

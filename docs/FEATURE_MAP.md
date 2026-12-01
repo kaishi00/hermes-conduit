@@ -3858,7 +3858,8 @@ about its own entries on the Bot Chat's note) · asks between bots
 to register on an answer that named no entry; see Bot workstreams) · the Bot
 Overview's Holds (each entry's title, relation, category, who finds it, how
 current it is and its file check, with Remove and Found by) · Settings > Bot
-directory (one row per category: Private, Selected bots or My bots) · other
+directory (one row per category: Private, Selected bots or My bots) · Settings
+search (the Bot directory card, where the plugin keeps one) · other
 combined dashboards (a far bot's Holds are read and changed on its own host)
 · Conduit for desktop (Edit Bot > Holds, Settings > Bot directory) · README.md (Bots Home) and the notifier's README and the tool descriptions and results the models read · not
 needed: voice modes, the Watch, CarPlay and widgets (nothing to show on a

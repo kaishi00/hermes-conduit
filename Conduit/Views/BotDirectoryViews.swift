@@ -21,7 +21,7 @@ struct BotHoldsList: View {
 
     var body: some View {
         List {
-            Text(AppLocalization.string("What \(botName) told the bot directory it has, keeps or can get, so your other bots know to ask it. Only titles and where things are, never their contents.", table: .bots))
+            Text(AppLocalization.string("What \(botName) told the bot directory it has, keeps or can get, so your other bots know to ask it. Only titles, short descriptions and where things are, never their contents.", table: .bots))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -355,7 +355,7 @@ struct BotDirectorySettingsPage: View {
                         .scaledFont(.caption)
                         .foregroundStyle(.orange)
                 }
-                Text(AppLocalization.string("Your bots register what they have, keep or can get, so the others know whom to ask. The directory holds titles and where things are, never their contents, and finding an entry gives a bot nothing: it still has to ask the bot that has it. A bot can make one of its entries more private; only you can open one up, here or in a bot's Holds.", table: .bots))
+                Text(AppLocalization.string("Your bots register what they have, keep or can get, so the others know whom to ask. The directory holds titles, short descriptions and where things are, never their contents, and finding an entry gives a bot nothing: it still has to ask the bot that has it. A bot can make one of its entries more private; only you can open one up, here or in a bot's Holds.", table: .bots))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
