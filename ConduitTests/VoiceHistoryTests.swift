@@ -1210,6 +1210,28 @@ extension HermesVoiceGatewayTimeoutTests {
         )
     }
 
+    func testACallFromHermesNamesItsRingOnlyWithItsChat() async throws {
+        let script = ScriptedVoiceHistoryRequests()
+        script.responses = [
+            .success(["ok": true, "session_id": NSNull(), "chat_id": "st-chat", "written": 1]),
+            .success(["ok": true, "session_id": "row-1", "written": 1]),
+        ]
+        let client = VoiceHistoryClient(request: script.request)
+        let turn = VoiceTranscriptTurn(index: 0, role: .user, text: "Book it for six", at: Date(timeIntervalSince1970: 10))
+        _ = try await client.save(
+            VoiceTranscriptSaveRequest(callID: "c1", engine: .gptLive, sessionID: nil, title: nil, turns: [turn], chatID: "st-chat", ringID: "ring-1"),
+            profile: "default"
+        )
+        // The host hands the chat what was said after the last hand-off
+        // (notifier#1205).
+        XCTAssertEqual(script.calls[0].body?["ring_id"] as? String, "ring-1")
+        _ = try await client.save(
+            VoiceTranscriptSaveRequest(callID: "c1", engine: .gptLive, sessionID: "row-1", title: nil, turns: [turn], chatID: "st-chat", ringID: "ring-1"),
+            profile: "default"
+        )
+        XCTAssertNil(script.calls[1].body?["ring_id"], "a row has no chat to hand to")
+    }
+
     func testABotChatsCallIsKeptWithItInTheBotsProfile() async throws {
         let script = ScriptedVoiceHistoryRequests()
         script.responses = [
