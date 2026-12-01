@@ -3409,6 +3409,7 @@ struct SystemBubble: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let message: ChatMessage
     @Environment(\.chatRowActions) private var rowActions
+    @Environment(\.chatRowState) private var rowState
 
     /// A note Conduit drew for this chat (what a command printed, a /btw or
     /// /background answer), kept on the device: it can be removed from its
@@ -3431,10 +3432,14 @@ struct SystemBubble: View {
                 } label: {
                     Label("Copy", systemImage: "doc.on.doc")
                 }
-                Button(role: .destructive) {
-                    appState.removeLocalNote(id: message.id)
-                } label: {
-                    Label("Remove", systemImage: "trash")
+                // A saved copy on screen isn't the chat's rows: Remove waits
+                // for the chat itself, as the other row actions do.
+                if !rowState.isOffline {
+                    Button(role: .destructive) {
+                        appState.removeLocalNote(id: message.id)
+                    } label: {
+                        Label("Remove", systemImage: "trash")
+                    }
                 }
             }
         } else {

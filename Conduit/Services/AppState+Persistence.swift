@@ -579,6 +579,10 @@ extension AppState {
         if messages.contains(where: { $0.id == id }) {
             messages.removeAll { $0.id == id }
             cacheMessagePresentation()
+            // The saved copies the chat opens on next follow at once, so a
+            // launch or an offline open doesn't show the note again.
+            recordOfflineChatCopy()
+            keepBotChatCopy()
         }
         var records = cachedLocalNotes()
         let count = records.count

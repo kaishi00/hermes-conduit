@@ -1150,6 +1150,7 @@ final class AppStateChatResumeTests: XCTestCase {
 
         appState.deleteSavedChats()
         XCTAssertEqual(appState.cachedLocalNoteRowsForTesting("chat-a"), [])
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"], "the chat on screen drops its notes too, so leaving it saves none")
     }
 
     /// A note whose command ended after its chat left the screen (a
