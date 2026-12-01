@@ -1967,6 +1967,9 @@ final class AppState: ObservableObject {
     /// recording a step must not re-render every AppState observer in the
     /// middle of the very launch it measures. The sheet reads it when shown.
     var connectionTimeline: ConnectionTimeline?
+    /// The chat socket's drops since launch, under the timeline in
+    /// Diagnostics & logs. Not @Published, like the timeline.
+    var connectionDrops = ConnectionDropHistory()
     /// When the newest screenshot routed or parked was taken: an older one
     /// superseded by it is dropped.
     var newestScreenQuestionAt: Date?

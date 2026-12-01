@@ -5476,6 +5476,25 @@ extension HermesClientTests {
             socket.sentTexts.filter { $0.contains("\"ping\"") }.count, 2,
             "One retry before giving up"
         )
+        XCTAssertEqual(
+            client.lastDropDescription?.hasPrefix("keepalive pings unanswered; nothing heard for "), true,
+            "The keepalive's own close is reported as the keepalive's, not as its cancel's code"
+        )
+        client.disconnect()
+    }
+
+    /// The gateway closing the socket (its own ping unanswered is 1011)
+    /// is reported with its code, for Last connection.
+    func testAGatewayCloseIsReportedWithItsCode() async throws {
+        let (client, socket) = try await connectKeepaliveClient(interval: 60)
+        let dropped = Gate()
+        client.onDisconnected = { dropped.signal() }
+        for _ in 0..<1_000 where !socket.isReceivePending { await Task.yield() }
+        XCTAssertTrue(socket.isReceivePending, "the receive loop waits on the socket")
+        socket.closeCode = .internalServerError
+        socket.failReceive(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN)))
+        try await dropped.wait("the gateway's close to reach the client")
+        XCTAssertEqual(client.lastDropDescription?.hasPrefix("closed by the gateway, code 1011; nothing heard for "), true)
         client.disconnect()
     }
 

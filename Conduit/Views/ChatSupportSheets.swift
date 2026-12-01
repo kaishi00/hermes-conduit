@@ -162,7 +162,7 @@ struct GatewayDiagnosticsSheet: View {
     /// last Grok Live, Qwen Live or Local Live call's steps and the last
     /// Read Aloud reading's (issue 1641), so one Copy takes them all.
     private var lastConnectionReport: String? {
-        let reports = [appState.connectionTimeline?.report, HermesCallTrace.shared.timeline?.report, LiveCallTrace.shared.report, LiveCallTrace.readAloud.report].compactMap { $0 }
+        let reports = [appState.connectionTimeline?.report, appState.connectionDrops.report(), HermesCallTrace.shared.timeline?.report, LiveCallTrace.shared.report, LiveCallTrace.readAloud.report].compactMap { $0 }
         return reports.isEmpty ? nil : reports.joined(separator: "\n\n")
     }
 

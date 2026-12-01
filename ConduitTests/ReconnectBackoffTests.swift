@@ -158,6 +158,27 @@ extension CarPlayTransportRecoveryTests {
         }
     }
 
+    /// A drop minutes into use starts the timeline the reconnect continues,
+    /// so Last connection shows why the socket went, and counts in the
+    /// drops since launch. The socket's own report after a send already
+    /// reported the drop adds nothing new.
+    func testADropMinutesInStartsTheTimelineAndCountsOnce() {
+        let recorder = BackoffRecorder()
+        let appState = makeBackoffAppState(recorder)
+        appState.connectionTimeline = ConnectionTimeline(trigger: "cold launch", startedAt: Date().addingTimeInterval(-600))
+        appState.isConnected = true
+        appState.connectedAt = Date().addingTimeInterval(-300)
+        appState.handleDisconnectForTesting()
+
+        XCTAssertEqual(appState.connectionTimeline?.trigger, "connection dropped")
+        XCTAssertEqual(appState.connectionTimeline?.events.first?.label, "Socket closed after 5m 0s open")
+        XCTAssertEqual(appState.connectionDrops.total, 1)
+        XCTAssertEqual(appState.connectionDrops.drops.first?.connectedFor ?? 0, 300, accuracy: 1)
+
+        appState.handleDisconnectForTesting()
+        XCTAssertEqual(appState.connectionDrops.total, 1, "A second report of the same drop isn't another drop")
+    }
+
     func testAPathChangeSkipsTheRestOfALongBackoff() async {
         let recorder = BackoffRecorder()
         let appState = makeBackoffAppState(recorder)
