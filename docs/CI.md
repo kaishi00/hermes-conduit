@@ -530,9 +530,9 @@ caught. `SmokeSelectionTests` asserts they never enter the smoke set, and
   `BUILD_RESUME_TIMEOUT_SECS` (900 s) more, so a wedged build fails after its
   budget plus 900 s and a second stop fails it (#3295). The job ceilings bound
   the rare compounds: a failed incremental build, then a clean retry its budget
-  stopped, then the resume can reach Smoke's 75 minutes, and a nightly build
+  stopped, then the resume can reach Smoke's 75 minutes, and a nightly UI build
   stopped at 1800 s that then resumes leaves little of its job's 60 minutes for
-  the tests; either way the job fails, as it would have without the resume.
+  the tests (the unit shards and timing repeats have 90); either way the job fails, as it would have without the resume.
 
 ### Cost
 
