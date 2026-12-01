@@ -335,6 +335,7 @@ struct GroupRoomComposer: View {
                             .padding(.horizontal, 14)
                             .padding(.top, 8)
                     }
+                    if showsSlashNote { notice(slashNote, color: .secondary) }
                     if !attachments.isEmpty { attachmentStrip }
                 },
                 dictateButton: {
@@ -359,10 +360,8 @@ struct GroupRoomComposer: View {
         if isUploading {
             notice(AppLocalization.string("Uploading files…", table: .rooms), color: .secondary)
         }
-        if draft.hasPrefix("/") {
-            // Nothing runs a slash command in a room, so none is suggested;
-            // say so rather than let it look like one (issue 3657).
-            notice(AppLocalization.string("Rooms don’t run slash commands, so this goes to the bots as written.", table: .rooms), color: .secondary)
+        if showsSlashNote {
+            notice(slashNote, color: .secondary)
         }
         if appState.pendingRoomMessage != nil, !appState.activeRoomSendInFlight {
             // The pending row owns the composer; say why Send is off
@@ -398,6 +397,17 @@ struct GroupRoomComposer: View {
             .padding(.horizontal, 14)
             .padding(.top, 10)
         }
+    }
+
+    /// Nothing runs a slash command in a room, so none is suggested; a
+    /// draft that reads as one (leading spaces aside, as a chat reads it)
+    /// says so, while the room would take it (issue 3657).
+    private var showsSlashNote: Bool {
+        roomAccepts && draft.drop(while: { $0.isWhitespace }).hasPrefix("/")
+    }
+
+    private var slashNote: String {
+        AppLocalization.string("Rooms don’t run slash commands, so this goes to the bots as written.", table: .rooms)
     }
 
     private var showsExpand: Bool {
