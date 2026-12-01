@@ -103,8 +103,6 @@ struct BotDirectoryVisibility: Equatable, Sendable {
 
 /// The directory's categories, in the plugin's order, with their names.
 enum BotDirectoryCategories {
-    static let all = ["documents", "identity", "health", "finance", "access", "inventories", "knowledge", "duties"]
-
     static func title(_ category: String) -> String {
         switch category {
         case "documents": AppLocalization.string("Documents", table: .bots)

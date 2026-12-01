@@ -33,6 +33,11 @@ struct BotHoldsList: View {
                     .foregroundStyle(Color.orange)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+                if holds == nil {
+                    Button(AppLocalization.string("Try again")) { Task { await load() } }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
             }
             if let holds {
                 if holds.entries.isEmpty {
@@ -80,7 +85,7 @@ struct BotHoldsList: View {
             BotDirectoryBotsPicker(
                 title: hold.title,
                 bots: (holds?.bots ?? []).filter { !AppState.profilesMatch($0.profile, profile) },
-                picked: Set(hold.own.level == .selected ? hold.levelBots : [])
+                picked: Set(hold.level == .selected ? hold.levelBots : [])
             ) { bots in
                 Task { await setVisibility(hold, BotDirectoryVisibility(level: .selected, bots: bots)) }
             }
@@ -107,8 +112,8 @@ struct BotHoldsList: View {
             standing(hold)
             if let check = hold.fileCheck {
                 Label(check.present
-                      ? AppLocalization.string("File there \(check.at.formatted(.relative(presentation: .named)))", table: .bots)
-                      : AppLocalization.string("File missing \(check.at.formatted(.relative(presentation: .named)))", table: .bots),
+                      ? AppLocalization.string("File there \(check.at.formatted(.relative(presentation: .named).locale(AppLocalization.formattingLocale)))", table: .bots)
+                      : AppLocalization.string("File missing \(check.at.formatted(.relative(presentation: .named).locale(AppLocalization.formattingLocale)))", table: .bots),
                       systemImage: check.present ? "doc" : "doc.badge.ellipsis")
                     .scaledFont(.caption)
                     .foregroundStyle(check.present ? Color.secondary : Color.orange)
@@ -139,12 +144,12 @@ struct BotHoldsList: View {
     private func standing(_ hold: BotHold) -> some View {
         switch hold.standing {
         case .confirmed(let at):
-            Label(AppLocalization.string("Confirmed \(at.formatted(.relative(presentation: .named)))", table: .bots),
+            Label(AppLocalization.string("Confirmed \(at.formatted(.relative(presentation: .named).locale(AppLocalization.formattingLocale)))", table: .bots),
                   systemImage: "checkmark.seal")
                 .scaledFont(.caption)
                 .foregroundStyle(.green)
         case .needsConfirmation(let since):
-            Label(AppLocalization.string("Needs confirmation, last confirmed \(since.formatted(.relative(presentation: .named)))", table: .bots),
+            Label(AppLocalization.string("Needs confirmation, last confirmed \(since.formatted(.relative(presentation: .named).locale(AppLocalization.formattingLocale)))", table: .bots),
                   systemImage: "clock.badge.questionmark")
                 .scaledFont(.caption)
                 .foregroundStyle(.orange)
@@ -215,7 +220,7 @@ struct BotHoldsList: View {
     static func foundBy(_ hold: BotHold, bots: [BotDirectoryBot]) -> String {
         guard hold.level == .selected, !hold.levelBots.isEmpty else { return hold.level.title }
         return hold.levelBots.map { profile in bots.first { $0.profile == profile }?.name ?? profile }
-            .formatted(.list(type: .and))
+            .formatted(.list(type: .and).locale(AppLocalization.formattingLocale))
     }
 
     private func load() async {
@@ -389,7 +394,11 @@ struct BotDirectorySettingsPage: View {
             .accessibilityIdentifier("settings.bot-directory.\(category.category)")
             if category.level == .selected, !category.bots.isEmpty {
                 Text(category.bots.map { profile in bots.first { $0.profile == profile }?.name ?? profile }
-                    .formatted(.list(type: .and)))
+                    .formatted(.list(type: .and).locale(AppLocalization.formattingLocale)))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(category.level.caption)
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
