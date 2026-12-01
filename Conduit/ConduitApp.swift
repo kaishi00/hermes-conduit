@@ -564,7 +564,10 @@ struct ConduitApp: App {
                     guard await PushNotificationService.waitForCallToEnd(
                         interval: Self.callEndRecheckInterval,
                         isReady: { appState.callWaitCanEnd }
-                    ), !Task.isCancelled, notifications.pendingTarget == target else { return }
+                    ), !Task.isCancelled, notifications.pendingTarget == target else {
+                        keepReplacedNotificationReply(target)
+                        return
+                    }
                 }
                 // A refusal an earlier run left on the drawer shell's error
                 // line is done with: the call it waited for ended, or this
@@ -606,7 +609,10 @@ struct ConduitApp: App {
                 // this route over, and that run decides what happens. An
                 // identical newer tap shares this target, so clearing it
                 // here would drop that run's route.
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else {
+                    keepReplacedNotificationReply(target)
+                    return
+                }
                 switch outcome {
                 case .opened:
                     // A call from Hermes (#449) opens voice in its chat,
@@ -789,6 +795,13 @@ struct ConduitApp: App {
     /// claimed request may be routed or failed; a superseded completion is
     /// discarded without publishing. Returns true when a screenshot is
     /// left waiting for Conduit to settle.
+    /// A Reply whose route a newer tap replaced keeps its words for its
+    /// chat; a reconnect's or an identical tap's run still carries them.
+    private func keepReplacedNotificationReply(_ target: ConduitNotificationTarget) {
+        guard let reply = target.reply, notifications.pendingTarget != target else { return }
+        appState.keepNotificationReply(reply, for: target)
+    }
+
     private func resolvePendingVoiceIntent() async -> Bool {
         let router = PendingVoiceIntentRouter(store: pendingVoiceIntents)
         let connection = appState.voiceLaunchConnectionSnapshot()

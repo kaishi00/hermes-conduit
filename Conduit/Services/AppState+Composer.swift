@@ -828,28 +828,47 @@ extension AppState {
             keepNotificationReply(text, for: target)
             return
         }
+        // The chat it's for, taken now: the send goes there or not at all.
+        let context = composerSubmissionContext()
+        let title = displayedChatTitle
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let sent = await self.submitComposer(text: text, busyMode: .queue, runsSlashCommands: false)
+            let sent = await self.submitComposer(text: text, context: context, busyMode: .queue, runsSlashCommands: false)
             guard !sent else { return }
-            if self.isShowingNotificationChat(target) {
-                self.prefillComposer(text)
-            } else {
+            // Back in its chat's composer as a refused send's words come back
+            // (joined with anything typed there, a takeover's kept for it).
+            let key = self.notificationReplyDraftKey(for: target)
+            guard let dashboard = key.dashboard else {
                 self.keepNotificationReply(text, for: target)
+                return
             }
+            self.returnFailedComposerSubmission(
+                ComposerDraft(text: text, attachments: []), key: key, dashboardID: dashboard, title: title,
+                stoppedQuietly: self.composerSubmissionStoppedQuietly(context))
         }
     }
 
-    /// A Reply's words that couldn't go (the chat didn't open, or was left
-    /// first) wait in that chat's draft, above anything typed there.
+    /// A Reply's words that couldn't go (the chat didn't open, was left
+    /// first, or the send was refused) go back to that chat's composer,
+    /// joined with anything typed there: into the field when it's that
+    /// chat's, else its draft, as a refused send's words do.
     func keepNotificationReply(_ text: String, for target: ConduitNotificationTarget) {
-        let key = ComposerBar.composerDraftKey(
+        let key = notificationReplyDraftKey(for: target)
+        let draft = ComposerDraft(text: text, attachments: [])
+        guard let dashboard = key.dashboard else {
+            composerDraftStore.restoreFailedSubmission(draft, for: key, owner: target.durableSessionID)
+            return
+        }
+        composerRestoreRequests.append(ComposerRestoreRequest(
+            dashboardID: dashboard, key: key, draft: draft, focuses: false, pending: nil))
+    }
+
+    private func notificationReplyDraftKey(for target: ConduitNotificationTarget) -> ComposerDraftKey {
+        ComposerBar.composerDraftKey(
             for: target.sessionId,
             profile: target.profile ?? activeProfile,
             dashboard: target.dashboardID ?? activeDashboardID
         )
-        composerDraftStore.restoreFailedSubmission(ComposerDraft(text: text, attachments: []), for: key,
-                                                   owner: target.durableSessionID)
     }
 
     /// Whether the transcript on screen is the push's chat, no room over it.
