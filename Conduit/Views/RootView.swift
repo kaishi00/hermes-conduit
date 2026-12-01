@@ -312,6 +312,8 @@ struct MainView: View {
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
+        // Chat categories' New Category…, Rename… and Delete (issue 3658).
+        .modifier(ChatCategoryPrompts(appState: appState))
         .sheet(item: $appState.sessionUsageTarget) { session in
             SessionUsageSheet(session: session)
                 .foldAwareDetents([.medium])

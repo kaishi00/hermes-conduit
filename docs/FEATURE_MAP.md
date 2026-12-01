@@ -8414,6 +8414,63 @@ profile or bot · a dashboard switch
 
 **Checked:** 2026-11-24, #3247 (a chat deleted on another combined dashboard, on the profile in use or another one (`deleteOtherProfileSession`), takes its star from that dashboard's stars and leaves the pins and stars in use, where the delete had unstarred the screen's chat under its id and saved the screen's stars over the other dashboard's; Desktop not needed: its marks are per host); 2026-11-24, #3244 (another combined dashboard's chat is starred from its title and ⋯ menus, under its own dashboard, so its row in All shows the star, Starred lists it, and that dashboard's own list shows it once on screen; the others' stars are read anew after a switch; Desktop not needed: its marks are per host already); 2026-11-14, #2480 (the phone-wide stars also go to the first dashboard added or restored while running); 2026-11-14, #2477 (added; stars kept per dashboard).
 
+## Chat categories
+
+Folders the person makes for their chats, such as Home and Work, across
+every bot and profile on a dashboard (issue 3658). With no chat filed the
+Chats list is as before; once one is, each category is a heading under
+Pinned, its chats newest first, and the chats in none keep their day
+sections under it (Eric, 2026-12-01: "just group into categories if
+categories exist, otherwise sort by recency").
+
+**Siblings:** the V2 Chats list (iPhone, iPad and the Mac, one view: the
+headings between Pinned and the day sections) · a row's touch-and-hold menu
+and the open chat's title and ⋯ menus, which share it (Category: the
+categories, New Category…, Remove from Category, as Bot categories' menu) ·
+a heading's tap (folds it, on this device) and its touch-and-hold menu
+(Rename…, Move Earlier, Move Later, Delete Category) · All profiles (the
+ungrouped list gathers every profile's filed chats under one heading; grouped
+by profile, the profile sections win) · search, the status, Starred, Unread
+and Done filters (a lookup: every match by day, no headings) and the source
+filters (a browse: headings kept) · pinned chats (stay in Pinned) · nests (a
+job follows its parent's heading) · Show more (five newest, the open chat
+kept past them) · revealing the open chat (its folded heading opens) · a
+deleted chat, profile or bot (its filing goes) · Sync across devices
+(`chats.categories`, dashboard-scoped) · VoiceOver (a heading is a header
+with its menu as actions, Collapsed or Expanded) · README.md's Features ·
+Bot categories (the same names and menu; separate filing) · not needed: the
+classic drawer and the Projects page (no V2 sections), CarPlay, the Watch,
+widgets and the chat pickers (they pick a chat from every chat), the notifier
+(Sync across devices stores any key)
+
+**Desktop app:** has it: the chat list draws the same headings, folds them
+with the day sections, files a chat from its right-click menu's Category ›,
+renames, moves and deletes from a heading's right-click menu, synced as
+`chats.categories` (desktop#989)
+
+**Code**
+- Model: `Conduit/Models/ChatCategories.swift` (filing, name(of:profile:), names, sections, moving, refiling, forgetting; the synced value)
+- State: `Conduit/Services/AppState+ChatCategories.swift` (chatCategoriesSlot, setChatCategories, canFileChat, chatCategory, fileChat, renameChatCategory, deleteChatCategory, moveChatCategory, ChatCategoryPrompt), `Conduit/Services/AppState+PinnedChatOrder.swift` (loadDashboardLists, forgetDashboardLists, dashboardScopedSyncKeys), `Conduit/Services/AppState+SyncedPreferences.swift`
+- Forgotten: `Conduit/Services/AppState+FarChatMarks.swift` (dropDeletedChatStar, a deleted chat), `Conduit/Services/AppState+Profiles.swift` (a deleted profile), `Conduit/Services/AppState+BotMode.swift` (a deleted bot)
+- List: `Conduit/Views/V2/V2ChatsView.swift` (categoryGroups, categorySection, categoryHeader, categoryMenu, toggleCategory, revealActiveSection, profileShowMoreRow's isCategory)
+- Menu and prompts: `Conduit/Views/SidebarView.swift` (ChatCategoryMenu in SessionActionMenuItems), `Conduit/Views/V2/ChatCategoryViews.swift` (ChatCategoryPrompts), `Conduit/Views/RootView.swift`
+- Docs: `README.md` (Features)
+- Tests: `ConduitTests/ChatCategoriesTests.swift`
+
+**Rulings**
+- Headings only once a chat is filed, between Pinned and the day sections, never a mode to turn on: with nothing filed the list is as it was (Eric, 2026-12-01, over a Categories filter and a Group by category switch).
+- A chat is in one category at a time, as a bot is. A category is its name, in any case, and exists while a chat is in it; Delete sends its chats back to the day sections and changes nothing else.
+- The filing is kept per dashboard under each chat's profile and pin id (its lineage root, so a compacted chat keeps it), with the headings' order, and synced as `chats.categories`: `{"order": [...], "chats": {profile: {pin id: name}}}`. Hermes has no field for it on a chat.
+- The headings' order is the person's (Move Earlier and Later), not recency, so headings don't jump as replies come in. Folded headings stay on the device, and stay folded under a new name.
+- A search or a status, Starred, Unread, In progress or Done filter is a lookup and lists every match by day with no headings; a source filter is a browse and keeps them. Grouped by profile, the profile sections win.
+- Another combined dashboard's chats aren't filed: they belong to that dashboard's list, and their rows have no menu here.
+
+**Open gaps**
+- Another combined dashboard's chats can't be filed, from their row or their open chat's menus.
+- Hermes Desktop has no chat categories, so a chat filed in Conduit shows unfiled there.
+
+**Checked:** 2026-12-01, #PRNUM (added; issue 3658, with desktop#989)
+
 ## Done chats
 
 A chat the user, or their agent, marked done: it dims in the list with a

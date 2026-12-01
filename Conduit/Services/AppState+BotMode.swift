@@ -1954,6 +1954,7 @@ extension AppState {
         guard dashboardTicketBridge === bridge else { return nil }
         sessionStars.forget(profile: bot.name)
         sessionStars.save(to: defaults, scope: dashboardListsScope)
+        setChatCategories(chatCategories.forgetting(profile: bot.name))
         if let sessionId = activeSessionId,
            let owner = botChatSessionProfiles[sessionId],
            owner.caseInsensitiveCompare(bot.name) == .orderedSame {

@@ -215,6 +215,8 @@ extension AppState {
         }
         var row = session
         row.combinedDashboardID = nil
+        // Its category too (issue 3658): a deleted chat leaves its heading.
+        fileChat(row, profile: profile, under: nil)
         let key = sessionStars.idsByProfile.keys.first { Self.profilesMatch($0, profile) } ?? profile
         guard sessionStars.isStarred(row, profile: key) else { return }
         setSessionStarred(row, starred: false, profile: key)

@@ -149,7 +149,7 @@ struct BotCategoryHeading: View {
         if let onDelete {
             Divider()
             Button(role: .destructive, action: onDelete) {
-                Label(AppLocalization.string("Delete Category", table: .bots), systemImage: "trash")
+                Label(AppLocalization.string("Delete Category"), systemImage: "trash")
             }
         }
     }
@@ -223,13 +223,13 @@ struct BotCategoryMenu: View {
                 }
             }
             Button(action: onNew) {
-                Label(AppLocalization.string("New Category…", table: .bots), systemImage: "folder.badge.plus")
+                Label(AppLocalization.string("New Category…"), systemImage: "folder.badge.plus")
             }
             if current != nil {
                 Button {
                     onFile(nil)
                 } label: {
-                    Label(AppLocalization.string("Remove from Category", table: .bots), systemImage: "folder.badge.minus")
+                    Label(AppLocalization.string("Remove from Category"), systemImage: "folder.badge.minus")
                 }
             }
         } label: {
@@ -256,8 +256,8 @@ enum BotCategoryPrompt: Identifiable {
 
     var title: String {
         switch self {
-        case .new, .newForRoom: return AppLocalization.string("New Category", table: .bots)
-        case .rename: return AppLocalization.string("Rename Category", table: .bots)
+        case .new, .newForRoom: return AppLocalization.string("New Category")
+        case .rename: return AppLocalization.string("Rename Category")
         }
     }
 

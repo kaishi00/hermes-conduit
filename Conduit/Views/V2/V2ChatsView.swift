@@ -540,6 +540,12 @@ struct V2ChatsView: View {
     /// All grouped by profile: the sections showing every chat after
     /// "Show more", by name, until the app closes.
     @State private var profilesShowingAll = Set<String>()
+    /// Chat categories (issue 3658): the folded headings, by key, on this
+    /// device only.
+    @State private var collapsedCategories = Set(
+        (UserDefaults.standard.string(forKey: ChatCategories.foldedKey) ?? "")
+            .split(separator: "\n").map(String.init)
+    )
 
     init(appState: AppState) {
         self.appState = appState
@@ -1697,7 +1703,11 @@ struct V2ChatsView: View {
         let byProfile = layout.liveSections && appState.allProfilesGroupsByProfile
         let profiles = byProfile ? profileGroups(sections) : []
         let dashboards = byProfile ? combinedDashboardGroups(sections) : []
-        let dateGroups = byProfile ? [] : ChatListSection.byDate(sections.recent)
+        // Chat categories (issue 3658): once a chat is filed, a heading
+        // per category under Pinned, and the rest by day under them.
+        let categorized: (headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) =
+            byProfile ? ([], sections.recent) : categoryGroups(sections.recent)
+        let dateGroups = byProfile ? [] : ChatListSection.byDate(categorized.unfiled)
         // Every row's id, section after section in the order the list
         // draws them (rows a collapsed section or a profile's "Show more"
         // hides included): a chat with a new message moving into Today,
@@ -1706,7 +1716,7 @@ struct V2ChatsView: View {
         let motionOrder = V2ChatsListItem.order(
             byProfile
                 ? profiles.map(\.items) + dashboards.map(\.items)
-                : [sections.pinned] + dateGroups.map(\.nodes),
+                : [sections.pinned] + categorized.headings.map(\.items) + dateGroups.map(\.nodes),
             expanded: expanded,
             scope: rowScope
         )
@@ -1795,6 +1805,10 @@ struct V2ChatsView: View {
                 }
 
                 if layout.liveSections {
+                    let shown = categorized.headings.compactMap(\.name)
+                    ForEach(categorized.headings) { heading in
+                        categorySection(heading, shown: shown, expanded: expanded)
+                    }
                     ForEach(dateGroups) { group in
                         collapsibleSection(group.section, nodes: group.nodes, expanded: expanded)
                     }
@@ -1864,6 +1878,13 @@ struct V2ChatsView: View {
             revealActiveSection()
         }
         .onChange(of: appState.pinnedSessionIDs) { _, _ in revealActiveNestAncestors() }
+        // A renamed category stays folded under its new name (AppState+ChatCategories).
+        .onChange(of: appState.chatCategories) { _, _ in
+            collapsedCategories = Set(
+                (UserDefaults.standard.string(forKey: ChatCategories.foldedKey) ?? "")
+                    .split(separator: "\n").map(String.init)
+            )
+        }
         .onChange(of: appState.voiceSessionTagsByKey) { _, _ in revealActiveNestAncestors() }
         .onChange(of: appState.voiceCallChatLinksRevision) { _, _ in revealActiveNestAncestors() }
         .onChange(of: appState.activeProfile) { _, _ in
@@ -2084,7 +2105,7 @@ struct V2ChatsView: View {
 
     /// "Show 12 more" under a profile's newest chats, "Show fewer" once
     /// they're all listed.
-    private func profileShowMoreRow(_ profile: String, hiddenCount: Int) -> some View {
+    private func profileShowMoreRow(_ profile: String, hiddenCount: Int, isCategory: Bool = false) -> some View {
         let showsAll = profilesShowingAll.contains(profile)
         return Button {
             Haptics.selection()
@@ -2109,9 +2130,142 @@ struct V2ChatsView: View {
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .moveDisabled(true)
-        .accessibilityHint(AppLocalization.string(showsAll
-            ? "Lists only this profile's newest chats."
-            : "Lists every chat of this profile."))
+        .accessibilityHint(isCategory
+            ? AppLocalization.string(showsAll
+                ? "Lists only this category's newest chats."
+                : "Lists every chat in this category.", table: .chat)
+            : AppLocalization.string(showsAll
+                ? "Lists only this profile's newest chats."
+                : "Lists every chat of this profile."))
+    }
+
+    // MARK: - Chat categories (issue 3658)
+
+    /// The recent roots under their categories' headings and the rest, in
+    /// list order. A search or a status filter is a lookup and lists every
+    /// match by day, as does a list with nothing filed.
+    private func categoryGroups(
+        _ recent: [SessionNesting.Node]
+    ) -> (headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) {
+        guard sectionsCollapsible, !appState.chatCategories.chats.isEmpty else { return ([], recent) }
+        return appState.chatCategories.sections(recent) { appState.chatCategory($0.session) }
+    }
+
+    private func isCategoryCollapsed(_ name: String) -> Bool {
+        sectionsCollapsible && collapsedCategories.contains(BotCategories.key(name))
+    }
+
+    private func toggleCategory(_ name: String, rows: Int, haptic: Bool = true) {
+        if haptic { Haptics.selection() }
+        var collapsed = collapsedCategories
+        let key = BotCategories.key(name)
+        if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
+        UserDefaults.standard.set(collapsed.sorted().joined(separator: "\n"), forKey: ChatCategories.foldedKey)
+        withSectionToggleAnimation(rows: rows) {
+            collapsedCategories = collapsed
+        }
+    }
+
+    /// One category's chats, newest first, its newest few until "Show
+    /// more", under a heading that folds and, held, renames, moves or
+    /// deletes it. Pinned chats stay in Pinned.
+    private func categorySection(
+        _ heading: BotCategorySection<SessionNesting.Node>,
+        shown: [String],
+        expanded: Set<String>
+    ) -> some View {
+        let name = heading.name ?? ""
+        let key = "category\u{1F}" + BotCategories.key(name)
+        let preview = AllProfilesChats.preview(
+            heading.items,
+            showsAll: false,
+            isPinned: { _ in false },
+            isOpen: holdsOpenChat,
+            activity: ChatListSection.latestActivity(in:)
+        )
+        let showsAll = profilesShowingAll.contains(key)
+        let items = V2ChatsListItem.items(showsAll ? heading.items : preview.shown, expanded: expanded, scope: rowScope)
+        return Section {
+            if !isCategoryCollapsed(name) {
+                listRows(items)
+                if preview.hidden > 0 {
+                    profileShowMoreRow(key, hiddenCount: preview.hidden, isCategory: true)
+                }
+            }
+        } header: {
+            categoryHeader(name, count: heading.items.count, rows: items.count, shown: shown)
+        }
+    }
+
+    private func categoryHeader(_ name: String, count: Int, rows: Int, shown: [String]) -> some View {
+        let collapsed = isCategoryCollapsed(name)
+        let index = shown.firstIndex { BotCategories.same($0, name) } ?? 0
+        return Button {
+            toggleCategory(name, rows: rows)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "folder")
+                    .scaledFont(.caption.weight(.semibold))
+                    .conduitFixedGlyph()
+                Text(verbatim: name)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .scaledFont(.caption2.weight(.bold))
+                    .conduitFixedGlyph()
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                Spacer(minLength: 6)
+                if collapsed {
+                    Text(count, format: .number)
+                        .monospacedDigit()
+                }
+            }
+            .scaledFont(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .textCase(nil)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets())
+        .contextMenu { categoryMenu(name, index: index, shown: shown) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: name))
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(collapsed
+            ? Text(AppLocalization.string("Collapsed")) + Text(verbatim: ", ") + Text(count, format: .number)
+            : Text(AppLocalization.string("Expanded")))
+        .accessibilityActions { categoryMenu(name, index: index, shown: shown) }
+    }
+
+    @ViewBuilder
+    private func categoryMenu(_ name: String, index: Int, shown: [String]) -> some View {
+        Button {
+            appState.chatCategoryPrompt = .rename(name)
+        } label: {
+            Label(AppLocalization.string("Rename…"), systemImage: "pencil")
+        }
+        if index > 0 {
+            Button {
+                appState.moveChatCategory(name, by: -1, shown: shown)
+            } label: {
+                Label(AppLocalization.string("Move Earlier"), systemImage: "arrow.up")
+            }
+        }
+        if index < shown.count - 1 {
+            Button {
+                appState.moveChatCategory(name, by: 1, shown: shown)
+            } label: {
+                Label(AppLocalization.string("Move Later"), systemImage: "arrow.down")
+            }
+        }
+        Divider()
+        Button(role: .destructive) {
+            appState.chatCategoryPrompt = .delete(name)
+        } label: {
+            Label(AppLocalization.string("Delete Category"), systemImage: "trash")
+        }
     }
 
     private func profileSectionHeader(_ profile: String, count: Int, rows: Int) -> some View {
@@ -2244,10 +2398,20 @@ struct V2ChatsView: View {
             return
         }
         let sections = nestedSections(displayedSessions)
+        let categorized = categoryGroups(sections.recent)
+        if let heading = categorized.headings.first(where: { $0.items.contains(where: holdsOpenChat) }) {
+            pendingSectionReveal = nil
+            let name = heading.name ?? ""
+            if collapsedCategories.contains(BotCategories.key(name)) {
+                // A reveal isn't a tap on the header: it lands at once.
+                toggleCategory(name, rows: .max, haptic: false)
+            }
+            return
+        }
         guard let section = ChatListSection.section(
             of: active,
             pinned: sections.pinned,
-            recent: ChatListSection.byDate(sections.recent)
+            recent: ChatListSection.byDate(categorized.unfiled)
         ) else { return }
         pendingSectionReveal = nil
         if collapsedSections.contains(section) {
