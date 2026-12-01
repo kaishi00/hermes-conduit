@@ -2419,9 +2419,10 @@ behavior, and how those wrappers survive the plugin loading more than once in
 one process: a gateway that serves several profiles loads it once for each.
 
 **Siblings:** group rooms' memory guard, planner, cut-off members, wakeups and
-disband cleanup (see Linked Rooms) · cron reports in a Bot Chat · recovered
-cron runs · hidden turns under compaction (see Pulse and Bot workstreams) ·
-helper holds during compaction · forks of a chat, no pushes as the chat (see
+disband cleanup (see Linked Rooms) · cron reports in a Bot Chat (see Cron
+jobs delivered to a bot) · recovered cron runs · hidden turns under compaction
+(see Pulse and Bot workstreams) · helper holds during compaction (see Helper
+models) · forks of a chat, no pushes as the chat (see
 Notifications) · self-improvement updates' live setting (see Self-improvement
 updates) · an old Bot Chat as a desktop chat (see Shared browser) · Hermes'
 memory provider scan (counts its loads instead)
