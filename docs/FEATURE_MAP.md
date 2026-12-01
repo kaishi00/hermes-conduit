@@ -1066,7 +1066,8 @@ not needed) · text: no Settings caption or doc describes the bar's place
 
 On an iPhone Duo's inner screen half open, nothing a finger uses should sit
 on the crease (issue 3593, bpengu1n's proposal and mockups). So far that holds
-held like a book, on the split screens (Open gaps lists the rest). There, a
+held like a book, on the split screens and the Tasks board (Open gaps lists
+the rest). There, a
 split window's columns meet at the fold, a hidden list shows again so no
 chat spans it, and a chat's Work or Artifacts panel takes the list's half,
 so the chat and its panel each have one. Fully open, closed, on any other
@@ -1087,9 +1088,13 @@ leaves the chat both edges) · gap: half open as a laptop (the approval card
 and the composer below the fold, then the lower half as a control deck,
 companion preview or call controls: stage 4 of issue 3593) · the folded
 outer screen's strip inside a chat (stage 2: Needs you there, Work and Talk
-already in the chat; see The tabs in a Duo's status strip) · gap:
-Tasks, Bots Home, Pulse, Settings, Artifacts and Bot Screen around the fold
-(stage 3) · gap: a workstream's chat in the Work panel's place, with Back
+already in the chat; see The tabs in a Duo's status strip) · the Tasks board
+(stage 3, mockup F1: fully open, four columns share the inner screen; half
+open as a book, it turns a page at a time, each page's columns either side
+of the crease, and the Board/Scheduled control, search and lane chips keep
+to the leading half; see Tasks board lanes) · gap: Tasks' Scheduled list
+(its rows span a book's crease) · gap: Bots Home, Pulse, Settings,
+Artifacts and Bot Screen around the fold (stage 3) · gap: a workstream's chat in the Work panel's place, with Back
 to Work (mockup A; today it opens over the Bot Chat) · not needed: the
 drawer shell (V2 off: a phone's layout), the Watch and CarPlay (no fold),
 Settings captions and README (none describe the split layout)
@@ -1099,20 +1104,24 @@ Settings captions and README (none describe the split layout)
 **Code**
 - The fold: `Conduit/Views/Components/WindowFold.swift` (WindowFold: reading, sideBySideHalves, splitsSideBySide, splitsTopAndBottom; V2FoldCrease; V2ChatPanelWantsFoldHalfKey)
 - The columns: `Conduit/Views/V2/V2Shell.swift` (sizedTabs' fold, V2SplitLayout.ListColumn's fold, crease, isSetAside and meetsAtFold, V2ShellContext's listBesideByFold and foldHalves, splitColumns, the capsule bar's overlay in tabs)
+- A screen reading the fold itself: `Conduit/Views/Components/WindowFold.swift` (View.readsWindowFold)
+- The Tasks board: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanFoldBoardLayout: make, fitting, pages, anchor), `Conduit/Views/KanbanViews.swift` (columnBoard, bookPage, foldLayout, bookTrailingInset, boardColumn's width), `Conduit/Views/V2/V2TasksView.swift` (the segmented control's trailing padding)
 - The chat's panels: `Conduit/Views/V2/V2ConversationScreen.swift` (foldHalves, fitsSidePanel, panelHasRoom, sidePanelWidth, wantsFoldHalf, chatColumnWidth, titleFoldShift, toolbarItems' list toggle and title)
-- Tests: `ConduitTests/V2SplitLayoutTests.swift` (testAFoldHalfOpenAsABookSplitsTheWindowInTwoHalves, testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged)
+- Tests: `ConduitTests/V2SplitLayoutTests.swift` (testAFoldHalfOpenAsABookSplitsTheWindowInTwoHalves, testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged), `ConduitTests/KanbanColumnBoardTests.swift` (KanbanFoldBoardLayoutTests)
 
 **Rulings**
 - Layout follows the division region (`GeometryProxy.reservedRegions(kind: .division)`, iOS 27.1), read by the shell where the window is measured and handed down (a chat set beside a panel spans the shell, so it takes the shell's halves), never the hinge (Apple keeps the hinge for effects) or the device: book and laptop are the crease's direction. The region's frame includes the margins iOS keeps clear of controls, and the halves either side of it are what a layout lays its columns in. A half under 300 pt (the Artifacts panel's least width, the narrowest column the split layout draws) means the fold only grazes the view (the chat column beside the list), which lays out as if there were none. The halves are left then right as the screen has them: no right-to-left language ships yet (2026-11-30, #3602).
 - Eric picked all four stages of issue 3593, in order: the chat screen, the folded outer strip, the other screens, the laptop control deck (2026-11-30, decision card). Conduit's own tab strip stays (The tabs in a Duo's status strip, #1945) rather than iOS's side tab bar: the tabs are Conduit's own, not a TabView (2026-11-30, #3602).
 - Half open as a book, a split window's list ends at the crease and the chat starts after it, whatever width the user dragged, which comes back flat. A list the user hid shows again so no chat, and no composer, spans the crease (the issue's "what not to do"), and hides again flat; the chat's list toggle leaves its header meanwhile, as it would do nothing. A chat's Work or Artifacts panel opens beside it, never as a sheet, by taking the list's half: the list steps aside (kept, so its stack and scroll survive) while the panel shows, and comes back when it closes; not while Settings covers the chat. The chat's title and its work line, which the navigation bar centres on the window, centre on the chat's half meanwhile (the simulator, 2026-11-30, #3602, mockup B).
 
+- On the Tasks board a Duo's columns are as wide as the screen allows for whole ones, at least 170 pt with their padding (two fit in the narrower half of a book beside the status strip) and at most 320; fully open that's four, the mockup's F1. Half open as a book the board pages (`.paging`), a page being the columns either side of the crease, known by its first lane, so a lane's chip turns to the page that holds it and a new task lands in that page's first lane. Every other device keeps the fixed 270 pt columns (2026-11-30, #3649).
+
 **Open gaps**
-- Half open as a laptop, and the other screens: stages 3 and 4 of issue 3593. The folded outer screen's strip in a chat is stage 2 (The tabs in a Duo's status strip).
+- Half open as a laptop (stage 4 of issue 3593): the Tasks board's columns fit the width but their cards cross the crease. Still to do in stage 3: Bots Home, Pulse, Settings, Artifacts and Bot Screen, and Tasks' Scheduled list, whose rows span a book's crease.
 - A workstream opened from the Work panel opens over the Bot Chat, as on a phone, not in the panel's place (mockup A): the panel would need the workstream's chat followed without opening it.
 - Not seen on a Duo yet: the simulator's postures and TestFlight on hardware.
 
-**Checked:** 2026-11-30, #3630 (stage 2 moves to the strip's entry). Earlier 2026-11-30, added at #3602.
+**Checked:** 2026-11-30, #3649 (stage 3: the Tasks board around the fold, tested). Earlier 2026-11-30, #3630 (stage 2 moves to the strip's entry); 2026-11-30, added at #3602.
 
 ## The tabs' order and the tab Conduit opens on
 
@@ -11650,7 +11659,9 @@ way in: a bar of lane chips above the board, and a card menu that moves a
 card to any lane a person may move it to.
 
 **Siblings:** the V2 column board's jump bar and its card context menu
-(iPhone, iPad and Mac share one view) · the drawer's lane board (one lane
+(iPhone, iPad and Mac share one view) · an iPhone Duo's inner screen
+(the columns fill it, and half open as a book page either side of the
+crease: Layouts around a Duo's fold) · the drawer's lane board (one lane
 behind chips, the same card menu) · Conduit for desktop's board (chips, wheel
 and grab scrolling, drag and drop, the right-click card menu) · Hermes' own
 board (upstream) · motion: a card arriving in a lane eases in and one leaving eases out, the rest gliding, still under Reduce Motion (`reorderMotion`; the desktop's card glides from one column to the other, desktop#881)
@@ -11658,7 +11669,7 @@ board (upstream) · motion: a card arriving in a lane eases in and one leaving e
 **Desktop app:** has it (desktop#286): lane chips with counts that bring a lane to the board's leading edge and mark the lanes on screen, a lock on locked lanes, the wheel and a grab on empty board space scrolling sideways, a dragged card rolling the board on at its edge, cards dragged between the lanes a person may move them to, and the phone's card menu on a right-click (Open, Move to each lane, Copy Task ID, Copy Task Title, Archive, Delete…). A dragged card lifts and follows the pointer, over any lane it may move to (dnd kit, desktop#922).
 
 **Code**
-- The column board and its jump bar: `Conduit/Views/KanbanViews.swift` (columnBoard, columnJumpBar, columnJumpChip, boardColumn), `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanColumnBoardPolicy: summaries, currentColumn)
+- The column board and its jump bar: `Conduit/Views/KanbanViews.swift` (columnBoard, bookPage, columnJumpBar, columnJumpChip, boardColumn), `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanColumnBoardPolicy: summaries, currentColumn; KanbanFoldBoardLayout for a Duo)
 - The card menu: `Conduit/Views/KanbanViews.swift` (KanbanCardView's contextMenu, statusOptions)
 - Tests: `ConduitTests/KanbanColumnBoardTests.swift` (testJumpBarMarksTheScrolledColumnOrTheFirst, testHostedBoardReachesEveryColumnAndScrollsOnlySideways), `ConduitTests/KanbanV3BTests.swift` (testTheGroupedRunningLanesOrderChangesWhenALoneCardMovesGroup: the grouped Running lane's reorder order, `KanbanRunningGroupPolicy.flatOrder` in `Conduit/Views/Kanban/KanbanBoardAdministrationSupport.swift`)
 
@@ -11670,7 +11681,7 @@ board (upstream) · motion: a card arriving in a lane eases in and one leaving e
 **Open gaps**
 - The phone has no drag and drop between lanes; it moves a card through its menu or the task's Status.
 
-**Checked:** 2026-11-30, #3606 (issue 3585: the grouped order moved beside the grouping as `KanbanRunningGroupPolicy.flatOrder`, tested; no behavior change); 2026-11-30, #3582 (a lane grouping Running by profile animates on its grouped order); 2026-11-30, #3571 (a card arriving in or leaving a lane eases in or out, the rest glide; desktop#881 glides a card between columns); 2026-11-21, #2987 (seeded with desktop#286: the desktop's lane chips, sideways scrolling and right-click card menu).
+**Checked:** 2026-11-30, #3649 (a Duo's columns fit its inner screen and page around a book's crease, the chips turning to a lane's page). Earlier 2026-11-30, #3606 (issue 3585: the grouped order moved beside the grouping as `KanbanRunningGroupPolicy.flatOrder`, tested; no behavior change); 2026-11-30, #3582 (a lane grouping Running by profile animates on its grouped order); 2026-11-30, #3571 (a card arriving in or leaving a lane eases in or out, the rest glide; desktop#881 glides a card between columns); 2026-11-21, #2987 (seeded with desktop#286: the desktop's lane chips, sideways scrolling and right-click card menu).
 
 ## A blocked Kanban task
 
