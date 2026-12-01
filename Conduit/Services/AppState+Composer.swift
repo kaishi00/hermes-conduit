@@ -855,7 +855,9 @@ extension AppState {
     /// first, or a newer tap replaced it) go back to that chat's composer,
     /// joined with anything typed there: into the field when that chat is
     /// on screen, else saved in its draft at once, owned by the push's
-    /// chat, so they outlive a relaunch.
+    /// chat, so they're there whenever it opens. Drafts are held in memory
+    /// only, like any chat's: a sign-out, a disconnect or a server switch
+    /// clears them, as quitting Conduit does.
     func keepNotificationReply(_ text: String, for target: ConduitNotificationTarget) {
         let key = notificationReplyDraftKey(for: target)
         let draft = ComposerDraft(text: text, attachments: [])
