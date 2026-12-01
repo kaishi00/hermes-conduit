@@ -1118,6 +1118,40 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.content), expected, "a refresh doesn't double the note")
     }
 
+    /// A note removed from its long-press menu leaves the chat on screen and
+    /// the device, so a refresh or a later open doesn't put it back; the
+    /// chat's other notes and Hermes' rows stay (issue 3696). Delete Saved
+    /// Chats clears every saved note.
+    func testARemovedLocalNoteDoesNotComeBack() {
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.sessions = [session("chat-a")]
+        appState.activeSessionId = "chat-a"
+        let row = ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1700000000")
+        appState.messages = [row]
+        appState.appendSlashOutput("Loading skill: hermes-agent")
+        appState.appendSlashOutput("Compressed: 111 → 40 messages")
+        let stale = appState.messages[1].id
+
+        appState.removeLocalNote(id: row.id)
+        XCTAssertEqual(appState.messages.count, 3, "only a note of Conduit's is removed")
+        appState.removeLocalNote(id: stale)
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi", "Compressed: 111 → 40 messages"])
+        XCTAssertEqual(appState.cachedLocalNoteRowsForTesting("chat-a").map(\.content), ["Compressed: 111 → 40 messages"])
+
+        appState.messages = []
+        let reopened = SessionResumeResult(
+            sessionId: "chat-a",
+            messages: [row],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )
+        XCTAssertTrue(appState.applyChatResume(reopened))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi", "Compressed: 111 → 40 messages"])
+
+        appState.deleteSavedChats()
+        XCTAssertEqual(appState.cachedLocalNoteRowsForTesting("chat-a"), [])
+    }
+
     /// A note whose command ended after its chat left the screen (a
     /// `/compress` that returned while another chat was open) isn't drawn in
     /// the chat on screen: it's saved for its own chat, which shows it when

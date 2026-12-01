@@ -3408,6 +3408,12 @@ struct AssistantBubble: View {
 struct SystemBubble: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let message: ChatMessage
+    @Environment(\.chatRowActions) private var rowActions
+
+    /// A note Conduit drew for this chat (what a command printed, a /btw or
+    /// /background answer), kept on the device: it can be removed from its
+    /// long-press menu (issue 3696). Hermes' own rows can't.
+    private var isLocalNote: Bool { message.id.hasPrefix("slash-") }
 
     private var isRuntimeNotice: Bool {
         // Rows Hermes projected onto the timeline via `display_kind` are
@@ -3418,6 +3424,25 @@ struct SystemBubble: View {
     }
 
     var body: some View {
+        if isLocalNote, let appState = rowActions?.appState {
+            bubble.contextMenu {
+                Button {
+                    UIPasteboard.general.string = message.content
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+                Button(role: .destructive) {
+                    appState.removeLocalNote(id: message.id)
+                } label: {
+                    Label("Remove", systemImage: "trash")
+                }
+            }
+        } else {
+            bubble
+        }
+    }
+
+    private var bubble: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: isRuntimeNotice ? "info.circle" : "terminal")
                 .scaledFont(.footnote.weight(.medium))

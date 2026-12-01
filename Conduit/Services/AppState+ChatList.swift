@@ -749,8 +749,8 @@ extension AppState {
     }
 
     /// Settings' Delete Saved Chats: every dashboard's saved Chats lists,
-    /// conversation copies, kept pictures and the answers its screens last
-    /// showed, on this phone. The chat in use and its picture reads carry
+    /// conversation copies, kept pictures, the chats' command notes and the
+    /// answers its screens last showed, on this phone. The chat in use and its picture reads carry
     /// on; the list is saved again once Hermes next sends it.
     func deleteSavedChats() {
         // Pending messages are the user's words, including those parked
@@ -764,6 +764,10 @@ extension AppState {
         HTMLPreviewDocuments.shared.removeAll()
         // The summaries describing runs of steps go with the chats.
         forgetStepSummaries(scopePrefix: nil)
+        // So do the chats' own notes (what commands printed), which Hermes
+        // never stores (issue 3696). Those the chat on screen shows stay
+        // until it's left or removed one by one.
+        defaults.removeObject(forKey: localChatNoteCacheKey)
         if connection == nil, let copy = offlineChatPresentation {
             // Until this launch's sign-in goes through, the copy is what keeps
             // the app and its Retry up: it stays, with nothing saved in it.

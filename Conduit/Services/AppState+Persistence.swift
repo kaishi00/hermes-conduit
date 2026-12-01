@@ -571,6 +571,26 @@ extension AppState {
         }
     }
 
+    /// Removes one of the chat's own notes from the chat on screen and from
+    /// the device, so no rebuild puts it back (issue 3696). Only a note
+    /// Conduit drew (`slash-`); Hermes' rows, questions and approvals stay.
+    func removeLocalNote(id: String) {
+        guard id.hasPrefix("slash-") else { return }
+        if messages.contains(where: { $0.id == id }) {
+            messages.removeAll { $0.id == id }
+            cacheMessagePresentation()
+        }
+        var records = cachedLocalNotes()
+        let count = records.count
+        records.removeAll { $0.id == id }
+        guard records.count != count else { return }
+        if records.isEmpty {
+            defaults.removeObject(forKey: localChatNoteCacheKey)
+        } else if let data = try? JSONEncoder().encode(records) {
+            defaults.set(data, forKey: localChatNoteCacheKey)
+        }
+    }
+
     /// The newest notes within both limits; the newest one always stays.
     static func trimmedLocalNotes(_ records: [LocalChatNoteRecord]) -> [LocalChatNoteRecord] {
         var kept = Array(records.suffix(maximumRememberedLocalNotes))
