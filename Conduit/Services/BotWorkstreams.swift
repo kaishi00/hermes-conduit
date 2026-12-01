@@ -289,7 +289,8 @@ struct BotWorkCoordination: Equatable {
         let ref: String
         let title: String
         /// "found", "assumes", "changed", "user" (the user's words in that
-        /// workstream's chat) or "flag".
+        /// workstream's chat), "ended" (a turn's report, which the watch reads
+        /// too, plugin 0.220.0) or "flag".
         let kind: String
         let text: String
         let at: Date
@@ -301,6 +302,7 @@ struct BotWorkCoordination: Equatable {
             case "assumes": return AppLocalization.string("\(ref) relies on", table: .bots)
             case "changed": return AppLocalization.string("\(ref) changed", table: .bots)
             case "user": return AppLocalization.string("You told \(ref)", table: .bots)
+            case "ended": return AppLocalization.string("\(ref) reported", table: .bots)
             default: return AppLocalization.string("Noticed about \(ref)", table: .bots)
             }
         }

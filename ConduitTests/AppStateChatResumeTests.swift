@@ -1153,6 +1153,26 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.content), ["Hi"], "the chat on screen drops its notes too, so leaving it saves none")
     }
 
+    /// Delete Saved Chats stops following a chat left with its reply still
+    /// coming, so the reply's end can't save its copy, and its notes, again
+    /// (#3703's review).
+    func testDeleteSavedChatsStopsFollowingLeftChats() {
+        let harness = makeHarness()
+        let appState = harness.appState
+        let state = ChatState()
+        state.messages = [
+            ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1700000000"),
+            ChatMessage(id: "slash-1", role: .system, content: "Loading skill: hermes-agent", timestamp: "1700000001")
+        ]
+        appState.backgroundChats = [BackgroundChat(
+            sessionIDs: ["left"], durableSessionID: "left", title: "Left", dashboardID: UUID(),
+            profile: appState.activeProfile, isBotChat: false, state: state
+        )]
+
+        appState.deleteSavedChats()
+        XCTAssertTrue(appState.backgroundChats.isEmpty)
+    }
+
     /// A note whose command ended after its chat left the screen (a
     /// `/compress` that returned while another chat was open) isn't drawn in
     /// the chat on screen: it's saved for its own chat, which shows it when
