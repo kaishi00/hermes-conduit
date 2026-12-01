@@ -147,9 +147,14 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   incremental build shows what it rebuilt. A new Xcode build
   misses the cache and builds clean, and a build that restored no cache gets 1800 s instead of 1500 s: the first
   Xcode 27 build outran 1200 s (#2319), and a PR's near-full rebuild from
-  main's cache outran 1200 s (#2830, 2026-11-19). Every nightly build gets 1800 s: the unit
-  shards' and timing repeats' restored cache is the last Nightly's, and builds
-  from it still outran 1200 s beside the other nightly jobs (2026-11-13). Every macOS job selects the newest
+  main's cache outran 1200 s (#2830, 2026-11-19). The nightly UI shards get 1800 s. The unit
+  shards and timing repeats get 1800 s from a restored slim cache (the last
+  Nightly's; builds from it still outran 1200 s beside the other nightly jobs,
+  2026-11-13) and 2700 s without one, in 90-minute jobs. That is the usual
+  case: the slim cache was gone by the next night on every Nightly from 11-25
+  to 12-01, and on 12-01 three of four clean app-only builds outran 1800 s.
+  The resume after a budget stop doesn't save a clean build: on 12-01 it
+  compiled the Conduit module again from the start. Every macOS job selects the newest
   released Xcode on its image (`ci-select-xcode.sh`), not the image's default
   `Xcode.app`, which can lag it (27.1 beside 27.2 and its iOS 27.2 runtime). When the selected Xcode can't run `metal` (image 20261112.0361.1's
   Xcode 27.3 shipped without the Metal toolchain component, and every build

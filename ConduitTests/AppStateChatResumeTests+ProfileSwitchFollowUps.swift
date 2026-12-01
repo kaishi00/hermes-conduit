@@ -177,10 +177,13 @@ extension AppStateChatResumeTests {
     func testASwitchStartsItsContextAndApprovalReadsAfterTheSlideIn() async {
         let calls = FollowUpCalls()
         let (appState, _) = makeFollowUpSwitchingAppState(calls: calls)
-        appState.profileSwitchFollowUpDelay = .milliseconds(300)
+        // A slide-in that lasts until the test ends it: a short one could run
+        // out during a slow switch on a busy runner, and the reads with it
+        // (Nightly 2026-12-01).
+        appState.profileSwitchFollowUpDelay = .seconds(60)
         addTeardownBlock { appState.client?.disconnect() }
-        let refreshed = expectation(description: "context refresh after the delay")
-        let approvalsRead = expectation(description: "approvals read after the delay")
+        let refreshed = expectation(description: "context refresh after the slide-in")
+        let approvalsRead = expectation(description: "approvals read after the slide-in")
         calls.onContextRefresh = { refreshed.fulfill() }
         calls.onApprovalRead = { approvalsRead.fulfill() }
 
@@ -190,6 +193,7 @@ extension AppStateChatResumeTests {
         XCTAssertEqual(calls.contextRefreshes, 0, "Not during the slide-in")
         XCTAssertEqual(calls.approvalReads, 0, "Not during the slide-in")
 
+        appState.profileSwitchSlideIn?.cancel()
         await fulfillment(of: [refreshed, approvalsRead], timeout: 5)
     }
 
