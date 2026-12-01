@@ -119,4 +119,36 @@ extension GatewayRestartTests {
         XCTAssertFalse(CronDeliveryTarget.deliversToBotChat("local"))
         XCTAssertFalse(CronDeliveryTarget.deliversToBotChat("bot-chatter"))
     }
+
+    /// Notifier issue 1225: a job that lets the bot act on it is Hermes'
+    /// turn, its report under Hermes' wrapper. It reads as the same report,
+    /// acted, so the trigger folds to one line above the bot's reply.
+    func testAReportTheBotActsOnReadsAsTheTurnsTrigger() {
+        let turn = "[Cronjob \"Proposals\" output — scheduled job, not the user. Review it, act on anything that needs action, and summarize for the chat.]\r\n\r\nid: p-0412\nchoices: 1) draft 2) list"
+        XCTAssertEqual(
+            CronBotChatReport.parse(turn),
+            CronBotChatReport(job: "Proposals", report: "id: p-0412\nchoices: 1) draft 2) list", acted: true)
+        )
+        XCTAssertEqual(
+            CronBotChatReport.parse("[Cronjob \"Feed \"Rex\" at noon\" output — scheduled job, not the user.]\n\nRex ate"),
+            CronBotChatReport(job: "Feed \"Rex\" at noon", report: "Rex ate", acted: true)
+        )
+        XCTAssertEqual(
+            CronBotChatReport.parse("[Cronjob \"Daily \"output\" check\" output — scheduled job, not the user.]\n\nAll fine [ok]"),
+            CronBotChatReport(job: "Daily \"output\" check", report: "All fine [ok]", acted: true)
+        )
+        XCTAssertNil(CronBotChatReport.parse("[Cronjob \"\" output — scheduled job, not the user.]\n\nx"))
+        XCTAssertNil(CronBotChatReport.parse("[Cronjob \"x\" outputs]"))
+        XCTAssertFalse(CronBotChatReport.parse("[Cron job \"N\" report: shown in the chat, no reply asked for]\n\nRain")!.acted)
+
+        let messages = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .number(1), "role": .string("user"), "content": .string(turn),
+                "display_kind": .string("internal_notification")
+            ]),
+            .object(["id": .number(2), "role": .string("assistant"), "content": .string("Want me to draft them?")])
+        ])
+        XCTAssertEqual(messages.map(\.role), [.system, .assistant])
+        XCTAssertEqual(CronBotChatReport.parse(messages[0].content)?.acted, true)
+    }
 }

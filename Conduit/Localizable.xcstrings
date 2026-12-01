@@ -162446,84 +162446,84 @@
         }
       }
     },
-    "This deletes the saved Chats lists, conversation copies, pictures and what each screen last showed, for every dashboard. Nothing changes on Hermes, and Conduit saves them again as you use it." : {
+    "This deletes the saved Chats lists, conversation copies, pictures, command notes and what each screen last showed, for every dashboard. Nothing changes on Hermes, and Conduit saves them again as you use it, except the command notes, which Hermes doesn't keep." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Damit werden die gespeicherten Chat-Listen, Kopien von Unterhaltungen, Bilder und das, was jeder Bildschirm zuletzt gezeigt hat, aller Dashboards gelöscht. Auf Hermes ändert sich nichts, und Conduit speichert sie bei der Nutzung erneut."
+            "value" : "Damit werden die gespeicherten Chat-Listen, Kopien von Unterhaltungen, Bilder, Befehlsnotizen und das, was jeder Bildschirm zuletzt gezeigt hat, aller Dashboards gelöscht. Auf Hermes ändert sich nichts, und Conduit speichert sie bei der Nutzung erneut, außer den Befehlsnotizen, die Hermes nicht aufbewahrt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se eliminan las listas de chats, las copias de conversaciones, las imágenes guardadas y lo que cada pantalla mostró por última vez, de todos los paneles. Nada cambia en Hermes, y Conduit los vuelve a guardar a medida que lo usas."
+            "value" : "Se eliminan las listas de chats, las copias de conversaciones, las imágenes guardadas, las notas de comandos y lo que cada pantalla mostró por última vez, de todos los paneles. Nada cambia en Hermes, y Conduit los vuelve a guardar a medida que lo usas, salvo las notas de comandos, que Hermes no conserva."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les listes de discussions, copies de conversations, images enregistrées et ce que chaque écran affichait en dernier sont supprimés pour tous les tableaux de bord. Rien ne change sur Hermes, et Conduit les enregistre à nouveau à mesure que vous l'utilisez."
+            "value" : "Les listes de discussions, copies de conversations, images enregistrées, notes de commandes et ce que chaque écran affichait en dernier sont supprimés pour tous les tableaux de bord. Rien ne change sur Hermes, et Conduit les enregistre à nouveau à mesure que vous l'utilisez, sauf les notes de commandes, que Hermes ne conserve pas."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ini menghapus daftar obrolan, salinan percakapan, gambar yang tersimpan, dan apa yang terakhir ditampilkan setiap layar untuk semua dasbor. Tidak ada yang berubah di Hermes, dan Conduit akan menyimpannya lagi saat Anda menggunakannya."
+            "value" : "Ini menghapus daftar obrolan, salinan percakapan, gambar yang tersimpan, catatan perintah, dan apa yang terakhir ditampilkan setiap layar untuk semua dasbor. Tidak ada yang berubah di Hermes, dan Conduit akan menyimpannya lagi saat Anda menggunakannya, kecuali catatan perintah, yang tidak disimpan Hermes."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vengono eliminati gli elenchi delle chat, le copie delle conversazioni, le immagini salvate e ciò che ogni schermata mostrava per ultimo, per ogni dashboard. Su Hermes non cambia nulla e Conduit li salva di nuovo man mano che lo usi."
+            "value" : "Vengono eliminati gli elenchi delle chat, le copie delle conversazioni, le immagini salvate, le note dei comandi e ciò che ogni schermata mostrava per ultimo, per ogni dashboard. Su Hermes non cambia nulla e Conduit li salva di nuovo man mano che lo usi, tranne le note dei comandi, che Hermes non conserva."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "すべてのダッシュボードの保存済みチャット一覧、会話のコピー、画像、各画面に最後に表示された内容を削除します。Hermes側は何も変わらず、Conduitを使うと再び保存されます。"
+            "value" : "すべてのダッシュボードの保存済みチャット一覧、会話のコピー、画像、コマンドのメモ、各画面に最後に表示された内容を削除します。Hermes側は何も変わらず、Conduitを使うと再び保存されます。ただし、Hermesが保持しないコマンドのメモは戻りません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "모든 대시보드의 저장된 채팅 목록, 대화 사본, 사진, 각 화면에 마지막으로 표시된 내용이 삭제돼요. Hermes에는 아무 변화가 없고, Conduit을 사용하면 다시 저장돼요."
+            "value" : "모든 대시보드의 저장된 채팅 목록, 대화 사본, 사진, 명령 메모, 각 화면에 마지막으로 표시된 내용이 삭제돼요. Hermes에는 아무 변화가 없고, Conduit을 사용하면 다시 저장돼요. 단, Hermes가 보관하지 않는 명령 메모는 돌아오지 않아요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usuwa to zapisane listy czatów, kopie rozmów, obrazy i to, co każdy ekran pokazał ostatnio, we wszystkich panelach. Na Hermes nic się nie zmienia, a Conduit zapisze je ponownie podczas używania."
+            "value" : "Usuwa to zapisane listy czatów, kopie rozmów, obrazy, notatki poleceń i to, co każdy ekran pokazał ostatnio, we wszystkich panelach. Na Hermes nic się nie zmienia, a Conduit zapisze je ponownie podczas używania, poza notatkami poleceń, których Hermes nie przechowuje."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Isso apaga as listas de chats, cópias de conversas, imagens salvas e o que cada tela mostrou por último em todos os painéis. Nada muda no Hermes, e o Conduit os salva de novo conforme você usa."
+            "value" : "Isso apaga as listas de chats, cópias de conversas, imagens salvas, notas de comandos e o que cada tela mostrou por último em todos os painéis. Nada muda no Hermes, e o Conduit os salva de novo conforme você usa, exceto as notas de comandos, que o Hermes não guarda."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Будут удалены сохранённые списки чатов, копии разговоров, изображения и то, что последним показывал каждый экран, для всех дашбордов. На Hermes ничего не изменится, а Conduit снова сохранит их по мере использования."
+            "value" : "Будут удалены сохранённые списки чатов, копии разговоров, изображения, заметки команд и то, что последним показывал каждый экран, для всех дашбордов. На Hermes ничего не изменится, а Conduit снова сохранит их по мере использования, кроме заметок команд, которые Hermes не хранит."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu işlem tüm panellerin kayıtlı sohbet listelerini, konuşma kopyalarını, resimlerini ve her ekranın en son gösterdiklerini siler. Hermes'te hiçbir şey değişmez ve Conduit bunları kullandıkça yeniden kaydeder."
+            "value" : "Bu işlem tüm panellerin kayıtlı sohbet listelerini, konuşma kopyalarını, resimlerini, komut notlarını ve her ekranın en son gösterdiklerini siler. Hermes'te hiçbir şey değişmez ve Conduit bunları kullandıkça yeniden kaydeder; Hermes'in saklamadığı komut notları hariç."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这会删除所有仪表板已保存的聊天列表、对话副本、图片以及每个界面上次显示的内容。Hermes 上不会有任何变化，Conduit 会在你使用时重新保存。"
+            "value" : "这会删除所有仪表板已保存的聊天列表、对话副本、图片、命令备注以及每个界面上次显示的内容。Hermes 上不会有任何变化，Conduit 会在你使用时重新保存，但 Hermes 不保留的命令备注不会恢复。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這會刪除所有儀表板已儲存的聊天列表、對話副本、圖片以及每個畫面上次顯示的內容。Hermes 上不會有任何變化，Conduit 會在你使用時重新儲存。"
+            "value" : "這會刪除所有儀表板已儲存的聊天列表、對話副本、圖片、指令備註以及每個畫面上次顯示的內容。Hermes 上不會有任何變化，Conduit 會在你使用時重新儲存，但 Hermes 不保留的指令備註不會恢復。"
           }
         }
       }
