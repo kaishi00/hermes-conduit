@@ -2154,6 +2154,10 @@ final class OfflineChatCacheTests: XCTestCase {
         let replyOpensScreen = await appState.opensPulseScreen(for: answered)
         XCTAssertFalse(replyOpensScreen, "a Reply opens Pulse's chat, where its words go")
         XCTAssertFalse(appState.isShowingNotificationChat(answered), "no chat on screen: the words aren't sent")
+        appState.sendNotificationReply("Yes, book it", for: answered)
+        let key = ComposerBar.composerDraftKey(for: "pulse-home", profile: appState.activeProfile,
+                                               dashboard: appState.activeDashboardID)
+        XCTAssertEqual(appState.composerDraftStore.draft(for: key).text, "Yes, book it", "kept in its chat's draft")
         let tapOpensScreen = await appState.opensPulseScreen(for: ConduitNotificationTarget(profile: nil, sessionId: "pulse-home", type: "response.ready"))
         XCTAssertTrue(tapOpensScreen, "a plain tap still opens the Pulse screen")
     }

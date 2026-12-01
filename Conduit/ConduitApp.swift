@@ -638,6 +638,10 @@ struct ConduitApp: App {
                         if target.call != nil {
                             HermesNativeCalls.shared.routedAnswerFailed(target)
                         }
+                        // A Reply whose chat never opened keeps its words in that chat's draft.
+                        if let reply = target.reply {
+                            appState.keepNotificationReply(reply, for: target)
+                        }
                     }
                 case .failed:
                     // The open already said why it can't; another try would

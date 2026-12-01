@@ -820,16 +820,36 @@ extension AppState {
     /// A reply push's Reply: its words, sent in the chat the push's route
     /// just opened, as typed in its composer. With a turn running they wait
     /// as the next turn (Queue) rather than steering it, and a slash isn't
-    /// read as a command. Words that didn't go stay in the composer. Sent
-    /// only when the chat on screen is the push's, so they never start a
-    /// chat or land in another one.
+    /// read as a command. Sent only when the chat on screen is the push's,
+    /// so they never start a chat or land in another one; words that didn't
+    /// go stay in that chat's composer, or its draft once it's left.
     func sendNotificationReply(_ text: String, for target: ConduitNotificationTarget) {
+        guard isShowingNotificationChat(target) else {
+            keepNotificationReply(text, for: target)
+            return
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            guard self.isShowingNotificationChat(target) else { return }
             let sent = await self.submitComposer(text: text, busyMode: .queue, runsSlashCommands: false)
-            if !sent { self.prefillComposer(text) }
+            guard !sent else { return }
+            if self.isShowingNotificationChat(target) {
+                self.prefillComposer(text)
+            } else {
+                self.keepNotificationReply(text, for: target)
+            }
         }
+    }
+
+    /// A Reply's words that couldn't go (the chat didn't open, or was left
+    /// first) wait in that chat's draft, above anything typed there.
+    func keepNotificationReply(_ text: String, for target: ConduitNotificationTarget) {
+        let key = ComposerBar.composerDraftKey(
+            for: target.sessionId,
+            profile: target.profile ?? activeProfile,
+            dashboard: target.dashboardID ?? activeDashboardID
+        )
+        composerDraftStore.restoreFailedSubmission(ComposerDraft(text: text, attachments: []), for: key,
+                                                   owner: target.durableSessionID)
     }
 
     /// Whether the transcript on screen is the push's chat, no room over it.
