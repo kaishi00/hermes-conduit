@@ -1728,6 +1728,10 @@ final class HermesClient: ObservableObject {
         // The same socket: it has been open since the predecessor opened it.
         socketOpenedAt = predecessor.socketOpenedAt
         startKeepalive(for: socket)
+        // The gateway's last frame on this socket, not the switch: the
+        // keepalive's quiet time and a drop's "nothing heard for" go on
+        // from it.
+        lastInboundAt = predecessor.lastInboundAt
         // A receive already waiting on the socket (URLSession's can't be
         // called off) brings its frame here, and this client reads on from
         // it; a second receive could take a frame out of turn.

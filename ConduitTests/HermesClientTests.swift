@@ -5674,6 +5674,7 @@ extension HermesClientTests {
         let incoming = makeClient(transport: transport, profile: "work")
         XCTAssertTrue(outgoing.handOffSocket(to: incoming))
         XCTAssertEqual(incoming.socketOpenedAt, openedAt)
+        XCTAssertEqual(incoming.quietInterval, outgoing.quietInterval, accuracy: 0.5, "Quiet since the gateway's last frame, not the switch")
         XCTAssertNil(incoming.lastDropDescription)
 
         socket.closeCode = .goingAway
