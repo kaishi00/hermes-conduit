@@ -209,39 +209,44 @@ struct ChatDeckWorkRow: View {
 
     var body: some View {
         let items = Self.items(work.snapshot(profile))
-        if !items.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(items, id: \.ref) { item in
-                        let title = item.shownTitle
-                        Button {
-                            Haptics.light()
-                            appState.openWorkstream(item, profile: profile, in: farDashboardID)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: BotWorkLook.symbol(item))
-                                    .foregroundStyle(BotWorkLook.tint(item))
-                                    .accessibilityHidden(true)
-                                Text(verbatim: title)
-                                    .lineLimit(1)
-                            }
-                            .scaledFont(.footnote.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .frame(maxWidth: 220)
-                            .background(.thinMaterial, in: Capsule())
-                            .contentShape(Capsule())
+        // Always in the deck, at no height while there are no chips, so it
+        // keeps the bot's work read itself: the classic shell's Bot Chat has
+        // no work line or panel to do it, and a workstream started meanwhile
+        // gets its chip.
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items, id: \.ref) { item in
+                    let title = item.shownTitle
+                    Button {
+                        Haptics.light()
+                        appState.openWorkstream(item, profile: profile, in: farDashboardID)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: BotWorkLook.symbol(item))
+                                .foregroundStyle(BotWorkLook.tint(item))
+                                .accessibilityHidden(true)
+                            Text(verbatim: title)
+                                .lineLimit(1)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: "\(title), \(item.statusText)"))
-                        .accessibilityHint(AppLocalization.string("Open \(item.ref)’s chat", table: .bots))
+                        .scaledFont(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: 220)
+                        .background(.thinMaterial, in: Capsule())
+                        .contentShape(Capsule())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: "\(title), \(item.statusText)"))
+                    .accessibilityHint(AppLocalization.string("Open \(item.ref)’s chat", table: .bots))
                 }
-                .padding(.horizontal, 16)
             }
-            .padding(.vertical, 6)
-            .accessibilityIdentifier("chat.deckWork")
+            .padding(.horizontal, 16)
         }
+        .padding(.vertical, items.isEmpty ? 0 : 6)
+        .frame(height: items.isEmpty ? 0 : nil)
+        .accessibilityHidden(items.isEmpty)
+        .accessibilityIdentifier("chat.deckWork")
+        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID)
     }
 }
 
