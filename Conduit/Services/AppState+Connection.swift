@@ -1269,7 +1269,9 @@ extension AppState {
         // the socket says why; the socket's own report then only adds why.
         let cause = client?.lastDropDescription
         if wasConnected {
-            let connectedFor = connectedAt.map { Date().timeIntervalSince($0) }
+            // The socket's own open time: a profile switch that kept the
+            // socket resets connectedAt but not how long the socket lived.
+            let connectedFor = (client?.socketOpenedAt ?? connectedAt).map { Date().timeIntervalSince($0) }
             connectionDrops.record(connectedFor: connectedFor, cause: cause)
             continueConnectionTimeline("connection dropped")
             let open = connectedFor.map { " after \(ConnectionDropHistory.duration($0)) open" } ?? ""

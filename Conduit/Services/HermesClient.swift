@@ -1425,6 +1425,10 @@ final class HermesClient: ObservableObject {
     /// timeline (Diagnostics & logs > Last connection): who ended it and how
     /// long the gateway had been quiet. Host-free, like the timeline.
     private(set) var lastDropDescription: String?
+    /// When this client's socket opened; a socket handed on at a profile
+    /// switch keeps its predecessor's time. Survives the drop, so the drop
+    /// can say how long the socket was open.
+    private(set) var socketOpenedAt: Date?
     private let keepaliveInterval: TimeInterval?
     private let backgroundKeepaliveInterval: TimeInterval?
     /// Off screen (audio keeps Conduit running): the longer quiet interval.
@@ -1602,6 +1606,9 @@ final class HermesClient: ObservableObject {
         let socket = try await openSocket(with: request, generation: generation)
         isConnected = true
         hasDropped = false
+        lastDropDescription = nil
+        ownCloseCause = nil
+        socketOpenedAt = Date()
         logger.notice("WebSocket handshake completed")
 
         // Start listening for messages
@@ -1716,6 +1723,10 @@ final class HermesClient: ObservableObject {
         predecessor.silenceMarkerFilter.reset()
         isConnected = true
         hasDropped = false
+        lastDropDescription = nil
+        ownCloseCause = nil
+        // The same socket: it has been open since the predecessor opened it.
+        socketOpenedAt = predecessor.socketOpenedAt
         startKeepalive(for: socket)
         // A receive already waiting on the socket (URLSession's can't be
         // called off) brings its frame here, and this client reads on from

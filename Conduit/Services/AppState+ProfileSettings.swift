@@ -671,14 +671,23 @@ extension AppState {
     }
 
     /// Profile order is only a device-local presentation preference, kept
-    /// per dashboard.
+    /// per dashboard. The profile at `index` takes `destination`'s place and
+    /// the ones between shift over: Settings' arrows move it one step, a
+    /// chip dragged along the profile row (issue 3524) any number.
     func moveProfile(from index: Int, to destination: Int) {
         guard profiles.indices.contains(index), profiles.indices.contains(destination), index != destination else { return }
-        profiles.swapAt(index, destination)
+        profiles.insert(profiles.remove(at: index), at: destination)
         var orders = defaults.dictionary(forKey: profileOrderByDashboardKey) as? [String: [String]] ?? [:]
         orders[Self.dashboardPreferenceBucket(activeDashboardID)] = profiles
         defaults.set(orders, forKey: profileOrderByDashboardKey)
         // The Watch's Home lists the bots in this order too.
         shareWatchCallVoices()
+    }
+
+    /// A chip of the profile row dropped on another's (issue 3524): it
+    /// takes that one's place, as on the Home Screen.
+    func moveProfile(_ moved: String, onto target: String) {
+        guard let index = profiles.firstIndex(of: moved), let destination = profiles.firstIndex(of: target) else { return }
+        moveProfile(from: index, to: destination)
     }
 }
