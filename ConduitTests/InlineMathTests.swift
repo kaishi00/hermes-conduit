@@ -221,6 +221,15 @@ final class InlineMathTests: XCTestCase {
         XCTAssertEqual(latex("so $$[a $y$ b](/help)$$ and $$z$$ holds"), ["y", "z"])
         // A dollar after the link that couldn't have closed the pair is left to open its own.
         XCTAssertEqual(latex("so $[a $y$ b](/help)$$x$$ holds"), ["y", "x"])
+        // Issue 3624: the scan goes on past the label, through the address,
+        // and the first close it would take is the pair's: with text or a
+        // space before the link, and with a space before the close.
+        XCTAssertEqual(latex("so $$x [a $y$ b](/help)$$ and $$z$$ holds"), ["y", "z"])
+        XCTAssertEqual(latex("so $$ [a $y$ b](/help)$$ and $$z$$ holds"), ["y", "z"])
+        XCTAssertEqual(latex("so $$[a $y$ b](/help) $$z$$ holds"), ["y"])
+        // A dollar in the address would have been the close, so the one
+        // after the link opens its own formula.
+        XCTAssertEqual(latex("so $[a $y$ b](/x$?q)$(x)$ end"), ["y", "(x)"])
         // A definition after a thematic break is taken out of the text.
         XCTAssertEqual(latex("Intro\n\n---\n[id]: /target/$x$"), [])
         XCTAssertEqual(latex("see $[docs](https://example.com)$ here"), [])

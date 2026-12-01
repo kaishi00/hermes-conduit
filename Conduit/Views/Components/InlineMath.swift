@@ -215,6 +215,34 @@ enum InlineMathMarks {
             String(decoding: units[start..<end], as: UTF16.self)
         }
 
+        /// The close a formula opened before `start` takes, looking from
+        /// `start` to the line's end: the first dollar decides (a pair of
+        /// them for a display formula; a single one with no space before it
+        /// and no dollar or word after it). Where the look stopped too.
+        func scanClose(_ start: Int, double: Bool) -> (closing: Int?, stop: Int) {
+            var cursor = start
+            while cursor < units.count, units[cursor] != newline {
+                if units[cursor] == backslash {
+                    // A backslash ending the line is a line break, not an escape.
+                    if cursor + 1 < units.count, units[cursor + 1] == newline { break }
+                    cursor += 2
+                    continue
+                }
+                if units[cursor] == dollar {
+                    if double {
+                        if cursor + 1 < units.count, units[cursor + 1] == dollar { return (cursor, cursor) }
+                    } else if !isSpace(cursor - 1),
+                              !(cursor + 1 < units.count && units[cursor + 1] == dollar),
+                              !isWordCharacter(cursor + 1) {
+                        return (cursor, cursor)
+                    }
+                    return (nil, cursor)
+                }
+                cursor += 1
+            }
+            return (nil, min(cursor, units.count))
+        }
+
         var found: [(range: NSRange, latex: String, display: Bool)] = []
         var index = 0
         while index < units.count, found.count < maximum {
@@ -250,44 +278,24 @@ enum InlineMathMarks {
             // Only a single dollar needs a character other than a space
             // beside it: `$$ x+y $$` is a formula, `$ x$` isn't.
             guard from < units.count, units[from] != dollar, double || !isSpace(from) else { index += open; continue }
-            var cursor = from
-            var closing: Int?
-            while cursor < units.count, units[cursor] != newline {
-                if units[cursor] == backslash {
-                    // A backslash ending the line is a line break, not an escape.
-                    if cursor + 1 < units.count, units[cursor + 1] == newline { break }
-                    cursor += 2
-                    continue
-                }
-                if units[cursor] == dollar {
-                    if double {
-                        if cursor + 1 < units.count, units[cursor + 1] == dollar { closing = cursor }
-                    } else if !isSpace(cursor - 1),
-                              !(cursor + 1 < units.count && units[cursor + 1] == dollar),
-                              !isWordCharacter(cursor + 1) {
-                        closing = cursor
-                    }
-                    break
-                }
-                cursor += 1
-            }
+            let (closing, stop) = scanClose(from, double: double)
             let latex = closing.map { string(from, $0).trimmingCharacters(in: .whitespaces) } ?? ""
             guard let closing, !latex.isEmpty, latex.utf16.count <= maximumLength,
                   !isRefused(index, closing + open) else {
                 if let closing, !latex.isEmpty, holdsLink(index, closing + open) { spentCloses.insert(closing) }
                 // A label's own dollars stop the scan before the pair's close
-                // (`$$[a $y$ b](/help)$$`): the close right after the link
-                // is still that pair's, when it would have closed it (on the
-                // same line, and a single one not run into another dollar or
-                // a word).
-                if closing == nil, let link = inlineLinks.first(where: { $0.location == from }) {
-                    let end = NSMaxRange(link)
-                    if end + open <= units.count,
-                       (0..<open).allSatisfy({ units[end + $0] == dollar }),
-                       !(from..<end).contains(where: { units[$0] == newline }),
-                       double || !(end + 1 < units.count && (units[end + 1] == dollar || isWordCharacter(end + 1))) {
-                        spentCloses.insert(end)
-                    }
+                // (`$$[a $y$ b](/help)$$`, `$$x [a $y$ b](/help) $$`): the
+                // scan goes on from the label's end, through the address, and
+                // the first close it would take is the pair's. One in the
+                // address (`$[a $y$ b](/x$?q)$(x)$`) leaves the dollar after
+                // the link to open (issue 3624).
+                if closing == nil, stop < units.count, units[stop] == dollar,
+                   let link = inlineLinks.first(where: { from <= $0.location && NSLocationInRange(stop, $0) }),
+                   let address = links.first(where: { NSLocationInRange($0.location, link) && NSMaxRange($0) == NSMaxRange(link) }),
+                   stop < address.location,
+                   let carried = scanClose(address.location, double: double).closing,
+                   carried >= NSMaxRange(link) {
+                    spentCloses.insert(carried)
                 }
                 index += open
                 continue
