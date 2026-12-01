@@ -83,7 +83,7 @@ targets:
       - package: WebRTC
       - package: SwiftMath
       # Image Playground makes bot, profile and group pictures on iOS 18.1+
-      # (ImagePlaygroundPicture.swift); weak, since iOS 17 has no framework.
+      # (ImagePlaygroundPicture.swift); weak, since iOS 18.0 has none (it came with 18.1).
       - sdk: ImagePlayground.framework
         weak: true
       # Lock Screen progress (LiveTurnActivities.swift); weak, since macOS

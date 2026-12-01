@@ -1095,8 +1095,9 @@ struct SelectableTextView: UIViewRepresentable {
         // shouldInteractWith is formally deprecated in iOS 17 in favor of
         // textView(_:primaryActionFor:defaultAction:) and
         // textView(_:menuConfigurationFor:defaultMenu:), but those are only
-        // available on iOS 17+. We still support iOS 16, so we keep this
-        // delegate method and gate behavior on the interaction type:
+        // available on iOS 17+. This delegate method still works on every
+        // system Conduit runs on, so we keep it and gate behavior on the
+        // interaction type:
         //   .invokeDefaultAction → open the URL ourselves
         //   .preview / .presentActions → let UIKit show its context menu/preview
         @available(iOS, deprecated: 17.0)
