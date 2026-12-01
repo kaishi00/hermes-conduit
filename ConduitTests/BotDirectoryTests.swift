@@ -31,7 +31,8 @@ final class BotDirectoryTests: XCTestCase {
         XCTAssertEqual(hold.own.level, .category)
         XCTAssertEqual(hold.standing, .confirmed(Date(timeIntervalSince1970: 1_700_000_000)))
         XCTAssertEqual(hold.fileCheck, BotHold.FileCheck(present: true, at: Date(timeIntervalSince1970: 1_700_100_000)))
-        XCTAssertEqual((hold.found, hold.asked), (3, 1))
+        XCTAssertEqual(hold.found, 3)
+        XCTAssertEqual(hold.asked, 1)
     }
 
     /// Stale is still listed, marked; what its owner said wins over age;
