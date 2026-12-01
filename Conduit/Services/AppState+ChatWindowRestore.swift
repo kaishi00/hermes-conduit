@@ -209,11 +209,14 @@ extension AppState {
     }
 
     /// The window waiting to reopen as `key` closed: the reopen stops. As
-    /// with a shown window, a close while the app is active is the user's,
-    /// and the window isn't kept; a quit's stays kept.
-    func abandonChatWindowReopen(_ key: String) {
+    /// with a shown window, a close while the window is active is the
+    /// user's, and the window isn't kept; a quit's stays kept. It reads the
+    /// window's own phase (`windowPhase`): a waiting window never counts in
+    /// the merged phase, which with only waiting windows left can be stale
+    /// either way (issue 3676). Without one, the merged phase decides.
+    func abandonChatWindowReopen(_ key: String, windowPhase: ScenePhase? = nil) {
         reopeningChatWindowKeys.remove(key)
-        guard mergedScenePhase == .active else { return }
+        guard (windowPhase ?? mergedScenePhase) == .active else { return }
         forgetChatWindow(key)
     }
 
