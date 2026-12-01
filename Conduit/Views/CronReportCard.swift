@@ -18,9 +18,11 @@ struct CronBotChatReport: Equatable {
     private static let prefix = "[Cron job \""
     private static let suffix = "\" report: shown in the chat, no reply asked for]"
     /// Hermes' wrapper on a report it hands the bot (scheduler_delivery's
-    /// bot_chat_message), on the first line. The job runs to the line's
-    /// last `" output`, so a name with a quoted "output" in it stays whole.
-    private static let turnWrapper = try? NSRegularExpression(pattern: #"\A\[Cronjob "([^\n]*)" output\b[^\]\n]*\]"#)
+    /// bot_chat_message), the whole first line. The job ends at the first
+    /// `" output` the rest of the line closes as the wrapper, so a quoted
+    /// "output" in the name or in Hermes' instruction, or a `]` in the
+    /// instruction, leaves the job and the report whole.
+    private static let turnWrapper = try? NSRegularExpression(pattern: #"\A\[Cronjob "(.*?)" output(?: [—-].*)?\]\z"#)
 
     static func parse(_ text: String) -> CronBotChatReport? {
         if text.hasPrefix("[Cronjob \"") { return parseTurn(text) }
@@ -37,13 +39,12 @@ struct CronBotChatReport: Equatable {
 
     private static func parseTurn(_ raw: String) -> CronBotChatReport? {
         let text = raw.replacingOccurrences(of: "\r\n", with: "\n")
-        let whole = NSRange(text.startIndex..., in: text)
-        guard let found = turnWrapper?.firstMatch(in: text, range: whole),
-              let jobRange = Range(found.range(at: 1), in: text),
-              let wrapper = Range(found.range, in: text) else { return nil }
-        let job = text[jobRange].trimmingCharacters(in: .whitespaces)
+        let line = String(text.prefix { $0 != "\n" })
+        guard let found = turnWrapper?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+              let jobRange = Range(found.range(at: 1), in: line) else { return nil }
+        let job = line[jobRange].trimmingCharacters(in: .whitespaces)
         guard !job.isEmpty else { return nil }
-        let report = text[wrapper.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        let report = text.dropFirst(line.count).trimmingCharacters(in: .whitespacesAndNewlines)
         return CronBotChatReport(job: job, report: report, acted: true)
     }
 
