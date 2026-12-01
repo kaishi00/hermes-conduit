@@ -14,7 +14,10 @@ extension ComposerDraftStoreTests {
                     .array([.string("/steer"), .string("Inject a message after the next tool call")]),
                     .array([.string("/undo"), .string("Back up N user turns")]),
                     .array([.string("/save"), .string("Export the current conversation")]),
-                    .array([.string("/goal"), .string("Set a standing goal")])
+                    .array([.string("/goal"), .string("Set a standing goal")]),
+                    .array([.string("/pause"), .string("Pause new work globally")]),
+                    .array([.string("/backup"), .string("State snapshots and profile archives")]),
+                    .array([.string("/mute"), .string("Silence this chat")])
                 ])
             ]),
             .object([
@@ -39,8 +42,8 @@ extension ComposerDraftStoreTests {
 
     func testCatalogLeavesOutCommandsHermesRefusesForConduit() {
         let names = Set(AppState.normalizedSlashCatalog(Self.catalog).map(\.name))
-        XCTAssertTrue(names.isSuperset(of: ["steer", "goal", "fast", "stop", "queue", "undo", "agents"]))
-        XCTAssertTrue(names.isDisjoint(with: ["save", "skin", "tools"]))
+        XCTAssertTrue(names.isSuperset(of: ["steer", "goal", "fast", "stop", "queue", "undo", "agents", "pause"]))
+        XCTAssertTrue(names.isDisjoint(with: ["save", "skin", "tools", "backup", "mute"]))
         XCTAssertEqual(
             AppState.normalizedSlashCatalog(Self.catalog).first { $0.name == "steer" }?.aliases,
             ["s"]

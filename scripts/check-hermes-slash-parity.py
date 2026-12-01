@@ -26,6 +26,7 @@ issue); exit 2 when a file can't be read or parsed.
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 import sys
 from pathlib import Path
@@ -79,11 +80,26 @@ def parse_registry_subcommands(text: str) -> dict[str, list[str]]:
 
 def parse_retired_commands(text: str) -> set[str]:
     """Hermes' retired names (`RETIRED_COMMANDS`' keys); none on a Hermes
-    from before the table."""
-    match = re.search(r"^RETIRED_COMMANDS[^=]*=\s*\{(.*?)^\}", text, re.MULTILINE | re.DOTALL)
-    if not match:
-        return set()
-    return set(re.findall(r'^\s*"([^"]+)"\s*:', match.group(1), re.MULTILINE))
+    from before the table, or when the table is empty. A table this can't
+    read is a ParseError, never a silent empty set."""
+    tree = ast.parse(text)
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign):
+            target, value = node.target, node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        else:
+            continue
+        if not (isinstance(target, ast.Name) and target.id == "RETIRED_COMMANDS"):
+            continue
+        try:
+            table = ast.literal_eval(value)
+        except (ValueError, TypeError, SyntaxError) as error:
+            raise ParseError(f"RETIRED_COMMANDS in {COMMANDS_PY} isn't a plain dict: {error}") from error
+        if not isinstance(table, dict) or not all(isinstance(k, str) for k in table):
+            raise ParseError(f"RETIRED_COMMANDS in {COMMANDS_PY} isn't a dict of names")
+        return set(table)
+    return set()
 
 
 def parse_swift_string_set(text: str, name: str) -> set[str]:
@@ -203,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
             "reasoning": parse_swift_enum_raw_values(picker, "ReasoningEffortLevel"),
             "approvals": parse_approval_modes((args.repo_root / SETTINGS_VIEWS).read_text()),
         }
-    except (OSError, ParseError) as error:
+    except (OSError, ParseError, SyntaxError) as error:
         print(f"::error::{error}", file=sys.stderr)
         return 2
 
