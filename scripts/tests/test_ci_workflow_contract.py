@@ -180,16 +180,25 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_a_clean_build_gets_the_longer_budget(self):
         """The first Xcode 27 build had no cache and outran 1200 s (#2319):
-        a build that restored no cache gets 1800 s. Every nightly build
-        always does: the unit shards' and timing repeats' restored cache is a
-        day behind and still outran 1200 s on Xcode 27 (2026-11-13), and a UI
-        shard builds clean on a night with no smoke build from its Xcode. A cached Smoke build gets 1500 s:
-        a near-full rebuild from main's cache outran 1200 s (#2830)."""
+        a build that restored no cache gets 1800 s. A UI shard always does:
+        it builds clean on a night with no smoke build from its Xcode. The
+        unit shards and timing repeats get 1800 s from a restored slim cache
+        (a day behind, it still outran 1200 s on Xcode 27, 2026-11-13) and
+        2700 s without one, the usual case: that cache was gone by the next
+        night from 11-25 to 12-01, and three of four clean app-only builds
+        outran 1800 s on 12-01. Their jobs get 90 minutes to fit it. A cached
+        Smoke build gets 1500 s: a near-full rebuild from main's cache outran
+        1200 s (#2830)."""
         expr = ("BUILD_TIMEOUT_SECS: ${{ (steps.cache.outputs.cache-matched-key"
                 " || steps.cache-legacy.outputs.cache-matched-key) && '1500' || '1800' }}")
         self.assertIn(expr, self._job_text("smoke"))
-        for job in ("unit", "timing", "ui"):
-            self.assertIn('BUILD_TIMEOUT_SECS: "1800"', _job_text(NIGHTLY, job), job)
+        self.assertIn('BUILD_TIMEOUT_SECS: "1800"', _job_text(NIGHTLY, "ui"))
+        slim = ("BUILD_TIMEOUT_SECS: ${{ steps.cache.outputs.cache-matched-key"
+                " && '1800' || '2700' }}")
+        for job in ("unit", "timing"):
+            text = _job_text(NIGHTLY, job)
+            self.assertIn(slim, text, job)
+            self.assertIn("timeout-minutes: 90", text, job)
 
     def test_a_push_saves_its_build_before_the_tests(self):
         """A push's UI smoke runs minutes after its build; PRs opened then

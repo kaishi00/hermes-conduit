@@ -57,9 +57,10 @@ permissions:
 env:
   SIMULATOR_NAME: "iPhone 18 Pro"
   DERIVED_DATA_PATH: "${{ github.workspace }}/ci-derived-data"
-  # Build budget for scripts/ci-hosted-build.sh. Every build step below pins
-  # 1800 s (Xcode 27, 2026-11-13: up to five macOS jobs build side by side
-  # from a day-old cache); this default only covers a new step that forgets to.
+  # Build budget for scripts/ci-hosted-build.sh. Every build step below sets
+  # its own (1800 s, or 2700 s for a clean app-only build; Xcode 27: up to
+  # five macOS jobs build side by side); this default only covers a new step
+  # that forgets to.
   BUILD_TIMEOUT_SECS: "1800"
 
 jobs:
@@ -136,10 +137,11 @@ jobs:
     needs: plan
     if: needs.plan.outputs.skip != 'true'
     runs-on: xcode-27
-    # A shard that builds clean on Xcode 27 spends about 31 minutes before
-    # its first test (shard 2 on 2026-11-13 was cancelled at 45 minutes
-    # with its tests still passing), so it gets the UI shards' hour.
-    timeout-minutes: 60
+    # A shard that builds clean on Xcode 27 spends 22-50 minutes before its
+    # first test (a 2700 s build, below), then its tests (~20 minutes): an
+    # hour and a half. Shard 2 on 2026-11-13 was cancelled at 45 minutes
+    # with its tests still passing.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -197,10 +199,14 @@ jobs:
         # hides behind the build. Exports XCRUN_FILE, DESTINATION and
         # SIMULATOR_UDID for the steps below.
         env:
-          # Always 1800: the restored cache is the last Nightly's, so the day's
-          # main recompiles beside four other jobs; on Xcode 27 a cached unit
-          # build outran 1200 s (2026-11-13, #2337's Nightly).
-          BUILD_TIMEOUT_SECS: "1800"
+          # 1800 from a restored cache: it is the last Nightly's, so the day's
+          # main recompiles beside four other jobs, and on Xcode 27 a cached
+          # unit build outran 1200 s (2026-11-13, #2337's Nightly). 2700 with
+          # none, the usual case: the slim cache this job saves was gone by the
+          # next night on every Nightly from 11-25 to 12-01, and those clean
+          # builds took 1032-1968 s; on 12-01 three of four outran 1800 s, and
+          # the resume rebuilt the Conduit module from the start.
+          BUILD_TIMEOUT_SECS: ${{ steps.cache.outputs.cache-matched-key && '1800' || '2700' }}
           # Named in the build's timing notice, to explain a clean build.
           BUILD_CACHE: ${{ steps.cache.outputs.cache-matched-key || format('none saved under {0}', steps.cache-key.outputs.prefix) }}
         run: bash scripts/ci-hosted-build.sh
@@ -400,10 +406,11 @@ jobs:
     needs: plan
     if: needs.plan.outputs.skip != 'true'
     runs-on: xcode-27
-    # Setup (~5 min), an 1800 s build, then the tests (~6 min on 2026-11-13):
-    # the unit and UI shards' hour. A clean retry after a failed incremental
-    # build (rare) can run past it and reads as a cancelled repeat.
-    timeout-minutes: 60
+    # Setup (~5 min), a build of up to 2700 s when no slim cache is left
+    # (the usual case, as in the unit shards), then the tests (~6 min on
+    # 2026-11-13). A clean retry after a failed incremental build (rare) can
+    # run past it and reads as a cancelled repeat.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -454,10 +461,10 @@ jobs:
 
       - name: Build and boot the simulator in parallel
         env:
-          # Always 1800: a restored slim cache is often a day of main behind,
-          # and on Xcode 27 beside the other nightly jobs a cached build took
-          # 1213 s and another outran 1200 s (2026-11-13, #2331's Nightly).
-          BUILD_TIMEOUT_SECS: "1800"
+          # As in the unit shards: 1800 from a restored slim cache (often a
+          # day of main behind; on Xcode 27 a cached build took 1213 s and
+          # another outran 1200 s, 2026-11-13), 2700 for a clean build.
+          BUILD_TIMEOUT_SECS: ${{ steps.cache.outputs.cache-matched-key && '1800' || '2700' }}
           BUILD_CACHE: ${{ steps.cache.outputs.cache-matched-key || format('none saved under {0}', steps.cache-key.outputs.prefix) }}
         run: bash scripts/ci-hosted-build.sh
 
