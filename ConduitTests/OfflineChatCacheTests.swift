@@ -4101,6 +4101,91 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.mergedScenePhase, .active, "The main window on screen keeps the app active")
     }
 
+    /// Runs `body` with the kept chat windows list put back afterwards: the
+    /// list lives in the standard defaults (SavedChatWindows).
+    private func keepingSavedChatWindows(_ body: () async throws -> Void) async rethrows {
+        let standard = UserDefaults.standard
+        let list = standard.data(forKey: SavedChatWindows.listKey)
+        let enabled = standard.object(forKey: SavedChatWindows.enabledKey)
+        standard.removeObject(forKey: SavedChatWindows.enabledKey)
+        defer {
+            standard.set(list, forKey: SavedChatWindows.listKey)
+            standard.set(enabled, forKey: SavedChatWindows.enabledKey)
+        }
+        try await body()
+    }
+
+    /// A window still waiting to reopen never counts in the merged phase,
+    /// so its close reads its own phase (issue 3676): active, the user
+    /// closed it and it's forgotten, even with the merged phase stale in the
+    /// background (the main window gone); in the background, a quit, and
+    /// it stays kept even with a stale active merged phase.
+    func testAWaitingChatWindowsCloseReadsItsOwnPhase() async {
+        await keepingSavedChatWindows {
+            let (state, _, dashboard) = makeAppState()
+            let saved = SavedChatWindow(
+                key: "chat-window-a", dashboardID: dashboard, profile: "default",
+                sessionIDs: ["a"], durableSessionID: "a", title: "Chat A"
+            )
+            state.noteScenePhase(.active, scene: AppState.mainWindowScene)
+            state.noteScenePhase(.background, scene: AppState.mainWindowScene)
+            XCTAssertEqual(state.mergedScenePhase, .background)
+            SavedChatWindows.write([saved])
+            state.reopeningChatWindowKeys.insert(saved.key)
+            state.abandonChatWindowReopen(saved.key, windowPhase: .active)
+            XCTAssertFalse(state.reopeningChatWindowKeys.contains(saved.key), "The reopen stops")
+            XCTAssertEqual(SavedChatWindows.read(), [], "The user's close forgets it")
+
+            state.noteScenePhase(.active, scene: AppState.mainWindowScene)
+            XCTAssertEqual(state.mergedScenePhase, .active)
+            SavedChatWindows.write([saved])
+            state.reopeningChatWindowKeys.insert(saved.key)
+            state.abandonChatWindowReopen(saved.key, windowPhase: .background)
+            XCTAssertFalse(state.reopeningChatWindowKeys.contains(saved.key))
+            XCTAssertEqual(SavedChatWindows.read(), [saved], "A quit's window stays kept")
+        }
+    }
+
+    /// A waiting window closed while its chat resumes says nothing about
+    /// the chat not reopening (issue 3676); the same failure with the
+    /// window still there says so and keeps it for the next launch.
+    func testAChatWindowClosedDuringItsResumeShowsNoNotice() async {
+        await keepingSavedChatWindows {
+            final class Hook { var duringResume: (() -> Void)? }
+            let hook = Hook()
+            let operations = ChatResumeLifecycleOperations(
+                openSessionWithProfile: { _, _, _, _ in
+                    hook.duringResume?()
+                    throw HermesError.connectionClosed
+                }
+            )
+            let (state, _, dashboard) = makeAppState(lifecycleOperations: operations)
+            state.client = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "default"
+            )
+            state.isConnected = true
+            let saved = SavedChatWindow(
+                key: "chat-window-a", dashboardID: dashboard, profile: "default",
+                sessionIDs: ["a"], durableSessionID: "a", title: "Chat A"
+            )
+
+            SavedChatWindows.write([saved])
+            hook.duringResume = { state.abandonChatWindowReopen(saved.key, windowPhase: .active) }
+            let closed = await state.reopenChatWindow(saved.key)
+            XCTAssertFalse(closed)
+            XCTAssertNil(state.pinSyncNotice, "A window the user closed meanwhile says nothing")
+            XCTAssertEqual(SavedChatWindows.read(), [], "The user's close forgets it")
+
+            SavedChatWindows.write([saved])
+            hook.duringResume = nil
+            let failed = await state.reopenChatWindow(saved.key)
+            XCTAssertFalse(failed)
+            XCTAssertNotNil(state.pinSyncNotice, "A window still there says its chat didn't reopen")
+            XCTAssertEqual(SavedChatWindows.read(), [saved], "A dropped connection keeps it for the next launch")
+        }
+    }
+
     /// A left chat's tool result resolves only its own crash-recovery
     /// record: a same-named tool still running in the chat on screen keeps
     /// its record, so a relaunch restores it as running.

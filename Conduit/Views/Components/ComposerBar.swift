@@ -87,6 +87,9 @@ struct ComposerBar: View {
     @State private var documentImportContext: AsyncAttachmentContext?
     @State private var cameraImportContext: AsyncAttachmentContext?
     @State private var attachmentGeneration: UInt64 = 0
+    /// Drops still staging their files, by where each began: Send waits
+    /// for the ones of the draft on screen (issue 3637).
+    @State private var stagingDropOrigins: [AsyncAttachmentContext] = []
     @State private var suppressNextTextChangeSuggestions = false
     /// Round 6: non-nil presents the Repair Connection wizard seeded from
     /// the failed connection.
@@ -287,9 +290,17 @@ struct ComposerBar: View {
         return slashPrefix(in: text) != nil || slashArgumentQuery(in: text) != nil
     }
 
+    /// Whether a draft reads as a slash command: a `/` first, leading
+    /// spaces and newlines aside. The chat's suggestions and the room's
+    /// note (issue 3669) both read it this way; the chat's own command
+    /// read (`slashPrefix`) is stricter on top, since it takes one word.
+    static func readsAsSlashCommand(_ text: String) -> Bool {
+        text.drop(while: { $0.isWhitespace || $0.isNewline }).hasPrefix("/")
+    }
+
     private static func slashPrefix(in text: String) -> String? {
+        guard readsAsSlashCommand(text) else { return nil }
         let trimmed = text.replacingOccurrences(of: "^\\s+", with: "", options: .regularExpression)
-        guard trimmed.hasPrefix("/") else { return nil }
         let prefix = String(trimmed.dropFirst())
         guard !prefix.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
         return prefix.lowercased()
@@ -1693,8 +1704,9 @@ struct ComposerBar: View {
             Button(action: performComposerAction) {
                 composerActionFace
             }
-            // Through a short resync it keeps its look but takes no tap.
-            .disabled(lookAction == .unavailable)
+            // Through a short resync it keeps its look but takes no tap; nor
+            // while a dropped file stages, Stop aside (issue 3637).
+            .disabled(lookAction == .unavailable || (isStagingDrop && !stopOnly))
             .allowsHitTesting(action != .unavailable)
             .modifier(composerActionChrome)
             .accessibilityShowsLargeContentViewer {
@@ -1913,6 +1925,9 @@ struct ComposerBar: View {
     /// `choice` is a long-press pick for this message only; nil keeps the
     /// action the button shows.
     private func submit(_ choice: ComposerSendChoice? = nil) {
+        // A dropped file still staging would be left out (issue 3637):
+        // Send waits for it; typing doesn't.
+        guard !isStagingDrop else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil else { return }
         if appState.composerWaitsForChat {
@@ -2723,6 +2738,11 @@ struct ComposerBar: View {
         )
     }
 
+    /// Whether a drop on the draft on screen is still staging its files.
+    private var isStagingDrop: Bool {
+        stagingDropOrigins.contains { shouldAcceptAsyncAttachmentCompletion(startedIn: $0) }
+    }
+
     private func shouldAcceptAsyncAttachmentCompletion(startedIn origin: AsyncAttachmentContext) -> Bool {
         Self.shouldAcceptAsyncAttachmentCompletion(
             startedIn: origin,
@@ -3258,7 +3278,13 @@ struct ComposerBar: View {
         if !files.isEmpty, !isShowingFullEditor { isFocused = true }
         let hasFolders = files.count < providers.count
         let folderNames = AttachmentDrop.folderNames(in: providers)
+        if !files.isEmpty { stagingDropOrigins.append(origin) }
         Task {
+            defer {
+                if !files.isEmpty, let staged = stagingDropOrigins.firstIndex(of: origin) {
+                    stagingDropOrigins.remove(at: staged)
+                }
+            }
             var tally = ImportTally()
             if hasFolders { tally.folders = folderNames }
             for (index, provider) in files.enumerated() {

@@ -1466,11 +1466,24 @@ extension AppState {
 
     /// The chat's screen left every tab by the user's own pop (Back, the
     /// edge swipe, Close beside the list): a move of theirs, so a route
-    /// waiting to retry stands down (issue 3610). Not while a route's
-    /// attempt is opening, which may close the chat for a room itself.
+    /// waiting to retry stands down (issue 3610), and so does an attempt
+    /// opening meanwhile (issue 3621). A route that closed a room's screen
+    /// itself marked that pop as its own (`routeClosesChatScreen`): it
+    /// passes once, uncounted.
     func noteChatScreenLeft() {
-        guard activeNotificationOpenAttemptID == nil, !NotificationRouteScope.running else { return }
+        if routeClosesChatScreen {
+            routeClosesChatScreen = false
+            return
+        }
+        guard !NotificationRouteScope.running else { return }
         chatNavigationGeneration &+= 1
+    }
+
+    /// The shell's room screen went with the room: a close of the route's
+    /// own pops it unless something stayed pushed, in which case no pop
+    /// will come to take the mark (issue 3621).
+    func settleRouteChatScreenClose(popped: Bool) {
+        if !popped { routeClosesChatScreen = false }
     }
 
     /// One open with no retry after it, so an `.unverified` failure says why

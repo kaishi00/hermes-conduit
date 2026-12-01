@@ -3212,6 +3212,10 @@ final class AppState: ObservableObject {
     var lastNotificationOpenAttempt: (target: ConduitNotificationTarget, navigation: UInt64)?
     /// The attempt under way and `chatNavigationGeneration` as it began.
     var notificationOpenAttemptStart: (id: UUID, navigation: UInt64)?
+    /// A route closed the room's screen itself (closeRoomSurface in its
+    /// scope): the pop that follows is the route's, not the user's, so
+    /// `noteChatScreenLeft` lets it pass once (issue 3621).
+    var routeClosesChatScreen = false
     var activeAutomaticSyncOperation: AutomaticSyncOperation?
     var activeAutomaticReconnectOperation: AutomaticReconnectOperation?
     var reconnectTask: ChatResumeReconnectCancellation?

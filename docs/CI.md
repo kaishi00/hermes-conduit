@@ -524,7 +524,10 @@ caught. `SmokeSelectionTests` asserts they never enter the smoke set, and
 * **No watchdogs or recovery plumbing.** A wedged hosted runner fails the job
   and is re-run by a human, deliberately. Two bounded exceptions: a test
   invocation whose simulator runtime was lost before any test ran reboots the
-  device and runs once more (`scripts/ci-recover-lost-runtime.sh`, the Nightly
+  device and runs once more, and one whose own device was gone ("Unable to
+  find a device matching the provided destination specifier" naming its
+  `SIMULATOR_UDID`) gets a new device of the same type on an installed runtime
+  and runs once more on it (`scripts/ci-recover-lost-runtime.sh`, the Nightly
   reruns entry in docs/FEATURE_MAP.md); and a build its budget stopped with no
   error in a source file goes on once from what it compiled, with
   `BUILD_RESUME_TIMEOUT_SECS` (900 s) more, so a wedged build fails after its

@@ -1196,10 +1196,18 @@ extension AppState {
 
     static func mcpReloadNote(_ outcome: MCPReloadOutcome) -> String {
         guard outcome.needsConfirmation else {
-            if let message = outcome.message { return message }
-            return outcome.deferredForChat
-                ? AppLocalization.string("MCP servers reloaded. This chat takes the change once its reply finishes.")
-                : AppLocalization.string("MCP servers reloaded.")
+            let reloaded: String
+            if let message = outcome.message {
+                reloaded = message
+            } else {
+                reloaded = outcome.deferredForChat
+                    ? AppLocalization.string("MCP servers reloaded. This chat takes the change once its reply finishes.")
+                    : AppLocalization.string("MCP servers reloaded.")
+            }
+            // A reload that applied can still leave servers out (issue 3695).
+            guard !outcome.unavailable.isEmpty else { return reloaded }
+            let names = outcome.unavailable.joined(separator: ", ")
+            return reloaded + "\n" + AppLocalization.string("These MCP servers didn't connect: \(names)")
         }
         let goAhead = AppLocalization.string("Send /reload-mcp now to reload.")
         guard let message = outcome.message else { return goAhead }

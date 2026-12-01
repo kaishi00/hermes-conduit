@@ -41,6 +41,9 @@ struct GroupRoomComposer: View {
     @State private var mentionHighlight: Int?
     @State private var mentionsDismissedFor: String?
     @State private var isUploading = false
+    /// Drops still staging their files, by room: Send waits for the open
+    /// room's, which would otherwise go in the next draft (issue 3637).
+    @State private var stagingDropRooms: [String?] = []
     /// The upload in flight, cancelled when the composer goes away.
     @State private var uploadTask: Task<Void, Never>?
     @State private var composerError: String?
@@ -70,14 +73,33 @@ struct GroupRoomComposer: View {
 
     /// Whether the room takes a message at all right now.
     private var roomAccepts: Bool {
-        !appState.activeRoomSendInFlight
+        Self.roomAccepts(
+            sendInFlight: appState.activeRoomSendInFlight,
+            hasPendingMessage: appState.pendingRoomMessage != nil,
+            isCopy: isCopy,
+            copyTakesPosts: appState.activeRoomCopyTakesPosts,
+            hostSends: appState.readingRoomRuntime { appState.groupCapabilities?.supports("groups.send") == true },
+            isDisbanded: surface?.room.isDisbanded
+        )
+    }
+
+    /// The room's gate, apart from the view so tests can drive it (issue
+    /// 3669). A room you host takes a message while your plugin has
+    /// `groups.send` and the room stands; a copy while its host takes posts.
+    static func roomAccepts(
+        sendInFlight: Bool,
+        hasPendingMessage: Bool,
+        isCopy: Bool,
+        copyTakesPosts: Bool,
+        hostSends: Bool,
+        isDisbanded: Bool?
+    ) -> Bool {
+        !sendInFlight
             // An ambiguous-outcome pending message owns the composer: retry
             // it explicitly (same event id) or it stays visible — a NEW
             // message typed meanwhile would be silently swallowed.
-            && appState.pendingRoomMessage == nil
-            && (isCopy
-                ? appState.activeRoomCopyTakesPosts
-                : appState.readingRoomRuntime { appState.groupCapabilities?.supports("groups.send") == true } && surface?.room.isDisbanded == false)
+            && !hasPendingMessage
+            && (isCopy ? copyTakesPosts : hostSends && isDisbanded == false)
     }
 
     /// A room someone else hosts: posts go through your Hermes, and files
@@ -86,6 +108,7 @@ struct GroupRoomComposer: View {
 
     private var canSend: Bool {
         (hasText || !attachments.isEmpty) && roomAccepts && !isUploading
+            && !stagingDropRooms.contains(surface?.room.roomID)
     }
 
     /// A dictation's settle counts, so typing then ends it as in a chat.
@@ -339,7 +362,8 @@ struct GroupRoomComposer: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 14)
-                            .padding(.top, 8)
+                            // The slash note's spacing, so the two stack evenly.
+                            .padding(.top, 10)
                     }
                     if showsSlashNote { notice(slashNote, color: .secondary) }
                     if !attachments.isEmpty { attachmentStrip }
@@ -409,7 +433,11 @@ struct GroupRoomComposer: View {
     /// draft that reads as one (leading spaces aside, as a chat reads it)
     /// says so, while the room would take it (issue 3657).
     private var showsSlashNote: Bool {
-        roomAccepts && draft.drop(while: { $0.isWhitespace }).hasPrefix("/")
+        Self.showsSlashNote(draft: draft, roomAccepts: roomAccepts)
+    }
+
+    static func showsSlashNote(draft: String, roomAccepts: Bool) -> Bool {
+        roomAccepts && ComposerBar.readsAsSlashCommand(draft)
     }
 
     private var slashNote: String {
@@ -1123,8 +1151,12 @@ struct GroupRoomComposer: View {
         // and a drop on the full editor leaves its own field focused.
         if !files.isEmpty, !isShowingFullEditor { isFocused = true }
         let folders = files.count < providers.count ? AttachmentDrop.folderNames(in: providers) : nil
+        if !files.isEmpty { stagingDropRooms.append(roomID) }
         Task {
             let outcomes = await AttachmentDrop.stage(files, limitMegabytes: limit)
+            if !files.isEmpty, let staged = stagingDropRooms.firstIndex(of: roomID) {
+                stagingDropRooms.remove(at: staged)
+            }
             finishImport(outcomes, roomID: roomID, folders: folders)
         }
     }

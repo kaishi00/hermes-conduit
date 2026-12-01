@@ -1153,6 +1153,26 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.content), ["Hi"], "the chat on screen drops its notes too, so leaving it saves none")
     }
 
+    /// Delete Saved Chats stops following a chat left with its reply still
+    /// coming, so the reply's end can't save its copy, and its notes, again
+    /// (#3703's review).
+    func testDeleteSavedChatsStopsFollowingLeftChats() {
+        let harness = makeHarness()
+        let appState = harness.appState
+        let state = ChatState()
+        state.messages = [
+            ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1700000000"),
+            ChatMessage(id: "slash-1", role: .system, content: "Loading skill: hermes-agent", timestamp: "1700000001")
+        ]
+        appState.backgroundChats = [BackgroundChat(
+            sessionIDs: ["left"], durableSessionID: "left", title: "Left", dashboardID: UUID(),
+            profile: appState.activeProfile, isBotChat: false, state: state
+        )]
+
+        appState.deleteSavedChats()
+        XCTAssertTrue(appState.backgroundChats.isEmpty)
+    }
+
     /// A note whose command ended after its chat left the screen (a
     /// `/compress` that returned while another chat was open) isn't drawn in
     /// the chat on screen: it's saved for its own chat, which shows it when
@@ -3898,6 +3918,51 @@ final class AppStateChatResumeTests: XCTestCase {
         _ = await appState.openNotificationTargetOutcome(roomChat, asRoute: false)
         XCTAssertEqual(appState.lastNotificationOpenAttempt?.target, tap, "the user's open records no attempt")
         XCTAssertTrue(appState.notificationRouteWasLeft(for: tap), "the user's open stands the retry down")
+    }
+
+    /// Issue 3621: the user's pop while a route's attempt is opening is a
+    /// move of theirs, so that attempt's retry stands down; the pop that
+    /// follows a route closing a room's screen itself is the route's, and
+    /// passes once uncounted. A mark no pop took goes when the shell sees
+    /// none came.
+    func testAUserPopDuringARouteAttemptStandsItDownButTheRoutesOwnCloseDoesNot() {
+        let defaults = makeScratchDefaults("AppStateChatResumeTests.popDuringAttempt")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {}
+        )
+        let tap = ConduitNotificationTarget(profile: nil, sessionId: "chat-a", type: "response.ready")
+        let room = GroupRoom(
+            roomID: "room-1", name: "Planning", members: [],
+            authorityGatewayID: "gw-a", authorityEpoch: 1, revision: 1,
+            createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0
+        )
+        let attempt = appState.beginNotificationOpenAttempt(for: tap)
+        XCTAssertEqual(appState.notificationOpenOvertakenOutcome(for: tap, attempt: attempt.id), .retry)
+
+        appState.setActiveRoomSurfaceForTesting(AppState.GroupRoomSurface(dashboardID: UUID(), room: room))
+        NotificationRouteScope.$running.withValue(true) { appState.closeRoomSurface() }
+        XCTAssertTrue(appState.routeClosesChatScreen)
+        let beforeRoutesPop = appState.chatNavigationGeneration
+        appState.noteChatScreenLeft()
+        XCTAssertEqual(appState.chatNavigationGeneration, beforeRoutesPop, "the route's own pop isn't the user's")
+        XCTAssertFalse(appState.routeClosesChatScreen)
+        XCTAssertEqual(appState.notificationOpenOvertakenOutcome(for: tap, attempt: attempt.id), .retry)
+
+        appState.setActiveRoomSurfaceForTesting(AppState.GroupRoomSurface(dashboardID: UUID(), room: room))
+        NotificationRouteScope.$running.withValue(true) { appState.closeRoomSurface() }
+        appState.settleRouteChatScreenClose(popped: false)
+        XCTAssertFalse(appState.routeClosesChatScreen, "no pop came: the mark goes")
+
+        appState.setActiveRoomSurfaceForTesting(AppState.GroupRoomSurface(dashboardID: UUID(), room: room))
+        appState.closeRoomSurface()
+        XCTAssertFalse(appState.routeClosesChatScreen, "a close outside a route marks nothing")
+
+        appState.noteChatScreenLeft()
+        XCTAssertEqual(appState.chatNavigationGeneration, beforeRoutesPop &+ 1, "the user's pop mid-attempt counts")
+        XCTAssertEqual(appState.notificationOpenOvertakenOutcome(for: tap, attempt: attempt.id), .superseded)
+        appState.endNotificationOpenAttempt(id: attempt.id, transitionGeneration: attempt.transition)
     }
 
     /// A refusal from an earlier resume doesn't carry over to this one.

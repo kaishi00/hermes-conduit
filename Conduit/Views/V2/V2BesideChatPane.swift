@@ -340,7 +340,8 @@ struct V2ChatWindow: View {
                 // it isn't kept to reopen.
                 appState.noteChatWindowGone(key)
                 // Closed while it waited for its chat: the reopen stops.
-                if reopening { appState.abandonChatWindowReopen(key) }
+                // Its own phase tells the user's close from a quit (issue 3676).
+                if reopening { appState.abandonChatWindowReopen(key, windowPhase: scenePhase) }
                 // Gone to the background first, as the main window does, so
                 // the last window closing still runs the background steps.
                 // Only a window that counted: one restored at a relaunch with

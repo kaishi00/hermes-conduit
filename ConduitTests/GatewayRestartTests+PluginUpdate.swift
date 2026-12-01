@@ -856,8 +856,41 @@ extension GatewayRestartTests {
         XCTAssertEqual(AppState.signInRequiredPresentation(rateLimited, endsOnRestart: true), rateLimited)
         XCTAssertTrue(ConnectionFailurePresentation.signInEndsOnRestart.asksToSignInAgain)
 
-        // A secret set since: the next report forgets it.
+        // Why (issue 3662): an unusable HERMES_DASHBOARD_BASIC_AUTH_SECRET,
+        // which Hermes uses over config.yaml, names the variable instead.
+        XCTAssertNil(NotifierPluginStatus.runtime(from: ends)?.signInEndsOnRestartReason, "an older plugin says no reason")
+        var fromEnvironment = ends
+        fromEnvironment["sign_in_ends_on_restart_reason"] = "env"
+        XCTAssertEqual(NotifierPluginStatus.runtime(from: fromEnvironment)?.signInEndsOnRestartReason, "env")
+        var reasonOnly = base
+        reasonOnly["sign_in_ends_on_restart_reason"] = "env"
+        XCTAssertNil(NotifierPluginStatus.runtime(from: reasonOnly)?.signInEndsOnRestartReason, "no reason when sign-ins don't end")
+        XCTAssertNil(Remembered.signInEndsOnRestartReason(for: dashboard, in: defaults))
+        Remembered.remember(signInEndsOnRestart: true, reason: "env", for: dashboard, in: defaults)
+        XCTAssertEqual(Remembered.signInEndsOnRestartReason(for: dashboard, in: defaults), "env")
+        XCTAssertNil(Remembered.signInEndsOnRestartReason(for: other, in: defaults))
+        XCTAssertEqual(
+            AppState.signInRequiredPresentation(.signInExpired, endsOnRestart: true, reason: "env"),
+            .signInEndsOnRestartFromEnvironment
+        )
+        XCTAssertEqual(
+            AppState.signInRequiredPresentation(.signInExpired, endsOnRestart: true, reason: "unsaved"),
+            .signInEndsOnRestart
+        )
+        XCTAssertEqual(
+            AppState.signInRequiredPresentation(.signInExpired, endsOnRestart: true, reason: "env", nativeSignIn: true),
+            .signInExpired
+        )
+        let environmentNote = ConnectionFailurePresentation.signInEndsOnRestartFromEnvironment.message
+        XCTAssertTrue(environmentNote.contains("HERMES_DASHBOARD_BASIC_AUTH_SECRET"), environmentNote)
+        XCTAssertFalse(environmentNote.contains("dashboard.basic_auth.secret"), environmentNote)
+        XCTAssertTrue(ConnectionFailurePresentation.signInEndsOnRestartFromEnvironment.asksToSignInAgain)
+        Remembered.remember(signInEndsOnRestart: true, reason: "unsaved", for: dashboard, in: defaults)
+        XCTAssertEqual(Remembered.signInEndsOnRestartReason(for: dashboard, in: defaults), "unsaved")
+
+        // A secret set since: the next report forgets it, and its reason.
         Remembered.remember(signInEndsOnRestart: false, for: dashboard, in: defaults)
+        XCTAssertNil(Remembered.signInEndsOnRestartReason(for: dashboard, in: defaults))
         XCTAssertFalse(Remembered.signInEndsOnRestart(for: dashboard, in: defaults))
     }
 
