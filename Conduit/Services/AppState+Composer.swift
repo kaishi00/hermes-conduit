@@ -831,15 +831,16 @@ extension AppState {
         // The chat it's for, taken now: the send goes there or not at all.
         let context = composerSubmissionContext()
         let title = displayedChatTitle
+        let key = notificationReplyDraftKey(for: target)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let sent = await self.submitComposer(text: text, context: context, busyMode: .queue, runsSlashCommands: false)
             guard !sent else { return }
             // Back in its chat's composer as a refused send's words come back
             // (joined with anything typed there, a takeover's kept for it).
-            let key = self.notificationReplyDraftKey(for: target)
             guard let dashboard = key.dashboard else {
-                self.keepNotificationReply(text, for: target)
+                self.composerDraftStore.restoreFailedSubmission(ComposerDraft(text: text, attachments: []), for: key,
+                                                                owner: target.durableSessionID)
                 return
             }
             self.returnFailedComposerSubmission(
