@@ -1417,6 +1417,18 @@ final class HermesClient: ObservableObject {
     /// says it's through; a smaller one goes out at once.
     static let largeFrameBytes = 256 * 1024
     private var isProbing = false
+    /// Set just before this client closes its own socket for a lost ping,
+    /// so the drop it causes is reported as the keepalive's, not as the
+    /// close the cancel itself leaves behind.
+    private var ownCloseCause: String?
+    /// Why the socket last dropped under this client, for the connection
+    /// timeline (Diagnostics & logs > Last connection): who ended it and how
+    /// long the gateway had been quiet. Host-free, like the timeline.
+    private(set) var lastDropDescription: String?
+    /// When this client's socket opened; a socket handed on at a profile
+    /// switch keeps its predecessor's time. Survives the drop, so the drop
+    /// can say how long the socket was open.
+    private(set) var socketOpenedAt: Date?
     private let keepaliveInterval: TimeInterval?
     private let backgroundKeepaliveInterval: TimeInterval?
     /// Off screen (audio keeps Conduit running): the longer quiet interval.
@@ -1594,6 +1606,9 @@ final class HermesClient: ObservableObject {
         let socket = try await openSocket(with: request, generation: generation)
         isConnected = true
         hasDropped = false
+        lastDropDescription = nil
+        ownCloseCause = nil
+        socketOpenedAt = Date()
         logger.notice("WebSocket handshake completed")
 
         // Start listening for messages
@@ -1708,6 +1723,10 @@ final class HermesClient: ObservableObject {
         predecessor.silenceMarkerFilter.reset()
         isConnected = true
         hasDropped = false
+        lastDropDescription = nil
+        ownCloseCause = nil
+        // The same socket: it has been open since the predecessor opened it.
+        socketOpenedAt = predecessor.socketOpenedAt
         startKeepalive(for: socket)
         // A receive already waiting on the socket (URLSession's can't be
         // called off) brings its frame here, and this client reads on from
@@ -1768,13 +1787,13 @@ final class HermesClient: ObservableObject {
     }
 
     /// The receive a predecessor still had waiting on `socket` failed.
-    private func receiveFailedHandedOn(on socket: any HermesWebSocket) {
+    private func receiveFailedHandedOn(on socket: any HermesWebSocket, error: Error) {
         guard self.socket === socket else {
-            socketSuccessor?.receiveFailedHandedOn(on: socket)
+            socketSuccessor?.receiveFailedHandedOn(on: socket, error: error)
             return
         }
         awaitsHandedOnFrame = false
-        receiveFailed(on: socket)
+        receiveFailed(on: socket, error: error)
     }
 
     /// The `/api/ws` upgrade for `ticket`: proxy headers first, then what
@@ -1934,6 +1953,7 @@ final class HermesClient: ObservableObject {
         }
         guard self.socket === socket, !closedIntentionally, requestsBeingWritten.isEmpty else { return }
         logger.error("Keepalive ping unanswered twice; closing the socket")
+        ownCloseCause = "keepalive pings unanswered"
         socket.cancel(with: .goingAway, reason: nil)
     }
 
@@ -2035,10 +2055,10 @@ final class HermesClient: ObservableObject {
                 // RPCs. didOpen/didClose/failSocketOpen guard the same way.
                 // A socket handed on fails for the client holding it.
                 guard self.socket === socket else {
-                    takeSocketSuccessor()?.receiveFailedHandedOn(on: socket)
+                    takeSocketSuccessor()?.receiveFailedHandedOn(on: socket, error: error)
                     break
                 }
-                receiveFailed(on: socket)
+                receiveFailed(on: socket, error: error)
                 break
             }
         }
@@ -2052,8 +2072,15 @@ final class HermesClient: ObservableObject {
         }
     }
 
-    private func receiveFailed(on socket: any HermesWebSocket) {
+    private func receiveFailed(on socket: any HermesWebSocket, error: Error) {
         guard self.socket === socket else { return }
+        lastDropDescription = Self.dropDescription(
+            ownCause: ownCloseCause,
+            closeCode: socket.closeCode,
+            error: error,
+            quietFor: Date().timeIntervalSince(lastInboundAt)
+        )
+        ownCloseCause = nil
         isConnected = false
         hasDropped = true
         stopKeepalive()
@@ -2068,6 +2095,31 @@ final class HermesClient: ObservableObject {
         if !closedIntentionally {
             onDisconnected?()
         }
+    }
+
+    /// Who ended a dropped socket, for the connection timeline: this
+    /// client's keepalive, the gateway's close and its code (1011 is the
+    /// dashboard's own ping going unanswered, 1001 the dashboard going
+    /// away), or the network's error. Then how long nothing had come from
+    /// the gateway: a long quiet points at the path, a short one at the
+    /// host. Never server text or hosts.
+    nonisolated static func dropDescription(
+        ownCause: String?,
+        closeCode: URLSessionWebSocketTask.CloseCode,
+        error: Error?,
+        quietFor: TimeInterval
+    ) -> String {
+        let cause: String
+        if let ownCause {
+            cause = ownCause
+        } else if closeCode != .invalid {
+            cause = "closed by the gateway, code \(closeCode.rawValue)"
+        } else if let error {
+            cause = "network: \(ConnectionTimeline.summary(of: error))"
+        } else {
+            cause = "receive ended"
+        }
+        return "\(cause); nothing heard for \(ConnectionTimeline.seconds(quietFor))"
     }
 
     /// Frames this size or larger are decoded off the main actor. Stream
@@ -3286,6 +3338,7 @@ final class HermesClient: ObservableObject {
             guard self.socket === socket, !closedIntentionally else { return false }
             if lastInboundAt > started { return true }
             logger.error("Liveness ping unanswered; closing the socket")
+            ownCloseCause = "liveness ping unanswered"
             socket.cancel(with: .goingAway, reason: nil)
             return false
         }

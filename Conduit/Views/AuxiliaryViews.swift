@@ -3941,6 +3941,8 @@ private struct AppearanceSettingsDetail: View {
     @ObservedObject private var tabLayout = V2TabLayoutStore.shared
     @State private var showsTabsOrder = false
     @AppStorage(V2ChatListPreference.key) private var chatListBeside = V2ChatListPreference.defaultValue
+    @AppStorage(SavedChatWindows.enabledKey) private var reopenChatWindows = true
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @AppStorage(V2SessionsBarPreferences.Profiles.key) private var sessionsBarProfiles = V2SessionsBarPreferences.Profiles.defaultValue
     @AppStorage(V2SessionsBarPreferences.showsProjectsKey) private var sessionsBarProjects = V2SessionsBarPreferences.showsProjectsDefault
     @AppStorage(V2SessionsBarPreferences.showsPulseKey) private var sessionsBarPulse = V2SessionsBarPreferences.showsPulseDefault
@@ -4184,6 +4186,18 @@ private struct AppearanceSettingsDetail: View {
                     // #1487: the list's width follows the user's drag.
                     if chatListBeside {
                         Text("Drag the line beside the list to make it wider or narrower.")
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    // Issue 931: chat windows come back after a quit.
+                    if supportsMultipleWindows {
+                        Toggle("Reopen Chat Windows", isOn: Binding(get: { reopenChatWindows }, set: {
+                            Haptics.selection()
+                            // Writes the switch's own setting too, which this view follows.
+                            appState.setReopenChatWindows($0)
+                        }))
+                        .tint(.conduitAccent)
+                        Text("When Conduit opens again after you quit it, chats that had a window of their own open in it again.")
                             .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
                     }

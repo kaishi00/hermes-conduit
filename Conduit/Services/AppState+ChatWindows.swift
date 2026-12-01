@@ -15,7 +15,7 @@ import SwiftUI
 
 extension AppState {
     /// How many chats have windows of their own at once.
-    static let chatWindowLimit = 3
+    nonisolated static let chatWindowLimit = 3
 
     /// Every id of a chat on show away from the chat's own column: the
     /// pane's and each window's. Those chats stay followed with no reply
@@ -78,7 +78,8 @@ extension AppState {
     }
 
     /// The chat the window opened as `key` draws. Nil once its chat is
-    /// followed no longer, or after a relaunch: the window closes.
+    /// followed no longer, or after a relaunch until its chat reopens
+    /// (AppState+ChatWindowRestore.swift): the window closes.
     func windowChat(_ key: String) -> BackgroundChat? {
         guard let index = windowIndex(forKey: key) else { return nil }
         let ids = windowChatIDs[index]
@@ -223,6 +224,9 @@ extension AppState {
         guard let merged = Self.mergedScenePhase(Array(windowScenePhases.values)),
               merged != mergedScenePhase else { return }
         mergedScenePhase = merged
+        // Leaving the foreground keeps the chat windows open now, so a quit
+        // that follows reopens them at the next launch (issue 931).
+        if merged == .background { rememberChatWindows() }
         handleScenePhase(merged)
     }
 

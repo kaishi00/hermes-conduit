@@ -117,10 +117,97 @@ struct ConnectionTimeline: Equatable {
         case is CancellationError:
             return "cancelled"
         case let error as URLError:
-            return "network error \(error.code.rawValue)"
+            return "network error \(error.code.rawValue)" + named(urlErrorNames[error.code.rawValue])
         default:
             let nsError = error as NSError
-            return "\(nsError.domain) \(nsError.code)"
+            let name = nsError.domain == NSPOSIXErrorDomain ? posixErrorNames[Int32(nsError.code)] : nil
+            return "\(nsError.domain) \(nsError.code)" + named(name)
         }
+    }
+
+    private static func named(_ name: String?) -> String {
+        name.map { " (\($0))" } ?? ""
+    }
+
+    /// The network errors a dropped socket reports, named so a pasted
+    /// report reads without a lookup table.
+    private static let urlErrorNames: [Int: String] = [
+        URLError.Code.timedOut.rawValue: "timed out",
+        URLError.Code.networkConnectionLost.rawValue: "connection lost",
+        URLError.Code.notConnectedToInternet.rawValue: "offline",
+        URLError.Code.cannotConnectToHost.rawValue: "can't connect",
+        URLError.Code.dnsLookupFailed.rawValue: "name lookup failed",
+        URLError.Code.secureConnectionFailed.rawValue: "TLS failed"
+    ]
+
+    private static let posixErrorNames: [Int32: String] = [
+        ENETDOWN: "network down",
+        ENETUNREACH: "network unreachable",
+        ECONNABORTED: "connection aborted",
+        ECONNRESET: "connection reset",
+        ENOTCONN: "socket not connected",
+        ETIMEDOUT: "timed out",
+        EHOSTUNREACH: "host unreachable"
+    ]
+}
+
+/// The chat socket's drops since launch, newest last, shown under the
+/// connection timeline in Diagnostics & logs. A drop every few minutes on
+/// a path that looks fine is a pattern one timeline can't show: each
+/// reconnect starts its own.
+struct ConnectionDropHistory: Equatable {
+    struct Drop: Equatable {
+        let at: Date
+        /// How long the socket had been open, when known.
+        let connectedFor: TimeInterval?
+        /// `HermesClient.dropDescription`, or nil when the drop was found
+        /// before its socket said why (a send meeting it closed).
+        let cause: String?
+    }
+
+    static let maximumDrops = 10
+
+    private(set) var drops: [Drop] = []
+    /// Every drop since launch, the ones no longer listed included.
+    private(set) var total = 0
+
+    mutating func record(connectedFor: TimeInterval?, cause: String?, at date: Date = Date()) {
+        total += 1
+        drops.append(Drop(at: date, connectedFor: connectedFor, cause: cause))
+        if drops.count > Self.maximumDrops { drops.removeFirst(drops.count - Self.maximumDrops) }
+    }
+
+    /// The socket said why after the drop was recorded without a reason.
+    /// False when the last drop already has one (or there is none).
+    @discardableResult
+    mutating func addCauseToLastDrop(_ cause: String) -> Bool {
+        guard let last = drops.last, last.cause == nil else { return false }
+        drops[drops.count - 1] = Drop(at: last.at, connectedFor: last.connectedFor, cause: cause)
+        return true
+    }
+
+    /// Nil before the first drop. Times are the phone's clock, so the
+    /// lines can be matched against the host's logs.
+    func report(timeZone: TimeZone = .current) -> String? {
+        guard !drops.isEmpty else { return nil }
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = timeZone
+        clock.dateFormat = "HH:mm:ss"
+        var lines = ["Conduit connection drops since launch: \(total)"]
+        lines += drops.map { drop -> String in
+            let open = drop.connectedFor.map { ", open \(Self.duration($0))" } ?? ""
+            return "\(clock.string(from: drop.at))\(open): \(drop.cause ?? "cause not reported")"
+        }
+        if total > drops.count {
+            lines.append("(only the last \(Self.maximumDrops) listed)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Minutes and seconds, the scale drops come at.
+    static func duration(_ interval: TimeInterval) -> String {
+        let whole = Int(max(0, interval).rounded())
+        return whole < 60 ? "\(whole)s" : "\(whole / 60)m \(whole % 60)s"
     }
 }

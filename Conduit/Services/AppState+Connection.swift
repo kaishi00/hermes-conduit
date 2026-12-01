@@ -1251,6 +1251,7 @@ extension AppState {
 
     func handleDisconnect() {
         let wasRunning = isBusy
+        let wasConnected = isConnected
         isConnected = false
         settleKeptChatTurnsAfterDisconnect()
         // Gateway compaction lifecycle state is unverifiable across a socket
@@ -1261,7 +1262,25 @@ extension AppState {
         invalidateServerCompactionState()
         guard connection != nil else { return }
         turnState = .reconnecting
-        noteConnectionStep("Socket closed")
+        // A drop minutes into use lands after the last timeline's window:
+        // it starts the timeline the reconnect then continues, so Last
+        // connection shows why the socket went, not only how it came back.
+        // A send that met the socket closed reports the drop first, before
+        // the socket says why; the socket's own report then only adds why.
+        let cause = client?.lastDropDescription
+        if wasConnected {
+            // The socket's own open time: a profile switch that kept the
+            // socket resets connectedAt but not how long the socket lived.
+            let connectedFor = (client?.socketOpenedAt ?? connectedAt).map { Date().timeIntervalSince($0) }
+            connectionDrops.record(connectedFor: connectedFor, cause: cause)
+            continueConnectionTimeline("connection dropped")
+            let open = connectedFor.map { " after \(ConnectionDropHistory.duration($0)) open" } ?? ""
+            noteConnectionStep("Socket closed\(open)" + (cause.map { ": \($0)" } ?? ""))
+        } else if let cause, connectionDrops.addCauseToLastDrop(cause) {
+            noteConnectionStep("Socket closed: \(cause)")
+        } else {
+            noteConnectionStep("Socket closed")
+        }
 
         if let connectedAt, Date().timeIntervalSince(connectedAt) > 10 {
             reconnectAttempts = 0

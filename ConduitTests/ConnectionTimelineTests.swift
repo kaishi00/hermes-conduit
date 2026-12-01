@@ -57,11 +57,62 @@ extension ConnectionFailureTests {
         XCTAssertFalse(timeline.report.contains("secret"), "Server text and hosts must never reach a pasteable report")
     }
 
+    /// Why a socket dropped, for Last connection: the keepalive's own
+    /// close wins over the code its cancel leaves behind, then the
+    /// gateway's close code, then the network's error.
+    func testDropDescriptionNamesWhoEndedTheSocket() {
+        XCTAssertEqual(
+            HermesClient.dropDescription(ownCause: "keepalive pings unanswered", closeCode: .goingAway,
+                                         error: URLError(.networkConnectionLost), quietFor: 50.5),
+            "keepalive pings unanswered; nothing heard for 50.50 s"
+        )
+        XCTAssertEqual(
+            HermesClient.dropDescription(ownCause: nil, closeCode: .internalServerError,
+                                         error: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN)), quietFor: 3),
+            "closed by the gateway, code 1011; nothing heard for 3.00 s"
+        )
+        XCTAssertEqual(
+            HermesClient.dropDescription(ownCause: nil, closeCode: .invalid,
+                                         error: NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNRESET)), quietFor: 12),
+            "network: \(NSPOSIXErrorDomain) \(ECONNRESET) (connection reset); nothing heard for 12.00 s"
+        )
+    }
+
+    func testDropHistoryListsTheLastTenWithTheirCauses() throws {
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        var history = ConnectionDropHistory()
+        XCTAssertNil(history.report(timeZone: utc), "Nothing to show before the first drop")
+        let start = Date(timeIntervalSince1970: 3_600)
+        history.record(connectedFor: 185, cause: "keepalive pings unanswered; nothing heard for 50.00 s", at: start)
+        history.record(connectedFor: nil, cause: nil, at: start.addingTimeInterval(200))
+        XCTAssertTrue(history.addCauseToLastDrop("closed by the gateway, code 1011; nothing heard for 2.00 s"))
+        XCTAssertFalse(history.addCauseToLastDrop("anything"), "A drop's cause is set once")
+        XCTAssertEqual(history.report(timeZone: utc), """
+        Conduit connection drops since launch: 2
+        01:00:00, open 3m 5s: keepalive pings unanswered; nothing heard for 50.00 s
+        01:03:20: closed by the gateway, code 1011; nothing heard for 2.00 s
+        """)
+
+        for offset in 0..<ConnectionDropHistory.maximumDrops {
+            history.record(connectedFor: 40, cause: nil, at: start.addingTimeInterval(400 + Double(offset)))
+        }
+        XCTAssertEqual(history.total, 12)
+        XCTAssertEqual(history.drops.count, ConnectionDropHistory.maximumDrops)
+        let report = try XCTUnwrap(history.report(timeZone: utc))
+        XCTAssertTrue(report.hasPrefix("Conduit connection drops since launch: 12\n"))
+        XCTAssertTrue(report.hasSuffix("01:06:49, open 40s: cause not reported\n(only the last 10 listed)"))
+    }
+
     func testTimelineSummariesCoverBridgeAndGatewayErrors() {
         XCTAssertEqual(ConnectionTimeline.summary(of: DashboardTicketBridgeError.notReady), "dashboard page not ready")
         XCTAssertEqual(ConnectionTimeline.summary(of: DashboardTicketBridgeError.signInRequired), "sign-in required")
         XCTAssertEqual(ConnectionTimeline.summary(of: RpcError(code: 4007, message: "session not found")), "gateway error 4007")
-        XCTAssertEqual(ConnectionTimeline.summary(of: URLError(.timedOut)), "network error \(URLError.Code.timedOut.rawValue)")
+        XCTAssertEqual(ConnectionTimeline.summary(of: URLError(.timedOut)), "network error \(URLError.Code.timedOut.rawValue) (timed out)")
+        XCTAssertEqual(ConnectionTimeline.summary(of: URLError(.badURL)), "network error \(URLError.Code.badURL.rawValue)")
+        XCTAssertEqual(
+            ConnectionTimeline.summary(of: NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNRESET))),
+            "\(NSPOSIXErrorDomain) \(ECONNRESET) (connection reset)"
+        )
         XCTAssertEqual(ConnectionTimeline.summary(of: CancellationError()), "cancelled")
     }
 
