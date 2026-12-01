@@ -1013,6 +1013,14 @@ final class AppState: ObservableObject {
     /// Owning dashboard and profile for chat windows holding another
     /// combined dashboard's chat, keyed by the window's scene key.
     @Published var windowChatOwners: [String: FarChatOwner] = [:]
+    /// The chat windows showing their chat now, by scene key, and those
+    /// opening their chat again after a relaunch
+    /// (AppState+ChatWindowRestore.swift, issue 931).
+    var shownChatWindowKeys: Set<String> = []
+    var reopeningChatWindowKeys: Set<String> = []
+    /// A Mac's main window opened the kept chat windows the system didn't
+    /// bring back, once a launch (RootView).
+    var reopenedKeptChatWindows = false
     /// The id each kept chat's events came under last, by its key
     /// (AppState+KeptChatSend.swift): where its next message goes.
     var keptChatEventIDs: [String: String] = [:]
