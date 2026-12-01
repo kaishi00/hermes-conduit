@@ -183,9 +183,9 @@ struct BotHold: Identifiable, Equatable, Sendable {
         via = (row["via"] as? String) ?? ""
         level = BotDirectoryLevel(rawValue: (visibility["level"] as? String) ?? "") ?? .private
         levelBots = (visibility["bots"] as? [String]) ?? []
-        own = BotDirectoryVisibility(
-            level: BotDirectoryVisibility.Level(rawValue: (visibility["own"] as? String) ?? "") ?? .category,
-            bots: level == .selected ? levelBots : [])
+        let ownLevel = BotDirectoryVisibility.Level(rawValue: (visibility["own"] as? String) ?? "") ?? .category
+        // An entry following a Selected category has no bots of its own.
+        own = BotDirectoryVisibility(level: ownLevel, bots: ownLevel == .selected ? levelBots : [])
         let confirmed = Self.date(row["confirmed_at"]) ?? .distantPast
         switch row["flag"] as? String {
         case "no_longer_held": standing = .noLongerHeld

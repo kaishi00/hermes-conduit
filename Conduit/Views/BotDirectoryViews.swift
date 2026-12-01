@@ -234,6 +234,7 @@ struct BotHoldsList: View {
             failure = nil
         } catch is CancellationError {
         } catch {
+            guard changes == started else { return }
             failure = AppLocalization.string("Couldn't read the bot directory.", table: .bots)
         }
     }

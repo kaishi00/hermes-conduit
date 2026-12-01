@@ -59,6 +59,15 @@ final class BotDirectoryTests: XCTestCase {
         XCTAssertEqual(BotHoldsList.foundBy(hold, bots: bots), ["Zhongli", "Nahida"].formatted(.list(type: .and)))
     }
 
+    /// Following a Selected category, the entry's own setting names no bots.
+    func testAnEntryFollowingASelectedCategoryHasNoBotsOfItsOwn() throws {
+        let hold = try XCTUnwrap(BotHold(row([
+            "visibility": ["level": "selected", "bots": ["zhongli"], "own": "category", "set_by": "bot"],
+        ])))
+        XCTAssertEqual(hold.levelBots, ["zhongli"])
+        XCTAssertEqual(hold.own, BotDirectoryVisibility(level: .category, bots: []))
+    }
+
     func testTheHoldsAnswerAndAMalformedOne() throws {
         let holds = try BotHolds(["ok": true, "limit": 60, "entries": [row(), ["id": "bad"]],
                                   "bots": [["profile": "furina", "name": "Furina"], ["name": "no profile"]]])
