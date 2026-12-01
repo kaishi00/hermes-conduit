@@ -1705,6 +1705,56 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         XCTAssertNil(box.whileListing, "The roster was read after the close")
     }
 
+    /// A refresh Conduit begins by itself (`navigates: false`) while a
+    /// room's notification is opening isn't the user's move: the room still
+    /// opens. The user's pop meanwhile stands the tap down (issues 3610, 3621).
+    func testARefreshMidOpenLeavesARoomsNotificationToOpen() async {
+        final class Box {
+            var whileReading: (() -> Void)?
+        }
+        let box = Box()
+        let room = self.room()
+        let operations = GroupChatLifecycleOperations(
+            capabilities: { _ in self.capabilities(supported: true) },
+            list: { _ in ([], nil) },
+            state: { _, _ in
+                box.whileReading?()
+                return (room, nil)
+            },
+            log: { _, _, sinceSeq, _ in
+                GroupLogPage(events: [], cursor: sinceSeq, latestSeq: 0, hasMore: false,
+                             authorityGatewayID: "gw-a", authorityEpoch: 1)
+            }
+        )
+        let appState = makeAppState(operations: operations)
+        connect(appState)
+        await appState.refreshGroupChatSupport()
+        XCTAssertTrue(appState.groupRoomsListed)
+
+        var refreshed = false
+        box.whileReading = {
+            guard !refreshed else { return }
+            refreshed = true
+            appState.beginExplicitChatViewportTransition(navigates: false)
+        }
+        var outcome = await appState.openNotificationRoom("room-1")
+        XCTAssertTrue(refreshed)
+        XCTAssertEqual(outcome, .opened, "a refresh Conduit began doesn't drop the tap")
+        XCTAssertEqual(appState.activeRoomSurface?.room.roomID, "room-1")
+        appState.closeGroupRoom()
+
+        var popped = false
+        box.whileReading = {
+            guard !popped else { return }
+            popped = true
+            appState.noteChatScreenLeft()
+        }
+        outcome = await appState.openNotificationRoom("room-1")
+        XCTAssertTrue(popped)
+        XCTAssertEqual(outcome, .superseded, "the user's pop drops it")
+        XCTAssertNil(appState.activeRoomSurface)
+    }
+
     /// A room's notifications are read once its messages come from Hermes,
     /// not as it opens over a kept or empty transcript (issue 2064).
     func testARoomIsReadOnceItsMessagesLoad() async throws {

@@ -515,7 +515,9 @@ extension AppState {
         let elsewhere = eventBelongsToActiveSession(sessionId)
             && (rowId.map({ id in !messages.contains(where: { $0.rowId == id }) }) ?? true)
             && (rowId != nil && latestHere?.rowId != nil
-                || OpenChatSync.squashed(latestHere?.content ?? "") != OpenChatSync.squashed(text))
+                // Whole words, as the kept chat reads it: both sides are
+                // whole messages, not the registry's cut preview (issue 3621).
+                || OpenChatSync.wordsOnly(latestHere?.content ?? "") != OpenChatSync.wordsOnly(text))
         // A follow-up waiting in this chat: whatever turn is running here.
         if elsewhere, let activeSessionId {
             notePredictiveFollowUpMessageElsewhere(sessionId: activeSessionId, rowId: rowId)
@@ -656,7 +658,9 @@ extension AppState {
         if shown.contains(where: { ($0.rowId ?? Int.min) > rowId }) { return .notYet }
         if let latest = shown.lastIndex(where: { $0.role == .user }), shown[latest].rowId == nil,
            !shown[(latest + 1)...].contains(where: { $0.role == .assistant }),
-           OpenChatSync.squashed(shown[latest].content) == OpenChatSync.squashed(row.content) {
+           // Whole words: two messages that agree for 160 characters aren't
+           // the same one (issue 3621; `squashed` is for the registry's preview).
+           OpenChatSync.wordsOnly(shown[latest].content) == OpenChatSync.wordsOnly(row.content) {
             return .adopt(latest)
         }
         return .insert(min(start, shown.count))

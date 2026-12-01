@@ -626,6 +626,8 @@ struct OpenChatSync {
     }
 
     /// The registry's preview shape: words joined by one space, cut at 160.
+    /// Only for a comparison with that preview; two whole messages compare
+    /// by `wordsOnly` (issue 3621).
     static func squashed(_ text: String) -> String {
         String(wordsOnly(text).prefix(160))
     }
