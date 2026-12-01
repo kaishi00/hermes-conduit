@@ -193,6 +193,7 @@ struct TranscriptCellEnvironment: Equatable {
         rest.chatRowState.shownBoardRows = new.shownBoardRows
         rest.chatRowState.stepSummaries = new.stepSummaries
         rest.chatRowState.stepSummariesAsked = new.stepSummariesAsked
+        rest.chatRowState.cardInDeck = new.cardInDeck
         guard measuresLike(rest) else { return .all }
         // `cardsCanSend` only enables a card's buttons; the follow-ups it
         // shows or hides go with `followUpBoardRowID`.
@@ -201,6 +202,7 @@ struct TranscriptCellEnvironment: Equatable {
             (old.latestAssistantMessageID, new.latestAssistantMessageID),
             (old.retryableReplyID, new.retryableReplyID),
             (old.followUpBoardRowID, new.followUpBoardRowID),
+            (old.cardInDeck, new.cardInDeck),
         ] where before != after {
             if let before { messages.insert(before) }
             if let after { messages.insert(after) }
