@@ -83,12 +83,16 @@ extension AppState {
     }
 
     /// Changes the categories kept for `dashboardID`: the ones in use when
-    /// it's this dashboard's, else its saved ones, so a delete answered after
-    /// a switch still leaves the dashboard it happened on.
+    /// it's the dashboard on screen, else its saved ones, so a delete
+    /// answered after a switch, or run on another combined dashboard's
+    /// runtime, still leaves the dashboard it happened on.
     func changeChatCategories(on dashboardID: UUID?, _ change: (ChatCategories) -> ChatCategories) {
         let scope = Self.dashboardPreferenceBucket(dashboardID)
-        guard scope != dashboardListsScope else {
-            setChatCategories(change(chatCategories))
+        guard scope != Self.dashboardPreferenceBucket(dashboardIDOnScreen) else {
+            let changed = change(chatCategories)
+            guard changed != chatCategories else { return }
+            chatCategories = changed
+            changed.save(to: defaults, scope: scope)
             return
         }
         let kept = ChatCategories(defaults: defaults, scope: scope)
