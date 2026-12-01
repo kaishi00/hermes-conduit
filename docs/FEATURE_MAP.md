@@ -3831,7 +3831,7 @@ needed: voice modes, the Watch, CarPlay and widgets (nothing to show on a
 call), group rooms (multiplayer is excluded; a room with only your own bots
 reaches it through each bot's own tools)
 
-**Desktop app:** has it: Edit Bot > Holds (the desktop has no Bot Overview) and Settings > Bot directory, desktop#977 (`desktop/src/renderer/src/components/BotHolds.tsx`, `desktop/src/renderer/src/components/BotDirectoryPage.tsx`, `desktop/src/renderer/src/state/botDirectory.ts`).
+**Desktop app:** has it: Edit Bot > Holds (the desktop has no Bot Overview) and Settings > Bot directory, desktop#977 (components/BotHolds.tsx, components/BotDirectoryPage.tsx and state/botDirectory.ts in the desktop's renderer).
 
 **Code**
 - Store and tool: `notifier/directory_store.py` (Directory: add, update, remove, mark, bump, sweep_files, policy, set_policy, visibility, can_discover, search, conflicts), `notifier/directory_tool.py` (handle, find, ask_entry, reply_entry, reply_hint, holds_from_progress, board_lines, NOTE_LINE), `notifier/work_tool.py` (_here, _reply_directory, the `entry` on asks, `holds` in _progress)
