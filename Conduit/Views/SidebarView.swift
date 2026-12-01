@@ -3207,7 +3207,8 @@ struct RenameSheet: View {
             }
         }
         // Medium, not a fixed height: at accessibility text sizes the field
-        // and toolbar must stay reachable.
+        // and toolbar must stay reachable (half open as a laptop, the half
+        // under the crease, which can grow to large: FoldSheetDetents).
         .foldAwareDetents([.medium])
         .presentationDragIndicator(.visible)
         .task {

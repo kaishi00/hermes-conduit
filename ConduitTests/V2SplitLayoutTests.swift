@@ -543,8 +543,9 @@ extension SidebarLayoutTests {
         // Flat, or a sheet with no medium detent: as given.
         XCTAssertEqual(FoldSheetDetents.detents([.medium, .large], lower: nil), [.medium, .large])
         XCTAssertEqual(FoldSheetDetents.detents([.large], lower: 384), [.large])
-        // A sheet that only opens half way: the half under the crease.
-        XCTAssertEqual(FoldSheetDetents.detents([.medium], lower: 384), [.height(384)])
+        // A sheet that only opens half way: the half under the crease, and
+        // large, since that half is less than medium.
+        XCTAssertEqual(FoldSheetDetents.detents([.medium], lower: 384), [.height(384), .large])
     }
 
     func testBotScreenHalfOpenAsALaptopKeepsTheScreenAboveTheCrease() {

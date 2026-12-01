@@ -240,9 +240,9 @@ private struct FoldSheetLowerKey: EnvironmentKey {
 
 extension EnvironmentValues {
     /// A sheet's height detent that brings its top, and its grabber, to
-    /// just under a laptop's crease (FoldSheetDetents.lower). Set by the
-    /// shell while a Duo is half open as a laptop; nil otherwise, and in a
-    /// window the shell doesn't measure.
+    /// just under a laptop's crease (FoldSheetDetents.lower). Set by
+    /// MainView (measuresFoldSheetLower) while a Duo is half open as a
+    /// laptop; nil otherwise, and in a window MainView doesn't draw.
     var foldSheetLower: CGFloat? {
         get { self[FoldSheetLowerKey.self] }
         set { self[FoldSheetLowerKey.self] = newValue }
@@ -252,13 +252,17 @@ extension EnvironmentValues {
 /// A sheet's detents around a laptop's crease: its medium detent becomes
 /// the half under the crease, so the sheet opens with its grabber and its
 /// header under the fold rather than on it (issue 3593, stage 4b). The
-/// other detents stay; anywhere else, the detents as given.
+/// other detents stay, and large is added; anywhere else, the detents as
+/// given.
 enum FoldSheetDetents {
     static func detents(_ detents: Set<PresentationDetent>, lower: CGFloat?) -> Set<PresentationDetent> {
         guard let lower, detents.contains(.medium) else { return detents }
         var adjusted = detents
         adjusted.remove(.medium)
         adjusted.insert(.height(lower))
+        // The half under the crease is less than medium, so a sheet that only
+        // opened half way can grow, and its field stays reachable at large text.
+        adjusted.insert(.large)
         return adjusted
     }
 
@@ -268,6 +272,9 @@ enum FoldSheetDetents {
     /// by the bottom safe area and a few points more (`sheetOverhang`, the
     /// Duo simulator: .height(455) drew its top 41 pt higher), so the
     /// detent is the room down to the safe area's bottom, less those points.
+    /// MainView's area ends at the safe area's bottom (the Duo simulator: the
+    /// model picker, Context and the Tasks filter all opened at 496, the
+    /// crease ending at 475).
     @MainActor
     static func lower(_ proxy: GeometryProxy) -> CGFloat? {
         let fold = WindowFold.reading(proxy)
