@@ -214,3 +214,72 @@ private final class ColumnBoardRequester: DashboardJSONRequester {
         }
     }
 }
+
+/// The board on an iPhone Duo's inner screen (issue 3593, mockup F1): the
+/// columns fill it fully open, and half open as a book page either side of
+/// the crease. Sizes from a Duo: the board 834 wide beside the status strip,
+/// the crease 41 wide from x 438.
+@MainActor
+final class KanbanFoldBoardLayoutTests: XCTestCase {
+    let lanes = KanbanColumnBoardTests.serverLanes
+    let crease = CGRect(x: 438, y: 0, width: 41, height: 600)
+
+    func testWithoutAFoldTheBoardKeepsItsFixedColumns() {
+        XCTAssertNil(KanbanFoldBoardLayout.make(boardWidth: 834, fold: nil, columnCount: 8))
+    }
+
+    func testFullyOpenFourColumnsShareTheBoard() throws {
+        let flat = WindowFold(frame: crease, isActive: false)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: flat, columnCount: 8))
+        XCTAssertNil(layout.book)
+        XCTAssertEqual(layout.columnWidth, 199)
+        XCTAssertLessThanOrEqual(layout.columnWidth * 4 + KanbanFoldBoardLayout.spacing * 3, 834)
+        XCTAssertEqual(layout.pages(lanes).count, 1)
+        XCTAssertEqual(layout.anchor(for: "blocked", in: lanes), "blocked")
+    }
+
+    func testAFewLanesStretchButNotWithoutLimit() throws {
+        let flat = WindowFold(frame: crease, isActive: false)
+        XCTAssertEqual(try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: flat, columnCount: 3)).columnWidth, 270)
+        XCTAssertEqual(try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: flat, columnCount: 2)).columnWidth, 320)
+    }
+
+    func testHalfOpenAsABookNoColumnSpansTheCrease() throws {
+        let book = WindowFold(frame: crease, isActive: true)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 8))
+        let halves = try XCTUnwrap(layout.book)
+        XCTAssertEqual(halves.leadingCount, 2)
+        XCTAssertEqual(halves.trailingCount, 2)
+        XCTAssertEqual(halves.leadingWidth, 438)
+        XCTAssertEqual(halves.crease, 41)
+        XCTAssertEqual(halves.trailingWidth, 355)
+        // Each group fits its half.
+        XCTAssertLessThanOrEqual(halves.leadingColumnWidth * 2 + KanbanFoldBoardLayout.spacing, halves.leadingWidth)
+        XCTAssertLessThanOrEqual(halves.trailingColumnWidth * 2 + KanbanFoldBoardLayout.spacing, halves.trailingWidth)
+        XCTAssertGreaterThanOrEqual(halves.trailingColumnWidth, KanbanFoldBoardLayout.minimumColumn)
+
+        let pages = layout.pages(lanes)
+        XCTAssertEqual(pages.map { Array($0.leading) }, [["triage", "todo"], ["running", "blocked"]])
+        XCTAssertEqual(pages.map { Array($0.trailing) }, [["scheduled", "ready"], ["review", "done"]])
+        // A lane's chip turns to the page that holds it.
+        XCTAssertEqual(layout.anchor(for: "ready", in: lanes), "triage")
+        XCTAssertEqual(layout.anchor(for: "done", in: lanes), "running")
+        XCTAssertEqual(layout.anchor(for: "running", in: lanes), "running")
+    }
+
+    func testABooksLastPageMayBeShort() throws {
+        let book = WindowFold(frame: crease, isActive: true)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 5))
+        let pages = layout.pages(Array(lanes.prefix(5)))
+        XCTAssertEqual(pages.count, 2)
+        XCTAssertEqual(Array(pages[1].leading), ["running"])
+        XCTAssertTrue(pages[1].trailing.isEmpty)
+    }
+
+    func testHalfOpenAsALaptopTheColumnsFitTheWidth() throws {
+        let laptop = WindowFold(frame: CGRect(x: 0, y: 380, width: 641, height: 41), isActive: true)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 641, fold: laptop, columnCount: 8))
+        XCTAssertNil(layout.book)
+        XCTAssertEqual(layout.columnWidth, 205)
+    }
+}

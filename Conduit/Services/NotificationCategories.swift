@@ -7,8 +7,24 @@ enum NotificationCategories {
     static func register(center: UNUserNotificationCenter = .current()) {
         center.setNotificationCategories([
             HermesCallNotifications.category(), HermesCallNotifications.missedCategory(), PulseNotifications.category(),
-            ApprovalNotifications.category(showingCommand: true), ApprovalNotifications.category(showingCommand: false)
+            ApprovalNotifications.category(showingCommand: true), ApprovalNotifications.category(showingCommand: false),
+            ChatReplyNotifications.category()
         ])
+    }
+}
+
+extension ChatReplyNotifications {
+    /// A finished reply's category: Reply, which takes text and opens
+    /// Conduit at the chat to send it there (issue 3607).
+    static func category() -> UNNotificationCategory {
+        let reply = UNTextInputNotificationAction(
+            identifier: replyActionIdentifier,
+            title: AppLocalization.string("Reply"),
+            options: [.foreground],
+            textInputButtonTitle: AppLocalization.string("Send"),
+            textInputPlaceholder: AppLocalization.string("Message")
+        )
+        return UNNotificationCategory(identifier: categoryIdentifier, actions: [reply], intentIdentifiers: [], options: [])
     }
 }
 

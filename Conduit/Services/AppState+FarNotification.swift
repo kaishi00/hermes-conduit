@@ -112,8 +112,9 @@ extension AppState {
         in dashboardID: UUID,
         runtime: DashboardRuntime
     ) -> NotificationOpenOutcome? {
+        // A Reply's words go in Pulse's chat itself (issue 3607), so it opens that.
         guard target.type == "response.ready", target.decision == nil, target.call == nil,
-              !target.isChatLink, !isModalSheetPresented else { return nil }
+              !target.isChatLink, target.reply == nil, !isModalSheetPresented else { return nil }
         let homes = farPulseHomes(in: dashboardID)
         let targetIDs = [
             target.sessionId,

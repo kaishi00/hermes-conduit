@@ -102,3 +102,20 @@ struct V2ChatPanelWantsFoldHalfKey: PreferenceKey {
         value = value || nextValue()
     }
 }
+
+extension View {
+    /// Keeps `fold` set to where the fold crosses this view, active or
+    /// not, and nil where there is none (WindowFold.reading). For a screen
+    /// laid out by its own stacks rather than the shell's columns: the
+    /// Tasks board pages its columns either side of a book's crease.
+    func readsWindowFold(_ fold: Binding<WindowFold?>) -> some View {
+        background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onChange(of: WindowFold.reading(proxy), initial: true) { _, reading in
+                        if fold.wrappedValue != reading { fold.wrappedValue = reading }
+                    }
+            }
+        }
+    }
+}
