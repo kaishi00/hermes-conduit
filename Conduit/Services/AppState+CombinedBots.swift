@@ -356,6 +356,8 @@ extension AppState {
         guard moved != combinedBotsHomeOrder else { return }
         combinedBotsHomeOrder = moved
         CombinedBotsHomeOrder.save(moved, defaults)
+        // The Watch's Home lists a group's bots in this order too.
+        shareWatchCallVoices()
     }
 
     /// How long another dashboard's roster stands before a read again.
