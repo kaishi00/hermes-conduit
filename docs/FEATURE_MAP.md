@@ -2425,7 +2425,7 @@ turns under compaction (Pulse, a bot's wake) · helper holds during compaction
 setting · an old Bot Chat as a desktop chat · Hermes' memory provider scan
 (counts its loads instead)
 
-**Desktop app:** has it: host-side, through the plugin; nothing drawn.
+**Desktop app:** not applicable: host-side plugin code that nothing draws; the desktop gets it through the same plugin.
 
 **Code**
 - The shared hand-back: `notifier/on_duty.py` (holder, put_on, hand_back)
@@ -2441,7 +2441,7 @@ setting · an old Bot Chat as a desktop chat · Hermes' memory provider scan
 **Open gaps**
 - The dashboard's own wrappers (`notifier/dashboard/api/hermes_update.py`, `notifier/dashboard/api/session_route.py`) keep the older shape: the dashboard loads them once per process and only tests take them off.
 
-**Checked:** 2026-12-01, #PRNUM with notifier #1220 (notifier issue 1196: the nine wrappers left on the older shape hand back to another profile's load, and #1190's three share the same helper)
+**Checked:** 2026-12-01, #3674 with notifier #1220 (notifier issue 1196: the nine wrappers left on the older shape hand back to another profile's load, and #1190's three share the same helper)
 
 ## Notifications
 
