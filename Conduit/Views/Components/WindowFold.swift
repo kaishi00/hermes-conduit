@@ -169,15 +169,23 @@ extension View {
     func readsChatFoldDeck(_ deck: Binding<ChatFoldDeck?>, laptop: Binding<Bool>) -> some View {
         background {
             GeometryReader { proxy in
-                let fold = WindowFold.reading(proxy)
                 Color.clear
-                    .onChange(of: ChatFoldDeck.make(height: proxy.size.height, fold: fold), initial: true) { _, made in
+                    .onChange(of: ChatFoldDeck.make(height: proxy.size.height, fold: WindowFold.reading(proxy)), initial: true) { _, made in
                         if deck.wrappedValue != made { deck.wrappedValue = made }
                     }
-                    .onChange(of: ChatFoldDeck.isLaptop(fold: fold), initial: true) { _, isLaptop in
+            }
+        }
+        // The posture from an area the keyboard doesn't shrink: the fold
+        // only reads where it crosses the area, and the chat's own ends at
+        // the keyboard's top, which can be at the crease or above it.
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onChange(of: ChatFoldDeck.isLaptop(fold: WindowFold.reading(proxy)), initial: true) { _, isLaptop in
                         if laptop.wrappedValue != isLaptop { laptop.wrappedValue = isLaptop }
                     }
             }
+            .ignoresSafeArea(.keyboard)
         }
     }
 
