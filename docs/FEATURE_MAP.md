@@ -3826,12 +3826,12 @@ Overview's Holds (each entry's title, relation, category, who finds it, how
 current it is and its file check, with Remove and Found by) · Settings > Bot
 directory (one row per category: Private, Selected bots or My bots) · other
 combined dashboards (a far bot's Holds are read and changed on its own host)
-· README.md (Bots Home) and the notifier's README and the tool descriptions and results the models read · not
+· Conduit for desktop (Edit Bot > Holds, Settings > Bot directory) · README.md (Bots Home) and the notifier's README and the tool descriptions and results the models read · not
 needed: voice modes, the Watch, CarPlay and widgets (nothing to show on a
 call), group rooms (multiplayer is excluded; a room with only your own bots
 reaches it through each bot's own tools)
 
-**Desktop app:** gap: the Holds list and the category table (the desktop PR follows this one).
+**Desktop app:** has it: Edit Bot > Holds (the desktop has no Bot Overview) and Settings > Bot directory, desktop#977 (`desktop/src/renderer/src/components/BotHolds.tsx`, `desktop/src/renderer/src/components/BotDirectoryPage.tsx`, `desktop/src/renderer/src/state/botDirectory.ts`).
 
 **Code**
 - Store and tool: `notifier/directory_store.py` (Directory: add, update, remove, mark, bump, sweep_files, policy, set_policy, visibility, can_discover, search, conflicts), `notifier/directory_tool.py` (handle, find, ask_entry, reply_entry, reply_hint, holds_from_progress, board_lines, NOTE_LINE), `notifier/work_tool.py` (_here, _reply_directory, the `entry` on asks, `holds` in _progress)
@@ -3850,7 +3850,6 @@ reaches it through each bot's own tools)
 
 **Open gaps**
 - Sync across installs (stage 3, revocation and full reconciliation as designed) waits for stage 1's metrics.
-- The desktop app has no Holds list or category table yet.
 
 **Checked:** 2026-12-01, #3677 (added with notifier #1219).
 
