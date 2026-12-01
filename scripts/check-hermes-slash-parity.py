@@ -80,10 +80,13 @@ def parse_registry_subcommands(text: str) -> dict[str, list[str]]:
 def parse_retired_commands(text: str) -> set[str]:
     """Hermes' retired names (`RETIRED_COMMANDS`' keys); none on a Hermes
     from before the table."""
-    match = re.search(r"^RETIRED_COMMANDS[^=]*=\s*\{(.*?)^\}", text, re.MULTILINE | re.DOTALL)
-    if not match:
+    if not re.search(r"^RETIRED_COMMANDS\b", text, re.MULTILINE):
         return set()
-    return set(re.findall(r'^\s*"([^"]+)"\s*:', match.group(1), re.MULTILINE))
+    match = re.search(r"^RETIRED_COMMANDS[^=]*=\s*\{(.*?)\}", text, re.MULTILINE | re.DOTALL)
+    names = set(re.findall(r'"([^"]+)"\s*:', match.group(1))) if match else set()
+    if not names:
+        raise ParseError(f"RETIRED_COMMANDS in {COMMANDS_PY} has no names this script can read")
+    return names
 
 
 def parse_swift_string_set(text: str, name: str) -> set[str]:
