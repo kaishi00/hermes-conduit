@@ -287,9 +287,17 @@ struct ComposerBar: View {
         return slashPrefix(in: text) != nil || slashArgumentQuery(in: text) != nil
     }
 
+    /// Whether a draft reads as a slash command: a `/` first, leading
+    /// spaces and newlines aside. The chat's suggestions and the room's
+    /// note (issue 3669) both read it this way; the chat's own command
+    /// read (`slashPrefix`) is stricter on top, since it takes one word.
+    static func readsAsSlashCommand(_ text: String) -> Bool {
+        text.drop(while: { $0.isWhitespace || $0.isNewline }).hasPrefix("/")
+    }
+
     private static func slashPrefix(in text: String) -> String? {
+        guard readsAsSlashCommand(text) else { return nil }
         let trimmed = text.replacingOccurrences(of: "^\\s+", with: "", options: .regularExpression)
-        guard trimmed.hasPrefix("/") else { return nil }
         let prefix = String(trimmed.dropFirst())
         guard !prefix.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
         return prefix.lowercased()
