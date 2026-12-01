@@ -162,6 +162,8 @@ extension AppState {
                 )
             }
         } catch {
+            // Its window was closed during the resume: nothing to say.
+            guard reopeningChatWindowKeys.contains(key) else { return false }
             // A dropped connection or a request that ran out of time may
             // work next launch, so the window stays kept; a chat Hermes
             // refused (deleted, or never there) is forgotten.
@@ -206,10 +208,12 @@ extension AppState {
         return windowChat(key) != nil
     }
 
-    /// The window waiting to reopen as `key` closed: the reopen stops, and
-    /// the window isn't kept.
+    /// The window waiting to reopen as `key` closed: the reopen stops. As
+    /// with a shown window, a close while the app is active is the user's,
+    /// and the window isn't kept; a quit's stays kept.
     func abandonChatWindowReopen(_ key: String) {
         reopeningChatWindowKeys.remove(key)
+        guard mergedScenePhase == .active else { return }
         forgetChatWindow(key)
     }
 
