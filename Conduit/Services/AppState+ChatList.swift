@@ -776,6 +776,11 @@ extension AppState {
         if messages.contains(where: Self.isLocalNote) {
             messages.removeAll(where: Self.isLocalNote)
         }
+        // And the chats followed after they were left, whose copies are
+        // saved again when their reply settles.
+        for chat in backgroundChats where chat.state.messages.contains(where: Self.isLocalNote) {
+            chat.state.messages.removeAll(where: Self.isLocalNote)
+        }
         if connection == nil, let copy = offlineChatPresentation {
             // Until this launch's sign-in goes through, the copy is what keeps
             // the app and its Retry up: it stays, with nothing saved in it.
