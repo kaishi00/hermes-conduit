@@ -40,6 +40,12 @@ struct V2TasksView: View {
     /// control stays in the leading half, clear of the crease (issue 3593).
     @State private var fold: WindowFold?
 
+    /// Half open as a book, the width beyond the leading half: the
+    /// control and the Scheduled list stay clear of the crease.
+    private var bookTrailingInset: CGFloat {
+        fold?.sideBySideHalves(width: pageWidth).map { $0.crease + $0.trailing } ?? 0
+    }
+
     enum Segment: String, Hashable {
         case board
         case scheduled
@@ -73,7 +79,11 @@ struct V2TasksView: View {
                         .padding(.horizontal, 14)
                 }
                 page(.scheduled, selected: selected) {
+                    // Half open as a book the jobs keep to the leading
+                    // half, with the control above them, so no row or
+                    // switch spans the crease (issue 3593).
                     V2ScheduledList(isTabShown: shell.isTabActive)
+                        .padding(.trailing, bookTrailingInset)
                 }
             }
             .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: selected)
@@ -102,7 +112,7 @@ struct V2TasksView: View {
                     ]
                 )
                 .padding(.horizontal, 16)
-                .padding(.trailing, fold?.sideBySideHalves(width: pageWidth).map { $0.crease + $0.trailing } ?? 0)
+                .padding(.trailing, bookTrailingInset)
                 .padding(.bottom, 10)
             }
         }

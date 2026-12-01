@@ -1223,13 +1223,17 @@ struct KanbanView: View {
                 scrolledColumn = anchor
             }
         }
+        // Another board or server: no lane carries over, and a fold's
+        // scroll still waiting (foldScrollToken) doesn't land on it.
         .onChange(of: store.resolvedSelectedBoardSlug) { _, _ in
             scrolledColumn = nil
             tappedColumn = nil
+            foldScrollToken += 1
         }
         .onChange(of: serverIdentityKey) { _, _ in
             scrolledColumn = nil
             tappedColumn = nil
+            foldScrollToken += 1
         }
         .overlay(alignment: .top) {
             if !store.isSelectedSnapshotLoaded, store.errorMessage == nil {
