@@ -130,7 +130,6 @@ extension BotModeTests {
         XCTAssertNil(off?.stripText)
     }
 
-    /// A Stop moves the strip's counts at once, before the next read.
     func testALaptopDeckShowsTheRunningWorkstreams() throws {
         // A Duo half open as a laptop: the deck's chips are the work still
         // going or waiting, each with a chat to open.
@@ -154,6 +153,7 @@ extension BotModeTests {
         XCTAssertTrue(ChatDeckWorkRow.items(nil).isEmpty)
     }
 
+    /// A Stop moves the strip's counts at once, before the next read.
     func testAReplacedRowMovesTheCounts() throws {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
         let stopped = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "stopped",
