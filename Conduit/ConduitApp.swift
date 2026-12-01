@@ -586,6 +586,7 @@ struct ConduitApp: App {
                     // another chat): its retry stands down rather than take
                     // the screen back, saying nothing (issue 3587).
                     appState.discardNotificationRouteFailure(for: target)
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     notifications.clearPendingTarget(target)
                     return
                 }
@@ -597,6 +598,7 @@ struct ConduitApp: App {
                     if target.call != nil {
                         HermesNativeCalls.shared.routedAnswerFailed(target)
                     }
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     return
                 }
                 let outcome = await appState.openNotificationTargetOutcome(target)
