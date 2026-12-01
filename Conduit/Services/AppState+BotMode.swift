@@ -1951,10 +1951,11 @@ extension AppState {
         }
         // And it leaves the roster kept there, its bridge rebuilt or not.
         forgetKeptBot(bot.name, on: rosterOwner)
+        // Its chats leave their categories on the dashboard it was deleted on.
+        changeChatCategories(on: dashboardID) { $0.forgetting(profile: bot.name) }
         guard dashboardTicketBridge === bridge else { return nil }
         sessionStars.forget(profile: bot.name)
         sessionStars.save(to: defaults, scope: dashboardListsScope)
-        setChatCategories(chatCategories.forgetting(profile: bot.name))
         if let sessionId = activeSessionId,
            let owner = botChatSessionProfiles[sessionId],
            owner.caseInsensitiveCompare(bot.name) == .orderedSame {

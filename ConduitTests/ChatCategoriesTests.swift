@@ -84,5 +84,6 @@ final class ChatCategoriesTests: XCTestCase {
     func testForgettingAProfile() {
         let categories = ChatCategories(chats: ["default": ["a": "Work"], "coder": ["b": "Work"]])
         XCTAssertEqual(categories.forgetting(profile: "coder").chats, ["default": ["a": "Work"]])
+        XCTAssertEqual(categories.forgetting(profile: " Coder ").chats, ["default": ["a": "Work"]])
     }
 }

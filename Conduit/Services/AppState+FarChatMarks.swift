@@ -208,6 +208,9 @@ extension AppState {
     /// meanwhile, or its kept connection let go), so Starred never lists a
     /// chat that's gone (issue 3252).
     func dropDeletedChatStar(_ session: SessionSummary, profile: String, in dashboardID: UUID?) {
+        // Its category too (issue 3658): a deleted chat leaves its heading,
+        // a registry without a dashboard id included.
+        unfileDeletedChat(session, profile: profile, in: dashboardID)
         guard let dashboardID else { return }
         guard dashboardID == dashboardIDOnScreen else {
             dropFarSessionStar(session, profile: profile, in: dashboardID)
@@ -215,8 +218,6 @@ extension AppState {
         }
         var row = session
         row.combinedDashboardID = nil
-        // Its category too (issue 3658): a deleted chat leaves its heading.
-        fileChat(row, profile: profile, under: nil)
         let key = sessionStars.idsByProfile.keys.first { Self.profilesMatch($0, profile) } ?? profile
         guard sessionStars.isStarred(row, profile: key) else { return }
         setSessionStarred(row, starred: false, profile: key)

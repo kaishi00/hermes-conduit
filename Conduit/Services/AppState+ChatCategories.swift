@@ -82,6 +82,35 @@ extension AppState {
         ))
     }
 
+    /// Changes the categories kept for `dashboardID`: the ones in use when
+    /// it's this dashboard's, else its saved ones, so a delete answered after
+    /// a switch still leaves the dashboard it happened on.
+    func changeChatCategories(on dashboardID: UUID?, _ change: (ChatCategories) -> ChatCategories) {
+        let scope = Self.dashboardPreferenceBucket(dashboardID)
+        guard scope != dashboardListsScope else {
+            setChatCategories(change(chatCategories))
+            return
+        }
+        let kept = ChatCategories(defaults: defaults, scope: scope)
+        let changed = change(kept)
+        if changed != kept { changed.save(to: defaults, scope: scope) }
+    }
+
+    /// A deleted chat of `dashboardID`'s leaves its heading there.
+    func unfileDeletedChat(_ session: SessionSummary, profile: String, in dashboardID: UUID?) {
+        var row = session
+        row.combinedDashboardID = nil
+        changeChatCategories(on: dashboardID) { categories in
+            let key = categories.chats.keys.first { Self.profilesMatch($0, profile) } ?? profile
+            return categories.filing(
+                SessionPinSync.pinIDs(for: row),
+                pinID: SessionPinSync.pinID(for: row),
+                profile: key,
+                under: nil
+            )
+        }
+    }
+
     /// Renames a category on every chat it holds, in every profile; it keeps
     /// its heading's place.
     func renameChatCategory(_ old: String, to new: String) {

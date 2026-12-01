@@ -156,10 +156,13 @@ struct ChatCategories: Equatable {
         return ChatCategories(order: order, chats: chats)
     }
 
-    /// Without a profile's filings: a deleted profile or bot.
+    /// Without a profile's filings, kept under its name in any case: a
+    /// deleted profile or bot.
     func forgetting(profile: String) -> ChatCategories {
-        var chats = self.chats
-        chats[profile] = nil
+        let name = profile.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chats = self.chats.filter {
+            $0.key.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) != .orderedSame
+        }
         return ChatCategories(order: order, chats: chats)
     }
 }

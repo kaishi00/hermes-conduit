@@ -288,6 +288,7 @@ final class AppState: ObservableObject {
                 composerNotice = nil
                 botsListNotice = nil
                 widgetSettledCatalogOwner = nil
+                chatCategoryPrompt = nil
                 let selectedDashboard = savedDashboardRegistry.activeDashboardID
                 let selectedProfile = selectedDashboard.flatMap { rememberedActiveProfile(for: $0) } ?? "default"
                 publishWidgetCurrentWorkspace(dashboardID: selectedDashboard, profile: selectedProfile)
