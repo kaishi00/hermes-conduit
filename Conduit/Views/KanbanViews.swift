@@ -805,7 +805,7 @@ struct KanbanView: View {
         .sheet(isPresented: $showOrchestrationSettings) {
             KanbanOrchestrationSettingsSheet()
                 .environment(store)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showProfileRouting) {
@@ -839,7 +839,7 @@ struct KanbanView: View {
                 groupRunningByProfile: $groupRunningByProfile
             )
             .environment(store)
-            .presentationDetents([.medium])
+            .foldAwareDetents([.medium])
             .presentationDragIndicator(.visible)
         }
         // V3C: bulk action sheets all consume the FROZEN staged selection;
@@ -1700,7 +1700,7 @@ struct KanbanView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .foldAwareDetents([.medium])
     }
 
     private var moveSheetTitle: String {
@@ -1750,7 +1750,7 @@ struct KanbanView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .foldAwareDetents([.medium])
     }
 
     private var assignSheetTitle: String {
@@ -1829,7 +1829,7 @@ struct KanbanView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .foldAwareDetents([.medium])
     }
 
     private var bulkFailuresSheet: some View {
@@ -1857,7 +1857,7 @@ struct KanbanView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
     }
 
     /// Consume the frozen staged selection: build the operation if requested

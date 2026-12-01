@@ -82,6 +82,9 @@ struct TranscriptCellEnvironment: Equatable {
     @OptionalIdentityEquatable var v2ShownUpdates: V2ShownUpdates?
     var conduitAccent: ConduitAccent
     var settingsGlowTint: Color?
+    /// A sheet's half-open height under a laptop-posture fold; no row's size
+    /// hangs on it.
+    var foldSheetLower: CGFloat?
     // SwiftUI's that the chat or the app sets (traits carry the rest)
     var locale: Locale
     var dynamicTypeSize: DynamicTypeSize
@@ -130,6 +133,7 @@ struct TranscriptCellEnvironment: Equatable {
         v2ShownUpdates = values.v2ShownUpdates
         conduitAccent = values.conduitAccent
         settingsGlowTint = values.settingsGlowTint
+        foldSheetLower = values.foldSheetLower
         locale = values.locale
         dynamicTypeSize = values.dynamicTypeSize
         font = values.font
@@ -151,7 +155,7 @@ struct TranscriptCellEnvironment: Equatable {
     /// #2341 review): equal apart from what only colors or pauses a row, or
     /// what no row reads (the app's phase, enabled state and color scheme,
     /// Bots Home's cover, the roster's scroll, the tab bar's clearance, the
-    /// side insets, the tints). Those leave every row's measured height
+    /// side insets, the tints, a fold's sheet height). Those leave every row's measured height
     /// current (TranscriptLayout.forgetCurrentMeasurements).
     func measuresLike(_ other: Self) -> Bool {
         var same = other
@@ -164,6 +168,7 @@ struct TranscriptCellEnvironment: Equatable {
         same.windowSideInsets = windowSideInsets
         same.conduitAccent = conduitAccent
         same.settingsGlowTint = settingsGlowTint
+        same.foldSheetLower = foldSheetLower
         same.groupMemberTints = groupMemberTints
         same.readsOpenRoomRuntime = readsOpenRoomRuntime
         same.roomTileDashboardID = roomTileDashboardID
@@ -293,6 +298,7 @@ private struct TranscriptCellConduitEnvironmentMore: ViewModifier {
             .environment(\.v2ShownUpdates, values.v2ShownUpdates)
             .environment(\.conduitAccent, values.conduitAccent)
             .environment(\.settingsGlowTint, values.settingsGlowTint)
+            .environment(\.foldSheetLower, values.foldSheetLower)
     }
 }
 

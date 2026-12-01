@@ -1114,7 +1114,7 @@ private struct SettingsHome: View {
         }
         .sheet(isPresented: $showProfileManager) {
             ProfilePickerSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }

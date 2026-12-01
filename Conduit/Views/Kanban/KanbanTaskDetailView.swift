@@ -401,13 +401,13 @@ struct KanbanTaskDetailView: View {
                     Task { await loadDetail(force: true) }
                 }
                     .environment(store)
-                    .presentationDetents([.medium])
+                    .foldAwareDetents([.medium])
             }
             .sheet(isPresented: $showModelSheet) {
                 KanbanModelOverrideSheet(value: $modelOverrideDraft)
                     .environment(store)
                     .environmentObject(appState)
-                    .presentationDetents([.medium, .large])
+                    .foldAwareDetents([.medium, .large])
             }
             .onChange(of: showModelSheet) { wasOpen, nowOpen in
                 guard !nowOpen, wasOpen else { return }

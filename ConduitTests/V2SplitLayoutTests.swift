@@ -515,7 +515,7 @@ extension SidebarLayoutTests {
         // in the chat's own coordinates, the chat 880 pt tall.
         let laptop = WindowFold(frame: CGRect(x: 0, y: 455, width: 669, height: 41), isActive: true)
         let deck = ChatFoldDeck.make(height: 880, fold: laptop)
-        XCTAssertEqual(deck, ChatFoldDeck(crease: 41, lower: 384))
+        XCTAssertEqual(deck, ChatFoldDeck(upper: 455, crease: 41, lower: 384))
         // The bar's top is the crease's: the transcript ends above it.
         XCTAssertEqual(880 - (deck?.height ?? 0), 455)
         // The keyboard up: the chat ends at its top, a few points under the
@@ -533,6 +533,29 @@ extension SidebarLayoutTests {
         let high = WindowFold(frame: CGRect(x: 0, y: 120, width: 669, height: 41), isActive: true)
         XCTAssertNil(ChatFoldDeck.make(height: 880, fold: high))
         XCTAssertFalse(ChatFoldDeck.isLaptop(fold: high))
+    }
+
+    func testASheetHalfOpenAsALaptopOpensUnderTheCrease() {
+        // The window's 384 pt under the crease: the medium detent becomes
+        // that, so the grabber sits under the fold; large stays.
+        let detents = FoldSheetDetents.detents([.medium, .large], lower: 384)
+        XCTAssertEqual(detents, [.height(384), .large])
+        // Flat, or a sheet with no medium detent: as given.
+        XCTAssertEqual(FoldSheetDetents.detents([.medium, .large], lower: nil), [.medium, .large])
+        XCTAssertEqual(FoldSheetDetents.detents([.large], lower: 384), [.large])
+        // A sheet that only opens half way: the half under the crease, and
+        // large, since that half is less than medium.
+        XCTAssertEqual(FoldSheetDetents.detents([.medium], lower: 384), [.height(384), .large])
+    }
+
+    func testBotScreenHalfOpenAsALaptopKeepsTheScreenAboveTheCrease() {
+        // The scroll's 16 pt top padding and 12 pt above the crease come off
+        // the room over it; the crease pads the group underneath.
+        let deck = ChatFoldDeck(upper: 455, crease: 41, lower: 384)
+        XCTAssertEqual(BotScreenFoldLayout.screenRoom(deck), 427)
+        XCTAssertEqual(BotScreenFoldLayout.screenRoom(deck) + 16 + 12, deck.upper)
+        // A crease right at the top leaves no negative room.
+        XCTAssertEqual(BotScreenFoldLayout.screenRoom(ChatFoldDeck(upper: 20, crease: 41, lower: 384)), 0)
     }
 
     func testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged() {

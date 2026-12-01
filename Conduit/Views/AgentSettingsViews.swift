@@ -37,7 +37,7 @@ struct AgentSettingsBanner: View {
         .sheet(isPresented: $reviewing) {
             AgentSettingsReviewSheet(sync: sync)
                 .environmentObject(appState)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
         }
     }
 
@@ -237,7 +237,7 @@ struct AgentSettingsModeSection: View {
         .sheet(isPresented: $reviewing) {
             AgentSettingsReviewSheet(sync: appState.agentSettings)
                 .environmentObject(appState)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
         }
     }
 }

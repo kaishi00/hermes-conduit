@@ -57,6 +57,6 @@ struct NewChatInPicker: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
     }
 }

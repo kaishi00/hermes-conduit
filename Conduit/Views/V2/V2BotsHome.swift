@@ -1978,7 +1978,7 @@ struct BotOverviewSheet: View {
             .background { SettingsBackdrop().ignoresSafeArea() }
             .toolbar(.hidden, for: .navigationBar)
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         // Opened from a Bot Chat too, where Bots Home doesn't ask, so the
         // header's "In <room>" doesn't go stale (a read already running
