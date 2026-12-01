@@ -137,9 +137,14 @@ extension GatewayRestartTests {
             CronBotChatReport.parse("[Cronjob \"Daily \"output\" check\" output — scheduled job, not the user.]\n\nAll fine [ok]"),
             CronBotChatReport(job: "Daily \"output\" check", report: "All fine [ok]", acted: true)
         )
+        XCTAssertEqual(
+            CronBotChatReport.parse("[Cronjob \"Deploys\" output — scheduled job. Check \"git status\" output, summarize [briefly].]\n\nclean"),
+            CronBotChatReport(job: "Deploys", report: "clean", acted: true)
+        )
+        XCTAssertEqual(CronBotChatReport.parse("[Cronjob \"Plain\" output]\nok"), CronBotChatReport(job: "Plain", report: "ok", acted: true))
         XCTAssertNil(CronBotChatReport.parse("[Cronjob \"\" output — scheduled job, not the user.]\n\nx"))
         XCTAssertNil(CronBotChatReport.parse("[Cronjob \"x\" outputs]"))
-        XCTAssertFalse(CronBotChatReport.parse("[Cron job \"N\" report: shown in the chat, no reply asked for]\n\nRain")!.acted)
+        XCTAssertEqual(CronBotChatReport.parse("[Cron job \"N\" report: shown in the chat, no reply asked for]\n\nRain")?.acted, false)
 
         let messages = MessageNormalizer.normalizeMessages([
             .object([
@@ -150,5 +155,13 @@ extension GatewayRestartTests {
         ])
         XCTAssertEqual(messages.map(\.role), [.system, .assistant])
         XCTAssertEqual(CronBotChatReport.parse(messages[0].content)?.acted, true)
+
+        // A compaction handed the row back untyped: it still reads as the note.
+        let untyped = MessageNormalizer.normalizeMessages([
+            .object(["id": .number(3), "role": .string("user"), "content": .string(turn)])
+        ])
+        XCTAssertEqual(untyped.map(\.role), [.system])
+        XCTAssertEqual(untyped.first?.displayKind, "internal_notification")
+        XCTAssertEqual(CronBotChatReport.parse(untyped.first?.content ?? "")?.job, "Proposals")
     }
 }
