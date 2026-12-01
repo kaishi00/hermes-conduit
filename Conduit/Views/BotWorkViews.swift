@@ -202,7 +202,9 @@ struct ChatDeckWorkRow: View {
 
     static func items(_ snapshot: BotWorkSnapshot?) -> [BotWorkItem] {
         guard let snapshot, snapshot.isOn else { return [] }
-        return snapshot.items.filter { $0.kind == .workstream && $0.isActive && !$0.sessionID.isEmpty }
+        let chips = snapshot.items.filter { $0.kind == .workstream && $0.isActive && !$0.sessionID.isEmpty }
+        // What waits on the user first, as the Work panel's Active does.
+        return chips.filter(\.needsYou) + chips.filter { !$0.needsYou }
     }
 
     var body: some View {
@@ -211,7 +213,7 @@ struct ChatDeckWorkRow: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(items, id: \.ref) { item in
-                        let title = item.title.isEmpty ? item.ref : item.title
+                        let title = item.shownTitle
                         Button {
                             Haptics.light()
                             appState.openWorkstream(item, profile: profile, in: farDashboardID)
@@ -232,6 +234,7 @@ struct ChatDeckWorkRow: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text(verbatim: "\(title), \(item.statusText)"))
+                        .accessibilityHint(AppLocalization.string("Open \(item.ref)’s chat", table: .bots))
                     }
                 }
                 .padding(.horizontal, 16)

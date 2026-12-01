@@ -141,11 +141,16 @@ extension BotModeTests {
                 ["ref": "w3", "kind": "workstream", "status": "done", "title": "Old", "session_id": "s3"],
                 ["ref": "w4", "kind": "workstream", "status": "running", "title": "No chat yet", "session_id": ""],
                 ["ref": "a1", "kind": "ask_out", "status": "waiting", "title": "Ask Nahida", "session_id": "s5"],
+                ["ref": "w6", "kind": "workstream", "status": "running", "title": "", "goal": "Tidy the notes", "session_id": "s6"],
             ],
             "counts": ["working": 2, "needs_you": 1],
         ]
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
-        XCTAssertEqual(ChatDeckWorkRow.items(snapshot).map(\.ref), ["w1", "w2"])
+        // What waits on the user first, as the Work panel's Active.
+        let items = ChatDeckWorkRow.items(snapshot)
+        XCTAssertEqual(items.map(\.ref), ["w2", "w1", "w6"])
+        // An untitled hand-off reads by its goal, as in the Work panel.
+        XCTAssertEqual(items.last?.shownTitle, "Tidy the notes")
         // Workstreams off, or nothing read yet: no chips.
         var off = response
         off["policy"] = "off"
