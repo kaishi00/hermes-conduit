@@ -179,27 +179,28 @@ extension View {
 private struct ChatFoldDeckFrame: ViewModifier {
     let deck: ChatFoldDeck?
 
+    /// One structure with a deck or without: the bar's content keeps its
+    /// identity as the deck comes and goes, so the composer keeps its focus
+    /// when a tap on it raises the keyboard, which takes the deck down.
+    /// The ground takes the deck's taps; hidden, it takes none.
     func body(content: Content) -> some View {
-        if let deck {
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.08))
-                    .frame(height: 1)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: max(1, deck.crease))
-                    .accessibilityHidden(true)
-                content
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-            .frame(height: deck.height, alignment: .top)
-            .background {
-                Rectangle()
-                    .fill(.background)
-                    .ignoresSafeArea(edges: [.bottom, .horizontal])
-            }
-            .contentShape(Rectangle())
-        } else {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: deck == nil ? 0 : 1)
+                .frame(maxWidth: .infinity)
+                .frame(height: deck.map { max(1, $0.crease) } ?? 0)
+                .opacity(deck == nil ? 0 : 1)
+                .accessibilityHidden(true)
             content
+                .frame(maxHeight: deck == nil ? nil : .infinity, alignment: .bottom)
+        }
+        .frame(height: deck?.height, alignment: .top)
+        .background {
+            Rectangle()
+                .fill(.background)
+                .opacity(deck == nil ? 0 : 1)
+                .ignoresSafeArea(edges: [.bottom, .horizontal])
         }
     }
 }
