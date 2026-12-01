@@ -131,6 +131,29 @@ extension BotModeTests {
     }
 
     /// A Stop moves the strip's counts at once, before the next read.
+    func testALaptopDeckShowsTheRunningWorkstreams() throws {
+        // A Duo half open as a laptop: the deck's chips are the work still
+        // going or waiting, each with a chat to open.
+        let response: [String: Any] = [
+            "ok": true, "policy": "open", "bot": "Furina",
+            "work": [
+                ["ref": "w1", "kind": "workstream", "status": "running", "title": "Fix the build", "session_id": "s1"],
+                ["ref": "w2", "kind": "workstream", "status": "needs_you", "title": "Sign in", "session_id": "s2"],
+                ["ref": "w3", "kind": "workstream", "status": "done", "title": "Old", "session_id": "s3"],
+                ["ref": "w4", "kind": "workstream", "status": "running", "title": "No chat yet", "session_id": ""],
+                ["ref": "a1", "kind": "ask_out", "status": "waiting", "title": "Ask Nahida", "session_id": "s5"],
+            ],
+            "counts": ["working": 2, "needs_you": 1],
+        ]
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(ChatDeckWorkRow.items(snapshot).map(\.ref), ["w1", "w2"])
+        // Workstreams off, or nothing read yet: no chips.
+        var off = response
+        off["policy"] = "off"
+        XCTAssertTrue(ChatDeckWorkRow.items(try XCTUnwrap(BotWorkSnapshot(response: off, profile: "furina"))).isEmpty)
+        XCTAssertTrue(ChatDeckWorkRow.items(nil).isEmpty)
+    }
+
     func testAReplacedRowMovesTheCounts() throws {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
         let stopped = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "stopped",
