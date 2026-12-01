@@ -41,6 +41,9 @@ struct GroupRoomComposer: View {
     @State private var mentionHighlight: Int?
     @State private var mentionsDismissedFor: String?
     @State private var isUploading = false
+    /// Drops still staging their files, by room: Send waits for the open
+    /// room's, which would otherwise go in the next draft (issue 3637).
+    @State private var stagingDropRooms: [String?] = []
     /// The upload in flight, cancelled when the composer goes away.
     @State private var uploadTask: Task<Void, Never>?
     @State private var composerError: String?
@@ -105,6 +108,7 @@ struct GroupRoomComposer: View {
 
     private var canSend: Bool {
         (hasText || !attachments.isEmpty) && roomAccepts && !isUploading
+            && !stagingDropRooms.contains(surface?.room.roomID)
     }
 
     /// A dictation's settle counts, so typing then ends it as in a chat.
@@ -1141,8 +1145,12 @@ struct GroupRoomComposer: View {
         // and a drop on the full editor leaves its own field focused.
         if !files.isEmpty, !isShowingFullEditor { isFocused = true }
         let folders = files.count < providers.count ? AttachmentDrop.folderNames(in: providers) : nil
+        if !files.isEmpty { stagingDropRooms.append(roomID) }
         Task {
             let outcomes = await AttachmentDrop.stage(files, limitMegabytes: limit)
+            if !files.isEmpty, let staged = stagingDropRooms.firstIndex(of: roomID) {
+                stagingDropRooms.remove(at: staged)
+            }
             finishImport(outcomes, roomID: roomID, folders: folders)
         }
     }
