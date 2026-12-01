@@ -805,7 +805,7 @@ struct KanbanView: View {
         .sheet(isPresented: $showOrchestrationSettings) {
             KanbanOrchestrationSettingsSheet()
                 .environment(store)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showProfileRouting) {
@@ -1857,7 +1857,7 @@ struct KanbanView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
     }
 
     /// Consume the frozen staged selection: build the operation if requested

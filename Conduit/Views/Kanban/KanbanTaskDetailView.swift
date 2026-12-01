@@ -407,7 +407,7 @@ struct KanbanTaskDetailView: View {
                 KanbanModelOverrideSheet(value: $modelOverrideDraft)
                     .environment(store)
                     .environmentObject(appState)
-                    .presentationDetents([.medium, .large])
+                    .foldAwareDetents([.medium, .large])
             }
             .onChange(of: showModelSheet) { wasOpen, nowOpen in
                 guard !nowOpen, wasOpen else { return }

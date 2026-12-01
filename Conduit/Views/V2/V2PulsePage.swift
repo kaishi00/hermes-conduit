@@ -2369,7 +2369,7 @@ struct PulseLearnedSheet: View {
                 await load()
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 
@@ -2531,7 +2531,7 @@ struct PulseLeftOutSheet: View {
                 await load()
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 

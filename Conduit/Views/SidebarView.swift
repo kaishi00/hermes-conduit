@@ -171,7 +171,7 @@ struct SidebarView: View {
         }
         .sheet(isPresented: $showProfilePicker) {
             ProfilePickerSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -526,7 +526,7 @@ struct SessionList: View {
         }
         .sheet(isPresented: $showNeedsYou) {
             NeedsYouSheet(store: appState.needsYou)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -2228,7 +2228,7 @@ struct ProjectCreateSheet: View {
             ProjectFolderPickerSheet(rootPath: appState.projectFolderPickerRoot) { folder in
                 if !folders.contains(folder) { folders.append(folder) }
             }
-            .presentationDetents([.medium, .large])
+            .foldAwareDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .environmentObject(appState)
         }

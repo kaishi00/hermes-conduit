@@ -40,7 +40,7 @@ struct NeedsYouBanner: View {
         .animation(.snappy, value: store.banner)
         .sheet(isPresented: $showsList) {
             NeedsYouSheet(store: store)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }

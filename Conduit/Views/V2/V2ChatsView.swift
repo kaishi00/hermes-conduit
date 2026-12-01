@@ -752,7 +752,7 @@ struct V2ChatsView: View {
         }
         .sheet(isPresented: $showNeedsYou) {
             NeedsYouSheet(store: appState.needsYou)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }

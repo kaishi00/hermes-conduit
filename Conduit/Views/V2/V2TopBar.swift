@@ -76,13 +76,13 @@ struct V2TopBar<Trailing: View, LowerLeading: View>: View {
         .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
         .sheet(isPresented: $showProfileManager) {
             ProfilePickerSheet(offersAllChatsRow: leadsWithAllChip)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $showAllProfilesChooser) {
             V2AllProfilesSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }

@@ -183,7 +183,7 @@ struct ChatArtifactsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onChange(of: tab) { _, now in onTabChange(now) }
     }
