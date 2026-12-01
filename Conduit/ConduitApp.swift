@@ -617,7 +617,7 @@ struct ConduitApp: App {
                     // A Reply's words go in the chat it opened, as if typed
                     // and sent there (issue 3607).
                     if let reply = target.reply, notifications.pendingTarget == target {
-                        appState.sendNotificationReply(reply)
+                        appState.sendNotificationReply(reply, for: target)
                     }
                     notifications.clearPendingTarget(target)
                 case .retry, .unverified:

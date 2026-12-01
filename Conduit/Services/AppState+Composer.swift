@@ -820,12 +820,25 @@ extension AppState {
     /// A reply push's Reply: its words, sent in the chat the push's route
     /// just opened, as typed in its composer. With a turn running they wait
     /// as the next turn (Queue) rather than steering it, and a slash isn't
-    /// read as a command. Words that didn't go stay in the composer.
-    func sendNotificationReply(_ text: String) {
+    /// read as a command. Words that didn't go stay in the composer. Sent
+    /// only when the chat on screen is the push's, so they never start a
+    /// chat or land in another one.
+    func sendNotificationReply(_ text: String, for target: ConduitNotificationTarget) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            guard self.isShowingNotificationChat(target) else { return }
             let sent = await self.submitComposer(text: text, busyMode: .queue, runsSlashCommands: false)
             if !sent { self.prefillComposer(text) }
         }
+    }
+
+    /// Whether the transcript on screen is the push's chat, no room over it.
+    func isShowingNotificationChat(_ target: ConduitNotificationTarget) -> Bool {
+        guard activeRoomSurface == nil, let active = activeSessionId, !active.isEmpty else { return false }
+        let includeCronRuns = farChatDashboardID == nil
+        let own = onChatRuntimeValue(unreachable: Set([active])) {
+            chatOwnSessionIDs(for: active, includingCronRuns: includeCronRuns).union([active])
+        }
+        return [target.sessionId, target.durableSessionID].compactMap { $0 }.contains(where: own.contains)
     }
 }
