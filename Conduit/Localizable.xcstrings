@@ -87132,6 +87132,88 @@
         }
       }
     },
+    "MCP servers reloaded. This chat takes the change once its reply finishes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP-Server neu geladen. Dieser Chat übernimmt die Änderung, sobald seine Antwort fertig ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidores MCP recargados. Este chat aplicará el cambio cuando termine su respuesta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveurs MCP rechargés. Cette discussion prendra le changement en compte une fois sa réponse terminée."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server MCP dimuat ulang. Obrolan ini menerapkan perubahan setelah balasannya selesai."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server MCP ricaricati. Questa chat applicherà la modifica al termine della risposta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP サーバーを再読み込みしました。このチャットには返信が終わってから反映されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP 서버를 다시 불러왔습니다. 이 채팅에는 답변이 끝나면 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serwery MCP zostały ponownie wczytane. Ten czat przyjmie zmianę, gdy skończy odpowiedź."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidores MCP recarregados. Esta conversa aplica a mudança quando a resposta terminar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP-серверы перезагружены. Этот чат примет изменения, когда закончит ответ."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP sunucuları yeniden yüklendi. Bu sohbet, yanıtı bittiğinde değişikliği alır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重新加载 MCP 服务器。此聊天会在回复完成后应用更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重新載入 MCP 伺服器。此聊天會在回覆完成後套用變更。"
+          }
+        }
+      }
+    },
     "MODEL UPDATED" : {
       "localizations" : {
         "de" : {

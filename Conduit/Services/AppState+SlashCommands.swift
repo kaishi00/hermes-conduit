@@ -1194,7 +1194,10 @@ extension AppState {
 
     static func mcpReloadNote(_ outcome: MCPReloadOutcome) -> String {
         guard outcome.needsConfirmation else {
-            return outcome.message ?? AppLocalization.string("MCP servers reloaded.")
+            if let message = outcome.message { return message }
+            return outcome.deferredForChat
+                ? AppLocalization.string("MCP servers reloaded. This chat takes the change once its reply finishes.")
+                : AppLocalization.string("MCP servers reloaded.")
         }
         let goAhead = AppLocalization.string("Send /reload-mcp now to reload.")
         guard let message = outcome.message else { return goAhead }
