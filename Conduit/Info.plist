@@ -98,7 +98,7 @@
 		</dict>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Conduit uses the camera only when you choose to take a photo, such as for your profile picture or a chat attachment, or to scan a dashboard's sign-in code.</string>
+	<string>Conduit uses the camera only when you choose to take a photo or record a video, such as for your profile picture or a chat attachment, or to scan a dashboard's sign-in code.</string>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>When you let Hermes set alarms and timers, Conduit sets the ones your agent asks for, after you approve them unless you chose to add without asking.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
@@ -122,7 +122,7 @@
 	<key>NSMotionUsageDescription</key>
 	<string>When you share phone status, Conduit tells your own Hermes server whether you're walking, driving or still, so your agent can choose a good moment to reach you. Nothing goes to Conduit's developer.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Conduit uses the microphone for voice conversations and foreground wake phrases.</string>
+	<string>Conduit uses the microphone for voice conversations, foreground wake phrases, and the sound of videos you record for a chat.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Conduit saves images and videos from your chats to Photos when you choose Save in the share sheet.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

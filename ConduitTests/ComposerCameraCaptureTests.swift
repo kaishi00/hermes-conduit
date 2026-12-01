@@ -48,3 +48,51 @@ extension ComposerAttachmentPolicyTests {
         XCTAssertEqual(decoded.size.width / decoded.size.height, 4 / 3, accuracy: 0.01, "the shape is kept")
     }
 }
+
+/// The composer's Camera recording a video: kept out of the photo library,
+/// staged like a picked video, within the attachment size limit.
+extension ComposerAttachmentPolicyTests {
+    func testTheCamerasRecordingCapFitsTheLimitOnceCompressed() {
+        let cap = ComposerVideoCapture.maximumDuration(limitMegabytes: 16)
+        XCTAssertEqual(cap, 111, "about 1 min 50 s at the default 16 MB")
+        XCTAssertLessThanOrEqual(
+            cap * ComposerVideoCapture.compressedBytesPerSecond,
+            Double(AttachmentSizeLimit.byteLimit(megabytes: 16))
+        )
+        XCTAssertEqual(ComposerVideoCapture.maximumDuration(limitMegabytes: 256), 600, "never past the camera's own 10 minutes")
+        XCTAssertEqual(ComposerVideoCapture.maximumDuration(limitMegabytes: 1), 15, "never under 15 seconds")
+    }
+
+    func testARecordingIsMovedIntoStagingAndStagedAsAVideo() async throws {
+        // The picker's own temporary copy.
+        let recorded = FileManager.default.temporaryDirectory
+            .appendingPathComponent("capture-\(UUID().uuidString).MOV")
+        try Data(repeating: 7, count: 4_096).write(to: recorded)
+        let kept = try XCTUnwrap(ComposerVideoCapture.takeRecording(at: recorded))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recorded.path), "moved, not copied")
+        XCTAssertEqual(kept.deletingLastPathComponent().standardizedFileURL, AttachmentStaging.directory.standardizedFileURL)
+
+        let outcome = await ComposerVideoCapture.stage(recordingAt: kept, limitMegabytes: 16)
+        guard case .staged(let attachment) = outcome else {
+            return XCTFail("expected a staged video, got \(outcome)")
+        }
+        let url = try XCTUnwrap(URL(string: attachment.uri))
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertEqual(attachment.kind, .video)
+        XCTAssertEqual(attachment.name, "video.mov")
+        XCTAssertEqual(attachment.mimeType, "video/quicktime")
+    }
+
+    /// Over the limit it's compressed; a file no reader takes can't be,
+    /// and is named as too large, its copy removed.
+    func testARecordingOverTheLimitThatCantBeCompressedIsLeftOut() async throws {
+        let recorded = try AttachmentStaging.destination(for: "video.mov")
+        try Data(repeating: 7, count: 2 * 1024 * 1024).write(to: recorded)
+        let outcome = await ComposerVideoCapture.stage(recordingAt: recorded, limitMegabytes: 1)
+        guard case .tooLarge(let name) = outcome else {
+            return XCTFail("expected a too-large video, got \(outcome)")
+        }
+        XCTAssertEqual(name, "video.mov")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recorded.path))
+    }
+}
