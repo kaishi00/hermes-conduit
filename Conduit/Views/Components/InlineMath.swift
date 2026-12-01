@@ -116,7 +116,8 @@ enum InlineMathMarks {
                 var end = match.range.location
                 while end < NSMaxRange(match.range) {
                     let unit = units[end]
-                    // An escaped `\(` or `\)` is the address's own.
+                    // An escaped `\(` (or another escape) is the address's own;
+                    // the pattern already ends a bare address before `\)` (issue 3591).
                     if unit == 0x5C, end + 1 < NSMaxRange(match.range) {
                         end += 2
                         continue
