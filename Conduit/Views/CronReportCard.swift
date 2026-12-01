@@ -18,8 +18,9 @@ struct CronBotChatReport: Equatable {
     private static let prefix = "[Cron job \""
     private static let suffix = "\" report: shown in the chat, no reply asked for]"
     /// Hermes' wrapper on a report it hands the bot (scheduler_delivery's
-    /// bot_chat_message), as the notifier reads it (work_tool._CRON_WRAPPER).
-    private static let turnWrapper = try? NSRegularExpression(pattern: #"\A\[Cronjob "([^\n]*?)" output\b[^\]]*\]"#)
+    /// bot_chat_message), on the first line. The job runs to the line's
+    /// last `" output`, so a name with a quoted "output" in it stays whole.
+    private static let turnWrapper = try? NSRegularExpression(pattern: #"\A\[Cronjob "([^\n]*)" output\b[^\]\n]*\]"#)
 
     static func parse(_ text: String) -> CronBotChatReport? {
         if text.hasPrefix("[Cronjob \"") { return parseTurn(text) }

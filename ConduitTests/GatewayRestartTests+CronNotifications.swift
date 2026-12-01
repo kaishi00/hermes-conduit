@@ -133,6 +133,10 @@ extension GatewayRestartTests {
             CronBotChatReport.parse("[Cronjob \"Feed \"Rex\" at noon\" output — scheduled job, not the user.]\n\nRex ate"),
             CronBotChatReport(job: "Feed \"Rex\" at noon", report: "Rex ate", acted: true)
         )
+        XCTAssertEqual(
+            CronBotChatReport.parse("[Cronjob \"Daily \"output\" check\" output — scheduled job, not the user.]\n\nAll fine [ok]"),
+            CronBotChatReport(job: "Daily \"output\" check", report: "All fine [ok]", acted: true)
+        )
         XCTAssertNil(CronBotChatReport.parse("[Cronjob \"\" output — scheduled job, not the user.]\n\nx"))
         XCTAssertNil(CronBotChatReport.parse("[Cronjob \"x\" outputs]"))
         XCTAssertFalse(CronBotChatReport.parse("[Cron job \"N\" report: shown in the chat, no reply asked for]\n\nRain")!.acted)
