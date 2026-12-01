@@ -3852,7 +3852,7 @@ reaches it through each bot's own tools)
 - Sync across installs (stage 3, revocation and full reconciliation as designed) waits for stage 1's metrics.
 - The desktop app has no Holds list or category table yet.
 
-**Checked:** 2026-12-01, #PRNUM (added with notifier #1219).
+**Checked:** 2026-12-01, #3677 (added with notifier #1219).
 
 ## Bot mentions and teammate messages
 
