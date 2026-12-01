@@ -1548,6 +1548,19 @@ struct ComposerBar: View {
     private var attachmentStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                // A drop still staging says so, since Send waits for it (issue 3637); first, so
+                // chips filling the strip never push it out of sight.
+                if isStagingDrop {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(AppLocalization.string("Attaching…"))
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 4)
+                    .accessibilityElement(children: .combine)
+                }
                 if let pendingScreenshot {
                     ComposerAttachmentChip(
                         attachment: pendingScreenshot,
@@ -1568,18 +1581,6 @@ struct ComposerBar: View {
                         attachments.removeAll { $0.id == attachment.id }
                         Self.discardStagedFile(attachment)
                     }
-                }
-                // A drop still staging says so, since Send waits for it (issue 3637).
-                if isStagingDrop {
-                    HStack(spacing: 6) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text(AppLocalization.string("Attaching…"))
-                            .scaledFont(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 4)
-                    .accessibilityElement(children: .combine)
                 }
             }
             .padding(.horizontal, 12)

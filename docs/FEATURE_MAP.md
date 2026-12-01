@@ -4465,7 +4465,7 @@ composers' camera access notice, which name recording a video
 
 - In a room someone else hosts (a Linked Rooms copy), pictures and files draw and open as on its home, read from your own host: the home's plugin sends each file a room message names (up to 16 MB) over the Link to every guest with an agent in the room, and the guest's keeps it under the same upload folder and name in its root home, so `/room-files/data-url` reads the home's path from that copy (capability `room-files-linked`, plugin 0.149). On an older plugin they stay names. A guest can't attach in a copy, so every file in one is the home's (Eric: every participant in a room should see the same thing, 2026-11-08, #2044, notifier #629).
 - Send waits while a dropped file is still staging: in a chat, for a drop on the draft on screen (Stop stays); in a room, for a drop on the open room. Typing doesn't wait. The desktop already holds Send while it stages (`Composer.tsx`, rooms share it) (2026-12-01, #3706, issue 3637).
-- While it waits the composer says "Attaching…" (the chat's attachment strip, the room's notices), as the desktop's chip does; Send's touch-and-hold choices wait too, and Return taps a warning haptic (2026-12-01, #3718, from #3706's reviews).
+- While it waits the composer says "Attaching…" (first in the chat's attachment strip; in the room's notices and its full editor), as the desktop's chip does; Send's touch-and-hold choices wait too, a chat's Return taps a warning haptic (a room's Return stays off with Send), and a chat takeover's resend waits for a Send tap once the drop is in (2026-12-01, #3718, from #3706's reviews).
 
 **Open gaps**
 - A dropped folder's files aren't attached for the user; they drop the files themselves.
