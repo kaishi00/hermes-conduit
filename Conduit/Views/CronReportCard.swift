@@ -1,18 +1,29 @@
 import SwiftUI
 
-/// A cron job's report in a Bot Chat, shown without a turn (the plugin's
-/// cron_bot_chat): the job delivers to the Bot Chat and, unless it lets the
-/// bot act on it, the report is written into the chat as a note. Its first
-/// line names the job; the rest is the report as the run wrote it.
+/// A cron job's report in a Bot Chat: the job delivers to the Bot Chat and,
+/// unless it lets the bot act on it, the report is written into the chat as
+/// a note (the plugin's cron_bot_chat). Its first line names the job; the
+/// rest is the report as the run wrote it. A job that lets the bot act on it
+/// is Hermes' turn, its report wrapped as `[Cronjob "<job>" output — …]`:
+/// that reads as the same report, `acted`, so the turn's trigger draws as a
+/// one-line card above the bot's reply rather than a raw notice (notifier
+/// issue 1225).
 struct CronBotChatReport: Equatable {
     let job: String
     let report: String
+    /// Hermes handed the report to the bot as a turn: its reply follows.
+    var acted = false
 
     /// The plugin's first line (cron_bot_chat.HEADER).
     private static let prefix = "[Cron job \""
     private static let suffix = "\" report: shown in the chat, no reply asked for]"
+    /// Hermes' wrapper on a report it hands the bot (scheduler_delivery's
+    /// bot_chat_message), on the first line. The job runs to the line's
+    /// last `" output`, so a name with a quoted "output" in it stays whole.
+    private static let turnWrapper = try? NSRegularExpression(pattern: #"\A\[Cronjob "([^\n]*)" output\b[^\]\n]*\]"#)
 
     static func parse(_ text: String) -> CronBotChatReport? {
+        if text.hasPrefix("[Cronjob \"") { return parseTurn(text) }
         guard text.hasPrefix(prefix) else { return nil }
         // A CRLF report reads as the transcript reads it (MarkdownText
         // normalizes line ends too), so a closing fence still closes.
@@ -22,6 +33,18 @@ struct CronBotChatReport: Equatable {
         let job = String(firstLine.dropFirst(prefix.count).dropLast(suffix.count))
         let report = text.dropFirst(firstLine.count).trimmingCharacters(in: .whitespacesAndNewlines)
         return CronBotChatReport(job: job, report: report)
+    }
+
+    private static func parseTurn(_ raw: String) -> CronBotChatReport? {
+        let text = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        let whole = NSRange(text.startIndex..., in: text)
+        guard let found = turnWrapper?.firstMatch(in: text, range: whole),
+              let jobRange = Range(found.range(at: 1), in: text),
+              let wrapper = Range(found.range, in: text) else { return nil }
+        let job = text[jobRange].trimmingCharacters(in: .whitespaces)
+        guard !job.isEmpty else { return nil }
+        let report = text[wrapper.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return CronBotChatReport(job: job, report: report, acted: true)
     }
 
     /// The report as the card draws it: a picture or file the run delivered
@@ -119,6 +142,22 @@ struct CronReportCard: View {
         tapped ?? disclosure?.isExpanded(disclosureID, default: opensInFull) ?? opensInFull
     }
 
+    /// A report the bot acts on has its reply right below: folded, the
+    /// card is one line naming what started the turn (notifier issue 1225).
+    private var oneLine: Bool { report.acted && !expanded }
+
+    private var footer: some View {
+        HStack(spacing: 6) {
+            Text(AppLocalization.string("Scheduled job report", table: .tasks))
+            if let time = MessageTimestampFormatter.displayString(for: timestamp) {
+                Text(verbatim: "·")
+                Text(time)
+            }
+        }
+        .scaledFont(.caption2)
+        .foregroundStyle(.tertiary)
+    }
+
     var body: some View {
         Button {
             Haptics.selection()
@@ -137,6 +176,11 @@ struct CronReportCard: View {
                         .scaledFont(.caption.weight(.bold))
                         .foregroundStyle(Color.secondary)
                         .lineLimit(1)
+                    if oneLine {
+                        footer
+                            .lineLimit(1)
+                            .layoutPriority(-1)
+                    }
                     Spacer(minLength: 4)
                     if !report.report.isEmpty {
                         Text(expanded ? AppLocalization.string("Show less") : AppLocalization.string("Show all"))
@@ -151,35 +195,29 @@ struct CronReportCard: View {
                 // The report and its footer as one: opened, the whole
                 // text fades in where it lands, and the preview and the
                 // footer don't slide through it.
-                VStack(alignment: .leading, spacing: 6) {
-                    if expanded {
-                        MarkdownText(
-                            source: report.shown,
-                            gatewayMediaDataURL: gatewayResolver.map { resolver in
-                                { path in await resolver.dataURL(for: path) }
-                            }
-                        )
-                            .scaledFont(.subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else if !report.report.isEmpty {
-                        Text(BotWorkLook.rendered(report.preview))
-                            .scaledFont(.subheadline)
-                            .foregroundStyle(Color.primary)
-                            .lineLimit(6)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    HStack(spacing: 6) {
-                        Text(AppLocalization.string("Scheduled job report", table: .tasks))
-                        if let time = MessageTimestampFormatter.displayString(for: timestamp) {
-                            Text(verbatim: "·")
-                            Text(time)
+                if !oneLine {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if expanded {
+                            MarkdownText(
+                                source: report.shown,
+                                gatewayMediaDataURL: gatewayResolver.map { resolver in
+                                    { path in await resolver.dataURL(for: path) }
+                                }
+                            )
+                                .scaledFont(.subheadline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else if !report.report.isEmpty {
+                            Text(BotWorkLook.rendered(report.preview))
+                                .scaledFont(.subheadline)
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        footer
                     }
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .id(expanded)
+                    .transition(.rowFoldSwap)
                 }
-                .id(expanded)
-                .transition(.rowFoldSwap)
             }
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 16)

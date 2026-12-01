@@ -5268,7 +5268,7 @@ private struct AboutSettingsDetail: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes the saved Chats lists, conversation copies, pictures and what each screen last showed, for every dashboard. Nothing changes on Hermes, and Conduit saves them again as you use it.")
+            Text("This deletes the saved Chats lists, conversation copies, pictures, command notes and what each screen last showed, for every dashboard. Nothing changes on Hermes, and Conduit saves them again as you use it, except the command notes, which Hermes doesn't keep.")
         }
     }
 }

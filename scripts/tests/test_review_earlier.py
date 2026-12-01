@@ -35,7 +35,7 @@ else:
 GLM = "zai-custom/glm-5.3-flash"
 DEEPSEEK = "go-custom/deepseek-v4.1-flash"
 SECOND_CHAIN = [{"name": "DeepSeek V4.1 Flash", "model": DEEPSEEK, "key": "K"},
-                {"name": "Beam", "model": "go-custom/beam-free", "key": "K"}]
+                {"name": "Beam", "model": "go-custom/beam-contributor", "key": "K"}]
 REVIEWED, LATER, MERGE, HEAD = "a" * 40, "b" * 40, "c" * 40, "d" * 40
 
 
