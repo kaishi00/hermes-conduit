@@ -1113,7 +1113,10 @@ extension BotModeTests {
             ["id": "E5", "kind": "flag", "ref": "W1", "title": "Login bug", "at": 1_800_000_100.0,
              "text": "W1 found v1 is gone, and W2 moves to it", "with": ["W2"], "woke": false,
              "why": [["ref": "W1", "title": "Login bug", "kind": "found", "text": "v1 returns 410",
-                      "at": 1_800_000_000.0]]],
+                      "at": 1_800_000_000.0],
+                     // A turn's report, which the watch reads too (plugin 0.220.0).
+                     ["ref": "W2", "title": "Deploy", "kind": "ended", "text": "Deployed on v1",
+                      "at": 1_800_000_090.0]]],
             ["id": "P2", "kind": "proposal", "ref": "W1", "refs": ["W1", "W3", "W1"], "title": "Login bug · Docs",
              "at": 1_800_000_050.0, "text": "Drop v1 in both", "status": "open", "answer": "", "why": []],
             ["id": "E9", "kind": "later", "at": 1_800_000_400.0],
@@ -1138,6 +1141,7 @@ extension BotModeTests {
         XCTAssertEqual(flag.headline, "W1 may affect W2")
         XCTAssertEqual(flag.stateText, "Kept on the board")
         XCTAssertEqual(flag.why.first?.text, "v1 returns 410")
+        XCTAssertEqual(flag.why.map(\.saidBy), ["W1 found", "W2 reported"])
         XCTAssertEqual(flag.at, Date(timeIntervalSince1970: 1_800_000_100))
         response["coordination"] = ["mode": "off", "items": []]
         XCTAssertEqual(BotWorkSnapshot(response: response, profile: "furina")?.coordination?.items, [])
