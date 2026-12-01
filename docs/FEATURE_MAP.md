@@ -3926,7 +3926,7 @@ reaches it through each bot's own tools)
 **Open gaps**
 - Sync across installs (stage 3, revocation and full reconciliation as designed) waits for stage 1's metrics.
 
-**Checked:** 2026-12-01, #3677 (added with notifier #1219); #3683 (an entry following a Selected category has no bots of its own; an overtaken failed Holds read is dropped); this PR (Checked line).
+**Checked:** 2026-12-01, #3677 (added with notifier #1219); #3683 (an entry following a Selected category has no bots of its own; an overtaken failed Holds read is dropped); #3684 (Checked line).
 
 ## Bot mentions and teammate messages
 
