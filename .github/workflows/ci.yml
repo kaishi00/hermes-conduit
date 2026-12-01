@@ -608,6 +608,8 @@ jobs:
           # Nightly) gets one more attempt after a reboot; any other failure
           # stands.
           if [ "$rc" -ne 0 ] && bash scripts/ci-recover-lost-runtime.sh "$UNIT_SMOKE_LOG"; then
+            # A new device's destination, when the old one was gone (issue 3687).
+            . "${LOST_RUNTIME_DESTINATION_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lost-runtime-destination.env}" 2>/dev/null || true
             echo "::warning title=unit smoke::its simulator runtime was lost before any test ran; running it once more"
             rc=0
             run_unit_smoke_once append || rc=$?

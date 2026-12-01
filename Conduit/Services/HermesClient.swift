@@ -5889,17 +5889,25 @@ struct MCPReloadOutcome: Equatable {
     /// The listener held back this chat's change while a turn runs or
     /// waits (`session: busy`); the chat takes it once the turn ends.
     var deferredForChat = false
+    /// Configured servers that didn't connect beside what did apply
+    /// (`unavailable`), so a partial reload can name them (issue 3695).
+    var unavailable: [String] = []
 
-    init(needsConfirmation: Bool, message: String?, deferredForChat: Bool = false) {
+    init(needsConfirmation: Bool, message: String?, deferredForChat: Bool = false, unavailable: [String] = []) {
         self.needsConfirmation = needsConfirmation
         self.message = message
         self.deferredForChat = deferredForChat
+        self.unavailable = unavailable
     }
 
     init(from codable: AnyCodable) {
         let object = codable.objectValue ?? [:]
         needsConfirmation = object["status"]?.stringValue == "confirm_required"
         deferredForChat = object["session"]?.stringValue == "busy"
+        unavailable = (object["unavailable"]?.arrayValue ?? []).compactMap { name in
+            let trimmed = name.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
         let text = object["message"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         message = (text?.isEmpty ?? true) ? nil : text
     }

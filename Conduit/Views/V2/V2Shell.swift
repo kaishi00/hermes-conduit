@@ -1170,17 +1170,25 @@ struct V2Shell: View {
                 // a chat nobody can see.
                 if old != nil, new == nil {
                     let handoff = conversationVisible ? appState.roomHandedTo : AppState.RoomHandoff.none
+                    var popped = false
                     for tab in V2Tab.chatTabs where path(of: tab).last == .conversation {
                         changePath(of: tab) { $0.removeLast() }
+                        popped = true
                     }
                     if handoff != AppState.RoomHandoff.none, !appState.isVoiceCallScreenPresented {
                         // A new chat has no id yet, so the Bot Chat open
                         // before the room would still place it in Bots.
                         openConversation(ordinary: handoff == .newChat)
                     }
-                } else if new != nil, !conversationVisible, !appState.isVoiceCallScreenPresented {
-                    // A room opened without a row tap (just created) shows.
-                    openConversation()
+                    // Only a pop that leaves no chat pushed reaches
+                    // standDownIfChatLeft, which takes a route's mark.
+                    appState.settleRouteChatScreenClose(popped: popped && !conversationPushed)
+                } else {
+                    appState.settleRouteChatScreenClose(popped: false)
+                    if new != nil, !conversationVisible, !appState.isVoiceCallScreenPresented {
+                        // A room opened without a row tap (just created) shows.
+                        openConversation()
+                    }
                 }
             }
             .onChange(of: selectedTab) { _, tab in

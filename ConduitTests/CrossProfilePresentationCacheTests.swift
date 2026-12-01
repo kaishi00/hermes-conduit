@@ -6748,6 +6748,19 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.activeRoomSurface)
         XCTAssertNil(appState.errorMessage)
 
+        // 2b. A refresh Conduit began (`navigates: false`) during the same
+        // wait isn't the user's move: the far room still opens (issue 3621).
+        replacedKept.runtime.notifierPlugin.state = .unknown
+        appState.errorMessage = nil
+        let refreshedTask = Task { @MainActor in await appState.openFarNotificationInPlace(roomPush, in: mac.id) }
+        try await held.waitForRequests(3)
+        appState.beginExplicitChatViewportTransition(navigates: false)
+        try await held.answer(["ok": true])
+        let refreshedOutcome = await refreshedTask.value
+        XCTAssertNotEqual(refreshedOutcome, .superseded, "a refresh doesn't stand a far room's tap down")
+        XCTAssertNil(appState.errorMessage)
+        if appState.activeRoomSurface != nil { appState.closeGroupRoom() }
+
         // 3. Losing kept room reachability mid-open triggers `closeFarRoomIfLetGo` and `.failed`.
         replacedKept.runtime.notifierPlugin.state = .reported(version: "0.200.0", capabilities: [])
         appState.errorMessage = nil

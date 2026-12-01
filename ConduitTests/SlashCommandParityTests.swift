@@ -147,6 +147,84 @@ extension ComposerDraftStoreTests {
         )
     }
 
+    /// One read of "this draft is a slash command" for the chat and the
+    /// room (issue 3669): leading spaces and newlines aside, a `/` first.
+    /// The chat's command read stays stricter: `/fast arg` suggests by its
+    /// argument, not as a command name.
+    func testSlashCommandReadIsSharedByTheChatAndTheRoom() {
+        XCTAssertTrue(ComposerBar.readsAsSlashCommand("/fast"))
+        XCTAssertTrue(ComposerBar.readsAsSlashCommand("  /fast"))
+        XCTAssertTrue(ComposerBar.readsAsSlashCommand("\n\t/fast arg"))
+        XCTAssertTrue(ComposerBar.readsAsSlashCommand("/"))
+        XCTAssertFalse(ComposerBar.readsAsSlashCommand("fast /now"))
+        XCTAssertFalse(ComposerBar.readsAsSlashCommand(""))
+        XCTAssertFalse(ComposerBar.readsAsSlashCommand("   "))
+        XCTAssertTrue(ComposerBar.shouldShowSlashSuggestions(for: "  /fa", isProgrammaticDraftRestore: false))
+        XCTAssertFalse(ComposerBar.shouldShowSlashSuggestions(for: "/fast arg more", isProgrammaticDraftRestore: false))
+        XCTAssertFalse(ComposerBar.shouldShowSlashSuggestions(for: "/fa", isProgrammaticDraftRestore: true))
+    }
+
+    /// The room's slash note shows only while the room would take the
+    /// draft, and reads leading spaces the chat's way (issues 3657, 3669).
+    func testRoomSlashNoteFollowsTheRoomGateAndLeadingSpaces() {
+        XCTAssertTrue(GroupRoomComposer.showsSlashNote(draft: "/help", roomAccepts: true))
+        XCTAssertTrue(GroupRoomComposer.showsSlashNote(draft: "  \n/help me", roomAccepts: true))
+        XCTAssertFalse(GroupRoomComposer.showsSlashNote(draft: "help /me", roomAccepts: true))
+        XCTAssertFalse(GroupRoomComposer.showsSlashNote(draft: "/help", roomAccepts: false))
+
+        func accepts(
+            sendInFlight: Bool = false, pending: Bool = false, isCopy: Bool = false,
+            copyTakesPosts: Bool = false, hostSends: Bool = true, isDisbanded: Bool? = false
+        ) -> Bool {
+            GroupRoomComposer.roomAccepts(
+                sendInFlight: sendInFlight, hasPendingMessage: pending, isCopy: isCopy,
+                copyTakesPosts: copyTakesPosts, hostSends: hostSends, isDisbanded: isDisbanded
+            )
+        }
+        XCTAssertTrue(accepts())
+        XCTAssertFalse(accepts(sendInFlight: true), "a send in flight holds the composer")
+        XCTAssertFalse(accepts(pending: true), "a pending message owns the composer")
+        XCTAssertFalse(accepts(hostSends: false), "no groups.send on this plugin")
+        XCTAssertFalse(accepts(isDisbanded: true))
+        XCTAssertFalse(accepts(isDisbanded: nil), "no room showing")
+        XCTAssertTrue(accepts(isCopy: true, copyTakesPosts: true, hostSends: false, isDisbanded: nil), "a copy follows its host")
+        XCTAssertFalse(accepts(isCopy: true, copyTakesPosts: false))
+    }
+
+    func testMCPReloadThatLeftServersOutNamesThem() {
+        // A reload that applied can still leave servers out (issue 3695).
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "unavailable": .array([.string("airtable"), .string(" notion "), .string("")])
+            ]))),
+            "MCP servers reloaded.\nThese MCP servers didn't connect: airtable, notion"
+        )
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "session": .string("busy"),
+                "unavailable": .array([.string("airtable")])
+            ]))),
+            "MCP servers reloaded. This chat takes the change once its reply finishes.\nThese MCP servers didn't connect: airtable"
+        )
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "message": .string("MCP servers reloaded (1 changed)"),
+                "unavailable": .array([.string("airtable")])
+            ]))),
+            "MCP servers reloaded (1 changed)\nThese MCP servers didn't connect: airtable"
+        )
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "unavailable": .array([])
+            ]))),
+            "MCP servers reloaded."
+        )
+    }
+
     func testMCPReloadThatConnectedNothingNamesTheServers() {
         let refusal = RpcError(
             code: 4001,

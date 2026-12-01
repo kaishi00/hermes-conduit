@@ -409,6 +409,20 @@ struct ConnectionFailurePresentation: Equatable {
         )
     }
 
+    /// `signInEndsOnRestart` where the plugin couldn't save a secret
+    /// because HERMES_DASHBOARD_BASIC_AUTH_SECRET is set but unusable
+    /// (`sign_in_ends_on_restart_reason` "env", issue 3662): Hermes uses
+    /// it over config.yaml, so the note names it instead.
+    static var signInEndsOnRestartFromEnvironment: ConnectionFailurePresentation {
+        ConnectionFailurePresentation(
+            title: AppLocalization.string("Your dashboard sign-in expired", table: .connection),
+            message: AppLocalization.string("Hermes ends every password sign-in when its dashboard restarts, such as after an update, because HERMES_DASHBOARD_BASIC_AUTH_SECRET is set but can’t be used, and Hermes uses it over config.yaml. To stay signed in, set it to the output of openssl rand -base64 32, or unset it, then restart Hermes. Sign in again to reconnect now.", table: .connection),
+            helpDestination: ConnectionFailure.loginRequired.helpDestination,
+            offersRecoveryActions: true,
+            classifiedFailure: .loginRequired
+        )
+    }
+
     /// Whether this presentation asks the user to sign in to the dashboard
     /// again (its session is gone), as opposed to fixing an address,
     /// network or password.
