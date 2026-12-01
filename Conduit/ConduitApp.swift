@@ -236,7 +236,10 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                 // A calendar change Hermes asked for: its card shows once fetched.
                 await AppStateRuntimeRegistry.shared.appState.handlePhoneChangesPush(request.content.userInfo)
             } else if request.trigger is UNPushNotificationTrigger {
-                PushNotificationService.shared.receiveNotificationPayload(request.content.userInfo)
+                // Reply's words (issue 3607) ride the route that opens the chat.
+                let reply = response.actionIdentifier == ChatReplyNotifications.replyActionIdentifier
+                    ? ChatReplyNotifications.replyText((response as? UNTextInputNotificationResponse)?.userText) : nil
+                PushNotificationService.shared.receiveNotificationPayload(request.content.userInfo, reply: reply)
             } else {
                 // Conduit posts only "Hermes wants to talk" and missed calls
                 // itself (#449). A missed call's Open Chat opens its chat
@@ -551,6 +554,13 @@ struct ConduitApp: App {
             // and Spotlight and Siri the chats, as the app last saw them (a
             // snapshot write only refreshes them when it changed something).
             .task { ConduitChatSpotlight.refresh(from: WidgetSnapshotStore.production) }
+            // A Reply a newer tap replaced, its route running or not
+            // (offline, between retries): its words wait in its chat's draft.
+            .onChange(of: notifications.replacedReplies, initial: true) {
+                for target in notifications.takeReplacedReplies() {
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
+                }
+            }
             .task(id: notificationRouteKey) {
                 guard let target = notifications.pendingTarget else { return }
                 if notifications.pendingRouteAwaitsCall {
@@ -583,6 +593,7 @@ struct ConduitApp: App {
                     // another chat): its retry stands down rather than take
                     // the screen back, saying nothing (issue 3587).
                     appState.discardNotificationRouteFailure(for: target)
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     notifications.clearPendingTarget(target)
                     return
                 }
@@ -594,6 +605,7 @@ struct ConduitApp: App {
                     if target.call != nil {
                         HermesNativeCalls.shared.routedAnswerFailed(target)
                     }
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     return
                 }
                 let outcome = await appState.openNotificationTargetOutcome(target)
@@ -610,6 +622,11 @@ struct ConduitApp: App {
                     // this task.
                     if let call = target.call, notifications.pendingTarget == target, !appState.answerHermesCall(call) {
                         HermesNativeCalls.shared.routedAnswerFailed(target)
+                    }
+                    // A Reply's words go in the chat it opened, as if typed
+                    // and sent there (issue 3607).
+                    if let reply = target.reply, notifications.pendingTarget == target {
+                        appState.sendNotificationReply(reply, for: target)
                     }
                     notifications.clearPendingTarget(target)
                 case .retry, .unverified:
@@ -630,10 +647,15 @@ struct ConduitApp: App {
                         if target.call != nil {
                             HermesNativeCalls.shared.routedAnswerFailed(target)
                         }
+                        // A Reply whose chat never opened keeps its words in that chat's draft.
+                        if let reply = target.reply {
+                            appState.keepNotificationReply(reply, for: target)
+                        }
                     }
                 case .failed:
                     // The open already said why it can't; another try would
                     // only say it again.
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     notifications.clearPendingTarget(target)
                     if target.call != nil {
                         HermesNativeCalls.shared.routedAnswerFailed(target)
@@ -646,6 +668,7 @@ struct ConduitApp: App {
                     // The user went somewhere while it opened: the screen is
                     // theirs, so it isn't tried again (issue 3587).
                     appState.discardNotificationRouteFailure(for: target)
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     notifications.clearPendingTarget(target)
                 }
             }

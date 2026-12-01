@@ -183,7 +183,8 @@ struct HermesCallOpening: Equatable {
     let sessionIDs: [String]
     /// The ring the call came in on, sent with the call's saves so its chat
     /// hears what was said after the last hand-off (notifier#1205). A push
-    /// that lost its call object has no id; the call still came from a ring.
+    /// that lost its call object has no id, and answerHermesCall gives the
+    /// generic "hermes-call": the call still came from a ring.
     let ringID: String?
 
     static let maximumResultCharacters = 4_000

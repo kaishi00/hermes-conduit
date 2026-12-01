@@ -155,6 +155,18 @@ final class NotificationCopyTests: XCTestCase {
                        "Done.", "only on a Pulse push")
     }
 
+    func testAChatsReplyPushOffersReplyOutsideRooms() {
+        // Issue 3607: Reply on a finished reply, never on a room's or another kind's push.
+        XCTAssertTrue(ChatReplyNotifications.offersReply(type: "response.ready", sessionID: "s1", roomID: nil))
+        XCTAssertFalse(ChatReplyNotifications.offersReply(type: "response.ready", sessionID: "s1", roomID: "room-1"))
+        XCTAssertFalse(ChatReplyNotifications.offersReply(type: "response.ready", sessionID: " ", roomID: nil))
+        XCTAssertFalse(ChatReplyNotifications.offersReply(type: "turn.failed", sessionID: "s1", roomID: nil))
+        XCTAssertFalse(ChatReplyNotifications.offersReply(type: "approval.needed", sessionID: "s1", roomID: nil))
+        XCTAssertEqual(ChatReplyNotifications.replyText("  on my way \n"), "on my way")
+        XCTAssertNil(ChatReplyNotifications.replyText("   "))
+        XCTAssertNil(ChatReplyNotifications.replyText(nil))
+    }
+
     func testPulsePushesOfferQuietForTodayWhereTheirPluginTakesIt() {
         let quiet: Set<String> = ["gw-home"]
         let offers = { (label: String?, gateway: String) in

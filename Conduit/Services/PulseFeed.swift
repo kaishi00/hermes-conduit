@@ -1268,9 +1268,12 @@ extension AppState {
 
     /// A reply Pulse pushed from its own chat opens the Pulse screen, where
     /// it is a card. Decisions, calls and chat links still open the chat, and
-    /// so does any reply while a sheet is up, which the screen can't cover.
+    /// so does any reply while a sheet is up, which the screen can't cover,
+    /// and a push the user answered with Reply.
     func opensPulseScreen(for target: ConduitNotificationTarget) async -> Bool {
+        // A Reply's words go in the chat itself (issue 3607), so it opens that.
         guard target.type == "response.ready", target.decision == nil, target.call == nil, !target.isChatLink,
+              target.reply == nil,
               target.profile.map({ profilesMatch($0, pulseHomeProfile) }) ?? true,
               showsPulseScreen, !isModalSheetPresented else { return false }
         if pulseHomeChat == nil { await refreshPulseFeed() }

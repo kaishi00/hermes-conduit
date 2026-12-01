@@ -813,3 +813,75 @@ extension AppState {
         return false
     }
 }
+
+// MARK: - Reply from a notification (issue 3607)
+
+extension AppState {
+    /// A reply push's Reply: its words, sent in the chat the push's route
+    /// just opened, as typed in its composer. With a turn running they wait
+    /// as the next turn (Queue) rather than steering it, and a slash isn't
+    /// read as a command. Sent only when the chat on screen is the push's,
+    /// so they never start a chat or land in another one; words that didn't
+    /// go stay in that chat's composer, or its draft once it's left.
+    func sendNotificationReply(_ text: String, for target: ConduitNotificationTarget) {
+        guard isShowingNotificationChat(target) else {
+            keepNotificationReply(text, for: target)
+            return
+        }
+        // The chat it's for, taken now: the send goes there or not at all.
+        let context = composerSubmissionContext()
+        let title = displayedChatTitle
+        let key = notificationReplyDraftKey(for: target)
+        let clearCount = composerDraftStore.clearCount(for: key.dashboard)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let sent = await self.submitComposer(text: text, context: context, busyMode: .queue, runsSlashCommands: false)
+            // A sign-out meanwhile took that account's drafts with it.
+            guard !sent, self.composerDraftStore.clearCount(for: key.dashboard) == clearCount else { return }
+            // Back in its chat's composer as a refused send's words come back
+            // (joined with anything typed there, a takeover's kept for it).
+            guard let dashboard = key.dashboard else {
+                self.composerDraftStore.restoreFailedSubmission(ComposerDraft(text: text, attachments: []), for: key,
+                                                                owner: target.durableSessionID)
+                return
+            }
+            self.returnFailedComposerSubmission(
+                ComposerDraft(text: text, attachments: []), key: key, dashboardID: dashboard, title: title,
+                stoppedQuietly: self.composerSubmissionStoppedQuietly(context))
+        }
+    }
+
+    /// A Reply's words that couldn't go (the chat didn't open, was left
+    /// first, or a newer tap replaced it) go back to that chat's composer,
+    /// joined with anything typed there: into the field when that chat is
+    /// on screen, else saved in its draft at once, owned by the push's
+    /// chat, so they outlive a relaunch.
+    func keepNotificationReply(_ text: String, for target: ConduitNotificationTarget) {
+        let key = notificationReplyDraftKey(for: target)
+        let draft = ComposerDraft(text: text, attachments: [])
+        guard let dashboard = key.dashboard, isShowingNotificationChat(target) else {
+            composerDraftStore.restoreFailedSubmission(draft, for: key, owner: target.durableSessionID)
+            return
+        }
+        composerRestoreRequests.append(ComposerRestoreRequest(
+            dashboardID: dashboard, key: key, draft: draft, focuses: false, pending: nil))
+    }
+
+    private func notificationReplyDraftKey(for target: ConduitNotificationTarget) -> ComposerDraftKey {
+        ComposerBar.composerDraftKey(
+            for: target.sessionId,
+            profile: target.profile ?? activeProfile,
+            dashboard: target.dashboardID ?? activeDashboardID
+        )
+    }
+
+    /// Whether the transcript on screen is the push's chat, no room over it.
+    func isShowingNotificationChat(_ target: ConduitNotificationTarget) -> Bool {
+        guard activeRoomSurface == nil, let active = activeSessionId, !active.isEmpty else { return false }
+        let includeCronRuns = farChatDashboardID == nil
+        let own = onChatRuntimeValue(unreachable: Set([active])) {
+            chatOwnSessionIDs(for: active, includingCronRuns: includeCronRuns).union([active])
+        }
+        return [target.sessionId, target.durableSessionID].compactMap { $0 }.contains(where: own.contains)
+    }
+}
