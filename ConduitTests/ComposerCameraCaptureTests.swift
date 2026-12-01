@@ -6,6 +6,7 @@
 //  obeys the attachment size limit.
 //
 
+import AVFoundation
 import UIKit
 import XCTest
 @testable import Conduit
@@ -94,5 +95,66 @@ extension ComposerAttachmentPolicyTests {
         }
         XCTAssertEqual(name, "video.mov")
         XCTAssertFalse(FileManager.default.fileExists(atPath: recorded.path))
+    }
+}
+
+/// A recording over the limit goes as its Medium Quality copy.
+extension ComposerAttachmentPolicyTests {
+    func testARecordingOverTheLimitGoesAsItsCompressedCopy() async throws {
+        let recorded = try AttachmentStaging.destination(for: "video.mov")
+        try await Self.writeNoisyMovie(to: recorded, seconds: 1)
+        let size = try XCTUnwrap(AttachmentSizeLimit.fileSize(at: recorded))
+        try XCTSkipIf(size <= AttachmentSizeLimit.byteLimit(megabytes: 1), "the encoder wrote a recording under 1 MB")
+
+        let outcome = await ComposerVideoCapture.stage(recordingAt: recorded, limitMegabytes: 1)
+        guard case .staged(let attachment) = outcome else {
+            return XCTFail("expected the compressed copy staged, got \(outcome)")
+        }
+        let url = try XCTUnwrap(URL(string: attachment.uri))
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertEqual(attachment.kind, .video)
+        XCTAssertEqual(attachment.name, "video.mp4")
+        XCTAssertEqual(attachment.mimeType, "video/mp4")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recorded.path), "the original recording is removed")
+        let copySize = try XCTUnwrap(AttachmentSizeLimit.fileSize(at: url))
+        XCTAssertLessThan(copySize, size)
+    }
+
+    /// A 720p movie of random pixels at a high bitrate, so a second of it
+    /// is several megabytes.
+    private static func writeNoisyMovie(to url: URL, seconds: Int) async throws {
+        let width = 1_280, height = 720, fps = 30
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 60_000_000],
+        ])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height,
+        ])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var generator = SystemRandomNumberGenerator()
+        for frame in 0..<(seconds * fps) {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer)
+            let pixels = try XCTUnwrap(buffer)
+            CVPixelBufferLockBaseAddress(pixels, [])
+            let base = CVPixelBufferGetBaseAddress(pixels)!.assumingMemoryBound(to: UInt64.self)
+            let words = CVPixelBufferGetBytesPerRow(pixels) * height / 8
+            for index in 0..<words { base[index] = generator.next() }
+            CVPixelBufferUnlockBaseAddress(pixels, [])
+            adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(fps)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
     }
 }
