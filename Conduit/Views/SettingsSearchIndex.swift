@@ -102,6 +102,7 @@ extension SettingsSearch {
         Card(page: .pulse, title: .key("Older chats", .pulse), within: [], rows: []),
         Card(page: .pulse, title: .key("Quick picks", .settings), within: [.key("Model")], rows: []),
         Card(page: .pulse, title: .key("All providers", .settings), within: [.key("Model")], rows: []),
+        Card(page: .botDirectory, title: .key("Who can find what", .bots), within: [], rows: []),
         Card(page: .gateway, title: .key("Connection"), within: [], rows: [.key("Diagnostics & logs")]),
         Card(page: .gateway, title: .verbatim("Cloudflare Access"), within: [], rows: [.key("Use service token")]),
         Card(page: .gateway, title: .key("Extra headers"), within: [], rows: []),
