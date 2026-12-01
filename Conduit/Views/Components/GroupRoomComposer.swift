@@ -390,6 +390,10 @@ struct GroupRoomComposer: View {
         if isUploading {
             notice(AppLocalization.string("Uploading files…", table: .rooms), color: .secondary)
         }
+        if !isUploading, stagingDropRooms.contains(surface?.room.roomID) {
+            // A drop still staging holds Send; say so (issue 3637).
+            notice(AppLocalization.string("Attaching…"), color: .secondary)
+        }
         if showsSlashNote {
             notice(slashNote, color: .secondary)
         }

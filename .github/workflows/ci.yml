@@ -733,6 +733,12 @@ jobs:
           rc=0
           run_classes "$RESULT_DIR/initial.xcresult" "${CLASSES[@]}" 2>&1 | tee "$UI_SMOKE_LOG" || rc=$?
           if [ "$rc" -ne 0 ]; then
+            # A simulator lost before any UI test ran gets a new device for the
+            # retry, as unit smoke does (issue 3687); the destination stays when
+            # recovery doesn't apply.
+            if bash scripts/ci-recover-lost-runtime.sh "$UI_SMOKE_LOG"; then
+              . "${LOST_RUNTIME_DESTINATION_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lost-runtime-destination.env}" 2>/dev/null || true
+            fi
             retry_csv=$(python3 scripts/smoke-retry-classes.py \
               --classes "$UI_CLASSES" --xcresult "$RESULT_DIR/initial.xcresult" \
               --out "$(dirname "$UI_SMOKE_LOG")/ui-retry.json") || retry_csv="$UI_CLASSES"
