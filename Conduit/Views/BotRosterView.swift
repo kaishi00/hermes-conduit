@@ -367,7 +367,7 @@ struct BotRosterView: View {
             ),
             presenting: categoryPrompt
         ) { prompt in
-            TextField(AppLocalization.string("Category name", table: .bots), text: $categoryName)
+            TextField(AppLocalization.string("Category name"), text: $categoryName)
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
             Button(prompt.initialName.isEmpty ? AppLocalization.string("Create") : AppLocalization.string("Save")) {
                 commitCategoryPrompt(prompt)
@@ -383,7 +383,7 @@ struct BotRosterView: View {
             titleVisibility: .visible,
             presenting: pendingCategoryDelete
         ) { name in
-            Button(AppLocalization.string("Delete Category", table: .bots), role: .destructive) {
+            Button(AppLocalization.string("Delete Category"), role: .destructive) {
                 let items = categoryItems
                 Task { managementNotice = await appState.deleteBotCategory(name, items: items) }
             }

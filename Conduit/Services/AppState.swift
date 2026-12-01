@@ -288,6 +288,7 @@ final class AppState: ObservableObject {
                 composerNotice = nil
                 botsListNotice = nil
                 widgetSettledCatalogOwner = nil
+                chatCategoryPrompt = nil
                 let selectedDashboard = savedDashboardRegistry.activeDashboardID
                 let selectedProfile = selectedDashboard.flatMap { rememberedActiveProfile(for: $0) } ?? "default"
                 publishWidgetCurrentWorkspace(dashboardID: selectedDashboard, profile: selectedProfile)
@@ -763,6 +764,13 @@ final class AppState: ObservableObject {
     @Published var botCategoryOrder = BotOrder()
     /// Group chats filed under a category, room id to name (BotCategories).
     @Published var groupRoomCategories: [String: String] = [:]
+    /// Chats filed under a category, across profiles, and the headings'
+    /// order (ChatCategories, issue 3658), per dashboard, synced as
+    /// `chats.categories`.
+    @Published var chatCategories = ChatCategories()
+    /// New Category…, Rename… or Delete Category for the Chats list's
+    /// categories, asked from RootView.
+    @Published var chatCategoryPrompt: ChatCategoryPrompt?
     /// The group chats' order on Bots Home and every list of rooms, by room
     /// id (AppState+BotOrder).
     @Published var groupRoomOrder = BotOrder.rooms

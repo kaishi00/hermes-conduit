@@ -720,6 +720,7 @@ extension AppState {
         sessionStars.save(to: defaults, scope: dashboardListsScope)
         pinnedChatOrder.forget(profile: activeProfile)
         pinnedChatOrder.save(to: defaults, scope: dashboardListsScope)
+        setChatCategories(chatCategories.forgetting(profile: activeProfile))
         voiceJobSessionIDsByProfile.removeValue(forKey: activeProfile)
         forgetPinnedReplies(profile: activeProfile)
         persistActiveSessionTitles()

@@ -1546,6 +1546,11 @@ struct SessionActionMenuItems: View {
             DoneToggleButton(session: session)
         }
 
+        // Chat categories (issue 3658): V2's Chats list draws the headings.
+        if V2ShellPreference.isOn && appState.canFileChat(session) {
+            ChatCategoryMenu(session: session)
+        }
+
         ReadStateToggleButton(session: session, nest: nest)
 
         // Muted chats: kept on the host, which skips the pushes (ChatMutes).
@@ -1586,6 +1591,30 @@ struct SessionActionMenuItems: View {
             Label(AppLocalization.string("Archive"), systemImage: "archivebox")
         }
         .disabled(appState.isSessionMutationInFlight(session))
+    }
+}
+
+/// A chat's Category submenu (issue 3658): the categories its chats are
+/// in, New Category… and, for a filed chat, Remove from Category, as a
+/// bot's on Bots Home.
+struct ChatCategoryMenu: View {
+    @EnvironmentObject private var appState: AppState
+    let session: SessionSummary
+
+    var body: some View {
+        BotCategoryMenu(
+            current: appState.chatCategory(session),
+            names: appState.chatCategories.names,
+            onFile: { name in
+                Haptics.selection()
+                appState.fileChat(session, under: name)
+            },
+            onNew: {
+                Haptics.selection()
+                // Next turn, as Rename: the prompt waits for the menu to close.
+                DispatchQueue.main.async { appState.chatCategoryPrompt = .new(session) }
+            }
+        )
     }
 }
 

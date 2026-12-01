@@ -162,8 +162,8 @@ struct BotEditorSheet: View {
         } message: { message in
             Text(verbatim: message)
         }
-        .alert(AppLocalization.string("New Category", table: .bots), isPresented: $namingCategory) {
-            TextField(AppLocalization.string("Category name", table: .bots), text: $categoryName)
+        .alert(AppLocalization.string("New Category"), isPresented: $namingCategory) {
+            TextField(AppLocalization.string("Category name"), text: $categoryName)
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
             Button(AppLocalization.string("Create")) {
                 if let name = BotCategories.clean(categoryName) { draft.category = name }
@@ -587,7 +587,7 @@ struct BotEditorSheet: View {
                 value: value,
                 choices: [(id: "", title: AppLocalization.string("None"))]
                     + names.map { (id: $0, title: $0) }
-                    + [(id: newChoice, title: AppLocalization.string("New Category…", table: .bots))],
+                    + [(id: newChoice, title: AppLocalization.string("New Category…"))],
                 onSelect: { picked in
                     if picked == newChoice {
                         categoryName = ""
