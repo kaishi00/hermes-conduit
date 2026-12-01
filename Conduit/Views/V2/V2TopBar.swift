@@ -447,10 +447,13 @@ struct V2ProfileStrip: View {
     }
 
     /// The chip `key` dropped on `target`'s: it takes that one's place.
-    /// Not while a switch runs, when the list under it may change.
-    private func move(_ key: String, onto target: String) {
+    /// Not while a switch runs, when the list under it may change, nor
+    /// once the dashboard the drop, menu or action came from (`dashboard`)
+    /// is no longer the one on screen, so it never rewrites another's order.
+    private func move(_ key: String, onto target: String, from dashboard: UUID?) {
         let keys = arrangedKeys
         guard key != target, keys.contains(key), keys.contains(target),
+              appState.activeDashboardID == dashboard,
               !appState.isProfileSwitching, !shell.isPickingProfile else { return }
         Haptics.selection()
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
@@ -468,18 +471,16 @@ struct V2ProfileStrip: View {
         let keys = arrangedKeys
         guard arranges, let index = keys.firstIndex(of: key), keys.indices.contains(index + step) else { return nil }
         let target = keys[index + step]
-        return { move(key, onto: target) }
+        let dashboard = appState.activeDashboardID
+        return { move(key, onto: target, from: dashboard) }
     }
 
     /// A chip's drag and drop, while the row arranges. A drop whose text
     /// is read late (its drag let go of the item) lands only on the
-    /// dashboard it started on, so it never rewrites another's order.
+    /// dashboard it started on.
     private func dragging<Picture: View>(_ key: String, picture: Picture) -> ProfileChipDrag<some View> {
         let dashboard = appState.activeDashboardID
-        return ProfileChipDrag(key: key, enabled: arranges, onDrop: { dragged in
-            guard appState.activeDashboardID == dashboard else { return }
-            move(dragged, onto: key)
-        }) {
+        return ProfileChipDrag(key: key, enabled: arranges, onDrop: { move($0, onto: key, from: dashboard) }) {
             // A drag preview is drawn outside the view's environment: the
             // picture gets AppState handed in (BotPortraitDrag's build 248).
             picture.environmentObject(appState)
