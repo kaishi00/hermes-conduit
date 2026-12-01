@@ -1123,7 +1123,7 @@ Settings captions and README (none describe the split layout)
 - A workstream opened from the Work panel opens over the Bot Chat, as on a phone, not in the panel's place (mockup A): the panel would need the workstream's chat followed without opening it.
 - Not seen on a Duo yet: the simulator's postures and TestFlight on hardware.
 
-**Checked:** 2026-11-30, #3649 (stage 3: the Tasks board around the fold, tested). Earlier 2026-11-30, #3630 (stage 2 moves to the strip's entry); 2026-11-30, added at #3602.
+**Checked:** 2026-12-01, #3655 (#3649's leftovers: the tapped lane stays marked, the lane kept across folds, a new task on the page in view; the intro names the Tasks board). Earlier 2026-11-30, #3649 (stage 3: the Tasks board around the fold, tested); 2026-11-30, #3630 (stage 2 moves to the strip's entry); 2026-11-30, added at #3602.
 
 ## The tabs' order and the tab Conduit opens on
 
@@ -11683,7 +11683,7 @@ board (upstream) · motion: a card arriving in a lane eases in and one leaving e
 **Open gaps**
 - The phone has no drag and drop between lanes; it moves a card through its menu or the task's Status.
 
-**Checked:** 2026-11-30, #3649 (a Duo's columns fit its inner screen and page around a book's crease, the chips turning to a lane's page). Earlier 2026-11-30, #3606 (issue 3585: the grouped order moved beside the grouping as `KanbanRunningGroupPolicy.flatOrder`, tested; no behavior change); 2026-11-30, #3582 (a lane grouping Running by profile animates on its grouped order); 2026-11-30, #3571 (a card arriving in or leaving a lane eases in or out, the rest glide; desktop#881 glides a card between columns); 2026-11-21, #2987 (seeded with desktop#286: the desktop's lane chips, sideways scrolling and right-click card menu).
+**Checked:** 2026-12-01, #3655 (on a Duo's book a tapped chip stays marked and its lane stays in view across folds). Earlier 2026-11-30, #3649 (a Duo's columns fit its inner screen and page around a book's crease, the chips turning to a lane's page). Earlier 2026-11-30, #3606 (issue 3585: the grouped order moved beside the grouping as `KanbanRunningGroupPolicy.flatOrder`, tested; no behavior change); 2026-11-30, #3582 (a lane grouping Running by profile animates on its grouped order); 2026-11-30, #3571 (a card arriving in or leaving a lane eases in or out, the rest glide; desktop#881 glides a card between columns); 2026-11-21, #2987 (seeded with desktop#286: the desktop's lane chips, sideways scrolling and right-click card menu).
 
 ## A blocked Kanban task
 
