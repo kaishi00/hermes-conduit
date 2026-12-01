@@ -450,6 +450,15 @@ struct ChatView: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: foldDeck == nil ? min(deckCardHeight, Self.cardOutOfDeckMaximum) : nil)
             .frame(maxHeight: foldDeck == nil ? nil : .infinity, alignment: .top)
+            // Out of the deck (the keyboard up) it sits over the transcript,
+            // so it takes an opaque ground there and the replies don't show
+            // through its glass; in the deck, the deck's ground is under it
+            // (issue 3673).
+            .background {
+                Rectangle()
+                    .fill(.background)
+                    .opacity(foldDeck == nil ? 1 : 0)
+            }
             .id(id)
             .transition(.opacity)
         }
