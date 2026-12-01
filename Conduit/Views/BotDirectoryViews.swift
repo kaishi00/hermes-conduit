@@ -13,6 +13,7 @@ struct BotHoldsList: View {
     @State private var holds: BotHolds?
     @State private var failure: String?
     @State private var busy: Set<String> = []
+    @State private var changes = 0
     @State private var removing: BotHold?
     @State private var picking: BotHold?
 
@@ -224,8 +225,12 @@ struct BotHoldsList: View {
     }
 
     private func load() async {
+        // A change made while this read was out wins over the list it brings back.
+        let started = changes
         do {
-            holds = try await client.holds(profile: profile)
+            let read = try await client.holds(profile: profile)
+            guard changes == started else { return }
+            holds = read
             failure = nil
         } catch is CancellationError {
         } catch {
@@ -238,6 +243,7 @@ struct BotHoldsList: View {
         defer { busy.remove(hold.id) }
         do {
             try await client.remove(hold.id, profile: profile)
+            changes += 1
             Haptics.light()
             if let current = holds {
                 holds = BotHolds(entries: current.entries.filter { $0.id != hold.id }, limit: current.limit,
@@ -254,6 +260,7 @@ struct BotHoldsList: View {
         defer { busy.remove(hold.id) }
         do {
             let saved = try await client.setVisibility(hold.id, to: visibility, profile: profile)
+            changes += 1
             Haptics.selection()
             if let current = holds {
                 holds = BotHolds(entries: current.entries.map { $0.id == saved.id ? saved : $0 }, limit: current.limit,

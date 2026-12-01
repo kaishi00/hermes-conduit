@@ -54718,7 +54718,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gefunden von: %@"
+            "value" : "Finden können es: %@"
           }
         },
         "es" : {
@@ -54730,19 +54730,19 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trouvé par : %@"
+            "value" : "Peuvent le trouver : %@"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ditemukan oleh: %@"
+            "value" : "Bisa ditemukan oleh: %@"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trovato da: %@"
+            "value" : "Possono trovarlo: %@"
           }
         },
         "ja" : {
@@ -54766,7 +54766,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encontrado por: %@"
+            "value" : "Podem encontrar: %@"
           }
         },
         "ru" : {
