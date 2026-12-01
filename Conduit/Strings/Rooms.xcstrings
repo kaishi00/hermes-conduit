@@ -34574,6 +34574,88 @@
           }
         }
       }
+    },
+    "Rooms don’t run slash commands, so this goes to the bots as written." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Räume führen keine Slash-Befehle aus, daher geht dies so an die Bots, wie es dasteht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las salas no ejecutan comandos de barra, así que esto se envía a los bots tal como está escrito."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les salons n’exécutent pas les commandes slash : ce message part aux bots tel quel."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruang tidak menjalankan perintah garis miring, jadi ini dikirim ke bot apa adanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le stanze non eseguono i comandi slash, quindi questo arriva ai bot così come è scritto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルームではスラッシュコマンドは実行されないため、これは書いたとおりにボットへ送られます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "룸에서는 슬래시 명령어가 실행되지 않으므로 이 내용은 쓴 그대로 봇에게 전달됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokoje nie wykonują poleceń z ukośnikiem, więc to trafi do botów tak, jak jest napisane."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salas não executam comandos de barra, então isto vai para os bots como está escrito."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В комнатах слэш-команды не выполняются, поэтому это уйдёт ботам как есть."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odalar eğik çizgi komutlarını çalıştırmaz, bu yüzden bu, botlara yazıldığı gibi gider."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "房间不运行斜杠命令，所以这条消息会按原样发给机器人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "房間不執行斜線指令，所以這則訊息會照原樣傳給機器人。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
