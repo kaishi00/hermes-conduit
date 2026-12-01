@@ -168,6 +168,28 @@ final class ProfileDiscoveryTests: XCTestCase {
         XCTAssertEqual(appState.profiles, ["default", "profile2"])
     }
 
+    /// A chip dragged along the profile row (issue 3524) takes the place
+    /// of the one it's dropped on, the ones between shifting over, and the
+    /// order is the one Settings' arrows keep: a fresh launch reads it back.
+    func testAProfileDroppedOnAnotherTakesItsPlaceAndTheOrderIsKept() {
+        seedKnownProfiles(["default", "alpha", "beta", "gamma"], activeProfile: "default")
+        let appState = makeAppState()
+        XCTAssertEqual(appState.profiles, ["default", "alpha", "beta", "gamma"])
+
+        appState.moveProfile("gamma", onto: "alpha")
+        XCTAssertEqual(appState.profiles, ["default", "gamma", "alpha", "beta"])
+        appState.moveProfile("default", onto: "beta")
+        XCTAssertEqual(appState.profiles, ["gamma", "alpha", "beta", "default"])
+        // Settings' arrows: one step is still a swap with the neighbour.
+        appState.moveProfile(from: 1, to: 0)
+        XCTAssertEqual(appState.profiles, ["alpha", "gamma", "beta", "default"])
+        // A name the list doesn't hold moves nothing.
+        appState.moveProfile("missing", onto: "alpha")
+        XCTAssertEqual(appState.profiles, ["alpha", "gamma", "beta", "default"])
+
+        XCTAssertEqual(makeAppState().profiles, ["alpha", "gamma", "beta", "default"])
+    }
+
     func testInitHydrationReaddsDefaultToDegradedLegacyCache() {
         // A pre-fix build could persist a degraded one-entry cache; hydration
         // must heal it with the `default` invariant instead of trusting it.

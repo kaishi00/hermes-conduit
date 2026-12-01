@@ -1394,7 +1394,7 @@ struct BotPortraitCell<MenuContent: View>: View {
             .accessibilityLabel(Text(bot.displayLabel))
             .accessibilityValue(Text(accessibilityValue(status)))
             .accessibilityHint(Text(portraitHint))
-            .accessibilityAction(named: Text(AppLocalization.string("Overview", table: .bots))) { onOverview() }
+            .accessibilityAction(named: Text(AppLocalization.string("Overview"))) { onOverview() }
             // The pill is hidden from VoiceOver: a wait in the bot's chats
             // that it opens gets its own action, beside Overview.
             .accessibilityActions {
@@ -1526,7 +1526,7 @@ struct BotPortraitCell<MenuContent: View>: View {
         .buttonStyle(PressableButtonStyle())
         .fixedSize()
         .padding(.horizontal, -7)
-        .help(AppLocalization.string("Overview", table: .bots))
+        .help(AppLocalization.string("Overview"))
         .accessibilityLabel(Text(AppLocalization.string("\(bot.displayLabel)’s overview", table: .bots)))
         .accessibilityIdentifier("bots.overview.\(bot.name)")
     }
@@ -1823,7 +1823,7 @@ struct BotStatusPill: View {
     var moving = true
 
     /// The ⓘ's words, which another combined dashboard's portrait shares.
-    static var overviewTitle: String { AppLocalization.string("Overview", table: .bots) }
+    static var overviewTitle: String { AppLocalization.string("Overview") }
     static func overviewLabel(_ bot: BotProfile) -> String {
         AppLocalization.string("\(bot.displayLabel)’s overview", table: .bots)
     }
@@ -1945,7 +1945,7 @@ struct BotOverviewSheet: View {
                 .padding(.bottom, showsWork ? 0 : 12)
                 .accessibilityIdentifier("botOverview.chat")
                 if showsWork {
-                    Picker(AppLocalization.string("Overview", table: .bots), selection: $section) {
+                    Picker(AppLocalization.string("Overview"), selection: $section) {
                         Text(AppLocalization.string("Work")).tag(Section.work)
                         Text(AppLocalization.string("Artifacts")).tag(Section.artifacts)
                     }
