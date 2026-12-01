@@ -2334,6 +2334,11 @@ extension AppStateMultiDashboardTests {
         appState.setSessionStarred(screenChat, starred: true, profile: profile)
         let callChat = VoiceThreadTarget(runtimeSessionID: "chat-1", storedSessionID: nil, title: "On the Mac")
         appState.voiceBackgroundJobSupervisor.attachLiveThread(callChat)
+        // Its category (issue 3658): the screen's chat filed here, the far
+        // one filed on the VPS, under the same id.
+        appState.fileChat(screenChat, under: "Work")
+        let vpsCategories = AppState.dashboardPreferenceBucket(vps.id)
+        ChatCategories(chats: [profile: ["chat-1": "Far", "chat-3": "Far"]]).save(to: appState.defaults, scope: vpsCategories)
 
         for id in ["chat-1", "chat-2"] {
             var farRow = macSession(id)
@@ -2351,6 +2356,11 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(appState.archivedSessions.map(\.id), ["chat-2"], "the Archived list is the dashboard on screen's")
         XCTAssertEqual(appState.sessionYoloStore.storedOverride(for: profile, sessionID: "chat-1"), true)
         XCTAssertTrue(appState.isSessionStarred(screenChat))
+        XCTAssertEqual(appState.chatCategory(screenChat), "Work", "the screen's chat keeps its category")
+        XCTAssertEqual(ChatCategories(defaults: appState.defaults, scope: AppState.dashboardPreferenceBucket(appState.dashboardIDOnScreen)).chats,
+                       [profile: ["chat-1": "Work"]], "and so does the screen's saved copy")
+        XCTAssertEqual(ChatCategories(defaults: appState.defaults, scope: vpsCategories).chats,
+                       [profile: ["chat-3": "Far"]], "the deleted chat leaves the VPS's categories")
         XCTAssertEqual(appState.voiceBackgroundJobSupervisor.liveThread, callChat, "a call in the screen's chat stays in it")
         XCTAssertFalse(appState.voiceBackgroundJobSupervisor.isDeletedChat(callChat))
         // With no chat of that id here, what was kept under it was the far

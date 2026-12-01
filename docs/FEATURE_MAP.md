@@ -8451,12 +8451,12 @@ renames, moves and deletes from a heading's right-click menu, synced as
 
 **Code**
 - Model: `Conduit/Models/ChatCategories.swift` (filing, name(of:profile:), names, sections, moving, refiling, forgetting; the synced value)
-- State: `Conduit/Services/AppState+ChatCategories.swift` (chatCategoriesSlot, setChatCategories, canFileChat, chatCategory, fileChat, renameChatCategory, deleteChatCategory, moveChatCategory, ChatCategoryPrompt), `Conduit/Services/AppState+PinnedChatOrder.swift` (loadDashboardLists, forgetDashboardLists, dashboardScopedSyncKeys), `Conduit/Services/AppState+SyncedPreferences.swift`
+- State: `Conduit/Services/AppState+ChatCategories.swift` (chatCategoriesSlot, setChatCategories, canFileChat, chatCategory, fileChat, renameChatCategory, deleteChatCategory, moveChatCategory, changeChatCategories, unfileDeletedChat, ChatCategoryPrompt), `Conduit/Services/AppState+PinnedChatOrder.swift` (loadDashboardLists, forgetDashboardLists, dashboardScopedSyncKeys), `Conduit/Services/AppState+SyncedPreferences.swift`
 - Forgotten: `Conduit/Services/AppState+FarChatMarks.swift` (dropDeletedChatStar, a deleted chat), `Conduit/Services/AppState+Profiles.swift` (a deleted profile), `Conduit/Services/AppState+BotMode.swift` (a deleted bot)
 - List: `Conduit/Views/V2/V2ChatsView.swift` (categoryGroups, categorySection, categoryHeader, categoryMenu, toggleCategory, revealActiveSection, profileShowMoreRow's isCategory)
 - Menu and prompts: `Conduit/Views/SidebarView.swift` (ChatCategoryMenu in SessionActionMenuItems), `Conduit/Views/V2/ChatCategoryViews.swift` (ChatCategoryPrompts), `Conduit/Views/RootView.swift`
 - Docs: `README.md` (Features)
-- Tests: `ConduitTests/ChatCategoriesTests.swift`
+- Tests: `ConduitTests/ChatCategoriesTests.swift`, `ConduitTests/AppStateMultiDashboardTests.swift` (testAFarChatsDeleteLeavesTheScreensChatUnderItsIdAlone: a far chat's delete unfiles it on its own dashboard only)
 
 **Rulings**
 - Headings only once a chat is filed, between Pinned and the day sections, never a mode to turn on: with nothing filed the list is as it was (Eric, 2026-12-01, over a Categories filter and a Group by category switch).
@@ -8470,7 +8470,7 @@ renames, moves and deletes from a heading's right-click menu, synced as
 - Another combined dashboard's chats can't be filed, from their row or their open chat's menus.
 - Hermes Desktop has no chat categories, so a chat filed in Conduit shows unfiled there.
 
-**Checked:** 2026-12-01, #3691 (added; issue 3658, with desktop#989)
+**Checked:** 2026-12-01, #PRNUM (the far-delete test and the category helpers in Code; #3691 added it, issue 3658, with desktop#989)
 
 ## Done chats
 
