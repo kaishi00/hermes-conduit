@@ -326,9 +326,15 @@ struct GroupRoomComposer: View {
             importDocuments(result)
         }
         .fullScreenCover(isPresented: $showCamera) {
-            CameraCapture { image in
-                importCapturedPhoto(image)
-            }
+            CameraCapture(
+                videoLimitMegabytes: GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes),
+                onPhoto: { image in
+                    importCapturedPhoto(image)
+                },
+                onVideo: { recording in
+                    importRecordedVideo(recording)
+                }
+            )
             .ignoresSafeArea()
         }
         .sheet(isPresented: $isShowingFullEditor, onDismiss: {
@@ -1162,6 +1168,24 @@ struct GroupRoomComposer: View {
             let outcome = await Task.detached(priority: .userInitiated) {
                 ComposerBar.stageCapturedPhoto(image, limitMegabytes: limit)
             }.value
+            finishImport([outcome], roomID: roomID)
+        }
+    }
+
+    /// A video recorded with Camera, staged as a chat's is, within the
+    /// room's limit.
+    private func importRecordedVideo(_ recording: URL?) {
+        let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
+        let roomID = surface?.room.roomID
+        Task {
+            let outcome: AttachmentStaging.StagedImport
+            if let recording {
+                outcome = await Task.detached(priority: .userInitiated) {
+                    await ComposerVideoCapture.stage(recordingAt: recording, limitMegabytes: limit)
+                }.value
+            } else {
+                outcome = .failed(AttachmentTypePolicy.filename(suggested: nil, type: .quickTimeMovie))
+            }
             finishImport([outcome], roomID: roomID)
         }
     }

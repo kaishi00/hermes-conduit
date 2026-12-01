@@ -185,85 +185,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit verwendet die Kamera nur, wenn du ein Foto aufnehmen möchtest, etwa für dein Profilbild oder einen Chat-Anhang, oder den Anmeldecode eines Dashboards scannen möchtest."
+            "value" : "Conduit verwendet die Kamera nur, wenn du ein Foto oder Video aufnehmen möchtest, etwa für dein Profilbild oder einen Chat-Anhang, oder den Anmeldecode eines Dashboards scannen möchtest."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit uses the camera only when you choose to take a photo, such as for your profile picture or a chat attachment, or to scan a dashboard's sign-in code."
+            "value" : "Conduit uses the camera only when you choose to take a photo or record a video, such as for your profile picture or a chat attachment, or to scan a dashboard's sign-in code."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit usa la cámara solo cuando eliges hacer una foto, por ejemplo para tu foto de perfil o para adjuntarla a un chat, o escanear el código de inicio de sesión de un panel."
+            "value" : "Conduit usa la cámara solo cuando eliges hacer una foto o grabar un vídeo, por ejemplo para tu foto de perfil o para adjuntarlo a un chat, o escanear el código de inicio de sesión de un panel."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit utilise l'appareil photo uniquement lorsque vous choisissez de prendre une photo, par exemple pour votre photo de profil ou une pièce jointe de discussion, ou de scanner le code de connexion d'un tableau de bord."
+            "value" : "Conduit utilise l'appareil photo uniquement lorsque vous choisissez de prendre une photo ou d'enregistrer une vidéo, par exemple pour votre photo de profil ou une pièce jointe de discussion, ou de scanner le code de connexion d'un tableau de bord."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit menggunakan kamera hanya saat Anda memilih untuk mengambil foto, misalnya untuk foto profil atau lampiran obrolan, atau memindai kode masuk dasbor."
+            "value" : "Conduit menggunakan kamera hanya saat Anda memilih untuk mengambil foto atau merekam video, misalnya untuk foto profil atau lampiran obrolan, atau memindai kode masuk dasbor."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit usa la fotocamera solo quando scegli di scattare una foto, ad esempio per l'immagine del profilo o un allegato della chat, o di scansionare il codice di accesso di una dashboard."
+            "value" : "Conduit usa la fotocamera solo quando scegli di scattare una foto o registrare un video, ad esempio per l'immagine del profilo o un allegato della chat, o di scansionare il codice di accesso di una dashboard."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduitは、プロフィール写真やチャットの添付ファイル用など写真を撮るとき、またはダッシュボードのサインインコードをスキャンするときにだけカメラを使用します。"
+            "value" : "Conduitは、プロフィール写真やチャットの添付ファイル用など写真やビデオを撮るとき、またはダッシュボードのサインインコードをスキャンするときにだけカメラを使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit은 프로필 사진이나 채팅 첨부 파일처럼 사진을 찍거나 대시보드의 로그인 코드를 스캔하기로 선택했을 때만 카메라를 사용해요."
+            "value" : "Conduit은 프로필 사진이나 채팅 첨부 파일처럼 사진이나 동영상을 찍거나 대시보드의 로그인 코드를 스캔하기로 선택했을 때만 카메라를 사용해요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit używa aparatu tylko wtedy, gdy zdecydujesz się zrobić zdjęcie, na przykład do zdjęcia profilowego lub załącznika w czacie, albo zeskanować kod logowania do panelu."
+            "value" : "Conduit używa aparatu tylko wtedy, gdy zdecydujesz się zrobić zdjęcie lub nagrać wideo, na przykład do zdjęcia profilowego lub załącznika w czacie, albo zeskanować kod logowania do panelu."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Conduit usa a câmera somente quando você escolhe tirar uma foto, como para sua foto de perfil ou um anexo de chat, ou escanear o código de login de um painel."
+            "value" : "O Conduit usa a câmera somente quando você escolhe tirar uma foto ou gravar um vídeo, como para sua foto de perfil ou um anexo de chat, ou escanear o código de login de um painel."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit использует камеру, только когда вы решаете сделать снимок, например для фото профиля или вложения в чат, или отсканировать код для входа в дашборд."
+            "value" : "Conduit использует камеру, только когда вы решаете снять фото или видео, например для фото профиля или вложения в чат, или отсканировать код для входа в дашборд."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit, kamerayı yalnızca profil resminiz veya bir sohbet eki gibi bir fotoğraf çekmeyi ya da bir panelin giriş kodunu taramayı seçtiğinizde kullanır."
+            "value" : "Conduit, kamerayı yalnızca profil resminiz veya bir sohbet eki gibi bir fotoğraf ya da video çekmeyi veya bir panelin giriş kodunu taramayı seçtiğinizde kullanır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅当你选择拍照（例如用作头像或聊天附件）或扫描仪表板的登录码时，Conduit 才会使用相机。"
+            "value" : "仅当你选择拍照或录像（例如用作头像或聊天附件）或扫描仪表板的登录码时，Conduit 才会使用相机。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有在你選擇拍照（例如用於個人照片或聊天附件）或掃描儀表板的登入碼時，Conduit 才會使用相機。"
+            "value" : "只有在你選擇拍照或錄影（例如用於個人照片或聊天附件）或掃描儀表板的登入碼時，Conduit 才會使用相機。"
           }
         }
       }
@@ -541,85 +541,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit verwendet das Mikrofon für Sprachunterhaltungen und Aktivierungsphrasen im Vordergrund."
+            "value" : "Conduit verwendet das Mikrofon für Sprachunterhaltungen, Aktivierungsphrasen im Vordergrund und den Ton von Videos, die du für einen Chat aufnimmst."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit uses the microphone for voice conversations and foreground wake phrases."
+            "value" : "Conduit uses the microphone for voice conversations, foreground wake phrases, and the sound of videos you record for a chat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit usa el micrófono para las conversaciones de voz y las frases de activación en primer plano."
+            "value" : "Conduit usa el micrófono para las conversaciones de voz, las frases de activación en primer plano y el sonido de los vídeos que grabas para un chat."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit utilise le micro pour les conversations vocales et les phrases d'activation au premier plan."
+            "value" : "Conduit utilise le micro pour les conversations vocales, les phrases d'activation au premier plan et le son des vidéos que vous enregistrez pour une discussion."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit menggunakan mikrofon untuk percakapan suara dan frasa pemicu saat app terbuka."
+            "value" : "Conduit menggunakan mikrofon untuk percakapan suara, frasa pemicu saat app terbuka, dan suara video yang Anda rekam untuk obrolan."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit usa il microfono per le conversazioni vocali e per le frasi di attivazione in primo piano."
+            "value" : "Conduit usa il microfono per le conversazioni vocali, per le frasi di attivazione in primo piano e per l'audio dei video che registri per una chat."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduitは、音声会話とフォアグラウンドでのウェイクフレーズにマイクを使用します。"
+            "value" : "Conduitは、音声会話、フォアグラウンドでのウェイクフレーズ、チャット用に撮るビデオの音声にマイクを使用します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit은 음성 대화와 포그라운드 호출어 감지에 마이크를 사용해요."
+            "value" : "Conduit은 음성 대화, 포그라운드 호출어 감지, 채팅용으로 찍는 동영상의 소리에 마이크를 사용해요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit używa mikrofonu do rozmów głosowych i fraz aktywujących, gdy aplikacja jest na pierwszym planie."
+            "value" : "Conduit używa mikrofonu do rozmów głosowych, fraz aktywujących, gdy aplikacja jest na pierwszym planie, oraz dźwięku filmów nagrywanych do czatu."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Conduit usa o microfone para conversas por voz e frases de ativação em primeiro plano."
+            "value" : "O Conduit usa o microfone para conversas por voz, frases de ativação em primeiro plano e o som dos vídeos que você grava para um chat."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit использует микрофон для голосовых разговоров и распознавания фраз активации, пока приложение открыто."
+            "value" : "Conduit использует микрофон для голосовых разговоров, распознавания фраз активации, пока приложение открыто, и звука видео, которые вы снимаете для чата."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit, mikrofonu sesli konuşmalar ve uygulama açıkken uyandırma ifadeleri için kullanır."
+            "value" : "Conduit, mikrofonu sesli konuşmalar, uygulama açıkken uyandırma ifadeleri ve bir sohbet için çektiğiniz videoların sesi için kullanır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit 在语音对话和前台唤醒词场景中使用麦克风。"
+            "value" : "Conduit 在语音对话、前台唤醒词以及你为聊天录制的视频声音中使用麦克风。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conduit 會將麥克風用於語音對話，以及 App 在前景時偵測喚醒詞。"
+            "value" : "Conduit 會將麥克風用於語音對話、App 在前景時偵測喚醒詞，以及你為聊天錄製的影片聲音。"
           }
         }
       }

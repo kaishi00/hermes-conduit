@@ -783,9 +783,15 @@ struct ComposerBar: View {
             }
         )
         .fullScreenCover(isPresented: $showCamera, onDismiss: { cameraImportContext = nil }) {
-            CameraCapture { image in
-                handleCapturedPhoto(image, startedIn: cameraImportContext)
-            }
+            CameraCapture(
+                videoLimitMegabytes: attachmentLimitMegabytes,
+                onPhoto: { image in
+                    handleCapturedPhoto(image, startedIn: cameraImportContext)
+                },
+                onVideo: { recording in
+                    handleRecordedVideo(recording, startedIn: cameraImportContext)
+                }
+            )
             .ignoresSafeArea()
         }
     }
@@ -2756,7 +2762,7 @@ struct ComposerBar: View {
     }
 
     static var cameraAccessMessage: String {
-        AppLocalization.string("Taking a photo needs camera access. You can allow it in Settings.", table: .chat)
+        AppLocalization.string("Taking a photo or video needs camera access. You can allow it in Settings.", table: .chat)
     }
 
     /// Asks for camera access first when it hasn't been decided, so a "Don't
@@ -3320,6 +3326,34 @@ struct ComposerBar: View {
             let outcome = await Task.detached(priority: .userInitiated) {
                 Self.stageCapturedPhoto(image, limitMegabytes: limitMegabytes)
             }.value
+            guard shouldAcceptAsyncAttachmentCompletion(startedIn: origin) else {
+                if case .staged(let attachment) = outcome { Self.discardStagedFile(attachment) }
+                return
+            }
+            var tally = ImportTally()
+            record(outcome, in: &tally)
+            finishImport(tally, limitMegabytes: limitMegabytes)
+        }
+    }
+
+    /// A video recorded with Camera, already moved into the staging folder:
+    /// staged like a picked video, compressed first when it's over the limit.
+    private func handleRecordedVideo(_ recording: URL?, startedIn origin: AsyncAttachmentContext?) {
+        guard let origin, shouldAcceptAsyncAttachmentCompletion(startedIn: origin) else {
+            if let recording { try? FileManager.default.removeItem(at: recording) }
+            return
+        }
+        composerErrorMessage = nil
+        let limitMegabytes = attachmentLimitMegabytes
+        Task {
+            let outcome: StagedImport
+            if let recording {
+                outcome = await Task.detached(priority: .userInitiated) {
+                    await ComposerVideoCapture.stage(recordingAt: recording, limitMegabytes: limitMegabytes)
+                }.value
+            } else {
+                outcome = .failed(AttachmentTypePolicy.filename(suggested: nil, type: .quickTimeMovie))
+            }
             guard shouldAcceptAsyncAttachmentCompletion(startedIn: origin) else {
                 if case .staged(let attachment) = outcome { Self.discardStagedFile(attachment) }
                 return
