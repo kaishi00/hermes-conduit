@@ -748,15 +748,11 @@ private struct V2ScrollHold: ViewModifier {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content
-                .onScrollPhaseChange { _, phase in
-                    updates.setScrolling(phase != .idle && !voiceOver, by: id)
-                }
-                .onDisappear { updates.setScrolling(false, by: id) }
-        } else {
-            content
-        }
+        content
+            .onScrollPhaseChange { _, phase in
+                updates.setScrolling(phase != .idle && !voiceOver, by: id)
+            }
+            .onDisappear { updates.setScrolling(false, by: id) }
     }
 }
 

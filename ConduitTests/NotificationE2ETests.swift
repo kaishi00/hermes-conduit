@@ -459,7 +459,7 @@ extension NotificationE2ETests {
 
     /// tests/rotation_classical_vector.json in hermes-conduit-notifier: a
     /// classical (X25519-only) rotation the plugin's answer_rotation really
-    /// answered, the suite every iOS 17 to 25 device runs. The phone must
+    /// answered, the suite every iOS 18 to 25 device runs. The phone must
     /// open that reply and reach the same secret.
     func testAClassicalRotationMatchesThePlugin() throws {
         let current = E2EKeyRecord(

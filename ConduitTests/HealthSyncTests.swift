@@ -572,7 +572,6 @@ extension HermesVoiceGatewayTimeoutTests {
                              .environmentalAudio), "momentary_limit")
         XCTAssertNil(words(1, .entryOnly))
         XCTAssertNil(words(99, .severity))
-        guard #available(iOS 18.0, *) else { throw XCTSkip("Vaginal bleeding values came with iOS 18") }
         XCTAssertEqual(words(HKCategoryValueVaginalBleeding.heavy.rawValue, .bleeding), "heavy")
         XCTAssertEqual(words(HKCategoryValueVaginalBleeding.none.rawValue, .bleeding), "none")
         XCTAssertEqual(words(HKCategoryValueVaginalBleeding.light.rawValue, .bleeding), "light")

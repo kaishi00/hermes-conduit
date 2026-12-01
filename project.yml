@@ -6,13 +6,13 @@ name: Conduit
 options:
   bundleIdPrefix: com.milim
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "18.0"
   developmentLanguage: en
   createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
     ENABLE_BITCODE: NO
     DEVELOPMENT_TEAM: U2TH557QA8
     CODE_SIGN_STYLE: Manual
@@ -50,7 +50,7 @@ targets:
   Conduit:
     type: application
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "18.0"
     sources:
       - path: Conduit
         excludes:
@@ -223,7 +223,7 @@ targets:
     # capability of its own.
     type: app-extension
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "18.0"
     sources:
       - path: ConduitNotificationService
       - path: Shared
@@ -271,7 +271,7 @@ targets:
     # and the host pass the app keeps in the App Group (Shared/Location).
     type: app-extension
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "18.0"
     sources:
       - path: ConduitLocationPush
       - path: Shared
@@ -304,7 +304,7 @@ targets:
   ConduitWidgets:
     type: app-extension
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "18.0"
     sources:
       - path: ConduitWidgets
         excludes:
@@ -359,7 +359,7 @@ targets:
     # credentials; the app shows the draft in that chat's composer.
     type: app-extension
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "18.0"
     sources:
       - path: ConduitShareExtension
         excludes:

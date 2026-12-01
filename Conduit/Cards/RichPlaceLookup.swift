@@ -133,7 +133,7 @@ enum RichPlaceLookup {
     }
 
     private static func find(_ place: RichPlace) async -> RichPlaceMatch? {
-        if let id = place.placeID, #available(iOS 18.0, *), let item = try? await MapsKit.item(placeID: id) {
+        if let id = place.placeID, let item = try? await MapsKit.item(placeID: id) {
             return RichPlaceMatch(item: item, fallbackName: place.name, isVerified: true)
         }
         let given = place.givenCoordinate

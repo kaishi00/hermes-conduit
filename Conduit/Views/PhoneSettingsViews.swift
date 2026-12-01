@@ -858,18 +858,16 @@ private struct PhoneContactAccessPicker: ViewModifier {
     /// Whether the picker can be attached here, so a button that opens it
     /// shows only where it will open (#3371).
     static func isAvailable(onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac) -> Bool {
-        if #available(iOS 18.0, *) { return !onMac }
-        return false
+        !onMac
     }
 
     func body(content: Content) -> AnyView {
-        if #available(iOS 18.0, *), Self.isAvailable(onMac: onMac) {
+        if Self.isAvailable(onMac: onMac) {
             return picker(content)
         }
         return AnyView(content)
     }
 
-    @available(iOS 18.0, *)
     private func picker(_ content: Content) -> AnyView {
         AnyView(content.contactAccessPicker(isPresented: $isPresented) { _ in done() })
     }

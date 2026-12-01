@@ -14,7 +14,7 @@ extension BotModeTests {
         XCTAssertEqual(ImagePlaygroundPicture.availability(supported: false, osSupports: true, physicalMemory: eight), .canTurnOn)
         // An iPhone 15 or older can never turn it on.
         XCTAssertEqual(ImagePlaygroundPicture.availability(supported: false, osSupports: true, physicalMemory: six), .unavailable)
-        // iOS 17 has no Image Playground at all.
+        // iOS 18.0 has no Image Playground at all.
         XCTAssertEqual(ImagePlaygroundPicture.availability(supported: false, osSupports: false, physicalMemory: eight), .unavailable)
     }
 
