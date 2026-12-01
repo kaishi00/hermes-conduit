@@ -519,7 +519,7 @@ extension VoiceConversationSheet {
                     selectedJob = nil
                 }
                 .environmentObject(appState)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
             }
         }
     }
@@ -938,23 +938,33 @@ struct VoiceApprovalPanel: View {
         ZStack(alignment: .bottom) {
             // The oldest first: Hermes asks one at a time.
             if let message = approvals.first {
-                Group {
-                    if message.clarify != nil {
-                        ClarifyCard(message: message)
-                    } else if message.inputPrompt != nil {
-                        InputPromptCard(message: message)
-                    } else if message.connection != nil {
-                        ConnectionCard(message: message)
-                    } else {
-                        ApprovalCard(message: message)
-                    }
-                }
-                .chatRows()
+                ChatWaitingCard(message: message)
+                    .chatRows()
                 .id(message.id)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: approvals.first?.id)
+    }
+}
+
+/// The card of a message Hermes' turn waits on, drawn outside the
+/// transcript: the voice screens' panel and a chat's deck under a Duo's
+/// crease (ChatFoldDeck). The chat's own card, so a tap answers it the
+/// same way.
+struct ChatWaitingCard: View {
+    let message: ChatMessage
+
+    var body: some View {
+        if message.clarify != nil {
+            ClarifyCard(message: message)
+        } else if message.inputPrompt != nil {
+            InputPromptCard(message: message)
+        } else if message.connection != nil {
+            ConnectionCard(message: message)
+        } else {
+            ApprovalCard(message: message)
+        }
     }
 }
 

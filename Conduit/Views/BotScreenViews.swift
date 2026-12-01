@@ -49,6 +49,17 @@ struct BotScreenSheet: View {
     }
 }
 
+/// Bot Screen on a Duo half open as a laptop (issue 3593, mockup F6).
+enum BotScreenFoldLayout {
+    /// The screen's group from the scroll's top padding (16) to 12 pt
+    /// above the crease; the crease stands under it as padding, and the
+    /// stack's 12 pt spacing brings the controls to the crease's bottom
+    /// edge, unscrolled.
+    static func screenRoom(_ deck: ChatFoldDeck) -> CGFloat {
+        max(0, deck.upper - 16 - 12)
+    }
+}
+
 private struct BotScreenContent: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
@@ -66,6 +77,9 @@ private struct BotScreenContent: View {
     @State private var fullScreenTyping = false
     @State private var isZoomed = false
     @State private var resetZoom = 0
+    /// A Duo half open as a laptop (issue 3593, mockup F6): the screen
+    /// above the crease, its controls under it (`running`).
+    @State private var foldDeck: ChatFoldDeck?
 
     /// Another combined dashboard's bot (`BotScreenTarget.dashboardID`).
     let far: Bool
@@ -97,6 +111,7 @@ private struct BotScreenContent: View {
                     .padding(16)
                 }
             }
+            .readsChatFoldDeck($foldDeck)
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 ConduitSheetHeader(title: AppLocalization.string("\(target.botName)'s Screen", table: .bots), close: { dismiss() })
@@ -355,25 +370,38 @@ private struct BotScreenContent: View {
 
     private func running(_ status: BotScreenStatus) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            controlChip(status)
-            if showsFullScreen {
-                // One page draws the screen at a time: the full screen's, now.
-                Label(AppLocalization.string("Showing in full screen", table: .bots), systemImage: "arrow.up.left.and.arrow.down.right")
-                    .scaledFont(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 120)
-                    .background(Color.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-            } else {
-                screenView(status)
-                Text(AppLocalization.string("Pinch to zoom in. Drag with two fingers to look around.", table: .bots))
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+            // Half open as a laptop the screen fills the room above the
+            // crease, which the controls under it keep clear of; one
+            // structure either way, so the stream and a field's focus stay.
+            VStack(alignment: .leading, spacing: 12) {
+                controlChip(status)
+                if showsFullScreen {
+                    // One page draws the screen at a time: the full screen's, now.
+                    Label(AppLocalization.string("Showing in full screen", table: .bots), systemImage: "arrow.up.left.and.arrow.down.right")
+                        .scaledFont(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .background(Color.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                } else {
+                    screenView(status)
+                        .frame(maxHeight: screenFold == nil ? nil : .infinity)
+                    Text(AppLocalization.string("Pinch to zoom in. Drag with two fingers to look around.", table: .bots))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .frame(height: screenFold.map(BotScreenFoldLayout.screenRoom), alignment: .top)
+            .padding(.bottom, screenFold?.crease ?? 0)
             useLine
             controls(status)
             if model.iHold, !showsFullScreen { typeBar }
         }
     }
+
+    /// The fold under the sheet's header while it's half open as a laptop
+    /// with room either side; the keyboard up takes it away, and the
+    /// controls and the field stay where they were.
+    private var screenFold: ChatFoldDeck? { foldDeck }
 
     /// The live screen, zoomable, with its stream's state over it.
     private func screenView(_ status: BotScreenStatus) -> some View {

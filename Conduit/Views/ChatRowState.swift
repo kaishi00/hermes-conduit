@@ -70,6 +70,10 @@ struct ChatRowState: Equatable {
     var canExplainStepRuns = false
     /// Replies Hermes wrote on its own, with why (Predictive follow-ups).
     var followUpReasons: [String: String] = [:]
+    /// The waiting card the chat draws in its deck under a Duo's crease,
+    /// half open as a laptop (ChatFoldDeck): its row in the transcript
+    /// says where it went instead of drawing it twice.
+    var cardInDeck: String?
     /// Each reply's ::conduit-board lines no conduit_show row drew, and the
     /// boards read for them (LineBoards).
     var lineBoardIDs: [String: [String]] = [:]
