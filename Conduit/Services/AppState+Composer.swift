@@ -832,10 +832,12 @@ extension AppState {
         let context = composerSubmissionContext()
         let title = displayedChatTitle
         let key = notificationReplyDraftKey(for: target)
+        let clearCount = composerDraftStore.clearCount(for: key.dashboard)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let sent = await self.submitComposer(text: text, context: context, busyMode: .queue, runsSlashCommands: false)
-            guard !sent else { return }
+            // A sign-out meanwhile took that account's drafts with it.
+            guard !sent, self.composerDraftStore.clearCount(for: key.dashboard) == clearCount else { return }
             // Back in its chat's composer as a refused send's words come back
             // (joined with anything typed there, a takeover's kept for it).
             guard let dashboard = key.dashboard else {
@@ -850,13 +852,14 @@ extension AppState {
     }
 
     /// A Reply's words that couldn't go (the chat didn't open, was left
-    /// first, or the send was refused) go back to that chat's composer,
-    /// joined with anything typed there: into the field when it's that
-    /// chat's, else its draft, as a refused send's words do.
+    /// first, or a newer tap replaced it) go back to that chat's composer,
+    /// joined with anything typed there: into the field when that chat is
+    /// on screen, else saved in its draft at once, owned by the push's
+    /// chat, so they outlive a relaunch.
     func keepNotificationReply(_ text: String, for target: ConduitNotificationTarget) {
         let key = notificationReplyDraftKey(for: target)
         let draft = ComposerDraft(text: text, attachments: [])
-        guard let dashboard = key.dashboard else {
+        guard let dashboard = key.dashboard, isShowingNotificationChat(target) else {
             composerDraftStore.restoreFailedSubmission(draft, for: key, owner: target.durableSessionID)
             return
         }

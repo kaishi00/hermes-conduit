@@ -681,6 +681,10 @@ final class PushNotificationService: ObservableObject {
     @Published private(set) var pairingCode: String?
     @Published private(set) var pairingExpiry: String?
     @Published private(set) var pendingTarget: ConduitNotificationTarget?
+    /// Replied-to pushes whose route a newer tap replaced before their
+    /// words went: ConduitApp keeps them in their chats' drafts
+    /// (`takeReplacedReplies`), whether or not their route was running.
+    @Published private(set) var replacedReplies: [ConduitNotificationTarget] = []
     /// A tapped invite to a room (Linked Rooms), waiting for ConduitApp to
     /// open its join card.
     @Published private(set) var pendingRoomInvite: RoomInviteTarget?
@@ -2980,7 +2984,7 @@ final class PushNotificationService: ObservableObject {
     private func route(_ target: ConduitNotificationTarget) {
         navigationRetryTask?.cancel()
         navigationRetryTask = nil
-        pendingTarget = target
+        replacePendingTarget(with: target)
         pendingRetryCount = 0
         pendingRouteDeadline = now().advanced(by: routeRetryWindow)
         pendingRouteOpenStarted = false
@@ -3021,6 +3025,20 @@ final class PushNotificationService: ObservableObject {
     func clearPendingRoomInvite(_ invite: RoomInviteTarget) {
         guard pendingRoomInvite == invite else { return }
         pendingRoomInvite = nil
+    }
+
+    /// A Reply's words outlive a newer tap: an identical tap carries them
+    /// on, any other keeps them for their chat.
+    private func replacePendingTarget(with target: ConduitNotificationTarget) {
+        if let old = pendingTarget, old != target, old.reply != nil {
+            replacedReplies.append(old)
+        }
+        pendingTarget = target
+    }
+
+    func takeReplacedReplies() -> [ConduitNotificationTarget] {
+        defer { replacedReplies = [] }
+        return replacedReplies
     }
 
     func clearPendingTarget(_ target: ConduitNotificationTarget) {
@@ -3172,7 +3190,7 @@ final class PushNotificationService: ObservableObject {
         )
         target.reply = tap.reply
         retainRelayGatewayID(for: target)
-        pendingTarget = target
+        replacePendingTarget(with: target)
         pendingRouteAwaitsCall = true
         navigationAttempt += 1
     }

@@ -2141,9 +2141,6 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(appState.chatListPredatesBackground)
     }
 
-    /// Issue 2706: another profile's read left running after a switch
-    /// says nothing over this scope's list, and a scope with no rows yet
-    /// leaves the saying to "Loading chats…".
     /// Issue 3607's review: a Pulse reply answered with Reply opens Pulse's
     /// chat, not its screen, and the words go only to the push's own chat.
     func testANotificationReplyOpensPulsesChatAndSendsOnlyThere() async throws {
@@ -2164,6 +2161,24 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(tapOpensScreen, "a plain tap still opens the Pulse screen")
     }
 
+    /// Issue 3607's review: a Reply a newer tap replaces keeps its words
+    /// for its chat, even with no route running (offline, between
+    /// retries); an identical tap carries them on.
+    func testAReplyANewerTapReplacesIsKeptForItsChat() {
+        let service = PushNotificationService(retryDelay: .zero)
+        var replied = ConduitNotificationTarget(profile: "default", sessionId: "st-1", type: "reply")
+        replied.reply = "Yes, book it"
+        service.routeChatLink(replied)
+        service.routeChatLink(replied)
+        XCTAssertTrue(service.replacedReplies.isEmpty, "the same tap again carries its words on")
+        service.routeChatLink(ConduitNotificationTarget(profile: "default", sessionId: "st-2", type: "reply"))
+        XCTAssertEqual(service.takeReplacedReplies(), [replied])
+        XCTAssertTrue(service.replacedReplies.isEmpty)
+    }
+
+    /// Issue 2706: another profile's read left running after a switch
+    /// says nothing over this scope's list, and a scope with no rows yet
+    /// leaves the saying to "Loading chats…".
     func testUpdatingCountsOnlyThisScopesReadAndNeedsRows() throws {
         let (appState, store, dashboard) = makeAppState()
         appState.isConnecting = true

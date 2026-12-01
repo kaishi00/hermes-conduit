@@ -554,6 +554,13 @@ struct ConduitApp: App {
             // and Spotlight and Siri the chats, as the app last saw them (a
             // snapshot write only refreshes them when it changed something).
             .task { ConduitChatSpotlight.refresh(from: WidgetSnapshotStore.production) }
+            // A Reply a newer tap replaced, its route running or not
+            // (offline, between retries): its words wait in its chat's draft.
+            .onChange(of: notifications.replacedReplies, initial: true) {
+                for target in notifications.takeReplacedReplies() {
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
+                }
+            }
             .task(id: notificationRouteKey) {
                 guard let target = notifications.pendingTarget else { return }
                 if notifications.pendingRouteAwaitsCall {
@@ -564,10 +571,7 @@ struct ConduitApp: App {
                     guard await PushNotificationService.waitForCallToEnd(
                         interval: Self.callEndRecheckInterval,
                         isReady: { appState.callWaitCanEnd }
-                    ), !Task.isCancelled, notifications.pendingTarget == target else {
-                        keepReplacedNotificationReply(target)
-                        return
-                    }
+                    ), !Task.isCancelled, notifications.pendingTarget == target else { return }
                 }
                 // A refusal an earlier run left on the drawer shell's error
                 // line is done with: the call it waited for ended, or this
@@ -609,10 +613,7 @@ struct ConduitApp: App {
                 // this route over, and that run decides what happens. An
                 // identical newer tap shares this target, so clearing it
                 // here would drop that run's route.
-                guard !Task.isCancelled else {
-                    keepReplacedNotificationReply(target)
-                    return
-                }
+                guard !Task.isCancelled else { return }
                 switch outcome {
                 case .opened:
                     // A call from Hermes (#449) opens voice in its chat,
@@ -795,13 +796,6 @@ struct ConduitApp: App {
     /// claimed request may be routed or failed; a superseded completion is
     /// discarded without publishing. Returns true when a screenshot is
     /// left waiting for Conduit to settle.
-    /// A Reply whose route a newer tap replaced keeps its words for its
-    /// chat; a reconnect's or an identical tap's run still carries them.
-    private func keepReplacedNotificationReply(_ target: ConduitNotificationTarget) {
-        guard let reply = target.reply, notifications.pendingTarget != target else { return }
-        appState.keepNotificationReply(reply, for: target)
-    }
-
     private func resolvePendingVoiceIntent() async -> Bool {
         let router = PendingVoiceIntentRouter(store: pendingVoiceIntents)
         let connection = appState.voiceLaunchConnectionSnapshot()
