@@ -1098,9 +1098,14 @@ already in the chat; see The tabs in a Duo's status strip) · the Tasks board
 (stage 3, mockup F1: fully open, four columns share the inner screen; half
 open as a book, it turns a page at a time, each page's columns either side
 of the crease, and the Board/Scheduled control, search and lane chips keep
-to the leading half; see Tasks board lanes) · gap: Tasks' Scheduled list
-(its rows span a book's crease) · gap: Bots Home, Pulse, Settings,
-Artifacts and Bot Screen around the fold (stage 3) · gap: a workstream's chat in the Work panel's place, with Back
+to the leading half; see Tasks board lanes) · Tasks' Scheduled list (half
+open as a book it keeps to the leading half, under the control) · Bots
+Home (mockup F2: already an even two columns in the list's half, nothing on
+the crease; a bot's chat opens beside it flat) · Pulse (mockup F3: a card's
+chat opens beside it flat; as a book a chat with its panel open takes both
+halves, as any chat does) · Settings (mockup F5: not needed, Eric kept it
+beside the Chats list, which already meets at the crease) · gap: Artifacts
+and Bot Screen half open as a laptop (stage 4) · gap: a workstream's chat in the Work panel's place, with Back
 to Work (mockup A; today it opens over the Bot Chat) · not needed: the
 drawer shell (V2 off: a phone's layout), the Watch and CarPlay (no fold),
 Settings captions and README (none describe the split layout)
@@ -1111,6 +1116,7 @@ Settings captions and README (none describe the split layout)
 - The fold: `Conduit/Views/Components/WindowFold.swift` (WindowFold: reading, sideBySideHalves, splitsSideBySide, splitsTopAndBottom; V2FoldCrease; V2ChatPanelWantsFoldHalfKey)
 - The columns: `Conduit/Views/V2/V2Shell.swift` (sizedTabs' fold, V2SplitLayout.ListColumn's fold, crease, isSetAside and meetsAtFold, V2ShellContext's listBesideByFold and foldHalves, splitColumns, the capsule bar's overlay in tabs)
 - A screen reading the fold itself: `Conduit/Views/Components/WindowFold.swift` (View.readsWindowFold)
+- Tasks' Scheduled list and control: `Conduit/Views/V2/V2TasksView.swift` (bookTrailingInset)
 - The Tasks board: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanFoldBoardLayout: make, fitting, pages, anchor, markedLane, laneAfterFold, newTaskLane), `Conduit/Views/KanbanViews.swift` (columnBoard, bookPage, KanbanBookPage, foldLayout, bookTrailingInset, tappedColumn, foldScrollToken, boardColumn's width), `Conduit/Views/V2/V2TasksView.swift` (the segmented control's trailing padding)
 - The chat's panels: `Conduit/Views/V2/V2ConversationScreen.swift` (foldHalves, fitsSidePanel, panelHasRoom, sidePanelWidth, wantsFoldHalf, chatColumnWidth, titleFoldShift, toolbarItems' list toggle and title)
 - Tests: `ConduitTests/V2SplitLayoutTests.swift` (testAFoldHalfOpenAsABookSplitsTheWindowInTwoHalves, testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged), `ConduitTests/KanbanColumnBoardTests.swift` (KanbanFoldBoardLayoutTests)
@@ -1120,14 +1126,15 @@ Settings captions and README (none describe the split layout)
 - Eric picked all four stages of issue 3593, in order: the chat screen, the folded outer strip, the other screens, the laptop control deck (2026-11-30, decision card). Conduit's own tab strip stays (The tabs in a Duo's status strip, #1945) rather than iOS's side tab bar: the tabs are Conduit's own, not a TabView (2026-11-30, #3602).
 - Half open as a book, a split window's list ends at the crease and the chat starts after it, whatever width the user dragged, which comes back flat. A list the user hid shows again so no chat, and no composer, spans the crease (the issue's "what not to do"), and hides again flat; the chat's list toggle leaves its header meanwhile, as it would do nothing. A chat's Work or Artifacts panel opens beside it, never as a sheet, by taking the list's half: the list steps aside (kept, so its stack and scroll survive) while the panel shows, and comes back when it closes; not while Settings covers the chat. The chat's title and its work line, which the navigation bar centres on the window, centre on the chat's half meanwhile (the simulator, 2026-11-30, #3602, mockup B).
 
+- Settings stays beside the Chats list on a Duo as on any split window, rather than its sections beside its page (mockup F5): it already meets the list at a book's crease (Eric, 2026-12-01, decision card, #3663).
 - On the Tasks board a Duo's columns are as wide as the screen allows for whole ones, at least 170 pt with their padding (two fit in the narrower half of a book beside the status strip) and at most 320; fully open that's four, the mockup's F1. Half open as a book the board pages (`.paging`), a page being the columns either side of the crease, known by its first lane, so a lane's chip turns to the page that holds it, stays marked while that page shows, and folding or opening keeps the lane in view; a new task lands on the page in view, in the tapped lane if it takes new tasks, else the page's first lane that does (Running, which only Hermes fills, is page 2's first). Every other device keeps the fixed 270 pt columns (2026-11-30, #3649).
 
 **Open gaps**
-- Half open as a laptop (stage 4 of issue 3593): the Tasks board's columns fit the width but their cards cross the crease. Still to do in stage 3: Bots Home, Pulse, Settings, Artifacts and Bot Screen, and Tasks' Scheduled list, whose rows span a book's crease. The new task sheet, which iOS places, reaches about 12 pt past a book's crease.
+- Half open as a laptop (stage 4 of issue 3593): the Tasks board's columns fit the width but their cards cross the crease. Artifacts and Bot Screen half open as a laptop are stage 4 too. A chat's Artifacts panel paints its background from about 20 pt inside a book's crease (its content starts after it). The new task sheet, which iOS places, reaches about 12 pt past a book's crease.
 - A workstream opened from the Work panel opens over the Bot Chat, as on a phone, not in the panel's place (mockup A): the panel would need the workstream's chat followed without opening it.
 - Not seen on a Duo yet: the simulator's postures and TestFlight on hardware.
 
-**Checked:** 2026-12-01, #3655 (#3649's leftovers: the tapped lane stays marked, the lane kept across folds, a new task on the page in view; the intro names the Tasks board). Earlier 2026-11-30, #3649 (stage 3: the Tasks board around the fold, tested); 2026-11-30, #3630 (stage 2 moves to the strip's entry); 2026-11-30, added at #3602.
+**Checked:** 2026-12-01, #3663 (stage 3's other screens: the Scheduled list keeps to a book's leading half; Bots Home and Pulse already match F2 and F3 on the simulator; F5 not needed, Eric's pick). Earlier 2026-12-01, #3655 (#3649's leftovers: the tapped lane stays marked, the lane kept across folds, a new task on the page in view; the intro names the Tasks board). Earlier 2026-11-30, #3649 (stage 3: the Tasks board around the fold, tested); 2026-11-30, #3630 (stage 2 moves to the strip's entry); 2026-11-30, added at #3602.
 
 ## The tabs' order and the tab Conduit opens on
 
