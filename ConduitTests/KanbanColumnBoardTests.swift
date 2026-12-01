@@ -267,6 +267,47 @@ final class KanbanFoldBoardLayoutTests: XCTestCase {
         XCTAssertEqual(layout.anchor(for: "running", in: lanes), "running")
     }
 
+    func testTheTappedLaneStaysMarkedWhileItsPageShows() {
+        // A book's page from Running holds Running, Blocked, Review and Done.
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "running", perPage: 4, in: lanes), "done")
+        // Swiped back a page: the scrolled lane again.
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "triage", perPage: 4, in: lanes), "triage")
+        // Fully open the board scrolls to the tapped lane itself.
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "done", perPage: nil, in: lanes), "done")
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "ready", perPage: nil, in: lanes), "ready")
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: nil, scrolled: "ready", perPage: 4, in: lanes), "ready")
+    }
+
+    func testFoldingKeepsTheMarkedLaneInView() throws {
+        let book = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: WindowFold(frame: crease, isActive: true), columnCount: 8))
+        let flat = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: WindowFold(frame: crease, isActive: false), columnCount: 8))
+        // Book to flat: page 2 with Done tapped scrolls to Done itself.
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: "done", scrolled: "running", oldPerPage: 4, new: flat, in: lanes), "done")
+        // Book to flat, nothing tapped on the page: the page's first lane.
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: "todo", scrolled: "running", oldPerPage: 4, new: flat, in: lanes), "running")
+        // Flat to book: the lane scrolled to turns to the page that holds it.
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: nil, scrolled: "blocked", oldPerPage: nil, new: book, in: lanes), "running")
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: "ready", scrolled: "ready", oldPerPage: nil, new: book, in: lanes), "triage")
+        // Never scrolled: nothing to keep.
+        XCTAssertNil(KanbanFoldBoardLayout.laneAfterFold(tapped: nil, scrolled: nil, oldPerPage: 4, new: flat, in: lanes))
+    }
+
+    func testABooksNewTaskLandsOnThePageInView() throws {
+        let book = WindowFold(frame: crease, isActive: true)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 8))
+        // Page 2 starts with Running, which only Hermes moves tasks into.
+        let lane = layout.newTaskLane(tapped: nil, scrolled: "running", in: lanes)
+        XCTAssertEqual(lane, "blocked")
+        XCTAssertEqual(KanbanLanePolicy.newTaskInitialStatus(effectiveLane: lane), "blocked")
+        // The tapped lane, while its page shows and it takes new tasks.
+        XCTAssertEqual(layout.newTaskLane(tapped: "done", scrolled: "running", in: lanes), "done")
+        XCTAssertEqual(layout.newTaskLane(tapped: "review", scrolled: "running", in: lanes), "blocked")
+        XCTAssertEqual(layout.newTaskLane(tapped: "done", scrolled: "triage", in: lanes), "triage")
+        // Fully open the scrolled lane is the target, as before.
+        let flat = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: WindowFold(frame: crease, isActive: false), columnCount: 8))
+        XCTAssertNil(flat.newTaskLane(tapped: nil, scrolled: "running", in: lanes))
+    }
+
     func testABooksLastPageMayBeShort() throws {
         let book = WindowFold(frame: crease, isActive: true)
         let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 5))

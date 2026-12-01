@@ -750,7 +750,8 @@ struct KanbanFoldBoardLayout: Equatable {
     }
 
     /// A column's width with its padding, fully open (and half open as a
-    /// laptop, where the crease runs across the columns: stage 4).
+    /// laptop, where the crease runs across the columns: stage 4). As a
+    /// book each half has its own (Book's leading and trailing widths).
     let columnWidth: CGFloat
     let book: Book?
 
@@ -803,6 +804,38 @@ struct KanbanFoldBoardLayout: Equatable {
             let end = min(columns.count, start + book.perPage)
             return (columns[start..<middle], columns[middle..<end])
         }
+    }
+
+    /// The lane the jump bar marks: the lane whose chip was tapped while
+    /// the board still shows it (on a book's page, `perPage` columns from
+    /// the page's first), else the lane the board is scrolled to.
+    static func markedLane(tapped: String?, scrolled: String?, perPage: Int?, in names: [String]) -> String? {
+        guard let tapped, let scrolled,
+              let tappedIndex = names.firstIndex(of: tapped),
+              let scrolledIndex = names.firstIndex(of: scrolled) else { return scrolled }
+        let shown = scrolledIndex..<(scrolledIndex + max(1, perPage ?? 1))
+        return shown.contains(tappedIndex) ? tapped : scrolled
+    }
+
+    /// Where the board scrolls after folding or opening flat: the lane the
+    /// jump bar marked before (on the old layout's page, `oldPerPage`),
+    /// on the new layout's page as a book or itself flat. Nil before any
+    /// scroll.
+    static func laneAfterFold(tapped: String?, scrolled: String?, oldPerPage: Int?,
+                              new layout: KanbanFoldBoardLayout?, in names: [String]) -> String? {
+        guard let lane = markedLane(tapped: tapped, scrolled: scrolled, perPage: oldPerPage, in: names) else { return nil }
+        return layout?.anchor(for: lane, in: names) ?? lane
+    }
+
+    /// Half open as a book, the lane a new task goes in: the tapped lane
+    /// if it shows and takes new tasks, else the first on the page in view
+    /// that does, else the page's first (which falls back to To Do). Nil
+    /// fully open, where the scrolled lane itself is the target.
+    func newTaskLane(tapped: String?, scrolled: String?, in names: [String]) -> String? {
+        guard let book, let scrolled, let start = names.firstIndex(of: scrolled) else { return nil }
+        let page = names[start..<min(names.count, start + book.perPage)]
+        if let tapped, page.contains(tapped), KanbanStatusPresentation.canCreateTask(in: tapped) { return tapped }
+        return page.first(where: KanbanStatusPresentation.canCreateTask(in:)) ?? scrolled
     }
 
     /// The lane a page is known by, half open as a book (its first), so the
