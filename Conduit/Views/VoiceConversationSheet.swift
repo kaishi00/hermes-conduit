@@ -519,7 +519,7 @@ extension VoiceConversationSheet {
                     selectedJob = nil
                 }
                 .environmentObject(appState)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
             }
         }
     }

@@ -41,6 +41,11 @@ struct GroupChatView: View {
     /// Held like a laptop: a lone approval scrolls as several do, so it
     /// and the composer fit the deck.
     @State private var foldLaptop = false
+    /// The strip of approvals over the composer outside a laptop's deck:
+    /// several at once scroll past this; held like a laptop with the
+    /// keyboard up, a lone one too. A chat's card in the same place stops
+    /// at `ChatView.cardOutOfDeckMaximum`, lower, as it shows one card.
+    private static let approvalsStripMaximum: CGFloat = 300
     @State private var showingInfo = false
     @State private var choosingPicture: GroupRoomPictureRequest?
     @State private var showingSettings = false
@@ -509,7 +514,7 @@ struct GroupChatView: View {
                 // over the composer.
                 ScrollView { cards }
                     .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: foldDeck == nil ? 300 : .infinity)
+                    .frame(maxHeight: foldDeck == nil ? Self.approvalsStripMaximum : .infinity)
             }
         }
     }

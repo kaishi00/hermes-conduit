@@ -746,7 +746,7 @@ struct RichPlacesCarousel: View {
                     }
                 }
             }
-            .presentationDetents([.medium, .large])
+            .foldAwareDetents([.medium, .large])
         }
     }
 }

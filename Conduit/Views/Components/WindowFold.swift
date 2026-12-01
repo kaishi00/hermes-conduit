@@ -127,6 +127,8 @@ extension View {
 /// uses sits on it. With the keyboard up there's no room under the crease
 /// and the chat lays out as it always did, the composer above the keyboard.
 struct ChatFoldDeck: Equatable {
+    /// From the view's top edge to the crease's.
+    let upper: CGFloat
     /// The crease and the margins iOS keeps clear around it.
     let crease: CGFloat
     /// From the crease's bottom edge to the view's.
@@ -158,15 +160,14 @@ struct ChatFoldDeck: Equatable {
         let upper = fold.frame.minY.rounded(.down)
         let lower = (height - fold.frame.maxY).rounded(.down)
         guard upper >= minimumUpper, lower >= minimumLower else { return nil }
-        return ChatFoldDeck(crease: height - upper - lower, lower: lower)
+        return ChatFoldDeck(upper: upper, crease: height - upper - lower, lower: lower)
     }
 }
 
 extension View {
     /// Keeps `deck` set to this view's ChatFoldDeck: a chat reads it on its
     /// whole area, the bar's anchored at that area's bottom.
-    /// `laptop`: ChatFoldDeck.isLaptop, with or without room for the deck.
-    func readsChatFoldDeck(_ deck: Binding<ChatFoldDeck?>, laptop: Binding<Bool>) -> some View {
+    func readsChatFoldDeck(_ deck: Binding<ChatFoldDeck?>) -> some View {
         background {
             GeometryReader { proxy in
                 Color.clear
@@ -175,6 +176,12 @@ extension View {
                     }
             }
         }
+    }
+
+    /// `readsChatFoldDeck`, and `laptop`: ChatFoldDeck.isLaptop, with or
+    /// without room for the deck.
+    func readsChatFoldDeck(_ deck: Binding<ChatFoldDeck?>, laptop: Binding<Bool>) -> some View {
+        readsChatFoldDeck(deck)
         // The posture from an area the keyboard doesn't shrink: the fold
         // only reads where it crosses the area, and the chat's own ends at
         // the keyboard's top, which can be at the crease or above it.
@@ -224,5 +231,101 @@ private struct ChatFoldDeckFrame: ViewModifier {
                 .opacity(deck == nil ? 0 : 1)
                 .ignoresSafeArea(edges: [.bottom, .horizontal])
         }
+    }
+}
+
+private struct FoldSheetLowerKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    /// A sheet's height detent that brings its top, and its grabber, to
+    /// just under a laptop's crease (FoldSheetDetents.lower). Set by
+    /// MainView (measuresFoldSheetLower) while a Duo is half open as a
+    /// laptop; nil otherwise, and in a window MainView doesn't draw.
+    var foldSheetLower: CGFloat? {
+        get { self[FoldSheetLowerKey.self] }
+        set { self[FoldSheetLowerKey.self] = newValue }
+    }
+}
+
+/// A sheet's detents around a laptop's crease: its medium detent becomes
+/// the half under the crease, so the sheet opens with its grabber and its
+/// header under the fold rather than on it (issue 3593, stage 4b). The
+/// other detents stay, and large is added; anywhere else, the detents as
+/// given.
+enum FoldSheetDetents {
+    static func detents(_ detents: Set<PresentationDetent>, lower: CGFloat?) -> Set<PresentationDetent> {
+        guard let lower, detents.contains(.medium) else { return detents }
+        var adjusted = detents
+        adjusted.remove(.medium)
+        adjusted.insert(.height(lower))
+        // The half under the crease is less than medium, so a sheet that only
+        // opened half way can grow, and its field stays reachable at large text.
+        adjusted.insert(.large)
+        return adjusted
+    }
+
+    /// The detent that brings a sheet's top just under a laptop's crease,
+    /// from an area the keyboard doesn't shrink, when there's room for a
+    /// sheet's half there. iOS draws a sheet taller than its height detent
+    /// by the bottom safe area and a few points more (`sheetOverhang`, the
+    /// Duo simulator: .height(455) drew its top 41 pt higher), so the
+    /// detent is the room down to the safe area's bottom, less those points.
+    /// MainView's area ends at the safe area's bottom (the Duo simulator: the
+    /// model picker, Context and the Tasks filter all opened at 496, the
+    /// crease ending at 475).
+    @MainActor
+    static func lower(_ proxy: GeometryProxy) -> CGFloat? {
+        let fold = WindowFold.reading(proxy)
+        guard ChatFoldDeck.isLaptop(fold: fold), let fold else { return nil }
+        let lower = (proxy.size.height - fold.frame.maxY - sheetOverhang).rounded(.down)
+        return lower >= ChatFoldDeck.minimumLower ? lower : nil
+    }
+
+    /// What a sheet draws over its height detent besides the bottom safe area.
+    static let sheetOverhang: CGFloat = 8
+}
+
+/// Measures the window for `foldSheetLower` and sets it on everything
+/// under it, sheets presented from there included. MainView wears it
+/// outside its sheets, so every sheet in either shell reads it.
+private struct MeasuresFoldSheetLower: ViewModifier {
+    @State private var lower: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.foldSheetLower, lower)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onChange(of: FoldSheetDetents.lower(proxy), initial: true) { _, next in
+                            if lower != next { lower = next }
+                        }
+                }
+                .ignoresSafeArea(.keyboard)
+            }
+    }
+}
+
+private struct FoldAwareDetents: ViewModifier {
+    @Environment(\.foldSheetLower) private var lower
+    let detents: Set<PresentationDetent>
+
+    func body(content: Content) -> some View {
+        content.presentationDetents(FoldSheetDetents.detents(detents, lower: lower))
+    }
+}
+
+extension View {
+    /// `presentationDetents` with the medium detent under a laptop's
+    /// crease (FoldSheetDetents).
+    func foldAwareDetents(_ detents: Set<PresentationDetent>) -> some View {
+        modifier(FoldAwareDetents(detents: detents))
+    }
+
+    /// Sets `foldSheetLower` from this view's window (MainView's body).
+    func measuresFoldSheetLower() -> some View {
+        modifier(MeasuresFoldSheetLower())
     }
 }

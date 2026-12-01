@@ -98,12 +98,12 @@ struct KanbanTaskComposerView: View {
                 KanbanModelOverrideSheet(value: modelOverrideBinding)
                     .environment(store)
                     .environmentObject(appState)
-                    .presentationDetents([.medium, .large])
+                    .foldAwareDetents([.medium, .large])
             }
             .sheet(isPresented: $showSkillsSheet) {
                 KanbanSkillsPickerSheet(selected: skillsBinding)
                     .environmentObject(appState)
-                    .presentationDetents([.medium, .large])
+                    .foldAwareDetents([.medium, .large])
             }
             .sheet(isPresented: $showParentSheet) {
                 KanbanParentPickerSheet(
@@ -111,7 +111,7 @@ struct KanbanTaskComposerView: View {
                     excludedTaskID: nil
                 )
                 .environment(store)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
             }
         }
         .interactiveDismissDisabled(isSaving)

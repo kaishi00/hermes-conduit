@@ -1028,7 +1028,7 @@ struct BotWorkWhySheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
         .accessibilityIdentifier("botWork.why")
     }
 }

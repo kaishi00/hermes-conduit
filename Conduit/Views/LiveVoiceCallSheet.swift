@@ -164,7 +164,7 @@ struct LiveVoiceCallSheet: View {
                 }
             }
             .environmentObject(appState)
-            .presentationDetents([.medium, .large])
+            .foldAwareDetents([.medium, .large])
         }
         .onReceive(jobs.$screenCards) { cards in
             showNewScreenCard(cards)

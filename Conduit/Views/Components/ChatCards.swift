@@ -377,7 +377,7 @@ private struct PlanSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 }

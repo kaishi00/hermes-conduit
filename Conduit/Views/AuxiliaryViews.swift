@@ -268,7 +268,7 @@ struct SettingsSnapshot: Identifiable {
 // MARK: - Settings home and detail routes
 
 enum SettingsDestination: Hashable {
-    case profile, model, usage, chat, voice, hermesCalls, workspace, memory, advanced, capabilities, credentialVault, people, pulse, gateway, conduitPlugin, savedDashboards, appearance, notifications, syncedPreferences, health, location, phone, shortcutInbox, screenQuestion, about, conduitDesktop
+    case profile, model, usage, chat, voice, hermesCalls, workspace, memory, advanced, capabilities, credentialVault, people, pulse, botDirectory, gateway, conduitPlugin, savedDashboards, appearance, notifications, syncedPreferences, health, location, phone, shortcutInbox, screenQuestion, about, conduitDesktop
 
     init(_ link: ConduitAppLink.SettingsLink) {
         switch link {
@@ -869,6 +869,8 @@ struct SettingsView: View {
             PeopleSettingsPage()
         case .pulse:
             PulseSettingsPage()
+        case .botDirectory:
+            BotDirectorySettingsPage()
         case .gateway:
             // V2's Settings names this row Connection, so its page does too.
             GatewaySettingsDetail(title: homeHeader != nil ? AppLocalization.string("Connection") : AppLocalization.string("Gateway"), snapshot: snapshot, reconnect: reconnect, disconnect: disconnect, close: { dismiss() }, saveCloudflareAccess: appState.saveCloudflareAccess, removeCloudflareAccess: appState.removeCloudflareAccess, customHeaders: appState.customHeaders(), saveCustomHeaders: appState.saveCustomHeaders)
@@ -1112,7 +1114,7 @@ private struct SettingsHome: View {
         }
         .sheet(isPresented: $showProfileManager) {
             ProfilePickerSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -1329,6 +1331,10 @@ private struct SettingsHome: View {
         if appState.settingsListsPluginPage(appState.showsPulseSettings, capability: PulseClient.capability) {
             hermes.append(SettingsHomeRow(.open(.pulse), icon: "waveform.path.ecg", title: AppLocalization.string("Pulse (beta)"), detail: AppLocalization.string("What Hermes would bring up on its own", table: .settings), identifier: "settings.pulse"))
         }
+        // Where the plugin keeps the bot directory (BotDirectory.swift).
+        if appState.settingsListsPluginPage(appState.supportsBotDirectory, capability: BotDirectoryClient.capability) {
+            hermes.append(SettingsHomeRow(.open(.botDirectory), icon: "person.2.badge.key", title: AppLocalization.string("Bot directory"), detail: AppLocalization.string("Who can find what your bots have", table: .settings), identifier: "settings.bot-directory"))
+        }
         groups.append(SettingsHomeGroup(id: "hermes", title: AppLocalization.string("Hermes"), symbol: "gearshape.2", rows: hermes))
         groups.append(SettingsHomeGroup(id: "app", title: AppLocalization.string("App", table: .settings), symbol: "slider.horizontal.3", rows: [
             SettingsHomeRow(.profiles, icon: "person.2.crop.square.stack", title: AppLocalization.string("Profiles"), detail: AppLocalization.string("Rename, reorder, or change profile photos", table: .settings), identifier: "settings.profiles"),
@@ -1397,6 +1403,10 @@ private struct SettingsHome: View {
         // Where the plugin serves Pulse (AppState+Pulse.swift).
         if appState.settingsListsPluginPage(appState.showsPulseSettings, capability: PulseClient.capability) {
             hermes.append(SettingsHomeRow(.open(.pulse), icon: "waveform.path.ecg", title: AppLocalization.string("Pulse (beta)"), detail: AppLocalization.string("What Hermes would bring up on its own", table: .settings), identifier: "settings.pulse"))
+        }
+        // Where the plugin keeps the bot directory (BotDirectory.swift).
+        if appState.settingsListsPluginPage(appState.supportsBotDirectory, capability: BotDirectoryClient.capability) {
+            hermes.append(SettingsHomeRow(.open(.botDirectory), icon: "person.2.badge.key", title: AppLocalization.string("Bot directory"), detail: AppLocalization.string("Who can find what your bots have", table: .settings), identifier: "settings.bot-directory"))
         }
         var device = [
             SettingsHomeRow(.open(.appearance), icon: "circle.lefthalf.filled", title: AppLocalization.string("Appearance"), detail: AppLocalization.string("Theme and interface preferences", table: .settings)),

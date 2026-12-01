@@ -301,38 +301,38 @@ struct MainView: View {
         }
         .sheet(isPresented: $appState.showModelPicker) {
             ModelPickerView()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationBackground(.clear)
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $appState.showContextSheet) {
             ContextSheet()
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(item: $appState.sessionUsageTarget) { session in
             SessionUsageSheet(session: session)
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $appState.showWorkspaceSheet) {
             WorkspaceSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $appState.showGatewaySheet) {
             GatewayDiagnosticsSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $appState.showAgentsSheet) {
             DelegateAgentsSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -340,7 +340,7 @@ struct MainView: View {
             VoiceChatCallTranscriptSheet(call: call)
                 // A saved call's cards were kept by its chat's dashboard.
                 .environment(\.richCardHostDashboard, appState.richCardHostDashboard)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         // "Keep phone awake during voice conversations": hold off auto-lock
@@ -447,7 +447,7 @@ struct MainView: View {
                 if allowed { appState.setLiveVoiceConsent(true, for: mode) }
                 appState.liveVoiceConsentRequest = nil
             }
-            .presentationDetents([.medium, .large])
+            .foldAwareDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $appState.showVoiceSheet, onDismiss: appState.closeVoiceConversation) {
@@ -468,7 +468,7 @@ struct MainView: View {
                 .sheet(item: $appState.classicVoiceCard) { card in
                     LiveVoiceScreenCardSheet(title: card.title, markdown: card.markdown, cards: RichCard.cards(card.cards))
                         .environmentObject(appState)
-                        .presentationDetents([.medium, .large])
+                        .foldAwareDetents([.medium, .large])
                 }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
@@ -587,6 +587,10 @@ struct MainView: View {
             guard id != nil, !useV2Shell || appState.activeRoomSurface != nil else { return }
             appState.showWorkspaceSheet = true
         }
+        // Half open as a laptop, every sheet's medium detent ends under the
+        // crease, keyboard or not (`foldAwareDetents`); outside the sheets
+        // above so they read it too.
+        .measuresFoldSheetLower()
     }
 
     /// An in-app settings link (`conduit://settings/calls` or `/voice`, in a reply):

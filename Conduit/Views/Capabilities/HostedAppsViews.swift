@@ -743,7 +743,7 @@ private struct HostedAccountNameSheet: View {
         .onAppear { name = account?.alias ?? "" }
         .disabled(working)
         .interactiveDismissDisabled(working)
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
     }
 
     private func submit() {

@@ -270,7 +270,7 @@ struct WorkspaceFolderView: View {
                 appState.rememberOpenedWorkspaceFolder(folder, profile: appState.workspaceProfile(far: far), far: far)
                 rootPath = folder
             }
-            .presentationDetents([.medium, .large])
+            .foldAwareDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .environmentObject(appState)
         }

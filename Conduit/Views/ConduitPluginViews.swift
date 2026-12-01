@@ -1107,6 +1107,6 @@ struct NotifierPluginChangesSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
     }
 }

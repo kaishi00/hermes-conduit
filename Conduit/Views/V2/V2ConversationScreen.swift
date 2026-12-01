@@ -959,7 +959,7 @@ struct StripNeedsYou: ViewModifier {
             }
             .sheet(isPresented: $showsList) {
                 NeedsYouSheet(store: appState.needsYou)
-                    .presentationDetents([.medium, .large])
+                    .foldAwareDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .environmentObject(appState)
             }

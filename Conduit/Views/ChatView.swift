@@ -339,7 +339,6 @@ struct ChatView: View {
             // (mockup D); the docks and the composer keep to the bottom.
             if cardInDeckID != nil {
                 foldDeckCard
-                    .frame(maxHeight: foldDeck == nil ? nil : .infinity, alignment: .top)
             }
             // A live call swiped down keeps running; its bar sits here
             // (in V2, not while someone types in the composer). Beside the
@@ -444,6 +443,7 @@ struct ChatView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: foldDeck == nil ? min(deckCardHeight, Self.cardOutOfDeckMaximum) : nil)
+            .frame(maxHeight: foldDeck == nil ? nil : .infinity, alignment: .top)
             .id(id)
             .transition(.opacity)
         }
