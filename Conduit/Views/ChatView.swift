@@ -340,6 +340,12 @@ struct ChatView: View {
             if cardInDeckID != nil {
                 foldDeckCard
             }
+            // In a Bot Chat's deck, its running workstreams, a chip each
+            // (mockup E1); not out of the deck, where the title's work
+            // line and the Work panel have them.
+            if foldDeck != nil, let profile = appState.chatBotChatProfile {
+                ChatDeckWorkRow(work: appState.chatBotWork, profile: profile, farDashboardID: appState.farChatDashboardID)
+            }
             // A live call swiped down keeps running; its bar sits here
             // (in V2, not while someone types in the composer). Beside the
             // list it stays while typing too: the list leaves its own bar

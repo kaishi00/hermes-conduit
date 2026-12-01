@@ -189,6 +189,70 @@ struct BotWorkTitleLine: View {
     }
 }
 
+/// A Bot Chat's running workstreams in the deck under a Duo's laptop
+/// crease (issue 3593, mockup E1): a chip each, which opens its chat, by
+/// the thumbs with the composer. Only work still the bot's or the user's
+/// to finish, and only workstreams, which have a chat to open; the Work
+/// panel keeps the rest.
+struct ChatDeckWorkRow: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject var work: BotWorkStore
+    let profile: String
+    var farDashboardID: UUID? = nil
+
+    static func items(_ snapshot: BotWorkSnapshot?) -> [BotWorkItem] {
+        guard let snapshot, snapshot.isOn else { return [] }
+        let chips = snapshot.items.filter { $0.kind == .workstream && $0.isActive && !$0.sessionID.isEmpty }
+        // What waits on the user first, as the Work panel's Active does.
+        return chips.filter(\.needsYou) + chips.filter { !$0.needsYou }
+    }
+
+    var body: some View {
+        let items = Self.items(work.snapshot(profile))
+        // Always in the deck, at no height while there are no chips, so it
+        // keeps the bot's work read itself: the classic shell's Bot Chat has
+        // no work line or panel to do it, and a workstream started meanwhile
+        // gets its chip.
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items, id: \.ref) { item in
+                    let title = item.shownTitle
+                    Button {
+                        Haptics.light()
+                        appState.openWorkstream(item, profile: profile, in: farDashboardID)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: BotWorkLook.symbol(item))
+                                .foregroundStyle(BotWorkLook.tint(item))
+                                .accessibilityHidden(true)
+                            Text(verbatim: title)
+                                .lineLimit(1)
+                        }
+                        .scaledFont(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: 220)
+                        .background(.thinMaterial, in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: "\(title), \(item.statusText)"))
+                    .accessibilityHint(AppLocalization.string("Open \(item.ref)’s chat", table: .bots))
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        // A horizontal scroll takes the height it's offered: only its chips',
+        // so the waiting card above keeps the deck's room.
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, items.isEmpty ? 0 : 6)
+        .frame(height: items.isEmpty ? 0 : nil)
+        .accessibilityHidden(items.isEmpty)
+        .accessibilityIdentifier("chat.deckWork")
+        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID)
+    }
+}
+
 /// Under a workstream's title: whose work it is and where it stands. It
 /// goes back to the Bot Chat coordinating it.
 struct WorkstreamTitleLine: View {
