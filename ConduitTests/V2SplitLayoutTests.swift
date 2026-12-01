@@ -543,6 +543,18 @@ extension SidebarLayoutTests {
         // Flat, or a sheet with no medium detent: as given.
         XCTAssertEqual(FoldSheetDetents.detents([.medium, .large], lower: nil), [.medium, .large])
         XCTAssertEqual(FoldSheetDetents.detents([.large], lower: 384), [.large])
+        // A sheet that only opens half way: the half under the crease.
+        XCTAssertEqual(FoldSheetDetents.detents([.medium], lower: 384), [.height(384)])
+    }
+
+    func testBotScreenHalfOpenAsALaptopKeepsTheScreenAboveTheCrease() {
+        // The scroll's 16 pt top padding and 12 pt above the crease come off
+        // the room over it; the crease pads the group underneath.
+        let deck = ChatFoldDeck(upper: 455, crease: 41, lower: 384)
+        XCTAssertEqual(BotScreenFoldLayout.screenRoom(deck), 427)
+        XCTAssertEqual(BotScreenFoldLayout.screenRoom(deck) + 16 + 12, deck.upper)
+        // A crease right at the top leaves no negative room.
+        XCTAssertEqual(BotScreenFoldLayout.screenRoom(ChatFoldDeck(upper: 20, crease: 41, lower: 384)), 0)
     }
 
     func testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged() {

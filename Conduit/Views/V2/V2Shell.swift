@@ -819,26 +819,6 @@ struct V2Shell: View {
     /// The open chat's Work or Artifacts panel wants a half of a Duo half
     /// open as a book, the list's (`V2ChatPanelWantsFoldHalfKey`).
     @State private var chatPanelWantsFoldHalf = false
-    /// Half open as a laptop: the window's height under the crease, a
-    /// sheet's medium detent (`foldAwareDetents`); nil otherwise.
-    @State private var foldSheetLower: CGFloat?
-
-    /// The detent that brings a sheet's top just under a laptop's crease,
-    /// from an area the keyboard doesn't shrink, when there's room for a
-    /// sheet's half there. iOS draws a sheet taller than its height detent
-    /// by the bottom safe area and a few points more (`sheetOverhang`, the
-    /// Duo simulator: .height(455) drew its top 41 pt higher), so the
-    /// detent is the room down to the safe area's bottom, less those points.
-    @MainActor
-    static func foldSheetLower(_ proxy: GeometryProxy) -> CGFloat? {
-        let fold = WindowFold.reading(proxy)
-        guard ChatFoldDeck.isLaptop(fold: fold), let fold else { return nil }
-        let lower = (proxy.size.height - fold.frame.maxY - sheetOverhang).rounded(.down)
-        return lower >= ChatFoldDeck.minimumLower ? lower : nil
-    }
-
-    /// What a sheet draws over its height detent besides the bottom safe area.
-    static let sheetOverhang: CGFloat = 8
     @AppStorage(V2SplitLayout.listWidths.key) private var storedListWidth = Double(V2SplitLayout.listWidths.standard)
     /// The list's width while its line is dragged (`ColumnDivider`).
     @State private var draggedListWidth: CGFloat?
@@ -1060,9 +1040,6 @@ struct V2Shell: View {
                                                 fold: fold, setAside: fold != nil && chatPanelWantsFoldHalf)
             let strip = V2StatusStrip(insets: proxy.safeAreaInsets, isPhone: UIDevice.current.userInterfaceIdiom == .phone)
             tabs(split: split, canSplit: canSplit, list: list)
-                // Half open as a laptop, a sheet's medium detent ends
-                // under the crease, keyboard or not (`foldAwareDetents`).
-                .environment(\.foldSheetLower, foldSheetLower)
                 // The bars and the screens' clearance under them read it
                 // from here together, so they change in the same pass.
                 .onChange(of: strip, initial: true) { _, strip in
@@ -1096,15 +1073,6 @@ struct V2Shell: View {
 
     var body: some View {
         sizedTabs
-            .background {
-                GeometryReader { proxy in
-                    Color.clear
-                        .onChange(of: Self.foldSheetLower(proxy), initial: true) { _, lower in
-                            if foldSheetLower != lower { foldSheetLower = lower }
-                        }
-                }
-                .ignoresSafeArea(.keyboard)
-            }
             .callEndingSwitchConfirmation($pendingCallEndingSwitch)
             .onChange(of: conversationVisible, initial: true) { _, visible in
                 // A main window opened by a chat window's Open in Main

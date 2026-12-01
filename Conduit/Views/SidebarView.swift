@@ -508,7 +508,7 @@ struct SessionList: View {
         }
         .sheet(isPresented: $showFilterOrder) {
             SessionFilterOrderSheet()
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -602,7 +602,7 @@ struct SessionList: View {
         }
         .sheet(item: $sessionPendingUsage) { session in
             SessionUsageSheet(session: session)
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -2047,7 +2047,7 @@ private struct ProjectSessionsSheet: View {
         }
         .sheet(item: $sessionPendingUsage) { session in
             SessionUsageSheet(session: session)
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -3208,7 +3208,7 @@ struct RenameSheet: View {
         }
         // Medium, not a fixed height: at accessibility text sizes the field
         // and toolbar must stay reachable.
-        .presentationDetents([.medium])
+        .foldAwareDetents([.medium])
         .presentationDragIndicator(.visible)
         .task {
             // A focus request made while the sheet is still sliding in (over

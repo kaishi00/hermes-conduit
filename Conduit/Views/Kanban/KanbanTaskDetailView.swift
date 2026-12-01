@@ -401,7 +401,7 @@ struct KanbanTaskDetailView: View {
                     Task { await loadDetail(force: true) }
                 }
                     .environment(store)
-                    .presentationDetents([.medium])
+                    .foldAwareDetents([.medium])
             }
             .sheet(isPresented: $showModelSheet) {
                 KanbanModelOverrideSheet(value: $modelOverrideDraft)

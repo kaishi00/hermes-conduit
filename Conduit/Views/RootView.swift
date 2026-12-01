@@ -308,13 +308,13 @@ struct MainView: View {
         }
         .sheet(isPresented: $appState.showContextSheet) {
             ContextSheet()
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(item: $appState.sessionUsageTarget) { session in
             SessionUsageSheet(session: session)
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -587,6 +587,10 @@ struct MainView: View {
             guard id != nil, !useV2Shell || appState.activeRoomSurface != nil else { return }
             appState.showWorkspaceSheet = true
         }
+        // Half open as a laptop, every sheet's medium detent ends under the
+        // crease, keyboard or not (`foldAwareDetents`); outside the sheets
+        // above so they read it too.
+        .measuresFoldSheetLower()
     }
 
     /// An in-app settings link (`conduit://settings/calls` or `/voice`, in a reply):
