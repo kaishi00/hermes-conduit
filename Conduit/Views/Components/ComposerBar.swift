@@ -1575,7 +1575,7 @@ struct ComposerBar: View {
                         ProgressView()
                             .controlSize(.small)
                         Text(AppLocalization.string("Attaching…"))
-                            .font(.footnote)
+                            .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 4)
