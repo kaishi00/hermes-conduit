@@ -234,8 +234,8 @@ private struct FoldSheetLowerKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// A sheet's height that brings its top, and its grabber, to just under
-    /// a laptop's crease: the window's height under the crease. Set by the
+    /// A sheet's height detent that brings its top, and its grabber, to
+    /// just under a laptop's crease (V2Shell.foldSheetLower). Set by the
     /// shell while a Duo is half open as a laptop; nil otherwise, and in a
     /// window the shell doesn't measure.
     var foldSheetLower: CGFloat? {

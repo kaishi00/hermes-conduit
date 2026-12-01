@@ -823,15 +823,22 @@ struct V2Shell: View {
     /// sheet's medium detent (`foldAwareDetents`); nil otherwise.
     @State private var foldSheetLower: CGFloat?
 
-    /// The window's height under a laptop's crease, from an area the
-    /// keyboard doesn't shrink, when there's room for a sheet's half there.
+    /// The detent that brings a sheet's top just under a laptop's crease,
+    /// from an area the keyboard doesn't shrink, when there's room for a
+    /// sheet's half there. iOS draws a sheet taller than its height detent
+    /// by the bottom safe area and a few points more (`sheetOverhang`, the
+    /// Duo simulator: .height(455) drew its top 41 pt higher), so the
+    /// detent is the room down to the safe area's bottom, less those points.
     @MainActor
     static func foldSheetLower(_ proxy: GeometryProxy) -> CGFloat? {
         let fold = WindowFold.reading(proxy)
         guard ChatFoldDeck.isLaptop(fold: fold), let fold else { return nil }
-        let lower = (proxy.size.height + proxy.safeAreaInsets.bottom - fold.frame.maxY).rounded(.down)
+        let lower = (proxy.size.height - fold.frame.maxY - sheetOverhang).rounded(.down)
         return lower >= ChatFoldDeck.minimumLower ? lower : nil
     }
+
+    /// What a sheet draws over its height detent besides the bottom safe area.
+    static let sheetOverhang: CGFloat = 8
     @AppStorage(V2SplitLayout.listWidths.key) private var storedListWidth = Double(V2SplitLayout.listWidths.standard)
     /// The list's width while its line is dragged (`ColumnDivider`).
     @State private var draggedListWidth: CGFloat?
