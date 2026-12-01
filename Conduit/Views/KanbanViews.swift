@@ -1160,9 +1160,11 @@ struct KanbanView: View {
                 // either side of the crease, so at rest none spans it.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 0) {
-                        ForEach(Array(layout.pages(columns).enumerated()), id: \.offset) { _, page in
+                        // Each page is known by its first lane, as the
+                        // ForEach's identity: scrollPosition reads that, so
+                        // a swipe to a page updates scrolledColumn.
+                        ForEach(layout.pages(columns).map(KanbanBookPage.init)) { page in
                             bookPage(page, book: book)
-                                .id(page.leading.first?.name ?? "")
                         }
                     }
                     .scrollTargetLayout()
@@ -1333,10 +1335,7 @@ struct KanbanView: View {
 
     /// One page of the board half open as a book: its leading columns, the
     /// crease, its trailing columns.
-    private func bookPage(
-        _ page: (leading: ArraySlice<KanbanColumn>, trailing: ArraySlice<KanbanColumn>),
-        book: KanbanFoldBoardLayout.Book
-    ) -> some View {
+    private func bookPage(_ page: KanbanBookPage, book: KanbanFoldBoardLayout.Book) -> some View {
         HStack(alignment: .top, spacing: 0) {
             HStack(alignment: .top, spacing: KanbanFoldBoardLayout.spacing) {
                 ForEach(page.leading) { column in
@@ -2585,3 +2584,17 @@ private struct KanbanCardView: View {
 
 // The minimal New Task editor was superseded by KanbanTaskComposerView
 // (Conduit/Views/Kanban/KanbanTaskComposerView.swift) in Kanban V2.
+
+/// One page of the Tasks board half open as a book, known by its first
+/// lane (KanbanFoldBoardLayout.pages).
+struct KanbanBookPage: Identifiable {
+    let id: String
+    let leading: ArraySlice<KanbanColumn>
+    let trailing: ArraySlice<KanbanColumn>
+
+    init(_ page: (leading: ArraySlice<KanbanColumn>, trailing: ArraySlice<KanbanColumn>)) {
+        id = page.leading.first?.name ?? ""
+        leading = page.leading
+        trailing = page.trailing
+    }
+}
