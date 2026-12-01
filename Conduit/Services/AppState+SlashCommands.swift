@@ -56,14 +56,16 @@ extension AppState {
     /// (website/docs/developer-guide/gateway-command-parity.md), minus the
     /// ones `executeSlashCommand` handles. Names and aliases. They stay out
     /// of the suggestions; typed anyway, they go to Hermes, whose refusal
-    /// says what to use instead. The weekly parity check
+    /// says what to use instead. Names Hermes main has retired (`/snapshot`
+    /// for `/backup snapshot`, …) stay: they run nothing there, and the
+    /// released Hermes still refuses them. The weekly parity check
     /// (scripts/check-hermes-slash-parity.py) flags when Hermes' table and
     /// this list drift apart.
     static let slashCommandsWithoutConduitRoute: Set<String> = [
-        "battery", "browser", "config", "copy", "discard",
+        "backup", "battery", "browser", "config", "copy", "discard",
         "export", "focus", "handoff", "hatch", "generate-pet", "history",
         "image", "import", "indicator", "journey", "learning", "memory-graph",
-        "palette", "paste", "pause", "pet", "platform", "plugins", "prompt",
+        "mute", "palette", "paste", "pet", "platform", "plugins", "prompt",
         "compose", "quit", "exit", "redraw", "reload", "restart", "resume", "rewind",
         "save", "sessions", "sethome", "set-home", "skin",
         "snapshot", "snap", "start", "statusbar", "sb", "subscription",

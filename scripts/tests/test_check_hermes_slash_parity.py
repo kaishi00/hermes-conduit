@@ -25,6 +25,11 @@ COMMAND_REGISTRY = [
                subcommands=("search", "pending"),
                desktop_subcommands=("pending",)),
 ]
+
+RETIRED_COMMANDS: dict[str, str] = {
+    "snapshot": "backup snapshot",
+    "set-home": "sethome",
+}
 """
 
 
@@ -36,6 +41,7 @@ class CheckHermesSlashParityTests(unittest.TestCase):
             set(hidden),
             set(native),
             {"fast": set(fast)},
+            check.parse_retired_commands(COMMANDS),
         )
 
     def test_matching_lists_report_nothing(self):
@@ -59,6 +65,15 @@ class CheckHermesSlashParityTests(unittest.TestCase):
             self.assertIn("Hermes offers `/fast auto`", self.drift()[0])
         finally:
             check.ACKNOWLEDGED_WORDS["fast"].add("auto")
+
+    def test_a_hidden_retired_name_is_not_reported(self):
+        self.assertEqual(check.parse_retired_commands(COMMANDS), {"snapshot", "set-home"})
+        self.assertEqual(self.drift(hidden={"agents", "tasks", "snapshot", "set-home"}), [])
+        problems = self.drift(hidden={"agents", "tasks", "battery"})
+        self.assertEqual(problems, ["`/battery` is no longer a Hermes command: drop it from `slashCommandsWithoutConduitRoute`."])
+
+    def test_a_hermes_without_retired_names_has_none(self):
+        self.assertEqual(check.parse_retired_commands(COMMANDS.split("RETIRED_COMMANDS")[0]), set())
 
     def test_registry_reads_subcommands_not_the_desktop_narrowing(self):
         self.assertEqual(check.parse_registry_subcommands(COMMANDS)["skills"], ["search", "pending"])

@@ -10,7 +10,11 @@ AppState+SlashCommands.swift: the commands it runs itself
 (`executeSlashCommand`'s cases) and the ones it hides
 (`slashCommandsWithoutConduitRoute`). This script compares them, plus
 the argument words Conduit sends for /fast, /reasoning and /approvals, with
-a Hermes checkout:
+a Hermes checkout. A name Hermes has retired (its `RETIRED_COMMANDS`) may
+stay hidden: it runs nothing on any surface, and the released Hermes most
+hosts still run may list it as a command it refuses.
+
+
 
     python3 scripts/check-hermes-slash-parity.py --hermes-root ../hermes-agent
 
@@ -73,6 +77,15 @@ def parse_registry_subcommands(text: str) -> dict[str, list[str]]:
     return subs
 
 
+def parse_retired_commands(text: str) -> set[str]:
+    """Hermes' retired names (`RETIRED_COMMANDS`' keys); none on a Hermes
+    from before the table."""
+    match = re.search(r"^RETIRED_COMMANDS[^=]*=\s*\{(.*?)^\}", text, re.MULTILINE | re.DOTALL)
+    if not match:
+        return set()
+    return set(re.findall(r'^\s*"([^"]+)"\s*:', match.group(1), re.MULTILINE))
+
+
 def parse_swift_string_set(text: str, name: str) -> set[str]:
     match = re.search(rf"static let {re.escape(name)}: Set<String> = \[(.*?)\]", text, re.DOTALL)
     if not match:
@@ -125,6 +138,7 @@ def find_drift(
     hidden: set[str],
     native: set[str],
     conduit_words: dict[str, set[str]],
+    retired: set[str] = frozenset(),
 ) -> list[str]:
     problems: list[str] = []
     verdict_of = {name: verdict for names, verdict in parity.values() for name in names}
@@ -142,6 +156,8 @@ def find_drift(
     for name in sorted(hidden):
         verdict = verdict_of.get(name)
         if verdict is None:
+            if name in retired:
+                continue
             problems.append(f"`/{name}` is no longer a Hermes command: drop it from `slashCommandsWithoutConduitRoute`.")
         elif verdict != "refused":
             problems.append(
@@ -175,7 +191,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         parity = parse_parity_table((args.hermes_root / PARITY_DOC).read_text())
-        registry_subs = parse_registry_subcommands((args.hermes_root / COMMANDS_PY).read_text())
+        commands_py = (args.hermes_root / COMMANDS_PY).read_text()
+        registry_subs = parse_registry_subcommands(commands_py)
+        retired = parse_retired_commands(commands_py)
         app_state = (args.repo_root / SLASH_COMMANDS_FILE).read_text()
         picker = (args.repo_root / MODEL_PICKER).read_text()
         hidden = parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute")
@@ -189,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::{error}", file=sys.stderr)
         return 2
 
-    problems = find_drift(parity, registry_subs, hidden, native, conduit_words)
+    problems = find_drift(parity, registry_subs, hidden, native, conduit_words, retired)
     if not problems:
         print(f"OK: {len(parity)} Hermes commands, {len(native)} run by Conduit, {len(hidden)} hidden; words match.")
         return 0
