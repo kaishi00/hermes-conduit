@@ -12,6 +12,8 @@ struct RootView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @State private var isPrimaryWindow = false
 
     var body: some View {
@@ -139,6 +141,21 @@ struct RootView: View {
             }
         } message: { confirmation in
             Text(verbatim: NewChatLinkConfirmation.preview(of: confirmation.text))
+        }
+        // On a Mac the system may not bring chat windows back after a
+        // quit: once connected, the main window opens the kept ones it
+        // didn't, once a launch (issue 931). An iPad brings back the ones
+        // the user kept, and a window swiped away stays away.
+        .task(id: appState.isConnected) {
+            guard isPrimaryWindow, appState.isConnected, supportsMultipleWindows,
+                  ProcessInfo.processInfo.isiOSAppOnMac, !appState.reopenedKeptChatWindows else { return }
+            // The system's own restore first, so a window isn't asked for twice.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled, !appState.reopenedKeptChatWindows else { return }
+            appState.reopenedKeptChatWindows = true
+            for key in appState.chatWindowsToReopen() {
+                openWindow(id: V2ChatWindow.sceneID, value: key)
+            }
         }
         .onChange(of: scenePhase) { _, newPhase in
             // Only the primary window drives the process-wide lifecycle: a

@@ -122,7 +122,7 @@ extension SettingsSearch {
         Card(page: .appearance, title: .key("Sessions bar", .settings), within: [], rows: [.key("Profiles"), .key("Projects"), .key("Pulse"), .key("Artifacts")], choices: [.key("Profiles"): [.key("All"), .key("Current only")]]),
         Card(page: .appearance, title: .key("Chat voice button"), within: [], rows: [.key("Tap")]),
         Card(page: .appearance, title: .key("Project chats"), within: [], rows: [.key("Project chats")], choices: [.key("Project chats"): [.key("Off"), .key("Recent"), .key("All")]]),
-        Card(page: .appearance, title: .key("Layout", .settings), within: [], rows: [.key("Chat list")], choices: [.key("Chat list"): [.key("Beside chat"), .key("Hidden")]]),
+        Card(page: .appearance, title: .key("Layout", .settings), within: [], rows: [.key("Chat list"), .key("Reopen Chat Windows")], choices: [.key("Chat list"): [.key("Beside chat"), .key("Hidden")]]),
         Card(page: .notifications, title: .key("This iPhone", .settings), within: [], rows: []),
         Card(page: .notifications, title: .key("Lock Screen", .settings), within: [], rows: []),
         Card(page: .notifications, title: .key("Badge", .settings), within: [], rows: [.key("App icon badge", .settings)]),

@@ -1013,6 +1013,14 @@ final class AppState: ObservableObject {
     /// Owning dashboard and profile for chat windows holding another
     /// combined dashboard's chat, keyed by the window's scene key.
     @Published var windowChatOwners: [String: FarChatOwner] = [:]
+    /// The chat windows showing their chat now, by scene key, and those
+    /// opening their chat again after a relaunch
+    /// (AppState+ChatWindowRestore.swift, issue 931).
+    var shownChatWindowKeys: Set<String> = []
+    var reopeningChatWindowKeys: Set<String> = []
+    /// A Mac's main window opened the kept chat windows the system didn't
+    /// bring back, once a launch (RootView).
+    var reopenedKeptChatWindows = false
     /// The id each kept chat's events came under last, by its key
     /// (AppState+KeptChatSend.swift): where its next message goes.
     var keptChatEventIDs: [String: String] = [:]
@@ -1959,6 +1967,9 @@ final class AppState: ObservableObject {
     /// recording a step must not re-render every AppState observer in the
     /// middle of the very launch it measures. The sheet reads it when shown.
     var connectionTimeline: ConnectionTimeline?
+    /// The chat socket's drops since launch, under the timeline in
+    /// Diagnostics & logs. Not @Published, like the timeline.
+    var connectionDrops = ConnectionDropHistory()
     /// When the newest screenshot routed or parked was taken: an older one
     /// superseded by it is dropped.
     var newestScreenQuestionAt: Date?
