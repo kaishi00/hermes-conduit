@@ -57,7 +57,7 @@ final class WatchDirectBroker {
     /// A start_job sent again after this phone lost the first one's answer
     /// (Conduit restarted, or the call ended here): Hermes may have the job
     /// already, so it isn't sent twice. Written for the model, not shown.
-    static let jobAlreadySent = ["status": "already_sent", "message": "This job was already sent to Hermes before Conduit on the iPhone lost track of it, so it wasn't sent again. If it started, its result arrives in a Hermes chat. Don't start it again unless the user asks."]
+    static let jobAlreadySent = ["status": "already_sent", "message": "This job was already sent before Conduit on the iPhone lost track of it, so it wasn't sent again. If it started, its result will arrive later as a message. Don't start it again unless the user asks."]
     /// Start_job calls kept in memory for their repeats.
     static let jobCallLimit = 32
     /// How long a token, tool or poll waits for a Hermes connection the

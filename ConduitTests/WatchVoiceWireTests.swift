@@ -572,6 +572,12 @@ extension HermesVoiceGatewayTimeoutTests {
                         .finished(title: "T"), .mayHaveGone(title: "T")] {
             XCTAssertFalse(GeminiLiveToolBridge.followUpResult(outcome)["message"]?.contains("Hermes") ?? true)
         }
+        // The Watch's start_job answers name no worker, as the phone's don't (#3750's review).
+        for answer in [WatchJobAnswer.accepted, WatchDirectBroker.jobAlreadySent] {
+            let message = answer["message"] ?? ""
+            XCTAssertFalse(message.isEmpty || message.contains("Hermes"), message)
+        }
+        XCTAssertTrue(WatchJobAnswer.accepted["message"]?.hasPrefix("The job is starting.") == true)
         for result in [
             ["job_id": "watch-1", "title": "T", "status": "started", "message": "The job is starting."],
             ["title": "T", "status": "not_started", "error": "model not configured"],
