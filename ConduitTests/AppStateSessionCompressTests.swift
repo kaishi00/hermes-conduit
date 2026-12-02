@@ -2705,8 +2705,15 @@ final class AppStateSessionCompressTests: XCTestCase {
             recorder.recordSlashExec(command: command)
             return .object([:])
         }
-        operations.reloadMCP = { _, _, _, _ in throw RpcError(code: -32601, message: "Method not found") }
-        operations.reloadSkills = { _, _ in throw RpcError(code: -32601, message: "Method not found") }
+        var nativeTries: [String] = []
+        operations.reloadMCP = { _, _, _, _ in
+            nativeTries.append("mcp")
+            throw RpcError(code: -32601, message: "Method not found")
+        }
+        operations.reloadSkills = { _, _ in
+            nativeTries.append("skills")
+            throw RpcError(code: -32601, message: "Method not found")
+        }
         let harness = makeHarness(lifecycleOperations: operations)
         installComposerClient(in: harness)
         let origin = session("composer-origin")
@@ -2718,7 +2725,12 @@ final class AppStateSessionCompressTests: XCTestCase {
         _ = await harness.appState.submitComposer(text: "/reload mcp")
         _ = await harness.appState.submitComposer(text: "/reload skills")
 
-        XCTAssertEqual(recorder.slashExecCount, 4, "Both spellings fall back to slash.exec")
+        XCTAssertEqual(nativeTries, ["mcp", "skills", "mcp", "skills"], "Each spelling tries the RPC first")
+        XCTAssertEqual(
+            recorder.slashExecCommands,
+            ["reload-mcp", "reload-skills", "reload mcp", "reload skills"],
+            "Then falls back to slash.exec as typed"
+        )
     }
 
     func testRefusedCommandShowsHermesHintNotAFailure() async throws {
