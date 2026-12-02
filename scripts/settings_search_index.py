@@ -163,8 +163,9 @@ class Source:
 def read_views(root: str):
     """{struct name: (source, body start, body end)} for every View struct."""
     structs = {}
-    # Voice's own cards (Microphone and output) live beside its code.
-    for dirpath, _dirs, files in (w for d in (VIEWS, os.path.join("Conduit", "Voice")) for w in os.walk(os.path.join(root, d))):
+    # Voice's own cards (Microphone and output) live beside its code, and
+    # CarPlay & Watch's Apple Watch card beside the Watch's.
+    for dirpath, _dirs, files in (w for d in (VIEWS, os.path.join("Conduit", "Voice"), os.path.join("Conduit", "Watch")) for w in os.walk(os.path.join(root, d))):
         for name in sorted(files):
             if not name.endswith(".swift") or name == os.path.basename(OUTPUT):
                 continue

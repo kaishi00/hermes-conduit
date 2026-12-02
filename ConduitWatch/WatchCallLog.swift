@@ -4,7 +4,7 @@
 //
 //  The Watch side of the call log: every event is a JSON line kept on the
 //  Watch and also sent to the iPhone (queued, so it arrives even when the
-//  iPhone isn't reachable right now), where Voice settings > Apple Watch
+//  iPhone isn't reachable right now), where Settings > CarPlay & Watch > Apple Watch
 //  can share it for a support question. Kept to its newest megabyte.
 //  Lines go to the iPhone in batches (WatchCallLogBatch), kept in a file
 //  of their own until sent, so a batch outlives the app. While they
