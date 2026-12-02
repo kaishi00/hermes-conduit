@@ -94,8 +94,13 @@ struct HermesUpdateSection: View {
     }
 
     private var updatedElsewhere: Bool {
-        if case .checked(let check) = state { return check.updatedElsewhere != nil }
-        return false
+        switch state {
+        case .checked(let check): return check.updatedElsewhere != nil
+        // A check read again on opening the page keeps the last one's answer,
+        // so Check for Updates doesn't flash in and out meanwhile.
+        case .checking: return lastCheck?.updatedElsewhere != nil
+        default: return false
+        }
     }
 
     private var confirmMessage: String {
