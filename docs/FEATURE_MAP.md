@@ -5545,7 +5545,7 @@ trycua's cua-driver.
 
 **Siblings:** the plugin's tool and its description (`conduit_user_computer`:
 computer_use's actions plus launch_app and a computer name; type and key in the
-background, delivery_mode and focus_app's raise_window to raise the window) and its results (the driver's verdict on each input action:
+background, delivery_mode and focus_app's raise_window, the bot's ways to ask for the window in front) and its results (the driver's verdict on each input action:
 effect, route, delivery, escalation, hint; a screenshot with numbered elements,
 and errors that tell the bot what to say: offline, which computer, denied,
 stopped, off) · the line each main-chat turn gets while a computer is online, naming it and the tool, not `computer_use` (`pc_control_tool.note`, notifier #1133) · the plugin's routes the desktop polls (`GET /pc/next`,
@@ -5592,7 +5592,7 @@ reaches the phone's notification, and the Watch shows it as one)
 - One chat controlling two computers at once shows only the first on the phone's line, and Stop stops that one.
 - Background typing isn't yet tested on a real Windows or Mac host against the Notepad tab case or Excel's grid; the bot relies on the verdict and a capture to fall back to foreground.
 
-**Checked:** 2026-12-02, #3762 (desktop issue 1092: typing in the background on the Mac and Windows, and the driver's verdict passed to the bot, desktop#1094, notifier #1267); 2026-12-02, #3730 (the desktop's Control from Hermes sits on Settings > Browser & this computer, desktop#1062; no behavior change); 2026-11-30, #3606 with notifier #1187 (notifier issue 1167: an action is queued under the queue's lock, so Stop can't miss one queued as it's pressed); 2026-11-28, #3460 (#3448's review: only a turn starting writes the chat's count); 2026-11-28, #3448 (the phone's Stop counts each chat's turns on their own); 2026-11-28, #3446 (Stop and a poll taking the same action, and an answer read at once, notifier#1126; the phone's Stop counts only in its turn, issue 3424; the desktop's allow list per dashboard and the Hermes named in its ask, desktop#740; before: #3432); 2026-11-27, #3432 (the per-turn line naming the user's computer, notifier #1133; before: #3422, #3416, notifier #1128, desktop#699, desktop#702)
+**Checked:** 2026-12-02, #3772 (wording of the Siblings line); 2026-12-02, #3762 (desktop issue 1092: typing in the background on the Mac and Windows, and the driver's verdict passed to the bot, desktop#1094, notifier #1267); 2026-12-02, #3730 (the desktop's Control from Hermes sits on Settings > Browser & this computer, desktop#1062; no behavior change); 2026-11-30, #3606 with notifier #1187 (notifier issue 1167: an action is queued under the queue's lock, so Stop can't miss one queued as it's pressed); 2026-11-28, #3460 (#3448's review: only a turn starting writes the chat's count); 2026-11-28, #3448 (the phone's Stop counts each chat's turns on their own); 2026-11-28, #3446 (Stop and a poll taking the same action, and an answer read at once, notifier#1126; the phone's Stop counts only in its turn, issue 3424; the desktop's allow list per dashboard and the Hermes named in its ask, desktop#740; before: #3432); 2026-11-27, #3432 (the per-turn line naming the user's computer, notifier #1133; before: #3422, #3416, notifier #1128, desktop#699, desktop#702)
 
 ## Composer Return key
 
