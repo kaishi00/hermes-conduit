@@ -736,7 +736,7 @@ struct BotRosterView: View {
                 }
                 .padding(.top, 14)
                 if let restSections {
-                    categorizedGrid(restSections, mixed: mixed, shown: shown, step: BotsHomePinnedBand.restStep, among: band.rest.map(\.id))
+                    categorizedGrid(restSections, mixed: mixed, shown: shown, step: BotsHomePinnedBand.restStep)
                         .padding(.top, 12)
                 } else {
                     BotsHomeBandLabel(text: AppLocalization.string("All bots", table: .bots))
@@ -768,8 +768,7 @@ struct BotRosterView: View {
         _ sections: [BotCategorySection<CombinedBotsHomeItem>],
         mixed: Bool,
         shown: [String],
-        step: BotPortraitStep? = nil,
-        among: [String]? = nil
+        step: BotPortraitStep? = nil
     ) -> some View {
         let names = sections.compactMap(\.name)
         VStack(alignment: .leading, spacing: 4) {
@@ -778,10 +777,11 @@ struct BotRosterView: View {
                 if !isFolded(section) {
                     if !section.items.isEmpty {
                         if mixed {
-                            // Its own heading's bots: a VoiceOver step
-                            // never lands on a bot another heading draws.
+                            // Its own heading's bots (under the band, the
+                            // unpinned ones it left): a VoiceOver step never
+                            // lands on a bot another heading draws.
                             mixedGrid(section.items, shown: shown, filing: section, step: step,
-                                      among: BotsHomePinnedBand.line(section.items.map(\.id), within: among))
+                                      among: section.items.map(\.id))
                         } else {
                             BotPortraitGrid(bots: section.items.map(\.bot), onDropAtEnd: { dragged in
                                 dropAfterCategory(dragged, section: section)

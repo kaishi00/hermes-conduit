@@ -2046,11 +2046,22 @@ final class GroupChatSessionSafetyTests: XCTestCase {
 
     /// Issue 3702: a room import is tied to the dashboard and room it began
     /// in, so another dashboard's room of the same id never takes it.
-    func testARoomImportTargetIsTheDashboardAndTheRoom() {
+    func testARoomImportLandsOnlyInItsRoomWhileItsComposerIsShown() {
         let a = UUID(), b = UUID()
         let here = GroupRoomComposer.importTarget(AppState.GroupRoomSurface(dashboardID: a, room: room()))
         XCTAssertEqual(here, GroupRoomComposer.importTarget(AppState.GroupRoomSurface(dashboardID: a, room: room(name: "Renamed"))))
         XCTAssertNotEqual(here, GroupRoomComposer.importTarget(AppState.GroupRoomSurface(dashboardID: b, room: room())))
         XCTAssertNotEqual(here, GroupRoomComposer.importTarget(nil))
+
+        // Where a finished import lands: the same room with its composer on
+        // screen (the camera's cover counts as shown) keeps the files; a
+        // replaced composer, a room left, or another dashboard's room of the
+        // same id drops them.
+        let open = AppState.GroupRoomSurface(dashboardID: a, room: room())
+        XCTAssertTrue(GroupRoomComposer.importLands(target: here, active: open, composerShown: true))
+        XCTAssertFalse(GroupRoomComposer.importLands(target: here, active: open, composerShown: false))
+        XCTAssertFalse(GroupRoomComposer.importLands(target: here, active: nil, composerShown: true))
+        XCTAssertFalse(GroupRoomComposer.importLands(
+            target: here, active: AppState.GroupRoomSurface(dashboardID: b, room: room()), composerShown: true))
     }
 }
