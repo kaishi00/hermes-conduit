@@ -375,6 +375,9 @@ struct V2ConversationScreen: View {
                     .onChange(of: appState.botChatComingOverAnother) { _, coming in
                         if coming != nil { workPanelOpen = false }
                     }
+                    // A workstream's Back beside the list: the Bot Chat it
+                    // went to is known as one (issue 3771).
+                    .onChange(of: appState.chatBotChatProfile) { _, _ in reopenWorkPanelIfReturning() }
             }
         }
         // A file path tapped in a reply: the Folder tab beside the chat, or
@@ -414,7 +417,6 @@ struct V2ConversationScreen: View {
             workPanelOpen = false
             reopenWorkPanelIfReturning()
         }
-        .onChange(of: appState.chatBotChatProfile) { _, _ in reopenWorkPanelIfReturning() }
         .onPreferenceChange(V2ComposerExpandedKey.self) { expanded in
             composerExpanded = expanded
         }
