@@ -535,6 +535,64 @@ struct PulseLayout: Equatable {
     var isCaughtUp: Bool { open.isEmpty && briefs.allSatisfy { $0.isHandled && !$0.isSummary } }
 }
 
+/// A filter on the Pulse screen (desktop issue 1060): the cards under one
+/// heading, with a status card in trouble under Warning or Failing apart
+/// from its heading's. A brief counts once, as Morning brief: the cards it
+/// brought show in its block.
+struct PulseFilter: Equatable, Identifiable {
+    let key: String
+    let title: String
+    var count: Int
+    /// A status card's state, drawn in its colour.
+    let tone: PulseLook.State?
+
+    var id: String { key }
+
+    /// The filter a card falls under.
+    static func of(_ card: PulseCard) -> PulseFilter {
+        if !card.isProposal, case .status(_, let state)? = card.look?.body, state != .ok {
+            let title = state == .warn ? AppLocalization.string("Warning") : AppLocalization.string("Failing", table: .pulse)
+            return PulseFilter(key: "status:\(state.rawValue)", title: title, count: 1, tone: state)
+        }
+        // Keyed by kind and topic, not the words, which change with the language.
+        return PulseFilter(key: card.isNoticed ? "topic:\(card.topic)" : "kind:\(card.kind)", title: card.heading, count: 1, tone: nil)
+    }
+
+    /// The filters for what's up, in the order their first card comes (the
+    /// briefs first, as they show), each with its count; none while
+    /// everything shares one.
+    static func filters(_ layout: PulseLayout) -> [PulseFilter] {
+        var found: [PulseFilter] = []
+        for card in layout.briefs.map(\.card) + layout.open {
+            let filter = of(card)
+            if let at = found.firstIndex(where: { $0.key == filter.key }) {
+                found[at].count += 1
+            } else {
+                found.append(filter)
+            }
+        }
+        return found.count > 1 ? found : []
+    }
+}
+
+/// Where each card goes in Pulse's columns on a wide window (desktop issue
+/// 1060): in their order, each into the shortest column so far (the left one
+/// on a tie), so the newest stay at the top and no column runs long.
+enum PulseColumns {
+    /// The width from which the screen lays its cards across the window.
+    static let minWidth: CGFloat = 900
+
+    static func pack(_ heights: [CGFloat], count: Int, spacing: CGFloat) -> [Int] {
+        var used = Array(repeating: CGFloat(0), count: max(1, count))
+        return heights.map { height in
+            var at = 0
+            for column in used.indices.dropFirst() where used[column] < used[at] - 0.5 { at = column }
+            used[at] += height + spacing
+            return at
+        }
+    }
+}
+
 /// A kind's loudness on the ladder, loudest first.
 enum PulseLevel: String, CaseIterable, Identifiable {
     case push, screen, brief, off
