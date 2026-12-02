@@ -936,6 +936,7 @@ extension AppState {
         // Its own task: a slow plugin read must not hold up live status.
         Task { [weak self] in await self?.refreshDesktopViewsIfDue() }
         Task { [weak self] in await self?.refreshLastVisibleIfNeeded() }
+        Task { [weak self] in await self?.refreshLatestPreviewsIfNeeded() }
         // The other combined dashboards' rows, through their kept connections.
         if sceneIsInView { Task { [weak self] in await self?.refreshFarLiveSessionStatusesIfDue() } }
         guard sceneIsInView, let client, isConnected else { return false }

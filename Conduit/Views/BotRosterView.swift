@@ -2360,6 +2360,8 @@ private struct BotRosterRow: View {
         .accessibilityValue(Text(accessibilityValue))
         .accessibilityHint(Text(AppLocalization.string("Opens this bot's chat.", table: .bots)))
         .v2SelectedTrait(selection)
+        // Its Bot Chat's newest message, read again as the chat moves (issue 3717).
+        .task(id: bot.canonicalSession) { await appState.refreshBotChatLatestPreview(bot) }
         .contextMenu {
             BotRosterMenu(bot: bot, canManage: canManage, canDelete: canDelete, rooms: rooms,
                           canStartGroup: canStartGroup, actions: actions, categoryMenu: categoryMenu)
@@ -2393,10 +2395,12 @@ private struct BotRosterRow: View {
         .chat(isActive: appState.activeBotChatProfile == bot.name, beside: openBeside, faintAlone: false)
     }
 
-    /// The Bot Chat's preview, else the description, else the canonical chat's
-    /// literal title (a wire identity, never localized). Never another chat's
-    /// preview (a cron run, a workstream): the row opens the Bot Chat.
+    /// The Bot Chat's newest message (issue 3717), else its first prompt,
+    /// else the description, else the canonical chat's literal title (a wire
+    /// identity, never localized). Never another chat's preview (a cron run,
+    /// a workstream): the row opens the Bot Chat.
     private var subtitleString: String {
+        if let latest = appState.botChatLatestPreviewLine(bot) { return latest }
         let detail = bot.profileDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         let preview = bot.canonicalSession?.preview?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

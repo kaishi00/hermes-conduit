@@ -883,6 +883,22 @@ final class AppState: ObservableObject {
         get { shownRuntime.lastVisibleFailureLogged }
         set { shownRuntime.lastVisibleFailureLogged = newValue }
     }
+    var chatLatestPreviews: ChatLatestPreviews {
+        get { shownRuntime.chatLatestPreviews }
+        set { shownRuntime.chatLatestPreviews = newValue }
+    }
+    var latestPreviewsInFlight: Set<String> {
+        get { shownRuntime.latestPreviewsInFlight }
+        set { shownRuntime.latestPreviewsInFlight = newValue }
+    }
+    var latestPreviewsFailedAt: [String: Date] {
+        get { shownRuntime.latestPreviewsFailedAt }
+        set { shownRuntime.latestPreviewsFailedAt = newValue }
+    }
+    var latestPreviewsFailureLogged: Bool {
+        get { shownRuntime.latestPreviewsFailureLogged }
+        set { shownRuntime.latestPreviewsFailureLogged = newValue }
+    }
     var desktopViewsCursor: [String: TimeInterval] {
         get { shownRuntime.desktopViewsCursor }
         set { shownRuntime.desktopViewsCursor = newValue }

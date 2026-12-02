@@ -367,6 +367,14 @@ final class DashboardRuntime: ObservableObject {
     /// ask has been logged since one went through.
     var lastVisibleAskedAt: [String: Date] = [:]
     var lastVisibleFailureLogged: Bool = false
+    /// Each listed chat's newest shown message for the Chats list's second
+    /// line (issue 3717), the profiles with a read in flight, when a read
+    /// last failed, and whether a failure has been logged since one went
+    /// through (`AppState+ChatPreviews.swift`).
+    @Published var chatLatestPreviews = ChatLatestPreviews()
+    var latestPreviewsInFlight: Set<String> = []
+    var latestPreviewsFailedAt: [String: Date] = [:]
+    var latestPreviewsFailureLogged: Bool = false
     /// The Bot Chats left this run, by dashboard and bot (`keepBotChatCopy`).
     var keptBotChatCopies: [String: AppState.KeptBotChatCopy] = [:]
     /// The last chats left after Load earlier brought in older rows, newest
