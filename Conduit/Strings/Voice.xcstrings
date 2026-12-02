@@ -51461,84 +51461,84 @@
         }
       }
     },
-    "Used only for this service. A key your OpenAI speech uses stays as it is." : {
+    "Used only for this service. Going back to OpenAI takes it out." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nur für diesen Dienst. Ein Schlüssel, den deine OpenAI-Sprachausgabe nutzt, bleibt, wie er ist."
+            "value" : "Nur für diesen Dienst. Wenn du wieder zu OpenAI wechselst, wird er entfernt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se usa solo para este servicio. La clave que usa tu voz de OpenAI no cambia."
+            "value" : "Se usa solo para este servicio. Se quita al volver a OpenAI."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Utilisée uniquement pour ce service. Une clé utilisée par votre voix OpenAI reste inchangée."
+            "value" : "Utilisée uniquement pour ce service. Elle est retirée si vous revenez à OpenAI."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hanya dipakai untuk layanan ini. Kunci yang dipakai suara OpenAI Anda tetap seperti semula."
+            "value" : "Hanya dipakai untuk layanan ini. Kunci ini dihapus saat Anda kembali ke OpenAI."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usata solo per questo servizio. La chiave usata dalla voce OpenAI resta com'è."
+            "value" : "Usata solo per questo servizio. Viene tolta quando torni a OpenAI."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このサービスにだけ使います。OpenAI の音声で使うキーはそのままです。"
+            "value" : "このサービスにだけ使います。OpenAI に戻すと削除されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 서비스에만 사용됩니다. OpenAI 음성에 쓰는 키는 그대로 유지됩니다."
+            "value" : "이 서비스에만 사용됩니다. OpenAI로 돌아가면 삭제됩니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Używany tylko dla tej usługi. Klucz używany przez głos OpenAI pozostaje bez zmian."
+            "value" : "Używany tylko dla tej usługi. Zostaje usunięty po powrocie do OpenAI."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usada só para este serviço. A chave que sua voz da OpenAI usa continua como está."
+            "value" : "Usada só para este serviço. É removida quando você volta para a OpenAI."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Используется только для этого сервиса. Ключ, который использует голос OpenAI, не меняется."
+            "value" : "Используется только для этого сервиса. Удаляется при возврате к OpenAI."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yalnızca bu hizmet için kullanılır. OpenAI sesinizin kullandığı anahtar olduğu gibi kalır."
+            "value" : "Yalnızca bu hizmet için kullanılır. OpenAI'ye döndüğünüzde kaldırılır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅用于此服务。OpenAI 语音使用的密钥保持不变。"
+            "value" : "仅用于此服务。切换回 OpenAI 时会将其移除。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "僅用於此服務。OpenAI 語音使用的金鑰保持不變。"
+            "value" : "僅用於此服務。切換回 OpenAI 時會將其移除。"
           }
         }
       }

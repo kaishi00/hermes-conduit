@@ -1285,8 +1285,10 @@ struct VoiceSettingsView: View {
         }
     }
 
-    /// The keys only the service uses: its address, its rate and its key.
-    static let compatibleOnlyKeys = ["tts.openai.base_url", "tts.openai.pcm_sample_rate", "tts.openai.api_key"]
+    /// The keys only the service uses: its key, its rate and its address.
+    /// The key goes first, so a leave that stops partway never leaves the
+    /// service's key behind for OpenAI's own API.
+    static let compatibleOnlyKeys = ["tts.openai.api_key", "tts.openai.pcm_sample_rate", "tts.openai.base_url"]
 
     /// Takes the service's address, rate and key out, so OpenAI speech is
     /// OpenAI's own again: its API, its 24 kHz and the profile's OpenAI key.
@@ -1429,8 +1431,16 @@ struct VoiceSettingsView: View {
                 return
             }
             if let rate = compatiblePreset(forAddress: address)?.sampleRate {
-                _ = await service.save(value: rate, for: "tts.openai.pcm_sample_rate")
-                values["tts.openai.pcm_sample_rate"] = service.snapshot.values["tts.openai.pcm_sample_rate"]
+                let rateKey = "tts.openai.pcm_sample_rate"
+                let rateSaved = await service.save(value: rate, for: rateKey)
+                values[rateKey] = service.snapshot.values[rateKey]
+                // Without its rate the service would play too fast or too
+                // slow, so OpenAI speech isn't picked; Save tries again.
+                guard rateSaved else {
+                    savingField = nil
+                    voiceServerSaveError = service.errorMessage ?? AppLocalization.string("Could not save \(rateKey).")
+                    return
+                }
             }
             savingField = nil
             voiceServerDraft = nil
@@ -1535,7 +1545,7 @@ struct VoiceSettingsView: View {
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("voice.compatible.key")
             HStack {
-                Text(AppLocalization.string("Used only for this service. A key your OpenAI speech uses stays as it is.", table: .voice))
+                Text(AppLocalization.string("Used only for this service. Going back to OpenAI takes it out.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
