@@ -123,10 +123,21 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
                 canonicalSession: nil, lastActive: nil
             )
         }
-        let last = SessionReference(kind: .bot, scopeProfile: "atlas", botName: "atlas", botLabel: "Atlas", sessionID: "bc", isUnverified: false)
-        XCTAssertTrue(AppState.offersLastBotChat(of: last, roster: [profile("atlas", hidden: false), profile("nova", hidden: true)]))
-        XCTAssertTrue(AppState.offersLastBotChat(of: last, roster: []))
-        XCTAssertFalse(AppState.offersLastBotChat(of: last, roster: [profile("atlas", hidden: true)]))
+        XCTAssertTrue(AppState.offersLastChat(botName: "atlas", roster: [profile("atlas", hidden: false), profile("nova", hidden: true)]))
+        XCTAssertTrue(AppState.offersLastChat(botName: "atlas", roster: []))
+        XCTAssertFalse(AppState.offersLastChat(botName: "atlas", roster: [profile("atlas", hidden: true)]))
+        // A chat that isn't a Bot Chat is always offered.
+        XCTAssertTrue(AppState.offersLastChat(botName: nil, roster: [profile("atlas", hidden: true)]))
+        // Another combined dashboard's record drops a hidden bot's last chat too.
+        let hiddenLast = WidgetConversationReference(kind: .bot, scopeProfile: "atlas", botName: "atlas", botLabel: "Atlas",
+                                                     sessionID: "bc", isUnverified: false)
+        let id = WidgetWorkspaceID(dashboardID: dashboardA, profile: "default")
+        let before = WidgetWorkspaceSnapshot(id: id, dashboardLabel: "A", profileLabel: "Default", lastConversation: hiddenLast,
+                                             choices: [], recency: 1)
+        let rebuilt = AppState.combinedWidgetWorkspaces(
+            dashboardID: dashboardA, dashboardLabel: "A", profiles: ["default"], sessions: [],
+            bots: [profile("atlas", hidden: true)], botsProfile: "default", previous: [id: before])
+        XCTAssertNil(rebuilt.first?.lastConversation)
     }
 
     func testBotReferenceRoundTripPreservesOwnerAndEvidence() throws {

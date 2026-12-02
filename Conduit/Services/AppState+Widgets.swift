@@ -31,7 +31,7 @@ extension AppState {
         let lastReference = chatResumeWidgetReference(for: activeProfile).flatMap { reference in
             let value = Self.widgetReference(from: reference)
             // A bot hidden since is neither the last chat nor a choice.
-            return Self.isWidgetSafe(value) && Self.offersLastBotChat(of: reference, roster: botRoster) ? reference : nil
+            return Self.isWidgetSafe(value) && Self.offersLastChat(botName: reference.botName, roster: botRoster) ? reference : nil
         }
         var choices = activeProfileSessions.compactMap { session -> WidgetConversationChoice? in
             guard !session.isArchived,
@@ -209,7 +209,7 @@ extension AppState {
                 id: id,
                 dashboardLabel: dashboardLabel,
                 profileLabel: profileLabel,
-                lastConversation: before?.lastConversation,
+                lastConversation: before?.lastConversation.flatMap { offersLastChat(botName: $0.botName, roster: roster) ? $0 : nil },
                 choices: choices,
                 recency: choices.map(\.recency).max() ?? 0
             )
@@ -261,8 +261,9 @@ extension AppState {
 
     /// The last chat is offered unless it's the Bot Chat of a bot hidden
     /// since, as the roster's own choices skip a hidden bot.
-    static func offersLastBotChat(of reference: SessionReference, roster: [BotProfile]) -> Bool {
-        !roster.contains { $0.name == reference.botName && $0.isHiddenByMeta }
+    static func offersLastChat(botName: String?, roster: [BotProfile]) -> Bool {
+        guard let botName else { return true }
+        return !roster.contains { $0.name == botName && $0.isHiddenByMeta }
     }
 
     func chatResumeWidgetReference(for profile: String) -> SessionReference? {
