@@ -9801,7 +9801,7 @@ and the page title · the legacy Settings sheet (Gateway, under Connection) ·
 the chat's Gateway sheet · Diagnostics & logs, pushed from the page, and its
 sheet from the sign-in screen (first launch and the saved dashboards list) ·
 README.md (Cloudflare Access) · the notifier's support page · the website's
-setup page (setup/index.html in hermes-conduit-website) · the Hermes section (done, #2364: the host's version, whether it's behind and what's new, Check for Updates and Update Hermes, Hermes Desktop's updater) · the plugin update (not needed: the plugin's own notice and update) · Pair a Computer (its own entry, Pairing a computer)
+setup page (setup/index.html in hermes-conduit-website) · the Hermes section (done, #2364: the host's version, whether it's behind and what's new, Check for Updates and Update Hermes, Hermes Desktop's updater) · the plugin update (not needed: the plugin's own notice and update) · the notifier for the updated-elsewhere note (not needed: the plugin already reports how Hermes is installed, #3756) · Pair a Computer (its own entry, Pairing a computer)
 
 **Desktop app:** partly: the hosts are in the title bar and sign-in; Settings has the Hermes version, Check for Updates, Update Hermes and Restart Gateway, whose drain step names what it waits on and offers Restart Now (`desktop/src/renderer/src/components/HostActions.tsx`, `desktop/src/renderer/src/state/hostActions.ts`, desktop#191; Restart Now, `desktop/src/renderer/src/components/GatewayWait.tsx`, desktop#375), and while an update started there has Hermes away, the connection banner follows its step and says when Hermes didn't come back (desktop#196). A container or commit build shows the same calm note with Copy (desktop#1087).
 
