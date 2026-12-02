@@ -1116,9 +1116,10 @@ extension AppState {
     }
 
     /// A chat change that didn't happen says so over the Chats list and the
-    /// open chat. `errorMessage` shows only while the composer is locked or
-    /// the connection needs repair, so a refused archive or delete used to
-    /// look like the tap did nothing.
+    /// open chat. `errorMessage` shows under the composer, which isn't on
+    /// screen from the Chats list where these changes start, so a refused
+    /// archive, delete or move used to look like the tap did nothing. The
+    /// drawer shell doesn't draw this notice yet (all chat changes alike).
     func showSessionMutationNotice(_ message: String) {
         showNotice(message, systemImage: "exclamationmark.triangle.fill")
     }

@@ -2043,4 +2043,14 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         await appState.refreshTalkingRoomsIfDue(every: .seconds(12))
         XCTAssertEqual(box.asked.count, AppState.talkingRoomsRead)
     }
+
+    /// Issue 3702: a room import is tied to the dashboard and room it began
+    /// in, so another dashboard's room of the same id never takes it.
+    func testARoomImportTargetIsTheDashboardAndTheRoom() {
+        let a = UUID(), b = UUID()
+        let here = GroupRoomComposer.importTarget(AppState.GroupRoomSurface(dashboardID: a, room: room()))
+        XCTAssertEqual(here, GroupRoomComposer.importTarget(AppState.GroupRoomSurface(dashboardID: a, room: room(name: "Renamed"))))
+        XCTAssertNotEqual(here, GroupRoomComposer.importTarget(AppState.GroupRoomSurface(dashboardID: b, room: room())))
+        XCTAssertNotEqual(here, GroupRoomComposer.importTarget(nil))
+    }
 }

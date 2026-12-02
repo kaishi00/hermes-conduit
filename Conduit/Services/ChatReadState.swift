@@ -299,7 +299,19 @@ struct ChatReadState: Equatable {
             if let count = session.messageCount {
                 if counts[id] == nil {
                     counts[id] = count
-                } else if let seenAt = seenPendingRefresh[key] {
+                } else if let seen = counts[id], count < seen,
+                          ledger.seenTimes[profile]?[id] != nil, session.lastActivityAt != nil {
+                    // Rows left the chat (an undo, retry or edit rewinds it,
+                    // issue 3629): the seen count follows it down, so a reply
+                    // that brings the count back to where it was still shows.
+                    // A listing that under-reported and recovers is kept read
+                    // by the host's last shown row (`lastVisible`), which the
+                    // seen time and the activity time let it ask for.
+                    counts[id] = count
+                }
+                // Not an else: a rewind still owes Hermes the pending
+                // acknowledgement below when its activity is old enough.
+                if let seenAt = seenPendingRefresh[key] {
                     // Without a timestamp a newer reply can't be ruled out:
                     // leave it unread rather than swallow it.
                     let activityIsNewer = session.lastActivityAt.map {

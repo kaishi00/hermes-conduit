@@ -362,15 +362,17 @@ extension AppState {
     /// Moves a conversation into `project` by re-homing its workspace at the
     /// project's root folder (`session.workspace.move`). Hermes derives
     /// project membership from the session's folder, so the project tree is
-    /// reloaded afterwards instead of patched locally.
+    /// reloaded afterwards instead of patched locally. A refusal or failure
+    /// shows as a notice over the Chats list, like Rename, Archive, Delete
+    /// and Export, since the move usually starts from a row with no chat open.
     @discardableResult
     func moveSession(_ session: SessionSummary, to project: ProjectSummary) async -> Bool {
         if sessionMutationID != nil {
-            errorMessage = AppLocalization.string("Wait for the current conversation change to finish, then try again.")
+            showSessionMutationNotice(AppLocalization.string("Wait for the current conversation change to finish, then try again."))
             return false
         }
         guard client != nil, isConnected else {
-            errorMessage = AppLocalization.string("Reconnect to Hermes to move this conversation.")
+            showSessionMutationNotice(AppLocalization.string("Reconnect to Hermes to move this conversation."))
             return false
         }
         guard let client,
@@ -380,7 +382,7 @@ extension AppState {
               let path = project.primaryPath?.trimmingCharacters(in: .whitespacesAndNewlines),
               !path.isEmpty,
               sessionBelongsToProfile(session, profile: activeProfile) else {
-            errorMessage = AppLocalization.string("This conversation can't be moved to \(project.title).")
+            showSessionMutationNotice(AppLocalization.string("This conversation can't be moved to \(project.title)."))
             return false
         }
 
@@ -401,9 +403,9 @@ extension AppState {
                 // The project tree still works on this gateway; only the
                 // move is missing, so hide the action instead of projects.
                 workspaceMoveUnsupportedClient = client
-                errorMessage = AppLocalization.string("Update Hermes to move conversations between projects.")
+                showSessionMutationNotice(AppLocalization.string("Update Hermes to move conversations between projects."))
             } else {
-                errorMessage = AppLocalization.string("Could not move this conversation to \(project.title): \(UserFacingError.message(for: error))")
+                showSessionMutationNotice(AppLocalization.string("Could not move this conversation to \(project.title): \(UserFacingError.message(for: error))"))
             }
             return false
         }
