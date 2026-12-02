@@ -671,12 +671,12 @@ final class ChatReadStateTests: XCTestCase {
         state.observe([seen], profile: profile, now: t0)
         state.markSeen(seen, profile: profile, at: t0)
         let rewound = row("bot", count: 42, lastActivityAt: t0.timeIntervalSince1970 + 10)
-        state.observe([rewound], profile: profile, now: t0)
+        state.observe([rewound], profile: profile, followsRewinds: true, now: t0)
         XCTAssertEqual(state.ledger.seenCounts[profile]?["bot"], 42, "the seen count follows the rewind down")
         XCTAssertFalse(state.isUnread(rewound, profile: profile, now: t0))
         let repliedAt = t0.timeIntervalSince1970 + 60
         let replied = row("bot", count: 45, lastActivityAt: repliedAt)
-        state.observe([replied], profile: profile, now: t0)
+        state.observe([replied], profile: profile, followsRewinds: true, now: t0)
         XCTAssertTrue(state.isUnread(replied, profile: profile, now: t0), "the reply after the rewind is unread")
         state.recordLastVisible(["bot": .init(count: 45, at: repliedAt, activity: repliedAt)], profile: profile)
         XCTAssertTrue(state.isUnread(replied, profile: profile, now: t0))
@@ -687,7 +687,7 @@ final class ChatReadStateTests: XCTestCase {
         other.observe([seen], profile: profile, now: t0)
         other.markSeen(seen, profile: profile, at: t0)
         let acknowledged = other.observe([row("bot", count: 42, lastActivityAt: t0.timeIntervalSince1970 - 300)],
-                                         profile: profile, now: t0)
+                                         profile: profile, followsRewinds: true, now: t0)
         XCTAssertEqual(acknowledged, ["bot"], "a rewind still hands back the pending seen acknowledgement")
         let recovered = row("bot", count: 45, lastActivityAt: t0.timeIntervalSince1970 - 300)
         other.recordLastVisible(["bot": .init(count: 45, at: t0.timeIntervalSince1970 - 300,
@@ -696,18 +696,19 @@ final class ChatReadStateTests: XCTestCase {
 
         // A host that can't say what the chat last showed (or another
         // profile's list) keeps the seen count: a recovered listing stays read.
+        // Left out, followsRewinds is off.
         var unanswered = ChatReadState()
         unanswered.observe([seen], profile: profile, now: t0)
         unanswered.markSeen(seen, profile: profile, at: t0)
         unanswered.observe([row("bot", count: 42, lastActivityAt: t0.timeIntervalSince1970 - 300)],
-                           profile: profile, followsRewinds: false, now: t0)
-        XCTAssertEqual(unanswered.ledger.seenCounts[profile]?["bot"], 45)
+                           profile: profile, now: t0)
+        XCTAssertEqual(unanswered.ledger.seenCounts[profile]?["bot"], 45, "the default keeps the seen count")
         XCTAssertFalse(unanswered.isUnread(recovered, profile: profile, now: t0))
 
         // Never seen here (no seen time): the count isn't lowered.
         var seeded = ChatReadState()
         seeded.observe([row("x", count: 45, lastActivityAt: 100)], profile: profile, now: t0)
-        seeded.observe([row("x", count: 42, lastActivityAt: 200)], profile: profile, now: t0)
+        seeded.observe([row("x", count: 42, lastActivityAt: 200)], profile: profile, followsRewinds: true, now: t0)
         XCTAssertEqual(seeded.ledger.seenCounts[profile]?["x"], 45)
     }
 

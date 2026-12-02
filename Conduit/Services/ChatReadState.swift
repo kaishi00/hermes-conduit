@@ -287,14 +287,15 @@ struct ChatReadState: Equatable {
     /// here (it landed before they left the chat). Hermes flags such a row
     /// unread on its own, since its activity postdates the read watermark
     /// written when the chat opened, so the caller clears that flag.
-    @discardableResult
     ///
     /// `followsRewinds`: a listed count below the seen one lowers it (a
     /// rewind took rows back, issue 3629), so a reply that regrows it shows.
     /// Only where the host's last shown row can be asked for this profile:
     /// a listing that under-reported and recovers is told from a new reply
-    /// by that answer alone, so without it the seen count stays put.
-    mutating func observe(_ sessions: [SessionSummary], profile: String, followsRewinds: Bool = true,
+    /// by that answer alone, so without it the seen count stays put. Off
+    /// unless the caller says so, so a new caller can't light false dots.
+    @discardableResult
+    mutating func observe(_ sessions: [SessionSummary], profile: String, followsRewinds: Bool = false,
                           now: Date = Date()) -> Set<String> {
         var seenThrough = Set<String>()
         var counts = ledger.seenCounts[profile] ?? [:]
