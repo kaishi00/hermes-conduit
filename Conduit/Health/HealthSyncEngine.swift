@@ -217,6 +217,9 @@ final class HealthSyncEngine: ObservableObject {
     /// Apple Health woke Conduit with new data while a pass had only just
     /// run: the next pass, for any reason, runs without waiting its turn.
     var changesWaiting = false
+    /// The most JSON a part goes with before it is halved
+    /// (`HealthSyncLimits.maxBatchBytes`; a test's is smaller).
+    var maxBatchBytes = HealthSyncLimits.maxBatchBytes
     private var turnOffs = 0
     /// The state file couldn't be read at launch; nothing runs until it can.
     private var stateUnread = false
@@ -659,7 +662,7 @@ private struct Session {
     private func sendFitted(_ part: HealthBatch) async throws -> Set<String> {
         let plaintext = try JSONSerialization.data(withJSONObject: part.json(), options: [.sortedKeys])
         let halves = part.halves()
-        if plaintext.count > HealthSyncLimits.maxBatchBytes, halves.count > 1 {
+        if plaintext.count > engine.maxBatchBytes, halves.count > 1 {
             return try await sendEach(halves)
         }
         do {

@@ -698,6 +698,39 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(ids(host.batches), ids(full.batches), "Nothing lost or sent twice")
     }
 
+    /// A part whose JSON is over the cap is halved before it goes, down to
+    /// parts under it, and the host never refuses one (notifier issue 1250).
+    func testAPartOverTheByteCapIsHalvedBeforeItGoes() async {
+        let full = FakeHealthHost()
+        _ = await makeHealthEngine(source: FakeHealthSource()).sync(preferences: healthPreferences(history: .days30),
+                                                                    deadline: .distantFuture, request: full.handle)
+        let host = FakeHealthHost()
+        let engine = makeHealthEngine(source: FakeHealthSource())
+        engine.maxBatchBytes = 1_500
+        let outcome = await engine.sync(preferences: healthPreferences(history: .days30), deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(outcome, .synced)
+        XCTAssertNil(engine.state.pause)
+        XCTAssertGreaterThan(host.batches.count, full.batches.count, "Halved before posting")
+        let sizes = host.batches.map { (try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]).count) ?? 0 }
+        for (batch, size) in zip(host.batches, sizes) where size > 1_500 {
+            // Only a part that can't be halved goes over the cap.
+            XCTAssertEqual(((batch["windows"] as? [Any])?.count ?? 0) + ((batch["events"] as? [Any])?.count ?? 0)
+                           + ((batch["deleted"] as? [Any])?.count ?? 0), 1)
+        }
+        XCTAssertEqual(engine.state.backfillCursor, engine.state.historyStart, "All 30 days are in")
+    }
+
+    /// Windows with no buckets still split, so a 413 on a part of them halves it.
+    func testEmptyWindowsCanBeHalved() {
+        var batch = HealthBatch(computedAt: date("2026-10-13T12:00:00Z"), deviceName: "iPhone", timeZone: Self.healthCalendar.timeZone,
+                                categories: [.activity], detailed: [])
+        batch.windows = (0..<4).map { _ in
+            HealthWindow(metric: "steps", grain: .hour, unit: "count", from: date("2026-10-13T00:00:00Z"),
+                         to: date("2026-10-14T00:00:00Z"), buckets: [])
+        }
+        XCTAssertEqual(batch.halves().map(\.windows.count), [2, 2])
+    }
+
     func testBatchHalvesKeepWindowsWholeAndStopAtOne() {
         var batch = HealthBatch(computedAt: date("2026-10-13T12:00:00Z"), deviceName: "iPhone", timeZone: Self.healthCalendar.timeZone,
                                 categories: [.activity], detailed: [])
