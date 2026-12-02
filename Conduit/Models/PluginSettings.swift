@@ -2,7 +2,7 @@
 //  PluginSettings.swift
 //  Conduit
 //
-//  A plugin's own settings, as a plugin's page in Settings > Capabilities >
+//  A plugin's own settings, as a plugin's page in Settings > Skills & tools >
 //  Plugins edits them: the fields its manifest's `config_schema` declares,
 //  which Hermes lists with each plugin (`plugins.manage` `list`, the row's
 //  `settings_schema`) and writes with `plugins.manage` `settings`. A secret

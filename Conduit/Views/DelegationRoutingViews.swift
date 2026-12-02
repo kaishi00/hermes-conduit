@@ -207,7 +207,7 @@ struct DelegationRoutingSettings: View {
         }
         if DelegationRouting.pluginModes.contains(where: { !routing.isAvailable($0) }) {
             Label {
-                Text("Model routes and Profile routes come from the Advanced Delegation plugin. Install it or turn it on in Capabilities > Plugins.")
+                Text("Model routes and Profile routes come from the Advanced Delegation plugin. Install it or turn it on in Skills & tools > Plugins.")
                     .scaledFont(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {

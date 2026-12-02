@@ -3,7 +3,7 @@
 //  Conduit
 //
 //  Conduit for desktop, offered from the phone (OtherAppOffer.swift):
-//  Settings > About > Conduit for desktop, and the one-time card under the
+//  Settings > Help & privacy > Conduit for desktop, and the one-time card under the
 //  last chat in Chats.
 //
 
@@ -15,7 +15,7 @@ enum ConduitDesktopText {
     static var shareLink: String { AppLocalization.string("Send the Link to Your Computer", table: .settings) }
 }
 
-/// Settings > About > Conduit for desktop: what it is, whether it has used
+/// Settings > Help & privacy > Conduit for desktop: what it is, whether it has used
 /// this Hermes, its download link to share, and Pair a Computer.
 @MainActor
 struct ConduitDesktopSettingsDetail: View {

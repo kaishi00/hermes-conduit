@@ -1233,9 +1233,9 @@ struct ModelPickerView: View {
 
     private var yoloHelpText: String {
         if globalYoloFloor {
-            return AppLocalization.string("Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Workspace & safety.", table: .settings)
+            return AppLocalization.string("Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Approvals & safety.", table: .settings)
         }
-        return AppLocalization.string("YOLO automatically approves tool actions for this conversation only. Set the profile default in Workspace & safety.", table: .settings)
+        return AppLocalization.string("YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.", table: .settings)
     }
 
     private var visibleProviders: [ProviderInfo] {

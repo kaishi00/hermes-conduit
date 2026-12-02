@@ -809,7 +809,7 @@ struct SettingsView: View {
             }
         case .workspace:
             ProfileConfigSettingsPage(
-                title: AppLocalization.string("Workspace & safety", table: .settings),
+                title: AppLocalization.string("Approvals & safety", table: .settings),
                 subtitle: AppLocalization.string("Working defaults and safeguards for this profile.", table: .settings),
                 fields: [],
                 load: loadProfileSettings,
@@ -1309,8 +1309,8 @@ private struct SettingsHome: View {
             SettingsHomeRow(.open(.model), icon: "cpu", title: AppLocalization.string("Models & providers", table: .settings), detail: AppLocalization.string("Default model, reasoning, and providers", table: .settings)),
             SettingsHomeRow(.open(.profile), icon: "person.crop.circle", title: AppLocalization.string("Edit profile", table: .settings), detail: AppLocalization.string("Profile-specific preferences", table: .settings)),
             SettingsHomeRow(.open(.memory), icon: "brain.head.profile", title: AppLocalization.string("Memory & delegation", table: .settings), detail: AppLocalization.string("Memory, compression, and child agents", table: .settings)),
-            SettingsHomeRow(.open(.capabilities), icon: "puzzlepiece.extension", title: AppLocalization.string("Capabilities"), detail: AppLocalization.string("Skills, tools, connectors, and plugins", table: .settings)),
-            SettingsHomeRow(.open(.workspace), icon: "checkmark.shield", title: AppLocalization.string("Workspace & safety", table: .settings), detail: AppLocalization.string("Working directory, approvals, and privacy", table: .settings)),
+            SettingsHomeRow(.open(.capabilities), icon: "puzzlepiece.extension", title: AppLocalization.string("Skills & tools"), detail: AppLocalization.string("Skills, tools, connectors, and plugins", table: .settings), identifier: "settings.skills-tools"),
+            SettingsHomeRow(.open(.workspace), icon: "checkmark.shield", title: AppLocalization.string("Approvals & safety", table: .settings), detail: AppLocalization.string("Working directory, approvals, and privacy", table: .settings)),
             SettingsHomeRow(.open(.credentialVault), icon: "key", title: AppLocalization.string("Passwords & logins"), detail: AppLocalization.string("Logins, cards and password managers Hermes signs in with", table: .settings), identifier: "settings.vault"),
             SettingsHomeRow(.open(.advanced), icon: "wrench.and.screwdriver", title: AppLocalization.string("Advanced"), detail: AppLocalization.string("Turn limits, terminal, and tool output", table: .settings)),
         ]
@@ -1356,7 +1356,7 @@ private struct SettingsHome: View {
             SettingsHomeRow(.connectionSetup, icon: "checkmark.circle", title: AppLocalization.string("Connection Setup"), detail: AppLocalization.string("Test, troubleshoot, or change your connection", table: .settings), identifier: "settings.connection-setup"),
             SettingsHomeRow(.open(.conduitPlugin), icon: "puzzlepiece.extension", title: AppLocalization.string("Conduit plugin"), detail: NotifierPluginSummary.detail(appState.notifierPlugin, update: appState.activeNotifierPluginUpdate), identifier: "settings.conduit-plugin"),
             SettingsHomeRow(.open(.usage), icon: "chart.bar", title: AppLocalization.string("Usage", table: .settings), detail: AppLocalization.string("Tokens, cost, and provider quota", table: .settings), identifier: "settings.usage"),
-            SettingsHomeRow(.open(.about), icon: "shield", title: AppLocalization.string("About & privacy"), detail: AppLocalization.string("App information and data handling", table: .settings)),
+            SettingsHomeRow(.open(.about), icon: "shield", title: AppLocalization.string("Help & privacy"), detail: AppLocalization.string("App information and data handling", table: .settings)),
             SettingsHomeRow(.open(.conduitDesktop), icon: "desktopcomputer", title: ConduitDesktopText.title, detail: ConduitDesktopText.platforms, identifier: "settings.conduit-desktop"),
         ]))
         return groups
@@ -5191,7 +5191,7 @@ private struct AboutSettingsDetail: View {
                 Text("Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Milim.")
                     .scaledFont(.footnote).foregroundStyle(.secondary)
             }
-        }.navigationTitle("About & privacy")
+        }.navigationTitle("Help & privacy")
     }
 
     private var deleteSavedChatsButton: some View {

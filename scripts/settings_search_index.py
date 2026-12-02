@@ -17,7 +17,7 @@ than kept by hand, so the index can't drift from the pages:
   choices its picker offers where they're written out (Theme's Dark, Light,
   System); choices built from data (a provider list) aren't read.
 
-The config pages (Workspace & safety, Memory, Advanced, Models' Speed &
+The config pages (Approvals & safety, Memory, Advanced, Models' Speed &
 limits) are built from data and index themselves at runtime, and a title
 that isn't a literal string (a page drawn from Hermes' own list) isn't
 indexed. Home's rows are read at runtime from home itself.

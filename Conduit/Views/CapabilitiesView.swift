@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings > Capabilities, as Hermes Desktop's: Skills, Tools, Connectors
+/// Settings > Skills & tools, as Hermes Desktop's: Skills, Tools, Connectors
 /// and Plugins, each its own tab. Scoped to the active Hermes profile. Skills
 /// and toolsets still load through AppState (the Board's skill picker reads
 /// them too); connectors, plugins and the catalogs live in `CapabilitiesStore`.
@@ -72,7 +72,7 @@ struct CapabilitiesView: View {
         }
         // The other settings pages' backdrop and small title.
         .background { SettingsBackdrop() }
-        .navigationTitle("Capabilities")
+        .navigationTitle("Skills & tools")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .onAppear(perform: configure)
@@ -258,7 +258,7 @@ struct CapabilitiesView: View {
     }
 
     private var tabPicker: some View {
-        Picker(AppLocalization.string("Capabilities"), selection: $tabRaw) {
+        Picker(AppLocalization.string("Skills & tools"), selection: $tabRaw) {
             ForEach(CapabilitiesTab.allCases) { tab in
                 Text(verbatim: tab.title).tag(tab.rawValue)
             }

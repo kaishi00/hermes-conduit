@@ -2,7 +2,7 @@
 //  CapabilityConnectorsTab.swift
 //  Conduit
 //
-//  Settings > Capabilities > Connectors, as Hermes Desktop's Connectors
+//  Settings > Skills & tools > Connectors, as Hermes Desktop's Connectors
 //  tab: the apps signed in through Nous Portal at the top
 //  (HostedAppsViews.swift), then the MCP servers on the host: the ones
 //  that are on (tested live, broken ones first), the catalog's servers to

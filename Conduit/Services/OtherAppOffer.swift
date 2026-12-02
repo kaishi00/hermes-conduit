@@ -9,7 +9,7 @@
 //  Chats shows a card once, under the last chat, only where no Conduit for
 //  desktop has used the host and this phone never paired a computer, after
 //  Conduit has been used on three days; sharing its link or closing it
-//  retires it for good. Settings > About > Conduit for desktop is there at
+//  retires it for good. Settings > Help & privacy > Conduit for desktop is there at
 //  any time.
 //
 

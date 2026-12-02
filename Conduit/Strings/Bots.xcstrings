@@ -1231,88 +1231,6 @@
         }
       }
     },
-    "The backend and model Hermes makes pictures with, as in Capabilities > Tools." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Backend und Modell, mit dem Hermes Bilder erstellt, wie unter Fähigkeiten > Tools."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El backend y el modelo con los que Hermes crea imágenes, como en Capacidades > Herramientas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le backend et le modèle avec lesquels Hermes crée des images, comme dans Capacités > Outils."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Backend dan model yang dipakai Hermes untuk membuat gambar, seperti di Kemampuan > Alat."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il backend e il modello con cui Hermes crea immagini, come in Funzionalità > Strumenti."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes が画像を作るバックエンドとモデル（機能 > ツールと同じ）。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes가 그림을 만드는 백엔드와 모델입니다. 기능 > 도구와 같습니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Backend i model, którymi Hermes tworzy obrazy, jak w Możliwości > Narzędzia."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O backend e o modelo com que o Hermes cria imagens, como em Recursos > Ferramentas."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Бэкенд и модель, которыми Hermes создаёт изображения, как в «Возможности > Инструменты»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes’in resim yaptığı arka uç ve model, Yetenekler > Araçlar’daki gibi."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 生成图片所用的后端和模型，与“能力 > 工具”中相同。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 產生圖片所用的後端和模型，與「功能 > 工具」中相同。"
-          }
-        }
-      }
-    },
     "Tool steps between skill reviews" : {
       "localizations" : {
         "de" : {
@@ -55939,6 +55857,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的其他機器人將找不到「%1$@」。%2$@ 仍保留它，可以再次登記。"
+          }
+        }
+      }
+    },
+    "The backend and model Hermes makes pictures with, as in Skills & tools > Tools." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Backend und Modell, mit dem Hermes Bilder erstellt, wie unter Skills & Tools > Tools."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El backend y el modelo con los que Hermes crea imágenes, como en Habilidades y herramientas > Herramientas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le backend et le modèle avec lesquels Hermes crée des images, comme dans Compétences et outils > Outils."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backend dan model yang dipakai Hermes untuk membuat gambar, seperti di Skill & alat > Alat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il backend e il modello con cui Hermes crea immagini, come in Skill e strumenti > Strumenti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes が画像を作るバックエンドとモデル（スキルとツール > ツールと同じ）。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 그림을 만드는 백엔드와 모델입니다. 스킬 및 도구 > 도구와 같습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backend i model, którymi Hermes tworzy obrazy, jak w Umiejętności i narzędzia > Narzędzia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O backend e o modelo com que o Hermes cria imagens, como em Habilidades e ferramentas > Ferramentas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Бэкенд и модель, которыми Hermes создаёт изображения, как в «Навыки и инструменты > Инструменты»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes’in resim yaptığı arka uç ve model, Beceriler ve araçlar > Araçlar’daki gibi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 生成图片所用的后端和模型，与“技能与工具 > 工具”中相同。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 產生圖片所用的後端和模型，與「技能與工具 > 工具」中相同。"
           }
         }
       }

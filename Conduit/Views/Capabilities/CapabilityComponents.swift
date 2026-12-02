@@ -2,7 +2,7 @@
 //  CapabilityComponents.swift
 //  Conduit
 //
-//  The pieces Settings > Capabilities' four tabs share: a named section
+//  The pieces Settings > Skills & tools' four tabs share: a named section
 //  over a card of rows (as the other V2 settings pages), a row with its
 //  glyph, pills and count, and a small pill.
 //

@@ -2,7 +2,7 @@
 //  PluginCatalogViews.swift
 //  Conduit
 //
-//  Settings > Capabilities > Plugins' catalog, as Hermes Desktop's plugin
+//  Settings > Skills & tools > Plugins' catalog, as Hermes Desktop's plugin
 //  catalog browses it: a shelf of featured plugins with their pictures,
 //  Browse All with the catalog's tiers (official, verified, community),
 //  categories and a search, and a plugin's page with its pictures, what it
