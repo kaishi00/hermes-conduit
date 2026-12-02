@@ -3908,7 +3908,7 @@ needed: no model settings) · the text that describes it (the row's caption,
 the notifier's README section) · Screens that open on their last answer (done:
 the kept models answer and pick)
 
-**Desktop app:** has it: a toolset's page in Skills & tools > Tools with its backends, keys and Model, and Settings > Models' Image generation row (`desktop/src/renderer/src/components/ToolsetPage.tsx`, desktop#571).
+**Desktop app:** has it: a toolset's page in Skills & tools > Tools with its backends, keys and Model, and Settings > Models & providers' Image generation row (`desktop/src/renderer/src/components/ToolsetPage.tsx`, desktop#571).
 
 **Code**
 - Page: `Conduit/Views/Capabilities/CapabilityToolsTab.swift` (CapabilityToolsetDetailPage's modelSection, modelRow, loadModels and choose(_ model:); CapabilityToolsetRoute; ImageGenerationSettingsSection), wired in `Conduit/Views/AuxiliaryViews.swift` (the `.model` page's trailing section)
@@ -4856,7 +4856,7 @@ catalog, the accounts' names and the rules, never a sign-in) · README and docs 
 and panel and a workstream's bar (done: they open on the bot's kept list; see
 Bot workstreams)
 
-**Desktop app:** partly: model pickers open on the catalog kept from this host's last answer while they ask again (`desktop/src/renderer/src/state/modelCatalog.ts`, desktop#91), and bot faces and page previews are kept for the run. Usage (the numbers and quotas), Capabilities' Skills, Tools and Connectors, the Models page's helper models, Pulse settings and memory, and the config pages (Approvals & safety, Advanced, with their schema keys) open on Hermes' last answer, kept per dashboard and route across launches with credentials left out by the phone's rules, then read again; a sign-out takes them and Edit Connection moves them (`desktop/src/renderer/src/state/keptAnswers.ts`, desktop#162). Plugins (installed per profile, the catalog once per dashboard), the Providers section (which providers are connected and how, never a key, its rows opening once Hermes answers) and Passwords & logins (the sources and the items' metadata) do too (desktop#163). Artifacts (each chat set's list without a search, and the saved ones), the Tasks board (across launches, written only when it changes) and the Files panel's top folder do too (desktop#168). The live voice modes' status lines on Voice settings (Gemini Live, Qwen Live, Grok Live and GPT-Live, GPT-Live's per billing) open on what their last check said, kept as the line shown with Grok's sign-in kind under another name (`desktop/src/renderer/src/state/useKeptStatus.ts`); Connectors' Apps opens on the catalog, the accounts' names and the rules, never a sign-in, and a switch flipped before Hermes answers waits for that read (`desktop/src/renderer/src/state/useHostedApps.ts`); Edit Bot shows the kept personality, model, skills, tools and MCP servers, changed only once Hermes answers (desktop#174). The speech server's settings, Local Live's settings and Hermes call settings still read afresh: the phone opens Speech to text's speech server and Local's fast model on their last status, kept without the server's key.
+**Desktop app:** partly: model pickers open on the catalog kept from this host's last answer while they ask again (`desktop/src/renderer/src/state/modelCatalog.ts`, desktop#91), and bot faces and page previews are kept for the run. Usage (the numbers and quotas), Skills & tools' Skills, Tools and Connectors, the Models & providers page's helper models, Pulse settings and memory, and the config pages (Approvals & safety, Advanced, with their schema keys) open on Hermes' last answer, kept per dashboard and route across launches with credentials left out by the phone's rules, then read again; a sign-out takes them and Edit Connection moves them (`desktop/src/renderer/src/state/keptAnswers.ts`, desktop#162). Plugins (installed per profile, the catalog once per dashboard), the Providers section (which providers are connected and how, never a key, its rows opening once Hermes answers) and Passwords & logins (the sources and the items' metadata) do too (desktop#163). Artifacts (each chat set's list without a search, and the saved ones), the Tasks board (across launches, written only when it changes) and the Files panel's top folder do too (desktop#168). The live voice modes' status lines on Voice settings (Gemini Live, Qwen Live, Grok Live and GPT-Live, GPT-Live's per billing) open on what their last check said, kept as the line shown with Grok's sign-in kind under another name (`desktop/src/renderer/src/state/useKeptStatus.ts`); Connectors' Apps opens on the catalog, the accounts' names and the rules, never a sign-in, and a switch flipped before Hermes answers waits for that read (`desktop/src/renderer/src/state/useHostedApps.ts`); Edit Bot shows the kept personality, model, skills, tools and MCP servers, changed only once Hermes answers (desktop#174). The speech server's settings, Local Live's settings and Hermes call settings still read afresh: the phone opens Speech to text's speech server and Local's fast model on their last status, kept without the server's key.
 
 **Code**
 - Store: `Conduit/Services/OfflineChatCache.swift` (keptAnswer, recordAnswer, which takes the credentials out and puts the answer in memory on the store's queue, then writes it, withoutCredentials and withoutUnparsedURLCredentials, trimKeptAnswersLocked, removeKeptAnswers, readKeptAnswersAhead from prefetch's answers, forgetMemory; lastOpenedRoutePrefix, whose answers keep the newest maxLastOpenedAnswers per scope through removeOldestFiles, as the held rows do, and removeLastOpenedAnswers, which takes a deleted chat's by the session ids its route names (sessionIDs(namedIn:)); KeptAnswers, how Voice settings, Capabilities, the Tasks board, Artifacts and the Folder tab reach them)
@@ -6487,7 +6487,7 @@ connector's key on its page (Edit Bot's MCP keys stay on `mcp.servers.set_api_ke
 captions ("Changes apply to new sessions."; the editor's footers) ·
 README.md's Capabilities line
 
-**Desktop app:** has it: skill and tool switches in Capabilities (`desktop/src/renderer/src/components/CapabilitiesPage.tsx`, desktop#24).
+**Desktop app:** has it: skill and tool switches in Skills & tools (`desktop/src/renderer/src/components/CapabilitiesPage.tsx`, desktop#24).
 
 **Code**
 - Installed lists and switches: `Conduit/Services/AppState+Capabilities.swift` (loadCapabilities, toggleSkill, toggleToolset, keepFlip, showKeptCapabilities, currentCapabilitiesOwner, capabilitiesAreCurrent, capabilityRowsAreCurrent, retireCapabilitySnapshot), `Conduit/Services/BotState.swift` (capabilitiesAreKept, capabilityLoadGeneration, capabilitiesOwner: the bot on screen's, which AppState forwards), `Conduit/Services/AppState+HelperModels.swift` (canChangeCapabilities), `Conduit/Services/CapabilityLoadPolicy.swift` (CapabilitySnapshotOwner, CapabilityDetailScope, CapabilityLoadPolicy), `Conduit/Services/CapabilityToggleWrites.swift` (Outcome's taken)
@@ -6785,7 +6785,7 @@ task composer and on a task's page) · Delegate fallback models (done: the
 Fallback models editor, #1979) · Subagent routing's route sheet (done: with
 no models yet it says so, and keeps a route's own provider and model, #1979)
 
-**Desktop app:** has it (desktop#91): the model panel, a bot's and a new bot's model, Settings > Models, the delegate model and fallback models open on the catalog kept from the host's last answer, picked and saved only once Hermes answers, and say "Could not load models." with Try Again or "No models are available from this gateway." (`desktop/src/renderer/src/state/modelCatalog.ts`, `desktop/src/renderer/src/components/ModelCatalogNote.tsx`).
+**Desktop app:** has it (desktop#91): the model panel, a bot's and a new bot's model, Settings > Models & providers, the delegate model and fallback models open on the catalog kept from the host's last answer, picked and saved only once Hermes answers, and say "Could not load models." with Try Again or "No models are available from this gateway." (`desktop/src/renderer/src/state/modelCatalog.ts`, `desktop/src/renderer/src/components/ModelCatalogNote.tsx`).
 
 **Code**
 - The rule: `Conduit/Views/ModelPickerView.swift` (ModelCatalogState, KeptModelCatalog, and the model sheet's catalogStateRows, quickPicksSection, modelSection, searchResultsSection, catalogFailedRow, modelRowsLocked, loadModels), `Conduit/Services/HermesClient.swift` (modelOptionsAnswer: an answer that isn't one is a failed read)
@@ -6827,7 +6827,7 @@ Fallback models editor's read again, #1979) · Subagent routing's route sheet
 (not needed: it picks from the catalog the section reads each time it loads)
 · Text (not needed: no README, docs or Settings caption describes the lists)
 
-**Desktop app:** has it (desktop#91, desktop#154): every model picker reads again 4 s after it opens, quietly on the Model page's editors, and every one has Refresh models: the model panel, a bot's Model section, Settings > Models, Fallback and Delegate fallback models, the Delegate model, a scheduled job's model and New Bot (`desktop/src/renderer/src/state/modelCatalog.ts`, `desktop/src/renderer/src/components/ModelCatalogNote.tsx`).
+**Desktop app:** has it (desktop#91, desktop#154): every model picker reads again 4 s after it opens, quietly on the Model page's editors, and every one has Refresh models: the model panel, a bot's Model section, Settings > Models & providers, Fallback and Delegate fallback models, the Delegate model, a scheduled job's model and New Bot (`desktop/src/renderer/src/state/modelCatalog.ts`, `desktop/src/renderer/src/components/ModelCatalogNote.tsx`).
 
 **Code**
 - The read again and Refresh models: `Conduit/Views/ModelPickerView.swift` (ModelCatalogSettle, RefreshModelsButton, the model sheet's loadModels and refreshModelsButton), `Conduit/Services/HermesClient.swift` (modelOptionsAnswer's refresh), `Conduit/Services/AppState+HelperModels.swift` (loadModelProviders' refresh)
@@ -7585,7 +7585,7 @@ Notifications and control list and the Settings captions (done) · Helper
 models (their own entry; their pickers read Hermes' catalog as they open) ·
 Profile config saves (the key order, a profile setting)
 
-**Desktop app:** has it: providers and keys in Settings > Models (`desktop/src/renderer/src/components/ProvidersSection.tsx`, desktop#26).
+**Desktop app:** has it: providers and keys in Settings > Models & providers (`desktop/src/renderer/src/components/ProvidersSection.tsx`, desktop#26).
 
 **Code**
 - Service: `Conduit/Services/ProviderSettings.swift` (ProviderEntry and its KeyAccess states, its Settings, keysInUse and signInsInUse, ProviderCatalog.entries, credentialCounts and summary, ProviderSettingsService: share, unshare, override, useShared, removeRows, removeCopies, sign-ins and endpoints)
@@ -7662,7 +7662,7 @@ no longer puts the chat's helpers on hold for ten minutes, and Hermes'
 instead; the chat's warning row on the phone and the desktop shows Hermes'
 text as it comes, not needed)
 
-**Desktop app:** has it: helper models in Settings > Models (`desktop/src/renderer/src/components/ModelsPage.tsx`, desktop#24); Group router named and listed only for the default profile (`desktop/src/renderer/src/state/helperModels.ts`, desktop#193).
+**Desktop app:** has it: helper models in Settings > Models & providers (`desktop/src/renderer/src/components/ModelsPage.tsx`, desktop#24); Group router named and listed only for the default profile (`desktop/src/renderer/src/state/helperModels.ts`, desktop#193).
 
 **Code**
 - Model: `Conduit/Views/HelperModelViews.swift` (HelperModelSlot with onOff and its Intervals, defaultProfileOnly, HelperModelsSettingsSection, HelperModelsPage, HelperModelPage, HelperModelSwitchModel, HelperModelSwitchState (the switch's reads, saves, drafts and errors, issue 2912) and its section), `Conduit/Views/GeminiLiveViews.swift` (VoiceReplyModelSetting with its task, providerOnly, baseURL and endpointHost, HelperModelSaveResult, VoiceReplyModelPicks' confirmAsked, chosen and endpointCaption, VoiceJobModelSettingsSection.providerDefaultTitle, VoiceReplyModelPicks' shown, VoiceReplyModelSettingsSection's helper and pickersWait), `Conduit/Views/Components/ModifierHost.swift` (keeps the section's reads running while it shows nothing)
@@ -10924,7 +10924,7 @@ Rooms: a linked person's post opens a thread of its own on the home
 routes each (notifier #579) · a reply from the room's Reply button,
 sent in the thread it answers
 
-**Desktop app:** has it: Group Settings with Who answers, routing captions, the choosing line and Continue (desktop#71, `desktop/src/renderer/src/components/RoomSettings.tsx`); the router's model under Pick who answers automatically, Change opening Settings > Models on the default profile (desktop#193).
+**Desktop app:** has it: Group Settings with Who answers, routing captions, the choosing line and Continue (desktop#71, `desktop/src/renderer/src/components/RoomSettings.tsx`); the router's model under Pick who answers automatically, Change opening Settings > Models & providers on the default profile (desktop#193).
 
 **Code**
 - Wire: `Conduit/Services/HermesClient.swift` (groupsState's context, groupsContext, groupsContinue), `Conduit/Services/GroupChatModels.swift` (GroupRoomContext with newerRouting, GroupRouting, GroupDriverStatus maxContinues, routingModes, roomContext, memberActivity, maxRounds, GroupMemberActivity)
