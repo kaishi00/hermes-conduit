@@ -5,7 +5,8 @@ Hermes talks to this like any custom provider (model.provider: custom), so the
 real agent loop, tools and session store produce every chat; only the model's
 words come from the script. A reply is chosen by the newest user message:
 the script entry whose "match" text it contains (and, with "system_has", whose
-text the system prompt holds, so each bot in a room answers in its own words),
+text the system prompt holds, so each bot in a room answers in its own words,
+and with "also", every one of those texts too),
 then the step numbered by how many tool results follow that message. Entries
 come from "chats", "bots" and "replies" (turns sent live, never seeded). Anything unmatched (titles, memory
 reviews, compression) gets a short neutral answer so Hermes never stalls.
@@ -15,6 +16,7 @@ Standard library only. Usage: llm_stub.py SCRIPT.json [PORT]
 
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -54,7 +56,10 @@ def pick_step(script, messages):
             # words (a room): its text must be in that bot's system prompt.
             if turn.get("system_has") and turn["system_has"].lower() not in system:
                 continue
-            if turn["match"].lower() in prompt:
+            # "also": more words the newest user message must hold, for a
+            # turn whose match words are shared (each workstream's task
+            # starts with the plugin's same brief).
+            if turn["match"].lower() in prompt and all(w.lower() in prompt for w in turn.get("also", [])):
                 steps = turn["steps"]
                 # Title requests quote the first exchange; answer with the title.
                 if "title" in system and entry.get("title") and len(messages) <= 3:
@@ -63,6 +68,27 @@ def pick_step(script, messages):
     if "title" in system:
         return {"content": "New chat"}
     return {"content": script.get("fallback", "Done.")}
+
+
+LINK_SLOT = re.compile(r"\{link:(W\d+)\}")
+
+
+def with_links(step, messages):
+    """A step's "{link:W1}" becomes W1's work link as the plugin wrote it
+    in this request (a tool result or a work update): "[Open W1](conduit://
+    session/...) @session:...", which Conduit draws as W1's card. The
+    session ids only exist at run time, so the script can't spell them."""
+    content = step.get("content") or ""
+    if "{link:" not in content:
+        return step
+    texts = [text_of(m.get("content")) for m in reversed(messages)]
+
+    def link(match):
+        ref = match.group(1)
+        found = re.compile(r"\[Open " + ref + r"\]\(conduit://session/[^)\s]+\)(?: @session:[A-Za-z0-9_-]+)?")
+        return next((m.group(0) for t in texts for m in [found.search(t)] if m), ref)
+
+    return dict(step, content=LINK_SLOT.sub(link, content))
 
 
 def chunk(delta, finish=None):
@@ -125,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
         if dump and body.get("tools") and not os.path.exists(dump):
             with open(dump, "w", encoding="utf-8") as f:
                 json.dump(body["tools"], f, indent=1)
-        step = pick_step(self.script, body.get("messages", []))
+        step = with_links(pick_step(self.script, body.get("messages", [])), body.get("messages", []))
         calls = tool_calls_of(step)
         finish = "tool_calls" if calls else "stop"
         usage = {"prompt_tokens": 1800, "completion_tokens": 240, "total_tokens": 2040}

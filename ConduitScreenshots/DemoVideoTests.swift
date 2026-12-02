@@ -238,6 +238,74 @@ final class DemoVideoTests: XCTestCase {
         app.terminate()
     }
 
+    /// The Bot Mode episode's payoff, on a dashboard of its own
+    /// (scripts/app-store/videos/coordination.json, the lines of a real run
+    /// on 2026-12-01): Conduit-chan's Bot Chat splits tonight's release into
+    /// three workstreams. W2 and W3 finish first, both leading with offline
+    /// sync; W1 finds its tests fail, and the Bot Chat brings its question
+    /// forward with what it touches. The answer is tapped on W1's own card,
+    /// and the Bot Chat carries it to W2 and W3, which redo their work.
+    /// Prints the same SCENE marks as the other scenes.
+    func testRecordCoordinationScene() throws {
+        signIn(to: homeURL)
+        dismissSystemAlerts()
+        dismissFinishSetupCard()
+        openTab("Bots")
+        XCTAssertTrue(named("Conduit-chan").waitForExistence(timeout: 40), "Conduit-chan never showed on Bots Home")
+        dismissFinishSetupCard()
+        settle(3)
+        scene("bot-coordination") {
+            tapBot("Conduit-chan")
+            settle(3)
+            send("Get tonight's TinyNotes 1.4 release ready. Three things, in parallel: run the tests and check the release candidate, write the announcement from the changelog, and update the hero on the website for 1.4.")
+            dismissKeyboard()
+            XCTAssertTrue(waitForText("All three are running", timeout: 60), "The workstreams never started")
+            XCTAssertTrue(waitForText("ready for your review", timeout: 120), "W2 and W3 never reported")
+            settle(2)
+            XCTAssertTrue(waitForText("W1 needs your decision", timeout: 120), "The Bot Chat never brought W1's question")
+            settle(4)
+            // The newest card for W1 in the Bot Chat opens its chat, where
+            // its question waits with its choices.
+            let cards = app.buttons.matching(identifier: "botWork.link.W1")
+            _ = cards.firstMatch.waitForExistence(timeout: 10)
+            if let card = cards.allElementsBoundByIndex.last(where: { $0.isHittable }) ?? cards.allElementsBoundByIndex.last {
+                card.tap()
+            } else if let link = app.links.matching(NSPredicate(format: "label == %@", "W1")).allElementsBoundByIndex.last {
+                link.tap()
+            } else {
+                snap("debug-no-w1-card")
+                XCTFail("No card for W1 in the Bot Chat")
+            }
+            let pull = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pull offline sync")).firstMatch
+            if pull.waitForExistence(timeout: 30) {
+                settle(3)
+                pull.tap()
+                settle(3)
+            } else {
+                snap("debug-no-question")
+                XCTFail("W1's chat showed no question to answer")
+            }
+            goBack()
+            XCTAssertTrue(waitForText("Since both finished results", timeout: 120), "The decision never went to W2 and W3")
+            settle(2)
+            XCTAssertTrue(waitForText("Both follow-ups are done", timeout: 120), "W2 and W3 never redid their work")
+            settle(5)
+        }
+        print("SCENE stop all \(Date().timeIntervalSince1970)")
+        direct("stop-recording", [:])
+        app.terminate()
+    }
+
+    /// Puts the keyboard away after a send, so the replies have the screen:
+    /// a short drag down on the messages, which a chat takes to close it.
+    private func dismissKeyboard() {
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 2) else { return }
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+        settle(1)
+    }
+
     // MARK: - Scenes
 
     private var wantedScenes: Set<String>? {

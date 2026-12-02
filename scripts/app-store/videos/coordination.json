@@ -1,0 +1,396 @@
+{
+  "_comment": "The bot-coordination scene (DemoVideoTests.testRecordCoordinationScene): Conduit-chan's Bot Chat splits a release into three workstreams; W1's finding breaks what W2 already wrote, the watch flags it, the user answers W1's question and the Bot Chat carries the decision to W2 and W3. Lines from a real run on 2026-12-01.",
+  "fallback": "Done. Anything else?",
+  "stream_delay": 0.0,
+  "default_bot": {
+    "title": "Conduit-chan",
+    "avatar": "conduit-chan",
+    "color": "yellow"
+  },
+  "bots": [],
+  "chats": [
+    {
+      "title": "Packing list",
+      "turns": [
+        {
+          "match": "packing list",
+          "prompt": "Start a packing list for Big Sur.",
+          "steps": [
+            {
+              "content": "Started: tent, headlamps, layers, and the camp stove."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "replies": [
+    {
+      "turns": [
+        {
+          "match": "pull offline sync from 1.4 per release.md",
+          "also": [
+            "out-of-band user message"
+          ],
+          "steps": [
+            {
+              "tool_calls": [
+                {
+                  "name": "work_progress",
+                  "arguments": {
+                    "changed": "Pulled offline sync from 1.4: CHANGELOG.md says it's not in this release"
+                  }
+                }
+              ]
+            },
+            {
+              "content": "Tests: 3 pass, 1 fail (sync conflict). Per your call, offline sync is pulled from 1.4 and CHANGELOG.md says so."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "turns": [
+        {
+          "match": "decision from the user",
+          "also": [
+            "announcement.md",
+            "who coordinates this work, passes on"
+          ],
+          "steps": [
+            {
+              "reasoning": "Offline sync is out of 1.4. Rewriting around the two features that ship.",
+              "delay": 0.15,
+              "tool_calls": [
+                {
+                  "name": "work_progress",
+                  "arguments": {
+                    "changed": "Rewrote ANNOUNCEMENT.md: faster search and case-insensitive tags, no offline sync"
+                  }
+                }
+              ]
+            },
+            {
+              "content": "ANNOUNCEMENT.md is rewritten around the two features that ship: faster search and case-insensitive tags. Offline sync is gone."
+            }
+          ]
+        },
+        {
+          "match": "decision from the user",
+          "also": [
+            "hero",
+            "who coordinates this work, passes on"
+          ],
+          "steps": [
+            {
+              "reasoning": "Taking offline sync out of the tagline and leading with what ships.",
+              "delay": 0.15,
+              "tool_calls": [
+                {
+                  "name": "work_progress",
+                  "arguments": {
+                    "changed": "Hero: \"New in 1.4: faster search on large notebooks, and tags are now case-insensitive.\""
+                  }
+                }
+              ]
+            },
+            {
+              "content": "The hero now reads: \"New in 1.4: faster search on large notebooks, and tags are now case-insensitive.\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "turns": [
+        {
+          "match": "you're working on a task for",
+          "also": [
+            "run the full tinynotes test suite"
+          ],
+          "steps": [
+            {
+              "reasoning": "Running the suite first, then checking the release candidate against RELEASE.md. Four tests: two for notes and tags, two for sync. The sync conflict test fails: when both devices changed a note, merge() keeps the local copy and drops the newer remote edit. RELEASE.md says a feature whose tests fail is pulled from tonight's release, and offline sync is the 1.4 headline.",
+              "delay": 0.9,
+              "tool_calls": [
+                {
+                  "name": "work_progress",
+                  "arguments": {
+                    "found": "Tests: 3 pass, 1 fail. Offline sync's merge keeps the local note and drops the newer edit from the other device. RELEASE.md: a feature whose tests fail is pulled from tonight's release."
+                  }
+                }
+              ]
+            },
+            {
+              "tool_calls": [
+                {
+                  "name": "clarify",
+                  "arguments": {
+                    "questions": [
+                      {
+                        "question": "The sync conflict test fails: merge() keeps the local note and drops the newer edit from the other device. RELEASE.md says a feature whose tests fail is pulled from tonight's release, but offline sync is the 1.4 headline. How should 1.4 handle sync?",
+                        "choices": [
+                          "Pull offline sync from 1.4 per RELEASE.md",
+                          "Waive the failure and ship sync in 1.4 anyway",
+                          "Fix merge() despite the code freeze"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "tool_calls": [
+                {
+                  "name": "work_progress",
+                  "arguments": {
+                    "changed": "Pulled offline sync from 1.4: CHANGELOG.md says it's not in this release"
+                  }
+                }
+              ]
+            },
+            {
+              "content": "Tests: 3 pass, 1 fail (sync conflict). Per your call, offline sync is pulled from 1.4 and CHANGELOG.md says so."
+            }
+          ]
+        },
+        {
+          "match": "you're working on a task for",
+          "also": [
+            "write announcement.md"
+          ],
+          "steps": [
+            {
+              "reasoning": "The changelog leads with offline sync, then faster search and case-insensitive tags. Leading with the headline.",
+              "delay": 0.15,
+              "tool_calls": [
+                {
+                  "name": "work_progress",
+                  "arguments": {
+                    "assumes": "Offline sync ships in 1.4: the announcement leads with it, as the changelog does",
+                    "changed": "Wrote ANNOUNCEMENT.md"
+                  }
+                }
+              ]
+            },
+            {
+              "content": "ANNOUNCEMENT.md is written: offline sync leads, then faster search and case-insensitive tags."
+            }
+          ]
+        },
+        {
+          "match": "you're working on a task for",
+          "also": [
+            "update the hero"
+          ],
+          "steps": [
+            {
+              "reasoning": "Bumping the version and leading the tagline with the 1.4 headline.",
+              "delay": 0.15,
+              "tool_calls": [
+                {
+                  "name": "work_progress",
+                  "arguments": {
+                    "assumes": "Offline sync ships in 1.4: the hero's tagline leads with it",
+                    "changed": "Hero: TinyNotes 1.4, \"now with offline sync\""
+                  }
+                }
+              ]
+            },
+            {
+              "content": "The hero reads TinyNotes 1.4, with \"Notes that stay out of your way, now with offline sync.\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "turns": [
+        {
+          "match": "you watch one assistant's workstreams",
+          "also": [
+            "already flagged in the last hour"
+          ],
+          "steps": [
+            {
+              "content": "{\"flag\": false}"
+            }
+          ]
+        },
+        {
+          "match": "you watch one assistant's workstreams",
+          "also": [
+            "3 pass, 1 fail"
+          ],
+          "steps": [
+            {
+              "content": "{\"flag\": true, \"between\": [\"W1\", \"W2\"], \"why\": \"W1 found offline sync fails its tests, and RELEASE.md pulls a failing feature, but W2's announcement leads with offline sync.\"}"
+            }
+          ]
+        },
+        {
+          "match": "you watch one assistant's workstreams",
+          "steps": [
+            {
+              "content": "{\"flag\": false}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "turns": [
+        {
+          "match": "tinynotes 1.4 release ready",
+          "steps": [
+            {
+              "content": "On it: three things at once.",
+              "tool_calls": [
+                {
+                  "name": "work_start",
+                  "arguments": {
+                    "title": "Tests + RC check",
+                    "instructions": "Run the full TinyNotes test suite and check the 1.4 release candidate against RELEASE.md. Report the results."
+                  }
+                },
+                {
+                  "name": "work_start",
+                  "arguments": {
+                    "title": "Announcement",
+                    "instructions": "Write ANNOUNCEMENT.md for TinyNotes 1.4 from CHANGELOG.md."
+                  }
+                },
+                {
+                  "name": "work_start",
+                  "arguments": {
+                    "title": "Site hero",
+                    "instructions": "Update the hero on site/index.html for TinyNotes 1.4."
+                  }
+                }
+              ]
+            },
+            {
+              "content": "All three are running: W1 tests the release candidate, W2 writes the announcement, W3 updates the site hero. {link:W1} {link:W2} {link:W3}"
+            }
+          ]
+        },
+        {
+          "match": "work update from your workstreams",
+          "also": [
+            "is rewritten around the two features",
+            "the hero now reads"
+          ],
+          "steps": [
+            {
+              "content": "Both follow-ups are done: ANNOUNCEMENT.md and the site hero now lead with faster search and case-insensitive tags. Offline sync is gone from both, matching CHANGELOG.md. {link:W2} {link:W3}"
+            }
+          ]
+        },
+        {
+          "match": "work update from your workstreams",
+          "also": [
+            "per your call, offline sync is pulled"
+          ],
+          "steps": [
+            {
+              "content": "",
+              "tool_calls": [
+                {
+                  "name": "work_send",
+                  "arguments": {
+                    "ref": "W2",
+                    "text": "Decision from the user: offline sync is pulled from 1.4 (W1's sync conflict test fails, and RELEASE.md pulls a failing feature). Rewrite ANNOUNCEMENT.md around the two features that ship: faster search and case-insensitive tags."
+                  }
+                },
+                {
+                  "name": "work_send",
+                  "arguments": {
+                    "ref": "W3",
+                    "text": "Decision from the user: offline sync is pulled from 1.4 (W1's sync conflict test fails, and RELEASE.md pulls a failing feature). Update the hero to lead with the two features that ship: faster search and case-insensitive tags."
+                  }
+                }
+              ]
+            },
+            {
+              "content": "W1 finished: tests 3 pass, 1 fail, and per RELEASE.md you pulled offline sync from 1.4; CHANGELOG.md is updated. Since both finished results still headlined offline sync, I've sent the decision to W2 (announcement) and W3 (hero) to bring them in line with the two shipping features: faster search and case-insensitive tags. {link:W1}"
+            }
+          ]
+        },
+        {
+          "match": "work update from your workstreams",
+          "also": [
+            "is waiting on the user (a question)",
+            "may affect each other"
+          ],
+          "steps": [
+            {
+              "content": "W1 needs your decision before it reports: the sync conflict test fails, and RELEASE.md says any feature whose tests fail is pulled from tonight's release. Your answer there also decides whether W2's announcement (which leads with offline sync) needs a matching edit. {link:W1}"
+            }
+          ]
+        },
+        {
+          "match": "work update from your workstreams",
+          "also": [
+            "is waiting on the user (a question)"
+          ],
+          "steps": [
+            {
+              "content": "W1 needs your decision before it reports: the sync conflict test fails, and RELEASE.md says any feature whose tests fail is pulled from tonight's release. {link:W1}"
+            }
+          ]
+        },
+        {
+          "match": "work update from your workstreams",
+          "also": [
+            "offline sync leads",
+            "now with offline sync"
+          ],
+          "steps": [
+            {
+              "content": "W2 and W3 are ready for your review: ANNOUNCEMENT.md is written and the hero is bumped to 1.4, both leading with offline sync. {link:W2} {link:W3}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "turns": [
+        {
+          "match": "work update from your workstreams",
+          "also": [
+            "“tests + rc check”"
+          ],
+          "steps": [
+            {
+              "content": "[SILENT]"
+            }
+          ]
+        },
+        {
+          "match": "work update from your workstreams",
+          "also": [
+            "“announcement”"
+          ],
+          "steps": [
+            {
+              "content": "[SILENT]"
+            }
+          ]
+        },
+        {
+          "match": "work update from your workstreams",
+          "also": [
+            "“site hero”"
+          ],
+          "steps": [
+            {
+              "content": "[SILENT]"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
