@@ -70,4 +70,16 @@ final class ConduitOrbTests: XCTestCase {
         XCTAssertEqual(ConduitOrb.workingBlue(.light), OrbTint(r: 0, g: 122, b: 255))
         XCTAssertEqual(ConduitOrb.workingBlue(.dark), OrbTint(r: 10, g: 132, b: 255))
     }
+
+    func testRunningWorkDrawsTheWorkingOrb() throws {
+        func item(_ status: String, ask: String = "") throws -> BotWorkItem {
+            try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": status, "screen_ask": ask]))
+        }
+        XCTAssertTrue(BotWorkLook.drawsOrb(try item("running")))
+        XCTAssertTrue(BotWorkLook.drawsOrb(try item("starting")))
+        for status in ["waiting", "needs_you", "interrupted", "failed", "ready", "done", "stopped"] {
+            XCTAssertFalse(BotWorkLook.drawsOrb(try item(status)), status)
+        }
+        XCTAssertFalse(BotWorkLook.drawsOrb(try item("running", ask: "Sign in")), "waiting on the screen is the app waiting on you")
+    }
 }

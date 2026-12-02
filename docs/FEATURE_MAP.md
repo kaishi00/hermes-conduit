@@ -9369,6 +9369,9 @@ project's running count (done: the orb and the blue in place of the
 gold spinner, see Running and Needs approval in the chats list) · Bots Home's
 overview header line of live chats (not needed: words only, no mark) · the
 capability pages' loading row (done, see Plugin catalog: browse and install)
+· a running workstream's marks (done: its card under a Bot Chat reply and that
+card's status line, the Work panel's and Bots Home's rows, the workstream's
+bar and title line, a Duo deck's chips; see Bot workstreams)
 · Reconnecting to Hermes (not
 on the phone: its banner keeps its words; the desktop's rail tile draws a
 connecting orb) · CarPlay's Thinking artwork (gap: still frames could replace
@@ -9382,7 +9385,7 @@ language (done)
 
 **Code**
 - The orb: `Conduit/Views/ThinkingOrbs/ConduitOrb.swift` (the blue tint, state(forTool:), state(for:), moves for Low Power Mode and heat, waitsOnPerson), the vendored port beside it (`Conduit/Views/ThinkingOrbs/ThinkingOrb.swift` and the engine files)
-- Where it's drawn: `Conduit/Views/ChatActivityRows.swift` (ChatWorkingLine), `Conduit/Views/Components/ChatLiveWorkDock.swift`, `Conduit/Views/V2/V2BotsHome.swift` (BotPortraitStatus.orb, BotStatusPill), `Conduit/Views/V2/V2SessionRow.swift` (V2StatusGlyph, V2SessionStatus.color), `Conduit/Views/V2/V2ChatsView.swift` (V2ProjectRow's running count), `Conduit/Views/Capabilities/CapabilityComponents.swift` (CapabilityLoadingRow)
+- Where it's drawn: `Conduit/Views/ChatActivityRows.swift` (ChatWorkingLine), `Conduit/Views/Components/ChatLiveWorkDock.swift`, `Conduit/Views/V2/V2BotsHome.swift` (BotPortraitStatus.orb, BotStatusPill), `Conduit/Views/V2/V2SessionRow.swift` (V2StatusGlyph, V2SessionStatus.color), `Conduit/Views/V2/V2ChatsView.swift` (V2ProjectRow's running count), `Conduit/Views/Capabilities/CapabilityComponents.swift` (CapabilityLoadingRow), `Conduit/Views/BotWorkViews.swift` (BotWorkLook.drawsOrb, BotWorkGlyph, BotWorkMark, BotWorkLinkCard)
 - Tests: `ConduitTests/ConduitOrbTests.swift`
 
 **Rulings**
@@ -9390,11 +9393,12 @@ language (done)
 - Its shape follows the step: looking things up searches, running or writing code solves, reaching another bot or person connects, thinking composes, anything else works; the phone and desktop pick by the same words.
 - It's always beside words that say the same, so VoiceOver skips it; Reduce Motion, Low Power Mode and a phone running hot draw one still frame, as the rest of the app's motion holds still then, and so does a pill on Bots Home kept while its tab doesn't show; an orb off screen stops (#3545).
 - A live work step waiting on the person (an approval, an answer) shows the dock's ProgressView, and a replying pill its symbol, not an orb: that's the app waiting on a tap (#3545).
+- A starting or running workstream's mark is the working orb wherever it's drawn, not the still sync arrows; waiting, needing you, on the screen and finished keep their symbols (Eric, 2026-12-02, #PRNUM).
 
 **Open gaps**
 - CarPlay's Thinking artwork and the Watch don't draw orbs yet.
 
-**Checked:** 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
+**Checked:** 2026-12-02, #PRNUM (a running workstream's marks draw the orb); 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
 
 ## Steps in a turn
 
