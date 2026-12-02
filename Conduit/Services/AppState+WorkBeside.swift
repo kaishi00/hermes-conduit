@@ -1,0 +1,181 @@
+//
+//  AppState+WorkBeside.swift
+//  Conduit
+//
+//  A workstream's chat in its Bot Chat's Work panel (issue 3771, mockup A of
+//  issue 3593; Eric 2026-12-02). Where the Work panel sits beside the Bot
+//  Chat (a Duo half open as a book, an iPad or a Mac with the room), a
+//  workstream tapped in it opens in the panel's place, live, with Back to
+//  the list: the Bot Chat stays where it was, and stays the chat written
+//  to. The workstream is followed as the pane beside a chat follows its
+//  chat (AppState+BesideChat.swift): resumed here, so Hermes streams its
+//  turns to this connection, kept with no reply running, and drawn by the
+//  pane's own view with its plain message box. Open Chat takes it to the
+//  chat's own column, as a tap did before.
+//
+
+import Foundation
+
+/// The workstream shown in the Work panel, by the ids its chat answers to.
+struct WorkBesideChat: Equatable {
+    var ids: Set<String>
+    /// Another combined dashboard's workstream; nil for the dashboard on
+    /// screen's.
+    let owner: FarChatOwner?
+    /// The bot whose Work panel shows it.
+    let botProfile: String
+    let item: BotWorkItem
+    /// The Work panel's dashboard, as the row opened it.
+    let farDashboardID: UUID?
+    /// Its chat is still being resumed: the panel says so.
+    var isOpening: Bool
+}
+
+extension AppState {
+    /// The followed chat the Work panel draws; nil while it opens, or with
+    /// none.
+    var workBesideChat: BackgroundChat? {
+        guard let workBeside, !workBeside.isOpening else { return nil }
+        let ownerDashboard = workBeside.owner?.dashboardID ?? dashboardIDOnScreen
+        let ownerProfile = workBeside.owner?.profile ?? runtimeOnScreen.activeProfile
+        return backgroundChats.first {
+            $0.dashboardID == ownerDashboard && $0.profile == ownerProfile
+                && !$0.sessionIDs.isDisjoint(with: workBeside.ids)
+        }
+    }
+
+    /// Whether `ids` on `(dashboardID, profile)` is the Work panel's
+    /// workstream.
+    func isWorkBesideChat(dashboardID: UUID?, profile: String, answering ids: Set<String>) -> Bool {
+        guard let workBeside, !workBeside.ids.isDisjoint(with: ids) else { return false }
+        let ownerDashboard = workBeside.owner?.dashboardID ?? dashboardIDOnScreen
+        let ownerProfile = workBeside.owner?.profile ?? runtimeOnScreen.activeProfile
+        return dashboardID == ownerDashboard && profile == ownerProfile
+    }
+
+    /// Opens a workstream in the Work panel beside its Bot Chat. Where it
+    /// can't be followed there (its bot isn't the profile its dashboard is
+    /// on here, a far dashboard not connected), it opens as a tap opened it
+    /// before, in the chat's own column.
+    func openWorkstreamBeside(_ item: BotWorkItem, profile: String, in dashboardID: UUID? = nil) {
+        guard !item.sessionID.isEmpty else { return }
+        if workBeside?.item.sessionID == item.sessionID, workBeside?.botProfile == profile { return }
+        let target = dashboardID ?? (activeDashboardID != dashboardIDOnScreen ? activeDashboardID : nil)
+        let runtime: DashboardRuntime
+        let owner: FarChatOwner?
+        if let target, target != dashboardIDOnScreen {
+            guard let kept = keptRuntime(target, on: profile) else {
+                openWorkstream(item, profile: profile, in: dashboardID)
+                return
+            }
+            runtime = kept
+            owner = FarChatOwner(dashboardID: target, profile: profile)
+        } else {
+            guard isConnected, runtimeOnScreen.activeProfile == profile else {
+                openWorkstream(item, profile: profile, in: dashboardID)
+                return
+            }
+            runtime = runtimeOnScreen
+            owner = nil
+        }
+        closeWorkBeside()
+        let ownerDashboard = owner?.dashboardID ?? dashboardIDOnScreen
+        // Already followed (a reply of its own still running when it was
+        // left): the copy is shown as it is.
+        if let followed = backgroundChats.first(where: {
+            $0.dashboardID == ownerDashboard && $0.profile == profile && $0.answers(to: item.sessionID)
+        }) {
+            workBeside = WorkBesideChat(ids: followed.sessionIDs, owner: owner, botProfile: profile,
+                                        item: item, farDashboardID: dashboardID, isOpening: false)
+            besideChatLive.moved(keeping: backgroundChats)
+            return
+        }
+        let opening = WorkBesideChat(ids: [item.sessionID], owner: owner, botProfile: profile,
+                                     item: item, farDashboardID: dashboardID, isOpening: true)
+        workBeside = opening
+        Task { @MainActor [weak self] in
+            await self?.followWorkBeside(opening, on: runtime)
+        }
+    }
+
+    /// Resumes the workstream's chat on its runtime and follows it as the
+    /// Work panel's, as a chat window reopens its chat
+    /// (`reopenChatWindow`). A failure goes back to the list and says so.
+    private func followWorkBeside(_ opening: WorkBesideChat, on runtime: DashboardRuntime) async {
+        let profile = opening.botProfile
+        let target = opening.item.sessionID
+        let resumed: SessionResumeResult
+        do {
+            resumed = try await actAcrossAwaits(onRuntime: runtime) { () async throws -> SessionResumeResult in
+                guard let client else { throw CancellationError() }
+                return try await openChatResumeSession(
+                    target,
+                    using: client,
+                    compact: true,
+                    profile: profile == "default" ? nil : profile
+                )
+            }
+        } catch {
+            guard workBeside == opening else { return }
+            workBeside = nil
+            showChatOpenFailure(AppLocalization.string("Couldn't open that chat. Try again."))
+            return
+        }
+        // Back, another workstream, or a switch while it resumed.
+        guard workBeside == opening else { return }
+        let stored = resumed.storedSessionId ?? target
+        runtime.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: resumed.sessionId,
+            durableID: stored,
+            profile: profile,
+            source: .resume
+        )
+        let ids: Set<String> = [target, resumed.sessionId, stored]
+        let state = ChatState()
+        state.messages = resumed.messages
+        state.turnState = resumed.snapshot.running == true ? .running : .idle
+        let chat = BackgroundChat(
+            sessionIDs: ids,
+            durableSessionID: stored,
+            title: opening.item.shownTitle,
+            dashboardID: opening.owner?.dashboardID ?? dashboardIDOnScreen,
+            profile: opening.owner?.profile ?? runtimeOnScreen.activeProfile,
+            isBotChat: false,
+            state: state
+        )
+        var shown = opening
+        shown.ids = ids
+        shown.isOpening = false
+        workBeside = shown
+        backgroundChats = BackgroundChat.adding(chat, to: currentBackgroundChats(), keeping: keptChatIDs)
+        besideChatLive.moved(keeping: backgroundChats)
+    }
+
+    /// Back to the Work list: its chat is let go unless a reply still runs
+    /// in it, as any chat left mid-reply.
+    func closeWorkBeside() {
+        guard let shown = workBeside else { return }
+        workBeside = nil
+        letGoOfIdleFollowedChat(
+            answering: shown.ids,
+            dashboardID: shown.owner?.dashboardID ?? dashboardIDOnScreen,
+            profile: shown.owner?.profile ?? runtimeOnScreen.activeProfile
+        )
+    }
+
+    /// Open Chat: the workstream in the chat's own column, with its cards,
+    /// approvals and the full composer, as a tap opened it before.
+    func openWorkBesideInMainColumn() {
+        guard let shown = workBeside else { return }
+        closeWorkBeside()
+        openWorkstream(shown.item, profile: shown.botProfile, in: shown.farDashboardID)
+    }
+
+    /// The Work panel's workstream as its bot's work list has it now (its
+    /// state, whether it waits on the user); the one it opened as when the
+    /// list no longer has it.
+    func workBesideItem(in work: BotWorkStore) -> BotWorkItem? {
+        guard let shown = workBeside else { return nil }
+        return work.snapshot(shown.botProfile)?.items.first { $0.sessionID == shown.item.sessionID } ?? shown.item
+    }
+}
