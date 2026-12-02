@@ -1291,7 +1291,7 @@ struct VoiceSettingsView: View {
     /// Takes the service's address, rate and key out, so OpenAI speech is
     /// OpenAI's own again: its API, its 24 kHz and the profile's OpenAI key.
     private func leaveCompatibleService() async -> Bool {
-        for key in Self.compatibleOnlyKeys where !(service.snapshot.values[key] ?? "").isEmpty || key == "tts.openai.api_key" && compatibleKeySaved {
+        for key in Self.compatibleOnlyKeys where !(service.snapshot.values[key] ?? "").isEmpty || (key == "tts.openai.api_key" && compatibleKeySaved) {
             guard await service.save(value: "", for: key) else { return false }
             values[key] = nil
         }
@@ -1468,11 +1468,14 @@ struct VoiceSettingsView: View {
                 isSaving: savingField == field.key,
                 ready: service.answered == true,
                 save: { value in
-                    // A cleared address leaves the service, its rate and key with it.
-                    if field.key == "tts.openai.base_url", value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // A cleared address, or OpenAI's own, leaves the service,
+                    // its rate and key with it.
+                    if field.key == "tts.openai.base_url", !Self.isOwnVoiceServer(value) {
                         savingField = field.key
-                        _ = await leaveCompatibleService()
+                        let left = await leaveCompatibleService()
                         savingField = nil
+                        // A failed leave shows the saved address again.
+                        if !left { values[field.key] = service.snapshot.values[field.key] ?? "" }
                     } else {
                         await save(value: value, field: field)
                     }
