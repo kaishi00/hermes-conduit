@@ -12391,10 +12391,10 @@ Hermes)
 **Desktop app:** has it: it is the desktop app (desktop#1049).
 
 **Code**
-- The bridge: desktop/src/renderer/demo/bridge.ts (the demo's window.conduit, typed against the preload's API in `desktop/src/preload/index.ts`; members it doesn't answer act as an app with nothing set), installed before the app's first module by desktop/src/renderer/demo/install.ts
-- The pretend Hermes: desktop/src/renderer/demo/hermes.ts (gateway calls and dashboard routes), desktop/src/renderer/demo/data.ts (bots, chats, tasks, jobs, Pulse cards, links), desktop/src/renderer/demo/scripts.ts (typed messages' turns, the follow-ups, a call's lines)
-- A call's caller: desktop/src/renderer/demo/microphone.ts
-- Build and checks: desktop/vite.demo.config.mts (pnpm build:demo), desktop/test/demo.test.ts (the answers read by the app's own parsers), desktop/scripts/demo-smoke.mjs (CI's Website demo job, desktop/.github/workflows/ci.yml)
+- The bridge: `desktop/src/renderer/demo/bridge.ts` (the demo's window.conduit, typed against the preload's API in `desktop/src/preload/index.ts`; members it doesn't answer act as an app with nothing set), installed before the app's first module by `desktop/src/renderer/demo/install.ts`
+- The pretend Hermes: `desktop/src/renderer/demo/hermes.ts` (gateway calls and dashboard routes), `desktop/src/renderer/demo/data.ts` (bots, chats, tasks, jobs, Pulse cards, links), `desktop/src/renderer/demo/scripts.ts` (typed messages' turns, the follow-ups, a call's lines)
+- A call's caller: `desktop/src/renderer/demo/microphone.ts`
+- Build and checks: `desktop/vite.demo.config.mts` (`pnpm build:demo`), `desktop/test/demo.test.ts` (the answers read by the app's own parsers), `desktop/scripts/demo-smoke.mjs` (CI's Website demo job, `desktop/.github/workflows/ci.yml`)
 
 **Rulings**
 - The demo is the desktop app itself over a pretend Hermes, not a redrawn mock, so it can't drift from the product (Eric, 2026-12-02, picked over a hand-drawn phone mock).
@@ -12407,7 +12407,7 @@ Hermes)
 - Files, pages and pictures aren't in the demo (Artifacts lists links only), and the Bot's Screen, browser and computer control don't open.
 - The desktop layout needs about 1000 px; on a phone the site scales the whole window down.
 
-**Checked:** 2026-12-02, #3726 with desktop#1049 and website #32 (the demo added).
+**Checked:** 2026-12-02, #3727 (the demo's desktop paths checked, now that desktop#1049 is on main).
 
 ## Feature map rules
 
