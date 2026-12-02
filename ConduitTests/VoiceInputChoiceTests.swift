@@ -12,7 +12,7 @@ import XCTest
 /// another language passes too.
 extension VoiceAudioSessionCoordinatorTests {
     private func voice(_ key: String) -> String {
-        AppLocalization.string(key, table: .voice)
+        AppLocalization.string(String.LocalizationValue(key), table: .voice)
     }
 
     func testInputChoiceNamesSameAsSystemWhenNothingIsPicked() {
