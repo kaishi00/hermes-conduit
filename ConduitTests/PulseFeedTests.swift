@@ -1766,6 +1766,31 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(PulseCard(json: json(#"{"id": 8, "kind": "followup", "why": "x"}"#))).backText(now: now))
     }
 
+    func testACardTappedDoItStaysUpInProgressUntilItsDoneOrBack() throws {
+        // Notifier issue 1234: Do it left the card looking like Pulse dropped it.
+        let card = { (extra: String) throws -> PulseCard in
+            try XCTUnwrap(PulseCard(json: self.json("""
+            {"id": 7, "kind": "followup", "level": "screen", "news": "x", "acted_at": 1800000000\(extra)}
+            """)))
+        }
+        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguageStore.defaultsKey)
+        UserDefaults.standard.set("en", forKey: AppLanguageStore.defaultsKey)
+        defer { UserDefaults.standard.set(previousLanguage, forKey: AppLanguageStore.defaultsKey) }
+        let now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date(timeIntervalSince1970: 1_800_000_000)))
+        let acted = try card("")
+        XCTAssertEqual(acted.actedAt, Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertTrue(acted.isInProgress)
+        XCTAssertEqual(acted.inProgressText(now: now), "In progress · Do it yesterday")
+        // Done, put away, or back after a Do it that stalled: no longer in progress.
+        XCTAssertFalse(try card(#", "done_at": 1800000100"#).isInProgress)
+        XCTAssertFalse(try card(#", "dismissed_at": 1800000100"#).isInProgress)
+        XCTAssertFalse(try card(#", "back": "not_done""#).isInProgress)
+        // Never tapped, or a plugin before 0.222.6.
+        let untapped = try XCTUnwrap(PulseCard(json: json(#"{"id": 8, "kind": "followup", "news": "x"}"#)))
+        XCTAssertFalse(untapped.isInProgress)
+        XCTAssertNil(untapped.inProgressText(now: now))
+    }
+
     func testTheShortcutsInboxSaysPulseKeepsDeadlinesWithAPluginThatDoes() throws {
         let state = try appState()
         state.setNotifierPluginStateForTesting(.reported(version: "0.88.0", capabilities: [
