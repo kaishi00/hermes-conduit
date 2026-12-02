@@ -322,6 +322,8 @@ extension BotModeTests {
         XCTAssertEqual(caps.toolsets.first?.label, "Terminal")
         XCTAssertEqual(caps.toolsets.first?.toolCount, 3)
         XCTAssertEqual(caps.mcpServers.first?.enabled, true, "an MCP entry without the flag is on")
+        XCTAssertEqual(caps.toolsetsPinned, false)
+        XCTAssertEqual(BotCapabilities(describe: ["toolsets_pinned": .bool(true)]).toolsetsPinned, true)
     }
 
     func testCapabilityParamsWriteOnlyChangedSections() {
@@ -356,6 +358,18 @@ extension BotModeTests {
             [],
             "every tool on clears the pin"
         )
+
+        var saved = pinned
+        saved.toolsetsPinned = true
+        var savedAllOn = saved
+        savedAllOn.toolsets[1].enabled = true
+        XCTAssertEqual(
+            BotCapabilities.configureParams(original: saved, edited: savedAllOn)["enabled_toolsets"] as? [String],
+            savedAllOn.toolsets.map(\.name),
+            "a profile's own list keeps every tool on by name, so a default-off one isn't dropped"
+        )
+        XCTAssertEqual(pinned.taking(["toolsets"], from: everyToolBack).toolsetsPinned, false)
+        XCTAssertEqual(pinned.taking(["toolsets"], from: pinned).toolsetsPinned, true)
     }
 
     func testTheLastToolOnCannotBeTurnedOff() {
