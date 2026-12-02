@@ -925,6 +925,61 @@ final class AppStateReasoningStreamTests: XCTestCase {
         }
     }
 
+    /// A provider that numbers its calls per turn gives a later turn's call
+    /// an earlier one's id: it draws a card of its own, and its result goes
+    /// to that card, while a start replayed within the turn stays one card.
+    func testToolStartWithAnEarlierTurnsIdDrawsItsOwnCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "functions.web_search:0"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "first", toolID: id))
+        state.messages.append(ChatMessage(id: "u2", role: .user, content: "And now?", timestamp: "2"))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "second", toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
+    }
+
+    func testToolStartReplayedAfterASteerStaysOneCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "call_1"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        var steer = ChatMessage(id: "s1", role: .user, content: "Also check prices", timestamp: "2")
+        steer.displayKind = ChatMessage.steerDisplayKind
+        state.messages.append(steer)
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.count, 1)
+    }
+
+    func testToolStartReplayedAfterARedirectStaysOneCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: "call_1"))
+        state.messages.append(ChatMessage(id: AppState.localCorrectionIDPrefix + "1", role: .user, content: "Make it Alex", timestamp: "2"))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: "call_1"))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.count, 1)
+    }
+
+    func testQueuedPromptsTurnDrawsItsOwnCardForAnEarlierId() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "functions.web_search:0"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "first", toolID: id))
+        var queued = ChatMessage(id: "q1", role: .user, content: "Then the weather", timestamp: "2")
+        queued.isQueuedPrompt = true
+        state.messages.append(queued)
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "second", toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
+    }
+
     func testToolStartFlushesPendingReasoningAndPreservesOrdering() {
         let state = makeAppState()
         installActiveSession(state, id: "stored-a")
