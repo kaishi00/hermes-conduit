@@ -2,7 +2,7 @@
 //  CapabilityToggleWrites.swift
 //  Conduit
 //
-//  The skill and toolset switches in Settings > Capabilities (AppState).
+//  The skill and toolset switches in Settings > Skills & tools (AppState).
 //  Hermes saves each one by rewriting config.yaml, so they reach it one
 //  after another, in the order they were flipped. A failed write puts a
 //  switch back to what Hermes last confirmed, and only when no newer flip

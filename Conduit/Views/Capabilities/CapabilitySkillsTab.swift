@@ -2,7 +2,7 @@
 //  CapabilitySkillsTab.swift
 //  Conduit
 //
-//  Settings > Capabilities > Skills, as Hermes Desktop's Skills tab: the
+//  Settings > Skills & tools > Skills, as Hermes Desktop's Skills tab: the
 //  profile's skills, most used first, each with its switch and its own
 //  page (SKILL.md), under the Skill Hub, then the official catalog's
 //  skills to install by category.

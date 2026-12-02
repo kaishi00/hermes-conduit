@@ -22191,88 +22191,6 @@
         }
       }
     },
-    "Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Workspace & safety." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Freigabemodus des Profils ist aus, daher gibt Hermes diese Unterhaltung ohnehin automatisch frei. Dieser Schalter bleibt eingeschaltet, bis du den Profilmodus unter „Arbeitsbereich & Sicherheit“ änderst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El modo de aprobación del perfil está desactivado, así que Hermes aprueba automáticamente esta conversación de todos modos. Este interruptor queda activado hasta que cambies el modo del perfil en Espacio de trabajo y seguridad."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le mode d'approbation du profil est désactivé : Hermes approuve donc automatiquement cette conversation dans tous les cas. Ce bouton reste activé tant que vous ne modifiez pas le mode du profil dans Espace de travail et sécurité."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mode persetujuan profil nonaktif, jadi Hermes tetap menyetujui otomatis percakapan ini. Tombol ini terkunci aktif sampai Anda mengubah mode profil di Ruang kerja & keamanan."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La modalità di approvazione del profilo è disattivata, quindi Hermes approva comunque automaticamente questa conversazione. Questo interruttore resta attivo finché non cambi la modalità del profilo in Spazio di lavoro e sicurezza."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロファイルの承認モードがオフのため、Hermesはこのチャットを常に自動承認します。「ワークスペースと安全性」でプロファイルのモードを変更するまで、このスイッチはオンのまま固定されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "프로필 승인 모드가 꺼져 있어서 Hermes가 이 대화를 어차피 자동 승인해요. ‘작업 공간 및 안전’에서 프로필 모드를 바꾸기 전까지 이 스위치는 켜진 상태로 잠겨 있어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tryb zatwierdzania w profilu jest wyłączony, więc Hermes i tak automatycznie zatwierdza tę rozmowę. Ten przełącznik pozostaje włączony, dopóki nie zmienisz trybu profilu w sekcji Obszar roboczy i bezpieczeństwo."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O modo de aprovação do perfil está desativado, então o Hermes aprova automaticamente esta conversa de qualquer forma. Este botão fica ativado até você alterar o modo do perfil em Espaço de trabalho e segurança."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Режим разрешений профиля выключен, поэтому Hermes в любом случае автоматически разрешает действия в этом чате. Переключатель остаётся включённым, пока вы не измените режим профиля в разделе «Рабочее пространство и безопасность»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil onay modu kapalı olduğundan Hermes bu konuşmayı her durumda otomatik olarak onaylar. Profil modunu Çalışma alanı ve güvenlik bölümünde değiştirene kadar bu anahtar açık olarak kilitli kalır."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "档案的审批模式已关闭，因此 Hermes 无论如何都会自动批准此对话。在“工作区与安全”中更改档案模式之前，此开关将保持开启并锁定。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定檔的核准模式已關閉，因此 Hermes 無論如何都會自動核准此對話。在「工作區與安全性」中變更設定檔模式之前，此開關會鎖定為開啟。"
-          }
-        }
-      }
-    },
     "Profile budget" : {
       "localizations" : {
         "de" : {
@@ -36489,170 +36407,6 @@
         }
       }
     },
-    "Workspace & safety" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Umgebung & Schutz"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entorno y seguridad"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dossier et sécurité"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Folder & keamanan"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cartella e sicurezza"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースと安全性"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "작업 공간 및 안전"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Folder i ochrona"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ambiente e proteção"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Среда и защита"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ortam ve güvenlik"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作区与安全"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作區與安全性"
-          }
-        }
-      }
-    },
-    "YOLO automatically approves tool actions for this conversation only. Set the profile default in Workspace & safety." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO gibt Tool-Aktionen nur für diese Unterhaltung automatisch frei. Den Standard des Profils legst du unter „Arbeitsbereich & Sicherheit“ fest."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO aprueba automáticamente las acciones de herramientas solo en esta conversación. Define el valor predeterminado del perfil en Espacio de trabajo y seguridad."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO approuve automatiquement les actions d'outils pour cette conversation uniquement. Définissez la valeur par défaut du profil dans Espace de travail et sécurité."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO menyetujui tindakan alat secara otomatis hanya untuk percakapan ini. Atur default profil di Ruang kerja & keamanan."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO approva automaticamente le azioni degli strumenti solo per questa conversazione. Imposta il valore predefinito del profilo in Spazio di lavoro e sicurezza."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLOは、このチャットに限りツールの操作を自動承認します。プロファイルのデフォルトは「ワークスペースと安全性」で設定してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO는 이 대화에서만 도구 작업을 자동 승인해요. 프로필 기본값은 ‘작업 공간 및 안전’에서 설정하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO automatycznie zatwierdza działania narzędzi tylko w tej rozmowie. Domyślne ustawienie profilu zmienisz w sekcji Obszar roboczy i bezpieczeństwo."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O YOLO aprova automaticamente as ações de ferramentas somente nesta conversa. Defina o padrão do perfil em Espaço de trabalho e segurança."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO автоматически разрешает действия инструментов только в этом чате. Значение по умолчанию для профиля задаётся в разделе «Рабочее пространство и безопасность»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO, araç eylemlerini yalnızca bu konuşma için otomatik olarak onaylar. Profil varsayılanını Çalışma alanı ve güvenlik bölümünde ayarlayın."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO 仅为此对话自动批准工具操作。请在“工作区与安全”中设置档案默认值。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO 只會為此對話自動核准工具動作。請在「工作區與安全性」中設定設定檔的預設值。"
-          }
-        }
-      }
-    },
     "Your own server" : {
       "localizations" : {
         "de" : {
@@ -46589,6 +46343,252 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "誰能找到你的機器人擁有的內容"
+          }
+        }
+      }
+    },
+    "Approvals & safety" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigaben & Schutz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprobaciones y seguridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approbations et sécurité"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persetujuan & keamanan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvazioni e sicurezza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認と安全性"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인 및 안전"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zatwierdzenia i ochrona"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprovações e proteção"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтверждения и защита"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar ve güvenlik"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "审批与安全"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核准與安全性"
+          }
+        }
+      }
+    },
+    "Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Approvals & safety." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Freigabemodus des Profils ist aus, daher gibt Hermes diese Unterhaltung ohnehin automatisch frei. Dieser Schalter bleibt eingeschaltet, bis du den Profilmodus unter „Freigaben & Schutz“ änderst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modo de aprobación del perfil está desactivado, así que Hermes aprueba automáticamente esta conversación de todos modos. Este interruptor queda activado hasta que cambies el modo del perfil en Aprobaciones y seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mode d'approbation du profil est désactivé : Hermes approuve donc automatiquement cette conversation dans tous les cas. Ce bouton reste activé tant que vous ne modifiez pas le mode du profil dans Approbations et sécurité."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode persetujuan profil nonaktif, jadi Hermes tetap menyetujui otomatis percakapan ini. Tombol ini terkunci aktif sampai Anda mengubah mode profil di Persetujuan & keamanan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La modalità di approvazione del profilo è disattivata, quindi Hermes approva comunque automaticamente questa conversazione. Questo interruttore resta attivo finché non cambi la modalità del profilo in Approvazioni e sicurezza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイルの承認モードがオフのため、Hermesはこのチャットを常に自動承認します。「承認と安全性」でプロファイルのモードを変更するまで、このスイッチはオンのまま固定されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로필 승인 모드가 꺼져 있어서 Hermes가 이 대화를 어차피 자동 승인해요. ‘승인 및 안전’에서 프로필 모드를 바꾸기 전까지 이 스위치는 켜진 상태로 잠겨 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryb zatwierdzania w profilu jest wyłączony, więc Hermes i tak automatycznie zatwierdza tę rozmowę. Ten przełącznik pozostaje włączony, dopóki nie zmienisz trybu profilu w sekcji Zatwierdzenia i ochrona."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O modo de aprovação do perfil está desativado, então o Hermes aprova automaticamente esta conversa de qualquer forma. Este botão fica ativado até você alterar o modo do perfil em Aprovações e proteção."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Режим разрешений профиля выключен, поэтому Hermes в любом случае автоматически разрешает действия в этом чате. Переключатель остаётся включённым, пока вы не измените режим профиля в разделе «Подтверждения и защита»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profil onay modu kapalı olduğundan Hermes bu konuşmayı her durumda otomatik olarak onaylar. Profil modunu Onaylar ve güvenlik bölümünde değiştirene kadar bu anahtar açık olarak kilitli kalır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "档案的审批模式已关闭，因此 Hermes 无论如何都会自动批准此对话。在“审批与安全”中更改档案模式之前，此开关将保持开启并锁定。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定檔的核准模式已關閉，因此 Hermes 無論如何都會自動核准此對話。在「核准與安全性」中變更設定檔模式之前，此開關會鎖定為開啟。"
+          }
+        }
+      }
+    },
+    "YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO gibt Tool-Aktionen nur für diese Unterhaltung automatisch frei. Den Standard des Profils legst du unter „Freigaben & Schutz“ fest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO aprueba automáticamente las acciones de herramientas solo en esta conversación. Define el valor predeterminado del perfil en Aprobaciones y seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO approuve automatiquement les actions d'outils pour cette conversation uniquement. Définissez la valeur par défaut du profil dans Approbations et sécurité."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO menyetujui tindakan alat secara otomatis hanya untuk percakapan ini. Atur default profil di Persetujuan & keamanan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO approva automaticamente le azioni degli strumenti solo per questa conversazione. Imposta il valore predefinito del profilo in Approvazioni e sicurezza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLOは、このチャットに限りツールの操作を自動承認します。プロファイルのデフォルトは「承認と安全性」で設定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO는 이 대화에서만 도구 작업을 자동 승인해요. 프로필 기본값은 ‘승인 및 안전’에서 설정하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO automatycznie zatwierdza działania narzędzi tylko w tej rozmowie. Domyślne ustawienie profilu zmienisz w sekcji Zatwierdzenia i ochrona."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O YOLO aprova automaticamente as ações de ferramentas somente nesta conversa. Defina o padrão do perfil em Aprovações e proteção."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO автоматически разрешает действия инструментов только в этом чате. Значение по умолчанию для профиля задаётся в разделе «Подтверждения и защита»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO, araç eylemlerini yalnızca bu konuşma için otomatik olarak onaylar. Profil varsayılanını Onaylar ve güvenlik bölümünde ayarlayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO 仅为此对话自动批准工具操作。请在“审批与安全”中设置档案默认值。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO 只會為此對話自動核准工具動作。請在「核准與安全性」中設定設定檔的預設值。"
           }
         }
       }

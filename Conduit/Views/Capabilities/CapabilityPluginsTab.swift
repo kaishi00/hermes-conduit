@@ -2,7 +2,7 @@
 //  CapabilityPluginsTab.swift
 //  Conduit
 //
-//  Settings > Capabilities > Plugins, the agent half of Hermes Desktop's
+//  Settings > Skills & tools > Plugins, the agent half of Hermes Desktop's
 //  Plugins tab: the plugins installed for the profile with their switches,
 //  each with a page to update or uninstall it, then Hermes' plugin catalog
 //  to install from (its featured shelf and Browse All, PluginCatalogViews). A change Hermes applies on the gateway's next start

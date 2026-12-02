@@ -2,7 +2,7 @@
 //  PluginSettingsViews.swift
 //  Conduit
 //
-//  A plugin's own settings on its page in Settings > Capabilities > Plugins,
+//  A plugin's own settings on its page in Settings > Skills & tools > Plugins,
 //  as Hermes Desktop's plugin settings form shows them: the fields its
 //  manifest declares, edited as text and saved together. A secret is asked
 //  for, written to the profile's `.env` and never shown or kept here.

@@ -2,7 +2,7 @@
 //  CapabilityToolsTab.swift
 //  Conduit
 //
-//  Settings > Capabilities > Tools, as Hermes Desktop's Tools tab: the
+//  Settings > Skills & tools > Tools, as Hermes Desktop's Tools tab: the
 //  profile's toolsets, the most called first, each with its switch and its
 //  own page: its tools, which backend serves it, and the keys it needs.
 //
@@ -798,7 +798,7 @@ struct ImageGenerationSettingsSection: View {
 
     var body: some View {
         ConduitSettingsSection(title: AppLocalization.string("Image generation", table: .bots), symbol: "photo.on.rectangle", tint: .conduitAura) {
-            Text(AppLocalization.string("The backend and model Hermes makes pictures with, as in Capabilities > Tools.", table: .bots))
+            Text(AppLocalization.string("The backend and model Hermes makes pictures with, as in Skills & tools > Tools.", table: .bots))
                 .scaledFont(.footnote).foregroundStyle(.secondary)
             NavigationLink {
                 CapabilityToolsetRoute(name: "image_gen")

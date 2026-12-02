@@ -2,7 +2,7 @@
 //  HostedApps.swift
 //  Conduit
 //
-//  Settings > Capabilities > Connectors > Apps: the apps Hermes reaches
+//  Settings > Skills & tools > Connectors > Apps: the apps Hermes reaches
 //  through Nous Portal's hosted connectors (Gmail, Slack, Notion...), the
 //  Connectors page's hosted half in Hermes Desktop. Hermes and the Portal
 //  hold every sign-in; the phone sees the catalog, which apps are

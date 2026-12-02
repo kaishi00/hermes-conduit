@@ -26,7 +26,7 @@ struct ToolCatalog: Equatable {
         for toolset in toolsets {
             let tools = toolset.tools ?? []
             guard !tools.isEmpty else { continue }
-            // The name Settings > Capabilities shows for the toolset.
+            // The name Settings > Skills & tools shows for the toolset.
             let label = CapabilityToolsetOrdering.label(toolset)
             guard !label.isEmpty else { continue }
             let description = toolset.description?.trimmingCharacters(in: .whitespacesAndNewlines)
