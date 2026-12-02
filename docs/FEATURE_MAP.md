@@ -12140,35 +12140,44 @@ read-only legacy groups (no transcript to watch)
 
 ## Tasks board lanes
 
-Tasks › Board shows every lane of the board side by side, wider than the
+Tasks › Board shows the board's lanes side by side, wider than the
 screen, so getting to a lane and moving a card into one each have their own
-way in: a bar of lane chips above the board, and a card menu that moves a
-card to any lane a person may move it to.
+way in: a bar of lane chips above the board (the desktop's Lanes menu), and
+a card menu that moves a card to any lane a person may move it to. Empty
+lanes fold out of the way so lanes with work get the width, Blocked is
+grouped by why it waits (see A blocked Kanban task), and Done shows its last
+week (desktop issue 1055).
 
 **Siblings:** the V2 column board's jump bar and its card context menu
 (iPhone, iPad and Mac share one view) · an iPhone Duo's inner screen
 (the columns fill it, and half open as a book page either side of the
 crease: Layouts around a Duo's fold) · the drawer's lane board (one lane
-behind chips, the same card menu) · Conduit for desktop's board (chips, wheel
-and grab scrolling, drag and drop, the right-click card menu) · Hermes' own
+behind chips, the same card menu; Blocked's groups and Done's week, nothing
+folds there) · Conduit for desktop's board (one toolbar with Assigned to and
+the Lanes menu, the EMPTY strip, wheel and grab scrolling, drag and drop, the
+right-click card menu) · Hermes' own
 board (upstream) · motion: a card arriving in a lane eases in and one leaving eases out, the rest gliding, still under Reduce Motion (`reorderMotion`; the desktop's card glides from one column to the other, desktop#881)
 
-**Desktop app:** has it (desktop#286): lane chips with counts that bring a lane to the board's leading edge and mark the lanes on screen, a lock on locked lanes, the wheel and a grab on empty board space scrolling sideways, a dragged card rolling the board on at its edge, cards dragged between the lanes a person may move them to, and the phone's card menu on a right-click (Open, Move to each lane, Copy Task ID, Copy Task Title, Archive, Delete…). A dragged card lifts and follows the pointer, over any lane it may move to (dnd kit, desktop#922).
+**Desktop app:** has it (desktop#286, desktop#1122): one toolbar row (Board / Scheduled, the board picker, Search, an Assigned to filter, a Lanes menu listing every lane with its count and a lock on locked lanes, which brings a lane to the board's leading edge and opens a folded one, the Blocked, Running and Done totals, New task); empty lanes folded into an EMPTY strip at the leading edge that still takes a dropped card and opens a lane on a press; Blocked grouped by block kind; Done's last 7 days as one-line rows with Show all; cards with a lane-colored edge, two lines and one meta line; the wheel and a grab on empty board space scrolling sideways, a dragged card rolling the board on at its edge, cards dragged between the lanes a person may move them to, and the phone's card menu on a right-click (Open, Move to each lane, Copy Task ID, Copy Task Title, Archive, Delete…). A dragged card lifts and follows the pointer, over any lane it may move to (dnd kit, desktop#922). An open task sits beside a board 980 px or wider (the board narrows) and over a narrower one (`desktop/src/renderer/src/components/KanbanBoard.tsx`, `desktop/src/renderer/src/state/kanban.ts` foldLanes, blockGroups, recentDone).
 
 **Code**
 - The column board and its jump bar: `Conduit/Views/KanbanViews.swift` (columnBoard, bookPage, columnJumpBar, columnJumpChip, boardColumn), `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanColumnBoardPolicy: summaries, currentColumn; KanbanFoldBoardLayout for a Duo)
 - The card menu: `Conduit/Views/KanbanViews.swift` (KanbanCardView's contextMenu, statusOptions)
+- Folding, Blocked's groups and Done's week: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanCalmBoardPolicy: fold, blockedGroups, recentDone, drawnTasks), `Conduit/Views/KanbanViews.swift` (shownColumns, columnJumpBar's Empty chips, laneRows, laneGroupHeader); tests in `ConduitTests/KanbanColumnBoardTests.swift` (testEmptyLanesFoldUntilOpened, testDoneShowsItsLastWeek, testBlockedTasksReadWhyTheyWaitAndGroupWhatWaitsOnYouFirst)
 - Tests: `ConduitTests/KanbanColumnBoardTests.swift` (testJumpBarMarksTheScrolledColumnOrTheFirst, testHostedBoardReachesEveryColumnAndScrollsOnlySideways), `ConduitTests/KanbanV3BTests.swift` (testTheGroupedRunningLanesOrderChangesWhenALoneCardMovesGroup: the grouped Running lane's reorder order, `KanbanRunningGroupPolicy.flatOrder` in `Conduit/Views/Kanban/KanbanBoardAdministrationSupport.swift`)
 
 **Rulings**
-- Every lane the server reports gets a chip with its count, Blocked and Done included, and a lane only Hermes moves tasks into shows a lock on its chip and its header. The phone marks the column it's scrolled to; the desktop, which shows several lanes at once, marks every lane at least half on screen (2026-11-21, desktop#286).
+- Every lane the server reports gets a chip with its count, Blocked and Done included (on the desktop, a row in the Lanes menu), and a lane only Hermes moves tasks into shows a lock on its chip and its header. The phone marks the column it's scrolled to; the desktop, which shows several lanes at once, marks every lane at least half on screen (2026-11-21, desktop#286; the desktop's chip row became the Lanes menu 2026-12-02, desktop#1122).
+- An empty lane folds, whatever the count of empty lanes: on the desktop into the EMPTY strip at the board's leading edge (color, name, 0), on the phone to the end of the jump bar under Empty. It comes back as a lane when a card lands in it, or when its chip, strip entry or Lanes menu row is pressed, and stays open for that board until another board is picked. A filter or search that empties a lane folds it too. A card can still be dropped on a folded lane on the desktop (Eric's go on desktop issue 1055's mockups, 2026-12-02, desktop#1122, #3782).
+- Done shows the tasks finished in the last 7 days (by `completed_at`, on this device's clock), a fixed window rather than a setting, with Show all N for the rest; a search looks through all of Done. The lane's count is all of Done (2026-12-02, desktop#1122, #3782).
+- The desktop's task panel takes its own column beside a board 980 px or wider, and lies over a narrower one (2026-12-02, desktop#1122).
 - On the desktop the wheel scrolls a lane whose cards scroll and moves the board sideways everywhere else, and a press on empty board space pans it; neither starts on a card, so dragging a card is unchanged. A card dragged into the board's outer 60 px rolls it on, so a card can reach any lane in one drag (Eric picked these with the chips, 2026-11-21, desktop#286).
 - The card menu offers the same actions on each app: Open, Move to each lane a person may move a task to (not its own), Copy Task ID, Copy Task Title, Archive (not for an archived task) and Delete…, which asks first (2026-11-21, desktop#286).
 
 **Open gaps**
 - The phone has no drag and drop between lanes; it moves a card through its menu or the task's Status.
 
-**Checked:** 2026-12-01, #3655 (on a Duo's book a tapped chip stays marked and its lane stays in view across folds). Earlier 2026-11-30, #3649 (a Duo's columns fit its inner screen and page around a book's crease, the chips turning to a lane's page); 2026-11-30, #3606 (issue 3585: the grouped order moved beside the grouping as `KanbanRunningGroupPolicy.flatOrder`, tested; no behavior change); 2026-11-30, #3582 (a lane grouping Running by profile animates on its grouped order); 2026-11-30, #3571 (a card arriving in or leaving a lane eases in or out, the rest glide; desktop#881 glides a card between columns); 2026-11-21, #2987 (seeded with desktop#286: the desktop's lane chips, sideways scrolling and right-click card menu).
+**Checked:** 2026-12-02, #3782 (desktop issue 1055: empty lanes fold into the jump bar, Blocked grouped by block kind, Done's last week; desktop#1122 the same with an EMPTY strip and the Lanes menu). Earlier 2026-12-01, #3655 (on a Duo's book a tapped chip stays marked and its lane stays in view across folds). Earlier 2026-11-30, #3649 (a Duo's columns fit its inner screen and page around a book's crease, the chips turning to a lane's page); 2026-11-30, #3606 (issue 3585: the grouped order moved beside the grouping as `KanbanRunningGroupPolicy.flatOrder`, tested; no behavior change); 2026-11-30, #3582 (a lane grouping Running by profile animates on its grouped order); 2026-11-30, #3571 (a card arriving in or leaving a lane eases in or out, the rest glide; desktop#881 glides a card between columns); 2026-11-21, #2987 (seeded with desktop#286: the desktop's lane chips, sideways scrolling and right-click card menu).
 
 ## A blocked Kanban task
 
@@ -12178,17 +12187,19 @@ Reply & unblock, or, for a task created already Blocked or blocked with no
 reason, that nobody asked anything and Status › Ready moves it on.
 
 **Siblings:** the task screen's callout and comment buttons (iPhone, iPad and
-Mac share one view) · the task's Activity rows · a Pulse card that links a
+Mac share one view) · the board's Blocked lane, grouped by why it waits
+(both boards, see Tasks board lanes) · the task's Activity rows · a Pulse card that links a
 worker's task (see Pulse; it opens this screen) · Hermes' own board drawer
 (upstream) · Hermes' kanban tools that block a task (`kanban_create`'s
 `initial_status`, `kanban_block`'s reason; upstream, nothing in the notifier)
 
-**Desktop app:** has it: blocked tasks on the board (`desktop/src/renderer/src/components/KanbanBoard.tsx`, desktop#19).
+**Desktop app:** has it: blocked tasks on the board, grouped by block kind (`desktop/src/renderer/src/components/KanbanBoard.tsx`, desktop#19, desktop#1122); the task panel's The worker asks callout from the same question logic, a created-Blocked or no-reason block saying nobody asked anything, Reply and unblock at the panel's foot (`desktop/src/renderer/src/state/kanban.ts` blockedWait, desktop#1122). The desktop keeps a plain Unblock for a block with no question, where the phone points to Status › Ready.
 
 **Code**
 - What it waits on: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanBlockedQuestion: wait, reason, createdBlockedReason)
 - The screen: `Conduit/Views/Kanban/KanbanTaskDetailView.swift` (blockedWait, blockedQuestion, blockedCallout, commentButtons, replyAndUnblock)
 - Activity rows: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanActivityFormatter's `created` and `blocked` rows)
+- The board's groups: `Conduit/Models/KanbanModels.swift` (KanbanTask.blockKind, Hermes' `block_kind`), `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanCalmBoardPolicy.BlockGroup, blockedGroups), `Conduit/Views/KanbanViews.swift` (laneRows)
 - Tests: `ConduitTests/KanbanV2Tests.swift` (the Blocked question tests, testTaskCreatedBlockedWaitsOnYouWithoutAQuestion, testCreatedBlockedActivityRowsReadInWords)
 
 **Rulings**
@@ -12196,11 +12207,12 @@ worker's task (see Pulse; it opens this screen) · Hermes' own board drawer
 - The question's callout says what each button does: Reply & unblock posts the answer and moves the task back to Ready; Add comment only posts it and the task stays Blocked (2026-11-01, #1603, issue #1601). Reply & unblock acts only on the board shown when tapped: a board change before the reply sends nothing, and one after it leaves the reply posted, the task Blocked and the partial success shown, on the board when the change closed the sheet (2026-11-18, #2733 and its follow-up #2737; see How often Tasks reads Hermes); a step that fails outright while the sheet is being swiped away says so on the leaving sheet only (#2757, issue 2746). The reason given is that the board changed, not that it is still switching, and it shows on the board whenever the board changed or reloaded, or the sheet moved on to another task, since the sheet may be gone (#2742), or the person swiped the sheet away (#2745).
 - The comment buttons sit side by side when every label fits on one line and stack full width when one doesn't, so a long translation never wraps a pill word by word (2026-11-01, #1603, issue #1601).
 - A dependency block (a `status` row that parks the task behind a parent) gets no callout: Dependencies shows what it waits for.
+- The board groups Blocked by Hermes' `block_kind`, what waits on you first: Needs your answer (`needs_input`), Waiting on another task (`dependency`), No access (`capability`), Flaky failure (`transient`), then Other (no kind: a block by hand, or a kind Conduit doesn't know). Empty groups are left out, and a lane with no kinds at all (an older Hermes) stays one plain list. Hermes parks a dependency wait in To Do, so Waiting on another task holds only blocks from before that (Eric's go on desktop issue 1055's mockups, 2026-12-02, desktop#1122, #3782).
 
 **Open gaps**
 - Conduit sends no push when a task goes Blocked; the board's Blocked column is where the operator finds one.
 
-**Checked:** 2026-11-18, #2757 (issue 2746: a step failing outright mid-swipe is said on the leaving sheet only); 2026-11-18, #2745 (a swiped-away sheet's refused unblock shows on the board); 2026-11-18, #2742 (a refused unblock says the board changed or reloaded, and shows on the board too); 2026-11-18, #2737 (Reply & unblock keeps to the board it started on, from #2733's reviews); 2026-11-05, #1793 (Kanban's task sheets built from Settings' pieces, see Sheets in Settings' look); 2026-11-01, #1603 (seeded; issue #1601; review: only `initial_status` is read as a code).
+**Checked:** 2026-12-02, #3782 (Blocked grouped by block kind on both boards; the desktop panel shows the worker's question, desktop#1122). Earlier 2026-11-18, #2757 (issue 2746: a step failing outright mid-swipe is said on the leaving sheet only); 2026-11-18, #2745 (a swiped-away sheet's refused unblock shows on the board); 2026-11-18, #2742 (a refused unblock says the board changed or reloaded, and shows on the board too); 2026-11-18, #2737 (Reply & unblock keeps to the board it started on, from #2733's reviews); 2026-11-05, #1793 (Kanban's task sheets built from Settings' pieces, see Sheets in Settings' look); 2026-11-01, #1603 (seeded; issue #1601; review: only `initial_status` is read as a code).
 
 ## How often Tasks reads Hermes
 
