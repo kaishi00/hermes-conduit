@@ -883,6 +883,9 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(name, "start_job")
         XCTAssertEqual(result["status"], "started")
         XCTAssertEqual(result["job_id"], try XCTUnwrap(supervisor.jobs.first?.id).uuidString)
+        // Names no worker, as the Watch's does (notifier issue 1248): a call with its own persona repeats it.
+        XCTAssertEqual(result["message"], "The job is starting. Its result will arrive later as a message; don't wait for it.")
+        XCTAssertFalse(result["message"]?.contains("Hermes") ?? true)
         XCTAssertNil(scheduling)
         XCTAssertEqual(bridge.openCallCount, 0, "no call stays open")
 

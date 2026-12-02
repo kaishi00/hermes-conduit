@@ -681,7 +681,7 @@ final class GeminiLiveToolBridge {
         callNames[call.id] = nil
         return [.toolResponse(id: call.id, name: call.name, result: [
             "status": "sent",
-            "message": "Sent to the chat. Hermes' reply will arrive later as a message; don't guess it.",
+            "message": "Sent to the chat. The reply will arrive later as a message; don't guess it.",
         ], scheduling: nil)]
     }
 
@@ -759,8 +759,8 @@ final class GeminiLiveToolBridge {
         let job = supervisor.jobs.first(where: { $0.id == jobID })
         // Said while the call's chat was being made, it joined that chat (#1250).
         let message = job?.isThreadTurn == true
-            ? "Sent to the call's chat as its next message. Hermes' reply will arrive later as a message; don't wait for it."
-            : "The job is running on Hermes. Its result will arrive later as a message; don't wait for it."
+            ? "Sent to the call's chat, to run after the earlier requests there. Its result will arrive later as a message; don't wait for it."
+            : "The job is starting. Its result will arrive later as a message; don't wait for it."
         return settled + [.toolResponse(id: call.id, name: call.name, result: [
             "job_id": jobID.uuidString,
             "title": job?.title ?? "",
@@ -1513,16 +1513,16 @@ final class GeminiLiveToolBridge {
     static func followUpResult(_ outcome: VoiceFollowUpOutcome) -> [String: String] {
         switch outcome {
         case .interrupted(let title):
-            return ["status": "sent", "message": "Hermes took the user's words into \(VoiceFollowUpOutcome.quoted(title)) at once and changes course now. Tell the user in a few words; the result still comes back on the earlier request, so don't guess it."]
+            return ["status": "sent", "message": "The user's words went into \(VoiceFollowUpOutcome.quoted(title)) at once, and it changes course now. Tell the user in a few words; the result still comes back on the earlier request, so don't guess it."]
         case .queued(let title):
-            return ["status": "sent", "message": "Hermes takes the user's words into \(VoiceFollowUpOutcome.quoted(title)) right after the step it is finishing. Tell the user in a few words; the result still comes back on the earlier request, so don't guess it."]
+            return ["status": "sent", "message": "The user's words go into \(VoiceFollowUpOutcome.quoted(title)) right after the step it is finishing. Tell the user in a few words; the result still comes back on the earlier request, so don't guess it."]
         case .joined(let title):
-            return ["status": "sent", "message": "Added to \(VoiceFollowUpOutcome.quoted(title)) before Hermes started on it. Tell the user in a few words; the result still comes back on the earlier request."]
+            return ["status": "sent", "message": "Added to \(VoiceFollowUpOutcome.quoted(title)) before it started. Tell the user in a few words; the result still comes back on the earlier request."]
         case .finished(let title):
-            return ["status": "not_sent", "message": "\(VoiceFollowUpOutcome.quoted(title)) had already finished, so Hermes didn't get this. Tell the user, and ask what they want instead."]
+            return ["status": "not_sent", "message": "\(VoiceFollowUpOutcome.quoted(title)) had already finished, so this wasn't sent. Tell the user, and ask what they want instead."]
         case .mayHaveGone(let title):
             // The Watch keeps the words as sent on `delivery: unknown`, as for a job's own unknown submit.
-            return ["status": "unknown", "delivery": "unknown", "message": "The connection dropped while Conduit passed the user's words to \(VoiceFollowUpOutcome.quoted(title)), so Hermes may have them. Tell the user it may have gone through, and don't send it again unless they ask; the result still comes back on the earlier request."]
+            return ["status": "unknown", "delivery": "unknown", "message": "The connection dropped while Conduit passed the user's words to \(VoiceFollowUpOutcome.quoted(title)), so they may have reached it. Tell the user it may have gone through, and don't send it again unless they ask; the result still comes back on the earlier request."]
         case .failed(let message):
             return ["status": "not_sent", "error": message]
         }
