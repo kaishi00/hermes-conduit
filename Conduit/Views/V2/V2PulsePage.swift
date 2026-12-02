@@ -983,10 +983,13 @@ struct V2PulsePage: View {
                 }
                 lookBody(card)
                 sourceLink(card)
+                inProgressLabel(card)
                 whyNote(card)
                 actionRow(card)
             }
         }
+        // One in progress after Do it steps back, as a card does.
+        .opacity(card.isInProgress ? 0.7 : 1)
         .padding(.horizontal, 16)
         .padding(.top, 0)
         .padding(.bottom, last ? 12 : 4)
@@ -1971,6 +1974,7 @@ struct V2PulsePage: View {
             if tells {
                 do {
                     try await client.acted(card: card.id, chat: chat)
+                    guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.remove(card.id)
                     if let index = page?.cards.firstIndex(where: { $0.id == card.id }) {
                         page?.cards[index].actedAt = Date()

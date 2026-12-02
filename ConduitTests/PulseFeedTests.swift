@@ -1781,10 +1781,13 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(acted.actedAt, Date(timeIntervalSince1970: 1_800_000_000))
         XCTAssertTrue(acted.isInProgress)
         XCTAssertEqual(acted.inProgressText(now: now), "In progress · Do it yesterday")
-        // Done, put away, or back after a Do it that stalled: no longer in progress.
+        // Done or put away: no longer in progress.
         XCTAssertFalse(try card(#", "done_at": 1800000100"#).isInProgress)
         XCTAssertFalse(try card(#", "dismissed_at": 1800000100"#).isInProgress)
-        XCTAssertFalse(try card(#", "back": "not_done""#).isInProgress)
+        // Back after a Do it that stalled is new from when it came back, and
+        // Do it again starts over.
+        XCTAssertFalse(try card(#", "back": "not_done", "created_at": 1800000100"#).isInProgress)
+        XCTAssertTrue(try card(#", "back": "not_done", "created_at": 1799999900"#).isInProgress)
         // Never tapped, or a plugin before 0.222.6.
         let untapped = try XCTUnwrap(PulseCard(json: json(#"{"id": 8, "kind": "followup", "news": "x"}"#)))
         XCTAssertFalse(untapped.isInProgress)

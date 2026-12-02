@@ -197,9 +197,15 @@ struct PulseCard: Equatable, Identifiable {
         doneAt != nil || dismissedAt != nil || (isProposal && proposal?.isOpen != true)
     }
 
-    /// Do it was tapped and it isn't done, put away or back yet: it stays
-    /// on the screen, dimmed and marked In progress (notifier issue 1234).
-    var isInProgress: Bool { actedAt != nil && !isCleared && back.isEmpty }
+    /// Do it was tapped and it isn't done or put away yet: it stays on the
+    /// screen, dimmed and marked In progress (notifier issue 1234).
+    /// A card back after a Do it that stalled is new again from when it came
+    /// back (`createdAt`), so only a tap since then counts: Do it again
+    /// starts over.
+    var isInProgress: Bool {
+        guard let actedAt, !isCleared else { return false }
+        return createdAt.map { actedAt >= $0 } ?? true
+    }
 
     /// "In progress · Do it 5 min. ago", for an in-progress card.
     func inProgressText(now: Date = Date()) -> String? {
