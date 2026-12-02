@@ -8741,13 +8741,16 @@ Archive too (`desktop/src/renderer/src/components/HeaderMenu.tsx`, desktop#499);
 - Another combined dashboard's chat is archived on its own dashboard, through
   its kept connection, from its open chat's title and ⋯ menus (#3226); its row
   in the Chats list carries no menu.
+- One chat change at a time on the phone: while any chat's change or export
+  runs, every row's Archive and Delete (menu and swipe) is disabled, as the
+  change would be refused (see Exporting a chat).
 
 **Open gaps**
 - Desktop does not offer Archive from a project chat row or in a chat's own
   window. Its Archived view can list all profiles when All is selected.
 - Live Hermes archive/restore has not yet been tested end-to-end.
 
-**Checked:** 2026-11-26, #3346 (issue 3324, #3287's review: archive and restore with an alias-only sibling in the Archived list tested in `ConduitTests/AppStateMultiDashboardTests.swift`); 2026-11-25, #3293 (#3287's reviews: the profile cache drops what the lists drop, `SessionCatalogCache.removeSessions(where:)` with `isRemovedWith`, a restore puts its row back by the same rule, and a row carrying the removed chat's stored id as an alias goes; the desktop keeps no alias cache, not needed; tested); 2026-11-25, #3287 (from the reviews: archiving and restoring use the same rule in the Archived list, and a row with the same durable key goes whatever its ids; issue 3256: a delete or archive takes off the lists only rows of the same chat or that carry its own ids, not another chat that shares only an alias, `isRemovedWith` in `removeSessionFromLiveCatalog` and the Archived list; the desktop's lists drop rows by id and profile, not aliases, not needed; tested); 2026-11-25, #3253 (issue 3147: an archive clears the YOLO override only under the ids no other row on hand lists, `idsNoOtherChatHereLists`; a far archive's own stored-id override going and the screen's pins staying tested); 2026-11-24, #3246 (the desktop's open chat offers Archive from its header menu, desktop#499, so that gap is trimmed to project rows and chat windows); 2026-11-24, #3240 (issue 3147: an archive on another combined dashboard clears the YOLO override only for ids the dashboard on screen doesn't list, `idsKeptOnlyForTheDeletedChat`, and both archive paths clear it under the stored id too, `nestingIDs`); 2026-11-24, #3230 (another combined dashboard's chat archived on another profile there leaves the screen's pins alone; Desktop not needed); 2026-11-23, #3194 (recorded the existing iOS archive and Archived
+**Checked:** 2026-12-02, #3746 (every row's Archive and Delete wait for any chat's change or export, not only their own chat's; Desktop not needed, it has no shared change guard); 2026-11-26, #3346 (issue 3324, #3287's review: archive and restore with an alias-only sibling in the Archived list tested in `ConduitTests/AppStateMultiDashboardTests.swift`); 2026-11-25, #3293 (#3287's reviews: the profile cache drops what the lists drop, `SessionCatalogCache.removeSessions(where:)` with `isRemovedWith`, a restore puts its row back by the same rule, and a row carrying the removed chat's stored id as an alias goes; the desktop keeps no alias cache, not needed; tested); 2026-11-25, #3287 (from the reviews: archiving and restoring use the same rule in the Archived list, and a row with the same durable key goes whatever its ids; issue 3256: a delete or archive takes off the lists only rows of the same chat or that carry its own ids, not another chat that shares only an alias, `isRemovedWith` in `removeSessionFromLiveCatalog` and the Archived list; the desktop's lists drop rows by id and profile, not aliases, not needed; tested); 2026-11-25, #3253 (issue 3147: an archive clears the YOLO override only under the ids no other row on hand lists, `idsNoOtherChatHereLists`; a far archive's own stored-id override going and the screen's pins staying tested); 2026-11-24, #3246 (the desktop's open chat offers Archive from its header menu, desktop#499, so that gap is trimmed to project rows and chat windows); 2026-11-24, #3240 (issue 3147: an archive on another combined dashboard clears the YOLO override only for ids the dashboard on screen doesn't list, `idsKeptOnlyForTheDeletedChat`, and both archive paths clear it under the stored id too, `nestingIDs`); 2026-11-24, #3230 (another combined dashboard's chat archived on another profile there leaves the screen's pins alone; Desktop not needed); 2026-11-23, #3194 (recorded the existing iOS archive and Archived
 sheet alongside desktop#410).
 
 ## Exporting a chat
@@ -8779,15 +8782,17 @@ text: no Settings caption or doc describes it
   shows on iPad after the menu closes, issue 2701); the desktop streams it
   to a file the person picks.
 
-- One export or chat change at a time: while any chat's rename, archive,
-  delete or export is under way, Export Chat… is disabled, and a tap that gets
-  through is refused with "Wait for the current conversation change to
-  finish", so a second tap can't race the first share sheet.
+- One export or chat change at a time: while any chat change (Rename,
+  Archive, Delete, Move to Project) or export is under way, every chat's
+  Export Chat…, Rename, Archive, Delete and Move to Project are disabled,
+  not only that chat's, and a tap that gets through is refused with "Wait for
+  the current conversation change to finish", so a second tap can't race the
+  first share sheet and a name typed into Rename isn't lost to a refusal.
 
 **Open gaps**
 - No readable Markdown or HTML export: Hermes' dashboard serves JSON only.
 
-**Checked:** 2026-12-02, #3744 (one export at a time, its staged copy listed under Files prepared for preview); 2026-12-02, #3737 (added, with desktop#1072).
+**Checked:** 2026-12-02, #3746 (#3744's reviews: every chat's actions wait for any change or export, `isSessionMutationInFlight`, and the refusal is tested; the desktop runs no shared change guard, not needed); 2026-12-02, #3744 (one export at a time, its staged copy listed under Files prepared for preview); 2026-12-02, #3737 (added, with desktop#1072).
 
 ## Deleting from a list row
 
@@ -8816,7 +8821,7 @@ caption or doc describes it
 **Open gaps**
 - Not checked on a device: whether the report's blank list came from the swipe or the context menu Delete.
 
-**Checked:** 2026-11-15, #2536 (the Delete swipe moved into V2SessionTrailingSwipes in #2532, behavior unchanged).  Earlier: 2026-10-27, #1372.
+**Checked:** 2026-12-02, #3746 (a chat row's Delete swipe and menu item are disabled while any chat's change or export runs, see Exporting a chat); 2026-11-15, #2536 (the Delete swipe moved into V2SessionTrailingSwipes in #2532, behavior unchanged).  Earlier: 2026-10-27, #1372.
 
 ## Plan card
 
