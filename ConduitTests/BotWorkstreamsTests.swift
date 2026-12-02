@@ -114,6 +114,15 @@ extension BotModeTests {
         let steps = [3, 4, 5, 9, 10, 12, 13, 16].map { BotPortraitStep.of(count: $0) }
         XCTAssertEqual(steps.map(\.columns), [2, 2, 3, 3, 3, 3, 4, 4])
         XCTAssertEqual(steps.map(\.portrait), [112, 112, 88, 88, 72, 72, 60, 60])
+        // Pinned bots get a band of larger faces over the rest (issue 3728),
+        // only while some but not all are pinned; both keep the one order.
+        let pins = [("a", true), ("b", false), ("c", true), ("d", false)]
+        let band = BotsHomePinnedBand.split(pins) { $0.1 }
+        XCTAssertEqual(band?.pinned.map(\.0), ["a", "c"])
+        XCTAssertEqual(band?.rest.map(\.0), ["b", "d"])
+        XCTAssertNil(BotsHomePinnedBand.split(pins.map { ($0.0, false) }) { $0.1 })
+        XCTAssertNil(BotsHomePinnedBand.split(pins.map { ($0.0, true) }) { $0.1 })
+        XCTAssertGreaterThan(BotsHomePinnedBand.step.portrait, BotsHomePinnedBand.restStep.portrait)
         XCTAssertNil(BotsHomeWork.lastActiveLabel(nil))
         XCTAssertNil(BotsHomeWork.lastActiveLabel(0))
         let now = Date(timeIntervalSince1970: 1_800_000_000)

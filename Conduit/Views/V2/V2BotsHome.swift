@@ -732,6 +732,66 @@ struct BotPortraitStep: Equatable {
     }
 }
 
+/// Bots Home's pinned bots in a band of their own over the rest, as
+/// Messages pins its contacts (issue 3728): larger faces on a soft card
+/// headed Pinned, then All bots smaller, four across a phone. With none
+/// pinned, or every one, there's no band and the grid is as it was. The
+/// pinned bots keep coming first in the one order (#1742), so the band
+/// changes only their size and place, never the order, a drag or a merge.
+enum BotsHomePinnedBand {
+    /// The band's faces: three across a phone.
+    static let step = BotPortraitStep(columns: 3, portrait: 100)
+    /// The rest under it, smaller than the band's at any count.
+    static let restStep = BotPortraitStep(columns: 4, portrait: 60)
+
+    /// The pinned items and the rest, each in `items`' order; nil when
+    /// there's no band (none pinned, or all of them).
+    static func split<Item>(_ items: [Item], isPinned: (Item) -> Bool) -> (pinned: [Item], rest: [Item])? {
+        let pinned = items.filter(isPinned)
+        guard !pinned.isEmpty, pinned.count < items.count else { return nil }
+        return (pinned, items.filter { !isPinned($0) })
+    }
+}
+
+/// The pinned bots' soft card on Bots Home (BotsHomePinnedBand).
+struct BotsHomePinnedCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            BotsHomeBandLabel(text: AppLocalization.string("Pinned"))
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+            content
+                .padding(.horizontal, 4)
+                .padding(.bottom, 10)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(AppLocalization.string("Pinned")))
+    }
+}
+
+/// Pinned's and All bots' label on Bots Home.
+struct BotsHomeBandLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .scaledFont(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 private struct BotPortraitSizeKey: EnvironmentKey {
     static let defaultValue: CGFloat = 72
 }
@@ -756,6 +816,8 @@ struct BotPortraitGrid<Item: Identifiable, Cell: View>: View {
     /// How many bots the size is chosen for: under category headings, all
     /// of Bots Home's, so every heading's faces are one size.
     var sizedFor: Int?
+    /// A size chosen by the caller instead (BotsHomePinnedBand's).
+    var step: BotPortraitStep?
     /// Whether a portrait moved glides there. Not while a search narrows
     /// the grid: nothing lifts or moves then (#3484).
     var moves = true
@@ -770,18 +832,20 @@ struct BotPortraitGrid<Item: Identifiable, Cell: View>: View {
         items: [Item],
         onDropAtEnd: ((String) -> Void)? = nil,
         sizedFor: Int? = nil,
+        step: BotPortraitStep? = nil,
         moves: Bool = true,
         @ViewBuilder cell: @escaping (Item) -> Cell
     ) {
         self.items = items
         self.onDropAtEnd = onDropAtEnd
         self.sizedFor = sizedFor
+        self.step = step
         self.moves = moves
         self.cell = cell
     }
 
     var body: some View {
-        let step = BotPortraitStep.of(count: sizedFor ?? items.count)
+        let step = self.step ?? BotPortraitStep.of(count: sizedFor ?? items.count)
         let columns: [GridItem] = if typeSize.isAccessibilitySize {
             [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
         } else if sizeClass == .compact {
@@ -818,10 +882,11 @@ extension BotPortraitGrid where Item == BotProfile {
         bots: [BotProfile],
         onDropAtEnd: ((String) -> Void)? = nil,
         sizedFor: Int? = nil,
+        step: BotPortraitStep? = nil,
         moves: Bool = true,
         @ViewBuilder cell: @escaping (BotProfile) -> Cell
     ) {
-        self.init(items: bots, onDropAtEnd: onDropAtEnd, sizedFor: sizedFor, moves: moves, cell: cell)
+        self.init(items: bots, onDropAtEnd: onDropAtEnd, sizedFor: sizedFor, step: step, moves: moves, cell: cell)
     }
 }
 

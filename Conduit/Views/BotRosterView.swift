@@ -707,13 +707,54 @@ struct BotRosterView: View {
         case .pair:
             pairHome
         case .grid:
-            if let sections {
-                categorizedGrid(sections, mixed: othersShown, shown: items.map(\.id))
-            } else if !othersShown {
-                BotPortraitGrid(bots: visibleBots, onDropAtEnd: dropAtEnd) { portrait($0) }
-            } else {
-                mixedGrid(items)
+            portraitGrids(items, sections: sections, mixed: othersShown)
+        }
+    }
+
+    /// Bots Home's grid: the pinned bots' band over the rest when some but
+    /// not all are pinned (BotsHomePinnedBand, issue 3728), the rest under
+    /// their category headings when there are any. Every grid moves a bot
+    /// in the one order, so a drag across the band works as before.
+    @ViewBuilder
+    private func portraitGrids(
+        _ items: [CombinedBotsHomeItem],
+        sections: [BotCategorySection<CombinedBotsHomeItem>]?,
+        mixed: Bool
+    ) -> some View {
+        let shown = items.map(\.id)
+        if let band = BotsHomePinnedBand.split(items, isPinned: { $0.bot.isPinned }) {
+            // The headings sort the rest only: a pinned bot shows once, in
+            // the band, whatever its category.
+            let restSections = sections == nil ? nil : appState.botCategorySections(band.rest)
+            VStack(alignment: .leading, spacing: 0) {
+                BotsHomePinnedCard {
+                    if mixed {
+                        mixedGrid(band.pinned, shown: shown, step: BotsHomePinnedBand.step)
+                    } else {
+                        BotPortraitGrid(bots: band.pinned.map(\.bot), onDropAtEnd: dropAtEnd, step: BotsHomePinnedBand.step) { portrait($0) }
+                    }
+                }
+                .padding(.top, 14)
+                if let restSections {
+                    categorizedGrid(restSections, mixed: mixed, shown: shown, step: BotsHomePinnedBand.restStep)
+                        .padding(.top, 12)
+                } else {
+                    BotsHomeBandLabel(text: AppLocalization.string("All bots", table: .bots))
+                        .padding(.top, 20)
+                        .padding(.horizontal, 8)
+                    if mixed {
+                        mixedGrid(band.rest, shown: shown, step: BotsHomePinnedBand.restStep)
+                    } else {
+                        BotPortraitGrid(bots: band.rest.map(\.bot), onDropAtEnd: dropAtEnd, step: BotsHomePinnedBand.restStep) { portrait($0) }
+                    }
+                }
             }
+        } else if let sections {
+            categorizedGrid(sections, mixed: mixed, shown: shown)
+        } else if !mixed {
+            BotPortraitGrid(bots: visibleBots, onDropAtEnd: dropAtEnd) { portrait($0) }
+        } else {
+            mixedGrid(items)
         }
     }
 
@@ -726,7 +767,8 @@ struct BotRosterView: View {
     private func categorizedGrid(
         _ sections: [BotCategorySection<CombinedBotsHomeItem>],
         mixed: Bool,
-        shown: [String]
+        shown: [String],
+        step: BotPortraitStep? = nil
     ) -> some View {
         let names = sections.compactMap(\.name)
         VStack(alignment: .leading, spacing: 4) {
@@ -735,11 +777,11 @@ struct BotRosterView: View {
                 if !isFolded(section) {
                     if !section.items.isEmpty {
                         if mixed {
-                            mixedGrid(section.items, shown: shown, filing: section)
+                            mixedGrid(section.items, shown: shown, filing: section, step: step)
                         } else {
                             BotPortraitGrid(bots: section.items.map(\.bot), onDropAtEnd: { dragged in
                                 dropAfterCategory(dragged, section: section)
-                            }, sizedFor: shown.count) { portrait($0) }
+                            }, sizedFor: shown.count, step: step) { portrait($0) }
                         }
                     }
                     let rooms = filedRooms(section)
@@ -919,7 +961,8 @@ struct BotRosterView: View {
     private func mixedGrid(
         _ items: [CombinedBotsHomeItem],
         shown: [String]? = nil,
-        filing section: BotCategorySection<CombinedBotsHomeItem>? = nil
+        filing section: BotCategorySection<CombinedBotsHomeItem>? = nil,
+        step: BotPortraitStep? = nil
     ) -> some View {
         let shown = shown ?? items.map(\.id)
         return BotPortraitGrid(items: items, onDropAtEnd: { dragged in
@@ -928,7 +971,7 @@ struct BotRosterView: View {
                !BotCategories.same(item.bot.category?.name, section.name) {
                 file(item, under: section.name)
             }
-        }, sizedFor: shown.count) { item in
+        }, sizedFor: shown.count, step: step) { item in
             switch item.kind {
             case .own(let bot):
                 portrait(bot, mixedKey: item.id, shown: shown)
