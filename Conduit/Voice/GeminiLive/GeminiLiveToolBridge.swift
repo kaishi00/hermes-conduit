@@ -681,7 +681,7 @@ final class GeminiLiveToolBridge {
         callNames[call.id] = nil
         return [.toolResponse(id: call.id, name: call.name, result: [
             "status": "sent",
-            "message": "Sent to the chat. Hermes' reply will arrive later as a message; don't guess it.",
+            "message": "Sent to the chat. The reply will arrive later as a message; don't guess it.",
         ], scheduling: nil)]
     }
 
@@ -759,8 +759,8 @@ final class GeminiLiveToolBridge {
         let job = supervisor.jobs.first(where: { $0.id == jobID })
         // Said while the call's chat was being made, it joined that chat (#1250).
         let message = job?.isThreadTurn == true
-            ? "Sent to the call's chat as its next message. Hermes' reply will arrive later as a message; don't wait for it."
-            : "The job is running on Hermes. Its result will arrive later as a message; don't wait for it."
+            ? "Sent to the call's chat, to run after the earlier requests there. Its result will arrive later as a message; don't wait for it."
+            : "The job is starting. Its result will arrive later as a message; don't wait for it."
         return settled + [.toolResponse(id: call.id, name: call.name, result: [
             "job_id": jobID.uuidString,
             "title": job?.title ?? "",
