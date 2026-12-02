@@ -757,9 +757,9 @@ struct CapabilityToolsetDetailPage: View {
     }
 }
 
-/// A toolset's page reached from outside Capabilities (Models & providers'
+/// A toolset's page reached from outside Skills & tools (Models & providers'
 /// Image generation row): a store of its own, pointed at the dashboard and
-/// profile in use as Capabilities points its own, and the toolsets read so
+/// profile in use as Skills & tools points its own, and the toolsets read so
 /// the page has its header.
 struct CapabilityToolsetRoute: View {
     @EnvironmentObject private var appState: AppState

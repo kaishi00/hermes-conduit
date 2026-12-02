@@ -347,7 +347,7 @@ needed: it already leaves an app the user never connected out of its
 reports) · a bot's profile (not needed: the section shows the profile in
 use, as the other Capabilities tabs do) · Watch, CarPlay and group rooms
 (not needed: no settings) · the notifier (not needed: gateway calls) ·
-Text: the section's captions and README.md's Capabilities line (done)
+Text: the section's captions and README.md's Skills & tools line (done)
 
 **Desktop app:** has it (desktop#78): Skills & tools > Connectors' Apps above the MCP servers, Browse Apps by category, and an app's page with its switch, Connect (the page opens in the browser; Done or coming back to the window wakes Hermes), accounts and tool switches (`desktop/src/renderer/src/components/HostedApps.tsx`, `desktop/src/renderer/src/state/useHostedApps.ts`); it opens on the kept catalog, the accounts' names and the rules, never a sign-in, then reads again, as Skills, Tools and Connectors open on their kept lists (desktop#162, desktop#174).
 
@@ -6485,7 +6485,7 @@ install sheet (its Runs line shows arguments the same way) · a connector's
 sign-in (the phone's callback, shared with Edit Bot's) and a catalog
 connector's key on its page (Edit Bot's MCP keys stay on `mcp.servers.set_api_key`) · Edit Bot's kept MCP page (a sign-in here opens it signed in) · the Connectors tab's Apps, above the servers (see Apps signed in through Nous Portal) · the Skills tab's Skill Hub (see Skill Hub: browse and install, whose skills come off from their page) · the Capabilities
 captions ("Changes apply to new sessions."; the editor's footers) ·
-README.md's Capabilities line
+README.md's Skills & tools line
 
 **Desktop app:** has it: skill and tool switches in Skills & tools (`desktop/src/renderer/src/components/CapabilitiesPage.tsx`, desktop#24).
 
@@ -6547,7 +6547,7 @@ skill picker (not needed: it lists installed skills) · Watch, CarPlay and
 group rooms (not needed: no settings) · the notifier (not needed: Hermes'
 own routes) · Plugin catalog: browse and install (the plugins half of the
 marketplace) · its search field (done: under the title, see Search on a page
-under the tabs) · Check for Updates in the Skills tab's options (done, #2364: Hermes' `/api/skills/hub/updates`, the hub skills a source has a newer version of, listed above the installed skills, then Update Hub Skills) · Text: the page's captions and README.md's Capabilities line
+under the tabs) · Check for Updates in the Skills tab's options (done, #2364: Hermes' `/api/skills/hub/updates`, the hub skills a source has a newer version of, listed above the installed skills, then Update Hub Skills) · Text: the page's captions and README.md's Skills & tools line
 (done)
 
 **Desktop app:** has it: the Skill Hub (`desktop/src/renderer/src/components/SkillHub.tsx`, desktop#24).
@@ -6600,7 +6600,7 @@ see Things Hermes connects from a chat) · Skill Hub: browse and install (done:
 the skills half of the marketplace, named here and there) · Browse All's
 search field (done: under the title, see Search on a page under the tabs) · Watch, CarPlay and group rooms (not
 needed: no settings) · the notifier (done: its kept copy of the catalog, notifier#1166) · Text:
-the pages' captions and README.md's Capabilities line (done)
+the pages' captions and README.md's Skills & tools line (done)
 
 **Desktop app:** has it: the plugin catalog (`desktop/src/renderer/src/components/PluginsTab.tsx`, desktop#41), read from the plugin's copy with Hermes' route as the fallback and kept whole in IndexedDB (desktop#833, desktop#836).
 
@@ -6650,7 +6650,7 @@ Screens that open on their last answer (not needed: the form is read from
 shows no section; drafts live only while the page is open) · Profile config saves (done: the values wait their turn in the one queue, the
 secrets go to `.env` outside it) · Watch, CarPlay and group rooms (not
 needed: no settings) · the notifier (not needed: Hermes' own gateway call) · Text: the form's captions and README.md's
-Capabilities line (done)
+Skills & tools line (done)
 
 **Desktop app:** has it: a plugin's settings form (`desktop/src/renderer/src/components/PluginSettingsForm.tsx`, desktop#45).
 
@@ -9911,7 +9911,7 @@ capabilities route (`name`: the main bot's name, else the host's first
 label; nothing for "Hermes", a Docker container's id or localhost) · Pairing
 a computer (the phone sends each dashboard's name, which the desktop keeps
 unless it's only an address) · README.md (the feature line), the notifier's
-README (Capabilities) and CHANGELOG · an edited address (the old host's
+README (Skills & tools) and CHANGELOG · an edited address (the old host's
 Hermes name goes, and a name the person didn't give follows the new address)
 · the Watch, CarPlay and calls (not needed: they name the dashboard on screen
 nowhere)

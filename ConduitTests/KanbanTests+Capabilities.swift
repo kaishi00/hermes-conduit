@@ -1,7 +1,7 @@
 import XCTest
 @testable import Conduit
 
-/// Settings > Capabilities' four tabs: the orderings, groupings and decoders
+/// Settings > Skills & tools' four tabs: the orderings, groupings and decoders
 /// behind Skills, Tools, Connectors and Plugins, and the store's profile
 /// scoping. An extension of KanbanTests (which already covers the screen's
 /// load policy) so the test plan gains no class.
