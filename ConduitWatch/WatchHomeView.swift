@@ -311,7 +311,7 @@ struct WatchLogView: View {
     var body: some View {
         List {
             Section {
-                Text("Every call's log also reaches your iPhone, where Voice settings > Apple Watch can share it.")
+                Text("Every call's log also reaches your iPhone, where Settings > CarPlay & Watch > Apple Watch can share it.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .listRowBackground(Color.clear)

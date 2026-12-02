@@ -1330,7 +1330,7 @@ Settings' layout)
 - On the phone, choices built from data (a provider or voice list, a model's extra Fast mode choices, Hermes' own options on a page read from it) don't find their row; written-out choices, the config pages' options and Chat's built-in personalities do (#3533, #3546).
 - On the phone the generator doesn't yet read a card titled by a view's default property (Models' Fallback models) or rows labeled through a helper's argument (Notifications' toggles under Notify me when): their card or page is still found, not the row (#3533).
 
-**Checked:** 2026-12-01, #3724 (Voice's Advanced fold gone, so DISCLOSURES is empty; cards on the pages Voice pushes left off it; the generator reads Conduit/Voice too, so Microphone and output is found; index regenerated); 2026-11-30, #3631 (Chat's new Scheduled job reports card, Open reports in full, regenerated into the index; desktop#951 adds it to the desktop's); 2026-11-29, #3552 (records #3549: the generator rerun for #3541's "Start on the speaker" row, after the two crossed on main; no code change); 2026-11-29, #3546 (the phone's leftovers); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
+**Checked:** 2026-12-02, #3730 (the CarPlay & Watch page's cards; the generator reads Conduit/Watch too, so the Apple Watch card is found); 2026-12-01, #3724 (Voice's Advanced fold gone, so DISCLOSURES is empty; cards on the pages Voice pushes left off it; the generator reads Conduit/Voice too, so Microphone and output is found; index regenerated); 2026-11-30, #3631 (Chat's new Scheduled job reports card, Open reports in full, regenerated into the index; desktop#951 adds it to the desktop's); 2026-11-29, #3552 (records #3549: the generator rerun for #3541's "Start on the speaker" row, after the two crossed on main; no code change); 2026-11-29, #3546 (the phone's leftovers); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
 
 ## Voice settings page
 
@@ -1358,9 +1358,9 @@ steps) · text: docs/VOICE_SETTINGS.md, docs/OWN_VOICE_SERVER.md (done)
 
 **Open gaps**
 - fish.audio is checked against its docs, not yet against the live service with a key (#3724).
-- CarPlay, Watch, Siri, Dictation, the chat voice button and agent settings still sit at the bottom of the phone's Voice page; the Settings map moves them to a CarPlay and Watch page and to Chat in its next stage.
+- Dictation, the chat voice button and agent settings still sit at the bottom of the phone's Voice page; the Settings map moves them to Chat in its next stage (CarPlay, the Watch and Siri calls moved to Settings > CarPlay & Watch in #3730).
 
-**Checked:** 2026-12-01, #3724 (added: layout A on the phone with the OpenAI-compatible service).
+**Checked:** 2026-12-02, #3730 (the CarPlay, Watch and Siri calls cards left the Voice page for Settings > CarPlay & Watch; the gap names what's left); 2026-12-01, #3724 (added: layout A on the phone with the OpenAI-compatible service).
 
 ## The open chat in the list beside it
 
@@ -1767,7 +1767,7 @@ support question.
 
 **Siblings:** the Watch's batcher and its unsent file · the Watch's own log
 file and its Clear button · the iPhone's copy, with Share call log and Clear
-Log in Voice settings > Apple Watch · the iPhone's own Watch-call lines
+Log in Settings > CarPlay & Watch > Apple Watch · the iPhone's own Watch-call lines
 (WatchVoiceLink)
 
 **Desktop app:** not applicable: the Apple Watch is phone-only.
@@ -1784,7 +1784,7 @@ Log in Voice settings > Apple Watch · the iPhone's own Watch-call lines
 **Open gaps**
 - None known.
 
-**Checked:** 2026-10-24, at #1221.
+**Checked:** 2026-12-02, #3730 (the Apple Watch card with Share call log moved to Settings > CarPlay & Watch; the Watch's caption says so, in every language); 2026-10-24, at #1221.
 
 ## GPT-Live's runtime for the Watch
 
@@ -1792,7 +1792,7 @@ Watch calls to GPT-Live run WebRTC on the Hermes host, in a helper under a
 small Python environment the plugin makes once with aiortc.
 
 **Siblings:** the plugin's prepare and status routes · the Set up row and its
-caption in Voice settings > Apple Watch · `engines` in a Watch grant, which
+caption in Settings > CarPlay & Watch > Apple Watch · `engines` in a Watch grant, which
 lists GPT-Live only once the runtime is ready · the reason a Watch hears when
 it starts GPT-Live without one · the notifier README's Watch audio section
 
@@ -1815,7 +1815,7 @@ it starts GPT-Live without one · the notifier README's Watch audio section
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-26, #3343 with notifier #1101 (prepare installs from a hash-locked list; the app shows prepare's states as before); 2026-11-26, #3338 with notifier #1098 (CONDUIT_WATCH_AUDIO_PREPARE=off; the app shows the route's reason as it is, so no app change); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-26, #1247 (the Watch broker's bridge start keeps Conduit running through BackgroundTaskHold); 2026-10-25, at #1254.
+**Checked:** 2026-12-02, #3730 (the Apple Watch card it names moved to Settings > CarPlay & Watch; no behavior change); 2026-11-26, #3343 with notifier #1101 (prepare installs from a hash-locked list; the app shows prepare's states as before); 2026-11-26, #3338 with notifier #1098 (CONDUIT_WATCH_AUDIO_PREPARE=off; the app shows the route's reason as it is, so no app change); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-26, #1247 (the Watch broker's bridge start keeps Conduit running through BackgroundTaskHold); 2026-10-25, at #1254.
 
 ## A Watch call with no network
 
@@ -7430,7 +7430,7 @@ it was split, why each sentence ended, and how playback went.
 **Siblings:** Grok Live (phone, CarPlay, calls from Hermes) · Local Live ·
 Qwen Live (turn steps and the controller's tool steps) · GPT-Live on the iPhone,
 CarPlay and calls from Hermes (startup steps, #1611) · Gemini Live (no trace) ·
-Watch calls (no trace here; the Watch's own call log, Voice settings > Apple
+Watch calls (no trace here; the Watch's own call log, Settings > CarPlay & Watch > Apple
 Watch, already keeps a GPT-Live call's `briefingApplied` and `greetingApplied`
 in `bridgeStarted`) · Read Aloud, a single reply and Read replies aloud (the
 iPhone voice, Hermes speech, the speech server and the standalone playback
@@ -7460,7 +7460,7 @@ docs/VOICE_SETTINGS.md
 - Gemini Live sends no turn detection events and GPT-Live's turns run over WebRTC, so neither has turn steps; Gemini Live has no trace; the Watch has no trace to show.
 - Every trace keeps only the last call, in memory until the app restarts (its steps also go to the system log, which keeps them longer), and nothing joins a call from Hermes, its saved call and the host's session request (#1611 asked for an alias).
 
-**Checked:** 2026-12-01, #3671 (the Last connection report this entry's traces share also lists the connection's drops since launch, from Reconnecting to Hermes; call traces unchanged); 2026-11-29, #3544 (#3541's reviews: the microphone step's ruling scoped to the iPhone's shared controller, Qwen named; no behavior change); 2026-11-29, #3541 (the microphone step names the output, mode and volume); 2026-11-12, #2244 (Read Aloud's trace notes speed changes); 2026-11-11, #2242 (Read Aloud's own trace, issue 1641); 2026-11-11, #2232 (the trace says when the host cut the briefing to fit, notifier #719); 2026-11-01, #1612 (GPT-Live's startup steps, from issue 1611); 2026-10-28, #1424.
+**Checked:** 2026-12-02, #3730 (the Watch call log it names sits on Settings > CarPlay & Watch > Apple Watch; no behavior change); 2026-12-01, #3671 (the Last connection report this entry's traces share also lists the connection's drops since launch, from Reconnecting to Hermes; call traces unchanged); 2026-11-29, #3544 (#3541's reviews: the microphone step's ruling scoped to the iPhone's shared controller, Qwen named; no behavior change); 2026-11-29, #3541 (the microphone step names the output, mode and volume); 2026-11-12, #2244 (Read Aloud's trace notes speed changes); 2026-11-11, #2242 (Read Aloud's own trace, issue 1641); 2026-11-11, #2232 (the trace says when the host cut the briefing to fit, notifier #719); 2026-11-01, #1612 (GPT-Live's startup steps, from issue 1611); 2026-10-28, #1424.
 
 ## Narrated actions left out of speech
 

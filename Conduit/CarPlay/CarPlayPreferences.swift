@@ -2,7 +2,7 @@
 //  CarPlayPreferences.swift
 //  Conduit
 //
-//  On-device CarPlay settings, edited in Settings > Voice on the phone:
+//  On-device CarPlay settings, edited in Settings > CarPlay & Watch on the phone:
 //  the shortcuts the car's Talk tab offers, whether the voice
 //  screen plays its status sounds, and whether CarPlay opens on the chat
 //  list. Device-wide, like the car itself.

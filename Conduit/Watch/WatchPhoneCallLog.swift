@@ -3,7 +3,7 @@
 //  Conduit
 //
 //  The Apple Watch call log on the iPhone: this side's events and the
-//  Watch's, as JSON lines in one file that Voice settings > Apple Watch
+//  Watch's, as JSON lines in one file that Settings > CarPlay & Watch > Apple Watch
 //  can share for a support question. Never a token or key.
 //  Kept to its newest few megabytes.
 //

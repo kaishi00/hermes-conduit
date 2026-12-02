@@ -162,6 +162,7 @@ extension SettingsSearch {
         Card(page: .shortcutInbox, title: .key("Delete"), within: [], rows: []),
         Card(page: .carPlayWatch, title: .key("Watch and Siri calls", .voice), within: [], rows: [.key("Profile")], choices: [.key("Profile"): [.key("Profile open on iPhone", .voice)]]),
         Card(page: .carPlayWatch, title: .key("CarPlay"), within: [], rows: [.key("Choose a chat first"), .key("Status sounds")]),
+        Card(page: .carPlayWatch, title: .key("Apple Watch", .watchCarPlay), within: [], rows: [.key("Approve from the Watch")], choices: [.key("Approve from the Watch"): [.key("Tap"), .key("Tap or voice", .watchCarPlay)]]),
         Card(page: .screenQuestion, title: .key("Setup"), within: [], rows: []),
         Card(page: .screenQuestion, title: .key("How it works"), within: [], rows: []),
         Card(page: .about, title: .verbatim("Hermes Conduit"), within: [], rows: []),
