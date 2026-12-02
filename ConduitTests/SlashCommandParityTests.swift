@@ -131,6 +131,9 @@ extension ComposerDraftStoreTests {
         )
         let dashboard = "⚠️  /reload-mcp invalidates the prompt cache. Reply `/reload-mcp now` to proceed."
         XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: true, message: dashboard)), dashboard)
+        // Hermes 0.23.6's dashboard says `/reload mcp now`, which Conduit runs too.
+        let renamed = "⚠️  /reload mcp invalidates the prompt cache. Reply `/reload mcp now` to proceed."
+        XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: true, message: renamed)), renamed)
         XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: true, message: nil)), "Send /reload-mcp now to reload.")
         XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: false, message: nil)), "MCP servers reloaded.")
         // The listener holds back a chat's change while its reply runs (desktop issue 987).

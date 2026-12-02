@@ -2665,6 +2665,39 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(catalogReads, readsBefore + 1, "New skill commands reach the suggestions")
     }
 
+    func testHermesNewReloadSpellingRunsTheSameReloads() async throws {
+        let recorder = SlashCallRecorder()
+        var calls: [(Bool, Bool)] = []
+        var skills = 0
+        var operations = ChatResumeLifecycleOperations()
+        operations.executeSlash = { _, _, command in
+            recorder.recordSlashExec(command: command)
+            return .object([:])
+        }
+        operations.reloadMCP = { _, _, confirm, always in
+            calls.append((confirm, always))
+            return MCPReloadOutcome(needsConfirmation: false, message: nil)
+        }
+        operations.reloadSkills = { _, _ in
+            skills += 1
+            return "12 skill(s) available"
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/reload mcp now")
+        _ = await harness.appState.submitComposer(text: "/reload Skills")
+        _ = await harness.appState.submitComposer(text: "/reload")
+
+        XCTAssertEqual(calls.map(\.0), [true])
+        XCTAssertEqual(calls.map(\.1), [false])
+        XCTAssertEqual(skills, 1)
+        XCTAssertEqual(recorder.slashExecCount, 1, "Bare /reload is Hermes' own")
+    }
+
     func testReloadCommandsFallBackToSlashExecWithoutTheVerbs() async throws {
         let recorder = SlashCallRecorder()
         var operations = ChatResumeLifecycleOperations()
