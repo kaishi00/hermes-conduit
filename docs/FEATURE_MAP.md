@@ -9370,8 +9370,10 @@ gold spinner, see Running and Needs approval in the chats list) · Bots Home's
 overview header line of live chats (not needed: words only, no mark) · the
 capability pages' loading row (done, see Plugin catalog: browse and install)
 · a running workstream's marks (done: its card under a Bot Chat reply and that
-card's status line, the Work panel's and Bots Home's rows, the workstream's
-bar and title line, a Duo deck's chips; see Bot workstreams)
+card's status line, the same line under a work tool's Started card, the Work
+panel's and Bots Home's rows, the workstream's title line, a Duo deck's chips;
+the workstream's bar shows only an interrupted one's symbol; a kept tab not
+showing holds them still; see Bot workstreams)
 · Reconnecting to Hermes (not
 on the phone: its banner keeps its words; the desktop's rail tile draws a
 connecting orb) · CarPlay's Thinking artwork (gap: still frames could replace

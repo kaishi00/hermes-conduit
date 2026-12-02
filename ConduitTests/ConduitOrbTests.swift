@@ -81,5 +81,7 @@ final class ConduitOrbTests: XCTestCase {
             XCTAssertFalse(BotWorkLook.drawsOrb(try item(status)), status)
         }
         XCTAssertFalse(BotWorkLook.drawsOrb(try item("running", ask: "Sign in")), "waiting on the screen is the app waiting on you")
+        let resolved = try XCTUnwrap(BotWorkItem(row: ["ref": "W2", "kind": "workstream", "status": "running", "closed": true]))
+        XCTAssertFalse(BotWorkLook.drawsOrb(resolved), "resolved mid-run keeps its archive mark")
     }
 }

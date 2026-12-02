@@ -1105,6 +1105,10 @@ struct BotWorkWhySheet: View {
 /// while it waits on the user. On the Work panel's rows and Bots Home's.
 struct BotWorkMark: View {
     let item: BotWorkItem
+    /// False while the screen holding it is hidden but kept (Bots Home
+    /// under a pushed chat): its orb draws its still frame then.
+    var moving = true
+    @Environment(\.v2Shell) private var shell
 
     var body: some View {
         let tint = BotWorkLook.tint(item)
@@ -1112,7 +1116,8 @@ struct BotWorkMark: View {
             Circle()
                 .fill(item.needsYou ? Color.orange : tint.opacity(0.16))
             if BotWorkLook.drawsOrb(item) {
-                ConduitOrb(state: .working, displaySize: 18)
+                // A kept tab not showing holds the orb still, as Bots Home's pills do.
+                ConduitOrb(state: .working, displaySize: 18, moving: moving && shell.isTabActive)
             } else {
                 Image(systemName: BotWorkLook.symbol(item))
                     .font(.system(size: 13, weight: .bold))
@@ -1130,6 +1135,7 @@ struct BotWorkMark: View {
 struct BotWorkGlyph: View {
     let item: BotWorkItem
     @ScaledMetric private var orbSize: Double
+    @Environment(\.v2Shell) private var shell
 
     init(item: BotWorkItem, orbSize: Double, relativeTo style: Font.TextStyle) {
         self.item = item
@@ -1139,7 +1145,7 @@ struct BotWorkGlyph: View {
     var body: some View {
         Group {
             if BotWorkLook.drawsOrb(item) {
-                ConduitOrb(state: .working, displaySize: orbSize)
+                ConduitOrb(state: .working, displaySize: orbSize, moving: shell.isTabActive)
                     .frame(width: orbSize, height: orbSize)
             } else {
                 Image(systemName: BotWorkLook.symbol(item))
@@ -2002,6 +2008,7 @@ struct BotWorkLinkCard: View {
     let profile: String
     let open: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.v2Shell) private var shell
 
     private var item: BotWorkItem? {
         work.snapshot(profile)?.items.first { $0.ref == link.ref }
@@ -2014,7 +2021,7 @@ struct BotWorkLinkCard: View {
                 let item = item
                 Group {
                     if let item, BotWorkLook.drawsOrb(item) {
-                        ConduitOrb(state: .working, displaySize: 18)
+                        ConduitOrb(state: .working, displaySize: 18, moving: shell.isTabActive)
                     } else {
                         Image(systemName: item.map(BotWorkLook.symbol) ?? "arrow.triangle.branch")
                             .font(.system(size: 13, weight: .bold))
