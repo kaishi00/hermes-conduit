@@ -1478,6 +1478,7 @@ struct SessionActionMenuItems: View {
                 ChatMuteMenu(session: session)
             }
             archiveButton
+            exportButton
             deleteButton
         } else {
             allItems
@@ -1577,7 +1578,22 @@ struct SessionActionMenuItems: View {
 
         archiveButton
 
+        exportButton
+
         deleteButton
+    }
+
+    /// Export Chat… (desktop issue 1069): Hermes' export of the chat, in the share sheet.
+    private var exportButton: some View {
+        Button {
+            Haptics.selection()
+            // Next turn, as Rename: the share sheet waits for the menu to close.
+            DispatchQueue.main.async {
+                Task { await appState.exportSession(session) }
+            }
+        } label: {
+            Label(AppLocalization.string("Export Chat…", table: .chat), systemImage: "square.and.arrow.up")
+        }
     }
 
     private var archiveButton: some View {
