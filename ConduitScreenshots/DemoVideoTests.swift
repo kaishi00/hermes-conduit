@@ -260,9 +260,12 @@ final class DemoVideoTests: XCTestCase {
             send("Get tonight's TinyNotes 1.4 release ready. Three things, in parallel: run the tests and check the release candidate, write the announcement from the changelog, and update the hero on the website for 1.4.")
             dismissKeyboard()
             XCTAssertTrue(waitForText("All three are running", timeout: 60), "The workstreams never started")
+            scrollToLatest()
             XCTAssertTrue(waitForText("ready for your review", timeout: 120), "W2 and W3 never reported")
+            scrollToLatest()
             settle(2)
             XCTAssertTrue(waitForText("W1 needs your decision", timeout: 120), "The Bot Chat never brought W1's question")
+            scrollToLatest()
             settle(4)
             // The newest card for W1 in the Bot Chat opens its chat, where
             // its question waits with its choices.
@@ -286,6 +289,7 @@ final class DemoVideoTests: XCTestCase {
                 XCTFail("W1's chat showed no question to answer")
             }
             goBack()
+            scrollToLatest()
             XCTAssertTrue(waitForText("Since both finished results", timeout: 120), "The decision never went to W2 and W3")
             settle(2)
             XCTAssertTrue(waitForText("Both follow-ups are done", timeout: 120), "W2 and W3 never redid their work")
@@ -297,13 +301,30 @@ final class DemoVideoTests: XCTestCase {
     }
 
     /// Puts the keyboard away after a send, so the replies have the screen:
-    /// a short drag down on the messages, which a chat takes to close it.
+    /// a drag on the transcript down into the keyboard, which closes it
+    /// (keyboardDismissMode .interactive), then back to the newest message,
+    /// since the drag scrolls the transcript too.
     private func dismissKeyboard() {
         guard app.keyboards.firstMatch.waitForExistence(timeout: 2) else { return }
         let window = app.windows.firstMatch
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
-        settle(1)
+        for _ in 0..<2 where app.keyboards.firstMatch.exists {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)),
+                       withVelocity: .slow, thenHoldForDuration: 0.1)
+            settle(1)
+        }
+        if app.keyboards.firstMatch.exists { snap("debug-keyboard-still-up") }
+        scrollToLatest()
+    }
+
+    /// The transcript's jump button, when it shows: back to the newest message.
+    private func scrollToLatest() {
+        let jump = app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@",
+                                                    "Scroll to latest message", "Go to the")).firstMatch
+        if jump.waitForExistence(timeout: 1), jump.isHittable {
+            jump.tap()
+            settle(1)
+        }
     }
 
     // MARK: - Scenes
