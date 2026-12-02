@@ -57,6 +57,16 @@ extension GatewayRestartTests {
             XCTAssertNil(try check(["install_method": method]).updatedElsewhere, method)
         }
         XCTAssertNil(try check(["install_method": "docker", "update_available": true]).updatedElsewhere)
+
+        // Settings keeps the last answer while it reads the check again (#3759).
+        let docker = try check(["install_method": "docker", "update_command": "docker pull x"])
+        let git = try check(["install_method": "git"])
+        XCTAssertTrue(HermesUpdateState.checked(docker).updatedElsewhere(lastCheck: nil))
+        XCTAssertTrue(HermesUpdateState.checking.updatedElsewhere(lastCheck: docker))
+        XCTAssertFalse(HermesUpdateState.checking.updatedElsewhere(lastCheck: git))
+        XCTAssertFalse(HermesUpdateState.checking.updatedElsewhere(lastCheck: nil))
+        XCTAssertFalse(HermesUpdateState.checked(git).updatedElsewhere(lastCheck: docker))
+        XCTAssertFalse(HermesUpdateState.idle.updatedElsewhere(lastCheck: docker))
     }
 
     func testHermesUpdateFollowsTheActionThroughTheRestart() async {
