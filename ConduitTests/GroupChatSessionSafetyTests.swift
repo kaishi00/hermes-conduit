@@ -793,15 +793,7 @@ final class GroupChatSessionSafetyTests: XCTestCase {
                               mimeType: "application/pdf", kind: .document)
         appState.saveActiveRoomDraft("see attached")
         appState.saveActiveRoomAttachments([file])
-        // An import that finishes after a room copy replaced the composer
-        // joins the room's draft (issue 3702); nothing joins a closed room.
-        let late = Attachment(id: UUID().uuidString, name: "late.jpg", uri: "file:///tmp/late.jpg",
-                              mimeType: "image/jpeg", kind: .image)
-        appState.addActiveRoomAttachments([late])
-        XCTAssertEqual(appState.activeRoomAttachments(), [file, late])
-        appState.saveActiveRoomAttachments([file])
         appState.closeGroupRoom()
-        appState.addActiveRoomAttachments([late])
 
         await appState.openGroupRoom(room)
         XCTAssertEqual(appState.activeRoomDraft(), "see attached")

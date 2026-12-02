@@ -35,9 +35,9 @@ struct GroupRoomComposer: View {
     /// Return and ⌘Return don't send from it.
     @Environment(\.v2Shell) private var shell
     @State private var attachments: [Attachment] = []
-    /// Whether this composer is on screen: an import that finishes after a
-    /// room copy replaced it, with the room still open, goes to the room's
-    /// draft instead of this gone view (issue 3702). A reference, so a
+    /// Whether this composer is on screen: an import that finishes after it
+    /// was replaced, with the room still open, drops its staged copies
+    /// instead of landing in this gone view (issue 3702). A reference, so a
     /// finishing import reads the view's current answer.
     @State private var presence = GroupRoomComposerPresence()
     @State private var isFocused = false
@@ -1299,15 +1299,13 @@ struct GroupRoomComposer: View {
             }
             return
         }
-        // Still in the room, but this composer was replaced (a room copy
-        // shows its own bar): the files join the room's draft, which the
-        // next composer here opens with.
+        // Still in the room, but this composer was replaced (a room copy's
+        // bar, a reopen, another dashboard's room of the same id): the files
+        // belong to a draft no longer on screen, so their copies go too.
         guard presence.isShown else {
-            let staged = outcomes.compactMap { outcome -> Attachment? in
-                if case .staged(let attachment) = outcome { return attachment }
-                return nil
+            for case .staged(let attachment) in outcomes {
+                ComposerBar.discardStagedFile(attachment)
             }
-            appState.addActiveRoomAttachments(staged)
             return
         }
         var oversized: [String] = []

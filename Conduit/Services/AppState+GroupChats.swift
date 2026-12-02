@@ -734,13 +734,6 @@ extension AppState {
         }
     }
 
-    /// Files staged for the open room after its composer left the screen
-    /// (a room copy replaced it): they join the room's saved draft.
-    func addActiveRoomAttachments(_ added: [Attachment]) {
-        guard !added.isEmpty, activeRoomSurface != nil else { return }
-        saveActiveRoomAttachments(activeRoomAttachments() + added)
-    }
-
     /// Drop the room surface AND stop its poller. The complete teardown —
     /// every path that closes a room (navigation, disband, poll-detected
     /// disband, server-identity invalidation) funnels here, so a closed room

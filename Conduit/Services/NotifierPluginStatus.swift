@@ -72,7 +72,7 @@ struct NotifierPluginStatus: Equatable {
     /// The plugin version this Conduit build was made against: the least it
     /// offers, even when GitHub can't be reached for the latest
     /// (`latestVersion`).
-    static let recommendedVersion = "0.222.3"
+    static let recommendedVersion = "0.48.0"
 
     /// The plugin version on notifier main when this build was archived
     /// (scripts/stamp-plugin-version.py): the stable version a build asks
