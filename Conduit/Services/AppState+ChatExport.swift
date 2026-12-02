@@ -38,10 +38,18 @@ extension AppState {
         // Rename and Archive run there.
         if let done = await onCombinedDashboard(of: session, { await exportSession($0) }) { return done }
         let profile = rowProfile(session)
+        // One change or export at a time, as Rename and Archive: a second
+        // tap while a long chat is read would race the first share sheet.
+        guard sessionMutationID == nil else {
+            showSessionMutationNotice(AppLocalization.string("Wait for the current conversation change to finish, then try again."))
+            return false
+        }
         guard let owner = currentDashboardRuntimeOwner() else {
             showSessionMutationNotice(AppLocalization.string("Reconnect to Hermes to export this conversation.", table: .chat))
             return false
         }
+        sessionMutationID = session.id
+        defer { sessionMutationID = nil }
         do {
             let export = try await owner.bridge.requestJSON(
                 path: ChatExport.path(sessionID: session.id, profile: profile), method: "GET", body: nil)

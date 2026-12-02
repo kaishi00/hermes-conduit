@@ -1594,6 +1594,7 @@ struct SessionActionMenuItems: View {
         } label: {
             Label(AppLocalization.string("Export Chat…", table: .chat), systemImage: "square.and.arrow.up")
         }
+        .disabled(appState.isSessionMutationInFlight(session))
     }
 
     private var archiveButton: some View {
