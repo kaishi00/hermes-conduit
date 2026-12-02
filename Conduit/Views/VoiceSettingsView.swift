@@ -1488,15 +1488,17 @@ struct VoiceSettingsView: View {
                         // A failed leave shows the saved address again.
                         if !left { values[field.key] = service.snapshot.values[field.key] ?? "" }
                     } else {
-                        // A preset's rate is the preset's: another service's address takes it out.
-                        let presetRate = compatiblePreset(forAddress: savedBaseURL)?.sampleRate
+                        // A preset's address brings its rate; another service's
+                        // address takes a preset's rate out, keeping a rate picked by hand.
+                        let oldRate = compatiblePreset(forAddress: savedBaseURL)?.sampleRate
                         await save(value: value, field: field)
                         let rateKey = "tts.openai.pcm_sample_rate"
-                        if field.key == "tts.openai.base_url", let presetRate,
-                           compatiblePreset(forAddress: service.snapshot.values[field.key] ?? "") == nil,
-                           service.snapshot.values[rateKey] == presetRate {
+                        let savedRate = service.snapshot.values[rateKey] ?? ""
+                        let newRate = compatiblePreset(forAddress: service.snapshot.values[field.key] ?? "")?.sampleRate
+                            ?? (oldRate != nil && savedRate == oldRate ? "" : nil)
+                        if field.key == "tts.openai.base_url", let newRate, newRate != savedRate {
                             savingField = rateKey
-                            _ = await service.save(value: "", for: rateKey)
+                            _ = await service.save(value: newRate, for: rateKey)
                             values[rateKey] = service.snapshot.values[rateKey] ?? ""
                             savingField = nil
                         }
