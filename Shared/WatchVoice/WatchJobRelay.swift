@@ -139,11 +139,11 @@ enum WatchJobAnswer {
     static func followUpResult(_ outcome: FollowUp) -> [String: String] {
         switch outcome {
         case .interrupted(let title):
-            return ["status": "sent", "message": "Hermes took the user's words into \(quoted(title)) at once and changes course now. Tell the user in a few words; the result still comes back on the earlier request, so don't guess it."]
+            return ["status": "sent", "message": "The user's words went into \(quoted(title)) at once, and it changes course now. Tell the user in a few words; the result still comes back on the earlier request, so don't guess it."]
         case .queued(let title):
-            return ["status": "sent", "message": "Hermes takes the user's words into \(quoted(title)) right after the step it is finishing. Tell the user in a few words; the result still comes back on the earlier request, so don't guess it."]
+            return ["status": "sent", "message": "The user's words go into \(quoted(title)) right after the step it is finishing. Tell the user in a few words; the result still comes back on the earlier request, so don't guess it."]
         case .finished(let title):
-            return ["status": "not_sent", "message": "\(quoted(title)) had already finished, so Hermes didn't get this. Tell the user, and ask what they want instead."]
+            return ["status": "not_sent", "message": "\(quoted(title)) had already finished, so this wasn't sent. Tell the user, and ask what they want instead."]
         case .failed(let message):
             return ["status": "not_sent", "error": message]
         case .unknownJob:

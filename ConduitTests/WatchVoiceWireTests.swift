@@ -567,6 +567,11 @@ extension HermesVoiceGatewayTimeoutTests {
         }
         XCTAssertEqual(WatchJobAnswer.updatePrompt("X was cancelled."), GeminiLiveToolBridge.relayPrompt("X was cancelled."))
         XCTAssertEqual(WatchJobAnswer.accepted, WatchDirectBroker.jobAccepted)
+        // interrupt_job's answers name no worker either, on the phone's calls and the Watch's (notifier issue 1248).
+        for outcome in [VoiceFollowUpOutcome.interrupted(title: "T"), .queued(title: "T"), .joined(title: "T"),
+                        .finished(title: "T"), .mayHaveGone(title: "T")] {
+            XCTAssertFalse(GeminiLiveToolBridge.followUpResult(outcome)["message"]?.contains("Hermes") ?? true)
+        }
         for result in [
             ["job_id": "watch-1", "title": "T", "status": "started", "message": "The job is starting."],
             ["title": "T", "status": "not_started", "error": "model not configured"],
