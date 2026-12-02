@@ -304,7 +304,9 @@ struct GroupRoomComposer: View {
             if inUse { dictation.cancel() }
         }
         .onDisappear {
-            presence.isShown = false
+            // The camera's full-screen cover hides this composer without
+            // replacing it: a capture it hands back still lands here.
+            if !showCamera { presence.isShown = false }
             // A send whose files were still going up stops here; they stay
             // in the room's draft for the next visit.
             dictation.cancel()
