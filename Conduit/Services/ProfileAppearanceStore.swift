@@ -15,6 +15,7 @@
 //  subdirectory whose file names encode the profile.
 //
 
+import WidgetKit
 import Foundation
 import ImageIO
 import UIKit
@@ -187,6 +188,7 @@ final class ProfileAppearanceStore {
         setMirrored(false, profile: profile, dashboardID: dashboardID)
         ProfileAvatarImageCache.forget(url)
         NotificationAvatars.remove(profile: profile, dashboardID: dashboardID?.uuidString, root: notificationAvatarsRoot)
+        Self.reloadBotsWidget()
     }
 
     // MARK: Pictures on notifications
@@ -194,6 +196,12 @@ final class ProfileAppearanceStore {
     private func shareWithNotifications(_ data: Data, profile: String, dashboardID: UUID?) {
         guard let root = notificationAvatarsRoot else { return }
         NotificationAvatars.store(data, profile: profile, dashboardID: dashboardID?.uuidString, root: root)
+        Self.reloadBotsWidget()
+    }
+
+    /// The Bots widget draws these copies (issue 3666).
+    nonisolated static func reloadBotsWidget() {
+        WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.bots)
     }
 
     private func needsNotificationCopy(of url: URL, profile: String, dashboardID: UUID?) -> Bool {
@@ -268,6 +276,7 @@ final class ProfileAppearanceStore {
             guard current == modified else { continue }
             NotificationAvatars.store(data, profile: profile, dashboardID: dashboardID, root: root)
         }
+        if !work.isEmpty { reloadBotsWidget() }
     }
 
     private func mirroredProfiles() -> [String: [String]] {

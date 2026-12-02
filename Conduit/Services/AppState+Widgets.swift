@@ -12,6 +12,7 @@ extension AppState {
         return {
             WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.native)
             WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.character)
+            WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.bots)
             // Spotlight and Siri know the same chats the widget offers.
             MainActor.assumeIsolated { ConduitChatSpotlight.refresh(from: store) }
         }
