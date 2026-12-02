@@ -57,8 +57,8 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
     /// speaks, since Hermes reads that key before the env ones its
     /// readiness row checks.
     func testOpenAIKeyInConfigCountsAsReadySpeech() {
-        func snapshot(key: String?) -> VoiceConfigurationSnapshot {
-            var openai: [String: Any] = ["base_url": "https://api.fish.audio/compat/v1"]
+        func snapshot(key: String?, baseURL: String = "https://api.fish.audio/compat/v1") -> VoiceConfigurationSnapshot {
+            var openai: [String: Any] = ["base_url": baseURL]
             if let key { openai["api_key"] = key }
             return VoiceConfigurationParser.parse(
                 profile: "default", schema: nil,
@@ -72,6 +72,8 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         XCTAssertTrue(snapshot(key: "sk-fish").capability.supportsSpeech)
         XCTAssertFalse(snapshot(key: "  ").capability.supportsSpeech)
         XCTAssertFalse(snapshot(key: nil).capability.supportsSpeech)
+        // OpenAI's own API with a key left behind isn't counted.
+        XCTAssertFalse(snapshot(key: "sk-fish", baseURL: "").capability.supportsSpeech)
     }
 
     /// fish.audio's address fills in its 44.1 kHz rate; other hosts don't.

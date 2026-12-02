@@ -41,8 +41,9 @@ address is saved, so no reply goes to OpenAI on the way. Then set:
   44.1 kHz without saying so, so the fish.audio preset sets 44100. A wrong
   rate plays replies slow and deep, or fast and high.
 
-Picking OpenAI itself under On Hermes takes the address and sample rate out
-again, so replies go to OpenAI's own API. Hermes forwards
+Picking OpenAI itself under On Hermes, or clearing the Address, takes the
+address, sample rate and key out again, so replies go to OpenAI's own API
+with the profile's OpenAI key. Hermes forwards
 `tts.openai.instructions` if it's set, which fish.audio refuses, so leave it
 unset for these services.
 

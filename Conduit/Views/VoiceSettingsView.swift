@@ -1271,12 +1271,7 @@ struct VoiceSettingsView: View {
 
     /// A Base URL that isn't empty and isn't OpenAI's own API.
     static func isOwnVoiceServer(_ baseURL: String) -> Bool {
-        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        // "api.openai.com/v1" has no scheme, so URL finds no host in it.
-        let withScheme = trimmed.contains("://") ? trimmed : "http://" + trimmed
-        let host = (URL(string: withScheme)?.host?.lowercased() ?? "")
-            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        return !host.isEmpty && host != "api.openai.com"
+        VoiceConfigurationParser.isOwnVoiceServer(baseURL)
     }
 
     /// OpenAI speech is only picked once a service's address is saved, so
@@ -1290,28 +1285,37 @@ struct VoiceSettingsView: View {
         }
     }
 
-    /// OpenAI itself, after a service had its address: the address and its
-    /// sample rate come out first, so replies go to OpenAI's own API.
+    /// The keys only the service uses: its address, its rate and its key.
+    static let compatibleOnlyKeys = ["tts.openai.base_url", "tts.openai.pcm_sample_rate", "tts.openai.api_key"]
+
+    /// Takes the service's address, rate and key out, so OpenAI speech is
+    /// OpenAI's own again: its API, its 24 kHz and the profile's OpenAI key.
+    private func leaveCompatibleService() async -> Bool {
+        for key in Self.compatibleOnlyKeys where !(service.snapshot.values[key] ?? "").isEmpty || key == "tts.openai.api_key" && compatibleKeySaved {
+            guard await service.save(value: "", for: key) else { return false }
+            values[key] = nil
+        }
+        compatibleKeySaved = false
+        return true
+    }
+
+    /// OpenAI itself, after a service had its address: the service's
+    /// settings come out first, so replies go to OpenAI's own API.
     private func useOpenAIsOwnServer() {
         savingField = "tts.provider"
         Task { @MainActor in
-            for key in ["tts.openai.base_url", "tts.openai.pcm_sample_rate"] where !(service.snapshot.values[key] ?? "").isEmpty {
-                guard await service.save(value: "", for: key) else {
-                    savingField = nil
-                    return
-                }
-                values[key] = nil
-            }
+            let left = await leaveCompatibleService()
             savingField = nil
-            selectProvider(Self.openAITTSProviderID, kind: .tts)
+            if left { selectProvider(Self.openAITTSProviderID, kind: .tts) }
         }
     }
 
     private var compatibleServiceSection: some View {
         let inUse = selectedProviderChoice(.tts) == Self.compatibleProviderID
-        let presetID = compatiblePresetChoice
-            ?? compatiblePreset(forAddress: inUse ? savedBaseURL : (voiceServerDraft ?? ""))?.id
-            ?? Self.otherPresetID
+        // The address decides, unless Other was picked to type one.
+        let presetID = compatiblePresetChoice == Self.otherPresetID
+            ? Self.otherPresetID
+            : compatiblePreset(forAddress: inUse ? (values["tts.openai.base_url"] ?? savedBaseURL) : (voiceServerDraft ?? ""))?.id ?? Self.otherPresetID
         let preset = Self.compatiblePresets.first { $0.id == presetID }
         return ConduitSettingsSection(title: AppLocalization.string("OpenAI-compatible service", table: .voice), symbol: "server.rack", tint: .conduitAccent) {
             ConduitMenuPicker(
@@ -1463,15 +1467,26 @@ struct VoiceSettingsView: View {
                 ),
                 isSaving: savingField == field.key,
                 ready: service.answered == true,
-                save: { value in await save(value: value, field: field) }
+                save: { value in
+                    // A cleared address leaves the service, its rate and key with it.
+                    if field.key == "tts.openai.base_url", value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        savingField = field.key
+                        _ = await leaveCompatibleService()
+                        savingField = nil
+                    } else {
+                        await save(value: value, field: field)
+                    }
+                }
             )
         }
         compatibleKeyRow
         VStack(alignment: .leading, spacing: 4) {
             let rate = values["tts.openai.pcm_sample_rate"] ?? service.snapshot.values["tts.openai.pcm_sample_rate"] ?? ""
             ConduitMenuPicker(
-                value: Self.compatibleSampleRates.contains(rate) ? rate : "",
-                choices: Self.compatibleSampleRates.map { (id: $0, title: Self.sampleRateTitle($0)) },
+                value: rate,
+                // A rate saved outside the list shows as itself.
+                choices: (Self.compatibleSampleRates.contains(rate) ? Self.compatibleSampleRates : Self.compatibleSampleRates + [rate])
+                    .map { (id: $0, title: Self.sampleRateTitle($0)) },
                 onSelect: { picked in
                     guard picked != rate else { return }
                     values["tts.openai.pcm_sample_rate"] = picked

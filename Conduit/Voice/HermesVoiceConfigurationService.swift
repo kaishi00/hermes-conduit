@@ -886,6 +886,17 @@ final class HermesVoiceConfigurationService: ObservableObject {
 }
 
 enum VoiceConfigurationParser {
+    /// A Base URL that isn't empty and isn't OpenAI's own API: an
+    /// OpenAI-compatible service such as fish.audio.
+    static func isOwnVoiceServer(_ baseURL: String) -> Bool {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        // "api.openai.com/v1" has no scheme, so URL finds no host in it.
+        let withScheme = trimmed.contains("://") ? trimmed : "http://" + trimmed
+        let host = (URL(string: withScheme)?.host?.lowercased() ?? "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return !host.isEmpty && host != "api.openai.com"
+    }
+
     static func parse(
         profile: String,
         schema: [String: Any]?,
@@ -917,8 +928,10 @@ enum VoiceConfigurationParser {
         // Hermes reads tts.openai.api_key before the OpenAI env keys, so an
         // OpenAI-compatible service with its own key in the config speaks
         // although the readiness row, which checks only the env, says it
-        // needs keys.
+        // needs keys. Only with the service's address: a key left there
+        // isn't OpenAI's own.
         let ownOpenAIKey = selectedTTS == "openai"
+            && isOwnVoiceServer(nestedString(config, "tts.openai.base_url") ?? "")
             && !(nestedString(config, "tts.openai.api_key") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let selectedTTSReady = ownOpenAIKey || selectedProviderIsReady(tts, selectedID: selectedTTS)
         // Hermes Desktop's dictation principle: once the profile config is

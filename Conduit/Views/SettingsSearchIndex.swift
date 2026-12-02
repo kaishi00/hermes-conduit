@@ -54,6 +54,7 @@ extension SettingsSearch {
         Card(page: .voice, title: .key("Read Aloud"), within: [], rows: [.key("Read replies aloud"), .key("Speed"), .key("Speaking voice", .voice)]),
         Card(page: .voice, title: .key("Spoken Controls", .voice), within: [], rows: []),
         Card(page: .voice, title: .key("Unsaved voice calls", .voice), within: [], rows: []),
+        Card(page: .voice, title: .key("Microphone and output", .voice), within: [], rows: []),
         Card(page: .voice, title: .key("Voice jobs", .voice), within: [], rows: []),
         Card(page: .voice, title: .key("Hermes and your settings", .bots), within: [], rows: [.key("Let Hermes change settings")]),
         Card(page: .voice, title: .key("Watch and Siri calls", .voice), within: [], rows: [.key("Profile")], choices: [.key("Profile"): [.key("Profile open on iPhone", .voice)]]),
