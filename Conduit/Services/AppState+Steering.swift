@@ -396,7 +396,7 @@ extension AppState {
         // matching the tool-boundary precedent.
         settleReasoningSegmentIntoTranscript()
         messages.append(ChatMessage(
-            id: "local-correction-\(Date().timeIntervalSince1970)",
+            id: "\(Self.localCorrectionIDPrefix)\(Date().timeIntervalSince1970)",
             role: .user,
             content: text,
             rawContent: nil,
@@ -405,6 +405,9 @@ extension AppState {
         ))
         cacheMessagePresentation()
     }
+
+    /// A redirect's correction row: inside the running turn, not a new one.
+    static let localCorrectionIDPrefix = "local-correction-"
 
     func isUnsupportedRedirect(_ error: RpcError) -> Bool {
         Self.isUnsupportedRedirect(code: error.code, message: error.message)

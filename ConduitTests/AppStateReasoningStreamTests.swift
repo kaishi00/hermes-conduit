@@ -955,6 +955,31 @@ final class AppStateReasoningStreamTests: XCTestCase {
         XCTAssertEqual(state.messages.filter { $0.role == .tool }.count, 1)
     }
 
+    func testToolStartReplayedAfterARedirectStaysOneCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: "call_1"))
+        state.messages.append(ChatMessage(id: AppState.localCorrectionIDPrefix + "1", role: .user, content: "Make it Alex", timestamp: "2"))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: "call_1"))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.count, 1)
+    }
+
+    func testQueuedPromptsTurnDrawsItsOwnCardForAnEarlierId() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "functions.web_search:0"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "first", toolID: id))
+        var queued = ChatMessage(id: "q1", role: .user, content: "Then the weather", timestamp: "2")
+        queued.isQueuedPrompt = true
+        state.messages.append(queued)
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "second", toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
+    }
+
     func testToolStartFlushesPendingReasoningAndPreservesOrdering() {
         let state = makeAppState()
         installActiveSession(state, id: "stored-a")
