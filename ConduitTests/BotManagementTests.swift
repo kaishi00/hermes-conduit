@@ -370,6 +370,7 @@ extension BotModeTests {
         )
         XCTAssertEqual(pinned.taking(["toolsets"], from: everyToolBack).toolsetsPinned, false)
         XCTAssertEqual(pinned.taking(["toolsets"], from: pinned).toolsetsPinned, true)
+        XCTAssertEqual(saved.taking(["toolsets"], from: savedAllOn).toolsetsPinned, true, "saved by name, still pinned")
     }
 
     func testTheLastToolOnCannotBeTurnedOff() {
