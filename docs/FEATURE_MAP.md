@@ -1397,7 +1397,7 @@ describes it
 **Desktop app:** has it (desktop#1035): the chat list's line under each title, every profile's rows included, and the bots sidebar's line under a bot's name (`desktop/src/renderer/src/components/ChatList.tsx`); a voice call's or job's row keeps the line voice gives it (its engine, the call it came from), where the phone's shows the newest message (desktop#1039).
 
 **Code**
-- The read and the answers: `Conduit/Services/ChatLatestPreviews.swift` (ChatLatestPreviews: needing, record, shown, values), `Conduit/Services/AppState+ChatPreviews.swift` (refreshLatestPreviewsIfNeeded from refreshLiveSessionStatuses in `Conduit/Services/AppState+ChatList.swift`, refreshBotChatLatestPreview, latestPreviewLine), held per dashboard in `Conduit/Services/DashboardRuntime.swift` (chatLatestPreviews)
+- The read and the answers: `Conduit/Services/ChatLatestPreviews.swift` (ChatLatestPreviews: needing, record, shown, values), `Conduit/Services/AppState+ChatPreviews.swift` (refreshLatestPreviewsIfNeeded from refreshLiveSessionStatuses in `Conduit/Services/AppState+ChatList.swift`, refreshBotChatLatestPreview, which tries a read that wasn't made again a desktop-views interval later, latestPreviewLine), held per dashboard in `Conduit/Services/DashboardRuntime.swift` (chatLatestPreviews)
 - Rows: `Conduit/Views/V2/V2SessionRow.swift` (v2RowPreview), `Conduit/Views/BotRosterView.swift` (BotRosterRow's subtitleString and its task)
 - Plugin: `notifier/chat_unread.py` (latest_preview, preview_text, sharing the unread read's query), the route in notifier#1240
 - Tests: `ConduitTests/ChatLatestPreviewsTests.swift`; the plugin's in `notifier/tests/test_chat_unread.py`
@@ -1412,7 +1412,7 @@ describes it
 - All's rows from another profile and another combined dashboard's rows keep the first prompt: the read asks the profile in use on the dashboard on screen (#3720).
 - After a launch the rows show the first prompt until the first read lands: the answers aren't kept between launches (#3720).
 
-**Checked:** 2026-12-01, #3720 (added).
+**Checked:** 2026-12-02, #3725 (a Bots list row retries a read that wasn't made); 2026-12-01, #3720 (added).
 
 ## An empty new chat Hermes lost
 
