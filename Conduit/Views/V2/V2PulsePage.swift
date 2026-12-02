@@ -612,6 +612,11 @@ struct V2PulsePage: View {
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+            // A filter whose last card went is cleared, so a card under it
+            // coming back later doesn't pick it again and hide the rest.
+            .onChange(of: picked == nil && pulseFilter != nil) { _, gone in
+                if gone { pulseFilter = nil }
+            }
             .onChange(of: focusedCard) { _, card in
                 guard let card else { return }
                 // A card a mark points at shows whatever the filter.
