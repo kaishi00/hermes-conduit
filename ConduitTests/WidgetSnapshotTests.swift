@@ -675,7 +675,7 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(UsageWidgetFeed.providers(from: [mixed]), [])
     }
 
-    func testTheBotsWidgetListsEachBotOfTheDashboardInUsePinnedFirst() throws {
+    func testTheBotsWidgetListsEachBotOfTheWorkspaceInUsePinnedFirst() throws {
         // Issue 3666: one widget for every bot, rather than a launcher widget for each.
         let here = UUID(), there = UUID()
         func bot(_ name: String, _ label: String?, pinned: Bool = false, recency: Double) -> WidgetConversationChoice {

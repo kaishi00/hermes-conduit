@@ -2331,7 +2331,9 @@ final class PulseFeedTests: XCTestCase {
            "look": {"shape": "plain", "line": "**Ask** about it", "detail": "One more line",
                     "actions": [{"does": "ask", "label": "Ask", "say": "How's it going?"}]}},
           {"id": 9, "kind": "followup", "level": "screen", "news": "In progress", "item_id": 4,
-           "acted_at": 900, "created_at": 800}
+           "acted_at": 900, "created_at": 800},
+          {"id": 10, "kind": "followup", "level": "screen", "news": "Back after a stall", "item_id": 6,
+           "back": "unsent", "acted_at": 600, "created_at": 650}
         ]}
         """
         let feed = try json(text)
@@ -2352,7 +2354,8 @@ final class PulseFeedTests: XCTestCase {
                 PulseWidgetFeed.headingKey(kind: kind, topic: topic)
             })
             // Newest first; not done, put off, held for the brief, in progress after Do it, or a whole report.
-            XCTAssertEqual(snapshot.cards.map(\.id), [2, 3, 8, 1])
+            // A card back after a stall (its Do it older than its return) is listed again.
+            XCTAssertEqual(snapshot.cards.map(\.id), [10, 2, 3, 8, 1])
             for row in snapshot.cards {
                 let card = try XCTUnwrap(page.cards.first { $0.id == row.id })
                 XCTAssertFalse(card.isCleared || card.isHeld || card.isProposal || card.isInProgress)

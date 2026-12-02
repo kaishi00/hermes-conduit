@@ -43,6 +43,7 @@ private struct BotsWidgetView: View {
     let entry: BotsWidgetEntry
 
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Four across; two rows in the medium size, four in the large, one
@@ -115,9 +116,19 @@ private struct BotsWidgetView: View {
         Group {
             if let data = NotificationAvatars.picture(profile: bot.profile, dashboardID: bot.workspace.dashboardID.uuidString),
                let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
+                // A tinted or clear Home Screen keeps the face's detail
+                // rather than filling it with the tint, as the launchers'
+                // artwork does.
+                if #available(iOS 18.0, *), renderingMode == .accented {
+                    Image(uiImage: image)
+                        .resizable()
+                        .widgetAccentedRenderingMode(.accentedDesaturated)
+                        .scaledToFill()
+                } else {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
             } else {
                 ZStack {
                     Circle().fill(.quaternary)

@@ -67,6 +67,7 @@ extension AppState {
         }
         if let lastReference,
            lastReference.kind == .bot,
+           Self.offersLastBotChat(of: lastReference, roster: botRoster),
            // By chat, not label: a label saved earlier (the main bot's
            // "Default" before #1457) mustn't list the same chat twice.
            !choices.contains(where: {
@@ -256,6 +257,12 @@ extension AppState {
         let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
         do { try publisher.retainProfiles(profiles, dashboardID: dashboardID) }
         catch { /* Keep the previous valid cache if atomic replacement fails. */ }
+    }
+
+    /// The last Bot Chat is offered unless its bot is hidden since, as the
+    /// roster's own choices skip a hidden bot.
+    static func offersLastBotChat(of reference: SessionReference, roster: [BotProfile]) -> Bool {
+        !roster.contains { $0.name == reference.botName && $0.isHiddenByMeta }
     }
 
     func chatResumeWidgetReference(for profile: String) -> SessionReference? {
