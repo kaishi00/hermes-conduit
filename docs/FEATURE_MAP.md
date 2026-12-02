@@ -12370,19 +12370,19 @@ Settings and a Classic call all draw, from canned data and scripted turns.
 **Siblings:** every desktop screen it draws (a change to a route those
 screens read reaches the demo's answer too) · the website's /demo/ page, its
 "Things to try" cards and the links to it from the home page, the desktop
-page and the footer (hermes-conduit-website `scripts/build_site.py`), and its copy of the
-build (`demo/app`, from `scripts/update-demo.sh`) · the desktop README's
+page and the footer (hermes-conduit-website scripts/build_site.py), and its copy of the
+build (demo/app, from scripts/update-demo.sh) · the desktop README's
 Website demo section · not needed: the phone app (SwiftUI, no web build; the
 site's whole-app tour shows its screens), the notifier (nothing reaches a
 Hermes)
 
-**Desktop app:** has it: it is the desktop app (`desktop/src/renderer/demo/bridge.ts`).
+**Desktop app:** has it: it is the desktop app (desktop#1049).
 
 **Code**
-- The bridge: `desktop/src/renderer/demo/bridge.ts` (the demo's `window.conduit`, typed against the preload's API; members it doesn't answer act as an app with nothing set), installed before the app's first module by `desktop/src/renderer/demo/install.ts`
-- The pretend Hermes: `desktop/src/renderer/demo/hermes.ts` (gateway calls and dashboard routes), `desktop/src/renderer/demo/data.ts` (bots, chats, tasks, jobs, Pulse cards, links), `desktop/src/renderer/demo/scripts.ts` (typed messages' turns, the follow-ups, a call's lines)
-- A call's caller: `desktop/src/renderer/demo/microphone.ts`
-- Build and checks: `desktop/vite.demo.config.mts` (`pnpm build:demo`), `desktop/test/demo.test.ts` (the answers read by the app's own parsers), `desktop/scripts/demo-smoke.mjs` (CI's Website demo job, `desktop/.github/workflows/ci.yml`)
+- The bridge: desktop/src/renderer/demo/bridge.ts (the demo's window.conduit, typed against the preload's API in `desktop/src/preload/index.ts`; members it doesn't answer act as an app with nothing set), installed before the app's first module by desktop/src/renderer/demo/install.ts
+- The pretend Hermes: desktop/src/renderer/demo/hermes.ts (gateway calls and dashboard routes), desktop/src/renderer/demo/data.ts (bots, chats, tasks, jobs, Pulse cards, links), desktop/src/renderer/demo/scripts.ts (typed messages' turns, the follow-ups, a call's lines)
+- A call's caller: desktop/src/renderer/demo/microphone.ts
+- Build and checks: desktop/vite.demo.config.mts (pnpm build:demo), desktop/test/demo.test.ts (the answers read by the app's own parsers), desktop/scripts/demo-smoke.mjs (CI's Website demo job, desktop/.github/workflows/ci.yml)
 
 **Rulings**
 - The demo is the desktop app itself over a pretend Hermes, not a redrawn mock, so it can't drift from the product (Eric, 2026-12-02, picked over a hand-drawn phone mock).
