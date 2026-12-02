@@ -528,7 +528,9 @@ struct V2PulsePage: View {
         // that brought none counts as one.
         let freshInBriefs = layout.briefs.flatMap { $0.isSummary ? [$0.card] : $0.items }
             .filter { !$0.isCleared && newCards?.contains($0.id) == true }
-        let newCount = layout.open.filter { newCards?.contains($0.id) == true }.count + freshInBriefs.count
+        // Under a filter, only the new cards it shows (a brief's when Morning brief is picked).
+        let newCount = picked == nil ? layout.open.filter { newCards?.contains($0.id) == true }.count + freshInBriefs.count
+            : fresh.count + (briefs.isEmpty ? 0 : freshInBriefs.count)
         let wide = sizeClass == .regular && pageWidth >= PulseColumns.minWidth
         return ScrollViewReader { proxy in
             Group {
@@ -2937,6 +2939,7 @@ struct PulseColumnsLayout: Layout {
     struct Cache {
         var ids: [Int] = []
         var width: CGFloat = -1
+        var count = 0
         var columns: [Int] = []
     }
 
@@ -2951,10 +2954,11 @@ struct PulseColumnsLayout: Layout {
         let column = columnWidth(width)
         let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }
         let ids = subviews.map { $0[PulseCardKey.self] }
-        if cache.ids != ids || abs(cache.width - width) > 0.5 || cache.columns.count != subviews.count {
-            cache = Cache(ids: ids, width: width, columns: PulseColumns.pack(heights, count: count, spacing: spacing))
+        if cache.ids != ids || cache.count != count || abs(cache.width - width) > 0.5 || cache.columns.count != subviews.count {
+            cache = Cache(ids: ids, width: width, count: count, columns: PulseColumns.pack(heights, count: count, spacing: spacing))
         }
-        return (cache.columns, heights)
+        // Never past the last column, whatever the cache held.
+        return (cache.columns.map { min($0, max(1, count) - 1) }, heights)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {

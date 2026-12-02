@@ -554,7 +554,8 @@ struct PulseFilter: Equatable, Identifiable {
             let title = state == .warn ? AppLocalization.string("Warning") : AppLocalization.string("Failing", table: .pulse)
             return PulseFilter(key: "status:\(state.rawValue)", title: title, count: 1, tone: state)
         }
-        return PulseFilter(key: card.heading, title: card.heading, count: 1, tone: nil)
+        // Keyed by kind and topic, not the words, which change with the language.
+        return PulseFilter(key: card.isNoticed ? "topic:\(card.topic)" : "kind:\(card.kind)", title: card.heading, count: 1, tone: nil)
     }
 
     /// The filters for what's up, in the order their first card comes (the

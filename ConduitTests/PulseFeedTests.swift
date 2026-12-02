@@ -1153,6 +1153,7 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(filters.map(\.title), ["Morning brief", "Follow-ups", "Warning", "Failing", "Commitment"])
         XCTAssertEqual(filters.map(\.count), [1, 2, 1, 1, 1])
         XCTAssertEqual(filters.map(\.tone), [nil, nil, .warn, .fail, nil])
+        XCTAssertEqual(filters.map(\.key), ["kind:brief", "kind:followup", "status:warn", "status:fail", "topic:commitment"])
         // One heading only: no filters.
         XCTAssertEqual(PulseFilter.filters(PulseLayout(cards: page.cards.filter { [9, 3].contains($0.id) })), [])
     }
