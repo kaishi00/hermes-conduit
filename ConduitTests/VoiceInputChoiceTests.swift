@@ -8,10 +8,16 @@ import XCTest
 ///
 /// Hosted as an extension of an existing voice-audio test class, as
 /// VoiceAudioEngineRecoveryTests is, so the CI planner gets no new class.
+/// Expectations read through AppLocalization, as the code does, so a host in
+/// another language passes too.
 extension VoiceAudioSessionCoordinatorTests {
+    private func voice(_ key: String) -> String {
+        AppLocalization.string(key, table: .voice)
+    }
+
     func testInputChoiceNamesSameAsSystemWhenNothingIsPicked() {
-        XCTAssertEqual(VoiceAudioRouteNames.inputChoice(preferredInput: nil, micMode: nil), "Same as System")
-        XCTAssertEqual(VoiceAudioRouteNames.inputChoice(preferredInput: "", micMode: nil), "Same as System")
+        XCTAssertEqual(VoiceAudioRouteNames.inputChoice(preferredInput: nil, micMode: nil), voice("Same as System"))
+        XCTAssertEqual(VoiceAudioRouteNames.inputChoice(preferredInput: "", micMode: nil), voice("Same as System"))
     }
 
     func testInputChoiceNamesThePickedMicrophoneAndAModeOtherThanStandard() {
@@ -22,13 +28,13 @@ extension VoiceAudioSessionCoordinatorTests {
         )
         XCTAssertEqual(
             VoiceAudioRouteNames.inputChoice(preferredInput: nil, micMode: "Wide Spectrum"),
-            "Same as System · Wide Spectrum"
+            "\(voice("Same as System")) · Wide Spectrum"
         )
     }
 
     func testMicModeNameLeavesStandardOut() {
         XCTAssertNil(VoiceAudioRouteNames.micModeName(.standard))
-        XCTAssertEqual(VoiceAudioRouteNames.micModeName(.voiceIsolation), "Voice Isolation")
-        XCTAssertEqual(VoiceAudioRouteNames.micModeName(.wideSpectrum), "Wide Spectrum")
+        XCTAssertEqual(VoiceAudioRouteNames.micModeName(.voiceIsolation), voice("Voice Isolation"))
+        XCTAssertEqual(VoiceAudioRouteNames.micModeName(.wideSpectrum), voice("Wide Spectrum"))
     }
 }
