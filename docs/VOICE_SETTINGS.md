@@ -3,6 +3,61 @@
 How Conduit's Voice settings map onto the Hermes profile configuration, and
 what the provider endpoint overrides do and do not change.
 
+## The Voice page
+
+Settings > Voice opens with its status: the switch that turns voice on, and
+either "Ready to talk." or only the steps that still need a fix. Then come
+Voice mode and the chosen mode's own settings. In Classic those are
+**Listens with** and **Speaks with**, each a page of its own that lists every
+choice by where it runs (On this iPhone, On Hermes, Your own service) with
+the chosen one's setup under it, then Push to talk, Continuous Conversation
+and Keep listening when locked. After the mode come the cards every mode
+shares: Read Aloud (its voice row opens Speaks with), Microphone and output,
+Calls (talking over Hermes, keeping the phone awake, the call orb), the wake
+phrase, spoken controls and the voice models. Each setting has one place;
+the page has no Advanced fold. Conduit for desktop has the same sections in
+the same order, leaving out what a computer doesn't have.
+
+## Speaking with an OpenAI-compatible service
+
+Speaks with's **OpenAI-compatible service** sends Classic's and Read Aloud's
+speech to any server that speaks OpenAI's speech API: fish.audio,
+Chatterbox, Kokoro and the like. It is Hermes' OpenAI speech provider
+pointed at another address, so the speech still goes through your Hermes
+host. Pick a service (fish.audio fills in its address) or Other and type the
+address and the service's key, then Save and use. The key is saved before
+the address, so the address never stands without it (Hermes would send the
+profile's OpenAI key to the service otherwise); a server that ignores keys
+takes any text. Conduit only picks the provider once the address is saved,
+so no reply goes to OpenAI on the way. Then set:
+
+- **Voice ID**, `tts.openai.voice`: the service's ID for the voice. Without
+  one Hermes asks for OpenAI's `alloy`, which most services don't have
+  (fish.audio picks an unrelated voice).
+- **Model**, `tts.openai.model`: blank for the service's default.
+- **API key**, `tts.openai.api_key`: Hermes reads it before
+  `VOICE_TOOLS_OPENAI_KEY` and `OPENAI_API_KEY`, so the service's key never
+  replaces the OpenAI key chat uses. With it set, Voice counts the speech as
+  ready even though Hermes' readiness row only checks the env keys. It can
+  be replaced but not removed on its own, since a service with no key of its
+  own would get the OpenAI key; going back to OpenAI takes it out.
+- **Sample rate**, `tts.openai.pcm_sample_rate`: the rate the service
+  streams PCM at. Hermes assumes OpenAI's 24 kHz; fish.audio streams at
+  44.1 kHz without saying so, so the fish.audio preset sets 44100. A wrong
+  rate plays replies slow and deep, or fast and high.
+
+Typing a preset's address into Address brings its rate too, unless you
+picked one by hand.
+
+Picking OpenAI itself under On Hermes, clearing the Address, or typing
+OpenAI's own address there takes the
+service's address, sample rate, key, voice ID and model out again, so
+replies go to OpenAI's own API with the profile's OpenAI key and Hermes'
+default voice. The voice ID and model are the same keys OpenAI reads, so a
+voice or model you'd set for OpenAI before goes too. Hermes forwards
+`tts.openai.instructions` if it's set, which fish.audio refuses, so leave it
+unset for these services.
+
 To keep your voice on your own machines (a speech server for Classic voice
 or Local Live), see [Use your own voice server](OWN_VOICE_SERVER.md).
 
@@ -17,14 +72,14 @@ Hermes host, where Conduit can only see whether each key is set.
 
 ## Speaking on this iPhone
 
-With Assistant speech set to On this iPhone (the default without a working
+With Speaks with set to On this iPhone (the default without a working
 Hermes voice), Classic voice and Read Aloud speak with iOS's own voices, on
 the device. Conduit uses the best voice installed for the reply's language:
 Premium, then Enhanced, then iOS's default voice. Screen-reader voices
 (Eddy, Flo and the like) are used only when nothing else is installed, and
 Settings says so then, since they're why a reply sounds robotic;
 novelty voices and Personal Voice never. Under
-Assistant speech you can pick the voice for each language instead; the pick
+Speaks with you can pick the voice for each language instead; the pick
 is kept on this device for every profile. Cantonese voices are listed under
 Traditional Chinese, marked Cantonese: written Cantonese and Traditional
 Chinese replies look the same, so picking one there speaks those replies in
@@ -40,8 +95,8 @@ A voice downloaded while Conduit runs is used from the next sentence.
 
 The OpenAI TTS provider accepts two endpoint overrides:
 
-- `tts.openai.base_url` — points Hermes at any OpenAI-compatible speech
-  endpoint (for example `https://your-host/v1`). This configures the provider
+- `tts.openai.base_url` — the OpenAI-compatible service's Address. Points
+  Hermes at any OpenAI-compatible speech endpoint (for example `https://your-host/v1`). This configures the provider
   **Hermes** calls; it does not change the server Conduit connects to, and it
   is not the Hermes dashboard URL. Clearing the field removes the override
   key from the profile config, returning the provider to its default. The
@@ -193,7 +248,7 @@ Live calls speak your language: the App Language you picked in Settings, or else
 
 ## Read replies aloud
 
-The speaker button under a reply reads it aloud. To hear every reply without tapping, turn on Read replies aloud in Settings > Voice > Read Aloud: each reply in the open chat is read as it arrives, whether you typed the message or dictated it, the way a Classic voice turn's reply is spoken, and in the group room you have open each new message from its bots is read in turn, in that bot's voice. A Bot Chat's replies, and a bot workstream's, from the speaker button or as they arrive, are read in its bot's voice too, whichever profile is active. Stop it from the player or the speaker button; the next reply is read again. A reading starts only while Conduit is on screen, then carries on with the phone locked. It never plays during a call or while the microphone is in use. Hermes is told the answer is heard, so it doesn't send a sound file of its own. The speed is Read Aloud's. Its voice is the profile's Assistant speech, the one Classic voice speaks with: pick it under Speaking voice in the Read Aloud section, in any voice mode (On this iPhone, a Hermes speech provider such as OpenAI or ElevenLabs, or your speech server). The voice itself, its model and its key are under Advanced > Assistant speech, which shows in every voice mode.
+The speaker button under a reply reads it aloud. To hear every reply without tapping, turn on Read replies aloud in Settings > Voice > Read Aloud: each reply in the open chat is read as it arrives, whether you typed the message or dictated it, the way a Classic voice turn's reply is spoken, and in the group room you have open each new message from its bots is read in turn, in that bot's voice. A Bot Chat's replies, and a bot workstream's, from the speaker button or as they arrive, are read in its bot's voice too, whichever profile is active. Stop it from the player or the speaker button; the next reply is read again. A reading starts only while Conduit is on screen, then carries on with the phone locked. It never plays during a call or while the microphone is in use. Hermes is told the answer is heard, so it doesn't send a sound file of its own. The speed is Read Aloud's. Its voice is the profile's Speaks with, the one Classic voice speaks with: Read Aloud's Speaking voice row opens that page in any voice mode (On this iPhone, a Hermes speech provider such as OpenAI or ElevenLabs, an OpenAI-compatible service such as fish.audio, or your speech server), with the voice, its model and its key.
 
 If a reading skips part of a reply, Diagnostics & logs (Last connection) shows the last reading's steps under the calls': which voice read it (the iPhone voice with its quality, Hermes speech or a speech server), how many sentences it was split into and how long each was, why each sentence ended (its end of speech, finished without one, or quiet for 8 seconds), route changes, speed changes, interruptions and how playback ended. Copy it right after the reading and paste it into your issue. It never holds the reply's words, and only the last reading is kept, until the app restarts.
 

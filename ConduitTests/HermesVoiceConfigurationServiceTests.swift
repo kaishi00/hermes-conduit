@@ -53,8 +53,41 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         XCTAssertEqual(snapshot.capability.unavailableReason, "The selected text-to-speech provider is not ready for this profile.")
     }
 
-    /// The Private voice row only treats the OpenAI voice as private when its
-    /// Base URL points somewhere other than OpenAI's own API.
+    /// An OpenAI-compatible service with its key in tts.openai.api_key
+    /// speaks, since Hermes reads that key before the env ones its
+    /// readiness row checks.
+    func testOpenAIKeyInConfigCountsAsReadySpeech() {
+        func snapshot(key: String?, baseURL: String = "https://api.fish.audio/compat/v1") -> VoiceConfigurationSnapshot {
+            var openai: [String: Any] = ["base_url": baseURL]
+            if let key { openai["api_key"] = key }
+            return VoiceConfigurationParser.parse(
+                profile: "default", schema: nil,
+                config: ["stt": ["provider": "local"], "tts": ["provider": "openai", "openai": openai]],
+                sttReadiness: nil,
+                ttsReadiness: ["providers": [["tts_provider": "openai", "status": "needs_keys", "is_active": true]]],
+                environment: nil,
+                ttsToolsetConfigAvailable: true
+            )
+        }
+        XCTAssertTrue(snapshot(key: "sk-fish").capability.supportsSpeech)
+        XCTAssertFalse(snapshot(key: "  ").capability.supportsSpeech)
+        XCTAssertFalse(snapshot(key: nil).capability.supportsSpeech)
+        // OpenAI's own API with a key left behind isn't counted.
+        XCTAssertFalse(snapshot(key: "sk-fish", baseURL: "").capability.supportsSpeech)
+    }
+
+    /// fish.audio's address fills in its 44.1 kHz rate; other hosts don't.
+    func testCompatiblePresetMatchesByHost() {
+        XCTAssertEqual(VoiceSettingsView.compatiblePreset(forAddress: "https://api.fish.audio/compat/v1")?.sampleRate, "44100")
+        XCTAssertEqual(VoiceSettingsView.compatiblePreset(forAddress: " api.fish.audio/compat/v1 ")?.id, "fish")
+        XCTAssertNil(VoiceSettingsView.compatiblePreset(forAddress: "https://fish.audio.example.com/v1"))
+        XCTAssertNil(VoiceSettingsView.compatiblePreset(forAddress: "http://192.168.1.20:4123/v1"))
+        XCTAssertEqual(VoiceSettingsView.sampleRateTitle("44100"), "44.1 kHz")
+        XCTAssertEqual(VoiceSettingsView.sampleRateTitle("24000"), "24 kHz")
+    }
+
+    /// The OpenAI-compatible service choice only counts a Base URL that
+    /// points somewhere other than OpenAI's own API.
     func testOwnVoiceServerExcludesOpenAIHost() {
         XCTAssertFalse(VoiceSettingsView.isOwnVoiceServer(""))
         XCTAssertFalse(VoiceSettingsView.isOwnVoiceServer("   "))
@@ -65,6 +98,10 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         XCTAssertTrue(VoiceSettingsView.isOwnVoiceServer("http://192.168.1.20:4123/v1"))
         XCTAssertTrue(VoiceSettingsView.isOwnVoiceServer("chatterbox.local:4123"))
         XCTAssertTrue(VoiceSettingsView.isOwnVoiceServer("https://openai.example.com/v1"))
+        XCTAssertTrue(VoiceSettingsView.isOpenAIsOwnServer("https://API.OpenAI.com./v1"))
+        XCTAssertTrue(VoiceSettingsView.isOpenAIsOwnServer("api.openai.com/v1"))
+        XCTAssertFalse(VoiceSettingsView.isOpenAIsOwnServer("api .fish.audio/v1"))
+        XCTAssertFalse(VoiceSettingsView.isOpenAIsOwnServer("https://"))
     }
 
     /// Toolset readiness metadata is picker/diagnostic surface only: when
@@ -583,6 +620,37 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
 
         XCTAssertTrue(saved)
         XCTAssertTrue(requester.recorded.contains { $0.method == "PUT" && $0.path == "/api/config" })
+    }
+
+    /// Leaving an OpenAI-compatible service takes its keys out in one
+    /// request, so a failure can't leave its address without its key.
+    func testClearingSeveralKeysIsOneRequestAndAllOrNothing() async {
+        let requester = MockVoiceConfigurationRequester()
+        requester.routes = [
+            "/api/config": ["tts": ["provider": "openai", "openai": ["base_url": "https://api.fish.audio/compat/v1", "voice": "v1"]]],
+            "/api/tools/toolsets/stt/config": ["providers": []],
+            "/api/tools/toolsets/tts/config": ["providers": []]
+        ]
+        requester.routes[HermesVoiceConfigurationService.configUnsetPath] = ["ok": true]
+        let service = HermesVoiceConfigurationService(requester: requester, profile: "default")
+        await service.reload()
+        let keys = VoiceSettingsView.compatibleServiceKeys
+
+        let cleared = await service.clear(keys: keys)
+
+        XCTAssertTrue(cleared)
+        XCTAssertEqual(requester.unsetKeys, [keys])
+        XCTAssertNil(service.snapshot.values["tts.openai.base_url"])
+
+        let old = MockVoiceConfigurationRequester()
+        old.routes = requester.routes
+        old.missingRoutes = [HermesVoiceConfigurationService.configUnsetPath]
+        let oldService = HermesVoiceConfigurationService(requester: old, profile: "default")
+        await oldService.reload()
+        let kept = await oldService.clear(keys: keys)
+        XCTAssertFalse(kept)
+        XCTAssertNotNil(oldService.errorMessage)
+        XCTAssertFalse(old.recorded.contains { $0.method == "PUT" })
     }
 
     func testLegacyVendorFallbackRemovesStaleUseGatewayFromTTS() async throws {

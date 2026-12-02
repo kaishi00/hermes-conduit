@@ -54,7 +54,8 @@ struct WatchHomeView: View {
                 .accessibilityLabel(Text("Voice: \(call.engine.title)"))
                 .accessibilityValue(notSetUp ? Text("Not set up on your Hermes host") : Text(call.engine.detail))
                 // Calls from Hermes ring the Watch only while its voice can
-                // start (WatchCallVoices).
+                // start (WatchCallVoices). Its keys and sign-in are on the
+                // iPhone's Voice page, whatever the voice.
                 if !WatchVoiceCall.callsWork {
                     // #1346: say so before a call, not after it fails.
                     oldWatchOSNote
@@ -297,7 +298,7 @@ struct WatchSettingsView: View {
 }
 
 /// The Watch's side of the call log, newest first. The iPhone keeps the
-/// whole log, Watch lines included, to share from Voice settings.
+/// whole log, Watch lines included, to share from Settings > CarPlay & Watch.
 struct WatchLogView: View {
     @ObservedObject private var log = WatchCallLog.shared
     @State private var confirmingClear = false
@@ -311,7 +312,7 @@ struct WatchLogView: View {
     var body: some View {
         List {
             Section {
-                Text("Every call's log also reaches your iPhone, where Voice settings > Apple Watch can share it.")
+                Text("Every call's log also reaches your iPhone, where Settings > CarPlay & Watch > Apple Watch can share it.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .listRowBackground(Color.clear)
