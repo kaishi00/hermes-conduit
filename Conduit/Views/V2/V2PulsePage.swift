@@ -1981,7 +1981,8 @@ struct V2PulsePage: View {
                     try await client.acted(card: card.id, chat: chat)
                     guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.remove(card.id)
-                    let tapped = Date()
+                    // Never before the card came up on the host's clock, which may run ahead.
+                    let tapped = max(Date(), card.createdAt ?? .distantPast)
                     tappedHere[card.id] = tapped
                     if let index = page?.cards.firstIndex(where: { $0.id == card.id }), let shown = page?.cards[index] {
                         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
