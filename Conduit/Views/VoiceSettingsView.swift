@@ -1575,31 +1575,19 @@ struct VoiceSettingsView: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                if isSet, compatibleKeyDraft.isEmpty {
-                    Button(AppLocalization.string("Remove key"), role: .destructive) {
-                        Task { @MainActor in
-                            savingField = key
-                            if await service.save(value: "", for: key) { compatibleKeySaved = false }
-                            savingField = nil
+                Button(savingField == key ? AppLocalization.string("Saving…") : AppLocalization.string("Save")) {
+                    let typed = compatibleKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task { @MainActor in
+                        savingField = key
+                        if await service.save(value: typed, for: key) {
+                            compatibleKeySaved = true
+                            compatibleKeyDraft = ""
                         }
+                        savingField = nil
                     }
-                    .scaledFont(.caption.weight(.semibold))
-                    .disabled(service.answered != true || savingField != nil)
-                } else {
-                    Button(savingField == key ? AppLocalization.string("Saving…") : AppLocalization.string("Save")) {
-                        let typed = compatibleKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Task { @MainActor in
-                            savingField = key
-                            if await service.save(value: typed, for: key) {
-                                compatibleKeySaved = true
-                                compatibleKeyDraft = ""
-                            }
-                            savingField = nil
-                        }
-                    }
-                    .scaledFont(.caption.weight(.semibold))
-                    .disabled(service.answered != true || savingField != nil || compatibleKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                .scaledFont(.caption.weight(.semibold))
+                .disabled(service.answered != true || savingField != nil || compatibleKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
     }

@@ -35,7 +35,9 @@ address is saved, so no reply goes to OpenAI on the way. Then set:
 - **API key**, `tts.openai.api_key`: Hermes reads it before
   `VOICE_TOOLS_OPENAI_KEY` and `OPENAI_API_KEY`, so the service's key never
   replaces the OpenAI key chat uses. With it set, Voice counts the speech as
-  ready even though Hermes' readiness row only checks the env keys.
+  ready even though Hermes' readiness row only checks the env keys. It can
+  be replaced but not removed on its own, since a service with no key of its
+  own would get the OpenAI key; going back to OpenAI takes it out.
 - **Sample rate**, `tts.openai.pcm_sample_rate`: the rate the service
   streams PCM at. Hermes assumes OpenAI's 24 kHz; fish.audio streams at
   44.1 kHz without saying so, so the fish.audio preset sets 44100. A wrong
@@ -48,7 +50,8 @@ Picking OpenAI itself under On Hermes, clearing the Address, or typing
 OpenAI's own address there takes the
 service's address, sample rate, key, voice ID and model out again, so
 replies go to OpenAI's own API with the profile's OpenAI key and Hermes'
-default voice. Hermes forwards
+default voice. The voice ID and model are the same keys OpenAI reads, so a
+voice or model you'd set for OpenAI before goes too. Hermes forwards
 `tts.openai.instructions` if it's set, which fish.audio refuses, so leave it
 unset for these services.
 
