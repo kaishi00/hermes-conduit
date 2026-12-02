@@ -30,7 +30,6 @@ extension AppState {
         guard let session = bot.canonicalSession else { return }
         let key = session.resolvedID ?? session.id
         let ask = ChatLatestPreviews.Ask(count: nil, activity: session.lastActive)
-        if let entry = chatLatestPreviews.entries[bot.name]?[key], entry.count == nil, entry.activity == ask.activity { return }
         // A read for an earlier move may still be out: this one waits for it
         // rather than being dropped, so the row doesn't keep the older line.
         // A read that wasn't made (no route reported yet, the app in the
@@ -38,6 +37,8 @@ extension AppState {
         // interval later, since the row has no poll of its own. The row's
         // task ends it when the row goes or the Bot Chat moves again.
         while !Task.isCancelled {
+            // Answered already, by this row's last read or another of the same move.
+            if let entry = chatLatestPreviews.entries[bot.name]?[key], entry.count == nil, entry.activity == ask.activity { return }
             switch await askLatestPreviews([key: ask], profile: bot.name, flight: "bot\u{1F}\(bot.name)") {
             case .answered:
                 return
@@ -77,8 +78,9 @@ extension AppState {
         guard isSceneActive, let bridge = dashboardTicketBridge else { return .notRead }
         guard case .reported(_, let capabilities) = notifierPlugin.state, capabilities.contains("latest-preview") else { return .notRead }
         guard !latestPreviewsInFlight.contains(flight) else { return .busy }
-        // After a failed read, wait a desktop-views interval before the next.
-        if let failed = latestPreviewsFailedAt[profile], Date().timeIntervalSince(failed) < Self.desktopViewsInterval { return .notRead }
+        // After a failed read, wait a desktop-views interval before the next
+        // of that kind: a failing Bot Chat row doesn't hold back the Chats list.
+        if let failed = latestPreviewsFailedAt[flight], Date().timeIntervalSince(failed) < Self.desktopViewsInterval { return .notRead }
         latestPreviewsInFlight.insert(flight)
         defer { latestPreviewsInFlight.remove(flight) }
         let path = DashboardPath.withProfile(
@@ -88,8 +90,11 @@ extension AppState {
         do {
             response = try await bridge.requestJSON(path: path, method: "POST", body: ["ids": Array(asked.keys)])
         } catch {
-            latestPreviewsFailedAt[profile] = Date()
-            if latestPreviewsFailureLogged.insert(profile).inserted {
+            // A read its row's task gave up on (the Bot Chat moved, the row
+            // went) didn't fail: the read that replaces it goes straight out.
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return .notRead }
+            latestPreviewsFailedAt[flight] = Date()
+            if latestPreviewsFailureLogged.insert(flight).inserted {
                 sessionCatalogLog.debug("Latest preview read failed: \(LogRedaction.describing(error), privacy: .public)")
             }
             return .notRead
@@ -97,11 +102,11 @@ extension AppState {
         guard bridge === dashboardTicketBridge,
               let values = ChatLatestPreviews.values(from: response, asked: asked)
         else {
-            latestPreviewsFailedAt[profile] = Date()
+            latestPreviewsFailedAt[flight] = Date()
             return .notRead
         }
-        latestPreviewsFailedAt[profile] = nil
-        latestPreviewsFailureLogged.remove(profile)
+        latestPreviewsFailedAt[flight] = nil
+        latestPreviewsFailureLogged.remove(flight)
         var next = chatLatestPreviews
         next.record(values, asked: asked, profile: profile)
         if next != chatLatestPreviews { chatLatestPreviews = next }
