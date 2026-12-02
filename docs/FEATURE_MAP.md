@@ -8399,13 +8399,14 @@ dashboard, which read the same watermark · README.md · the notifier's `last-vi
 - A watermark covering the activity reads the chat on every device; a mark (Mark as unread here, or Hermes' watermark 0) still wins, and activity after the watermark is unread everywhere.
 - A gateway without the flag keeps each device's own ledger, as before.
 - Only a row the chat shows makes it unread, where the host can tell: a user or assistant row with words, not hidden (a workstream's wake), not a compaction's summary and not only a silence marker; a cron job's note counts. Hermes' listing counts every row, so a chat whose count grew is checked with the plugin's `last-visible` (the host's time of its newest shown row) against when it was last on screen here, and stays read when nothing shown came since, Hermes' flag for those rows cleared with it so the user's other devices read it too; an answer holds only while the chat's count and activity time stand, and a chat listed with no activity time isn't asked; asks go at most every 15 s per profile; a chat seen before this, one listed with no activity time, or a plugin without the route keeps counting as before, and an older plugin gets no update notice for it (Claude's call, issue 3594).
+- A chat whose listed count falls below what was seen here (an undo, retry or edit rewinds it) has its seen count lowered to the listing, so a reply that brings the count back shows unread; only for a chat seen here and listed with an activity time, so a listing that under-reported and recovers is kept read by `last-visible`, as the rule above has it (issue 3629, #3749).
 
 **Open gaps**
 - The other device's dot clears at its next chat list read (a listing or `sessions.changed`), not at once.
 - Another profile's rows in All aren't asked about either (only the active profile's are), so a background turn there still counts.
 - Another combined dashboard's rows don't ask `last-visible` yet: they still read Hermes' flag on their own dashboard, which a background turn's hidden rows can move.
 
-**Checked:** 2026-11-30, #3638 (#3628's review leftovers: the ruling names the cases still counted, the gap for other profiles in All, the Tests line lists the new tests); 2026-11-30, #3628 with notifier #1193 and desktop#945 (issue 3594: hidden rows don't make a chat unread); 2026-11-29, #3506 (an explicit read clears Hermes' flag even while it's only hidden here); 2026-11-29, #3504.
+**Checked:** 2026-12-02, #3749 (issue 3629: a rewound chat's seen count follows the listing down, tested; the desktop reads Hermes' flag and keeps no seen counts, not needed; the notifier needed nothing, `last-visible` already answers the recovered case); 2026-11-30, #3638 (#3628's review leftovers: the ruling names the cases still counted, the gap for other profiles in All, the Tests line lists the new tests); 2026-11-30, #3628 with notifier #1193 and desktop#945 (issue 3594: hidden rows don't make a chat unread); 2026-11-29, #3506 (an explicit read clears Hermes' flag even while it's only hidden here); 2026-11-29, #3504.
 
 ## Unread dot on projects
 
