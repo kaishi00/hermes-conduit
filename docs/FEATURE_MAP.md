@@ -8713,6 +8713,40 @@ Archive too (`desktop/src/renderer/src/components/HeaderMenu.tsx`, desktop#499);
 **Checked:** 2026-11-26, #3346 (issue 3324, #3287's review: archive and restore with an alias-only sibling in the Archived list tested in `ConduitTests/AppStateMultiDashboardTests.swift`); 2026-11-25, #3293 (#3287's reviews: the profile cache drops what the lists drop, `SessionCatalogCache.removeSessions(where:)` with `isRemovedWith`, a restore puts its row back by the same rule, and a row carrying the removed chat's stored id as an alias goes; the desktop keeps no alias cache, not needed; tested); 2026-11-25, #3287 (from the reviews: archiving and restoring use the same rule in the Archived list, and a row with the same durable key goes whatever its ids; issue 3256: a delete or archive takes off the lists only rows of the same chat or that carry its own ids, not another chat that shares only an alias, `isRemovedWith` in `removeSessionFromLiveCatalog` and the Archived list; the desktop's lists drop rows by id and profile, not aliases, not needed; tested); 2026-11-25, #3253 (issue 3147: an archive clears the YOLO override only under the ids no other row on hand lists, `idsNoOtherChatHereLists`; a far archive's own stored-id override going and the screen's pins staying tested); 2026-11-24, #3246 (the desktop's open chat offers Archive from its header menu, desktop#499, so that gap is trimmed to project rows and chat windows); 2026-11-24, #3240 (issue 3147: an archive on another combined dashboard clears the YOLO override only for ids the dashboard on screen doesn't list, `idsKeptOnlyForTheDeletedChat`, and both archive paths clear it under the stored id too, `nestingIDs`); 2026-11-24, #3230 (another combined dashboard's chat archived on another profile there leaves the screen's pins alone; Desktop not needed); 2026-11-23, #3194 (recorded the existing iOS archive and Archived
 sheet alongside desktop#410).
 
+## Exporting a chat
+
+Export Chat… saves Hermes' own export of a conversation: its row and every
+message, compacted ones included, as JSON (`GET /api/sessions/{id}/export`).
+It's the file Hermes Desktop's Export session saves and the dashboard's
+Import reads back (desktop issue 1069).
+
+**Siblings:** the Chats row's touch-and-hold menu · the open chat's title
+menu (same items) · All profiles in Chats (each row's own profile) · another
+combined dashboard's chat (read on its own runtime) · the iPhone, iPad and
+Mac share sheet · Conduit for desktop's row, header and chat window menus ·
+text: no Settings caption or doc describes it
+
+**Desktop app:** has it: Export Chat… in the Chats list's right-click and ⋯ menu, the open chat's header menu and a chat window's menu, saved where the person picks (`desktop/src/main/hostFiles.ts` chatExportPath, `desktop/src/renderer/src/components/ChatList.tsx` onExport, desktop#1072).
+
+**Code**
+- `Conduit/Services/AppState+ChatExport.swift` (ChatExport.path, ChatExport.filename, exportSession)
+- Menu: `Conduit/Views/SidebarView.swift` (SessionActionMenuItems exportButton)
+- Share sheet: `Conduit/Views/Components/MediaPreviewPresenter.swift` (presentShare(stagedFile:in:))
+- Tests: `ConduitTests/ChatExportTests.swift`
+
+**Rulings**
+- The export is Hermes' own JSON, read from the chat's own dashboard and
+  profile, not a format of Conduit's, so it round-trips through Hermes'
+  Import. The file is named after the chat's title, the same way on both apps.
+- The phone offers it in the share sheet (anchored to the screen, so it
+  shows on iPad after the menu closes, issue 2701); the desktop streams it
+  to a file the person picks.
+
+**Open gaps**
+- No readable Markdown or HTML export: Hermes' dashboard serves JSON only.
+
+**Checked:** 2026-12-02, #3737 (added, with desktop#1072).
+
 ## Deleting from a list row
 
 A row's swipe Delete in the lists that ask before deleting: the chat, the
