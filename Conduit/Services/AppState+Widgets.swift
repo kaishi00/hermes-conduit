@@ -209,7 +209,7 @@ extension AppState {
                 id: id,
                 dashboardLabel: dashboardLabel,
                 profileLabel: profileLabel,
-                lastConversation: before?.lastConversation.flatMap { offersLastChat(botName: $0.botName, roster: roster) ? $0 : nil },
+                lastConversation: before?.lastConversation,
                 choices: choices,
                 recency: choices.map(\.recency).max() ?? 0
             )
