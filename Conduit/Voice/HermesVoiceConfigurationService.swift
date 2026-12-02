@@ -482,6 +482,31 @@ final class HermesVoiceConfigurationService: ObservableObject {
         }
     }
 
+    /// Takes several Hermes speech keys out in one request, so they all go
+    /// or none do (leaving an OpenAI-compatible service never strands its
+    /// address without its key).
+    func clear(keys: [String]) async -> Bool {
+        await ProfileConfigWriteQueue.run { @MainActor [self] () -> Bool in
+            guard var config = try? await requester.requestJSON(path: profilePath("/api/config"), method: "GET", body: nil) else {
+                errorMessage = AppLocalization.string("Could not load voice settings to save this change.", table: .voice)
+                return false
+            }
+            for key in keys { Self.removeNested(in: &config, dottedKey: key) }
+            do {
+                try await unsetConfig(keys: keys, leaving: config)
+                for key in keys { snapshot.values.removeValue(forKey: key) }
+                return true
+            } catch let error as DashboardTicketBridgeError where GeminiLiveTokenClient.isMissingRoute(error) {
+                errorMessage = DashboardTicketBridgeError.pluginOffDetail(of: error)
+                    ?? PluginUpdateAsk.text(AppLocalization.string("Update the Conduit plugin on your Hermes host to clear this setting.", table: .voice))
+                return false
+            } catch {
+                errorMessage = AppLocalization.string("Could not save \(keys.joined(separator: ", ")): \(UserFacingError.message(for: error))")
+                return false
+            }
+        }
+    }
+
     private func writeValue(_ stored: String, original value: String, for key: String) async -> Bool {
         guard var config = try? await requester.requestJSON(path: profilePath("/api/config"), method: "GET", body: nil) else {
             errorMessage = AppLocalization.string("Could not load voice settings to save this change.", table: .voice)
@@ -886,6 +911,17 @@ final class HermesVoiceConfigurationService: ObservableObject {
 }
 
 enum VoiceConfigurationParser {
+    /// A Base URL that isn't empty and isn't OpenAI's own API: an
+    /// OpenAI-compatible service such as fish.audio.
+    static func isOwnVoiceServer(_ baseURL: String) -> Bool {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        // "api.openai.com/v1" has no scheme, so URL finds no host in it.
+        let withScheme = trimmed.contains("://") ? trimmed : "http://" + trimmed
+        let host = (URL(string: withScheme)?.host?.lowercased() ?? "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return !host.isEmpty && host != "api.openai.com"
+    }
+
     static func parse(
         profile: String,
         schema: [String: Any]?,
@@ -914,7 +950,15 @@ enum VoiceConfigurationParser {
         let stt = sttIDs.map { id in providerConfiguration(id: id, kind: .stt, readiness: readiness, credentials: credentials) }
         let tts = ttsIDs.map { id in providerConfiguration(id: id, kind: .tts, readiness: readiness, credentials: credentials) }
         let sttEnabled = nestedBool(config, "stt.enabled") ?? true
-        let selectedTTSReady = selectedProviderIsReady(tts, selectedID: selectedTTS)
+        // Hermes reads tts.openai.api_key before the OpenAI env keys, so an
+        // OpenAI-compatible service with its own key in the config speaks
+        // although the readiness row, which checks only the env, says it
+        // needs keys. Only with the service's address: a key left there
+        // isn't OpenAI's own.
+        let ownOpenAIKey = selectedTTS == "openai"
+            && isOwnVoiceServer(nestedString(config, "tts.openai.base_url") ?? "")
+            && !(nestedString(config, "tts.openai.api_key") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let selectedTTSReady = ownOpenAIKey || selectedProviderIsReady(tts, selectedID: selectedTTS)
         // Hermes Desktop's dictation principle: once the profile config is
         // loaded, `stt.enabled != false` is the only capability gate. The
         // toolset readiness response is picker/diagnostic surface — its
