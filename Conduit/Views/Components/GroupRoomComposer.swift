@@ -1164,6 +1164,7 @@ struct GroupRoomComposer: View {
         }
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
         let target = Self.importTarget(surface)
+        let roomID = surface?.room.roomID
         let files = providers.filter { !AttachmentDrop.isFolder($0) }
         // The cursor goes in the field, so typing goes with the files (desktop#932),
         // as in the chat: only folders attach nothing, so the keyboard stays down,
@@ -1229,7 +1230,7 @@ struct GroupRoomComposer: View {
             let outcome = await Task.detached(priority: .userInitiated) {
                 PastedText.stage(pasted, limitMegabytes: limit)
             }.value
-            if case .failed = outcome, appState.activeRoomSurface?.room.roomID == roomID {
+            if case .failed = outcome, Self.importTarget(appState.activeRoomSurface) == target {
                 // The file couldn't be written: the words go in the field
                 // after all, so the paste isn't lost.
                 draft = PastedText.joined(draft, with: pasted)
