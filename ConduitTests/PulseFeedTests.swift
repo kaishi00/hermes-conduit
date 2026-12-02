@@ -1132,6 +1132,37 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(PulseLayout(cards: page.cards, keeping: [2]).open.map(\.id), [9, 3, 2])
     }
 
+    func testFiltersNameEachHeadingWithWarningAndFailingApart() throws {
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [
+          {"id": 9, "kind": "followup", "level": "screen", "news": "Record each decision", "created_at": 300, "item_id": 1},
+          {"id": 8, "kind": "brief", "level": "push", "news": "Three decisions.", "brief": "b1", "created_at": 200},
+          {"id": 7, "kind": "followup", "level": "brief", "news": "In the brief", "brief": "b1", "created_at": 120, "item_id": 2},
+          {"id": 6, "kind": "noticed", "topic": "commitment", "level": "screen", "news": "Cache blocked", "created_at": 110,
+           "look": {"shape": "status", "facts": {"label": "Cache", "state": "warn"}}},
+          {"id": 5, "kind": "noticed", "topic": "fact", "level": "screen", "news": "Memory full", "created_at": 100,
+           "look": {"shape": "status", "facts": {"label": "Memory", "state": "fail"}}},
+          {"id": 4, "kind": "noticed", "topic": "commitment", "level": "screen", "news": "Backup fine", "created_at": 90,
+           "look": {"shape": "status", "facts": {"label": "Backup", "state": "ok"}}},
+          {"id": 3, "kind": "followup", "level": "screen", "news": "Renewal", "created_at": 80, "item_id": 3},
+          {"id": 2, "kind": "followup", "level": "screen", "news": "Done", "created_at": 70, "item_id": 4, "done_at": 75}
+        ]}
+        """)))
+        let filters = PulseFilter.filters(PulseLayout(cards: page.cards))
+        // The brief first, as it shows; the card it brought is in its block, not counted again.
+        XCTAssertEqual(filters.map(\.title), ["Morning brief", "Follow-ups", "Warning", "Failing", "Commitment"])
+        XCTAssertEqual(filters.map(\.count), [1, 2, 1, 1, 1])
+        XCTAssertEqual(filters.map(\.tone), [nil, nil, .warn, .fail, nil])
+        // One heading only: no filters.
+        XCTAssertEqual(PulseFilter.filters(PulseLayout(cards: page.cards.filter { [9, 3].contains($0.id) })), [])
+    }
+
+    func testWideColumnsFileEachCardIntoTheShortestSoFar() {
+        XCTAssertEqual(PulseColumns.pack([300, 100, 100, 100, 100], count: 2, spacing: 0), [0, 1, 1, 1, 0])
+        // Alike heights alternate, the left one first on a tie.
+        XCTAssertEqual(PulseColumns.pack([100, 100, 100, 100, 100], count: 3, spacing: 16), [0, 1, 2, 0, 1])
+    }
+
     func testABriefThatBroughtNoCardsShowsAsItsSummary() throws {
         let page = try XCTUnwrap(PulseFeedPage(json: json("""
         {"cards": [
