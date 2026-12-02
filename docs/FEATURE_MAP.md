@@ -12371,6 +12371,44 @@ board a 200-character preview)
 
 **Checked:** 2026-11-26, #3322 (issue 3283: a task's previews and line widths are kept, `plainPreview` by its text and `lineWidth(for:at:)` by style and size, so a keystroke in the comment box or a poll doesn't strip unchanged text again; a linked task is found without copying the board; the sheet and Desktop unchanged, not needed; tested); 2026-11-23, #3146 (#3143: the row preview's fence in a quote keeps nested quote markers and ends with its quote; a run of `*` or `_` is one delimiter); 2026-11-22, #3135 (issue 3092: a row's preview pairs emphasis by CommonMark's flanking rules, finds fences in list items and quotes, takes a fence indented 4 or more as text, and keeps a fenced block's blank lines; tested); 2026-11-22, #3090.
 
+## Website demo
+
+hermesconduit.app/demo/ lets a visitor click around Conduit with no Hermes:
+Conduit for desktop's own renderer, built as a web page, over a pretend
+Hermes that answers in the page. Bots, chats, a streamed reply with its
+steps and a card, the task board, scheduled jobs, Pulse, Artifacts,
+Settings and a Classic call all draw, from canned data and scripted turns.
+
+**Siblings:** every desktop screen it draws (a change to a route those
+screens read reaches the demo's answer too) · the website's /demo/ page, its
+"Things to try" cards and the links to it from the home page, the desktop
+page and the footer (hermes-conduit-website scripts/build_site.py), and its copy of the
+build (demo/app, from scripts/update-demo.sh) · the desktop README's
+Website demo section · not needed: the phone app (SwiftUI, no web build; the
+site's whole-app tour shows its screens), the notifier (nothing reaches a
+Hermes)
+
+**Desktop app:** has it: it is the desktop app (desktop#1049).
+
+**Code**
+- The bridge: desktop/src/renderer/demo/bridge.ts (the demo's window.conduit, typed against the preload's API in `desktop/src/preload/index.ts`; members it doesn't answer act as an app with nothing set), installed before the app's first module by desktop/src/renderer/demo/install.ts
+- The pretend Hermes: desktop/src/renderer/demo/hermes.ts (gateway calls and dashboard routes), desktop/src/renderer/demo/data.ts (bots, chats, tasks, jobs, Pulse cards, links), desktop/src/renderer/demo/scripts.ts (typed messages' turns, the follow-ups, a call's lines)
+- A call's caller: desktop/src/renderer/demo/microphone.ts
+- Build and checks: desktop/vite.demo.config.mts (pnpm build:demo), desktop/test/demo.test.ts (the answers read by the app's own parsers), desktop/scripts/demo-smoke.mjs (CI's Website demo job, desktop/.github/workflows/ci.yml)
+
+**Rulings**
+- The demo is the desktop app itself over a pretend Hermes, not a redrawn mock, so it can't drift from the product (Eric, 2026-12-02, picked over a hand-drawn phone mock).
+- No model runs and nothing leaves the page: a typed message gets a scripted turn picked by its words, or a reply that says what the demo shows. The visitor is never asked for a microphone: a call hears a made-up caller and the browser's own voice reads the replies.
+- A call the demo doesn't know answers 404, as a dashboard without that route does, so the screen behind it shows what it shows for such a dashboard. A screen that should show something gets its route in hermes.ts and its data in data.ts.
+- The website's copy follows each published desktop release, not main.
+
+**Open gaps**
+- Only Classic calls have a script; the live voice modes in the call menu fail as they do without their keys.
+- Files, pages and pictures aren't in the demo (Artifacts lists links only), and the Bot's Screen, browser and computer control don't open.
+- The desktop layout needs about 1000 px; on a phone the site scales the whole window down.
+
+**Checked:** 2026-12-02, #3726 with desktop#1049 and website #32 (the demo added).
+
 ## Feature map rules
 
 How a change brings its connected features along, and how this map stays
