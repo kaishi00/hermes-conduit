@@ -495,7 +495,11 @@ extension AppState {
         // without a tool ID, avoid duplicating an active running card for
         // the same tool and input.
         if let stableToolID {
-            if let known = messages.firstIndex(where: { $0.tool?.id == stableToolID }) {
+            // Only this turn's cards: a provider that numbers its calls per
+            // turn (`functions.web_search:0`) gives a later turn's call an
+            // earlier one's id, and that call is new, not a replay.
+            let turnStart = messages.lastIndex(where: { $0.role == .user }).map { $0 + 1 } ?? messages.startIndex
+            if let known = messages[turnStart...].firstIndex(where: { $0.tool?.id == stableToolID }) {
                 // The rows that brought this tool brought the words before
                 // it: the same words replayed after a resync aren't a live
                 // reply (issue 3216).

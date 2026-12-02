@@ -925,6 +925,23 @@ final class AppStateReasoningStreamTests: XCTestCase {
         }
     }
 
+    /// A provider that numbers its calls per turn gives a later turn's call
+    /// an earlier one's id: it draws a card of its own, and its result goes
+    /// to that card, while a start replayed within the turn stays one card.
+    func testToolStartWithAnEarlierTurnsIdDrawsItsOwnCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "functions.web_search:0"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "first", toolID: id))
+        state.messages.append(ChatMessage(id: "u2", role: .user, content: "And now?", timestamp: "2"))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "second", toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
+    }
+
     func testToolStartFlushesPendingReasoningAndPreservesOrdering() {
         let state = makeAppState()
         installActiveSession(state, id: "stored-a")
