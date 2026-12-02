@@ -102,6 +102,7 @@ extension ComposerAttachmentPolicyTests {
 extension ComposerAttachmentPolicyTests {
     func testARecordingOverTheLimitGoesAsItsCompressedCopy() async throws {
         let recorded = try AttachmentStaging.destination(for: "video.mov")
+        defer { try? FileManager.default.removeItem(at: recorded) }
         try await Self.writeNoisyMovie(to: recorded, seconds: 1)
         let size = try XCTUnwrap(AttachmentSizeLimit.fileSize(at: recorded))
         try XCTSkipIf(size <= AttachmentSizeLimit.byteLimit(megabytes: 1), "the encoder wrote a recording under 1 MB")
@@ -120,8 +121,13 @@ extension ComposerAttachmentPolicyTests {
         XCTAssertLessThan(copySize, size)
     }
 
+    private struct NoisyMovieFailure: Error, CustomStringConvertible {
+        let description: String
+    }
+
     /// A 720p movie of random pixels at a high bitrate, so a second of it
-    /// is several megabytes.
+    /// is several megabytes. A writer that stops taking frames, or fails,
+    /// throws at once rather than hanging the run (issue 3708).
     private static func writeNoisyMovie(to url: URL, seconds: Int) async throws {
         let width = 1_280, height = 720, fps = 30
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
@@ -138,20 +144,36 @@ extension ComposerAttachmentPolicyTests {
             kCVPixelBufferHeightKey as String: height,
         ])
         writer.add(input)
-        XCTAssertTrue(writer.startWriting())
+        func failure(_ what: String) -> NoisyMovieFailure {
+            if writer.status == .writing { writer.cancelWriting() }
+            return NoisyMovieFailure(description: "\(what): \(String(describing: writer.error))")
+        }
+        guard writer.startWriting() else { throw failure("the writer didn't start") }
         writer.startSession(atSourceTime: .zero)
         var generator = SystemRandomNumberGenerator()
         for frame in 0..<(seconds * fps) {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+            let deadline = Date().addingTimeInterval(10)
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing, Date() < deadline else {
+                    throw failure("the writer stopped taking frames at frame \(frame)")
+                }
+                try await Task.sleep(nanoseconds: 1_000_000)
+            }
             var buffer: CVPixelBuffer?
             CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer)
             let pixels = try XCTUnwrap(buffer)
             CVPixelBufferLockBaseAddress(pixels, [])
-            let base = CVPixelBufferGetBaseAddress(pixels)!.assumingMemoryBound(to: UInt64.self)
+            guard let address = CVPixelBufferGetBaseAddress(pixels) else {
+                CVPixelBufferUnlockBaseAddress(pixels, [])
+                throw failure("frame \(frame)'s pixel buffer has no base address")
+            }
+            let base = address.assumingMemoryBound(to: UInt64.self)
             let words = CVPixelBufferGetBytesPerRow(pixels) * height / 8
             for index in 0..<words { base[index] = generator.next() }
             CVPixelBufferUnlockBaseAddress(pixels, [])
-            adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(fps)))
+            guard adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(fps))) else {
+                throw failure("frame \(frame) wasn't appended")
+            }
         }
         input.markAsFinished()
         await writer.finishWriting()
