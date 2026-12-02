@@ -124,6 +124,16 @@ extension BotModeTests {
         XCTAssertNil(BotsHomePinnedBand.split(pins.map { ($0.0, true) }) { $0.1 })
         XCTAssertEqual(BotsHomePinnedBand.step, BotPortraitStep(columns: 3, portrait: 100))
         XCTAssertEqual(BotsHomePinnedBand.restStep, BotPortraitStep(columns: 4, portrait: 60))
+        // A combined group's category grids (issue 3743): shared order
+        // [A, B, C] with A and C under one heading, B under another. Each
+        // grid steps among its own bots, so Move Earlier on C lands on A.
+        let heading = BotsHomePinnedBand.line(["A", "C"], within: nil)
+        XCTAssertEqual(BotsHomePinnedBand.neighbour(of: "C", by: -1, in: heading), "A")
+        XCTAssertNil(BotsHomePinnedBand.neighbour(of: "C", by: 1, in: heading))
+        XCTAssertNil(BotsHomePinnedBand.neighbour(of: "B", by: -1, in: BotsHomePinnedBand.line(["B"], within: nil)))
+        // Under the band, a heading keeps only the bots the band left it.
+        XCTAssertEqual(BotsHomePinnedBand.line(["A", "P", "C"], within: ["A", "B", "C"]), ["A", "C"])
+        XCTAssertNil(BotsHomePinnedBand.neighbour(of: "P", by: 1, in: ["A", "C"]))
         XCTAssertNil(BotsHomeWork.lastActiveLabel(nil))
         XCTAssertNil(BotsHomeWork.lastActiveLabel(0))
         let now = Date(timeIntervalSince1970: 1_800_000_000)

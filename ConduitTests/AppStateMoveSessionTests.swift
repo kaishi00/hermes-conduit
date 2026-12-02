@@ -157,7 +157,38 @@ extension AppStateDecisionFenceTests {
         XCTAssertTrue(appState.supportsProjects, "the project tree still works on this gateway")
         XCTAssertFalse(appState.supportsSessionWorkspaceMove)
         XCTAssertTrue(appState.projectMoveTargets.isEmpty, "the action is no longer offered")
-        XCTAssertNotNil(appState.errorMessage)
+        XCTAssertEqual(
+            appState.pinSyncNotice?.message,
+            "Update Hermes to move conversations between projects.",
+            "the refusal shows over the Chats list, where the move started"
+        )
+        XCTAssertNil(appState.errorMessage)
+    }
+
+    func testFailedMoveShowsANoticeOverTheChatsList() async throws {
+        let appState = makeMoveAppState()
+        let socket = ClarifyFakeSocket()
+        let transport = ClarifyFakeTransport()
+        let client = try await installMoveClient(appState, socket: socket, transport: transport)
+        try await loadMoveProjects(appState, socket: socket)
+        let target = try XCTUnwrap(appState.projectMoveTargets.first)
+
+        var move: Task<Bool, Never>?
+        let request = try await nextRequest(on: socket, "the workspace move request") {
+            move = Task { await appState.moveSession(self.liveSession(), to: target) }
+        }
+        try respond(on: socket, to: request, with: [
+            "error": ["code": -32000, "message": "folder is not writable"]
+        ])
+
+        let moved = await move?.value
+        XCTAssertEqual(moved, false)
+        let notice = try XCTUnwrap(appState.pinSyncNotice?.message, "a failed move from a Chats row is shown there")
+        XCTAssertTrue(notice.hasPrefix("Could not move this conversation to Skunkworks"), notice)
+        XCTAssertNil(appState.errorMessage, "errorMessage only shows inside an open chat")
+        XCTAssertTrue(appState.supportsSessionWorkspaceMove, "a host error keeps the action")
+        XCTAssertNil(appState.sessionMutationID)
+        client.disconnect()
     }
 
     func testNewConnectionProbesTheMoveRPCAgain() async throws {
@@ -201,7 +232,11 @@ extension AppStateDecisionFenceTests {
         XCTAssertTrue(appState.projectMoveTargets.isEmpty, "a stale project list must not offer a move")
         let moved = await appState.moveSession(liveSession(), to: target)
         XCTAssertFalse(moved)
-        XCTAssertNotNil(appState.errorMessage, "a refused move is explained")
+        XCTAssertEqual(
+            appState.pinSyncNotice?.message,
+            "Reconnect to Hermes to move this conversation.",
+            "a refused move is explained over the Chats list"
+        )
         client.disconnect()
     }
 

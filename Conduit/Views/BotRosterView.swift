@@ -778,7 +778,10 @@ struct BotRosterView: View {
                 if !isFolded(section) {
                     if !section.items.isEmpty {
                         if mixed {
-                            mixedGrid(section.items, shown: shown, filing: section, step: step, among: among)
+                            // Its own heading's bots: a VoiceOver step
+                            // never lands on a bot another heading draws.
+                            mixedGrid(section.items, shown: shown, filing: section, step: step,
+                                      among: BotsHomePinnedBand.line(section.items.map(\.id), within: among))
                         } else {
                             BotPortraitGrid(bots: section.items.map(\.bot), onDropAtEnd: { dragged in
                                 dropAfterCategory(dragged, section: section)
@@ -1031,13 +1034,12 @@ struct BotRosterView: View {
     }
 
     /// VoiceOver's step of a mixed-grid portrait past its neighbour: nil at
-    /// either end. `among`: the bots its grid draws, when the Pinned band
-    /// splits the order, so a step never lands on a bot in the other grid
-    /// and shows no change.
+    /// either end. `among`: the bots its grid draws, when the Pinned band or
+    /// a category heading splits the order, so a step never lands on a bot
+    /// in another grid and shows no change. The move itself still places it
+    /// in the full shown order.
     private func mixedStep(_ key: String, by step: Int, shown: [String], among: [String]? = nil) -> (() -> Void)? {
-        let line = among ?? shown
-        guard let index = line.firstIndex(of: key), line.indices.contains(index + step) else { return nil }
-        let neighbour = line[index + step]
+        guard let neighbour = BotsHomePinnedBand.neighbour(of: key, by: step, in: among ?? shown) else { return nil }
         return { moveMixed(key, onto: neighbour, shown: shown) }
     }
 

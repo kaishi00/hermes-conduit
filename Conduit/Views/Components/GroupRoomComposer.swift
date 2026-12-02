@@ -35,6 +35,11 @@ struct GroupRoomComposer: View {
     /// Return and ⌘Return don't send from it.
     @Environment(\.v2Shell) private var shell
     @State private var attachments: [Attachment] = []
+    /// Whether this composer is on screen: an import that finishes after a
+    /// room copy replaced it, with the room still open, goes to the room's
+    /// draft instead of this gone view (issue 3702). A reference, so a
+    /// finishing import reads the view's current answer.
+    @State private var presence = GroupRoomComposerPresence()
     @State private var isFocused = false
     /// The mention row a hardware keyboard's arrows highlighted; typing
     /// clears it. And the draft whose list Escape closed.
@@ -236,6 +241,7 @@ struct GroupRoomComposer: View {
         // room: the draft and its files come back on reopen and are kept
         // as they change.
         .onAppear {
+            presence.isShown = true
             draft = appState.activeRoomDraft()
             attachments = appState.activeRoomAttachments()
             applyQuoteRequest(appState.roomQuoteRequest)
@@ -298,6 +304,7 @@ struct GroupRoomComposer: View {
             if inUse { dictation.cancel() }
         }
         .onDisappear {
+            presence.isShown = false
             // A send whose files were still going up stops here; they stay
             // in the room's draft for the next visit.
             dictation.cancel()
@@ -1292,6 +1299,17 @@ struct GroupRoomComposer: View {
             }
             return
         }
+        // Still in the room, but this composer was replaced (a room copy
+        // shows its own bar): the files join the room's draft, which the
+        // next composer here opens with.
+        guard presence.isShown else {
+            let staged = outcomes.compactMap { outcome -> Attachment? in
+                if case .staged(let attachment) = outcome { return attachment }
+                return nil
+            }
+            appState.addActiveRoomAttachments(staged)
+            return
+        }
         var oversized: [String] = []
         var failed: [String] = []
         for outcome in outcomes {
@@ -1319,4 +1337,9 @@ struct GroupRoomComposer: View {
             Haptics.error()
         }
     }
+}
+
+/// GroupRoomComposer's on-screen state, read by imports that finish later.
+final class GroupRoomComposerPresence {
+    var isShown = false
 }
