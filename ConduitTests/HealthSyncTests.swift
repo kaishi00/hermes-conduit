@@ -677,6 +677,42 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(state.anchors.isEmpty)
     }
 
+    /// A part the host refuses as too large (413) is halved and sent again,
+    /// so a long catch-up carries on instead of pausing (notifier issue 1250).
+    func testATooLargeUploadIsHalvedAndSharingCarriesOn() async {
+        let full = FakeHealthHost()
+        _ = await makeHealthEngine(source: FakeHealthSource()).sync(preferences: healthPreferences(history: .days30),
+                                                                    deadline: .distantFuture, request: full.handle)
+        let host = FakeHealthHost()
+        host.maxSealedChars = full.longestSealedChars - 1
+        let engine = makeHealthEngine(source: FakeHealthSource())
+        let outcome = await engine.sync(preferences: healthPreferences(history: .days30), deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(outcome, .synced)
+        XCTAssertNil(engine.state.pause)
+        XCTAssertGreaterThan(host.tooLargeRefusals, 0)
+        XCTAssertGreaterThan(host.batches.count, full.batches.count, "The refused part went again in halves")
+        XCTAssertEqual(engine.state.backfillCursor, engine.state.historyStart, "All 30 days are in")
+        let ids = { (batches: [[String: Any]]) in
+            batches.flatMap { ($0["events"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }.sorted()
+        }
+        XCTAssertEqual(ids(host.batches), ids(full.batches), "Nothing lost or sent twice")
+    }
+
+    func testBatchHalvesKeepWindowsWholeAndStopAtOne() {
+        var batch = HealthBatch(computedAt: date("2026-10-13T12:00:00Z"), deviceName: "iPhone", timeZone: Self.healthCalendar.timeZone,
+                                categories: [.activity], detailed: [])
+        let bucket = HealthBucket(start: date("2026-10-13T00:00:00Z"), end: date("2026-10-13T01:00:00Z"), sum: 12)
+        batch.windows = [HealthWindow(metric: "steps", grain: .hour, unit: "count", from: date("2026-10-13T00:00:00Z"),
+                                      to: date("2026-10-14T00:00:00Z"), buckets: Array(repeating: bucket, count: 24))]
+        XCTAssertEqual(batch.halves().count, 1, "One window can't be split")
+        batch.deleted = (0..<24).map { "d\($0)" }
+        let halves = batch.halves()
+        XCTAssertEqual(halves.count, 2)
+        XCTAssertEqual(halves.map(\.itemCount), [24, 24])
+        XCTAssertEqual(halves.flatMap(\.deleted), batch.deleted)
+        XCTAssertEqual(Set(halves.map(\.batchID)).count, 2, "Each half is its own batch")
+    }
+
     func testRefusedIngestKeepsTheCursorAndPauses() async {
         let source = FakeHealthSource()
         let host = FakeHealthHost()
@@ -985,6 +1021,11 @@ private final class FakeHealthHost {
     private(set) var busyRefusals = 0
     /// health_store's count of windows it kept a newer computation of.
     var staleWindows = 0
+    /// The longest sealed text (`ct`) it takes; a longer one is refused as
+    /// too large (413), as the dashboard's body limit or a proxy's does.
+    var maxSealedChars: Int?
+    private(set) var tooLargeRefusals = 0
+    private(set) var longestSealedChars = 0
     /// Uploads kept, but their answer never reaches the phone.
     var loseAnswers = false
     /// Runs as each upload arrives, before it's taken.
@@ -1027,6 +1068,12 @@ private final class FakeHealthHost {
                 throw DashboardTicketBridgeError.http(status: 429, detail: "Too many health uploads; try again shortly")
             }
             let body = try XCTUnwrap(body)
+            let sealedChars = (body["ct"] as? String)?.count ?? 0
+            if let maxSealedChars, sealedChars > maxSealedChars {
+                tooLargeRefusals += 1
+                throw DashboardTicketBridgeError.http(status: 413, detail: "Request body is too large")
+            }
+            longestSealedChars = max(longestSealedChars, sealedChars)
             guard let session, let kid, body["kid"] as? String == kid else {
                 throw DashboardTicketBridgeError.http(status: 409, detail: "unknown_key")
             }

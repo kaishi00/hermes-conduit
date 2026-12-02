@@ -571,6 +571,10 @@ enum HealthSyncLimits {
     /// Items per sealed batch: well under the host's 6,000, and small
     /// enough for the dashboard page's fetch.
     static let maxItemsPerBatch = 2_000
+    /// A batch's JSON before sealing: sealed and base64url it is about 4/3
+    /// of this, under every plugin's 4 MiB body limit with room for the
+    /// envelope (notifier issue 1250). A bigger part is halved.
+    static let maxBatchBytes = 2 * 1024 * 1024
     /// Days of history per backfill step.
     static let backfillChunkDays = 30
     /// The host refuses times before this (health_store.py's EARLIEST).
