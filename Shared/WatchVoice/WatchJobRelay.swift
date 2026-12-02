@@ -40,7 +40,7 @@ enum WatchJobAnswer {
     /// What the iPhone's broker answers a start_job Hermes is still taking.
     static let accepted: [String: String] = [
         "status": "accepted",
-        "message": "Hermes is starting the job. Its result will arrive later as a message; don't wait for it.",
+        "message": "The job is starting. Its result will arrive later as a message; don't wait for it.",
     ]
 
     /// What the host runs for the model's call; nil when it can't be sent

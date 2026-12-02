@@ -53,7 +53,7 @@ final class WatchDirectBroker {
     static let toolWait: Duration = .seconds(20)
     /// A start_job's answer while Hermes is still taking the job. Written
     /// for the model, not shown.
-    static let jobAccepted = ["status": "accepted", "message": "Hermes is starting the job. Its result will arrive later as a message; don't wait for it."]
+    static let jobAccepted = ["status": "accepted", "message": "The job is starting. Its result will arrive later as a message; don't wait for it."]
     /// A start_job sent again after this phone lost the first one's answer
     /// (Conduit restarted, or the call ended here): Hermes may have the job
     /// already, so it isn't sent twice. Written for the model, not shown.
