@@ -1112,7 +1112,7 @@ struct GroupRoomComposer: View {
 
     private func importPhotos(_ items: [PhotosPickerItem]) {
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
-        let roomID = surface?.room.roomID
+        let target = Self.importTarget(surface)
         Task {
             var outcomes: [AttachmentStaging.StagedImport] = []
             for (index, item) in items.enumerated() {
@@ -1120,7 +1120,7 @@ struct GroupRoomComposer: View {
                     await ComposerBar.stagePickedItem(item, ordinal: index + 1, limitMegabytes: limit)
                 }.value)
             }
-            finishImport(outcomes, roomID: roomID)
+            finishImport(outcomes, target: target)
         }
     }
 
@@ -1135,7 +1135,7 @@ struct GroupRoomComposer: View {
             return
         }
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
-        let roomID = surface?.room.roomID
+        let target = Self.importTarget(surface)
         Task {
             var outcomes: [AttachmentStaging.StagedImport] = []
             for url in urls {
@@ -1143,7 +1143,7 @@ struct GroupRoomComposer: View {
                     ComposerBar.stageDocument(at: url, limitMegabytes: limit)
                 }.value)
             }
-            finishImport(outcomes, roomID: roomID)
+            finishImport(outcomes, target: target)
         }
     }
 
@@ -1161,7 +1161,7 @@ struct GroupRoomComposer: View {
             return
         }
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
-        let roomID = surface?.room.roomID
+        let target = Self.importTarget(surface)
         let files = providers.filter { !AttachmentDrop.isFolder($0) }
         // The cursor goes in the field, so typing goes with the files (desktop#932),
         // as in the chat: only folders attach nothing, so the keyboard stays down,
@@ -1174,18 +1174,18 @@ struct GroupRoomComposer: View {
             if !files.isEmpty, let staged = stagingDropRooms.firstIndex(of: roomID) {
                 stagingDropRooms.remove(at: staged)
             }
-            finishImport(outcomes, roomID: roomID, folders: folders)
+            finishImport(outcomes, target: target, folders: folders)
         }
     }
 
     private func importCapturedPhoto(_ image: UIImage) {
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
-        let roomID = surface?.room.roomID
+        let target = Self.importTarget(surface)
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
                 ComposerBar.stageCapturedPhoto(image, limitMegabytes: limit)
             }.value
-            finishImport([outcome], roomID: roomID)
+            finishImport([outcome], target: target)
         }
     }
 
@@ -1193,7 +1193,7 @@ struct GroupRoomComposer: View {
     /// room's limit.
     private func importRecordedVideo(_ recording: URL?) {
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
-        let roomID = surface?.room.roomID
+        let target = Self.importTarget(surface)
         Task {
             let outcome: AttachmentStaging.StagedImport
             if let recording {
@@ -1203,7 +1203,7 @@ struct GroupRoomComposer: View {
             } else {
                 outcome = .failed(AttachmentTypePolicy.filename(suggested: nil, type: .quickTimeMovie))
             }
-            finishImport([outcome], roomID: roomID)
+            finishImport([outcome], target: target)
         }
     }
 
@@ -1218,7 +1218,7 @@ struct GroupRoomComposer: View {
             disbanded: surface?.room.isDisbanded != false
         ) else { return false }
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
-        let roomID = surface?.room.roomID
+        let target = Self.importTarget(surface)
         // Past the attachment limit it can't go as a file: the words go in
         // the field, as every paste did before.
         guard PastedText.fits(pasted, limitMegabytes: limit) else { return false }
@@ -1233,7 +1233,7 @@ struct GroupRoomComposer: View {
                 draft = PastedText.joined(draft, with: pasted)
                 return
             }
-            finishImport([outcome], roomID: roomID)
+            finishImport([outcome], target: target)
         }
         return true
     }
@@ -1290,18 +1290,24 @@ struct GroupRoomComposer: View {
 
     /// One cue per selection: the error and its message when anything was
     /// left out, otherwise a light tap.
-    private func finishImport(_ outcomes: [AttachmentStaging.StagedImport], roomID: String?, folders: [String]? = nil) {
+    /// The room an import is for, by dashboard too: room ids are only
+    /// unique per host, so another dashboard's room of the same id isn't it.
+    static func importTarget(_ surface: AppState.GroupRoomSurface?) -> String? {
+        surface.map { "\($0.dashboardID.uuidString)|\($0.copy?.id ?? $0.room.roomID)" }
+    }
+
+    private func finishImport(_ outcomes: [AttachmentStaging.StagedImport], target: String?, folders: [String]? = nil) {
         // Left the room while the files were staged: this composer is gone,
         // so their local copies are dropped.
-        guard appState.activeRoomSurface?.room.roomID == roomID else {
+        guard Self.importTarget(appState.activeRoomSurface) == target else {
             for case .staged(let attachment) in outcomes {
                 ComposerBar.discardStagedFile(attachment)
             }
             return
         }
         // Still in the room, but this composer was replaced (a room copy's
-        // bar, a reopen, another dashboard's room of the same id): the files
-        // belong to a draft no longer on screen, so their copies go too.
+        // bar, a reopen): the files belong to a draft no longer on screen,
+        // so their copies go too.
         guard presence.isShown else {
             for case .staged(let attachment) in outcomes {
                 ComposerBar.discardStagedFile(attachment)
