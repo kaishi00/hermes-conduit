@@ -218,8 +218,9 @@ struct V2PulsePage: View {
     @State private var untoldCards: Set<Int> = []
     /// When Do it was last tapped here and Pulse took it: kept across reads,
     /// so the card shows In progress from the tap even when a read began
-    /// before it, or the plugin doesn't say (before 0.222.6).
-    @State private var tappedHere: [Int: Date] = [:]
+    /// before it, or the plugin doesn't say (before 0.222.6). Kept with the
+    /// card's `createdAt` then: a card back as new no longer takes it.
+    @State private var tappedHere: [Int: (at: Date, createdAt: Date?)] = [:]
     /// Suggestions Add or Undo was tapped on: they stay where they are while
     /// the page is up, to show how it went.
     @State private var keptCards: Set<Int> = []
@@ -1983,7 +1984,7 @@ struct V2PulsePage: View {
                     untoldCards.remove(card.id)
                     // Never before the card came up on the host's clock, which may run ahead.
                     let tapped = max(Date(), card.createdAt ?? .distantPast)
-                    tappedHere[card.id] = tapped
+                    tappedHere[card.id] = (tapped, card.createdAt)
                     if let index = page?.cards.firstIndex(where: { $0.id == card.id }), let shown = page?.cards[index] {
                         withAnimation(ConduitMotion.ease(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
                             page?.cards[index] = shown.withTapHere(tapped)
@@ -2091,7 +2092,10 @@ struct V2PulsePage: View {
             let loaded = try await client.feed(proposals: appState.pulseSuggests, looks: appState.pulseLooks)
             guard appState.pulseDashboardID == dashboard else { return }
             var shown = loaded
-            shown.cards = loaded.cards.map { $0.withTapHere(tappedHere[$0.id]) }
+            shown.cards = loaded.cards.map { card in
+                guard let tap = tappedHere[card.id], tap.createdAt == card.createdAt else { return card }
+                return card.withTapHere(tap.at)
+            }
             page = shown
             if newCards == nil, isOnScreen(in: visit) {
                 newCards = Set(loaded.cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
