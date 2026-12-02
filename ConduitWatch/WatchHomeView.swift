@@ -62,7 +62,7 @@ struct WatchHomeView: View {
                         .foregroundStyle(Color.watchAttention)
                         .multilineTextAlignment(.center)
                 } else if notSetUp, HermesWatchCalls.ringingBuilt, link.phoneContext?.callsRing == true {
-                    Text("Calls from Hermes ring only your iPhone until \(call.engine.title) is set up. Voice settings in Conduit on your iPhone show what it needs.")
+                    Text("Calls from Hermes ring only your iPhone until \(call.engine.title) is set up. Settings > CarPlay & Watch in Conduit on your iPhone shows what it needs.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -297,7 +297,7 @@ struct WatchSettingsView: View {
 }
 
 /// The Watch's side of the call log, newest first. The iPhone keeps the
-/// whole log, Watch lines included, to share from Voice settings.
+/// whole log, Watch lines included, to share from Settings > CarPlay & Watch.
 struct WatchLogView: View {
     @ObservedObject private var log = WatchCallLog.shared
     @State private var confirmingClear = false

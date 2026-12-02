@@ -1274,8 +1274,7 @@ desktop: its search field, then the pages it links to, in one map of six
 groups shared by both apps (Eric, 2026-12-01, the Settings simplification
 from PeteInBrissie's fish.audio ask).
 
-**Siblings:** Conduit for desktop's Settings home (gap: still its own
-groups, with settings on home itself) · both phone layouts, V2's tab and the
+**Siblings:** Conduit for desktop's Settings home (done, desktop#1062) · both phone layouts, V2's tab and the
 classic sheet (done, #3730: one list) · Settings search, which offers home's
 rows as results (done: read at runtime) · the pages that move: CarPlay & Watch
 out of Voice (done, #3730) · text that names where a setting is (Settings

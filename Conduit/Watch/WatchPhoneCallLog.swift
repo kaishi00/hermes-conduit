@@ -29,7 +29,7 @@ final class WatchPhoneCallLog: ObservableObject {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         fileURL = directory.appendingPathComponent("conduit-watch-call-log.jsonl")
         WatchVoiceStats.trimLog(at: fileURL, maxBytes: Self.maxFileBytes)
-        // Shared from Voice settings before anything was logged too.
+        // Shared from Settings > CarPlay & Watch before anything was logged too.
         if !FileManager.default.fileExists(atPath: fileURL.path) {
             FileManager.default.createFile(atPath: fileURL.path, contents: nil)
         }
