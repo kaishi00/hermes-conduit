@@ -323,6 +323,9 @@ targets:
       # (issue 2796).
       - path: Shared/Usage
       - path: Shared/DateOrder
+      # The Bots widget draws each bot's face from the copies pushes use
+      # (issue 3666).
+      - path: Shared/Notifications/NotificationAvatarFiles.swift
       - path: Conduit/Localizable.xcstrings
         buildPhase: resources
     settings:

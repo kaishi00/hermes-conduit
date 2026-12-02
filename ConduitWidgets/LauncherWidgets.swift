@@ -38,6 +38,7 @@ struct ConduitWidgets: WidgetBundle {
     var body: some Widget {
         NativeLauncherWidget()
         CharacterLauncherWidget()
+        BotsWidget()
         PulseWidget()
         UsageWidget()
         HermesTurnLiveActivity()
