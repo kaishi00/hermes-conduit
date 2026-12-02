@@ -404,9 +404,6 @@ struct VoiceSettingsView: View {
                     if let agentSettingsChanged {
                         AgentSettingsModeSection(onChange: agentSettingsChanged)
                     }
-                    HandsFreeProfileSettingsSection()
-                    CarPlaySettingsSection()
-                    WatchSettingsSection()
                     DictationSettingsSection()
                 }
                 .padding(.horizontal, 16)

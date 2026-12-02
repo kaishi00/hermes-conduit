@@ -19,7 +19,7 @@ import Foundation
 extension AppState {
     nonisolated static let handsFreeProfileKeyPrefix = "voice.handsFreeProfile."
 
-    /// The profile picked in Settings > Voice > Watch and Siri calls for
+    /// The profile picked in Settings > CarPlay & Watch > Watch and Siri calls for
     /// the active dashboard, or nil to follow the iPhone.
     var handsFreeProfileChoice: String? {
         activeDashboardID.flatMap { Self.handsFreeProfileChoice(in: .standard, dashboard: $0) }
