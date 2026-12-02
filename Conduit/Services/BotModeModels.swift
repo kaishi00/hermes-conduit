@@ -33,7 +33,7 @@ enum BotModePhase: Equatable {
 
 /// The roster's `canonical_session` field: the profile's canonical "Bot Chat"
 /// row, resolved server-side by title on every `profiles.list`.
-struct BotCanonicalSession: Equatable, Codable {
+struct BotCanonicalSession: Hashable, Codable {
     /// The durable registry row.
     let id: String
     /// The compression-lineage tip — the live session a durable id currently

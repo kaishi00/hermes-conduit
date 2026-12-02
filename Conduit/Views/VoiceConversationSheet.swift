@@ -608,7 +608,7 @@ extension VoiceConversationSheet {
 
     private func v2Label(for entry: VoiceConversationTranscriptEntry) -> String {
         entry.speaker == .user
-            ? AppLocalization.string("You: \(entry.text)", table: .voice)
+            ? AppLocalization.string("You: \(entry.text)")
             : "\(AppLocalization.string("Hermes")): \(entry.text)"
     }
 

@@ -346,7 +346,7 @@ struct GeminiLiveVoiceSheet: View {
         .onChange(of: controller.finishedTurn) { _, turn in
             guard let turn else { return }
             AccessibilityNotification.Announcement(turn.speaker == .user
-                ? AppLocalization.string("You: \(turn.text)", table: .voice)
+                ? AppLocalization.string("You: \(turn.text)")
                 : speakerLabel(turn.text)).post()
         }
     }

@@ -65,7 +65,7 @@ struct VoiceChatCallTranscriptSheet: View {
 
     /// Who spoke each line, as the live call sheet says it.
     private func label(for entry: VoiceConversationTranscriptEntry) -> String {
-        guard entry.speaker == .assistant else { return AppLocalization.string("You: \(entry.text)", table: .voice) }
+        guard entry.speaker == .assistant else { return AppLocalization.string("You: \(entry.text)") }
         switch call.engine {
         case .gptLive: return AppLocalization.string("GPT-Live: \(entry.text)", table: .voice)
         case .grokLive: return AppLocalization.string("Grok: \(entry.text)", table: .voice)
