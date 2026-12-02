@@ -9393,12 +9393,12 @@ language (done)
 - Its shape follows the step: looking things up searches, running or writing code solves, reaching another bot or person connects, thinking composes, anything else works; the phone and desktop pick by the same words.
 - It's always beside words that say the same, so VoiceOver skips it; Reduce Motion, Low Power Mode and a phone running hot draw one still frame, as the rest of the app's motion holds still then, and so does a pill on Bots Home kept while its tab doesn't show; an orb off screen stops (#3545).
 - A live work step waiting on the person (an approval, an answer) shows the dock's ProgressView, and a replying pill its symbol, not an orb: that's the app waiting on a tap (#3545).
-- A starting or running workstream's mark is the working orb wherever it's drawn, not the still sync arrows; waiting, needing you, on the screen and finished keep their symbols (Eric, 2026-12-02, #PRNUM).
+- A starting or running workstream's mark is the working orb wherever it's drawn, not the still sync arrows; waiting, needing you, on the screen and finished keep their symbols (Eric, 2026-12-02, #3751).
 
 **Open gaps**
 - CarPlay's Thinking artwork and the Watch don't draw orbs yet.
 
-**Checked:** 2026-12-02, #PRNUM (a running workstream's marks draw the orb); 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
+**Checked:** 2026-12-02, #3751 (a running workstream's marks draw the orb); 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
 
 ## Steps in a turn
 
