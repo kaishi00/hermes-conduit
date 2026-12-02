@@ -127,12 +127,11 @@ extension BotModeTests {
         // A combined group's category grids (issue 3743): shared order
         // [A, B, C] with A and C under one heading, B under another. Each
         // grid steps among its own bots, so Move Earlier on C lands on A.
-        let heading = BotsHomePinnedBand.line(["A", "C"], within: nil)
+        let heading = ["A", "C"]
         XCTAssertEqual(BotsHomePinnedBand.neighbour(of: "C", by: -1, in: heading), "A")
         XCTAssertNil(BotsHomePinnedBand.neighbour(of: "C", by: 1, in: heading))
-        XCTAssertNil(BotsHomePinnedBand.neighbour(of: "B", by: -1, in: BotsHomePinnedBand.line(["B"], within: nil)))
-        // Under the band, a heading keeps only the bots the band left it.
-        XCTAssertEqual(BotsHomePinnedBand.line(["A", "P", "C"], within: ["A", "B", "C"]), ["A", "C"])
+        XCTAssertNil(BotsHomePinnedBand.neighbour(of: "B", by: -1, in: ["B"]))
+        // A bot the grid doesn't draw (a pinned one, in the band) has no step there.
         XCTAssertNil(BotsHomePinnedBand.neighbour(of: "P", by: 1, in: ["A", "C"]))
         XCTAssertNil(BotsHomeWork.lastActiveLabel(nil))
         XCTAssertNil(BotsHomeWork.lastActiveLabel(0))

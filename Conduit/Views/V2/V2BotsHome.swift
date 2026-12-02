@@ -752,14 +752,6 @@ enum BotsHomePinnedBand {
         return (pinned, items.filter { !isPinned($0) })
     }
 
-    /// The ids one grid draws, in order: `ids`, kept to `within` when a
-    /// band already narrowed the order (a heading's bots under the band).
-    static func line(_ ids: [String], within: [String]?) -> [String] {
-        guard let within else { return ids }
-        let kept = Set(within)
-        return ids.filter(kept.contains)
-    }
-
     /// VoiceOver's Move Earlier or Later target: the bot `step` places from
     /// `key` in the grid's own `line`, nil at either end or when it isn't
     /// drawn there.
