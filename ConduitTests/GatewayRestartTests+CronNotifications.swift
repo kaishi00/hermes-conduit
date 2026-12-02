@@ -144,6 +144,11 @@ extension GatewayRestartTests {
         XCTAssertEqual(CronBotChatReport.parse("[Cronjob \"Plain\" output]\nok"), CronBotChatReport(job: "Plain", report: "ok", acted: true))
         XCTAssertNil(CronBotChatReport.parse("[Cronjob \"\" output — scheduled job, not the user.]\n\nx"))
         XCTAssertNil(CronBotChatReport.parse("[Cronjob \"x\" outputs]"))
+        // Only the whole first line is the wrapper (issue 3716): one that runs
+        // past it, or has text after its `]`, reads as a notice.
+        XCTAssertNil(CronBotChatReport.parse("[Cronjob \"Proposals\" output — scheduled job,\nnot the user.]\n\nx"))
+        XCTAssertNil(CronBotChatReport.parse("[Cronjob \"Proposals\" output — scheduled job, not the user.] Review it.\n\nx"))
+        XCTAssertNil(CronBotChatReport.parse("[Cronjob \"Plain\" output] ok"))
         XCTAssertEqual(CronBotChatReport.parse("[Cron job \"N\" report: shown in the chat, no reply asked for]\n\nRain")?.acted, false)
 
         let messages = MessageNormalizer.normalizeMessages([
