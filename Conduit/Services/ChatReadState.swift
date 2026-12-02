@@ -308,7 +308,10 @@ struct ChatReadState: Equatable {
                     // by the host's last shown row (`lastVisible`), which the
                     // seen time and the activity time let it ask for.
                     counts[id] = count
-                } else if let seenAt = seenPendingRefresh[key] {
+                }
+                // Not an else: a rewind still owes Hermes the pending
+                // acknowledgement below when its activity is old enough.
+                if let seenAt = seenPendingRefresh[key] {
                     // Without a timestamp a newer reply can't be ruled out:
                     // leave it unread rather than swallow it.
                     let activityIsNewer = session.lastActivityAt.map {

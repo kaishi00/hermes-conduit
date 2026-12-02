@@ -686,7 +686,9 @@ final class ChatReadStateTests: XCTestCase {
         var other = ChatReadState()
         other.observe([seen], profile: profile, now: t0)
         other.markSeen(seen, profile: profile, at: t0)
-        other.observe([row("bot", count: 42, lastActivityAt: t0.timeIntervalSince1970 - 300)], profile: profile, now: t0)
+        let acknowledged = other.observe([row("bot", count: 42, lastActivityAt: t0.timeIntervalSince1970 - 300)],
+                                         profile: profile, now: t0)
+        XCTAssertEqual(acknowledged, ["bot"], "a rewind still hands back the pending seen acknowledgement")
         let recovered = row("bot", count: 45, lastActivityAt: t0.timeIntervalSince1970 - 300)
         other.recordLastVisible(["bot": .init(count: 45, at: t0.timeIntervalSince1970 - 300,
                                               activity: t0.timeIntervalSince1970 - 300)], profile: profile)
