@@ -123,6 +123,10 @@ extension AppState {
         }
         // Back, another workstream, or a switch while it resumed.
         guard workBeside == opening else { return }
+        guard let chatDashboard = opening.owner?.dashboardID ?? dashboardIDOnScreen else {
+            workBeside = nil
+            return
+        }
         let stored = resumed.storedSessionId ?? target
         runtime.conversationIdentityIndex.recordAuthoritative(
             runtimeID: resumed.sessionId,
@@ -138,7 +142,7 @@ extension AppState {
             sessionIDs: ids,
             durableSessionID: stored,
             title: opening.item.shownTitle,
-            dashboardID: opening.owner?.dashboardID ?? dashboardIDOnScreen,
+            dashboardID: chatDashboard,
             profile: opening.owner?.profile ?? runtimeOnScreen.activeProfile,
             isBotChat: false,
             state: state
