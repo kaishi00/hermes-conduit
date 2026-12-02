@@ -98,6 +98,10 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         XCTAssertTrue(VoiceSettingsView.isOwnVoiceServer("http://192.168.1.20:4123/v1"))
         XCTAssertTrue(VoiceSettingsView.isOwnVoiceServer("chatterbox.local:4123"))
         XCTAssertTrue(VoiceSettingsView.isOwnVoiceServer("https://openai.example.com/v1"))
+        XCTAssertTrue(VoiceSettingsView.isOpenAIsOwnServer("https://API.OpenAI.com./v1"))
+        XCTAssertTrue(VoiceSettingsView.isOpenAIsOwnServer("api.openai.com/v1"))
+        XCTAssertFalse(VoiceSettingsView.isOpenAIsOwnServer("api .fish.audio/v1"))
+        XCTAssertFalse(VoiceSettingsView.isOpenAIsOwnServer("https://"))
     }
 
     /// Toolset readiness metadata is picker/diagnostic surface only: when

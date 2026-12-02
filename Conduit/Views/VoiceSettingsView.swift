@@ -1274,6 +1274,14 @@ struct VoiceSettingsView: View {
         VoiceConfigurationParser.isOwnVoiceServer(baseURL)
     }
 
+    /// An address naming OpenAI's own API.
+    static func isOpenAIsOwnServer(_ baseURL: String) -> Bool {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let withScheme = trimmed.contains("://") ? trimmed : "https://" + trimmed
+        let host = URL(string: withScheme)?.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) ?? ""
+        return host == "api.openai.com"
+    }
+
     /// OpenAI speech is only picked once a service's address is saved, so
     /// no reply is ever sent to OpenAI's cloud on the way to setting it up.
     /// Without one, the card asks for the address first.
@@ -1479,9 +1487,13 @@ struct VoiceSettingsView: View {
                 isSaving: savingField == field.key,
                 ready: service.answered == true,
                 save: { value in
-                    // A cleared address, or OpenAI's own, leaves the service
-                    // and takes what it set with it.
-                    if field.key == "tts.openai.base_url", !Self.isOwnVoiceServer(value) {
+                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if field.key == "tts.openai.base_url", !trimmed.isEmpty, !Self.isOwnVoiceServer(trimmed), !Self.isOpenAIsOwnServer(trimmed) {
+                        // Not an address at all: the saved one stays, rather than the service leaving.
+                        values[field.key] = service.snapshot.values[field.key] ?? ""
+                    } else if field.key == "tts.openai.base_url", !Self.isOwnVoiceServer(trimmed) {
+                        // A cleared address, or OpenAI's own, leaves the service
+                        // and takes what it set with it.
                         savingField = field.key
                         let left = await leaveCompatibleService()
                         savingField = nil
