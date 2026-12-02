@@ -942,6 +942,19 @@ final class AppStateReasoningStreamTests: XCTestCase {
         XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
     }
 
+    func testToolStartReplayedAfterASteerStaysOneCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "call_1"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        var steer = ChatMessage(id: "s1", role: .user, content: "Also check prices", timestamp: "2")
+        steer.displayKind = ChatMessage.steerDisplayKind
+        state.messages.append(steer)
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.count, 1)
+    }
+
     func testToolStartFlushesPendingReasoningAndPreservesOrdering() {
         let state = makeAppState()
         installActiveSession(state, id: "stored-a")
