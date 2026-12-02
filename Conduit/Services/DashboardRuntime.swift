@@ -368,9 +368,10 @@ final class DashboardRuntime: ObservableObject {
     var lastVisibleAskedAt: [String: Date] = [:]
     var lastVisibleFailureLogged: Bool = false
     /// Each listed chat's newest shown message for the Chats list's second
-    /// line (issue 3717), the profiles with a read in flight, when a read
-    /// last failed, and the profiles whose failure has been logged since a
-    /// read went through (`AppState+ChatPreviews.swift`).
+    /// line (issue 3717), and for each kind of read (the Chats list's for a
+    /// profile, a Bots list row's for a bot): whether one is in flight, when
+    /// one last failed, and whether its failure has been logged since a read
+    /// went through (`AppState+ChatPreviews.swift`).
     @Published var chatLatestPreviews = ChatLatestPreviews()
     var latestPreviewsInFlight: Set<String> = []
     var latestPreviewsFailedAt: [String: Date] = [:]

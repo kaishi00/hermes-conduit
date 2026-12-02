@@ -81,5 +81,12 @@ final class ChatLatestPreviewsTests: XCTestCase {
         far.combinedDashboardID = UUID()
         XCTAssertNil(appState.latestPreviewLine(for: far))
         XCTAssertNil(appState.latestPreviewLine(for: row("unasked")))
+        // Another profile's row in All with the same id: the answer is the
+        // active profile's chat, so that row keeps its own first prompt.
+        appState.profiles = ["default", "work"]
+        var other = row("a")
+        other.profile = "work"
+        XCTAssertTrue(appState.isOtherProfileRow(other))
+        XCTAssertNil(appState.latestPreviewLine(for: other))
     }
 }
