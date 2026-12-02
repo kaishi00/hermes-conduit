@@ -9386,7 +9386,7 @@ capability pages' loading row (done, see Plugin catalog: browse and install)
 card's status line, the same line under a work tool's Started card, the Work
 panel's and Bots Home's rows, the workstream's title line, a Duo deck's chips;
 the workstream's bar shows only an interrupted one's symbol; a kept tab not
-showing holds them still; see Bot workstreams)
+showing, or a sheet over Bots Home, holds them still; see Bot workstreams)
 · Reconnecting to Hermes (not
 on the phone: its banner keeps its words; the desktop's rail tile draws a
 connecting orb) · CarPlay's Thinking artwork (gap: still frames could replace
@@ -9413,7 +9413,7 @@ language (done)
 **Open gaps**
 - CarPlay's Thinking artwork and the Watch don't draw orbs yet.
 
-**Checked:** 2026-12-02, #3751 (a running workstream's marks draw the orb); 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
+**Checked:** 2026-12-02, #3757 (a sheet over Bots Home holds its work rows' orbs still); 2026-12-02, #3751 (a running workstream's marks draw the orb); 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
 
 ## Steps in a turn
 
