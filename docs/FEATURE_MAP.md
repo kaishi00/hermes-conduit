@@ -12369,8 +12369,8 @@ Settings and a Classic call all draw, from canned data and scripted turns.
 
 **Siblings:** every desktop screen it draws (a change to a route those
 screens read reaches the demo's answer too) · the website's /demo/ page, its
-"Things to try" cards and the links to it from the home page and the desktop
-page (hermes-conduit-website `scripts/build_site.py`), and its copy of the
+"Things to try" cards and the links to it from the home page, the desktop
+page and the footer (hermes-conduit-website `scripts/build_site.py`), and its copy of the
 build (`demo/app`, from `scripts/update-demo.sh`) · the desktop README's
 Website demo section · not needed: the phone app (SwiftUI, no web build; the
 site's whole-app tour shows its screens), the notifier (nothing reaches a
@@ -12395,7 +12395,7 @@ Hermes)
 - Files, pages and pictures aren't in the demo (Artifacts lists links only), and the Bot's Screen, browser and computer control don't open.
 - The desktop layout needs about 1000 px; on a phone the site scales the whole window down.
 
-**Checked:** 2026-12-02, #3726 with desktop#1049 (the demo added).
+**Checked:** 2026-12-02, #3726 with desktop#1049 and website #32 (the demo added).
 
 ## Feature map rules
 
