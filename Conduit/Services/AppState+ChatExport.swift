@@ -46,12 +46,16 @@ extension AppState {
             let export = try await owner.bridge.requestJSON(
                 path: ChatExport.path(sessionID: session.id, profile: profile), method: "GET", body: nil)
             let filename = ChatExport.filename(title: session.title, sessionID: session.id)
+            // The presenter first: its first use clears the staging folder,
+            // which would take the export staged below with it.
+            let presenter = MediaPreviewPresenter.shared
             let data = try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .withoutEscapingSlashes])
             let staged = await Task.detached(priority: .userInitiated) {
                 MediaPreviewPresenter.stage(data: data, filename: filename)
             }.value
             guard let staged else { throw ChatExportError.unwritable }
-            return MediaPreviewPresenter.shared.presentShare(stagedFile: staged.file, in: staged.directory)
+            guard presenter.presentShare(stagedFile: staged.file, in: staged.directory) else { throw ChatExportError.unwritable }
+            return true
         } catch {
             showSessionMutationNotice(AppLocalization.string("Could not export this conversation: \(UserFacingError.message(for: error))", table: .chat))
             return false
