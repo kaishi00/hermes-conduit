@@ -207,6 +207,17 @@ struct PulseCard: Equatable, Identifiable {
         return createdAt.map { actedAt >= $0 } ?? true
     }
 
+    /// The card as shown, with a Do it tapped here (`tapped`) the feed may
+    /// not have yet: the later of the two taps, but never one from before
+    /// the card came back as new.
+    func withTapHere(_ tapped: Date?) -> PulseCard {
+        guard let tapped, createdAt.map({ tapped >= $0 }) ?? true else { return self }
+        if let actedAt, actedAt >= tapped { return self }
+        var card = self
+        card.actedAt = tapped
+        return card
+    }
+
     /// "In progress · Do it 5 min. ago", for an in-progress card.
     func inProgressText(now: Date = Date()) -> String? {
         guard isInProgress, let actedAt else { return nil }

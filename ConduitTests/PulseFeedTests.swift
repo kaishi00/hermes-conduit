@@ -1792,6 +1792,15 @@ final class PulseFeedTests: XCTestCase {
         let untapped = try XCTUnwrap(PulseCard(json: json(#"{"id": 8, "kind": "followup", "news": "x"}"#)))
         XCTAssertFalse(untapped.isInProgress)
         XCTAssertNil(untapped.inProgressText(now: now))
+        // A tap here the feed doesn't have yet shows at once, and stays the later of the two.
+        let later = Date(timeIntervalSince1970: 1_800_000_500)
+        XCTAssertEqual(untapped.withTapHere(later).actedAt, later)
+        XCTAssertEqual(acted.withTapHere(later).actedAt, later)
+        XCTAssertEqual(acted.withTapHere(Date(timeIntervalSince1970: 1_799_999_000)).actedAt, acted.actedAt)
+        XCTAssertNil(untapped.withTapHere(nil).actedAt)
+        // Never a tap from before the card came back as new.
+        let back = try card(#", "back": "not_done", "created_at": 1800000600"#)
+        XCTAssertFalse(back.withTapHere(later).isInProgress)
     }
 
     func testTheShortcutsInboxSaysPulseKeepsDeadlinesWithAPluginThatDoes() throws {
@@ -2320,7 +2329,9 @@ final class PulseFeedTests: XCTestCase {
           {"id": 8, "kind": "noticed", "topic": "promise", "level": "screen", "news": "Ask instead", "item_id": 5,
            "chat_id": "work", "created_at": 150,
            "look": {"shape": "plain", "line": "**Ask** about it", "detail": "One more line",
-                    "actions": [{"does": "ask", "label": "Ask", "say": "How's it going?"}]}}
+                    "actions": [{"does": "ask", "label": "Ask", "say": "How's it going?"}]}},
+          {"id": 9, "kind": "followup", "level": "screen", "news": "In progress", "item_id": 4,
+           "acted_at": 900, "created_at": 800}
         ]}
         """
         let feed = try json(text)
@@ -2340,11 +2351,11 @@ final class PulseFeedTests: XCTestCase {
             let snapshot = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: access, appLanguage: "en") { kind, topic in
                 PulseWidgetFeed.headingKey(kind: kind, topic: topic)
             })
-            // Newest first; not done, put off, held for the brief, or a whole report.
+            // Newest first; not done, put off, held for the brief, in progress after Do it, or a whole report.
             XCTAssertEqual(snapshot.cards.map(\.id), [2, 3, 8, 1])
             for row in snapshot.cards {
                 let card = try XCTUnwrap(page.cards.first { $0.id == row.id })
-                XCTAssertFalse(card.isCleared || card.isHeld || card.isProposal)
+                XCTAssertFalse(card.isCleared || card.isHeld || card.isProposal || card.isInProgress)
                 XCTAssertEqual(row.heading, card.heading, "card \(row.id)")
                 XCTAssertEqual(row.offersDone, state.canMarkPulseCardDone(card), "card \(row.id), \(capabilities)")
                 XCTAssertEqual(row.offersDoIt, state.canActOnPulseCard(card) && !state.canAskFromPulseCard(card),

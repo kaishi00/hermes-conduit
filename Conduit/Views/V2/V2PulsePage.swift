@@ -216,6 +216,10 @@ struct V2PulsePage: View {
     /// Do it opened their chat but Pulse wasn't told; kept across refreshes
     /// until the card is done.
     @State private var untoldCards: Set<Int> = []
+    /// When Do it was last tapped here and Pulse took it: kept across reads,
+    /// so the card shows In progress from the tap even when a read began
+    /// before it, or the plugin doesn't say (before 0.222.6).
+    @State private var tappedHere: [Int: Date] = [:]
     /// Suggestions Add or Undo was tapped on: they stay where they are while
     /// the page is up, to show how it went.
     @State private var keptCards: Set<Int> = []
@@ -349,6 +353,7 @@ struct V2PulsePage: View {
             pulseFilter = nil
             undo = nil
             untoldCards = []
+            tappedHere = [:]
         }
         .onChange(of: appState.pulseOpenRequest) { _, request in
             // Only the page on screen: one covered by a chat leaves it to the one pushed over it.
@@ -1976,8 +1981,12 @@ struct V2PulsePage: View {
                     try await client.acted(card: card.id, chat: chat)
                     guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.remove(card.id)
-                    if let index = page?.cards.firstIndex(where: { $0.id == card.id }) {
-                        page?.cards[index].actedAt = Date()
+                    let tapped = Date()
+                    tappedHere[card.id] = tapped
+                    if let index = page?.cards.firstIndex(where: { $0.id == card.id }), let shown = page?.cards[index] {
+                        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                            page?.cards[index] = shown.withTapHere(tapped)
+                        }
                     }
                 } catch {
                     guard appState.pulseDashboardID == dashboard else { return }
@@ -2080,7 +2089,9 @@ struct V2PulsePage: View {
         do {
             let loaded = try await client.feed(proposals: appState.pulseSuggests, looks: appState.pulseLooks)
             guard appState.pulseDashboardID == dashboard else { return }
-            page = loaded
+            var shown = loaded
+            shown.cards = loaded.cards.map { $0.withTapHere(tappedHere[$0.id]) }
+            page = shown
             if newCards == nil, isOnScreen(in: visit) {
                 newCards = Set(loaded.cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
             }
