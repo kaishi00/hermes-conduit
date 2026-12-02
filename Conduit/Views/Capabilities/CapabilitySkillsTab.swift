@@ -348,6 +348,11 @@ enum CapabilitySkillStyle {
         default: return nil
         }
     }
+
+    /// A skill Hermes keeps the agent's edits off (`hermes curator lock`).
+    static func lockPill(_ locked: Bool?) -> CapabilityPillModel? {
+        locked == true ? CapabilityPillModel(text: AppLocalization.string("Locked")) : nil
+    }
 }
 
 /// Not an AppState observer: its tab already re-renders it when the skill
@@ -371,7 +376,7 @@ private struct CapabilitySkillRow: View {
                     active: skill.enabled,
                     title: skill.name,
                     subtitle: CapabilitySkillOrdering.prettyCategory(skill.category),
-                    pills: [CapabilitySkillStyle.provenancePill(skill.provenance)].compactMap { $0 },
+                    pills: [CapabilitySkillStyle.provenancePill(skill.provenance), CapabilitySkillStyle.lockPill(skill.locked)].compactMap { $0 },
                     detail: skill.description,
                     meta: (skill.usage ?? 0) > 0 ? CapabilityFormat.uses(skill.usage ?? 0) : nil
                 )
@@ -472,7 +477,8 @@ struct CapabilitySkillDetailPage: View {
                     description: skill.description,
                     pills: [
                         CapabilityPillModel(text: CapabilitySkillOrdering.prettyCategory(skill.category)),
-                        CapabilitySkillStyle.provenancePill(skill.provenance)
+                        CapabilitySkillStyle.provenancePill(skill.provenance),
+                        CapabilitySkillStyle.lockPill(skill.locked)
                     ].compactMap { $0 },
                     usage: skill.usage
                 ) {
@@ -485,6 +491,24 @@ struct CapabilitySkillDetailPage: View {
                     }
                     .disabled(!appState.canChangeCapabilities)
                     .tint(.conduitAccent)
+                    // Hermes' lock, apart from the switch above: a locked
+                    // skill stays usable. Only where Hermes reports it.
+                    if let locked = skill.locked {
+                        Toggle(isOn: Binding(
+                            get: { locked },
+                            set: { locked in Task { await appState.setSkillLocked(name: skill.name, locked: locked) } }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Locked")
+                                    .scaledFont(.subheadline.weight(.semibold))
+                                Text("While it's locked, Hermes can't change this skill. It can still use it.")
+                                    .scaledFont(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled(!appState.canChangeCapabilities)
+                        .tint(.conduitAccent)
+                    }
                     if skill.provenance == "hub" {
                         removeControl
                     }

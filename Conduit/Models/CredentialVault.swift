@@ -137,7 +137,7 @@ struct VaultSource: Identifiable, Equatable, Codable, Sendable {
     var status: String {
         if !installed { return AppLocalization.string("Not detected", table: .connection) }
         if !enabled { return AppLocalization.string("Off") }
-        return unlocked ? AppLocalization.string("Unlocked", table: .connection) : AppLocalization.string("Locked", table: .connection)
+        return unlocked ? AppLocalization.string("Unlocked", table: .connection) : AppLocalization.string("Locked")
     }
 
     /// What the state means for the agent, under the row's name.

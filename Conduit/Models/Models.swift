@@ -2120,6 +2120,9 @@ struct CapabilitySkill: Identifiable, Equatable {
     var enabled: Bool
     var provenance: String?
     var usage: Int?
+    /// Hermes' skill lock (`hermes curator lock`): the agent can't change
+    /// the skill, which stays usable. Nil from a Hermes without locks.
+    var locked: Bool? = nil
 }
 
 struct CapabilityToolset: Identifiable, Equatable {
