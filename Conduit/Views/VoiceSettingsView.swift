@@ -1285,15 +1285,16 @@ struct VoiceSettingsView: View {
         }
     }
 
-    /// The keys only the service uses: its key, its rate and its address.
-    /// The key goes first, so a leave that stops partway never leaves the
-    /// service's key behind for OpenAI's own API.
-    static let compatibleOnlyKeys = ["tts.openai.api_key", "tts.openai.pcm_sample_rate", "tts.openai.base_url"]
+    /// What the service set: its key, rate, voice ID, model and address.
+    /// The key goes first and the address last, so a leave that stops
+    /// partway keeps the service in use rather than sending its key or
+    /// voice to OpenAI's own API.
+    static let compatibleServiceKeys = ["tts.openai.api_key", "tts.openai.pcm_sample_rate", "tts.openai.voice", "tts.openai.model", "tts.openai.base_url"]
 
-    /// Takes the service's address, rate and key out, so OpenAI speech is
+    /// Takes the service's settings out, so OpenAI speech is
     /// OpenAI's own again: its API, its 24 kHz and the profile's OpenAI key.
     private func leaveCompatibleService() async -> Bool {
-        for key in Self.compatibleOnlyKeys where !(service.snapshot.values[key] ?? "").isEmpty || (key == "tts.openai.api_key" && compatibleKeySaved) {
+        for key in Self.compatibleServiceKeys where !(service.snapshot.values[key] ?? "").isEmpty || (key == "tts.openai.api_key" && compatibleKeySaved) {
             guard await service.save(value: "", for: key) else { return false }
             values[key] = nil
         }
@@ -1478,8 +1479,8 @@ struct VoiceSettingsView: View {
                 isSaving: savingField == field.key,
                 ready: service.answered == true,
                 save: { value in
-                    // A cleared address, or OpenAI's own, leaves the service,
-                    // its rate and key with it.
+                    // A cleared address, or OpenAI's own, leaves the service
+                    // and takes what it set with it.
                     if field.key == "tts.openai.base_url", !Self.isOwnVoiceServer(value) {
                         savingField = field.key
                         let left = await leaveCompatibleService()
@@ -1487,7 +1488,18 @@ struct VoiceSettingsView: View {
                         // A failed leave shows the saved address again.
                         if !left { values[field.key] = service.snapshot.values[field.key] ?? "" }
                     } else {
+                        // A preset's rate is the preset's: another service's address takes it out.
+                        let presetRate = compatiblePreset(forAddress: savedBaseURL)?.sampleRate
                         await save(value: value, field: field)
+                        let rateKey = "tts.openai.pcm_sample_rate"
+                        if field.key == "tts.openai.base_url", let presetRate,
+                           compatiblePreset(forAddress: service.snapshot.values[field.key] ?? "") == nil,
+                           service.snapshot.values[rateKey] == presetRate {
+                            savingField = rateKey
+                            _ = await service.save(value: "", for: rateKey)
+                            values[rateKey] = service.snapshot.values[rateKey] ?? ""
+                            savingField = nil
+                        }
                     }
                 }
             )

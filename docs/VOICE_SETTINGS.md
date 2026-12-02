@@ -42,8 +42,9 @@ address is saved, so no reply goes to OpenAI on the way. Then set:
   rate plays replies slow and deep, or fast and high.
 
 Picking OpenAI itself under On Hermes, or clearing the Address, takes the
-address, sample rate and key out again, so replies go to OpenAI's own API
-with the profile's OpenAI key. Hermes forwards
+service's address, sample rate, key, voice ID and model out again, so
+replies go to OpenAI's own API with the profile's OpenAI key and Hermes'
+default voice. Hermes forwards
 `tts.openai.instructions` if it's set, which fish.audio refuses, so leave it
 unset for these services.
 
