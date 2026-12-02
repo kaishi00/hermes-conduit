@@ -8774,7 +8774,7 @@ text: no Settings caption or doc describes it
 **Open gaps**
 - No readable Markdown or HTML export: Hermes' dashboard serves JSON only.
 
-**Checked:** 2026-12-02, #PHONE2 (one export at a time, its staged copy listed under Files prepared for preview); 2026-12-02, #3737 (added, with desktop#1072).
+**Checked:** 2026-12-02, #3744 (one export at a time, its staged copy listed under Files prepared for preview); 2026-12-02, #3737 (added, with desktop#1072).
 
 ## Deleting from a list row
 
@@ -9521,7 +9521,7 @@ export (Exporting a chat)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-02, #PHONE2 (a chat's export is staged in a folder of its own and shared through `presentShare(stagedFile:in:)`, removed when the sheet closes; the presenter is taken before staging, since its first use clears the staging folder); 2026-11-18, #2735 (the reader's Save copy, made off the main actor, one at a time and cancelled when the reader closes); 2026-11-18, #2730 (Save to Files' download folder goes when the picker closes); 2026-11-18, #2705 (a refused share sheet's folder is reclaimed once it never presented, since iOS 27 presents it late; the reader's Share and a link row's Share go through presentShare, tested over a real chat on an iPad simulator); 2026-11-06, #1884 (the Markdown reader's Open In and Share copy, carried from #1879); 2026-10-30, #1524 (the resolver gains the connected dashboard's bridge and a plugin route read for Desktop cards; previews unchanged); 2026-10-29, #1491 (the picture viewer's copies); 2026-10-27, #1399; #1220.
+**Checked:** 2026-12-02, #3744 (a chat's export is staged in a folder of its own and shared through `presentShare(stagedFile:in:)`, removed when the sheet closes; the presenter is taken before staging, since its first use clears the staging folder); 2026-11-18, #2735 (the reader's Save copy, made off the main actor, one at a time and cancelled when the reader closes); 2026-11-18, #2730 (Save to Files' download folder goes when the picker closes); 2026-11-18, #2705 (a refused share sheet's folder is reclaimed once it never presented, since iOS 27 presents it late; the reader's Share and a link row's Share go through presentShare, tested over a real chat on an iPad simulator); 2026-11-06, #1884 (the Markdown reader's Open In and Share copy, carried from #1879); 2026-10-30, #1524 (the resolver gains the connected dashboard's bridge and a plugin route read for Desktop cards; previews unchanged); 2026-10-29, #1491 (the picture viewer's copies); 2026-10-27, #1399; #1220.
 
 ## Review labels
 
