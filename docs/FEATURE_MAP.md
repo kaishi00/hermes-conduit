@@ -8767,9 +8767,10 @@ text: no Settings caption or doc describes it
   shows on iPad after the menu closes, issue 2701); the desktop streams it
   to a file the person picks.
 
-- One export or chat change at a time: Export Chat… waits while a rename,
-  archive, delete or another export of that chat is under way, so a second tap
-  can't race the first share sheet.
+- One export or chat change at a time: while any chat's rename, archive,
+  delete or export is under way, Export Chat… is disabled, and a tap that gets
+  through is refused with "Wait for the current conversation change to
+  finish", so a second tap can't race the first share sheet.
 
 **Open gaps**
 - No readable Markdown or HTML export: Hermes' dashboard serves JSON only.
