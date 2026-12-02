@@ -1291,27 +1291,26 @@ struct GroupRoomComposer: View {
         )
     }
 
-    /// One cue per selection: the error and its message when anything was
-    /// left out, otherwise a light tap.
     /// The room an import is for, by dashboard too: room ids are only
     /// unique per host, so another dashboard's room of the same id isn't it.
     static func importTarget(_ surface: AppState.GroupRoomSurface?) -> String? {
         surface.map { "\($0.dashboardID.uuidString)|\($0.copy?.id ?? $0.room.roomID)" }
     }
 
+    /// Whether an import's files land in this composer when staging ends:
+    /// only in the room it began in (`target`, against the room open now)
+    /// and while this composer is still the one on screen. A composer that
+    /// was replaced (a room copy's bar, a reopen) or a room left drops the
+    /// staged copies; the camera's cover hides the composer without
+    /// replacing it, so it counts as shown (issue 3702).
+    static func importLands(target: String?, active: AppState.GroupRoomSurface?, composerShown: Bool) -> Bool {
+        target != nil && importTarget(active) == target && composerShown
+    }
+
+    /// One cue per selection: the error and its message when anything was
+    /// left out, otherwise a light tap.
     private func finishImport(_ outcomes: [AttachmentStaging.StagedImport], target: String?, folders: [String]? = nil) {
-        // Left the room while the files were staged: this composer is gone,
-        // so their local copies are dropped.
-        guard Self.importTarget(appState.activeRoomSurface) == target else {
-            for case .staged(let attachment) in outcomes {
-                ComposerBar.discardStagedFile(attachment)
-            }
-            return
-        }
-        // Still in the room, but this composer was replaced (a room copy's
-        // bar, a reopen): the files belong to a draft no longer on screen,
-        // so their copies go too.
-        guard presence.isShown else {
+        guard Self.importLands(target: target, active: appState.activeRoomSurface, composerShown: presence.isShown) else {
             for case .staged(let attachment) in outcomes {
                 ComposerBar.discardStagedFile(attachment)
             }

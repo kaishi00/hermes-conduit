@@ -694,6 +694,16 @@ final class ChatReadStateTests: XCTestCase {
                                               activity: t0.timeIntervalSince1970 - 300)], profile: profile)
         XCTAssertFalse(other.isUnread(recovered, profile: profile, now: t0))
 
+        // A host that can't say what the chat last showed (or another
+        // profile's list) keeps the seen count: a recovered listing stays read.
+        var unanswered = ChatReadState()
+        unanswered.observe([seen], profile: profile, now: t0)
+        unanswered.markSeen(seen, profile: profile, at: t0)
+        unanswered.observe([row("bot", count: 42, lastActivityAt: t0.timeIntervalSince1970 - 300)],
+                           profile: profile, followsRewinds: false, now: t0)
+        XCTAssertEqual(unanswered.ledger.seenCounts[profile]?["bot"], 45)
+        XCTAssertFalse(unanswered.isUnread(recovered, profile: profile, now: t0))
+
         // Never seen here (no seen time): the count isn't lowered.
         var seeded = ChatReadState()
         seeded.observe([row("x", count: 45, lastActivityAt: 100)], profile: profile, now: t0)
