@@ -295,7 +295,7 @@ struct ComposerBar: View {
     /// note (issue 3669) both read it this way; the chat's own command
     /// read (`slashPrefix`) is stricter on top, since it takes one word.
     static func readsAsSlashCommand(_ text: String) -> Bool {
-        text.drop(while: { $0.isWhitespace || $0.isNewline }).hasPrefix("/")
+        text.drop(while: \.isWhitespace).hasPrefix("/")
     }
 
     private static func slashPrefix(in text: String) -> String? {
@@ -835,7 +835,7 @@ struct ComposerBar: View {
                     .padding(.top, 8)
             }
 
-            if !attachments.isEmpty || pendingScreenshot != nil {
+            if !attachments.isEmpty || pendingScreenshot != nil || isStagingDrop {
                 attachmentStrip
             }
 
@@ -1067,7 +1067,7 @@ struct ComposerBar: View {
                             .padding(.horizontal, 12)
                             .padding(.top, 6)
                     }
-                    if !attachments.isEmpty || pendingScreenshot != nil {
+                    if !attachments.isEmpty || pendingScreenshot != nil || isStagingDrop {
                         attachmentStrip
                     }
                 },
@@ -1476,6 +1476,9 @@ struct ComposerBar: View {
             replyingTo: replyReference
         )
         guard takeover.isRefusedMessage(outbound, hasAttachments: !attachments.isEmpty) else { return }
+        // A drop still staging holds the resend; the ready notice stays so
+        // Send can go once it's in (issue 3637).
+        guard !isStagingDrop else { return }
         appState.dismissChatTakeover()
         submit()
     }
@@ -1545,6 +1548,19 @@ struct ComposerBar: View {
     private var attachmentStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                // A drop still staging says so, since Send waits for it (issue 3637); first, so
+                // chips filling the strip never push it out of sight.
+                if isStagingDrop {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(AppLocalization.string("Attaching…"))
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 4)
+                    .accessibilityElement(children: .combine)
+                }
                 if let pendingScreenshot {
                     ComposerAttachmentChip(
                         attachment: pendingScreenshot,
@@ -1734,6 +1750,8 @@ struct ComposerBar: View {
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
+            // Its sends wait for a staging drop too, Stop aside (issue 3637).
+            .disabled(isStagingDrop && !stopOnly)
             .modifier(composerActionChrome)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityHint(AppLocalization.string("Touch and hold for other ways to send", table: .chat))
@@ -1927,7 +1945,10 @@ struct ComposerBar: View {
     private func submit(_ choice: ComposerSendChoice? = nil) {
         // A dropped file still staging would be left out (issue 3637):
         // Send waits for it; typing doesn't.
-        guard !isStagingDrop else { return }
+        guard !isStagingDrop else {
+            Haptics.warning()
+            return
+        }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil else { return }
         if appState.composerWaitsForChat {

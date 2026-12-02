@@ -366,6 +366,7 @@ struct GroupRoomComposer: View {
                             .padding(.top, 10)
                     }
                     if showsSlashNote { notice(slashNote, color: .secondary) }
+                    if showsStagingNote { notice(AppLocalization.string("Attaching…"), color: .secondary) }
                     if !attachments.isEmpty { attachmentStrip }
                 },
                 dictateButton: {
@@ -376,6 +377,12 @@ struct GroupRoomComposer: View {
             .preferredColorScheme(appState.themePreference.colorScheme)
             .environmentObject(appState)
         }
+    }
+
+    /// A drop on this room still staging holds Send; the composer and the
+    /// full editor say so (issue 3637).
+    private var showsStagingNote: Bool {
+        !isUploading && stagingDropRooms.contains(surface?.room.roomID)
     }
 
     // MARK: - Pieces
@@ -389,6 +396,9 @@ struct GroupRoomComposer: View {
         }
         if isUploading {
             notice(AppLocalization.string("Uploading files…", table: .rooms), color: .secondary)
+        }
+        if showsStagingNote {
+            notice(AppLocalization.string("Attaching…"), color: .secondary)
         }
         if showsSlashNote {
             notice(slashNote, color: .secondary)
