@@ -25,8 +25,11 @@ speech to any server that speaks OpenAI's speech API: fish.audio,
 Chatterbox, Kokoro and the like. It is Hermes' OpenAI speech provider
 pointed at another address, so the speech still goes through your Hermes
 host. Pick a service (fish.audio fills in its address) or Other and type the
-address, then Save and use. Conduit only picks the provider once the
-address is saved, so no reply goes to OpenAI on the way. Then set:
+address and the service's key, then Save and use. The key is saved before
+the address, so the address never stands without it (Hermes would send the
+profile's OpenAI key to the service otherwise); a server that ignores keys
+takes any text. Conduit only picks the provider once the address is saved,
+so no reply goes to OpenAI on the way. Then set:
 
 - **Voice ID**, `tts.openai.voice`: the service's ID for the voice. Without
   one Hermes asks for OpenAI's `alloy`, which most services don't have

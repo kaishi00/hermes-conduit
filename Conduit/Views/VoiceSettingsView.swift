@@ -1396,12 +1396,25 @@ struct VoiceSettingsView: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(AppLocalization.string("Where the service answers, usually ending in /v1. Then add its key and the voice to use.", table: .voice))
+                Text(AppLocalization.string("Where the service answers, usually ending in /v1.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
+            // The key comes with the address: without one of its own, Hermes
+            // would send the profile's OpenAI key to the service.
+            SecureField(AppLocalization.string("Paste the service's key", table: .voice), text: $compatibleKeyDraft)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.done)
+                .onSubmit { saveVoiceServerAddress() }
+                .accessibilityIdentifier("voice.compatible.setupKey")
+            Text(AppLocalization.string("Used only for this service. Going back to OpenAI takes it out.", table: .voice))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
             HStack {
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
+                    compatibleKeyDraft = ""
                     voiceServerSaveError = nil
                     compatiblePresetChoice = nil
                     withAnimation(.snappy) { voiceServerDraft = nil }
@@ -1413,27 +1426,38 @@ struct VoiceSettingsView: View {
                 }
                 .accessibilityLabel(Text(AppLocalization.string("Save and use", table: .voice)))
                 .buttonStyle(.borderedProminent)
-                .disabled(savingField != nil || !Self.isOwnVoiceServer(draft))
+                .disabled(savingField != nil || !Self.isOwnVoiceServer(draft) || compatibleKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("voice.compatible.save")
             }
         }
     }
 
-    /// Saves the address (and a known service's sample rate), then picks
-    /// OpenAI speech so its key and voice can be set. A failed save keeps
-    /// the field, with Hermes' error under it.
+    /// Saves the service's key, then its address (and a known service's
+    /// sample rate), then picks OpenAI speech so its voice can be set. The
+    /// key goes first so the address never stands without it: Hermes reads
+    /// it before the OpenAI env keys, which would otherwise go to the
+    /// service. A failed save keeps the fields, with Hermes' error under them.
     private func saveVoiceServerAddress() {
         let address = (voiceServerDraft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard savingField == nil, Self.isOwnVoiceServer(address) else { return }
+        let typedKey = compatibleKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard savingField == nil, Self.isOwnVoiceServer(address), !typedKey.isEmpty else { return }
         let key = "tts.openai.base_url"
         savingField = key
         Task { @MainActor in
             voiceServerSaveError = nil
+            let apiKey = "tts.openai.api_key"
+            guard await service.save(value: typedKey, for: apiKey) else {
+                savingField = nil
+                voiceServerSaveError = service.errorMessage ?? AppLocalization.string("Could not save \(apiKey).")
+                return
+            }
             let saved = await service.save(value: address, for: key)
             values[key] = service.snapshot.values[key]
             guard saved, Self.isOwnVoiceServer(service.snapshot.values[key] ?? "") else {
                 savingField = nil
                 voiceServerSaveError = service.errorMessage ?? AppLocalization.string("Could not save \(key).")
+                // The key alone would go to OpenAI's own API, so it comes out.
+                _ = await service.clear(keys: [apiKey])
                 return
             }
             if let rate = compatiblePreset(forAddress: address)?.sampleRate {
@@ -1450,6 +1474,8 @@ struct VoiceSettingsView: View {
             }
             savingField = nil
             voiceServerDraft = nil
+            compatibleKeyDraft = ""
+            compatibleKeySaved = true
             selectProvider(Self.openAITTSProviderID, kind: .tts)
         }
     }
