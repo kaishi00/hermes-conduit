@@ -54,7 +54,8 @@ struct WatchHomeView: View {
                 .accessibilityLabel(Text("Voice: \(call.engine.title)"))
                 .accessibilityValue(notSetUp ? Text("Not set up on your Hermes host") : Text(call.engine.detail))
                 // Calls from Hermes ring the Watch only while its voice can
-                // start (WatchCallVoices).
+                // start (WatchCallVoices). Its keys and sign-in are on the
+                // iPhone's Voice page, whatever the voice.
                 if !WatchVoiceCall.callsWork {
                     // #1346: say so before a call, not after it fails.
                     oldWatchOSNote
@@ -62,7 +63,7 @@ struct WatchHomeView: View {
                         .foregroundStyle(Color.watchAttention)
                         .multilineTextAlignment(.center)
                 } else if notSetUp, HermesWatchCalls.ringingBuilt, link.phoneContext?.callsRing == true {
-                    Text("Calls from Hermes ring only your iPhone until \(call.engine.title) is set up. Settings > CarPlay & Watch in Conduit on your iPhone shows what it needs.")
+                    Text("Calls from Hermes ring only your iPhone until \(call.engine.title) is set up. Voice settings in Conduit on your iPhone show what it needs.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
