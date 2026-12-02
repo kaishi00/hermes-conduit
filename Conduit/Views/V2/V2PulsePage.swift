@@ -1985,7 +1985,7 @@ struct V2PulsePage: View {
                     let tapped = max(Date(), card.createdAt ?? .distantPast)
                     tappedHere[card.id] = tapped
                     if let index = page?.cards.firstIndex(where: { $0.id == card.id }), let shown = page?.cards[index] {
-                        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                        withAnimation(ConduitMotion.ease(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
                             page?.cards[index] = shown.withTapHere(tapped)
                         }
                     }
