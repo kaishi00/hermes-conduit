@@ -157,7 +157,7 @@ extension AppState {
                 return try await openChatResumeSession(
                     target,
                     using: client,
-                    compact: true,
+                    compact: false, // its rows in the answer: a kept copy runs no REST hydration
                     profile: saved.profile == "default" ? nil : saved.profile
                 )
             }

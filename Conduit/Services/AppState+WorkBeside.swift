@@ -111,7 +111,10 @@ extension AppState {
                 return try await openChatResumeSession(
                     target,
                     using: client,
-                    compact: true,
+                    // Its rows come in the answer: the compact resume leaves
+                    // them to the chat's own REST hydration, which a
+                    // followed copy doesn't run (the simulator, 2026-12-02).
+                    compact: false,
                     profile: profile == "default" ? nil : profile
                 )
             }
