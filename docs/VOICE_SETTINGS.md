@@ -155,8 +155,12 @@ iOS's own pickers (issue 2389):
   Mode (Voice Isolation, Wide Spectrum and the standard one) and a level
   meter. iOS remembers the choice for Conduit. Outside a call the picker
   holds the voice session open while it's up, since iOS lists inputs only
-  for a session that records. Before iOS 26 the call screen's button opens
-  Control Center's Mic Mode. Apps can't set a Mic Mode themselves.
+  for a session that records. Settings' row names the choice: the
+  microphone picked, or Same as System, and the Mic Mode when it isn't
+  the standard one; the call buttons name the microphone in use. The
+  picker opens from the row's value, as a menu does. Before iOS 26 the
+  call screen's button opens Control Center's Mic Mode. Apps can't set a
+  Mic Mode themselves.
 - **Output**: iOS's route picker (speaker, earpiece, headsets, the car).
   Calls play on what's connected, otherwise on the speaker; calls from
   Hermes start on the earpiece (on the speaker when they answer
