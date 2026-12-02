@@ -729,21 +729,21 @@ struct BotRosterView: View {
             VStack(alignment: .leading, spacing: 0) {
                 BotsHomePinnedCard {
                     if mixed {
-                        mixedGrid(band.pinned, shown: shown, step: BotsHomePinnedBand.step)
+                        mixedGrid(band.pinned, shown: shown, step: BotsHomePinnedBand.step, among: band.pinned.map(\.id))
                     } else {
                         BotPortraitGrid(bots: band.pinned.map(\.bot), onDropAtEnd: dropAtEnd, step: BotsHomePinnedBand.step) { portrait($0) }
                     }
                 }
                 .padding(.top, 14)
                 if let restSections {
-                    categorizedGrid(restSections, mixed: mixed, shown: shown, step: BotsHomePinnedBand.restStep)
+                    categorizedGrid(restSections, mixed: mixed, shown: shown, step: BotsHomePinnedBand.restStep, among: band.rest.map(\.id))
                         .padding(.top, 12)
                 } else {
                     BotsHomeBandLabel(text: AppLocalization.string("All bots", table: .bots))
                         .padding(.top, 20)
                         .padding(.horizontal, 8)
                     if mixed {
-                        mixedGrid(band.rest, shown: shown, step: BotsHomePinnedBand.restStep)
+                        mixedGrid(band.rest, shown: shown, step: BotsHomePinnedBand.restStep, among: band.rest.map(\.id))
                     } else {
                         BotPortraitGrid(bots: band.rest.map(\.bot), onDropAtEnd: dropAtEnd, step: BotsHomePinnedBand.restStep) { portrait($0) }
                     }
@@ -768,7 +768,8 @@ struct BotRosterView: View {
         _ sections: [BotCategorySection<CombinedBotsHomeItem>],
         mixed: Bool,
         shown: [String],
-        step: BotPortraitStep? = nil
+        step: BotPortraitStep? = nil,
+        among: [String]? = nil
     ) -> some View {
         let names = sections.compactMap(\.name)
         VStack(alignment: .leading, spacing: 4) {
@@ -777,7 +778,7 @@ struct BotRosterView: View {
                 if !isFolded(section) {
                     if !section.items.isEmpty {
                         if mixed {
-                            mixedGrid(section.items, shown: shown, filing: section, step: step)
+                            mixedGrid(section.items, shown: shown, filing: section, step: step, among: among)
                         } else {
                             BotPortraitGrid(bots: section.items.map(\.bot), onDropAtEnd: { dragged in
                                 dropAfterCategory(dragged, section: section)
@@ -962,7 +963,8 @@ struct BotRosterView: View {
         _ items: [CombinedBotsHomeItem],
         shown: [String]? = nil,
         filing section: BotCategorySection<CombinedBotsHomeItem>? = nil,
-        step: BotPortraitStep? = nil
+        step: BotPortraitStep? = nil,
+        among: [String]? = nil
     ) -> some View {
         let shown = shown ?? items.map(\.id)
         return BotPortraitGrid(items: items, onDropAtEnd: { dragged in
@@ -974,9 +976,9 @@ struct BotRosterView: View {
         }, sizedFor: shown.count, step: step) { item in
             switch item.kind {
             case .own(let bot):
-                portrait(bot, mixedKey: item.id, shown: shown)
+                portrait(bot, mixedKey: item.id, shown: shown, among: among)
             case .other(_, let section):
-                farPortrait(item, section: section, shown: shown)
+                farPortrait(item, section: section, shown: shown, among: among)
             }
         }
         // A bot the order doesn't name yet keeps the place it shows in, so
@@ -993,6 +995,7 @@ struct BotRosterView: View {
         _ item: CombinedBotsHomeItem,
         section: CombinedDashboardBotsSection,
         shown: [String],
+        among: [String]? = nil,
         arranges: Bool = true
     ) -> some View {
         CombinedDashboardBotPortrait(
@@ -1020,18 +1023,21 @@ struct BotRosterView: View {
                 }
             },
             needsYou: appState.needsYou,
-            onMoveEarlier: arranges ? mixedStep(item.id, by: -1, shown: shown) : nil,
-            onMoveLater: arranges ? mixedStep(item.id, by: 1, shown: shown) : nil,
+            onMoveEarlier: arranges ? mixedStep(item.id, by: -1, shown: shown, among: among) : nil,
+            onMoveLater: arranges ? mixedStep(item.id, by: 1, shown: shown, among: among) : nil,
             categoryMenu: categoryMenu(item),
             arranges: arranges
         )
     }
 
     /// VoiceOver's step of a mixed-grid portrait past its neighbour: nil at
-    /// either end.
-    private func mixedStep(_ key: String, by step: Int, shown: [String]) -> (() -> Void)? {
-        guard let index = shown.firstIndex(of: key), shown.indices.contains(index + step) else { return nil }
-        let neighbour = shown[index + step]
+    /// either end. `among`: the bots its grid draws, when the Pinned band
+    /// splits the order, so a step never lands on a bot in the other grid
+    /// and shows no change.
+    private func mixedStep(_ key: String, by step: Int, shown: [String], among: [String]? = nil) -> (() -> Void)? {
+        let line = among ?? shown
+        guard let index = line.firstIndex(of: key), line.indices.contains(index + step) else { return nil }
+        let neighbour = line[index + step]
         return { moveMixed(key, onto: neighbour, shown: shown) }
     }
 
@@ -1089,6 +1095,7 @@ struct BotRosterView: View {
         size: CGFloat? = nil,
         mixedKey: String? = nil,
         shown: [String] = [],
+        among: [String]? = nil,
         arranges: Bool = true
     ) -> some View {
         BotPortraitCell(
@@ -1129,8 +1136,8 @@ struct BotRosterView: View {
             needsYou: appState.needsYou,
             fixedPortraitSize: size,
             dashboardBadge: mixedKey == nil ? nil : appState.activeDashboardID,
-            onMoveEarlier: mixedKey.flatMap { mixedStep($0, by: -1, shown: shown) },
-            onMoveLater: mixedKey.flatMap { mixedStep($0, by: 1, shown: shown) }
+            onMoveEarlier: mixedKey.flatMap { mixedStep($0, by: -1, shown: shown, among: among) },
+            onMoveLater: mixedKey.flatMap { mixedStep($0, by: 1, shown: shown, among: among) }
         )
     }
 
