@@ -200,6 +200,12 @@ struct HealthBatch {
         return batches
     }
 
+    /// About half its items each, windows kept whole: two or more parts,
+    /// or one when it is a single window or item and can't be split.
+    func halves() -> [HealthBatch] {
+        split(limit: max(1, (itemCount + 1) / 2))
+    }
+
     private func emptyCopy() -> HealthBatch {
         HealthBatch(computedAt: computedAt, deviceName: deviceName, timeZone: timeZone,
                     categories: categories, detailed: detailed, voiceReaders: voiceReaders,
