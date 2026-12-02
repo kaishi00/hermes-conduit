@@ -3025,7 +3025,7 @@ pulse where`, `pulse spots` and `pulse status` commands (`pulse status` shows Wh
 ## Launcher widgets
 
 The Native and Conduit-chan Home Screen widgets, in small, medium and large
-(issue 1532). Each instance picks a workspace (or follows the one in use) and
+(issue 1532), and the Bots widget, medium and large (issue 3666). Each instance picks a workspace (or follows the one in use) and
 a conversation. Medium opens or resumes that conversation, starts a new chat
 or starts Talk; large adds the workspace's other saved chats under it; small
 takes one tap, so it opens what its Small size opens picks.
@@ -3050,6 +3050,7 @@ buttons) · docs/WIDGETS.md · README.md
 
 **Code**
 - Widget: `ConduitWidgets/LauncherWidgets.swift` (the three sizes), `ConduitWidgets/LauncherTimelineProvider.swift`
+- Bots widget: `ConduitWidgets/BotsWidget.swift`, `Shared/Widgets/WidgetBots.swift` (which bots, in what order, and their links), `Shared/Notifications/NotificationAvatarFiles.swift` (the pictures pushes use, read in the widget), `Conduit/Services/ProfileAppearanceStore.swift` (reloadBotsWidget when a picture changes)
 - Shared: `Shared/Widgets/WidgetConfiguration.swift` (the configuration intent, its pickers and Small size opens, asked only in the small size), `Shared/Widgets/WidgetSelection.swift` (what an entry shows, its links, the large list and the small tap), `Shared/Widgets/WidgetSnapshot.swift`, `Shared/Widgets/WidgetLaunchLink.swift`, `Shared/Widgets/WidgetLocalization.swift`
 - App: `Conduit/Services/WidgetSnapshotPublisher.swift` and `Conduit/Services/AppState+Widgets.swift` (the snapshot), `Conduit/Services/AppState+WidgetLaunch.swift` (the tap's route), `Conduit/Services/AppState+FarNotification.swift` (openWidgetChatInPlace: another combined dashboard's chat opened in place, a Bot Chat (a `.bot` link, by its chat's id or its link's bot; a chat's link to its Pulse chat goes on as before) through openFarBotChatInPlace(of:); tests `ConduitTests/CrossProfilePresentationCacheTests.swift` testAWidgetOrSiriChatOfAKeptDashboardOpensInPlaceThroughItsKeptConnection, testAKeptDashboardsBotChatPushLinkAndWidgetOpenInPlace)
 - Tests: `ConduitTests/WidgetSnapshotTests.swift` (selection, the large list, the small tap), `ConduitTests/WidgetConfigurationTests.swift`, `ConduitTests/WidgetLaunchLinkTests.swift`, `ConduitTests/WidgetLaunchCoordinatorTests.swift`
@@ -3061,13 +3062,14 @@ buttons) · docs/WIDGETS.md · README.md
 - In the vibrant rendering mode (StandBy at night, HomeView's Night Mode) Conduit-chan's artwork is drawn inverted, so the figure is the light part and its cream backdrop falls away instead of glowing as a square; the Native mark, light on black, is drawn as it is (2026-11-15, #2587, issue 2561).
 - A chat of another combined dashboard that's kept connected, from the large list, the small tap or the picked conversation, opens in place on that dashboard's runtime, through its kept connection, with no switch, as its Chats row does, when its kept read lists the chat and its bots are read, and a Bot Chat its bots name through its bot's open (#3192); its Pulse chat, a chat it doesn't list, and its New Chat and Talk switch as before; an in-place open that fails says the chat isn't available, or to try again, as a chat link's does; during a call it still says to end the call first, as every widget chat does (A switch during a call) (no-switch stage 2, #3063).
 - The small size stays one tap that opens Conduit and shows no message text, which on HomeView would be in front of the whole household. It shows the conversation's title unless Hide conversation title is on, which is the choice for a shared HomeView (2026-11-15, #2587, issue 2561).
+- The Bots widget lists every bot of the dashboard in use, from the Bot Chats the snapshot holds, each once: pinned first, then the one talked to last; eight in medium and sixteen in large, four across, a row fewer at accessibility sizes. Each shows its picture (the still copy pushes use, so a bot's face is the same on a push and on the widget) or its first letter, and a tap resumes its Bot Chat as a launcher widget picked on it does. The snapshot keeps every Bot Chat past the twenty choices a workspace keeps (up to 40), so a bot isn't left off for newer chats. Names stay privacy-sensitive in a locked StandBy (2026-12-02, #PRA, issue 3666 from madushans; Eric chose to build it).
 
 **Open gaps**
 - No Lock Screen (accessory) size, which issue 1532 called optional.
 - Whether the launcher widgets load on macOS 14 is untried (see Live Activity for a running turn).
 - Not tried on a device: the small and large layouts on the smallest and largest phones and iPad, and the vibrant artwork in StandBy at night and on HomeView.
 
-**Checked:** 2026-11-23, #3193 (#3192's review: a widget's far chat link (`.dashboard`) to that dashboard's Pulse chat goes on as before, never opened as a Bot Chat, while a bot's link (`.bot`) opens its Bot Chat as the switch's launch would; tested); 2026-11-23, #3192 (a kept dashboard's Bot Chat from a widget or Siri opens in place through its bot's open, no switch, tested; the desktop has no widgets); 2026-11-22, #3063 (another combined dashboard's chat from a widget opens in place, no switch, tested); 2026-11-20, #2892 (the bundle adds the Plan limits widget; the launchers unchanged); 2026-11-19, #2863 (the New Chat shortcut goes through the New Chat launch, with its own origin; a widget's still keeps the keyboard down, tested); 2026-11-15, #2587 (vibrant artwork; HomeView, issue 2561); 2026-11-12, #2264.
+**Checked:** 2026-12-02, #PRA (the Bots widget, issue 3666; the launchers unchanged but for the snapshot keeping every Bot Chat); 2026-11-23, #3193 (#3192's review: a widget's far chat link (`.dashboard`) to that dashboard's Pulse chat goes on as before, never opened as a Bot Chat, while a bot's link (`.bot`) opens its Bot Chat as the switch's launch would; tested); 2026-11-23, #3192 (a kept dashboard's Bot Chat from a widget or Siri opens in place through its bot's open, no switch, tested; the desktop has no widgets); 2026-11-22, #3063 (another combined dashboard's chat from a widget opens in place, no switch, tested); 2026-11-20, #2892 (the bundle adds the Plan limits widget; the launchers unchanged); 2026-11-19, #2863 (the New Chat shortcut goes through the New Chat launch, with its own origin; a widget's still keeps the keyboard down, tested); 2026-11-15, #2587 (vibrant artwork; HomeView, issue 2561); 2026-11-12, #2264.
 
 ## Pulse widget
 
