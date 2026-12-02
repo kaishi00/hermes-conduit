@@ -33,8 +33,8 @@ extension AppState {
         if let entry = chatLatestPreviews.entries[bot.name]?[key], entry.count == nil, entry.activity == ask.activity { return }
         // A read for an earlier move may still be out: this one waits for it
         // rather than being dropped, so the row doesn't keep the older line.
-        for _ in 0..<20 {
-            guard !Task.isCancelled else { return }
+        // The row's task ends it when the row goes or the Bot Chat moves again.
+        while !Task.isCancelled {
             if await askLatestPreviews([key: ask], profile: bot.name, flight: "bot\u{1F}\(bot.name)") { return }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }

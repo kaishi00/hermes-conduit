@@ -64,4 +64,22 @@ final class ChatLatestPreviewsTests: XCTestCase {
         XCTAssertEqual(AppState.latestPreviewLine(reply), "Shipped.")
         XCTAssertNil(AppState.latestPreviewLine(ChatLatestPreviews.Entry(count: 1, activity: 1, fromUser: false, text: "  ")))
     }
+
+    func testOnlyTheDashboardOnScreensRowsTakeAnAnswer() {
+        let suite = "ChatLatestPreviewsTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("default", forKey: "conduit.activeProfile")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        var previews = ChatLatestPreviews()
+        previews.record(["a": ChatLatestPreviews.Entry(count: 4, activity: 100, fromUser: false, text: "Done.")],
+                        asked: ["a": .init(count: 4, activity: 100)], profile: appState.activeProfile)
+        appState.chatLatestPreviews = previews
+        XCTAssertEqual(appState.latestPreviewLine(for: row("a")), "Done.")
+        // Another combined dashboard's row with the same id keeps its own first prompt.
+        var far = row("a")
+        far.combinedDashboardID = UUID()
+        XCTAssertNil(appState.latestPreviewLine(for: far))
+        XCTAssertNil(appState.latestPreviewLine(for: row("unasked")))
+    }
 }
