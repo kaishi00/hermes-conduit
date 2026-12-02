@@ -60,7 +60,10 @@ extension AppState {
     /// for `/backup snapshot`, …) stay: they run nothing there, and the
     /// released Hermes still refuses them. The weekly parity check
     /// (scripts/check-hermes-slash-parity.py) flags when Hermes' table and
-    /// this list drift apart.
+    /// this list drift apart. `reload` is here on purpose although
+    /// `/reload mcp` and `/reload skills` run natively: only bare `/reload`
+    /// (the terminal's .env) has no route, so it stays out of the
+    /// suggestions (the parity check's `PARTIAL_ROUTES`).
     static let slashCommandsWithoutConduitRoute: Set<String> = [
         "backup", "battery", "browser", "config", "copy", "discard",
         "export", "focus", "handoff", "hatch", "generate-pet", "history",
