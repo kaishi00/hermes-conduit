@@ -1004,6 +1004,86 @@ extension VoiceConversationControllerTests {
         return (controller, session, supervisor, fake)
     }
 
+    func testGPTLiveAttachedChatAnswersArchiveFromSpeechWithoutModelDelegation() async throws {
+        let peer = FakeGPTLiveSessionControl()
+        let fake = FakeVoiceJobBackend()
+        var backend = fake.backend
+        let question = ClarifyQuestion(id: "q-archive", question: "What should I do?", choices: [
+            ClarifyChoice(label: "Archive (Recommended)", value: "Archive"),
+            ClarifyChoice(label: "Skip", value: "Skip"), ClarifyChoice(label: "Hold", value: "Hold")
+        ])
+        let card = ClarifyActivity(requestId: "card-archive", questions: [question])
+        var cardOnScreen: ClarifyActivity? = card
+        backend.openThreadMessages = { _ in
+            cardOnScreen.map { [ChatMessage(id: "clarify-archive", role: .clarify, content: "What should I do?", timestamp: "1", clarify: $0)] }
+        }
+        var writes: [String] = []
+        backend.respondToClarify = { activity, _, answer, session, profile in
+            writes.append([activity.requestId, answer ?? "", session ?? "", profile ?? ""].joined(separator: "/"))
+            var accepted = activity
+            accepted.questions[0].status = .answered
+            cardOnScreen = accepted
+            return accepted
+        }
+        let supervisor = VoiceBackgroundJobSupervisor(backend: backend, pollInterval: .seconds(3_600))
+        supervisor.attachLiveThread(.init(runtimeSessionID: "rt-review", storedSessionID: "st-review", title: "Reviewer", profile: "reviewer"))
+        supervisor.beginLiveCall()
+        let controller = GPTLiveConversationController(
+            makeSession: { peer }, availability: { .available(model: "gpt-live-1-codex", voice: "cove") },
+            briefing: { "[rules]" }, supervisor: supervisor, requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        peer.onEvent?(.inputTranscript("Archive"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Archive"))
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(writes, ["card-archive/Archive/rt-review/reviewer"])
+        XCTAssertEqual(cardOnScreen?.questions.first?.status, .answered)
+
+        // The next card offers the same label; neither a repeated final nor
+        // a late model delegation is a new user choice for that card.
+        cardOnScreen = ClarifyActivity(requestId: "card-next", questions: [question])
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Got it."))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Archive"))
+        peer.onEvent?(.delegation(id: "late", text: "Answer: Archive"))
+        await settle(20)
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(cardOnScreen?.questions.first?.status, .pending)
+
+        peer.onEvent?(.inputTranscript("Archive"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Archive"))
+        await settle(20)
+        XCTAssertEqual(writes, ["card-archive/Archive/rt-review/reviewer", "card-next/Archive/rt-review/reviewer"])
+        XCTAssertEqual(cardOnScreen?.questions.first?.status, .answered)
+        XCTAssertTrue(fake.submissions.isEmpty, "A card reply is not a new chat turn")
+        XCTAssertTrue(fake.threadSubmissions.isEmpty, "No card reply was submitted as a chat turn")
+    }
+
+    func testGPTLiveJobStatusIsNotAReplyToAnOpenChatCard() async {
+        let (controller, peer, supervisor, fake) = makeGPTController(clock: Date.init)
+        supervisor.attachLiveThread(.init(runtimeSessionID: "rt-review", storedSessionID: "st-review", title: "Reviewer", profile: "reviewer"))
+        supervisor.beginLiveCall()
+        var answered = 0
+        supervisor.respondToCallChatQuestion = { _, _, _, _, _ in answered += 1; return nil }
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        for choices in [[ClarifyChoice](), [ClarifyChoice(label: "Archive", value: "Archive")]] {
+            let question = ClarifyQuestion(id: "q", question: "What should I do?", choices: choices)
+            let card = ClarifyActivity(requestId: choices.isEmpty ? "free-response" : "choice-response", questions: [question])
+            fake.openMessages = [ChatMessage(id: card.requestId, role: .clarify, content: "What should I do?", timestamp: "1", clarify: card)]
+            let before = peer.appended.count
+            peer.onEvent?(.inputTranscript("Job status."))
+            peer.onEvent?(.turnDone(role: "user", transcript: "Job status."))
+            await settle(20)
+            XCTAssertTrue(peer.appended.dropFirst(before).contains { $0.text.contains("Background jobs:") },
+                          "The job-status command must still be handled by the call")
+        }
+        XCTAssertEqual(answered, 0, "A voice command must never write a clarification")
+    }
+
     func testGPTLiveTracesALateBriefingTheOpeningAndWhoSpokeFirst() async {
         let (controller, session, _, _) = makeGPTController(openingPrompt: "[greet]", clock: Date.init)
         controller.traceName = "GPT-Live"

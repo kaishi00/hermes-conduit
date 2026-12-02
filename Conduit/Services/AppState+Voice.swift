@@ -423,6 +423,11 @@ extension AppState {
             liveVoiceResumeContext = VoiceResumeContext.chat(messages, runningNotes: turnState.mayBeRunning ? shownChat.runningTurnNoteIDs : nil)
         }
         hermesCallToldCards = []
+        if engine == .gptLive, let sessionID = activeSessionId,
+           openChatWaitingApprovals.isEmpty, openChatWaitingQuestions.count == 1,
+           let clarify = openChatWaitingQuestions.first?.clarify {
+            captureGPTLiveClarifyActivity(clarify, sessionID: sessionID, starting: true)
+        }
         hermesCallbackEngine = engine
         beginHermesCallPresence()
         noteVoiceCallStartedForLocation()

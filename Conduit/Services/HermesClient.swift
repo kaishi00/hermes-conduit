@@ -4299,7 +4299,8 @@ final class HermesClient: ObservableObject {
         answer: String,
         questionId: String? = nil,
         sessionId: String? = nil,
-        profile: String? = nil
+        profile: String? = nil,
+        requireReceipt: Bool = false
     ) async throws -> ClarifyResponseOutcome {
         // A prompt the authority asked is answered there, even if a resume
         // also listed its id among `open_requests`.
@@ -4307,7 +4308,8 @@ final class HermesClient: ObservableObject {
             return try await respondToClarifyServerRequest(
                 requestId: requestId,
                 answer: answer,
-                questionId: questionId
+                questionId: questionId,
+                requireReceipt: requireReceipt
             )
         }
         var authorityPrompt = authorityPrompts[requestId]
@@ -4403,13 +4405,15 @@ final class HermesClient: ObservableObject {
             // Sent before the ready was read, to the authority, which refuses
             // this shape before anything runs: answer it in its own.
             return try await respondToClarification(
-                requestId: requestId, answer: answer, questionId: questionId, sessionId: sessionId, profile: profile
+                requestId: requestId, answer: answer, questionId: questionId, sessionId: sessionId, profile: profile,
+                requireReceipt: requireReceipt
             )
         }
         let status = result.objectValue?["status"]?.stringValue?.lowercased()
         if status == "expired" {
             return .expired
         }
+        if requireReceipt, status != "ok" && status != "resolved" { return .ended }
         // Presence matters: `remaining` omitted and `remaining: []` are
         // different protocol states.
         let remaining: [String]? = result.objectValue?["remaining"]?.arrayValue.map {
@@ -4428,9 +4432,11 @@ final class HermesClient: ObservableObject {
     private func respondToClarifyServerRequest(
         requestId: String,
         answer: String,
-        questionId: String?
+        questionId: String?,
+        requireReceipt: Bool = false
     ) async throws -> ClarifyResponseOutcome {
         guard let questionId, !questionId.isEmpty else {
+            guard !requireReceipt else { return .ended }
             try await sendServerRequestResult(id: requestId, result: ["answer": answer])
             clarifySessions.removeValue(forKey: requestId)
             return .accepted(remaining: nil)
@@ -4445,6 +4451,7 @@ final class HermesClient: ObservableObject {
             clarifySessions.removeValue(forKey: requestId)
             return .expired
         }
+        if requireReceipt, status != "ok" { return .ended }
         let remaining: [String]? = result.objectValue?["remaining"]?.arrayValue.map {
             $0.compactMap(\.stringValue)
         }

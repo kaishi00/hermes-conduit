@@ -3055,6 +3055,7 @@ extension AppState {
         // refresh updates an existing card instead of duplicating it.
         if let pendingClarify = result.snapshot.pendingClarify {
             applyClarifyActivity(pendingClarify, source: .authoritativeSnapshot)
+            noteGPTLiveClarifyActivity(pendingClarify, sessionID: result.sessionId)
         }
         for clarify in result.snapshot.additionalPendingClarifies {
             applyClarifyActivity(clarify, source: .authoritativeSnapshot)

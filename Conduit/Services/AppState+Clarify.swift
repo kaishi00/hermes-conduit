@@ -1371,7 +1371,7 @@ extension AppState {
     /// was locked or the whole request completed, and an expired outcome never
     /// reads as success. Only the targeted question mutates on failure, so one
     /// question's network error cannot corrupt unrelated answered questions.
-    private func applyClarifyResponseOutcome(
+    func applyClarifyResponseOutcome(
         _ outcome: HermesClient.ClarifyResponseOutcome,
         requestId: String,
         questionId: String,
