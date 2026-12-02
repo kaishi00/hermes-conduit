@@ -1086,8 +1086,11 @@ extension AppState {
         }
     }
 
-    func isSessionMutationInFlight(_ session: SessionSummary) -> Bool {
-        sessionMutationID == session.id
+    /// Whether a chat change or export is under way, on any chat: one runs
+    /// at a time (sessionMutationCanStart), so every chat's Rename, Archive,
+    /// Delete, Export and Move to Project wait for it, not only its own.
+    var isSessionMutationInFlight: Bool {
+        sessionMutationID != nil
     }
 
     /// Whether an archive or delete's result (or failure) is still this

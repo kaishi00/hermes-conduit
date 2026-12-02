@@ -1620,7 +1620,7 @@ Hermes · Resume Call · memory at call end (notifier)
 **Open gaps**
 - Not yet tried on a device: a page of older rows that can't be read showing the held-back call cards (#3259).
 
-**Checked:** 2026-11-26, #3346 (issue 3324, from 3262: a compression adoption keeps every call card, one from before the compressed rows included, tested in `ConduitTests/AppStateSessionCompressTests.swift`); 2026-11-25, #3287 (issue 3262: the Code line names the compression merge that keeps every card and `showVoiceCallMarkersInOpenChat`; the Desktop app line checked, it places its call cards again as older pages load; no behavior change); 2026-11-25, #3259 (issue 3233: Load earlier retired with pages unread places the call cards again, so held-back calls show; tests for a call finding its place when the last page loads and for the retire); 2026-11-24, #3229 (carrying the call-card fix of #3196: cards are placed again as older pages load and wait for the page that holds their place; a joined call, a Bot Chat call and Classic's chat share the merge; a call on its own, Watch and CarPlay calls have no chat to place a card in, and the notifier's routes are unchanged, not needed); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-07, #1940 (the outbox's new row for a call whose row is gone keeps its turns' cards, issue 1936); 2026-11-02, #1675 (a call save that meets a profile with the plugin turned off waits and retries, and Save Now says how to turn it on, rather than marking the host as one that can't save (issue 1671)); 2026-10-29, #1507 (the call card's start time under its title, #1440); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-28, #1445 (a call's jobs leave Desktop's list once answered); 2026-10-26, #1247 (the closing transcript save and the Watch broker's revokes keep Conduit running through BackgroundTaskHold); 2026-10-25, at #1252, for a call kept with its first request's chat; Qwen joins the shared save path (`qwen-live` history), at #1182, carried in #1235; 2026-10-24, at #1222 (capture cursor); at #1221, for the Watch's transcript tail; at 78f21da; at #1191: a saved screen turn cut at the plugin's limit keeps its last line unless it can be half a fence (#926 review); at #1220: quiet checkpoints, and a saved turn's cut closes a long fence with one as long, within the plugin's limit.
+**Checked:** 2026-12-02, #3746 (every row's Archive and Delete wait for any chat's change or export, not only their own chat's; Desktop not needed, it has no shared change guard); 2026-11-26, #3346 (issue 3324, from 3262: a compression adoption keeps every call card, one from before the compressed rows included, tested in `ConduitTests/AppStateSessionCompressTests.swift`); 2026-11-25, #3287 (issue 3262: the Code line names the compression merge that keeps every card and `showVoiceCallMarkersInOpenChat`; the Desktop app line checked, it places its call cards again as older pages load; no behavior change); 2026-11-25, #3259 (issue 3233: Load earlier retired with pages unread places the call cards again, so held-back calls show; tests for a call finding its place when the last page loads and for the retire); 2026-11-24, #3229 (carrying the call-card fix of #3196: cards are placed again as older pages load and wait for the page that holds their place; a joined call, a Bot Chat call and Classic's chat share the merge; a call on its own, Watch and CarPlay calls have no chat to place a card in, and the notifier's routes are unchanged, not needed); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-07, #1940 (the outbox's new row for a call whose row is gone keeps its turns' cards, issue 1936); 2026-11-02, #1675 (a call save that meets a profile with the plugin turned off waits and retries, and Save Now says how to turn it on, rather than marking the host as one that can't save (issue 1671)); 2026-10-29, #1507 (the call card's start time under its title, #1440); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-28, #1445 (a call's jobs leave Desktop's list once answered); 2026-10-26, #1247 (the closing transcript save and the Watch broker's revokes keep Conduit running through BackgroundTaskHold); 2026-10-25, at #1252, for a call kept with its first request's chat; Qwen joins the shared save path (`qwen-live` history), at #1182, carried in #1235; 2026-10-24, at #1222 (capture cursor); at #1221, for the Watch's transcript tail; at 78f21da; at #1191: a saved screen turn cut at the plugin's limit keeps its last line unless it can be half a fence (#926 review); at #1220: quiet checkpoints, and a saved turn's cut closes a long fence with one as long, within the plugin's limit.
 
 ## CarPlay taps
 
@@ -8737,6 +8737,9 @@ Archive too (`desktop/src/renderer/src/components/HeaderMenu.tsx`, desktop#499);
 - Another combined dashboard's chat is archived on its own dashboard, through
   its kept connection, from its open chat's title and ⋯ menus (#3226); its row
   in the Chats list carries no menu.
+- One chat change at a time on the phone: while any chat's change or export
+  runs, every row's Archive and Delete (menu and swipe) is disabled, as the
+  change would be refused (see Exporting a chat).
 
 **Open gaps**
 - Desktop does not offer Archive from a project chat row or in a chat's own
@@ -8775,15 +8778,17 @@ text: no Settings caption or doc describes it
   shows on iPad after the menu closes, issue 2701); the desktop streams it
   to a file the person picks.
 
-- One export or chat change at a time: while any chat's rename, archive,
-  delete or export is under way, Export Chat… is disabled, and a tap that gets
-  through is refused with "Wait for the current conversation change to
-  finish", so a second tap can't race the first share sheet.
+- One export or chat change at a time: while any chat change (Rename,
+  Archive, Delete, Move to Project) or export is under way, every chat's
+  Export Chat…, Rename, Archive, Delete and Move to Project are disabled,
+  not only that chat's, and a tap that gets through is refused with "Wait for
+  the current conversation change to finish", so a second tap can't race the
+  first share sheet and a name typed into Rename isn't lost to a refusal.
 
 **Open gaps**
 - No readable Markdown or HTML export: Hermes' dashboard serves JSON only.
 
-**Checked:** 2026-12-02, #3744 (one export at a time, its staged copy listed under Files prepared for preview); 2026-12-02, #3737 (added, with desktop#1072).
+**Checked:** 2026-12-02, #3746 (#3744's reviews: every chat's actions wait for any change or export, `isSessionMutationInFlight`, and the refusal is tested; the desktop runs no shared change guard, not needed); 2026-12-02, #3744 (one export at a time, its staged copy listed under Files prepared for preview); 2026-12-02, #3737 (added, with desktop#1072).
 
 ## Deleting from a list row
 
@@ -8812,7 +8817,7 @@ caption or doc describes it
 **Open gaps**
 - Not checked on a device: whether the report's blank list came from the swipe or the context menu Delete.
 
-**Checked:** 2026-11-15, #2536 (the Delete swipe moved into V2SessionTrailingSwipes in #2532, behavior unchanged).  Earlier: 2026-10-27, #1372.
+**Checked:** 2026-12-02, #3746 (a chat row's Delete swipe and menu item are disabled while any chat's change or export runs, see Exporting a chat); 2026-11-15, #2536 (the Delete swipe moved into V2SessionTrailingSwipes in #2532, behavior unchanged).  Earlier: 2026-10-27, #1372.
 
 ## Plan card
 

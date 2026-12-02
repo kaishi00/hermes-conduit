@@ -16,4 +16,34 @@ final class ChatExportTests: XCTestCase {
         XCTAssertEqual(ChatExport.filename(title: "  ...  ", sessionID: "20261202_abcdef12"), "Chat 20261202.json")
         XCTAssertEqual(ChatExport.filename(title: nil, sessionID: ""), "Chat export.json")
     }
+
+    /// One change or export at a time: while another chat's change runs, an
+    /// export is refused with the same notice as Rename's, leaves that
+    /// change's hold alone, and every chat's actions show as unavailable.
+    @MainActor
+    func testExportWaitsForAnotherChatsChange() async {
+        let appState = AppState(loadSavedConnection: false)
+        let session = SessionSummary(
+            id: "export-me",
+            alternateIds: [],
+            title: "Export me",
+            model: "test-model",
+            updatedLabel: "now",
+            profile: appState.activeProfile,
+            source: .chat,
+            isActive: false,
+            isArchived: false
+        )
+        appState.sessionMutationID = "another-chat"
+        XCTAssertTrue(appState.isSessionMutationInFlight)
+
+        let exported = await appState.exportSession(session)
+
+        XCTAssertFalse(exported)
+        XCTAssertEqual(
+            appState.pinSyncNotice?.message,
+            "Wait for the current conversation change to finish, then try again."
+        )
+        XCTAssertEqual(appState.sessionMutationID, "another-chat")
+    }
 }

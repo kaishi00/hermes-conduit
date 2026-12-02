@@ -3473,7 +3473,7 @@ private struct V2SessionTrailingSwipes: View {
     let onChanged: () -> Void
 
     var body: some View {
-        let busy = appState.isSessionMutationInFlight(session)
+        let busy = appState.isSessionMutationInFlight
         Button {
             Task {
                 let archived = await appState.archiveSession(session)
