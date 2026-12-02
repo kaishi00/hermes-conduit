@@ -1294,18 +1294,15 @@ struct VoiceSettingsView: View {
     }
 
     /// What the service set: its key, rate, voice ID, model and address.
-    /// The key goes first and the address last, so a leave that stops
-    /// partway keeps the service in use rather than sending its key or
-    /// voice to OpenAI's own API.
     static let compatibleServiceKeys = ["tts.openai.api_key", "tts.openai.pcm_sample_rate", "tts.openai.voice", "tts.openai.model", "tts.openai.base_url"]
 
     /// Takes the service's settings out, so OpenAI speech is
     /// OpenAI's own again: its API, its 24 kHz and the profile's OpenAI key.
     private func leaveCompatibleService() async -> Bool {
-        for key in Self.compatibleServiceKeys where !(service.snapshot.values[key] ?? "").isEmpty || (key == "tts.openai.api_key" && compatibleKeySaved) {
-            guard await service.save(value: "", for: key) else { return false }
-            values[key] = nil
-        }
+        // One request takes them all out, so a failure never leaves the
+        // address without its key (Hermes would send the OpenAI key there).
+        guard await service.clear(keys: Self.compatibleServiceKeys) else { return false }
+        for key in Self.compatibleServiceKeys { values[key] = nil }
         compatibleKeySaved = false
         return true
     }

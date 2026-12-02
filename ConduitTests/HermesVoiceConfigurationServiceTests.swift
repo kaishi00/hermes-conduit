@@ -622,6 +622,37 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         XCTAssertTrue(requester.recorded.contains { $0.method == "PUT" && $0.path == "/api/config" })
     }
 
+    /// Leaving an OpenAI-compatible service takes its keys out in one
+    /// request, so a failure can't leave its address without its key.
+    func testClearingSeveralKeysIsOneRequestAndAllOrNothing() async {
+        let requester = MockVoiceConfigurationRequester()
+        requester.routes = [
+            "/api/config": ["tts": ["provider": "openai", "openai": ["base_url": "https://api.fish.audio/compat/v1", "voice": "v1"]]],
+            "/api/tools/toolsets/stt/config": ["providers": []],
+            "/api/tools/toolsets/tts/config": ["providers": []]
+        ]
+        requester.routes[HermesVoiceConfigurationService.configUnsetPath] = ["ok": true]
+        let service = HermesVoiceConfigurationService(requester: requester, profile: "default")
+        await service.reload()
+        let keys = VoiceSettingsView.compatibleServiceKeys
+
+        let cleared = await service.clear(keys: keys)
+
+        XCTAssertTrue(cleared)
+        XCTAssertEqual(requester.unsetKeys, [keys])
+        XCTAssertNil(service.snapshot.values["tts.openai.base_url"])
+
+        let old = MockVoiceConfigurationRequester()
+        old.routes = requester.routes
+        old.missingRoutes = [HermesVoiceConfigurationService.configUnsetPath]
+        let oldService = HermesVoiceConfigurationService(requester: old, profile: "default")
+        await oldService.reload()
+        let kept = await oldService.clear(keys: keys)
+        XCTAssertFalse(kept)
+        XCTAssertNotNil(oldService.errorMessage)
+        XCTAssertFalse(old.recorded.contains { $0.method == "PUT" })
+    }
+
     func testLegacyVendorFallbackRemovesStaleUseGatewayFromTTS() async throws {
         let requester = MockVoiceConfigurationRequester()
         requester.routes = [
