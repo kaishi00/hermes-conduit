@@ -8775,10 +8775,15 @@ text: no Settings caption or doc describes it
   shows on iPad after the menu closes, issue 2701); the desktop streams it
   to a file the person picks.
 
+- One export or chat change at a time: while any chat's rename, archive,
+  delete or export is under way, Export Chat… is disabled, and a tap that gets
+  through is refused with "Wait for the current conversation change to
+  finish", so a second tap can't race the first share sheet.
+
 **Open gaps**
 - No readable Markdown or HTML export: Hermes' dashboard serves JSON only.
 
-**Checked:** 2026-12-02, #3737 (added, with desktop#1072).
+**Checked:** 2026-12-02, #3744 (one export at a time, its staged copy listed under Files prepared for preview); 2026-12-02, #3737 (added, with desktop#1072).
 
 ## Deleting from a list row
 
@@ -9504,7 +9509,8 @@ copy goes and when it is removed.
 
 **Siblings:** a chat's media and file previews · the picture viewer · the
 Artifacts page's opener · the gateway media resolver · the Folder's Quick Look
-and Share or Save · the Markdown reader's Open In and Share copy
+and Share or Save · the Markdown reader's Open In and Share copy · a chat's
+export (Exporting a chat)
 
 **Desktop app:** has it: a file is read into memory as a data URL for its preview, so no copy is written that would need removing (`desktop/src/renderer/src/components/ArtifactsPanel.tsx`); Save streams a host file from `/api/fs/download` into a `.conduit-part` file of its own beside the chosen path (two saves to one path never share one), flushed to disk and renamed into place once every byte is in, and a cut or stalled (60 s) transfer removes it, so a failed save leaves no partial file and keeps one already there (`desktop/src/main/hostFiles.ts` streamToFile, desktop#190, desktop#213, desktop#238); a Hermes without the route saves the data URL whole.
 
@@ -9524,7 +9530,7 @@ and Share or Save · the Markdown reader's Open In and Share copy
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-18, #2735 (the reader's Save copy, made off the main actor, one at a time and cancelled when the reader closes); 2026-11-18, #2730 (Save to Files' download folder goes when the picker closes); 2026-11-18, #2705 (a refused share sheet's folder is reclaimed once it never presented, since iOS 27 presents it late; the reader's Share and a link row's Share go through presentShare, tested over a real chat on an iPad simulator); 2026-11-06, #1884 (the Markdown reader's Open In and Share copy, carried from #1879); 2026-10-30, #1524 (the resolver gains the connected dashboard's bridge and a plugin route read for Desktop cards; previews unchanged); 2026-10-29, #1491 (the picture viewer's copies); 2026-10-27, #1399; #1220.
+**Checked:** 2026-12-02, #3744 (a chat's export is staged in a folder of its own and shared through `presentShare(stagedFile:in:)`, removed when the sheet closes; the presenter is taken before staging, since its first use clears the staging folder); 2026-11-18, #2735 (the reader's Save copy, made off the main actor, one at a time and cancelled when the reader closes); 2026-11-18, #2730 (Save to Files' download folder goes when the picker closes); 2026-11-18, #2705 (a refused share sheet's folder is reclaimed once it never presented, since iOS 27 presents it late; the reader's Share and a link row's Share go through presentShare, tested over a real chat on an iPad simulator); 2026-11-06, #1884 (the Markdown reader's Open In and Share copy, carried from #1879); 2026-10-30, #1524 (the resolver gains the connected dashboard's bridge and a plugin route read for Desktop cards; previews unchanged); 2026-10-29, #1491 (the picture viewer's copies); 2026-10-27, #1399; #1220.
 
 ## Review labels
 
