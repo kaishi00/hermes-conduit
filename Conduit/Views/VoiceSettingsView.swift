@@ -1499,12 +1499,15 @@ struct VoiceSettingsView: View {
                     } else {
                         // A preset's address brings its rate; another service's
                         // address takes a preset's rate out, keeping a rate picked by hand.
-                        let oldRate = compatiblePreset(forAddress: savedBaseURL)?.sampleRate
+                        let oldPreset = compatiblePreset(forAddress: savedBaseURL)
                         await save(value: value, field: field)
                         let rateKey = "tts.openai.pcm_sample_rate"
                         let savedRate = service.snapshot.values[rateKey] ?? ""
-                        let newRate = compatiblePreset(forAddress: service.snapshot.values[field.key] ?? "")?.sampleRate
-                            ?? (oldRate != nil && savedRate == oldRate ? "" : nil)
+                        let newPreset = compatiblePreset(forAddress: service.snapshot.values[field.key] ?? "")
+                        // Only when the saved address moved onto or off a
+                        // preset, and the rate is still automatic or the old preset's.
+                        let rateIsntHandPicked = savedRate.isEmpty || savedRate == oldPreset?.sampleRate
+                        let newRate = newPreset?.id == oldPreset?.id || !rateIsntHandPicked ? nil : (newPreset?.sampleRate ?? "")
                         if field.key == "tts.openai.base_url", let newRate, newRate != savedRate {
                             savingField = rateKey
                             _ = await service.save(value: newRate, for: rateKey)
