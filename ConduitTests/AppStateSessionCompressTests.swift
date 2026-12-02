@@ -2715,8 +2715,10 @@ final class AppStateSessionCompressTests: XCTestCase {
 
         _ = await harness.appState.submitComposer(text: "/reload-mcp")
         _ = await harness.appState.submitComposer(text: "/reload-skills")
+        _ = await harness.appState.submitComposer(text: "/reload mcp")
+        _ = await harness.appState.submitComposer(text: "/reload skills")
 
-        XCTAssertEqual(recorder.slashExecCount, 2)
+        XCTAssertEqual(recorder.slashExecCount, 4, "Both spellings fall back to slash.exec")
     }
 
     func testRefusedCommandShowsHermesHintNotAFailure() async throws {
