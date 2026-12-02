@@ -171,11 +171,6 @@ struct V2ConversationScreen: View {
     /// The Bot Chat's Work panel: beside the chat on a window with room,
     /// else a sheet.
     @State private var workPanelOpen = false
-    /// When a workstream's Back beside the list was tapped: its Bot Chat
-    /// opens with the Work list once it lands, within a few seconds
-    /// (issue 3771). The open chat's id can change before the Bot Chat is
-    /// known as one, so it waits for that rather than the first change.
-    @State private var workPanelReturnsAt: Date?
     /// Waits in other chats, read for the Needs you button a Duo's status
     /// strip shows in a pushed chat (issue 3593); 0 elsewhere.
     @State private var stripWaits = 0
@@ -394,6 +389,7 @@ struct V2ConversationScreen: View {
             sidePanelIDs = appState.activeChatArtifactSessionIDs
             sidePanelFar = appState.farChat
             shownChat = chatShown(byOpenChatToo: true)
+            reopenWorkPanelIfReturning()
         }
         // With "Chat popped" and "Bots shown", a pop's steps on a trace.
         .onDisappear { ResponsivenessSignposts.signposter.emitEvent("Conversation disappeared") }
@@ -673,13 +669,14 @@ struct V2ConversationScreen: View {
     /// The Bot Chat a workstream's Back beside the list went to has landed:
     /// its Work list opens again.
     private func reopenWorkPanelIfReturning() {
-        guard let since = workPanelReturnsAt else { return }
-        guard Date().timeIntervalSince(since) < 5 else {
-            workPanelReturnsAt = nil
+        guard let returning = appState.botChatOpensWithWork else { return }
+        guard Date().timeIntervalSince(returning.at) < 5 else {
+            appState.botChatOpensWithWork = nil
             return
         }
-        guard appState.chatBotChatProfile != nil, appState.activeWorkstream == nil else { return }
-        workPanelReturnsAt = nil
+        guard appState.chatBotChatProfile == returning.profile, appState.activeWorkstream == nil else { return }
+        // Kept for its few seconds: the Bot Chat's own landing steps can
+        // close the panel again, and this opens it back.
         workPanelOpen = true
     }
 
@@ -688,7 +685,8 @@ struct V2ConversationScreen: View {
         Haptics.light()
         // Beside the list, the Bot Chat comes back with its Work list
         // open, where the workstream was opened from.
-        workPanelReturnsAt = splitWorkstreamGoesBack != nil ? Date() : nil
+        // The Bot Chat may come as a new screen, so AppState holds it.
+        appState.botChatOpensWithWork = splitWorkstreamGoesBack != nil ? BotChatOpensWithWork(profile: profile) : nil
         // The workstream's rows leave under the finger; the Bot Chat's
         // come in once they're drawn.
         if slidesBetweenChats { swapMotion.leave(.back) }

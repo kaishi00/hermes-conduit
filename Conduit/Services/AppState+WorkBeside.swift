@@ -31,6 +31,14 @@ struct WorkBesideChat: Equatable {
     var isOpening: Bool
 }
 
+/// A workstream's Back beside the list was tapped: its Bot Chat opens with
+/// the Work list once it lands, within a few seconds (issue 3771). Held
+/// here: the Bot Chat can come as a new screen.
+struct BotChatOpensWithWork {
+    let profile: String
+    var at = Date()
+}
+
 extension AppState {
     /// The followed chat the Work panel draws; nil while it opens, or with
     /// none.
