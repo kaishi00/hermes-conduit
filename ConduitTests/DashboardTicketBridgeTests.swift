@@ -337,9 +337,10 @@ final class DashboardTicketBridgeTests: XCTestCase {
         }
         let elapsed = Date().timeIntervalSince(started)
         // Without the fast exit, three attempts would poll ~30s each plus
-        // sleeps (~91s). With it, the run is three ~350ms sleeps (~1.1s),
-        // which took 6.1s on a loaded runner (Nightly 2026-12-02), so the
-        // bound is 20s: room for a slow runner, nowhere near the slow path.
+        // two sleeps (~91s). With it, the run is three quick attempts and two
+        // ~350ms sleeps (~1.1s), which took 6.1s on a loaded runner (Nightly
+        // 2026-12-02), so the bound is 20s: room for a slow runner, nowhere
+        // near the slow path.
         XCTAssertLessThan(elapsed, 20.0, "Login-parked minting must skip the readiness poll window")
         XCTAssertEqual(bridge.reloadCount, 2, "Both signInRequired retries must reload")
     }
