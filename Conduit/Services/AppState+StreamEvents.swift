@@ -557,10 +557,11 @@ extension AppState {
             if name.lowercased() == "conduit_present" { Task { await syncPresentedScreens() } }
             // Hermes asked to open Apple Maps from the chat on screen.
             // Only a result seen for the first time: a replay after a
-            // reconnect finds its card already complete.
+            // reconnect finds its card already complete. The newest card
+            // under the id: an earlier turn's call numbered the same is done.
             if name.lowercased() == "conduit_maps", let promptID = Self.mapsNavigatePromptID(output),
                let callID = eventToolID?.trimmingCharacters(in: .whitespacesAndNewlines), !callID.isEmpty,
-               !messages.contains(where: { $0.role == .tool && $0.tool?.id == callID && $0.tool?.status == .complete }) {
+               messages.last(where: { $0.role == .tool && $0.tool?.id == callID })?.tool?.status != .complete {
                 noteMapsNavigateExpected(promptID)
             }
         }
