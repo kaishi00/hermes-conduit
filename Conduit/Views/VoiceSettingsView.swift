@@ -199,9 +199,8 @@ struct VoiceSettingsView: View {
 
     @State private var values: [String: String] = [:]
     @State private var savingField: String?
-    @State private var scrollTarget: String?
-    /// The voice server address typed into the Private voice card before
-    /// OpenAI speech is picked; nil while the field is hidden.
+    /// The address typed into the OpenAI-compatible card before OpenAI
+    /// speech is picked; nil while that card isn't asking for one.
     @State private var voiceServerDraft: String?
     /// Hermes' error for the last failed address save, shown under the field.
     @State private var voiceServerSaveError: String?
@@ -232,12 +231,16 @@ struct VoiceSettingsView: View {
     @AppStorage(LiveVoiceOrbPower.preferenceKey) private var animateCallOrb = true
     @AppStorage(ReadAloudSpeed.preferenceKey) private var readAloudSpeedRaw = ReadAloudSpeed.normal.rawValue
     @AppStorage(ReadRepliesAloud.preferenceKey) private var readsRepliesAloud = false
-    @AppStorage("conduit.voice.settingsAdvancedExpanded") private var advancedExpanded = false
-    /// Advanced opened for a Settings search result under it, for this visit
-    /// only: the remembered choice stays as the person left it.
-    @State private var advancedOpenedForSearch = false
-    private var advancedShown: Bool { advancedExpanded || advancedOpenedForSearch }
-    @Environment(\.settingsLanding) private var settingsLanding
+    /// The Listens with or Speaks with page, open over this one.
+    @State private var providerPage: VoiceProviderDescriptor.Kind?
+    /// The OpenAI-compatible service's key as typed, for tts.openai.api_key.
+    @State private var compatibleKeyDraft = ""
+    /// The service's key was saved on this visit: a saved key is never
+    /// kept in memory, so the page remembers that it's set.
+    @State private var compatibleKeySaved = false
+    /// The Service picked in the OpenAI-compatible card; nil follows the
+    /// saved address.
+    @State private var compatiblePresetChoice: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let spokenStopPhrases: [String]
     let spokenEndConversationPhrases: [String]
@@ -373,57 +376,51 @@ struct VoiceSettingsView: View {
     var body: some View {
         ZStack {
             SettingsBackdrop()
-            ScrollViewReader { proxy in
-                ScrollView {
-                    // Setup first, then what most people change. Provider
-                    // detail, models and tuning wait under Advanced.
-                    VStack(alignment: .leading, spacing: 24) {
-                        if let callSaves, callSaves.pendingCount > 0 {
-                            VoiceCallSaveStatusSection(model: callSaves)
-                        }
-                        setupSection
-                        voiceModeSection
-                        liveModeSettings
-                        conversationSection
-                        VoiceAudioDeviceSettingsSection()
-                        if let chatVoiceButton {
-                            chatVoiceButtonSection(chatVoiceButton)
-                        }
-                        if let agentSettingsChanged {
-                            AgentSettingsModeSection(onChange: agentSettingsChanged)
-                        }
-                        wakeSection
-                        HandsFreeProfileSettingsSection()
-                        CarPlaySettingsSection()
-                        WatchSettingsSection()
-                        readAloudSection
-                        DictationSettingsSection()
-                        advancedSection
+            ScrollView {
+                // Status first, then the mode and its own settings, then
+                // what applies to every mode. Who listens and who speaks
+                // each open a page of their own (Listens with, Speaks with).
+                VStack(alignment: .leading, spacing: 24) {
+                    if let callSaves, callSaves.pendingCount > 0 {
+                        VoiceCallSaveStatusSection(model: callSaves)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 24)
+                    setupSection
+                    voiceModeSection
+                    liveModeSettings
+                    readAloudSection
+                    VoiceAudioDeviceSettingsSection()
+                    callsSection
+                    wakeSection
+                    spokenControlsSection
+                    if voiceMode == .classic, let voiceReplies {
+                        VoiceReplyModelSettingsSection(settings: voiceReplies, pageIsChecking: service.isLoading)
+                    }
+                    if let voiceJobs {
+                        VoiceJobModelSettingsSection(settings: voiceJobs)
+                    }
+                    if let chatVoiceButton {
+                        chatVoiceButtonSection(chatVoiceButton)
+                    }
+                    if let agentSettingsChanged {
+                        AgentSettingsModeSection(onChange: agentSettingsChanged)
+                    }
+                    HandsFreeProfileSettingsSection()
+                    CarPlaySettingsSection()
+                    WatchSettingsSection()
+                    DictationSettingsSection()
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .modifier(V2SoftTopScrollEdge(isOn: true))
-                // The Private voice card's buttons open Advanced, then bring
-                // the provider section they set up into view. A newer tap or
-                // leaving the screen cancels a pending scroll.
-                .task(id: scrollTarget) {
-                    // One scroll once Advanced has opened, so a user who then
-                    // scrolls away is never pulled back.
-                    guard let target = scrollTarget else { return }
-                    try? await Task.sleep(for: .milliseconds(350))
-                    guard !Task.isCancelled else { return }
-                    withAnimation(.snappy) { proxy.scrollTo(target, anchor: .top) }
-                    scrollTarget = nil
-                    // Tell VoiceOver the page moved under it.
-                    UIAccessibility.post(notification: .layoutChanged, argument: nil)
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .modifier(V2SoftTopScrollEdge(isOn: true))
         }
         .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $providerPage) { kind in
+            providerPageView(kind)
+        }
         .task { await load() }
         // Back from a drop with a read Hermes didn't answer: ask again, so
         // the step doesn't keep saying to connect while connected.
@@ -441,20 +438,6 @@ struct VoiceSettingsView: View {
         // A mode changed elsewhere (CarPlay, another profile's settings)
         // while this page stays open.
         .onChange(of: modelVoiceMode) { _, newValue in voiceMode = newValue }
-        // The setup step's fix ("choose one under Speech to text below")
-        // lives under Advanced.
-        .onChange(of: classicSpeechNeedsAttention, initial: true) { _, needsAttention in
-            if needsAttention { advancedExpanded = true }
-        }
-        // Settings search: a result under Advanced (its card names Advanced
-        // as the one around it) opens Advanced, for this visit only. Advanced
-        // itself is no anchor: a card under it that still isn't drawn
-        // (another voice mode's) lands on Voice mode, which reveals it.
-        .onChange(of: settingsLanding.map(ObjectIdentifier.init), initial: true) { _, _ in
-            guard let landing = settingsLanding, !advancedShown,
-                  landing.anchors.contains(AppLocalization.string("Advanced")) else { return }
-            advancedOpenedForSearch = true
-        }
         // A profile switch or an app language change re-renders the host
         // with other lists.
         .onChange(of: spokenStopPhrases) { _, phrases in
@@ -495,7 +478,7 @@ struct VoiceSettingsView: View {
             .disabled(isApplyingDefaults)
             .accessibilityIdentifier("voice.enableToggle")
             Text(voiceEnabled
-                 ? AppLocalization.string("Voice is on for \(profileDisplayName) on this iPhone. Each step below turns green when it's ready; an orange step has a fix.", table: .voice)
+                 ? AppLocalization.string("Voice is on for \(profileDisplayName) on this iPhone.", table: .voice)
                  : AppLocalization.string("Turn this on to talk to \(profileDisplayName). Conduit asks for the microphone and Speech Recognition, and uses this iPhone to hear you and to speak the replies. Nothing to set up on Hermes.", table: .voice))
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
@@ -504,7 +487,7 @@ struct VoiceSettingsView: View {
                     .scaledFont(.footnote)
             }
             if voiceEnabled {
-                setupChecklist
+                setupStatus
                 // The tests run classic Voice's speech route; testButtons
                 // assumes Classic. A test already running keeps its status.
                 if voiceMode == .classic || isRunningTest { testButtons }
@@ -517,34 +500,48 @@ struct VoiceSettingsView: View {
         }
     }
 
+    /// One line when everything is ready; otherwise only the steps that
+    /// aren't, each with its fix.
     @ViewBuilder
-    private var setupChecklist: some View {
+    private var setupStatus: some View {
+        let open = setupSteps.filter { $0.state != .done }
         VStack(alignment: .leading, spacing: 12) {
-            hermesStep
-            microphoneStep
-            if voiceMode == .classic {
-                speechToTextStep
-                assistantVoiceStep
+            if open.isEmpty {
+                Label {
+                    Text(AppLocalization.string("Ready to talk.", table: .voice))
+                        .scaledFont(.subheadline.weight(.semibold))
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .accessibilityHidden(true)
+                }
+                .accessibilityIdentifier("voice.ready")
             } else {
-                Text(verbatim: AppLocalization.string("\(voiceMode.title) brings its own listening and speaking, so the speech-to-text and assistant voice steps don't apply. Pick Classic under Voice mode to use them. Read Aloud still speaks with the assistant voice: pick it under Read Aloud.", table: .voice))
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+                ForEach(open) { step in setupStepRow(step) }
+                Button {
+                    Task { await load() }
+                } label: {
+                    Label(service.isLoading ? AppLocalization.string("Checking…") : AppLocalization.string("Check again"), systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.settings)
+                .disabled(service.isLoading || isApplyingDefaults)
             }
-            Button {
-                Task { await load() }
-            } label: {
-                Label(service.isLoading ? AppLocalization.string("Checking…") : AppLocalization.string("Check again"), systemImage: "arrow.clockwise")
-            }
-            .buttonStyle(.settings)
-            .disabled(service.isLoading || isApplyingDefaults)
         }
+    }
+
+    /// Hermes and the microphone; in Classic, who listens and who speaks
+    /// too. A live mode brings its own listening and speaking.
+    private var setupSteps: [SetupStep] {
+        var steps = [hermesStep, microphoneStep]
+        if voiceMode == .classic { steps += [speechToTextStep, assistantVoiceStep] }
+        return steps
     }
 
     /// Connected once Hermes answered, and while the page asks again over
     /// a connection that's up, so opening the page or Check again never
     /// reads as reconnecting (issue 2712). A read Hermes didn't answer
     /// says what failed (issue 2711).
-    private var hermesStep: some View {
+    private var hermesStep: SetupStep {
         if service.answered == true || (service.answered == nil && hermesConnected) {
             return setupStep(AppLocalization.string("Hermes"), detail: AppLocalization.string("Connected to \(profileDisplayName)", table: .voice), state: .done)
         }
@@ -558,7 +555,7 @@ struct VoiceSettingsView: View {
         )
     }
 
-    private var microphoneStep: some View {
+    private var microphoneStep: SetupStep {
         switch microphonePermission {
         case .granted:
             return setupStep(AppLocalization.string("Microphone", table: .voice), detail: AppLocalization.string("Allowed", table: .voice), state: .done)
@@ -578,8 +575,8 @@ struct VoiceSettingsView: View {
         }
     }
 
-    private var speechToTextStep: some View {
-        let title = AppLocalization.string("Speech to text", table: .voice)
+    private var speechToTextStep: SetupStep {
+        let title = AppLocalization.string("Listens with", table: .voice)
         if transcriptionMode == .appleOnDevice {
             switch appleSpeechAvailability {
             case .ready:
@@ -595,9 +592,9 @@ struct VoiceSettingsView: View {
                 return setupStep(
                     title,
                     detail: SystemSettings.worded(
-                        iPhone: AppLocalization.string("Speech Recognition isn't allowed. Allow it for Conduit in iPhone Settings, or choose a Hermes provider under Speech to text below.", table: .voice),
-                        iPad: AppLocalization.string("Speech Recognition isn't allowed. Allow it for Conduit in iPad Settings, or choose a Hermes provider under Speech to text below.", table: .voice),
-                        mac: AppLocalization.string("Speech Recognition isn't allowed. Allow it for Conduit in System Settings → Privacy & Security → Speech Recognition, or choose a Hermes provider under Speech to text below.", table: .voice)
+                        iPhone: AppLocalization.string("Speech Recognition isn't allowed. Allow it for Conduit in iPhone Settings, or pick another under Listens with.", table: .voice),
+                        iPad: AppLocalization.string("Speech Recognition isn't allowed. Allow it for Conduit in iPad Settings, or pick another under Listens with.", table: .voice),
+                        mac: AppLocalization.string("Speech Recognition isn't allowed. Allow it for Conduit in System Settings → Privacy & Security → Speech Recognition, or pick another under Listens with.", table: .voice)
                     ),
                     state: .attention,
                     fix: (label: AppLocalization.string("Open Settings"), action: { SystemSettings.open(.speechRecognition) })
@@ -605,7 +602,7 @@ struct VoiceSettingsView: View {
             case .unsupported:
                 return setupStep(
                     title,
-                    detail: AppLocalization.string("This iPhone can't transcribe your language on the device. Choose a Hermes provider under Speech to text below.", table: .voice),
+                    detail: AppLocalization.string("This iPhone can't transcribe your language on the device. Pick another under Listens with.", table: .voice),
                     state: .attention
                 )
             }
@@ -615,9 +612,9 @@ struct VoiceSettingsView: View {
                 return setupStep(title, detail: url, state: .done)
             }
             if let server = service.speechServer, server.configured || server.pluginMissing {
-                return setupStep(title, detail: server.reason ?? AppLocalization.string("Your speech server. Use Test connection under Speech to text to check it.", table: .voice), state: .attention)
+                return setupStep(title, detail: server.reason ?? AppLocalization.string("Your speech server. Use Test connection under Listens with to check it.", table: .voice), state: .attention)
             }
-            return setupStep(title, detail: AppLocalization.string("Your speech server. Use Test connection under Speech to text to check it.", table: .voice), state: .pending)
+            return setupStep(title, detail: AppLocalization.string("Your speech server. Use Test connection under Listens with to check it.", table: .voice), state: .pending)
         }
         if !service.snapshot.capability.isGatewayConnected {
             return setupStep(title, detail: AppLocalization.string("Not checked yet"), state: .pending)
@@ -650,13 +647,13 @@ struct VoiceSettingsView: View {
         }
     }
 
-    private var assistantVoiceStep: some View {
-        let title = AppLocalization.string("Assistant voice", table: .voice)
+    private var assistantVoiceStep: SetupStep {
+        let title = AppLocalization.string("Speaks with")
         if resolvedSpeechOutput == .onDevice {
             return setupStep(title, detail: AppLocalization.string("On this iPhone", table: .voice), state: .done)
         }
         if resolvedSpeechOutput == .speechServer {
-            let waiting = AppLocalization.string("Your speech server. Give it the model address and key shown under Assistant speech.", table: .voice)
+            let waiting = AppLocalization.string("Your speech server. Give it the model address and key shown under Speaks with.", table: .voice)
             guard let voice = service.speechServerVoice else {
                 return setupStep(title, detail: waiting, state: .pending)
             }
@@ -715,28 +712,40 @@ struct VoiceSettingsView: View {
         }
     }
 
+    private struct SetupStep: Identifiable {
+        let title: String
+        let detail: String
+        let state: SetupStepState
+        var fix: (label: String, action: () -> Void)?
+        var id: String { title }
+    }
+
     private func setupStep(
         _ title: String,
         detail: String,
         state: SetupStepState,
         fix: (label: String, action: () -> Void)? = nil
-    ) -> some View {
+    ) -> SetupStep {
+        SetupStep(title: title, detail: detail, state: state, fix: fix)
+    }
+
+    private func setupStepRow(_ step: SetupStep) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: state == .done ? "checkmark.circle.fill" : (state == .attention ? "exclamationmark.circle.fill" : "circle.dashed"))
-                .foregroundStyle(state.color)
+            Image(systemName: step.state == .done ? "checkmark.circle.fill" : (step.state == .attention ? "exclamationmark.circle.fill" : "circle.dashed"))
+                .foregroundStyle(step.state.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
+                Text(verbatim: step.title)
                     .scaledFont(.subheadline.weight(.semibold))
-                Text(verbatim: detail)
+                Text(verbatim: step.detail)
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityValue(Text(verbatim: state.accessibilityValue))
+            .accessibilityValue(Text(verbatim: step.state.accessibilityValue))
             Spacer(minLength: 8)
-            if let fix {
+            if let fix = step.fix {
                 Button(fix.label, action: fix.action)
                     .buttonStyle(.settings)
                     .disabled(savingField != nil || isApplyingDefaults)
@@ -887,13 +896,14 @@ struct VoiceSettingsView: View {
         }
     }
 
-    /// The picked live mode's own settings, shown right under the picker.
+    /// The picked mode's own settings, shown right under the picker:
+    /// Classic's listening and speaking, or a live mode's voice, key and
+    /// call style.
     @ViewBuilder
     private var liveModeSettings: some View {
         switch voiceMode {
         case .classic:
-            privateVoiceSection
-            localHandsFreeSection
+            classicSection
         case .gemini:
             if let geminiLive {
                 GeminiLiveSettingsSection(model: geminiLive, showsModeToggle: false)
@@ -917,6 +927,260 @@ struct VoiceSettingsView: View {
         case .local:
             if let localLive {
                 LocalLiveSettingsSection(service: service, agent: true, model: localLive)
+            }
+        }
+        if voiceMode != .classic, let liveStyle {
+            LiveVoiceStyleSettingsSection(model: liveStyle)
+        }
+    }
+
+    /// Classic voice: who listens and who speaks, each on a page of its
+    /// own, then how a conversation takes turns.
+    private var classicSection: some View {
+        ConduitSettingsSection(title: AppLocalization.string("Classic"), symbol: "waveform", tint: .conduitAura) {
+            providerLinkRow(.stt) {
+                SettingsLinkRow(title: AppLocalization.string("Listens with", table: .voice), value: providerChoiceTitle(.stt))
+            }
+            providerLinkRow(.tts) {
+                SettingsLinkRow(title: AppLocalization.string("Speaks with"), value: providerChoiceTitle(.tts))
+            }
+            if let pushToTalk {
+                Toggle("Push to talk", isOn: Binding(
+                    get: { pushToTalkEnabled },
+                    set: { requested in
+                        let previous = pushToTalkEnabled
+                        pushToTalkEnabled = requested
+                        if !pushToTalk.setEnabled(requested) {
+                            pushToTalkEnabled = previous
+                        }
+                    }
+                ))
+                .onChange(of: pushToTalk.enabled) { _, newValue in pushToTalkEnabled = newValue }
+                .accessibilityHint("In Classic voice, hold the microphone button to speak and let go to send.")
+                Text("Classic voice: hold the microphone button while you speak and let go to send, so pauses never end your turn. Slide away before letting go to cancel. Pressing while Hermes speaks stops the reply. CarPlay, calls from Hermes and a locked phone stay hands-free.")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Toggle("Continuous Conversation", isOn: Binding(
+                get: { continuousConversation },
+                set: { requested in
+                    let previous = continuousConversation
+                    continuousConversation = requested
+                    Task {
+                        if !(await setContinuousConversation(requested)) {
+                            continuousConversation = previous
+                        }
+                    }
+                }
+            ))
+            .accessibilityHint("Automatically listens again after each response and keeps listening through silence. Turn off to start each listening turn manually.")
+            // With push to talk every turn starts on a press.
+            .disabled(pushToTalk != nil && pushToTalkEnabled)
+            Text(pushToTalk != nil && pushToTalkEnabled
+                ? AppLocalization.string("Not used while push to talk is on: each turn starts when you hold the button.", table: .voice)
+                : AppLocalization.string("When enabled, Conduit automatically listens again after each response and keeps listening through long silences until you pause the mic. When disabled, the session stays open and you start the next listening turn manually. This does not change Pause Mic, Interrupt, Close, or wake-word settings.", table: .voice))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            if let lockedListening {
+                Toggle("Keep listening when locked", isOn: Binding(
+                    get: { keepListeningWhenLocked },
+                    set: { requested in
+                        let previous = keepListeningWhenLocked
+                        keepListeningWhenLocked = requested
+                        if !lockedListening.setEnabled(requested) {
+                            keepListeningWhenLocked = previous
+                        }
+                    }
+                ))
+                .onChange(of: lockedListening.enabled) { _, newValue in keepListeningWhenLocked = newValue }
+                Text("A voice conversation that is already listening keeps going when you lock the phone or switch apps, so you can talk hands-free. While locked, Conduit always listens again after each response and keeps listening through silence. End it by saying a goodbye phrase or from the app. Uses more battery.")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// A row that opens Listens with or Speaks with, naming what's in use.
+    private func providerLinkRow(_ kind: VoiceProviderDescriptor.Kind, label: () -> SettingsLinkRow) -> some View {
+        Button {
+            providerPage = kind
+        } label: {
+            label()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(kind == .stt ? "voice.listensWith" : "voice.speaksWith")
+    }
+
+    private func providerPageTitle(_ kind: VoiceProviderDescriptor.Kind) -> String {
+        kind == .stt ? AppLocalization.string("Listens with", table: .voice) : AppLocalization.string("Speaks with")
+    }
+
+    /// What Listens with or Speaks with is set to, in a word or two.
+    private func providerChoiceTitle(_ kind: VoiceProviderDescriptor.Kind) -> String {
+        switch selectedProviderChoice(kind) {
+        case Self.appleProviderID, Self.iPhoneVoiceProviderID:
+            return AppLocalization.string("On this iPhone", table: .voice)
+        case Self.speechServerProviderID, Self.speechServerVoiceProviderID:
+            return AppLocalization.string("Your speech server", table: .voice)
+        case Self.compatibleProviderID:
+            return compatiblePreset(forAddress: savedBaseURL)?.name
+                ?? AppLocalization.string("OpenAI-compatible service", table: .voice)
+        case let id:
+            return providerName(id, kind: kind)
+        }
+    }
+
+    // MARK: Listens with, Speaks with
+
+    /// The page Listens with or Speaks with opens: every choice, grouped by
+    /// where it runs, then the chosen one's setup.
+    private func providerPageView(_ kind: VoiceProviderDescriptor.Kind) -> some View {
+        ZStack {
+            SettingsBackdrop()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    Text(kind == .stt
+                         ? AppLocalization.string("How Classic voice hears what you say.", table: .voice)
+                         : AppLocalization.string("The voice Classic speaks with and Read Aloud reads with. Live modes use their own.", table: .voice))
+                        .settingsCaption()
+                    providerChoicesSection(kind)
+                    providerSetupSection(kind)
+                    if kind == .stt { localHandsFreeSection }
+                    if let error = service.errorMessage {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .navigationTitle(providerPageTitle(kind))
+        .navigationBarTitleDisplayMode(.inline)
+        .readableSettingsColumn()
+        .v2TabBarClearance()
+    }
+
+    private struct ProviderChoice: Identifiable {
+        let id: String
+        let title: String
+        var detail: String?
+    }
+
+    /// Choices grouped as On this iPhone, On Hermes and Your own service.
+    private func providerChoiceGroups(_ kind: VoiceProviderDescriptor.Kind) -> [(title: String, choices: [ProviderChoice])] {
+        let providers = kind == .stt ? service.snapshot.sttProviders : service.snapshot.ttsProviders
+        let hermes = providers.map { ProviderChoice(id: $0.descriptor.id, title: $0.descriptor.displayName) }
+        let device: [ProviderChoice]
+        let own: [ProviderChoice]
+        if kind == .stt {
+            device = [ProviderChoice(id: Self.appleProviderID, title: AppLocalization.string("On this iPhone", table: .voice),
+                                     detail: AppLocalization.string("Apple's speech recognition, on the device. Free.", table: .voice))]
+            own = [ProviderChoice(id: Self.speechServerProviderID, title: AppLocalization.string("Your speech server", table: .voice),
+                                  detail: AppLocalization.string("Understands what you say. For example, the speech-to-speech server Hermes Live Voice runs.", table: .voice))]
+        } else {
+            device = [ProviderChoice(id: Self.iPhoneVoiceProviderID, title: AppLocalization.string("On this iPhone", table: .voice),
+                                     detail: AppLocalization.string("The voices built into iOS. Free.", table: .voice))]
+            var services: [ProviderChoice] = []
+            if providers.contains(where: { $0.descriptor.id == Self.openAITTSProviderID }) {
+                services.append(ProviderChoice(id: Self.compatibleProviderID, title: AppLocalization.string("OpenAI-compatible service", table: .voice),
+                                               detail: AppLocalization.string("fish.audio, Chatterbox, Kokoro and other servers that speak OpenAI's speech API.", table: .voice)))
+            }
+            services.append(ProviderChoice(id: Self.speechServerVoiceProviderID, title: AppLocalization.string("Your speech server", table: .voice),
+                                           detail: AppLocalization.string("Replies in your speech server's own voice, so one server listens and speaks. Needs plugin 0.42 or later.", table: .voice)))
+            own = services
+        }
+        var groups: [(title: String, choices: [ProviderChoice])] = [(AppLocalization.string("On this iPhone", table: .voice), device)]
+        if !hermes.isEmpty { groups.append((AppLocalization.string("On Hermes", table: .voice), hermes)) }
+        groups.append((AppLocalization.string("Your own service", table: .voice), own))
+        return groups
+    }
+
+    private func providerChoicesSection(_ kind: VoiceProviderDescriptor.Kind) -> some View {
+        let selected = selectedProviderChoice(kind)
+        let groups = providerChoiceGroups(kind)
+        // Picks wait for Hermes' own answer (#1533), and one at a time.
+        let disabled = service.answered != true || service.isLoading || savingField != nil
+        return ConduitSettingsSection(title: providerPageTitle(kind), symbol: kind == .stt ? "waveform" : "speaker.wave.3", tint: kind == .stt ? .conduitAura : .conduitAccent) {
+            ForEach(groups, id: \.title) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: group.title)
+                        .scaledFont(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(group.choices) { choice in
+                        Button {
+                            chooseProvider(choice.id, kind: kind)
+                        } label: {
+                            HStack(alignment: .center, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: choice.title)
+                                        .scaledFont(.subheadline)
+                                        .foregroundStyle(.primary)
+                                    if let detail = choice.detail {
+                                        Text(verbatim: detail)
+                                            .scaledFont(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                if choice.id == selected {
+                                    Image(systemName: "checkmark")
+                                        .scaledFont(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.conduitAccent)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(disabled)
+                        .accessibilityAddTraits(choice.id == selected ? .isSelected : [])
+                        .accessibilityIdentifier("voice.\(kind.rawValue).choice.\(choice.id)")
+                    }
+                }
+            }
+            if service.answered != true, service.isChecking {
+                ProgressView(AppLocalization.string("Loading profile voice settings…"))
+                    .scaledFont(.footnote)
+            }
+        }
+    }
+
+    /// The chosen provider's own settings: its model, voice, key, address.
+    @ViewBuilder
+    private func providerSetupSection(_ kind: VoiceProviderDescriptor.Kind) -> some View {
+        let choice = selectedProviderChoice(kind)
+        if kind == .tts, choice == Self.compatibleProviderID || voiceServerDraft != nil {
+            compatibleServiceSection
+        } else {
+            let providers = kind == .stt ? service.snapshot.sttProviders : service.snapshot.ttsProviders
+            ConduitSettingsSection(title: providerChoiceTitle(kind), symbol: "slider.horizontal.3", tint: kind == .stt ? .conduitAura : .conduitAccent) {
+                if kind == .stt, transcriptionMode == .appleOnDevice {
+                    appleOnDeviceDetail
+                } else if kind == .tts, resolvedSpeechOutput == .onDevice {
+                    iPhoneVoiceDetail
+                } else if kind == .tts, resolvedSpeechOutput == .speechServer {
+                    SpeechServerVoiceSettingsView(service: service)
+                } else if kind == .stt, transcriptionMode == .speechServer {
+                    SpeechServerSettingsView(service: service)
+                } else if let selected = providers.first(where: { $0.descriptor.id == selectedProvider(kind) }) {
+                    providerDetail(selected)
+                } else if service.snapshot.capability.isGatewayConnected {
+                    Text(kind == .stt
+                         ? AppLocalization.string("No transcription providers were discovered for this Hermes profile.", table: .voice)
+                         : AppLocalization.string("No speech providers were discovered for this Hermes profile.", table: .voice))
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if kind == .stt, transcriptionMode == .hermes {
+                    liveTranscriptionToggle
+                }
             }
         }
     }
@@ -950,58 +1214,59 @@ struct VoiceSettingsView: View {
         }
     }
 
-    static let sttSectionID = "voice.provider.stt"
-    static let ttsSectionID = "voice.provider.tts"
-
-    /// Classic voice on servers the user runs: their own speech server for
-    /// recognition and an OpenAI-compatible voice server (Chatterbox) for
-    /// replies. Both settings live under Advanced; this card picks them
-    /// and opens the section to finish setup.
-    @ViewBuilder
-    private var privateVoiceSection: some View {
-        if service.isLoading || service.snapshot.capability.isGatewayConnected {
-            ConduitSettingsSection(title: AppLocalization.string("Private voice", table: .voice), symbol: "lock.shield", tint: .conduitAura) {
-                Text(AppLocalization.string("Keep your voice on machines you run. Hermes still does the work.", table: .voice))
-                    .scaledFont(.footnote)
-                    .foregroundStyle(.secondary)
-                privateVoiceRow(
-                    title: AppLocalization.string("Your speech server", table: .voice),
-                    detail: AppLocalization.string("Understands what you say. For example, the speech-to-speech server Hermes Live Voice runs.", table: .voice),
-                    inUse: transcriptionMode == .speechServer,
-                    chosen: transcriptionMode == .speechServer,
-                    available: true,
-                    identifier: "voice.private.speechServer"
-                ) { usePrivateProvider(Self.speechServerProviderID, kind: .stt) }
-                privateVoiceRow(
-                    title: AppLocalization.string("Your voice server", table: .voice),
-                    detail: AppLocalization.string("Speaks the replies. Any OpenAI-compatible speech server, such as Chatterbox.", table: .voice),
-                    inUse: usesOwnVoiceServer,
-                    chosen: service.snapshot.selectedTTSProvider == Self.openAITTSProviderID,
-                    available: service.snapshot.ttsProviders.contains { $0.descriptor.id == Self.openAITTSProviderID },
-                    identifier: "voice.private.voiceServer"
-                ) { useVoiceServer() }
-                if voiceServerDraft != nil { voiceServerAddressField }
-                privateVoiceRow(
-                    title: AppLocalization.string("Your speech server speaks too", table: .voice),
-                    detail: AppLocalization.string("Replies in your speech server's own voice, so one server listens and speaks. Needs plugin 0.42 or later.", table: .voice),
-                    inUse: resolvedSpeechOutput == .speechServer,
-                    chosen: resolvedSpeechOutput == .speechServer,
-                    available: true,
-                    identifier: "voice.private.speechServerVoice"
-                ) { usePrivateProvider(Self.speechServerVoiceProviderID, kind: .tts) }
-            }
+    private func chooseProvider(_ id: String, kind: VoiceProviderDescriptor.Kind) {
+        guard savingField == nil, id != selectedProviderChoice(kind) else { return }
+        withAnimation(.snappy) { voiceServerDraft = nil }
+        if kind == .tts, id == Self.compatibleProviderID {
+            useCompatibleService()
+        } else if kind == .tts, id == Self.openAITTSProviderID, Self.isOwnVoiceServer(savedBaseURL) {
+            useOpenAIsOwnServer()
+        } else {
+            selectProvider(id, kind: kind)
         }
     }
 
-    static let openAITTSProviderID = "openai"
+    // MARK: OpenAI-compatible service
 
-    /// OpenAI speech pointed at a server other than OpenAI's, as saved on
-    /// Hermes (not an unsaved draft). The managed Nous row shares the
-    /// tts.openai section but is the gateway's own voice, so it never counts.
-    private var usesOwnVoiceServer: Bool {
-        resolvedSpeechOutput == .hermes
-            && service.snapshot.selectedTTSProvider == Self.openAITTSProviderID
-            && Self.isOwnVoiceServer(service.snapshot.values["tts.openai.base_url"] ?? "")
+    static let openAITTSProviderID = "openai"
+    /// Speaks with's OpenAI-compatible service: Hermes' OpenAI speech
+    /// pointed at another server (tts.openai.base_url). Not a provider of
+    /// Hermes' own.
+    static let compatibleProviderID = "conduit_openai_compatible"
+
+    /// A service the OpenAI-compatible card can fill in: its address and
+    /// the rate it streams speech at, when that isn't OpenAI's 24 kHz.
+    struct CompatibleVoicePreset: Equatable {
+        let id: String
+        let name: String
+        let host: String
+        let address: String
+        let sampleRate: String?
+    }
+
+    /// fish.audio streams `pcm` at 44.1 kHz and doesn't say so in the
+    /// response, so Hermes, which assumes OpenAI's 24 kHz, has to be told.
+    static let compatiblePresets = [
+        CompatibleVoicePreset(id: "fish", name: "fish.audio", host: "api.fish.audio", address: "https://api.fish.audio/compat/v1", sampleRate: "44100")
+    ]
+
+    static let otherPresetID = "other"
+
+    /// The preset whose host the address names.
+    static func compatiblePreset(forAddress address: String) -> CompatibleVoicePreset? {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let withScheme = trimmed.contains("://") ? trimmed : "https://" + trimmed
+        guard let host = URL(string: withScheme)?.host?.lowercased() else { return nil }
+        return compatiblePresets.first { host == $0.host }
+    }
+
+    private func compatiblePreset(forAddress address: String) -> CompatibleVoicePreset? {
+        Self.compatiblePreset(forAddress: address)
+    }
+
+    /// The OpenAI section's saved address, as Hermes last said.
+    private var savedBaseURL: String {
+        service.snapshot.values["tts.openai.base_url"] ?? ""
     }
 
     /// A Base URL that isn't empty and isn't OpenAI's own API.
@@ -1014,38 +1279,103 @@ struct VoiceSettingsView: View {
         return !host.isEmpty && host != "api.openai.com"
     }
 
-    /// OpenAI speech is only picked once a private Base URL is saved, so
+    /// OpenAI speech is only picked once a service's address is saved, so
     /// no reply is ever sent to OpenAI's cloud on the way to setting it up.
     /// Without one, the card asks for the address first.
-    private func useVoiceServer() {
-        guard savingField == nil else { return }
-        let chosen = service.snapshot.selectedTTSProvider == Self.openAITTSProviderID
-        if chosen || Self.isOwnVoiceServer(service.snapshot.values["tts.openai.base_url"] ?? "") {
-            usePrivateProvider(Self.openAITTSProviderID, kind: .tts)
+    private func useCompatibleService() {
+        if Self.isOwnVoiceServer(savedBaseURL) {
+            selectProvider(Self.openAITTSProviderID, kind: .tts)
         } else {
-            withAnimation(.snappy) { voiceServerDraft = voiceServerDraft ?? "" }
+            withAnimation(.snappy) { voiceServerDraft = "" }
         }
     }
 
-    private var voiceServerAddressField: some View {
+    /// OpenAI itself, after a service had its address: the address and its
+    /// sample rate come out first, so replies go to OpenAI's own API.
+    private func useOpenAIsOwnServer() {
+        savingField = "tts.provider"
+        Task { @MainActor in
+            for key in ["tts.openai.base_url", "tts.openai.pcm_sample_rate"] where !(service.snapshot.values[key] ?? "").isEmpty {
+                guard await service.save(value: "", for: key) else {
+                    savingField = nil
+                    return
+                }
+                values[key] = nil
+            }
+            savingField = nil
+            selectProvider(Self.openAITTSProviderID, kind: .tts)
+        }
+    }
+
+    private var compatibleServiceSection: some View {
+        let inUse = selectedProviderChoice(.tts) == Self.compatibleProviderID
+        let presetID = compatiblePresetChoice
+            ?? compatiblePreset(forAddress: inUse ? savedBaseURL : (voiceServerDraft ?? ""))?.id
+            ?? Self.otherPresetID
+        let preset = Self.compatiblePresets.first { $0.id == presetID }
+        return ConduitSettingsSection(title: AppLocalization.string("OpenAI-compatible service", table: .voice), symbol: "server.rack", tint: .conduitAccent) {
+            ConduitMenuPicker(
+                value: presetID,
+                choices: Self.compatiblePresets.map { (id: $0.id, title: $0.name) }
+                    + [(id: Self.otherPresetID, title: AppLocalization.string("Other"))],
+                onSelect: { pickCompatiblePreset($0, inUse: inUse) }
+            ) {
+                Text(AppLocalization.string("Service", table: .voice)).foregroundStyle(.secondary)
+            }
+            .disabled(savingField != nil)
+            .accessibilityIdentifier("voice.compatible.service")
+            if inUse {
+                compatibleServiceFields(preset: preset)
+            } else {
+                compatibleAddressField
+            }
+        }
+    }
+
+    private func pickCompatiblePreset(_ id: String, inUse: Bool) {
+        compatiblePresetChoice = id
+        guard let preset = Self.compatiblePresets.first(where: { $0.id == id }) else { return }
+        if inUse {
+            Task { @MainActor in await applyCompatiblePreset(preset) }
+        } else {
+            voiceServerDraft = preset.address
+            voiceServerSaveError = nil
+        }
+    }
+
+    /// Saves a preset's address and sample rate over the saved ones.
+    private func applyCompatiblePreset(_ preset: CompatibleVoicePreset) async {
+        savingField = "tts.openai.base_url"
+        defer { savingField = nil }
+        guard await service.save(value: preset.address, for: "tts.openai.base_url") else { return }
+        values["tts.openai.base_url"] = service.snapshot.values["tts.openai.base_url"]
+        if let rate = preset.sampleRate {
+            _ = await service.save(value: rate, for: "tts.openai.pcm_sample_rate")
+            values["tts.openai.pcm_sample_rate"] = service.snapshot.values["tts.openai.pcm_sample_rate"]
+        }
+    }
+
+    /// Before OpenAI speech is picked: the service's address, saved first.
+    private var compatibleAddressField: some View {
         let draft = (voiceServerDraft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 8) {
-            TextField(AppLocalization.string("Voice server address", table: .voice), text: Binding(
+            TextField(AppLocalization.string("Address"), text: Binding(
                 get: { voiceServerDraft ?? "" },
                 set: {
                     voiceServerDraft = $0
                     voiceServerSaveError = nil
                 }
-            ), prompt: Text(verbatim: "http://192.168.1.20:4123/v1"))
+            ), prompt: Text(verbatim: "https://api.fish.audio/compat/v1"))
                 .textContentType(.URL)
                 .keyboardType(.URL)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+                .textFieldStyle(.roundedBorder)
                 .submitLabel(.done)
                 .onSubmit { saveVoiceServerAddress() }
-                .accessibilityIdentifier("voice.private.voiceServer.address")
+                .accessibilityIdentifier("voice.compatible.address")
             if !draft.isEmpty, !Self.isOwnVoiceServer(draft) {
-                Text(AppLocalization.string("Enter your own server's address, not OpenAI's.", table: .voice))
+                Text(AppLocalization.string("For OpenAI itself, pick OpenAI under On Hermes.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.orange)
             } else if let voiceServerSaveError {
@@ -1053,10 +1383,15 @@ struct VoiceSettingsView: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(AppLocalization.string("Where the service answers, usually ending in /v1. Then add its key and the voice to use.", table: .voice))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
             }
             HStack {
                 Button(AppLocalization.string("Cancel"), role: .cancel) {
                     voiceServerSaveError = nil
+                    compatiblePresetChoice = nil
                     withAnimation(.snappy) { voiceServerDraft = nil }
                 }
                 .disabled(savingField != nil)
@@ -1067,14 +1402,14 @@ struct VoiceSettingsView: View {
                 .accessibilityLabel(Text(AppLocalization.string("Save and use", table: .voice)))
                 .buttonStyle(.borderedProminent)
                 .disabled(savingField != nil || !Self.isOwnVoiceServer(draft))
-                .accessibilityIdentifier("voice.private.voiceServer.save")
+                .accessibilityIdentifier("voice.compatible.save")
             }
         }
     }
 
-    /// Saves the address, then picks OpenAI speech and opens its section
-    /// for the key. A failed save keeps the field, with Hermes' error under
-    /// it.
+    /// Saves the address (and a known service's sample rate), then picks
+    /// OpenAI speech so its key and voice can be set. A failed save keeps
+    /// the field, with Hermes' error under it.
     private func saveVoiceServerAddress() {
         let address = (voiceServerDraft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard savingField == nil, Self.isOwnVoiceServer(address) else { return }
@@ -1084,78 +1419,135 @@ struct VoiceSettingsView: View {
             voiceServerSaveError = nil
             let saved = await service.save(value: address, for: key)
             values[key] = service.snapshot.values[key]
-            savingField = nil
             guard saved, Self.isOwnVoiceServer(service.snapshot.values[key] ?? "") else {
+                savingField = nil
                 voiceServerSaveError = service.errorMessage ?? AppLocalization.string("Could not save \(key).")
                 return
             }
+            if let rate = compatiblePreset(forAddress: address)?.sampleRate {
+                _ = await service.save(value: rate, for: "tts.openai.pcm_sample_rate")
+                values["tts.openai.pcm_sample_rate"] = service.snapshot.values["tts.openai.pcm_sample_rate"]
+            }
+            savingField = nil
             voiceServerDraft = nil
-            usePrivateProvider(Self.openAITTSProviderID, kind: .tts)
+            selectProvider(Self.openAITTSProviderID, kind: .tts)
         }
     }
 
-    private func privateVoiceRow(
-        title: String, detail: String, inUse: Bool, chosen: Bool, available: Bool, identifier: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        // Once picked, the button leads to the rest of setup (for the voice
-        // server, its Base URL) rather than offering to pick it again.
-        let picks = !(chosen || inUse)
-        let buttonTitle = picks ? AppLocalization.string("Use") : AppLocalization.string("Set up")
-        // At accessibility text sizes the button goes under the text so
-        // neither is squeezed.
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-        return layout {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title).scaledFont(.subheadline.weight(.semibold))
-                Text(verbatim: detail)
+    /// The fields Hermes reads for the service, in tts.openai.
+    static let compatibleFields = [
+        VoiceTypedField(key: "tts.openai.base_url", label: AppLocalization.string("Address"), help: AppLocalization.string("Where the service answers, usually ending in /v1.", table: .voice), kind: .text, defaultValue: ""),
+        VoiceTypedField(key: "tts.openai.voice", label: AppLocalization.string("Voice ID", table: .voice), help: AppLocalization.string("The service's ID for the voice to speak with. Without one, Hermes asks for OpenAI's alloy.", table: .voice), kind: .text, defaultValue: ""),
+        VoiceTypedField(key: "tts.openai.model", label: AppLocalization.string("Model"), help: AppLocalization.string("Leave blank for the service's default.", table: .voice), kind: .text, defaultValue: "")
+    ]
+
+    /// Sample rates a service may stream at; blank leaves it to Hermes
+    /// (24 kHz, or what the service says).
+    static let compatibleSampleRates = ["", "16000", "22050", "24000", "44100", "48000"]
+
+    static func sampleRateTitle(_ rate: String) -> String {
+        guard let hertz = Double(rate) else { return AppLocalization.string("Automatic") }
+        let kilohertz = hertz / 1000
+        let number = kilohertz.rounded() == kilohertz ? String(Int(kilohertz)) : String(kilohertz)
+        return "\(number) kHz"
+    }
+
+    @ViewBuilder
+    private func compatibleServiceFields(preset: CompatibleVoicePreset?) -> some View {
+        ForEach(Self.compatibleFields) { field in
+            VoiceProviderFieldEditor(
+                field: field,
+                value: Binding(
+                    get: { values[field.key] ?? service.snapshot.values[field.key] ?? field.defaultValue },
+                    set: { values[field.key] = $0 }
+                ),
+                isSaving: savingField == field.key,
+                ready: service.answered == true,
+                save: { value in await save(value: value, field: field) }
+            )
+        }
+        compatibleKeyRow
+        VStack(alignment: .leading, spacing: 4) {
+            let rate = values["tts.openai.pcm_sample_rate"] ?? service.snapshot.values["tts.openai.pcm_sample_rate"] ?? ""
+            ConduitMenuPicker(
+                value: Self.compatibleSampleRates.contains(rate) ? rate : "",
+                choices: Self.compatibleSampleRates.map { (id: $0, title: Self.sampleRateTitle($0)) },
+                onSelect: { picked in
+                    guard picked != rate else { return }
+                    values["tts.openai.pcm_sample_rate"] = picked
+                    Task { @MainActor in
+                        savingField = "tts.openai.pcm_sample_rate"
+                        _ = await service.save(value: picked, for: "tts.openai.pcm_sample_rate")
+                        values["tts.openai.pcm_sample_rate"] = service.snapshot.values["tts.openai.pcm_sample_rate"] ?? ""
+                        savingField = nil
+                    }
+                }
+            ) {
+                Text(AppLocalization.string("Sample rate", table: .voice)).foregroundStyle(.secondary)
+            }
+            .disabled(service.answered != true || savingField != nil)
+            .accessibilityIdentifier("voice.compatible.sampleRate")
+            Text(AppLocalization.string("The rate the service streams speech at. If replies sound slow and deep, or fast and high, it doesn't match.", table: .voice))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+        }
+        if preset?.id == "fish" {
+            Text(AppLocalization.string("Your voice's ID is on its page on fish.audio. Your key is under API Keys there.", table: .voice))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The service's own key, kept in tts.openai.api_key on the Hermes
+    /// host, so the profile's OpenAI key stays OpenAI's.
+    private var compatibleKeyRow: some View {
+        let isSet = compatibleKeySaved || !(service.snapshot.values["tts.openai.api_key"] ?? "").isEmpty
+        let key = "tts.openai.api_key"
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(AppLocalization.string("API key"))
+                Spacer(minLength: 8)
+                Text(isSet ? AppLocalization.string("Set") : AppLocalization.string("Not set"))
+                    .foregroundStyle(isSet ? Color.green : Color.secondary)
+            }
+            .scaledFont(.subheadline)
+            SecureField(isSet ? AppLocalization.string("Replace key", table: .voice) : AppLocalization.string("Paste the service's key", table: .voice), text: $compatibleKeyDraft)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("voice.compatible.key")
+            HStack {
+                Text(AppLocalization.string("Used only for this service. A key your OpenAI speech uses stays as it is.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if inUse {
-                    Label(AppLocalization.string("In use"), systemImage: "checkmark.circle.fill")
-                        .scaledFont(.caption)
-                        .foregroundStyle(.green)
+                Spacer(minLength: 8)
+                if isSet, compatibleKeyDraft.isEmpty {
+                    Button(AppLocalization.string("Remove key"), role: .destructive) {
+                        Task { @MainActor in
+                            savingField = key
+                            if await service.save(value: "", for: key) { compatibleKeySaved = false }
+                            savingField = nil
+                        }
+                    }
+                    .scaledFont(.caption.weight(.semibold))
+                    .disabled(service.answered != true || savingField != nil)
+                } else {
+                    Button(savingField == key ? AppLocalization.string("Saving…") : AppLocalization.string("Save")) {
+                        let typed = compatibleKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Task { @MainActor in
+                            savingField = key
+                            if await service.save(value: typed, for: key) {
+                                compatibleKeySaved = true
+                                compatibleKeyDraft = ""
+                            }
+                            savingField = nil
+                        }
+                    }
+                    .scaledFont(.caption.weight(.semibold))
+                    .disabled(service.answered != true || savingField != nil || compatibleKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
-            Button(action: action) { Text(verbatim: buttonTitle) }
-                .buttonStyle(.bordered)
-                // Picking waits for Hermes' answer, as the pickers do: what
-                // it compares with may be the kept answer (#1533).
-                .disabled(service.isLoading || savingField != nil || !available || (picks && service.answered != true))
-                .accessibilityLabel(Text(verbatim: "\(buttonTitle), \(title)"))
-                .accessibilityIdentifier(identifier)
         }
-        .accessibilityElement(children: .contain)
-    }
-
-    /// Picks the provider when it isn't already, then opens its section
-    /// under Advanced, where its address and key are set. A failed pick
-    /// stays put: its error shows in Set up voice, just above the card.
-    private func usePrivateProvider(_ provider: String, kind: VoiceProviderDescriptor.Kind) {
-        // One pick at a time; the buttons are also disabled while saving.
-        guard savingField == nil else { return }
-        let providers = kind == .stt ? service.snapshot.sttProviders : service.snapshot.ttsProviders
-        let selectable = provider == Self.speechServerProviderID || provider == Self.speechServerVoiceProviderID
-            || providers.contains { $0.descriptor.id == provider }
-        if selectable, provider != selectedProviderChoice(kind) {
-            guard service.answered == true else { return }
-            savingField = "\(kind.rawValue).provider"
-            Task { @MainActor in
-                await applyProvider(provider, kind: kind)
-                if provider == selectedProviderChoice(kind) { openProviderSection(kind) }
-            }
-        } else {
-            openProviderSection(kind)
-        }
-    }
-
-    private func openProviderSection(_ kind: VoiceProviderDescriptor.Kind) {
-        withAnimation(.snappy) { advancedExpanded = true }
-        scrollTarget = kind == .stt ? Self.sttSectionID : Self.ttsSectionID
     }
 
     /// Keys each live mode reads on the Hermes host, in the host's order.
@@ -1170,98 +1562,6 @@ struct VoiceSettingsView: View {
         if service.isLoading || service.snapshot.capability.isGatewayConnected {
             VoiceAPIKeySection(service: service, keys: keys, note: note)
         }
-    }
-
-    // MARK: Advanced
-
-    /// Collapsed by default and remembered on this device. Opens by itself
-    /// when a Classic setup step needs a fix that lives in here.
-    @ViewBuilder
-    private var advancedSection: some View {
-        Button {
-            withAnimation(.snappy) {
-                if advancedShown {
-                    advancedExpanded = false
-                    advancedOpenedForSearch = false
-                } else {
-                    advancedExpanded = true
-                }
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    Label {
-                        Text(AppLocalization.string("Advanced"))
-                            .foregroundStyle(.primary)
-                    } icon: {
-                        Image(systemName: "slider.horizontal.3")
-                            .foregroundStyle(Color.conduitAccent)
-                            .accessibilityHidden(true)
-                    }
-                    .scaledFont(.callout.weight(.semibold))
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .scaledFont(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(advancedShown ? 90 : 0))
-                        .accessibilityHidden(true)
-                }
-                if !advancedShown {
-                    Text("Speech providers, voice models, spoken phrases and experimental options.")
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .settingsCard()
-        .accessibilityValue(Text(advancedShown ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")))
-        .accessibilityIdentifier("voice.advancedToggle")
-        if advancedShown {
-            if voiceMode != .classic, let liveStyle {
-                LiveVoiceStyleSettingsSection(model: liveStyle)
-            }
-            spokenControlsSection
-            if voiceMode == .classic {
-                // The settings shown stay while Hermes is asked again (#1533).
-                if service.snapshot.capability.isGatewayConnected {
-                    providerSection(title: AppLocalization.string("Speech to text", table: .voice), symbol: "waveform", kind: .stt, providers: service.snapshot.sttProviders)
-                        .id(Self.sttSectionID)
-                    assistantSpeechSection
-                    credentialsSection
-                } else if service.isLoading {
-                    ProgressView("Loading profile voice settings…")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4)
-                }
-                if let voiceReplies {
-                    VoiceReplyModelSettingsSection(settings: voiceReplies, pageIsChecking: service.isLoading)
-                }
-            } else if service.snapshot.capability.isGatewayConnected {
-                // A live mode speaks its own replies; Read Aloud still
-                // speaks with this voice.
-                assistantSpeechSection
-            }
-            if let voiceJobs {
-                VoiceJobModelSettingsSection(settings: voiceJobs)
-            }
-            speakerAndCallScreenSection
-        }
-    }
-
-    private var assistantSpeechSection: some View {
-        providerSection(title: AppLocalization.string("Assistant speech", table: .voice), symbol: "speaker.wave.3", kind: .tts, providers: service.snapshot.ttsProviders)
-            .id(Self.ttsSectionID)
-    }
-
-    /// A Classic step the provider sections below fix.
-    private var classicSpeechNeedsAttention: Bool {
-        guard voiceEnabled, voiceMode == .classic, service.answered == true else { return false }
-        return !supportsSelectedTranscription || !supportsSelectedSpeech
     }
 
     private var supportsSelectedSpeech: Bool {
@@ -1324,71 +1624,9 @@ struct VoiceSettingsView: View {
         return [appSetting] + ChatVoiceButtonAction.offered.map { (id: Optional($0), title: $0.title) }
     }
 
-    private var conversationSection: some View {
-        ConduitSettingsSection(title: AppLocalization.string("Conversation"), symbol: "bubble.left.and.bubble.right", tint: .conduitAccent) {
-            if let pushToTalk {
-                Toggle("Push to talk", isOn: Binding(
-                    get: { pushToTalkEnabled },
-                    set: { requested in
-                        let previous = pushToTalkEnabled
-                        pushToTalkEnabled = requested
-                        if !pushToTalk.setEnabled(requested) {
-                            pushToTalkEnabled = previous
-                        }
-                    }
-                ))
-                .onChange(of: pushToTalk.enabled) { _, newValue in pushToTalkEnabled = newValue }
-                .accessibilityHint("In Classic voice, hold the microphone button to speak and let go to send.")
-                Text("Classic voice: hold the microphone button while you speak and let go to send, so pauses never end your turn. Slide away before letting go to cancel. Pressing while Hermes speaks stops the reply. CarPlay, calls from Hermes and a locked phone stay hands-free.")
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Toggle("Continuous Conversation", isOn: Binding(
-                get: { continuousConversation },
-                set: { requested in
-                    let previous = continuousConversation
-                    continuousConversation = requested
-                    Task {
-                        if !(await setContinuousConversation(requested)) {
-                            continuousConversation = previous
-                        }
-                    }
-                }
-            ))
-            .accessibilityHint("Automatically listens again after each response and keeps listening through silence. Turn off to start each listening turn manually.")
-            // With push to talk every turn starts on a press.
-            .disabled(pushToTalk != nil && pushToTalkEnabled)
-            Text(pushToTalk != nil && pushToTalkEnabled
-                ? AppLocalization.string("Not used while push to talk is on: each turn starts when you hold the button.", table: .voice)
-                : AppLocalization.string("When enabled, Conduit automatically listens again after each response and keeps listening through long silences until you pause the mic. When disabled, the session stays open and you start the next listening turn manually. This does not change Pause Mic, Interrupt, Close, or wake-word settings.", table: .voice))
-                .scaledFont(.caption)
-                .foregroundStyle(.secondary)
-            if let lockedListening {
-                Toggle("Keep listening when locked", isOn: Binding(
-                    get: { keepListeningWhenLocked },
-                    set: { requested in
-                        let previous = keepListeningWhenLocked
-                        keepListeningWhenLocked = requested
-                        if !lockedListening.setEnabled(requested) {
-                            keepListeningWhenLocked = previous
-                        }
-                    }
-                ))
-                .onChange(of: lockedListening.enabled) { _, newValue in keepListeningWhenLocked = newValue }
-                Text("A voice conversation that is already listening keeps going when you lock the phone or switch apps, so you can talk hands-free. While locked, Conduit always listens again after each response and keeps listening through silence. End it by saying a goodbye phrase or from the app. Uses more battery.")
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Toggle("Keep phone awake during voice conversations", isOn: $keepScreenAwake)
-            Text("The screen stays on while a voice conversation is open, including the live voice modes. When off, the phone locks on its usual timer: live voice calls keep going in the background, and a classic voice conversation does too with Keep Listening When Locked on. Applies to this device.")
-                .scaledFont(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    /// The experimental talk-over switch and the call orb, under Advanced.
-    private var speakerAndCallScreenSection: some View {
-        ConduitSettingsSection(title: AppLocalization.string("Speaker and call screen", table: .voice), symbol: "speaker.wave.2.circle", tint: .conduitAccent) {
+    /// How a voice conversation behaves on the call screen, in every mode.
+    private var callsSection: some View {
+        ConduitSettingsSection(title: AppLocalization.string("Calls", table: .voice), symbol: "phone.connection", tint: .conduitAccent) {
             if let speakerTalkOver {
                 Toggle("Talk over Hermes on the speaker", isOn: Binding(
                     get: { speakerTalkOverEnabled },
@@ -1402,6 +1640,10 @@ struct VoiceSettingsView: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
+            Toggle("Keep phone awake during voice conversations", isOn: $keepScreenAwake)
+            Text("The screen stays on while a voice conversation is open, including the live voice modes. When off, the phone locks on its usual timer: live voice calls keep going in the background, and a classic voice conversation does too with Keep Listening When Locked on. Applies to this device.")
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
             Toggle("Animate the call orb", isOn: $animateCallOrb)
                 .accessibilityIdentifier("voice.animateCallOrb")
                 .accessibilityHint("The orb on the live call screen moves with the call. Turn this off for a still orb that uses less battery. It also holds still while the phone is hot or Reduce Motion is on. Applies to this device.")
@@ -1446,80 +1688,21 @@ struct VoiceSettingsView: View {
         }
     }
 
-    /// The voice Read Aloud speaks with: the profile's Assistant speech,
-    /// which Classic voice speaks with too. Picked here in every voice
-    /// mode, so a live mode's user needn't switch to Classic to change it;
-    /// the voice itself, its model and its key stay under Assistant speech.
+    /// The voice Read Aloud reads with: Speaks with, the same page Classic
+    /// opens, so a live mode's user needn't switch to Classic to change it.
     @ViewBuilder
     private var readAloudVoice: some View {
         if service.snapshot.capability.isGatewayConnected {
-            ConduitMenuPicker(
-                value: selectedProviderChoice(.tts),
-                choices: providerChoices(kind: .tts, providers: service.snapshot.ttsProviders),
-                onSelect: { selectProvider($0, kind: .tts) }
-            ) {
-                Text(verbatim: AppLocalization.string("Speaking voice", table: .voice)).foregroundStyle(.secondary)
+            Button {
+                providerPage = .tts
+            } label: {
+                SettingsLinkRow(title: AppLocalization.string("Speaking voice", table: .voice), value: providerChoiceTitle(.tts))
             }
-            .disabled(service.answered != true || service.isLoading || savingField != nil)
+            .buttonStyle(.plain)
             .accessibilityIdentifier("voice.readAloudVoice")
-            Text(AppLocalization.string("Classic voice speaks with this voice too. Pick the voice itself, its model and its key under Assistant speech.", table: .voice))
+            Text(AppLocalization.string("Classic voice speaks with this voice too.", table: .voice))
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
-            Button(AppLocalization.string("Assistant speech", table: .voice)) {
-                openProviderSection(.tts)
-            }
-            .scaledFont(.subheadline.weight(.semibold))
-            .accessibilityIdentifier("voice.readAloudVoiceOptions")
-        }
-    }
-
-    @ViewBuilder
-    private func providerSection(
-        title: String,
-        symbol: String,
-        kind: VoiceProviderDescriptor.Kind,
-        providers: [VoiceProviderConfiguration]
-    ) -> some View {
-        let choices = providerChoices(kind: kind, providers: providers)
-        ConduitSettingsSection(title: title, symbol: symbol, tint: kind == .stt ? .conduitAura : .conduitAccent) {
-            if choices.isEmpty {
-                Text(kind == .stt
-                     ? AppLocalization.string("No transcription providers were discovered for this Hermes profile.", table: .voice)
-                     : AppLocalization.string("No speech providers were discovered for this Hermes profile.", table: .voice))
-                    .scaledFont(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                ConduitMenuPicker(
-                    value: selectedProviderChoice(kind),
-                    choices: choices,
-                    onSelect: { selectProvider($0, kind: kind) }
-                ) {
-                    Text("Provider").foregroundStyle(.secondary)
-                }
-                // Any save in flight, including a Private voice pick of the
-                // other kind, holds both pickers so picks never overlap. On
-                // a page opened on its kept answers, they wait for Hermes'
-                // own rows (#1533).
-                .disabled(service.answered != true || service.isLoading || savingField != nil)
-                .accessibilityHint(kind == .stt ? AppLocalization.string("Choose on-device Apple speech or a provider reported by Hermes", table: .voice) : AppLocalization.string("Provider options are reported by Hermes for this profile", table: .voice))
-
-                if kind == .stt, transcriptionMode == .appleOnDevice {
-                    appleOnDeviceDetail
-                } else if kind == .tts, resolvedSpeechOutput == .onDevice {
-                    iPhoneVoiceDetail
-                } else if kind == .tts, resolvedSpeechOutput == .speechServer {
-                    SpeechServerVoiceSettingsView(service: service)
-                } else if kind == .stt, transcriptionMode == .speechServer {
-                    SpeechServerSettingsView(service: service)
-                } else if let selected = providers.first(where: { $0.descriptor.id == selectedProvider(kind) }) {
-                    providerDetail(selected)
-                } else if let fallback = providers.first {
-                    providerDetail(fallback)
-                }
-                if kind == .stt, transcriptionMode == .hermes {
-                    liveTranscriptionToggle
-                }
-            }
         }
     }
 
@@ -1614,11 +1797,6 @@ struct VoiceSettingsView: View {
                 VoiceAPIKeyRow(service: service, keys: group.keys, note: group.note)
             }
         }
-        if descriptor.id == "openai", descriptor.kind == .tts {
-            Text(AppLocalization.string("Using your own OpenAI-compatible speech server, such as Chatterbox? Set its address in Base URL below. If the server doesn't check keys, any placeholder key works.", table: .voice))
-                .scaledFont(.caption)
-                .foregroundStyle(.secondary)
-        }
         if descriptor.id == "local", descriptor.kind == .stt {
             Label("Runs on the Hermes host using its local Whisper installation—not on this iPhone.", systemImage: "server.rack")
                 .scaledFont(.footnote)
@@ -1640,7 +1818,11 @@ struct VoiceSettingsView: View {
                 .foregroundStyle(.secondary)
         }
 
-        ForEach(provider.fields) { field in
+        // OpenAI's own speech leaves its address to the OpenAI-compatible
+        // service choice, the one place another server is set.
+        let ownServerKeys: Set<String> = descriptor.id == Self.openAITTSProviderID && descriptor.kind == .tts
+            ? ["tts.openai.base_url", "tts.openai.pcm_sample_rate"] : []
+        ForEach(provider.fields.filter { !ownServerKeys.contains($0.key) }) { field in
             VoiceProviderFieldEditor(
                 field: field,
                 value: Binding(
@@ -1654,40 +1836,6 @@ struct VoiceSettingsView: View {
                 save: { value in await save(value: value, field: field) }
             )
         }
-    }
-
-    /// Keys not already shown next to the selected providers above.
-    @ViewBuilder
-    private var credentialsSection: some View {
-        let shown = keysShownWithProviders
-        let others = service.snapshot.credentials.filter { !shown.contains($0.key) }
-        if service.snapshot.credentials.isEmpty || !others.isEmpty {
-            ConduitSettingsSection(title: AppLocalization.string("Credentials on Hermes", table: .voice), symbol: "key.fill", tint: .conduitAura) {
-                Text(AppLocalization.string("Keys stay on your Hermes host. Conduit only shows the masked key Hermes reports, never the whole key.", table: .voice))
-                    .scaledFont(.footnote)
-                    .foregroundStyle(.secondary)
-                if service.snapshot.credentials.isEmpty {
-                    Text(AppLocalization.string("Hermes didn’t report any voice keys for this profile.", table: .voice))
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(Self.keyGroups(others)) { group in
-                    VoiceAPIKeyRow(service: service, keys: group.keys)
-                }
-            }
-        }
-    }
-
-    /// Keys the provider sections show beside the provider they belong to.
-    private var keysShownWithProviders: Set<String> {
-        var keys = Set(providerKeys(.tts, service.snapshot.ttsProviders))
-        if transcriptionMode == .hermes { keys.formUnion(providerKeys(.stt, service.snapshot.sttProviders)) }
-        return keys
-    }
-
-    private func providerKeys(_ kind: VoiceProviderDescriptor.Kind, _ providers: [VoiceProviderConfiguration]) -> [String] {
-        let provider = providers.first { $0.descriptor.id == selectedProvider(kind) } ?? providers.first
-        return Self.keyGroups(provider?.readiness?.requiredCredentials ?? []).flatMap(\.keys)
     }
 
     /// One row per key Hermes reads, with variables it reads in order kept
@@ -1794,7 +1942,14 @@ struct VoiceSettingsView: View {
             switch resolvedSpeechOutput {
             case .onDevice: return Self.iPhoneVoiceProviderID
             case .speechServer: return Self.speechServerVoiceProviderID
-            case .hermes: return selectedProvider(kind)
+            case .hermes:
+                // OpenAI's provider aimed at another address is the
+                // OpenAI-compatible service choice.
+                let provider = selectedProvider(kind)
+                if provider == Self.openAITTSProviderID, Self.isOwnVoiceServer(savedBaseURL) {
+                    return Self.compatibleProviderID
+                }
+                return provider
             }
         }
         switch transcriptionMode {
@@ -1802,19 +1957,6 @@ struct VoiceSettingsView: View {
         case .speechServer: return Self.speechServerProviderID
         case .hermes: return selectedProvider(kind)
         }
-    }
-
-    private func providerChoices(
-        kind: VoiceProviderDescriptor.Kind,
-        providers: [VoiceProviderConfiguration]
-    ) -> [(id: String, title: String)] {
-        let hermes = providers.map { (id: $0.descriptor.id, title: $0.descriptor.displayName) }
-        guard kind == .stt else {
-            return [(id: Self.iPhoneVoiceProviderID, title: AppLocalization.string("On this iPhone", table: .voice))] + hermes
-                + [(id: Self.speechServerVoiceProviderID, title: AppLocalization.string("Your speech server", table: .voice))]
-        }
-        return [(id: Self.appleProviderID, title: AppLocalization.string("On this iPhone", table: .voice))] + hermes
-            + [(id: Self.speechServerProviderID, title: AppLocalization.string("Your speech server", table: .voice))]
     }
 
     private var supportsSelectedTranscription: Bool {

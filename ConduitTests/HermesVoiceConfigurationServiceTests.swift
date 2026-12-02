@@ -53,8 +53,39 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         XCTAssertEqual(snapshot.capability.unavailableReason, "The selected text-to-speech provider is not ready for this profile.")
     }
 
-    /// The Private voice row only treats the OpenAI voice as private when its
-    /// Base URL points somewhere other than OpenAI's own API.
+    /// An OpenAI-compatible service with its key in tts.openai.api_key
+    /// speaks, since Hermes reads that key before the env ones its
+    /// readiness row checks.
+    func testOpenAIKeyInConfigCountsAsReadySpeech() {
+        func snapshot(key: String?) -> VoiceConfigurationSnapshot {
+            var openai: [String: Any] = ["base_url": "https://api.fish.audio/compat/v1"]
+            if let key { openai["api_key"] = key }
+            return VoiceConfigurationParser.parse(
+                profile: "default", schema: nil,
+                config: ["stt": ["provider": "local"], "tts": ["provider": "openai", "openai": openai]],
+                sttReadiness: nil,
+                ttsReadiness: ["providers": [["tts_provider": "openai", "status": "needs_keys", "is_active": true]]],
+                environment: nil,
+                ttsToolsetConfigAvailable: true
+            )
+        }
+        XCTAssertTrue(snapshot(key: "sk-fish").capability.supportsSpeech)
+        XCTAssertFalse(snapshot(key: "  ").capability.supportsSpeech)
+        XCTAssertFalse(snapshot(key: nil).capability.supportsSpeech)
+    }
+
+    /// fish.audio's address fills in its 44.1 kHz rate; other hosts don't.
+    func testCompatiblePresetMatchesByHost() {
+        XCTAssertEqual(VoiceSettingsView.compatiblePreset(forAddress: "https://api.fish.audio/compat/v1")?.sampleRate, "44100")
+        XCTAssertEqual(VoiceSettingsView.compatiblePreset(forAddress: " api.fish.audio/compat/v1 ")?.id, "fish")
+        XCTAssertNil(VoiceSettingsView.compatiblePreset(forAddress: "https://fish.audio.example.com/v1"))
+        XCTAssertNil(VoiceSettingsView.compatiblePreset(forAddress: "http://192.168.1.20:4123/v1"))
+        XCTAssertEqual(VoiceSettingsView.sampleRateTitle("44100"), "44.1 kHz")
+        XCTAssertEqual(VoiceSettingsView.sampleRateTitle("24000"), "24 kHz")
+    }
+
+    /// The OpenAI-compatible service choice only counts a Base URL that
+    /// points somewhere other than OpenAI's own API.
     func testOwnVoiceServerExcludesOpenAIHost() {
         XCTAssertFalse(VoiceSettingsView.isOwnVoiceServer(""))
         XCTAssertFalse(VoiceSettingsView.isOwnVoiceServer("   "))

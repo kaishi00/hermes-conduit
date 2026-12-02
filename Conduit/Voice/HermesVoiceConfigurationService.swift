@@ -914,7 +914,13 @@ enum VoiceConfigurationParser {
         let stt = sttIDs.map { id in providerConfiguration(id: id, kind: .stt, readiness: readiness, credentials: credentials) }
         let tts = ttsIDs.map { id in providerConfiguration(id: id, kind: .tts, readiness: readiness, credentials: credentials) }
         let sttEnabled = nestedBool(config, "stt.enabled") ?? true
-        let selectedTTSReady = selectedProviderIsReady(tts, selectedID: selectedTTS)
+        // Hermes reads tts.openai.api_key before the OpenAI env keys, so an
+        // OpenAI-compatible service with its own key in the config speaks
+        // although the readiness row, which checks only the env, says it
+        // needs keys.
+        let ownOpenAIKey = selectedTTS == "openai"
+            && !(nestedString(config, "tts.openai.api_key") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let selectedTTSReady = ownOpenAIKey || selectedProviderIsReady(tts, selectedID: selectedTTS)
         // Hermes Desktop's dictation principle: once the profile config is
         // loaded, `stt.enabled != false` is the only capability gate. The
         // toolset readiness response is picker/diagnostic surface — its
