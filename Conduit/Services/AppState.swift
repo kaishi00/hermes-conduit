@@ -895,7 +895,7 @@ final class AppState: ObservableObject {
         get { shownRuntime.latestPreviewsFailedAt }
         set { shownRuntime.latestPreviewsFailedAt = newValue }
     }
-    var latestPreviewsFailureLogged: Bool {
+    var latestPreviewsFailureLogged: Set<String> {
         get { shownRuntime.latestPreviewsFailureLogged }
         set { shownRuntime.latestPreviewsFailureLogged = newValue }
     }

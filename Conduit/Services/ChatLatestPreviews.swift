@@ -19,8 +19,9 @@ struct ChatLatestPreviews: Equatable {
         var activity: TimeInterval?
         /// The user's own message (the list writes "You: …").
         var fromUser: Bool
-        /// Whitespace folded, at most 300 characters; empty when the host
-        /// had no shown message for the chat, or couldn't tell.
+        /// As the plugin sends it (whitespace folded, at most 300
+        /// characters, notifier#1240); empty when the host had no shown
+        /// message for the chat, or couldn't tell.
         var text: String
 
         /// Whether this answer still holds for the row as it's listed now.

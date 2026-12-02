@@ -1394,7 +1394,7 @@ pair's last reply on their own (see Bots Home) · CarPlay, the Watch and the
 widgets (not needed: no preview line) · text: no Settings caption or doc
 describes it
 
-**Desktop app:** has it (desktop#1035): the chat list's line under each title, every profile's rows included, and the bots sidebar's line under a bot's name (`desktop/src/renderer/src/components/ChatList.tsx`).
+**Desktop app:** has it (desktop#1035): the chat list's line under each title, every profile's rows included, and the bots sidebar's line under a bot's name (`desktop/src/renderer/src/components/ChatList.tsx`); a voice call's or job's row keeps the line voice gives it (its engine, the call it came from), where the phone's shows the newest message (desktop#1039).
 
 **Code**
 - The read and the answers: `Conduit/Services/ChatLatestPreviews.swift` (ChatLatestPreviews: needing, record, shown, values), `Conduit/Services/AppState+ChatPreviews.swift` (refreshLatestPreviewsIfNeeded from refreshLiveSessionStatuses in `Conduit/Services/AppState+ChatList.swift`, refreshBotChatLatestPreview, latestPreviewLine), held per dashboard in `Conduit/Services/DashboardRuntime.swift` (chatLatestPreviews)
