@@ -1307,13 +1307,13 @@ each voice setting lives (Eric, 2026-12-01: "it's convoluted enough that I
 don't understand all this", and the desktop didn't match).
 
 **Siblings:** the phone's Voice page (done, #3724) · Conduit for desktop's
-Voice page (follow-up: layout A there next) · Speaks with's
+Voice page (done, desktop#1046) · Speaks with's
 OpenAI-compatible service (fish.audio and other servers; done, #3724) ·
 Settings search (its index, done) · Read replies aloud (its voice row) ·
 the setup status Voice's start buttons and calls read (done: the same
 steps) · text: docs/VOICE_SETTINGS.md, docs/OWN_VOICE_SERVER.md (done)
 
-**Desktop app:** gap: Settings > Voice is one card (Read Aloud, the voice picker, the voice mode's settings, the wake phrase) in another order, with no Listens with or Speaks with page and no OpenAI-compatible service; layout A comes to it next (`desktop/src/renderer/src/components/VoiceModeSettings.tsx`).
+**Desktop app:** has it (desktop#1046): Voice mode, Read Aloud, Calls and the wake phrase in the phone's order; Classic's Listens with and Speaks with pages, Speaks with grouped On this computer, On Hermes, Your own service, with the OpenAI-compatible service and its fish.audio preset (`desktop/src/renderer/src/components/VoiceModeSettings.tsx`, and SpeaksWithSettings.tsx and VoiceCallsSettings.tsx beside it). Partly: On Hermes is one row with Hermes' providers in a picker under it, not a row per provider.
 
 **Code**
 - Page: `Conduit/Views/VoiceSettingsView.swift` (body, setupSection, setupStatus, classicSection, providerLinkRow, providerPageView, providerChoiceGroups, providerSetupSection, callsSection, readAloudVoice)
