@@ -12395,7 +12395,7 @@ Hermes)
 - Files, pages and pictures aren't in the demo (Artifacts lists links only), and the Bot's Screen, browser and computer control don't open.
 - The desktop layout needs about 1000 px; on a phone the site scales the whole window down.
 
-**Checked:** 2026-12-02, #XXXX with desktop PR and website PR (the demo added).
+**Checked:** 2026-12-02, #3726 with desktop#1049 (the demo added).
 
 ## Feature map rules
 
