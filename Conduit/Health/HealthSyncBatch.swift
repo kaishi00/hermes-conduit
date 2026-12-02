@@ -185,15 +185,17 @@ struct HealthBatch {
             current = emptyCopy()
         }
         for window in windows {
-            if current.itemCount + window.buckets.count > limit { flush() }
+            // A window with no buckets still counts as one, so a part of
+            // only empty windows can still be halved.
+            if current.splitWeight + max(1, window.buckets.count) > limit { flush() }
             current.windows.append(window)
         }
         for event in events {
-            if current.itemCount + 1 > limit { flush() }
+            if current.splitWeight + 1 > limit { flush() }
             current.events.append(event)
         }
         for id in deleted {
-            if current.itemCount + 1 > limit { flush() }
+            if current.splitWeight + 1 > limit { flush() }
             current.deleted.append(id)
         }
         flush()
@@ -203,7 +205,12 @@ struct HealthBatch {
     /// About half its items each, windows kept whole: two or more parts,
     /// or one when it is a single window or item and can't be split.
     func halves() -> [HealthBatch] {
-        split(limit: max(1, (itemCount + 1) / 2))
+        split(limit: max(1, (splitWeight + 1) / 2))
+    }
+
+    /// `itemCount`, with each empty window counted as one.
+    private var splitWeight: Int {
+        windows.reduce(0) { $0 + max(1, $1.buckets.count) } + events.count + deleted.count
     }
 
     private func emptyCopy() -> HealthBatch {
