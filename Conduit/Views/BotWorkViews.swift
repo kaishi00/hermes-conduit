@@ -117,9 +117,17 @@ enum BotWorkLook {
         case "ready", "done": return "checkmark"
         case "stopped": return "stop.fill"
         case "waiting": return "hourglass"
-        case "starting", "running": return "arrow.triangle.2.circlepath"
+        case "starting", "running": return workingSymbol
         default: return "circle"
         }
+    }
+
+    static let workingSymbol = "arrow.triangle.2.circlepath"
+
+    /// Whether the work is going on now, so its mark is the working orb
+    /// rather than a still symbol (an orb is a bot at work, Eric 2026-11-29).
+    static func drawsOrb(_ item: BotWorkItem) -> Bool {
+        symbol(item) == workingSymbol
     }
 
     /// A model's reply as the panel shows it: inline Markdown (bold, code,
@@ -222,9 +230,7 @@ struct ChatDeckWorkRow: View {
                         appState.openWorkstream(item, profile: profile, in: farDashboardID)
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: BotWorkLook.symbol(item))
-                                .foregroundStyle(BotWorkLook.tint(item))
-                                .accessibilityHidden(true)
+                            BotWorkGlyph(item: item, orbSize: 15, relativeTo: .footnote)
                             Text(verbatim: title)
                                 .lineLimit(1)
                         }
@@ -273,10 +279,8 @@ struct WorkstreamTitleLine: View {
             appState.openCoordinator(profile: profile)
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: BotWorkLook.symbol(item))
+                BotWorkGlyph(item: item, orbSize: 13, relativeTo: .caption2)
                     .scaledFont(.caption2.weight(.bold))
-                    .foregroundStyle(BotWorkLook.tint(item))
-                    .accessibilityHidden(true)
                 Text(text)
                     .scaledFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -1101,17 +1105,53 @@ struct BotWorkWhySheet: View {
 /// while it waits on the user. On the Work panel's rows and Bots Home's.
 struct BotWorkMark: View {
     let item: BotWorkItem
+    /// False while the screen holding it is hidden but kept (Bots Home
+    /// under a pushed chat): its orb draws its still frame then.
+    var moving = true
+    @Environment(\.v2Shell) private var shell
 
     var body: some View {
         let tint = BotWorkLook.tint(item)
         ZStack {
             Circle()
                 .fill(item.needsYou ? Color.orange : tint.opacity(0.16))
-            Image(systemName: BotWorkLook.symbol(item))
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(item.needsYou ? Color.black.opacity(0.85) : tint)
+            if BotWorkLook.drawsOrb(item) {
+                // A kept tab not showing holds the orb still, as Bots Home's pills do.
+                ConduitOrb(state: .working, displaySize: 18, moving: moving && shell.isTabActive)
+            } else {
+                Image(systemName: BotWorkLook.symbol(item))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(item.needsYou ? Color.black.opacity(0.85) : tint)
+            }
         }
         .frame(width: 30, height: 30)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A work line's small mark beside its words: the working orb while the
+/// work runs, else its state's symbol in its tint. The orb keeps to the
+/// text's size and holds still under Reduce Motion (ConduitOrb).
+struct BotWorkGlyph: View {
+    let item: BotWorkItem
+    @ScaledMetric private var orbSize: Double
+    @Environment(\.v2Shell) private var shell
+
+    init(item: BotWorkItem, orbSize: Double, relativeTo style: Font.TextStyle) {
+        self.item = item
+        _orbSize = ScaledMetric(wrappedValue: orbSize, relativeTo: style)
+    }
+
+    var body: some View {
+        Group {
+            if BotWorkLook.drawsOrb(item) {
+                ConduitOrb(state: .working, displaySize: orbSize, moving: shell.isTabActive)
+                    .frame(width: orbSize, height: orbSize)
+            } else {
+                Image(systemName: BotWorkLook.symbol(item))
+                    .foregroundStyle(BotWorkLook.tint(item))
+            }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -1700,10 +1740,8 @@ struct WorkstreamBar: View {
                     ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
                 layout {
                     HStack(spacing: 6) {
-                        Image(systemName: BotWorkLook.symbol(item))
+                        BotWorkGlyph(item: item, orbSize: 14, relativeTo: .footnote)
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(BotWorkLook.tint(item))
-                            .accessibilityHidden(true)
                         Text(item.needsYou ? AppLocalization.string("Needs you") : item.statusText)
                             .scaledFont(.footnote.weight(.semibold))
                             .foregroundStyle(item.needsYou ? Color.orange : Color.secondary)
@@ -1944,10 +1982,8 @@ struct WorkStartStatusLine: View {
             let detail = (item.doing ?? (item.result.isEmpty ? nil : String(BotWorkLook.rendered(item.result).characters)))?
                 .replacingOccurrences(of: "\n", with: " ")
             HStack(spacing: 5) {
-                Image(systemName: BotWorkLook.symbol(item))
+                BotWorkGlyph(item: item, orbSize: 14, relativeTo: .subheadline)
                     .scaledFont(.caption2.weight(.bold))
-                    .foregroundStyle(BotWorkLook.tint(item))
-                    .accessibilityHidden(true)
                 Text(detail.map { "\(item.statusText) · \($0)" } ?? item.statusText)
                     .scaledFont(.subheadline)
                     .foregroundStyle(.secondary)
@@ -1972,6 +2008,7 @@ struct BotWorkLinkCard: View {
     let profile: String
     let open: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.v2Shell) private var shell
 
     private var item: BotWorkItem? {
         work.snapshot(profile)?.items.first { $0.ref == link.ref }
@@ -1982,12 +2019,18 @@ struct BotWorkLinkCard: View {
         Button(action: open) {
             HStack(spacing: 12) {
                 let item = item
-                Image(systemName: item.map(BotWorkLook.symbol) ?? "arrow.triangle.branch")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(item.map(BotWorkLook.tint) ?? .conduitAccent)
-                    .frame(width: 30, height: 30)
-                    .background((item.map(BotWorkLook.tint) ?? .conduitAccent).opacity(0.16), in: Circle())
-                    .accessibilityHidden(true)
+                Group {
+                    if let item, BotWorkLook.drawsOrb(item) {
+                        ConduitOrb(state: .working, displaySize: 18, moving: shell.isTabActive)
+                    } else {
+                        Image(systemName: item.map(BotWorkLook.symbol) ?? "arrow.triangle.branch")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(item.map(BotWorkLook.tint) ?? .conduitAccent)
+                    }
+                }
+                .frame(width: 30, height: 30)
+                .background((item.map(BotWorkLook.tint) ?? .conduitAccent).opacity(0.16), in: Circle())
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(verbatim: link.ref)

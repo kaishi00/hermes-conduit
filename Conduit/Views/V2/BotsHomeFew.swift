@@ -313,6 +313,7 @@ struct BotsHomeWorkSection: View {
     /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
+    @Environment(\.v2Shell) private var shell
     private var appState: AppState { updates.appState }
 
     private var botName: String {
@@ -363,7 +364,7 @@ struct BotsHomeWorkSection: View {
 
     private func row(_ item: BotWorkItem) -> some View {
         HStack(spacing: 12) {
-            BotWorkMark(item: item)
+            BotWorkMark(item: item, moving: !shell.isRootCovered)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.shownTitle)
                     .scaledFont(.subheadline.weight(.semibold))
