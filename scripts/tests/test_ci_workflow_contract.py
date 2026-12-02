@@ -975,6 +975,11 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("-retry-tests-on-failure", ui)
         self.assertIn("one targeted retry", ui,
                       "UI smoke absorbs exactly one runner-level flake, visibly")
+        # A simulator lost before any UI test ran gets a new device for that
+        # retry, its destination sourced before the retry runs (#3718).
+        recover = ui.index('bash scripts/ci-recover-lost-runtime.sh "$UI_SMOKE_LOG"')
+        self.assertLess(recover, ui.index("lost-runtime-destination.env"))
+        self.assertLess(ui.index("lost-runtime-destination.env"), ui.index('"$RESULT_DIR/retry.xcresult"'))
 
     def test_smoke_steps_fail_closed_on_an_empty_selection(self):
         # With no -only-testing filter, xcodebuild runs the WHOLE suite.
