@@ -5545,7 +5545,7 @@ trycua's cua-driver.
 
 **Siblings:** the plugin's tool and its description (`conduit_user_computer`:
 computer_use's actions plus launch_app and a computer name; type and key in the
-background, delivery_mode and focus_app's raise_window to raise the window) and its results (the driver's verdict on each input action:
+background, delivery_mode and focus_app's raise_window, the bot's ways to ask for the window in front) and its results (the driver's verdict on each input action:
 effect, route, delivery, escalation, hint; a screenshot with numbered elements,
 and errors that tell the bot what to say: offline, which computer, denied,
 stopped, off) · the line each main-chat turn gets while a computer is online, naming it and the tool, not `computer_use` (`pc_control_tool.note`, notifier #1133) · the plugin's routes the desktop polls (`GET /pc/next`,
