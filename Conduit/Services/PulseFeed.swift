@@ -78,6 +78,10 @@ struct PulseCard: Equatable, Identifiable {
     let back: String
     /// When that Do it was tapped.
     let backActedAt: Date?
+    /// When Do it was last tapped on it (0.222.6), nil for never: the card
+    /// stays up, in progress, until it's done, put away or back (notifier
+    /// issue 1234).
+    var actedAt: Date?
     /// The morning brief it went out in (0.68.0): the brief's own card and
     /// the held cards it brought share it, and show together.
     let brief: String
@@ -140,6 +144,7 @@ struct PulseCard: Equatable, Identifiable {
         topic = object["topic"] as? String ?? ""
         back = object["back"] as? String ?? ""
         backActedAt = PulseJSON.date(object["back_acted_at"])
+        actedAt = PulseJSON.date(object["acted_at"])
         brief = object["brief"] as? String ?? ""
         dismissedAt = PulseJSON.date(object["dismissed_at"])
         restUntil = PulseJSON.date(object["rest_until"])
@@ -190,6 +195,34 @@ struct PulseCard: Equatable, Identifiable {
     /// it goes under Done and cleared.
     var isCleared: Bool {
         doneAt != nil || dismissedAt != nil || (isProposal && proposal?.isOpen != true)
+    }
+
+    /// Do it was tapped and it isn't done or put away yet: it stays on the
+    /// screen, dimmed and marked In progress (notifier issue 1234).
+    /// A card back after a Do it that stalled is new again from when it came
+    /// back (`createdAt`), so only a tap since then counts: Do it again
+    /// starts over.
+    var isInProgress: Bool {
+        guard let actedAt, !isCleared else { return false }
+        return createdAt.map { actedAt >= $0 } ?? true
+    }
+
+    /// The card as shown, with a Do it tapped here (`tapped`) the feed may
+    /// not have yet: the later of the two taps, but never one from before
+    /// the card came back as new.
+    func withTapHere(_ tapped: Date?) -> PulseCard {
+        guard let tapped, createdAt.map({ tapped >= $0 }) ?? true else { return self }
+        if let actedAt, actedAt >= tapped { return self }
+        var card = self
+        card.actedAt = tapped
+        return card
+    }
+
+    /// "In progress · Do it 5 min. ago", for an in-progress card.
+    func inProgressText(now: Date = Date()) -> String? {
+        guard isInProgress, let actedAt else { return nil }
+        let when = PulseLook.relativeFormatter().localizedString(for: actedAt, relativeTo: now)
+        return AppLocalization.string("In progress · Do it \(when)", table: .pulse)
     }
 
     /// Put away by Not now or Wrong time, and not done meanwhile. One Pulse

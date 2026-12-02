@@ -138,6 +138,20 @@ enum HermesUpdateState: Equatable {
     }
 }
 
+extension HermesUpdateState {
+    /// This install updates outside the dashboard, so Settings hides Check
+    /// for Updates and its caption. A check read again on opening the page
+    /// keeps `lastCheck`'s answer, so they don't flash in and out meanwhile
+    /// (#3759).
+    func updatedElsewhere(lastCheck: HermesUpdateCheck?) -> Bool {
+        switch self {
+        case .checked(let check): return check.updatedElsewhere != nil
+        case .checking: return lastCheck?.updatedElsewhere != nil
+        default: return false
+        }
+    }
+}
+
 enum HermesUpdateStep: Equatable {
     /// The request is on its way.
     case starting

@@ -216,6 +216,11 @@ struct V2PulsePage: View {
     /// Do it opened their chat but Pulse wasn't told; kept across refreshes
     /// until the card is done.
     @State private var untoldCards: Set<Int> = []
+    /// When Do it was last tapped here and Pulse took it: kept across reads,
+    /// so the card shows In progress from the tap even when a read began
+    /// before it, or the plugin doesn't say (before 0.222.6). Kept with the
+    /// card's `createdAt` then: a card back as new no longer takes it.
+    @State private var tappedHere: [Int: (at: Date, createdAt: Date?)] = [:]
     /// Suggestions Add or Undo was tapped on: they stay where they are while
     /// the page is up, to show how it went.
     @State private var keptCards: Set<Int> = []
@@ -349,6 +354,7 @@ struct V2PulsePage: View {
             pulseFilter = nil
             undo = nil
             untoldCards = []
+            tappedHere = [:]
         }
         .onChange(of: appState.pulseOpenRequest) { _, request in
             // Only the page on screen: one covered by a chat leaves it to the one pushed over it.
@@ -983,10 +989,13 @@ struct V2PulsePage: View {
                 }
                 lookBody(card)
                 sourceLink(card)
+                inProgressLabel(card)
                 whyNote(card)
                 actionRow(card)
             }
         }
+        // One in progress after Do it steps back, as a card does.
+        .opacity(card.isInProgress ? 0.7 : 1)
         .padding(.horizontal, 16)
         .padding(.top, 0)
         .padding(.bottom, last ? 12 : 4)
@@ -1185,6 +1194,16 @@ struct V2PulsePage: View {
         actingCard == card.id || finishingCards.contains(card.id) || ratingCards.contains(card.id)
     }
 
+    /// Do it was tapped and it isn't done yet (notifier issue 1234).
+    @ViewBuilder private func inProgressLabel(_ card: PulseCard) -> some View {
+        if let text = card.inProgressText() {
+            Label(text, systemImage: "hourglass")
+                .scaledFont(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     @ViewBuilder private func cardView(_ card: PulseCard) -> some View {
         // A card drawn from its pick (0.150.0) gets the Pulse frame: a short
         // headline, the drawing, and its actions as a bar along the bottom.
@@ -1221,6 +1240,7 @@ struct V2PulsePage: View {
             }
             sourceLink(card)
             whyNote(card)
+            inProgressLabel(card)
             actionRow(card)
             // Put away by Wrong time, its cleared label says so already, unless it got done meanwhile.
             if card.rating == "down", let reason = PulseDownReason(rawValue: card.reason),
@@ -1241,8 +1261,8 @@ struct V2PulsePage: View {
                 .strokeBorder(focusedCard == card.id ? Color.conduitAccent.opacity(0.8) : Color.white.opacity(0.14),
                               lineWidth: focusedCard == card.id ? 1.5 : 1)
         )
-        // A cleared card steps back.
-        .opacity(card.isCleared ? 0.7 : 1)
+        // A cleared card steps back, and one in progress after Do it.
+        .opacity(card.isCleared || card.isInProgress ? 0.7 : 1)
     }
 
     /// The Pulse frame (design D): what it's about and when, the pick's
@@ -1276,6 +1296,7 @@ struct V2PulsePage: View {
                     }
                     sourceLink(card)
                     whyNote(card)
+                    inProgressLabel(card)
                     if card.isCleared {
                         HStack(spacing: 8) {
                             clearedLabel(card)
@@ -1321,7 +1342,7 @@ struct V2PulsePage: View {
                               : PulseLookStyle.washes(look.body) ? style.tint.opacity(0.45) : Color.white.opacity(0.14),
                               lineWidth: focusedCard == card.id ? 1.5 : 1)
         )
-        .opacity(card.isCleared ? 0.7 : 1)
+        .opacity(card.isCleared || card.isInProgress ? 0.7 : 1)
     }
 
     /// The pick's headline in bold and its one more sentence under it (the
@@ -1959,7 +1980,16 @@ struct V2PulsePage: View {
             if tells {
                 do {
                     try await client.acted(card: card.id, chat: chat)
+                    guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.remove(card.id)
+                    // Never before the card came up on the host's clock, which may run ahead.
+                    let tapped = max(Date(), card.createdAt ?? .distantPast)
+                    tappedHere[card.id] = (tapped, card.createdAt)
+                    if let index = page?.cards.firstIndex(where: { $0.id == card.id }), let shown = page?.cards[index] {
+                        withAnimation(ConduitMotion.ease(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
+                            page?.cards[index] = shown.withTapHere(tapped)
+                        }
+                    }
                 } catch {
                     guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.insert(card.id)
@@ -2061,7 +2091,12 @@ struct V2PulsePage: View {
         do {
             let loaded = try await client.feed(proposals: appState.pulseSuggests, looks: appState.pulseLooks)
             guard appState.pulseDashboardID == dashboard else { return }
-            page = loaded
+            var shown = loaded
+            shown.cards = loaded.cards.map { card in
+                guard let tap = tappedHere[card.id], tap.createdAt == card.createdAt else { return card }
+                return card.withTapHere(tap.at)
+            }
+            page = shown
             if newCards == nil, isOnScreen(in: visit) {
                 newCards = Set(loaded.cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
             }

@@ -103,7 +103,7 @@ extension AppState {
     /// card handled on the screen.
     func pulseWidgetFeedChanged(_ page: PulseFeedPage) {
         let open = Dictionary(
-            page.cards.filter { $0.isRatable && !$0.isCleared && !$0.isHeld && !$0.isProposal }
+            page.cards.filter { $0.isRatable && !$0.isCleared && !$0.isHeld && !$0.isProposal && !$0.isInProgress }
                 .map { ($0.id, $0.createdAt?.timeIntervalSince1970 ?? 0) },
             uniquingKeysWith: { first, _ in first }
         )

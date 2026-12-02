@@ -93,15 +93,7 @@ struct HermesUpdateSection: View {
         }
     }
 
-    private var updatedElsewhere: Bool {
-        switch state {
-        case .checked(let check): return check.updatedElsewhere != nil
-        // A check read again on opening the page keeps the last one's answer,
-        // so Check for Updates doesn't flash in and out meanwhile.
-        case .checking: return lastCheck?.updatedElsewhere != nil
-        default: return false
-        }
-    }
+    private var updatedElsewhere: Bool { state.updatedElsewhere(lastCheck: lastCheck) }
 
     private var confirmMessage: String {
         var lines = [AppLocalization.string("Hermes pulls the new version and restarts. Chats and messaging channels pause until it's back.", table: .connection)]

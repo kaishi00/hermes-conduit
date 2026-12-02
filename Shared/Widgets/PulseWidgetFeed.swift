@@ -137,11 +137,14 @@ enum PulseWidgetFeed {
 
     /// Open follow-ups and report items, as the screen lists them: not done,
     /// put off or a suggestion, and not held for the morning brief; whole
-    /// reports and briefs are Hermes' own replies.
+    /// reports and briefs are Hermes' own replies. One in progress after a Do
+    /// it (PulseCard.isInProgress) is being handled, so the widget leaves it
+    /// to the screen (notifier issue 1234).
     static func isListed(_ card: [String: Any]) -> Bool {
         let kind = card["kind"] as? String ?? ""
         guard kind == "followup" || kind == "noticed" else { return false }
         guard number(card["done_at"]) == nil, number(card["dismissed_at"]) == nil else { return false }
+        if let acted = number(card["acted_at"]), acted >= number(card["created_at"]) ?? 0 { return false }
         let held = card["level"] as? String == "brief" && number(card["briefed_at"]) == nil
         return !held
     }
