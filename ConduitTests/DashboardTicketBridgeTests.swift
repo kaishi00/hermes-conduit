@@ -319,7 +319,9 @@ final class DashboardTicketBridgeTests: XCTestCase {
     func testLoginParkedBridgeDoesNotBurnPollWindow() async {
         let bridge = DashboardTicketBridge(
             baseURL: "http://127.0.0.1:1",
-            readinessPollAttempts: 30,
+            // A 30 s window per attempt, so the slow path (~90 s) stands far
+            // from the fast one even on a loaded runner.
+            readinessPollAttempts: 300,
             readinessPollInterval: .milliseconds(100)
         )
         bridge.simulateLandingForTesting(.loginPage)
@@ -334,11 +336,11 @@ final class DashboardTicketBridgeTests: XCTestCase {
             XCTFail("Expected DashboardTicketBridgeError.signInRequired, got \(error)")
         }
         let elapsed = Date().timeIntervalSince(started)
-        // Without the fast exit, three attempts would poll ~3s each plus
-        // sleeps (~9.7s). With it, the run is three ~350ms sleeps (~1.1s).
-        // The bound leaves room for a loaded CI runner and still catches the
-        // slow path.
-        XCTAssertLessThan(elapsed, 6.0, "Login-parked minting must skip the readiness poll window")
+        // Without the fast exit, three attempts would poll ~30s each plus
+        // sleeps (~91s). With it, the run is three ~350ms sleeps (~1.1s),
+        // which took 6.1s on a loaded runner (Nightly 2026-12-02), so the
+        // bound is 20s: room for a slow runner, nowhere near the slow path.
+        XCTAssertLessThan(elapsed, 20.0, "Login-parked minting must skip the readiness poll window")
         XCTAssertEqual(bridge.reloadCount, 2, "Both signInRequired retries must reload")
     }
 }
