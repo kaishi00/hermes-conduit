@@ -1744,6 +1744,10 @@ final class AppState: ObservableObject {
     /// a chat that couldn't be opened, or is no longer there. A chat opening
     /// fine afterwards takes it down (issue 3317).
     var chatOpenFailureShown: String?
+    /// The chat that open would have opened, by its ids, when the open
+    /// knew them: that chat landing by another way (a return to the app's
+    /// own reload) makes the failure old news too. Empty when unknown.
+    var chatOpenFailureSessionIDs: Set<String> = []
     /// The open chat's sync error, raised while a room covers the chat. A
     /// room's banner shows `errorMessage`, so a chat that fails to resume
     /// behind it (a return to the app) would put its error in the room

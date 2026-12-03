@@ -786,6 +786,12 @@ extension AppState {
                ) {
                 applyApprovalActivity(pendingApproval, authoritative: true)
             }
+            // The session authority's open approvals, as a resume lists them.
+            for payload in snapshot.promptApprovalPayloads {
+                if let approval = MessageNormalizer.approvalActivity(from: payload, sessionId: sessionID) {
+                    applyApprovalActivity(approval, authoritative: true)
+                }
+            }
             if let running = snapshot.running {
                 setRunning(running)
             }

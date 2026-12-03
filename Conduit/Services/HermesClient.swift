@@ -556,6 +556,13 @@ struct SessionRuntimeSnapshot {
     /// Raw authoritative approval still blocking the session. AppState adds
     /// the enclosing runtime session id when normalizing the card.
     let pendingApprovalPayload: [String: AnyCodable]?
+    /// Every approval the session authority still waits on in the chat:
+    /// its resume's `prompts` of kind `approval`, each in its live
+    /// `approval.request` payload's shape. Hermes' authority resume carries
+    /// no `pending_approval`, so an approval asked while Conduit was away
+    /// (its socket gone with the app in the background) comes back from
+    /// here, with the resume itself, as Hermes' own clients show it again.
+    let promptApprovalPayloads: [[String: AnyCodable]]
     /// Unanswered sudo / secret / vault requests re-announced by
     /// `session.resume` (`open_requests`), oldest first. Upstream never puts
     /// `open_requests` in `session.info`, so a live snapshot parses none.
@@ -644,6 +651,10 @@ struct SessionRuntimeSnapshot {
             })
         }
         pendingApprovalPayload = object["pending_approval"]?.objectValue
+        promptApprovalPayloads = (object["prompts"]?.arrayValue ?? []).compactMap { prompt in
+            guard let payload = prompt.objectValue, payload["kind"]?.stringValue == "approval" else { return nil }
+            return payload
+        }
         pendingInputPrompts = InputPromptActivity.pending(inOpenRequests: object["open_requests"])
         pendingConnectionPayload = object["pending_connection"]?.objectValue
         todoState = (object["todo_state"]?.anyValue as? [String: Any]).flatMap { AgentPlan(snapshot: $0) }
@@ -3443,8 +3454,9 @@ final class HermesClient: ObservableObject {
         ])
         if speaksSessionAuthority {
             // The authority's open questions come back in `prompts`, in the
-            // live event's shape: shown again like the live event.
-            // (`approval.pending` lists its approvals, by the same ids.)
+            // live event's shape: shown again like the live event. Its
+            // approvals ride the resume result (`promptApprovalPayloads`),
+            // drawn when the resume lands.
             let promptSession = object["session_id"]?.stringValue ?? sessionId
             for prompt in object["prompts"]?.arrayValue ?? [] {
                 guard let payload = prompt.objectValue, payload["kind"]?.stringValue == "clarify",

@@ -2307,6 +2307,11 @@ extension AppState {
                 return false
             }
             schedulePendingApprovalsRefresh(sessionId: result.sessionId, using: client)
+            // The chat is on screen with Hermes' rows: an open of it that
+            // failed meanwhile (a push tapped while Conduit reconnected) has
+            // nothing left to say.
+            noteChatLanded(sessionIDs: activeChatScrollSessionIdentity.equivalentSessionIDs
+                .union(resumeSessionIDs).union([sessionId]))
             // The context meter's read goes on beside the open, as the
             // approvals read does: the resume's snapshot already set the
             // meter, and the open settles, lands and finishes without
@@ -3077,6 +3082,16 @@ extension AppState {
         if let pendingApproval = authoritativePendingApproval {
             applyApprovalActivity(pendingApproval, authoritative: true)
         }
+        // The session authority's open approvals, from the resume's
+        // `prompts`: one asked while Conduit was away shows as the chat
+        // lands, not only once the separate `approval.pending` read comes
+        // back (a read a push's open dropped meanwhile).
+        let promptApprovals = result.snapshot.promptApprovalPayloads.compactMap {
+            MessageNormalizer.approvalActivity(from: $0, sessionId: result.sessionId)
+        }
+        for approval in promptApprovals {
+            applyApprovalActivity(approval, authoritative: true)
+        }
         noteChatViewportTranscriptReplacement()
         // An authoritative resume/reconcile just replaced the transcript:
         // whatever rows a failed freshness read could not see are now either
@@ -3093,6 +3108,17 @@ extension AppState {
         }
         for clarify in result.snapshot.additionalPendingClarifies {
             gatewayPendingDecisionKeys.insert("clarify:\(clarify.requestId)")
+        }
+        for approval in promptApprovals {
+            if let key = SessionPresentationCache.pendingDecisionKey(for: ChatMessage(
+                id: "pending-approval-key",
+                role: .approval,
+                content: approval.description,
+                timestamp: "",
+                approval: approval
+            )) {
+                gatewayPendingDecisionKeys.insert(key)
+            }
         }
         if let pendingApproval = authoritativePendingApproval,
            let key = SessionPresentationCache.pendingDecisionKey(for: ChatMessage(
