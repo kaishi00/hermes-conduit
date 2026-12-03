@@ -28,6 +28,23 @@ SwiftCompile normal arm64 {SRC}/Views/A.swift (in target 'Conduit' from project 
 """
 
 
+# What Xcode 27.2 printed in #3814's Smoke (2026-12-03), trimmed.
+T = " (in target 'Conduit' from project 'Conduit')"
+SDK = "/Applications/Xcode_27.2.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs"
+REAL = f"""\
+2026-12-03T06:05:13.1Z note: Incremental compilation: Read dependency graph '/dd/Conduit-primary.priors'{T}
+2026-12-03T06:05:13.2Z note: Incremental compilation: Dependency module SwiftShims is older than input file {SDK}/iPhoneSimulator27.2.sdk/usr/lib/swift/shims/module.modulemap{T}
+2026-12-03T06:05:13.2Z note: Incremental compilation: Dependency module 'Foundation(swiftmodule)' will be re-built: Invalidated by downstream dependency{T}
+2026-12-03T06:05:13.3Z note: Incremental compilation: Following explicit module dependencies will be re-built: [Foundation(pcm), Foundation(swiftmodule), SwiftShims(pcm)]{T}
+2026-12-03T06:05:13.4Z note: Incremental compilation: Scheduling changed input  {{compile: BotWorkViews.o <= BotWorkViews.swift}}{T}
+2026-12-03T06:05:13.4Z note: Incremental compilation: not scheduling dependents of BotWorkViews.swift; unknown changes{T}
+2026-12-03T06:05:13.5Z note: Incremental compilation: Queuing (initial):  {{compile: BotWorkViews.o <= BotWorkViews.swift}}{T}
+2026-12-03T06:05:13.5Z note: Incremental compilation: May skip current input:  {{compile: A.o <= A.swift}}{T}
+2026-12-03T06:05:13.6Z note: Incremental compilation: Skipping input:  {{compile: A.o <= A.swift}}{T}
+2026-12-03T06:05:13.7Z note: Incremental compilation: Incremental compilation has been disabled, because the following inputs were used in the previous compilation but not in this one: ATests.swift (in target 'ConduitTests' from project 'Conduit')
+"""
+
+
 class RebuildCausesTests(unittest.TestCase):
     def run_on(self, text):
         with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as fh:
@@ -40,6 +57,14 @@ class RebuildCausesTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         return out.getvalue()
 
+    def test_xcode_notes_name_rebuilt_sdk_modules_and_stale_ones(self):
+        lines = self.run_on(REAL).splitlines()
+        self.assertEqual(lines[0], "SDK module builds: 3 in 1 targets; 1 called older than their SDK inputs (SwiftShims)")
+        self.assertEqual(lines[1], "incremental off in ConduitTests: the following inputs were used "
+                                   "in the previous compilation but not in this one")
+        self.assertEqual(lines[2], "changed: BotWorkViews.swift")
+        self.assertEqual(lines[3], "1 inputs queued: 1 Scheduling changed input")
+
     def test_roots_ranked_by_the_files_they_sent_to_compile(self):
         text = self.run_on(LOG)
         lines = text.splitlines()
@@ -49,8 +74,8 @@ class RebuildCausesTests(unittest.TestCase):
 
     def test_inputs_are_counted_once_by_kind(self):
         text = self.run_on(LOG)
-        self.assertIn("5 inputs: 3 Queuing because of dependencies discovered later; "
-                      "1 Queuing (initial); 1 Skipping input", text)
+        self.assertIn("4 inputs queued: 3 Queuing because of dependencies discovered later; "
+                      "1 Queuing (initial)", text)
 
     def test_a_trace_that_starts_at_a_declaration_names_it(self):
         text = self.run_on(
@@ -65,7 +90,7 @@ class RebuildCausesTests(unittest.TestCase):
             f"remark: Incremental compilation: Queuing (initial): {{compile: Foo.o <= {SRC}/Foo.swift}}\n"
             f"remark: Incremental compilation: Queuing (initial): {{compile: Foo.o <= /w/ConduitTests/Foo.swift}}\n")
         self.assertIn("  Foo.swift, Foo: 1", text)
-        self.assertIn("2 inputs: 2 Queuing (initial)", text)
+        self.assertIn("2 inputs queued: 2 Queuing (initial)", text)
 
     def test_same_named_roots_in_two_targets_name_their_folder(self):
         text = self.run_on(
@@ -80,7 +105,7 @@ class RebuildCausesTests(unittest.TestCase):
         text = self.run_on(
             f"remark: Incremental compilation: May skip current input: {{compile: E.o <= {SRC}/E.swift}}\n"
             f"remark: Incremental compilation: Queuing (initial): {{compile: E.o <= {SRC}/E.swift}}\n")
-        self.assertIn("1 inputs: 1 Queuing (initial)", text)
+        self.assertIn("1 inputs queued: 1 Queuing (initial)", text)
         self.assertNotIn("May skip", text)
 
     def test_changed_files_stand_in_when_nothing_is_traced(self):

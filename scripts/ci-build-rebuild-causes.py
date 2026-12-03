@@ -22,7 +22,9 @@ import re
 import sys
 from collections import Counter, defaultdict
 
-REMARK = re.compile(r"remark: Incremental compilation: (.*)$")
+# Xcode prints the driver's remarks as `note:` lines ending in the target.
+REMARK = re.compile(r"(?:remark|note): Incremental compilation: (.*?)"
+                    r"(?: \(in target '([^']+)' from project '[^']*'\))?\s*$")
 SWIFT = re.compile(r"((?:/[^\s'{}]*/)?[A-Za-z0-9_+.-]+\.swift)\b")
 COMPILE = re.compile(r"\{compile: [^}]*<= ([^}\s]+\.swift)\}")
 QUOTED = re.compile(r"'([^']+)'")
@@ -53,50 +55,77 @@ def root_of(trace):
 
 
 def summarize(lines):
+    """What the driver said, per target: the inputs it queued by kind, the
+    traced roots, the changed files, the SDK modules it rebuilt (and those it
+    called older than their inputs), and where it turned incremental off."""
     kinds = Counter()
     queued = set()
     changed = {}
     dependents = defaultdict(set)
+    rebuilt = {}
+    stale = defaultdict(set)
+    disabled = {}
     for line in lines:
         m = REMARK.search(line)
         if not m:
             continue
-        message = m.group(1).strip()
+        message, target = m.group(1).strip(), m.group(2) or ""
         compiled = COMPILE.search(message)
-        # "May skip" is only a first look; the queue decision that follows is the reason.
-        if compiled and not message.startswith("May skip"):
-            source = compiled.group(1)
+        # "May skip" is only a first look and "Skipping" queues nothing; the
+        # queue decision is the reason a file compiled.
+        if compiled and not message.startswith(("May skip", "Skipping")):
+            source = (target, compiled.group(1))
             if source not in queued:
                 queued.add(source)
                 kinds[kind(message)] += 1
-        if message.startswith("Traced:"):
+        if message.startswith("Scheduling changed input") and compiled:
+            changed.setdefault(compiled.group(1), None)
+        elif message.startswith("Traced:"):
             root, name, dependent = root_of(message[len("Traced:"):])
             if dependent and dependent != root:
                 dependents[(root, name)].add(dependent)
+        elif message.startswith("Following explicit module dependencies will be re-built:"):
+            rebuilt[target] = message.count("(")
+        elif message.startswith("Dependency module ") and " is older than input file " in message:
+            stale[target].add(message[len("Dependency module "):].split(" is older", 1)[0].strip("'"))
+        elif message.startswith("Incremental compilation has been disabled"):
+            disabled[target] = message.split(", because ", 1)[-1].split(":", 1)[0]
         elif "changed" in message.lower() and not compiled:
             for name in SWIFT.findall(message):
                 changed.setdefault(name, None)
-    return kinds, dependents, changed, len(queued)
+    return {"kinds": kinds, "queued": len(queued), "changed": changed, "dependents": dependents,
+            "rebuilt": rebuilt, "stale": stale, "disabled": disabled}
 
 
-def describe(kinds, dependents, changed, queued):
-    if not (kinds or dependents or changed):
+def describe(found):
+    kinds, dependents, changed = found["kinds"], found["dependents"], found["changed"]
+    rebuilt, stale, disabled = found["rebuilt"], found["stale"], found["disabled"]
+    if not (kinds or dependents or changed or rebuilt or stale or disabled):
         return ""
     out = []
+    if rebuilt:
+        line = f"SDK module builds: {sum(rebuilt.values())} in {len(rebuilt)} targets"
+        names = sorted(set().union(*stale.values())) if stale else []
+        if names:
+            line += (f"; {len(names)} called older than their SDK inputs"
+                     f" ({', '.join(names[:5])}{', ...' if len(names) > 5 else ''})")
+        out.append(line)
+    for target, reason in sorted(disabled.items()):
+        out.append(f"incremental off in {target or 'a target'}: {reason}")
     if dependents:
         out.append("roots (changed file, name: files it sent to compile):")
-        ranked = sorted(dependents.items(), key=lambda item: (-len(item[1]), item[0]))
-        shown = ranked[:TOP]
+        shown = sorted(dependents.items(), key=lambda item: (-len(item[1]), item[0]))[:TOP]
         bases = Counter(short(root) for root in {root for (root, _), _ in shown})
         for (root, name), files in shown:
             label = short(root)
             if bases[label] > 1:  # same-named files in two targets: name the folder too
                 label = "/".join(root.rsplit("/", 2)[-2:])
             out.append(f"  {label}{', ' + name if name else ''}: {len(files)}")
-    elif changed:
-        out.append("changed: " + ", ".join(short(name) for name in list(changed)[:TOP]))
+    if changed:
+        names = [short(name) for name in changed]
+        out.append(f"changed: {', '.join(names[:TOP])}{', ...' if len(names) > TOP else ''}")
     if kinds:
-        out.append(f"{queued} inputs: " + "; ".join(f"{n} {k}" for k, n in kinds.most_common(5)))
+        out.append(f"{found['queued']} inputs queued: " + "; ".join(f"{n} {k}" for k, n in kinds.most_common(5)))
     return "\n".join(out)
 
 
@@ -107,7 +136,7 @@ def main(argv=None):
         return 2
     try:
         with open(argv[0], encoding="utf-8", errors="replace") as log:
-            text = describe(*summarize(log))
+            text = describe(summarize(log))
     except OSError as error:
         print(f"cannot read the build log: {error}", file=sys.stderr)
         return 1

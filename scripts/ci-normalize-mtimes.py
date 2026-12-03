@@ -12,7 +12,15 @@ carries exactly the time it had when the cached build was made, and a changed
 file a different one. Directories all get one fixed time. Every stamp lies
 between 2001 and 2021, so none is in the future.
 
-Usage: ci-normalize-mtimes.py [--repo-root DIR] [--generated PATH ...]
+--sdk-modules DIR also stamps every file under DIR (DerivedData's
+SDKExplicitPrecompiledModules) with the current time. Those are the SDK's
+modules, built from the Xcode the cache key pins, but a new runner's SDK files
+carry a later time than the cached modules, so the driver called every one
+"older than input file" and rebuilt all of them in every target, taking 288
+app files with them (#3814's Smoke, 2026-12-03). Stamped now, a module is
+never older than its SDK inputs.
+
+Usage: ci-normalize-mtimes.py [--repo-root DIR] [--generated PATH ...] [--sdk-modules DIR]
 """
 
 from __future__ import annotations
@@ -22,6 +30,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import time
 
 BASE_NS = 978_307_200 * 10**9  # 2001-01-01T00:00:00Z
 SPAN_NS = 20 * 365 * 86_400 * 10**9
@@ -88,14 +97,37 @@ def normalize(repo_root: str, generated=()) -> int:
     return count
 
 
+def restamp_sdk_modules(directory: str, now_ns=None):
+    """Stamp every file under DIRECTORY with NOW_NS (default: the current
+    time); returns (files stamped, the oldest stamp they had, or None)."""
+    now_ns = time.time_ns() if now_ns is None else now_ns
+    count, oldest = 0, None
+    for dirpath, _dirnames, filenames in os.walk(directory):
+        for name in filenames:
+            path = os.path.join(dirpath, name)
+            if os.path.islink(path):
+                continue
+            before = os.stat(path).st_mtime_ns
+            oldest = before if oldest is None else min(oldest, before)
+            os.utime(path, ns=(now_ns, now_ns))
+            count += 1
+    return count, oldest
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo-root", default=".")
     parser.add_argument("--generated", action="append", default=[],
                         help="an untracked generated tree to stamp by content")
+    parser.add_argument("--sdk-modules",
+                        help="DerivedData's SDK module directory, stamped with the current time")
     args = parser.parse_args(argv)
     count = normalize(args.repo_root, args.generated)
     print(f"ci-normalize-mtimes: stamped {count} files by content")
+    if args.sdk_modules and os.path.isdir(args.sdk_modules):
+        modules, oldest = restamp_sdk_modules(args.sdk_modules)
+        was = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(oldest / 1e9)) if oldest else "-"
+        print(f"ci-normalize-mtimes: stamped {modules} cached SDK module files with the current time (oldest was {was})")
     return 0
 
 

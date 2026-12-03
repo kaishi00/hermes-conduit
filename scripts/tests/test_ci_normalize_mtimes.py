@@ -83,5 +83,35 @@ class NormalizeMtimesTests(unittest.TestCase):
         self.assertEqual(1, mtimes.normalize(str(self.repo)))
 
 
+class SdkModulesTests(unittest.TestCase):
+    """Cached SDK modules are stamped newer than any SDK input, so the driver
+    never calls them "older than input file" (#3814's Smoke rebuilt 369
+    modules and 288 app files from that)."""
+
+    def test_every_module_gets_the_current_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            nested = Path(tmp) / "Foundation-ABC"
+            nested.mkdir()
+            for path in (Path(tmp) / "Swift-1.pcm", nested / "Foundation.pcm"):
+                path.write_text("module")
+                os.utime(path, ns=(10**18, 10**18))
+            count, oldest = mtimes.restamp_sdk_modules(tmp, now_ns=2 * 10**18)
+            self.assertEqual(count, 2)
+            self.assertEqual(oldest, 10**18)
+            self.assertEqual(os.stat(nested / "Foundation.pcm").st_mtime_ns, 2 * 10**18)
+
+    def test_hosted_builds_pass_the_sdk_module_directory(self):
+        script = (Path(__file__).resolve().parents[1] / "ci-build-for-testing.sh").read_text()
+        self.assertIn('--sdk-modules "$DERIVED_DATA_PATH/SDKExplicitPrecompiledModules"', script)
+
+    def test_a_missing_directory_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q")
+            self.assertEqual(mtimes.main(["--repo-root", str(repo),
+                                          "--sdk-modules", str(Path(tmp) / "none")]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
