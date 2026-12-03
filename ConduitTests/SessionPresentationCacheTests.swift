@@ -2571,13 +2571,13 @@ final class SessionPresentationCacheTests: XCTestCase {
         )
         XCTAssertEqual(resume.snapshot.promptApprovalPayloads.count, 1, "only the approval prompts")
 
-        appState.applyChatResume(resume)
+        XCTAssertTrue(appState.applyChatResume(resume))
         let approvals = appState.messages.compactMap(\.approval)
         XCTAssertEqual(approvals.map(\.requestId), ["appr-1"])
         XCTAssertEqual(approvals.first?.command, "gws calendar events insert")
         XCTAssertEqual(approvals.first?.status, .pending)
 
-        appState.applyChatResume(resume)
+        XCTAssertTrue(appState.applyChatResume(resume))
         XCTAssertEqual(appState.messages.compactMap(\.approval).count, 1, "a second resume draws it once")
     }
 

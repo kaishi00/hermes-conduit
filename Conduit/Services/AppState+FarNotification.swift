@@ -317,7 +317,8 @@ extension AppState {
         // switch's open does (publishNotificationRouteFailure), on the
         // transition the open itself began.
         notificationRouteFailure = NotificationRouteFailure(
-            target: target, message: message, transition: chatViewportTransitionGeneration, roomEpoch: groupRoomEpoch
+            target: target, message: message, transition: chatViewportTransitionGeneration, roomEpoch: groupRoomEpoch,
+            sessionIDs: Self.notificationRouteChatIDs(target)
         )
         return .retry
     }

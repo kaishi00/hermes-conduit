@@ -2162,10 +2162,15 @@ extension AppState {
                 message: failure,
                 transition: transition,
                 roomEpoch: groupRoomEpoch,
-                sessionIDs: openNamed.union([target.sessionId, target.durableSessionID].compactMap { $0 })
+                sessionIDs: openNamed.union(Self.notificationRouteChatIDs(target))
             )
         }
         chatSyncErrorMessage = earlier
+    }
+
+    /// The chat a push's route opens, by the ids the push names.
+    nonisolated static func notificationRouteChatIDs(_ target: ConduitNotificationTarget) -> Set<String> {
+        Set([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
     }
 
     /// A route's attempt for `target` began transition `generation`: the
