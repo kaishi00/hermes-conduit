@@ -8129,7 +8129,7 @@ Classic voice utterances
 **Open gaps**
 - Dictation stopping at the limit says nothing; the words are in the draft.
 
-**Checked:** 2026-12-03, #3843 (a pause doesn't count toward a voice message's 15 minutes, issue 3512); 2026-10-24, at #1222.
+**Checked:** 2026-12-03, #3857, carrying #3843 by richardkyeung (a pause doesn't count toward a voice message's 15 minutes, issue 3512); 2026-10-24, at #1222.
 
 ## Voice message transcription engine
 
@@ -8206,7 +8206,7 @@ docs/VOICE_SETTINGS.md "Record a voice message" (done)
 - Tried on one iPhone with its real microphone (an ad-hoc build of this branch): it works. Haptics weren't checked on their own, and an iPad or Mac wasn't tried on hardware.
 - A second tap after the message has gone finds the button back at Record and starts a new recording.
 
-**Checked:** 2026-12-03, #3843 (new entry, issue 3512; tried on an iPhone with its real microphone).
+**Checked:** 2026-12-03, #3857, carrying #3843 by richardkyeung (new entry, issue 3512; tried on an iPhone with its real microphone).
 
 ## Send while dictating
 
