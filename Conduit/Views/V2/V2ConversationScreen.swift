@@ -670,7 +670,9 @@ struct V2ConversationScreen: View {
     /// its Work list opens again.
     private func reopenWorkPanelIfReturning() {
         guard let returning = appState.botChatOpensWithWork else { return }
-        guard Date().timeIntervalSince(returning.at) < 5 else {
+        // Long enough for a far dashboard's roster to be read again before
+        // its Bot Chat lands.
+        guard Date().timeIntervalSince(returning.at) < 15 else {
             appState.botChatOpensWithWork = nil
             return
         }

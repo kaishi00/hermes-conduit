@@ -459,7 +459,10 @@ struct BotWorkPanel: View {
     }
 
     var body: some View {
-        Group {
+        // A stack, not a Group: a Group hands its modifiers to each child,
+        // so the list leaving for a workstream would run the onDisappear
+        // below and close the workstream it just opened.
+        VStack(spacing: 0) {
             if let shownWorkstream {
                 BotWorkBesideChat(work: work, shown: shownWorkstream)
                     .transition(.move(edge: .trailing).combined(with: .opacity))

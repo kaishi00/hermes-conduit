@@ -29,6 +29,9 @@ struct WorkBesideChat: Equatable {
     let farDashboardID: UUID?
     /// Its chat is still being resumed: the panel says so.
     var isOpening: Bool
+    /// Each opening its own: Back and a reopen of the same workstream
+    /// before the first resume answers leave that answer out.
+    let openingID = UUID()
 }
 
 /// A workstream's Back beside the list was tapped: its Bot Chat opens with
