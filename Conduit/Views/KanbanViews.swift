@@ -1292,7 +1292,7 @@ struct KanbanView: View {
                             .textCase(.uppercase)
                             .foregroundStyle(.conduitTertiary)
                             .padding(.leading, 4)
-                            .accessibilityHidden(true)
+                            .accessibilityAddTraits(.isHeader)
                         ForEach(folded) { summary in
                             columnJumpChip(summary, isCurrent: false)
                                 .id(summary.status)
@@ -2315,7 +2315,9 @@ struct KanbanView: View {
                 // that does), so the task lands where the user is looking.
                 // The column board draws only the lanes it shows (empty
                 // ones fold into the jump bar), so its pages are those.
-                let lanes = columnsLayout ? shownColumns : visibleColumns
+                let lanes = KanbanCalmBoardPolicy.newTaskLanes(
+                    visibleColumns, columnsLayout: columnsLayout, opened: openedLanes
+                )
                 let names = lanes.map(\.name)
                 let shownLane = foldLayout?.newTaskLane(
                     tapped: tappedColumn, scrolled: scrolledColumn, in: names

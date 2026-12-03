@@ -82,6 +82,16 @@ final class KanbanColumnBoardTests: XCTestCase {
         XCTAssertEqual(folded.shown.map(\.name), ["blocked", "done"])
         XCTAssertEqual(folded.folded.map(\.name), ["triage", "todo", "scheduled", "ready", "running", "review"])
         XCTAssertEqual(KanbanCalmBoardPolicy.fold(columns, opened: ["ready"]).shown.map(\.name), ["ready", "blocked", "done"])
+        // New Task on the column board picks from the lanes it draws, so a
+        // task never lands in a folded lane; the chip board offers them all.
+        let drawn = KanbanCalmBoardPolicy.newTaskLanes(columns, columnsLayout: true, opened: [])
+        XCTAssertEqual(drawn.map(\.name), ["blocked", "done"])
+        XCTAssertEqual(KanbanCalmBoardPolicy.newTaskLanes(columns, columnsLayout: false, opened: []).map(\.name), Self.serverLanes)
+        // Before any scroll, the board's leading drawn lane, not folded Triage.
+        XCTAssertEqual(
+            KanbanLanePolicy.newTaskLane(columnsLayout: true, scrolledColumn: nil, selected: nil, columns: drawn),
+            "blocked"
+        )
     }
 
     // MARK: - Column set and status mapping
@@ -174,7 +184,7 @@ final class KanbanColumnBoardTests: XCTestCase {
 
     /// KanbanView(columnsLayout:) over a store answering the board above,
     /// at an iPhone 17 Pro's width with V2's side gutters.
-    func testHostedBoardReachesEveryColumnAndScrollsOnlySideways() throws {
+    func testHostedBoardDrawsItsShownLanesAndScrollsOnlySideways() throws {
         let suiteName = "KanbanColumnBoardTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
