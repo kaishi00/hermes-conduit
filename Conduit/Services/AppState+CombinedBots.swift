@@ -414,7 +414,10 @@ extension AppState {
     func seedCombinedDashboardBots(_ id: UUID, from roster: [BotProfile], client: HermesClient,
                                    glows: [String: ProfileGlowRGB]? = nil, now: Date = Date()) {
         let bots = BotProfile.displayOrder(roster.filter { !$0.isHiddenByMeta })
-        guard !bots.isEmpty else { return }
+        let hidden = roster.filter(\.isHiddenByMeta)
+        // Every bot hidden there is still a roster to keep: the widgets
+        // drop those bots' Bot Chats from the switch on.
+        guard !bots.isEmpty || !hidden.isEmpty else { return }
         let avatars = profileAppearanceStore.loadAvatarURLs(dashboardID: id)
         combinedDashboardBots[id] = CombinedDashboardBots(
             client: ObjectIdentifier(client),
@@ -425,7 +428,7 @@ extension AppState {
             // it couldn't read yet) stays, rather than the name's stand-in.
             glows: (glows ?? combinedDashboardGlows(id, bots: bots, avatars: avatars))
                 .merging(combinedDashboardBots[id]?.glows ?? [:]) { now, _ in now },
-            hiddenBots: roster.filter(\.isHiddenByMeta)
+            hiddenBots: hidden
         )
     }
 
