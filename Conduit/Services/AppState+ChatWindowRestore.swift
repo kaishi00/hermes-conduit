@@ -216,9 +216,12 @@ extension AppState {
     }
 
     /// Whether a failed resume may work at the next launch: the connection
-    /// dropped or wasn't there, or Hermes didn't answer in time.
+    /// dropped or wasn't there, Hermes didn't answer in time, or a chat too
+    /// long to resume with its rows whose history couldn't be read just now
+    /// (`resumeFollowedChat`).
     nonisolated static func isPassingReopenFailure(_ error: Error) -> Bool {
         if error is CancellationError { return true }
+        if let refusal = error as? RpcError, HermesClient.isResumeTooLongError(refusal) { return true }
         guard let hermes = error as? HermesError else { return false }
         switch hermes {
         case .notConnected, .connectionClosed, .timeout: return true

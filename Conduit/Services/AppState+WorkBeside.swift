@@ -186,15 +186,20 @@ extension AppState {
     /// one it opened as when the list no longer has it.
     func workBesideItem(in work: BotWorkStore) -> BotWorkItem? {
         guard let shown = workBeside else { return nil }
-        return work.snapshot(shown.botProfile)?.items.first { $0.sessionID == shown.item.sessionID } ?? shown.item
+        return workBesideListed(in: work) ?? shown.item
+    }
+
+    /// The Work panel's workstream in its bot's work list now, if it's there.
+    private func workBesideListed(in work: BotWorkStore) -> BotWorkItem? {
+        guard let shown = workBeside else { return nil }
+        return work.snapshot(shown.botProfile)?.items.first { $0.sessionID == shown.item.sessionID }
     }
 
     /// Whether the Work panel's workstream waits on the user, as its bot's
     /// work list has it now: one the list no longer has (resolved, answered
     /// elsewhere) waits on nothing.
     func workBesideWaitsOnUser(in work: BotWorkStore) -> Bool {
-        guard let shown = workBeside else { return false }
-        return work.snapshot(shown.botProfile)?.items.first { $0.sessionID == shown.item.sessionID }?.needsYou ?? false
+        workBesideListed(in: work)?.needsYou ?? false
     }
 
     /// A followed copy's resume (the Work panel's workstream, a chat window
@@ -203,19 +208,22 @@ extension AppState {
     /// Past `sessions.max_resume_messages` Hermes refuses that (4130), yet
     /// resumes the chat compact, as the open chat's resume does (issue
     /// 2025): the copy then shows the newest page of its history, or none
-    /// when that can't be read, and its new turns stream in either way.
+    /// where there's no history source, and its new turns stream in either
+    /// way. A history read that failed for now keeps the refusal: the Work
+    /// panel says it couldn't open, and a window stays kept for next launch
+    /// (`isPassingReopenFailure`), rather than either showing the chat as
+    /// empty.
     func resumeFollowedChat(_ target: String, using client: HermesClient, profile: String) async throws -> SessionResumeResult {
         let scope = profile == "default" ? nil : profile
         do {
             return try await openChatResumeSession(target, using: client, compact: false, profile: scope)
         } catch let refusal as RpcError where HermesClient.isResumeTooLongError(refusal) {
             let compact = try await openChatResumeSession(target, using: client, compact: true, profile: scope)
-            guard case .hydrated(let persisted) = await persistedTranscriptOutcome(
-                sessionId: target,
-                profile: profile,
-                using: dashboardTicketBridge
-            ), transcriptMatchesSession(persisted, requestedSessionId: target, resumedSessionId: compact.sessionId)
-            else { return compact }
+            let history = await persistedTranscriptOutcome(sessionId: target, profile: profile, using: dashboardTicketBridge)
+            if case .unavailable = history { return compact }
+            guard case .hydrated(let persisted) = history,
+                  transcriptMatchesSession(persisted, requestedSessionId: target, resumedSessionId: compact.sessionId)
+            else { throw refusal }
             return SessionResumeResult(
                 sessionId: compact.sessionId,
                 storedSessionId: compact.storedSessionId,

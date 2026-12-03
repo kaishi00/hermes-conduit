@@ -526,8 +526,9 @@ final class CompactResumeTranscriptTests: XCTestCase {
     /// compact and takes the newest page of its history, or none when that
     /// can't be read, rather than failing (issue 3771).
     func testAFollowedCopyTooLongForItsRowsResumesCompactWithItsNewestPage() async throws {
+        enum History { case page, missing, failing }
         let recorder = ResumeCallRecorder()
-        var historyAnswers = true
+        var history = History.page
         let harness = try makeHarness(
             openSession: { _, sessionID, compact in
                 recorder.record(sessionID: sessionID, compact: compact)
@@ -540,15 +541,18 @@ final class CompactResumeTranscriptTests: XCTestCase {
                 )
             },
             persistedTranscript: { _, _, _ in
-                historyAnswers
-                    ? .payload([
+                switch history {
+                case .page:
+                    return .payload([
                         "session_id": "stored-long",
                         "messages": [
                             ["id": 1, "role": "user", "content": "Still here?", "timestamp": "2026-11-08T10:00:00Z"],
                             ["id": 2, "role": "assistant", "content": "Yes.", "timestamp": "2026-11-08T10:00:02Z"]
                         ]
                     ])
-                    : .unavailable
+                case .missing: return .unavailable
+                case .failing: return .failed(URLError(.timedOut))
+                }
             }
         )
         let client = try XCTUnwrap(harness.appState.client)
@@ -560,10 +564,21 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(withPage.messages.map { $0.content }, ["Still here?", "Yes."])
         XCTAssertEqual(withPage.snapshot.running, true)
 
-        historyAnswers = false
+        history = .missing
         let withoutPage = try await harness.appState.resumeFollowedChat("stored-long", using: client, profile: "default")
         XCTAssertEqual(withoutPage.sessionId, "runtime-long")
         XCTAssertTrue(withoutPage.messages.isEmpty)
+
+        // A read that failed for now isn't an empty chat: the refusal stands,
+        // and a window that met it stays kept for the next launch.
+        history = .failing
+        do {
+            _ = try await harness.appState.resumeFollowedChat("stored-long", using: client, profile: "default")
+            XCTFail("A failed history read should keep the refusal")
+        } catch let refusal as RpcError {
+            XCTAssertEqual(refusal.code, 4130)
+            XCTAssertTrue(AppState.isPassingReopenFailure(refusal))
+        }
     }
 
     /// The chat on screen keeps its rows when Hermes refuses the whole
