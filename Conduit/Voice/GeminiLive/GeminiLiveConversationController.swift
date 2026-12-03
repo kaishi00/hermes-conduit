@@ -567,6 +567,8 @@ final class GeminiLiveConversationController: ObservableObject {
         let epoch = callEpoch
         modelTurnActive = false
         modelWorking = false
+        // A parked check belongs to a result already sent: it counts as said.
+        for check in deferredRespeaks { tools.outcomeSent(jobID: check.jobID) }
         deferredRespeaks = []
         suppressingModelTurn = false
         lastUserSpeechAt = nil
@@ -676,6 +678,8 @@ final class GeminiLiveConversationController: ObservableObject {
         output.stop()
         modelTurnActive = false
         modelWorking = false
+        // A parked check belongs to a result already sent: it counts as said.
+        for check in deferredRespeaks { tools.outcomeSent(jobID: check.jobID) }
         deferredRespeaks = []
         suppressingModelTurn = false
         lastPlaybackAt = nil
@@ -1681,7 +1685,9 @@ final class GeminiLiveConversationController: ObservableObject {
     /// connection, the cap): what it held goes ahead.
     private func workEnded() {
         modelWorking = false
-        runDeferredRespeaks()
+        // After the events in hand: a paused reply's turnComplete follows
+        // its IDLE, and a resend must start after it, not before.
+        Task { @MainActor [weak self] in self?.runDeferredRespeaks() }
         // A goodbye the work held is checked again now.
         if exchangeUserEntry != nil { scheduleLateEndPhraseCheck() }
     }

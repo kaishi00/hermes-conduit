@@ -95,8 +95,8 @@ final class WatchDirectCallModel: ObservableObject {
     /// waits this long at most for the model's reply to start (round 6:
     /// news sent in that gap took the reply's place).
     static let replyWait: TimeInterval = 8
-    /// How long thinking may hold the stall prompt: past it, a session
-    /// that said it was working and went silent is treated as stalled.
+    /// How long the model's work may hold the stall prompt, a goodbye and
+    /// queued updates: past it, a silent session counts as idle again.
     static let workingStallCap: TimeInterval = 45
     /// The oldest tool call still running holds job news back this long at
     /// most: past the relay client's own wait, so a relayed call is
@@ -315,8 +315,8 @@ final class WatchDirectCallModel: ObservableObject {
     private var modelWorking = false {
         didSet { if modelWorking != oldValue { modelWorkingSince = modelWorking ? now : nil } }
     }
-    /// When the model began working, so a session that goes quiet
-    /// mid-work still gets the stall prompt once `workingStallCap` passes.
+    /// When the model began working, so `tick()` can end work that went
+    /// silent past `workingStallCap`.
     private var modelWorkingSince: TimeInterval?
     private var lastUserSpeechAt: TimeInterval?
     private var lastModelTurnEndedAt: TimeInterval?
@@ -2871,7 +2871,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard engine != .localLive, stallPromptedAt == nil, endRequestedAt == nil, phase == .listening,
               let session, session.isReady,
               !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty,
-              !modelWorking || modelWorkingSince.map({ now - $0 > Self.workingStallCap }) ?? true,
+              !modelWorking,
               WatchStall.isDue(owedSince: replyOwedSince, lastHeardAt: lastUserSpeechAt, now: now) else { return }
         // A tool's answer or an update just went out: its reply comes first.
         if let sent = awaitingAnswerSince, now - sent < Self.replyWait { return }
@@ -3224,6 +3224,13 @@ final class WatchDirectCallModel: ObservableObject {
     private func tick() {
         guard isActive else { return }
         let at = now
+        // A session that said it was working and went silent (the known
+        // Live freeze) stops holding the stall prompt, a goodbye and
+        // queued updates once the cap passes.
+        if modelWorking, let since = modelWorkingSince, at - since > Self.workingStallCap {
+            WatchCallLog.shared.note("directWorkingCapped", [:])
+            modelWorking = false
+        }
         if let last = lastTickAt, at - last > 1.5 {
             let missed = Int((at - last - 1) * 1000)
             watchSuspendedMs += missed
@@ -3406,7 +3413,7 @@ final class WatchDirectCallModel: ObservableObject {
         if !finished {
             // Thinking: a goodbye said while the model works waits for it,
             // as on the phone; the tick checks again once it's idle.
-            guard !modelTurnActive, !modelWorking || modelWorkingSince.map({ now - $0 > Self.workingStallCap }) ?? true,
+            guard !modelTurnActive, !modelWorking,
                   let heard = lastUserSpeechAt, now - heard >= Self.quietGoodbyeDelay,
                   session?.transcribesWholeUtterances == true || Self.endsAnUtterance(text) else { return }
         }
