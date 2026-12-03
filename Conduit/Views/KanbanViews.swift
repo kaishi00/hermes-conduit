@@ -2313,7 +2313,10 @@ struct KanbanView: View {
                 // Half open as a book, the lane on the page in view that
                 // takes a new task (the tapped one, else the page's first
                 // that does), so the task lands where the user is looking.
-                let names = visibleColumns.map(\.name)
+                // The column board draws only the lanes it shows (empty
+                // ones fold into the jump bar), so its pages are those.
+                let lanes = columnsLayout ? shownColumns : visibleColumns
+                let names = lanes.map(\.name)
                 let shownLane = foldLayout?.newTaskLane(
                     tapped: tappedColumn, scrolled: scrolledColumn, in: names
                 ) ?? scrolledColumn
@@ -2321,7 +2324,7 @@ struct KanbanView: View {
                     columnsLayout: columnsLayout,
                     scrolledColumn: shownLane,
                     selected: selectedLane,
-                    columns: visibleColumns
+                    columns: lanes
                 )
                 newTaskStatus = KanbanLanePolicy.newTaskInitialStatus(effectiveLane: lane)
                 newTaskContext = store.loadedContextStamp
