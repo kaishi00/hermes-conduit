@@ -4851,6 +4851,68 @@ final class OfflineChatCacheTests: XCTestCase {
     /// Closing the pane lets go of a chat with no reply running, and goes
     /// on following one whose reply still comes; a chat that couldn't be
     /// followed as it was left (a saved copy still opening) isn't beside.
+    /// A workstream in its Bot Chat's Work panel (issue 3771) is followed
+    /// as the pane's chat is: kept with no reply running, live from its
+    /// events, let go on Back unless a reply still runs, and closed with
+    /// the other kept chats on a switch.
+    func testAWorkstreamInTheWorkPanelIsKeptLikeThePanesChat() throws {
+        let (state, _, dashboard) = makeAppState()
+        state.isConnected = true
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        let copy = BackgroundChat(sessionIDs: ["w1", "rt-w1"], durableSessionID: "w1", title: "Fix it",
+                                  dashboardID: dashboard, profile: state.runtimeOnScreen.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        state.workBeside = WorkBesideChat(ids: copy.sessionIDs, owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.backgroundChats = BackgroundChat.adding(copy, to: [], keeping: state.keptChatIDs)
+        XCTAssertEqual(state.keptChatIDs, ["w1", "rt-w1"])
+        XCTAssertNotNil(state.workBesideChat)
+        XCTAssertTrue(state.isKeptChat(copy))
+        XCTAssertTrue(state.applyBackgroundChatEvent(.sessionBusy(sessionId: "rt-w1", busy: true)))
+        XCTAssertEqual(state.workBesideChat?.isRunning, true, "Its turns reach the copy the panel draws")
+
+        state.closeWorkBeside()
+        XCTAssertNil(state.workBeside)
+        XCTAssertEqual(state.backgroundChats.count, 1, "A reply still coming is followed as any left chat's")
+        state.stopFollowingChats(dashboardID: nil)
+        state.backgroundChats = []
+
+        let idle = BackgroundChat(sessionIDs: ["w1"], durableSessionID: "w1", title: "Fix it",
+                                  dashboardID: dashboard, profile: state.runtimeOnScreen.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.backgroundChats = BackgroundChat.adding(idle, to: [], keeping: state.keptChatIDs)
+        state.closeKeptChats()
+        XCTAssertNil(state.workBeside, "A switch closes it with the pane and the windows")
+        XCTAssertTrue(state.backgroundChats.isEmpty, "An idle copy is let go")
+
+        // Its copy gone (opened in the chat's own column, deleted): the
+        // panel goes back to the list.
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNil(state.workBeside)
+        // Still opening, it waits for its resume.
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: true)
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNotNil(state.workBeside)
+    }
+
+    /// Where its bot isn't the profile on screen here, a workstream tapped
+    /// in the Work panel opens as before, in the chat's own column.
+    func testAWorkstreamOffTheProfileOnScreenOpensInTheChatsColumn() throws {
+        let (state, _, _) = makeAppState()
+        state.isConnected = true
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        state.openWorkstreamBeside(item, profile: "not-\(state.runtimeOnScreen.activeProfile)")
+        XCTAssertNil(state.workBeside)
+        state.isConnected = false
+        state.openWorkstreamBeside(item, profile: state.runtimeOnScreen.activeProfile)
+        XCTAssertNil(state.workBeside, "Disconnected, nothing can follow it")
+    }
+
     func testClosingThePaneKeepsFollowingOnlyAReplyStillComing() {
         let (state, _, _) = makeAppState()
         state.sessions = [session("a"), session("b")]

@@ -353,6 +353,10 @@ extension AppState {
             besideChatIDs = nil
             besideChatOwner = nil
         }
+        // The Work panel's workstream goes back to the list the same way.
+        if let workBeside, !workBeside.isOpening, workBesideChat == nil {
+            self.workBeside = nil
+        }
         closeChatWindowsWithoutTheirChats()
     }
 
