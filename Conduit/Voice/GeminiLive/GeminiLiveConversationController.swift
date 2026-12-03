@@ -354,6 +354,10 @@ final class GeminiLiveConversationController: ObservableObject {
     private var lastModelTranscriptAt: Date?
     private var inputRunning = false
     private var modelTurnActive = false
+    /// Gemini 4 Live with a thinking level: the model finished speaking but
+    /// still works in the background (`.replyPaused`) until its turn ends,
+    /// so nothing queued interrupts it.
+    private var modelWorking = false
     private var lastUserSpeechAt: Date?
     private var lastModelTurnEndedAt: Date?
     /// An audio interruption took the microphone; the call waits for the
@@ -543,6 +547,7 @@ final class GeminiLiveConversationController: ObservableObject {
         // late availability or permission answer is told apart by epoch.
         let epoch = callEpoch
         modelTurnActive = false
+        modelWorking = false
         suppressingModelTurn = false
         lastUserSpeechAt = nil
         lastModelTurnEndedAt = nil
@@ -601,6 +606,9 @@ final class GeminiLiveConversationController: ObservableObject {
         session.onStateChange = { [weak self] in self?.sessionStateChanged($0) }
         session.onConnectionReplaced = { [weak self] in
             guard let self else { return }
+            // The session starts the new connection idle: work a paused
+            // reply waited on isn't heard from again.
+            self.modelWorking = false
             // Ending: outcomes stay pending for Hermes to report, so a
             // GoAway handoff during the goodbye must not clear that.
             if self.endRequestedAt == nil {
@@ -647,6 +655,7 @@ final class GeminiLiveConversationController: ObservableObject {
         input.onChunk = nil
         output.stop()
         modelTurnActive = false
+        modelWorking = false
         suppressingModelTurn = false
         lastPlaybackAt = nil
         lastModelAudioAt = nil
@@ -1080,6 +1089,7 @@ final class GeminiLiveConversationController: ObservableObject {
             if endRequestedAt == nil { phase = .reconnecting }
             output.interrupt()
             modelTurnActive = false
+            modelWorking = false
         case .failed(let message):
             clearAudioPause()
             stopInput()
@@ -1146,12 +1156,25 @@ final class GeminiLiveConversationController: ObservableObject {
             if endRequestedAt == nil { phase = restingPhase }
             // No turnComplete checks the utterance this turn answered.
             scheduleLateEndPhraseCheck()
+        case .replyPaused:
+            // Thinking: what the model said so far is done, but it keeps
+            // working (a tool call, background reasoning), so the turn's
+            // goodbye check and queued updates wait for its turnComplete.
+            output.endReply()
+            suppressingModelTurn = false
+            modelTurnActive = false
+            modelWorking = true
+            lastModelTurnEndedAt = now()
+            publishFinished(openAssistantEntry)
+            openAssistantEntry = nil
+            if endRequestedAt == nil { phase = restingPhase }
         case .turnComplete:
             // The reply's audio ended: an odd byte left of it would shift
             // every sample of the next reply.
             output.endReply()
             suppressingModelTurn = false
             modelTurnActive = false
+            modelWorking = false
             lastModelTurnEndedAt = now()
             if let exchangeUserEntry { endIfUserSaidGoodbye(exchangeUserEntry) }
             exchangeUserEntry = nil
@@ -1209,7 +1232,7 @@ final class GeminiLiveConversationController: ObservableObject {
             releaseHeldOutcomes(withdrawn: ids)
             // Only calls still being handled: their task clears the mark.
             withdrawnCallIDs.formUnion(inFlightCallIDs.intersection(ids))
-        case .setupComplete, .goAway, .resumptionUpdate:
+        case .setupComplete, .goAway, .resumptionUpdate, .interactionIdle:
             break
         }
     }
@@ -1268,6 +1291,7 @@ final class GeminiLiveConversationController: ObservableObject {
         output.interrupt()
         suppressingModelTurn = false
         modelTurnActive = false
+        modelWorking = false
         lastModelTurnEndedAt = now()
         publishFinished(openUserEntry)
         publishFinished(openAssistantEntry)
@@ -1446,7 +1470,7 @@ final class GeminiLiveConversationController: ObservableObject {
     /// the model silent (and done playing), and the user quiet.
     var isConversationIdle: Bool {
         // Paused or silenced: an update the user can't hear waits for the audio.
-        guard session?.isReady == true, !audioPaused, !isSpeakerMuted, !modelTurnActive, !output.isPlaying else { return false }
+        guard session?.isReady == true, !audioPaused, !isSpeakerMuted, !modelTurnActive, !modelWorking, !output.isPlaying else { return false }
         let current = now()
         if let lastUserSpeechAt, current.timeIntervalSince(lastUserSpeechAt) < Self.userQuietInterval { return false }
         if let lastModelTurnEndedAt, current.timeIntervalSince(lastModelTurnEndedAt) < Self.modelQuietInterval { return false }

@@ -622,6 +622,8 @@ struct SettingsView: View {
                         setSearch: { appState.setGeminiLiveSearchMode($0) },
                         voice: appState.geminiLiveVoice,
                         setVoice: { appState.setGeminiLiveVoice($0) },
+                        thinking: appState.geminiLiveThinking,
+                        setThinking: { appState.setGeminiLiveThinking($0) },
                         memory: appState.geminiLiveMemoryEnabled,
                         setMemory: { appState.setGeminiLiveMemoryEnabled($0) },
                         personality: appState.geminiLivePersonalityEnabled,

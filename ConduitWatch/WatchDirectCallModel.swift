@@ -307,6 +307,9 @@ final class WatchDirectCallModel: ObservableObject {
     // Conversation
     private var suppressingModelTurn = false
     private var modelTurnActive = false
+    /// Gemini 4 Live with a thinking level: the model finished speaking but
+    /// works on (`.replyPaused`), so queued updates wait for its turn's end.
+    private var modelWorking = false
     private var lastUserSpeechAt: TimeInterval?
     private var lastModelTurnEndedAt: TimeInterval?
     private var lastModelAudioAt: TimeInterval?
@@ -811,6 +814,7 @@ final class WatchDirectCallModel: ObservableObject {
             functions: functions,
             googleSearch: direct.googleSearch,
             voice: direct.voice,
+            thinking: direct.thinking,
             openSocket: { request in meter.makeSocket(request) }
         )
         // A reconnect the iPhone can't serve resumes on the token in hand.
@@ -1380,6 +1384,8 @@ final class WatchDirectCallModel: ObservableObject {
     /// answered on it, so their answers go out as text updates instead.
     private func connectionReplaced() {
         WatchCallLog.shared.note("directConnectionReplaced", ["openCalls": toolsInFlight.count])
+        // The work a paused reply waited on went with the old connection.
+        modelWorking = false
         // xAI and Qwen have no resumption: the new session is told the
         // conversation once it's ready, as after a rejoin.
         if engine == .grok || engine == .qwen, rejoinStartedAt == nil {
@@ -1537,7 +1543,17 @@ final class WatchDirectCallModel: ObservableObject {
             suppressingModelTurn = false
             modelTurnEnded("interrupted")
             turnEndedByInterruption = true
+        case .replyPaused:
+            // Thinking: the model said its piece and works on in the
+            // background; the turn, its goodbye check and queued updates
+            // wait for the turnComplete its IDLE brings.
+            suppressingModelTurn = false
+            modelWorking = true
+            modelTurnEnded("paused")
+        case .interactionIdle:
+            break
         case .turnComplete:
+            modelWorking = false
             // A turn the orb stopped isn't a silent one.
             let wasSuppressed = suppressingModelTurn
             suppressingModelTurn = false
@@ -2995,7 +3011,7 @@ final class WatchDirectCallModel: ObservableObject {
     }
 
     private var isQuiet: Bool {
-        guard endRequestedAt == nil, phase != .needsTap, !modelTurnActive, !audio.isPlaying else { return false }
+        guard endRequestedAt == nil, phase != .needsTap, !modelTurnActive, !modelWorking, !audio.isPlaying else { return false }
         let at = now
         // The model owes an answer: to the user's turn (until it counts as
         // unanswered), to a tool it called and is waiting on, or to what
