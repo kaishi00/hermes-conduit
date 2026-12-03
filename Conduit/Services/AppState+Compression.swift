@@ -490,11 +490,9 @@ extension AppState {
     static func isCompressionAlreadyRunning(_ error: Error) -> Bool {
         let words = (error as? RpcError)?.message ?? error.localizedDescription
         let lowered = words.lowercased()
-        if lowered.contains("/compress is running") || lowered.contains("compression is already in progress") {
-            return true
-        }
-        guard let rpc = error as? RpcError, rpc.code == 4009 else { return false }
-        return lowered.contains("compress") && !lowered.contains("interrupt")
+        return lowered.contains("/compress is running")
+            || lowered.contains("compression is already in progress")
+            || lowered.contains("compression lock")
     }
 
     /// The note a compression that ended after its chat left the screen
