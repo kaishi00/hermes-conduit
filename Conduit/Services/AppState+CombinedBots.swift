@@ -25,6 +25,10 @@ struct CombinedDashboardBots: Equatable {
     /// colors and the picks made there), by profile (Eric, 2026-11-16: the
     /// far bots' rings took this dashboard's colors).
     var glows: [String: ProfileGlowRGB] = [:]
+    /// The bots hidden there, left out of `bots`: their Bot Chats aren't
+    /// offered anywhere, the widgets' last chat included, nor taken for an
+    /// ordinary chat of their profile.
+    var hiddenBots: [BotProfile] = []
 }
 
 /// One other dashboard's bots on Bots Home's grid.
@@ -395,7 +399,8 @@ extension AppState {
                 bots: bots,
                 avatars: avatars,
                 at: now,
-                glows: combinedDashboardGlows(id, bots: bots, avatars: avatars)
+                glows: combinedDashboardGlows(id, bots: bots, avatars: avatars),
+                hiddenBots: snapshot.bots.filter(\.isHiddenByMeta)
             )
             // Its Bot Chats in Siri, Spotlight and the widgets.
             publishCombinedWidgetWorkspaces()
@@ -409,7 +414,10 @@ extension AppState {
     func seedCombinedDashboardBots(_ id: UUID, from roster: [BotProfile], client: HermesClient,
                                    glows: [String: ProfileGlowRGB]? = nil, now: Date = Date()) {
         let bots = BotProfile.displayOrder(roster.filter { !$0.isHiddenByMeta })
-        guard !bots.isEmpty else { return }
+        let hidden = roster.filter(\.isHiddenByMeta)
+        // Every bot hidden there is still a roster to keep: the widgets
+        // drop those bots' Bot Chats from the switch on.
+        guard !bots.isEmpty || !hidden.isEmpty else { return }
         let avatars = profileAppearanceStore.loadAvatarURLs(dashboardID: id)
         combinedDashboardBots[id] = CombinedDashboardBots(
             client: ObjectIdentifier(client),
@@ -419,7 +427,8 @@ extension AppState {
             // A color it gave a bot before and doesn't give now (a picture
             // it couldn't read yet) stays, rather than the name's stand-in.
             glows: (glows ?? combinedDashboardGlows(id, bots: bots, avatars: avatars))
-                .merging(combinedDashboardBots[id]?.glows ?? [:]) { now, _ in now }
+                .merging(combinedDashboardBots[id]?.glows ?? [:]) { now, _ in now },
+            hiddenBots: hidden
         )
     }
 

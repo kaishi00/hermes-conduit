@@ -1064,8 +1064,11 @@ struct V2Shell: View {
                 .environment(\.windowSideInsets, WindowSideInsets(proxy.safeAreaInsets, width: proxy.size.width))
                 // Half open as a book with the list beside, a chat's panel
                 // takes the list's half, which the chat asks for here.
+                // The list steps aside and back with the panel's own ease,
+                // not in one jump (issue 3771).
                 .onPreferenceChange(V2ChatPanelWantsFoldHalfKey.self) { wants in
-                    if chatPanelWantsFoldHalf != wants { chatPanelWantsFoldHalf = wants }
+                    guard chatPanelWantsFoldHalf != wants else { return }
+                    withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { chatPanelWantsFoldHalf = wants }
                 }
                 .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, isPickingProfile: isPickingProfile)))
         }

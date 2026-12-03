@@ -43,8 +43,6 @@ struct ComposerBar: View {
     @State private var text = ""
     @State private var composerTextHeight = ComposerPasteTextView.minimumHeight
     @State private var attachments: [Attachment] = []
-    /// The YOLO pill's write is out (issue 3729).
-    @State private var turningYoloOff = false
     /// A whole reply attached with its Quote button (#385); it rides along
     /// with the next message.
     @State private var replyReference: ComposerReplyReference?
@@ -555,7 +553,6 @@ struct ComposerBar: View {
     }
 
     private var composerStroke: Color {
-        if appState.chatRuntimeState.yolo { return Self.yoloAmber }
         return colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)
     }
 
@@ -916,12 +913,6 @@ struct ComposerBar: View {
 
                 if !rests {
                     controlsRow
-                        .background(alignment: .leading) {
-                            if appState.chatRuntimeState.yolo {
-                                YoloStripes(color: Self.yoloAmber)
-                                    .accessibilityHidden(true)
-                            }
-                        }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -1243,10 +1234,6 @@ struct ComposerBar: View {
 
     private var controlsRow: some View {
         HStack(spacing: 8) {
-            if appState.chatRuntimeState.yolo {
-                yoloPill
-            }
-
             attachmentButton
 
             modelButton
@@ -1827,59 +1814,9 @@ struct ComposerBar: View {
         )
     }
 
-    /// YOLO on for this chat, at the start of the tool row on its amber
-    /// band (issue 3729): a tap turns it off, the Model sheet's write.
-    /// Hermes' approvals.mode off holds it on for every chat, so there it
-    /// only says so.
-    @ViewBuilder
-    private var yoloPill: some View {
-        let pill = HStack(spacing: 3) {
-            Text(AppLocalization.string("YOLO", table: .chat))
-            if !yoloHeldOnByHermes {
-                Image(systemName: "xmark")
-                    .scaledFont(.caption2.weight(.bold))
-                    .accessibilityHidden(true)
-            }
-        }
-        .scaledFont(.caption.weight(.heavy))
-        .foregroundStyle(Color.white)
-        .padding(.horizontal, 8)
-        .frame(minHeight: 22)
-        .background(Self.yoloAmber, in: Capsule())
-        .fixedSize()
-        if yoloHeldOnByHermes {
-            pill
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(AppLocalization.string("Tool actions in this chat run without asking.", table: .chat))
-        } else {
-            Button {
-                guard !turningYoloOff else { return }
-                Haptics.selection()
-                turningYoloOff = true
-                Task { @MainActor in
-                    _ = await appState.setYoloMode(false)
-                    turningYoloOff = false
-                }
-            } label: {
-                pill
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(turningYoloOff)
-            .accessibilityLabel(AppLocalization.string("Turn off YOLO", table: .chat))
-            .accessibilityHint(AppLocalization.string("Tool actions in this chat run without asking.", table: .chat))
-        }
-    }
-
-    /// YOLO's amber: the message box's edge, the band and the pill.
+    /// YOLO's amber: the model chip's outline and shield (issue 3729,
+    /// desktop 1061; Eric picked the warm outline, 2026-12-02).
     static let yoloAmber = Color(red: 0.85, green: 0.51, blue: 0.17)
-
-    /// Hermes' approvals.mode off: every chat runs without asking, and the
-    /// per-chat write can't change it (the Model sheet's globalYoloFloor).
-    private var yoloHeldOnByHermes: Bool {
-        appState.chatRuntimeState.approvalsMode?.lowercased() == "off"
-    }
 
     /// The model and effort, truncating first when the row is crowded.
     private var modelButton: some View {
@@ -1888,6 +1825,12 @@ struct ComposerBar: View {
                 openModelPicker()
             } label: {
                 HStack(spacing: 5) {
+                    if appState.chatRuntimeState.yolo {
+                        Image(systemName: "shield")
+                            .scaledFont(.caption2.weight(.bold))
+                            .foregroundStyle(Self.yoloAmber)
+                            .accessibilityHidden(true)
+                    }
                     Text(appState.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : appState.chatRuntimeState.model)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -1906,6 +1849,17 @@ struct ComposerBar: View {
                 // The model name gives way first, then the effort.
                 reasoningMenu
                     .layoutPriority(1)
+            }
+        }
+        // YOLO on: a warm outline around the model and its effort, the only
+        // mark on the composer (Eric, 2026-12-02, desktop 1061).
+        .padding(.leading, appState.chatRuntimeState.yolo ? 10 : 0)
+        .background {
+            if appState.chatRuntimeState.yolo {
+                Capsule()
+                    .strokeBorder(Self.yoloAmber.opacity(0.7), lineWidth: 1)
+                    .frame(height: 30)
+                    .accessibilityHidden(true)
             }
         }
         .scaledFont(.footnote.weight(.semibold))
@@ -3629,30 +3583,5 @@ private struct ComposerActionChrome: ViewModifier {
             prominent: action == .send,
             interactive: action != .unavailable
         )
-    }
-}
-
-/// The amber stripes behind the tool row while YOLO is on (issue 3729):
-/// solid at the leading edge, gone by the middle, so the controls past it
-/// sit on the composer's own background.
-private struct YoloStripes: View {
-    let color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            var path = Path()
-            let step: CGFloat = 10
-            var x = -size.height
-            while x < size.width {
-                path.move(to: CGPoint(x: x, y: size.height))
-                path.addLine(to: CGPoint(x: x + size.height, y: 0))
-                x += step
-            }
-            context.stroke(path, with: .color(color.opacity(0.22)), lineWidth: 3)
-        }
-        .mask {
-            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: UnitPoint(x: 0.5, y: 0.5))
-        }
-        .allowsHitTesting(false)
     }
 }

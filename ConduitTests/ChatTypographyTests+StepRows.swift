@@ -406,13 +406,48 @@ extension ChatTypographyTests {
         )
         XCTAssertEqual(state.displayPreferences, kept)
         let settings = await state.loadProfileSettings(keys: [
-            ReasoningDisplayMode.settingKey, "display.tool_progress", "display.expand_tools",
+            ReasoningDisplayMode.settingKey, "display.tool_progress", ToolCardsOpenMode.settingKey,
             "display.memory_notifications", "display.skin",
         ])
         XCTAssertEqual(settings[ReasoningDisplayMode.settingKey], .text("off"))
         XCTAssertEqual(settings["display.tool_progress"], .text("off"))
-        XCTAssertEqual(settings["display.expand_tools"], .bool(true))
+        XCTAssertEqual(settings[ToolCardsOpenMode.settingKey], .text("always"))
         XCTAssertEqual(settings["display.memory_notifications"], .text("off"))
         XCTAssertNil(settings["display.skin"])
+    }
+
+    /// Open tool cards (desktop#1114): Always is Hermes' expand_tools,
+    /// Conduit's key tells While running from When I open them, and unset
+    /// reads as While running, as before the choice.
+    func testOpenToolCardsReadsAndWritesItsTwoKeys() {
+        XCTAssertEqual(ToolCardsOpenMode(display: [:]), .running)
+        XCTAssertEqual(ToolCardsOpenMode(display: ["expand_tools": true, "conduit_open_running_steps": false]), .always)
+        XCTAssertEqual(ToolCardsOpenMode(display: ["expand_tools": false, "conduit_open_running_steps": false]), .never)
+
+        var display: [String: Any] = ["conduit_open_running_steps": false]
+        ToolCardsOpenMode.always.write(into: &display)
+        XCTAssertEqual(display["expand_tools"] as? Bool, true)
+        XCTAssertEqual(display["conduit_open_running_steps"] as? Bool, false)
+        ToolCardsOpenMode.running.write(into: &display)
+        XCTAssertEqual(display["expand_tools"] as? Bool, false)
+        XCTAssertEqual(display["conduit_open_running_steps"] as? Bool, true)
+
+        let never = ProfileDisplayPreferences(display: ["conduit_open_running_steps": false])
+        XCTAssertFalse(never.opensStepRun(live: true))
+        XCTAssertFalse(never.opensStepRun(live: false))
+        let running = ProfileDisplayPreferences(display: [:])
+        XCTAssertTrue(running.opensStepRun(live: true))
+        XCTAssertFalse(running.opensStepRun(live: false))
+        XCTAssertTrue(ProfileDisplayPreferences(display: ["expand_tools": true]).opensStepRun(live: false))
+    }
+
+    /// Preferences an older Conduit kept, without the new field, still read.
+    func testKeptDisplayPreferencesWithoutOpenRunningStepsStillDecode() throws {
+        let older = #"{"showReasoning":false,"thinkingOnRequest":false,"showToolProgress":true,"expandToolsByDefault":false,"showReviews":true}"#
+        let kept = try JSONDecoder().decode(ProfileDisplayPreferences.self, from: Data(older.utf8))
+        XCTAssertEqual(kept.reasoningMode, .off)
+        XCTAssertTrue(kept.openRunningSteps)
+        let round = try JSONDecoder().decode(ProfileDisplayPreferences.self, from: JSONEncoder().encode(ProfileDisplayPreferences(display: ["conduit_open_running_steps": false])))
+        XCTAssertFalse(round.openRunningSteps)
     }
 }
