@@ -3311,7 +3311,7 @@ several repos).
 **Desktop app:** has it: the composer's folder chip in every made chat (`desktop/src/renderer/src/components/ChatFolder.tsx`), Change Folder… (`desktop/src/renderer/src/components/NewProjectForm.tsx`, ChooseFolder) and Edit Bot's Default working directory (`desktop/src/renderer/src/components/BotDefaultFolder.tsx`), desktop#1167.
 
 **Code**
-- Phone menu and sheet: `Conduit/Views/V2/V2ConversationScreen.swift` (V2ConversationMenu's Change Folder…), `Conduit/Views/V2/ChatFolderPicker.swift` (the changesFolder sheet on ProjectFolderPickerSheet and folderMoveFailure), `Conduit/Views/SidebarView.swift` (ProjectFolderPickerSheet)
+- Phone menu and sheet: `Conduit/Views/V2/V2ConversationScreen.swift` (V2ConversationMenu's Change Folder…), `Conduit/Views/V2/ChatFolderPicker.swift` (the changesFolder sheet on ProjectFolderPickerSheet, and folderMoveFailure, shown only while its chat is on screen), `Conduit/Views/SidebarView.swift` (ProjectFolderPickerSheet)
 - The move: `Conduit/Services/AppState+FarChat.swift` (canMoveChatOnScreenFolder, moveChatOnScreenFolder), `Conduit/Services/AppState+Projects.swift` (canMoveOpenChatFolder, moveOpenChatFolder), `Conduit/Services/HermesClient.swift` (moveSessionWorkspace)
 - A bot's default: `Conduit/Views/BotDefaultFolderCard.swift`, `Conduit/Views/BotEditorSheet.swift` (where it shows), `Conduit/Services/AppState+ProfileConfig.swift` (botDefaultFolder, setBotDefaultFolder), `Conduit/Views/AuxiliaryViews.swift` (workspaceSections' `terminal.cwd` row)
 - Desktop: `desktop/src/renderer/src/state/useChat.ts` (setFolder), `desktop/src/renderer/src/state/chatActions.ts` (moveChat), `desktop/test/newProjectForm.test.ts` (Change Folder)
@@ -3326,7 +3326,7 @@ several repos).
 **Open gaps**
 - The bot isn't told which repos it works in beyond its default folder; a list of a bot's repos for `work_start` to pick from was left out of this design (Eric picked the pill, the ⋯ menu and Edit Bot, 2026-12-03).
 
-**Checked:** 2026-12-03, #3821 (added, with desktop#1167).
+**Checked:** 2026-12-03, #3824 (a refusal shows only over its own chat); #3821 (added, with desktop#1167).
 
 ## Coding workspace
 
