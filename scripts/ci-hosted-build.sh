@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # CI v4: boot the pinned simulator in the background and build the test
-# products on THIS runner. The build script resolves packages and builds only
-# once the preparation has ended (BUILD_AFTER): on the 3-core hosted runners a
-# build beside the first boot slowed it, and xcodebuild stalled until after it
-# (#629).
+# products on THIS runner. The build starts at once, at a lower CPU priority
+# until the preparation has ended (BUILD_AFTER), so the boot beside it isn't
+# starved (it was on #629, when the build waited for the boot instead; see
+# ci-build-for-testing.sh).
 # Exports XCRUN_FILE, DESTINATION and SIMULATOR_UDID for the later steps
 # through $GITHUB_ENV.
 set -euo pipefail

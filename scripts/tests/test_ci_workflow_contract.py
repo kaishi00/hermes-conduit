@@ -782,18 +782,25 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('wait "$prepare_pid"', build)
         self.assertIn("XCRUN_FILE=", build)
 
-    def test_the_build_resolves_its_own_packages_after_the_boot(self):
+    def test_the_build_resolves_its_own_packages(self):
         """No separate package resolution before the build: it took 105-312 s
         for the one cached package while the build's own took under 3 s
-        (2026-11-18, #2747). The build still starts after the boot (#629)."""
+        (2026-11-18, #2747)."""
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
         code = "\n".join(line for line in build.splitlines()
                           if not line.lstrip().startswith("#"))
         self.assertNotIn("-resolvePackageDependencies", code)
-        # The first build comes after the wait loop has ended, not inside it.
-        wait = build.index('while [ ! -e "$BUILD_AFTER" ]')
-        loop_end = build.index("\n  done\n", wait)
-        self.assertLess(loop_end, build.index("XCODEBUILD_POLL_INTERVAL_S=2 run_build"))
+
+    def test_the_build_starts_beside_the_boot_at_a_lower_priority(self):
+        """The build no longer waits 121-321 s for the boot (2026-12-03): it
+        starts at once, niced while the boot is still going so the boot isn't
+        starved (#629). BUILD_WAIT_FOR_BOOT=1 brings the wait back."""
+        build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
+        self.assertIn('[ "${BUILD_WAIT_FOR_BOOT:-0}" = 1 ]', build)
+        nice = build.index('XCODEBUILD_NICE=$(decimal_seconds "${BUILD_BOOT_NICE:-}" 10)')
+        self.assertLess(nice, build.index("XCODEBUILD_POLL_INTERVAL_S=2 run_build"))
+        lib = _read(os.path.join(SCRIPTS_DIR, "ci-lib.sh"))
+        self.assertIn('${XCODEBUILD_NICE:+nice -n "$XCODEBUILD_NICE"} xcodebuild "$@"', lib)
 
     def test_smoke_job_runs_unit_then_ui_on_the_same_build(self):
         text = self._job_text("smoke")
