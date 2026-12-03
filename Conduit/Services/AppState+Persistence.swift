@@ -467,6 +467,12 @@ extension AppState {
     /// call's now, not one of its jobs. Called again once the chat's stored
     /// id turns up.
     func keepVoiceCallWithAdoptedChat(_ thread: VoiceThreadTarget) {
+        // A call from a long chat stays its home's: the chat its first
+        // request made is its side chat (notifier issue 1247).
+        if voiceBackgroundJobSupervisor.sideChatHome != nil {
+            noteVoiceCallSideChat(thread)
+            return
+        }
         let ids = [thread.runtimeSessionID, thread.storedSessionID].compactMap { $0 }.filter { !$0.isEmpty }
         if var remembered = voiceJobSessionIDsByProfile[activeProfile], remembered.contains(where: { ids.contains($0) }) {
             remembered.removeAll { ids.contains($0) }
@@ -500,6 +506,32 @@ extension AppState {
             )
         }
         checkpointVoiceCall(recorder)
+    }
+
+    /// The side chat a call from a long chat runs its requests in: the
+    /// call stays kept with its home, whose save names the side chat so the
+    /// host recaps the call there, and the side chat stays one of the call's
+    /// jobs, filed under the home and archived once answered (#1445).
+    func noteVoiceCallSideChat(_ thread: VoiceThreadTarget) {
+        guard let recorder = voiceCallRecorder else { return }
+        let ids = [thread.storedSessionID, thread.runtimeSessionID].compactMap { $0 }.filter { !$0.isEmpty }
+        guard let id = ids.first else { return }
+        recorder.sideChatID = id
+        // On the call's profile it's tagged with the call's jobs; a Bot
+        // Chat's side chat is on its bot, tagged there once the call is
+        // saved (tagVoiceCallSideChat).
+        if recorder.chatProfile == nil {
+            for id in ids where !recorder.jobSessionIDs.contains(id) { recorder.jobSessionIDs.append(id) }
+        }
+        checkpointVoiceCall(recorder)
+    }
+
+    /// A Bot Chat's side chat, filed under its chat in the bot's profile
+    /// once the call is saved there: the bot's tags are where its rows nest
+    /// and where the plugin looks to archive it.
+    func tagVoiceCallSideChat(_ sideChatID: String?, chatID: String?, chatProfile: String?, title: String?) {
+        guard let sideChatID, !sideChatID.isEmpty, let chatID, let chatProfile else { return }
+        tagVoiceSessions([sideChatID], kind: .job, parentID: chatID, parentTitle: title, profile: chatProfile)
     }
 
     /// The chat's durable id: a chat new at the call's start may only have

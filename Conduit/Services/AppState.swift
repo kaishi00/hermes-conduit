@@ -2425,7 +2425,10 @@ final class AppState: ObservableObject {
                 attached: self.voiceBackgroundJobSupervisor.liveThread ?? self.voiceBackgroundJobSupervisor.deletedLiveThread,
                 own: own,
                 runtime: { try await self.localLiveChatRuntime($0) },
-                create: { profile in
+                create: { asked in
+                    // A call from a long chat makes its side chat on that
+                    // chat's bot (notifier issue 1247).
+                    let profile = asked ?? self.voiceBackgroundJobSupervisor.sideChatHome?.profile
                     // No profile asked is the call's, as of the ask: the
                     // active one, unless the call went on across a switch.
                     let expected = profile ?? self.voiceCallProfile
@@ -2451,7 +2454,13 @@ final class AppState: ObservableObject {
                 }
             )
             // Not after the call ended meanwhile: a new call has its own.
-            if resolved.own != own, self.voiceBackgroundJobSupervisor.liveCallID == call { self.localLiveOwnChat = resolved.own }
+            if resolved.own != own, self.voiceBackgroundJobSupervisor.liveCallID == call {
+                self.localLiveOwnChat = resolved.own
+                // Made for a call from a long chat: its side chat.
+                if let made = resolved.own, self.voiceBackgroundJobSupervisor.sideChatHome != nil {
+                    self.noteVoiceCallSideChat(made)
+                }
+            }
             return resolved.chat
         },
         isBusy: { [weak self] chat in
@@ -2489,8 +2498,12 @@ final class AppState: ObservableObject {
                 throw VoiceAudioError.unavailable(self.callRefusalMessageForOpenChat()
                     ?? AppLocalization.string("Hermes could not send this to the chat."))
             }
+            // A side chat's first turn carries its chat's latest turns.
+            let homeContext = self.voiceBackgroundJobSupervisor.sideChatContext
+            let sent = chat.runtimeID == self.localLiveOwnChat?.runtimeSessionID
+                ? text + self.voiceBackgroundJobSupervisor.takeSideChatContextForTurn() : text
             let reportedOn = self.activeDashboardID
-            await self.reportTurnSurface(self.messageTurnSurface(spoken: true), runtimeSessionID: chat.runtimeID, text: text)?.value
+            await self.reportTurnSurface(self.messageTurnSurface(spoken: true), runtimeSessionID: chat.runtimeID, text: sent)?.value
             let outcome: PromptSubmissionOutcome
             // The client as of now: a profile switch during the report
             // handed the socket to a new one, and the call goes on there.
@@ -2501,10 +2514,12 @@ final class AppState: ObservableObject {
                     runtimeID: chat.runtimeID, otherSessionIDs: [], profile: chat.profile ?? self.callProfileOffScreen,
                     stillWanted: self.localLiveTurns.currentTurnCheck()
                 ) {
-                    try await client.sendPrompt(chat.runtimeID, text: text, surface: AppState.spokenPromptSurface, voiceTurn: true)
+                    try await client.sendPrompt(chat.runtimeID, text: sent, surface: AppState.spokenPromptSurface, voiceTurn: true)
                 }
             } catch {
-                self.discardTurnSurface(runtimeSessionID: chat.runtimeID, text: text, after: error, reportedOn: reportedOn)
+                self.discardTurnSurface(runtimeSessionID: chat.runtimeID, text: sent, after: error, reportedOn: reportedOn)
+                // Not sent: the next turn carries the home's turns instead.
+                self.voiceBackgroundJobSupervisor.putBackSideChatContext(homeContext)
                 throw error
             }
             switch outcome {
