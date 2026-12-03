@@ -218,8 +218,24 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   the files that still hold one. Two more full rebuilds are known and left:
   a removed or renamed Swift file turns incremental compilation off for its
   target ("inputs were used in the previous compilation but not in this
-  one"), and any change to the app's interface recompiles every test file,
-  since they `@testable import Conduit`.
+  one"), and any change to the app's interface recompiles every test file
+  that is built, since they `@testable import Conduit`.
+- **A PR builds only the tests it runs.** Every test file recompiled on
+  about three in four PR runs (27 runs, 2026-12-02), though Smoke runs a
+  handful of classes. So a PR's Smoke generates its project from an overlay
+  (`ci-smoke-project.yml`, written by `scripts/smoke-test-sources.py`)
+  whose ConduitTests target holds only the files its selected classes need:
+  every file of each class, the bundle's principal class, and, until
+  nothing new comes in, the files declaring a name an included file uses
+  (private ones excepted), a conformance of a type it uses, or a member an
+  extension adds that it calls. The step lists each file and why. The app
+  and its Watch app and extensions are built whole. A build that fails with
+  errors in test files alone may have missed a helper:
+  `ci-build-for-testing.sh` generates `project.yml` (`SMOKE_FULL_TESTS_SPEC`)
+  and builds again on the same DerivedData. A class the scan can't place
+  builds every test from the start. Pushes and the nightly build every test,
+  so a test a PR stops compiling without selecting it fails main's push run
+  after the merge (Eric's pick, 2026-12-03).
 
 Each build posts two notices on its job: the slowest build phases from
 `-showBuildTimingSummary` (with the cache it restored, how many Swift files
