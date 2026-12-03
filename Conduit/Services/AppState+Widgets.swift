@@ -181,7 +181,13 @@ extension AppState {
             // widgets stored stands, rather than an empty list over it,
             // less a bot hidden there since.
             if unreadProfiles.contains(profile), let before {
-                let choices = before.choices.filter { offersLastChat(botName: $0.reference.botName, hiddenBots: hiddenNames) }
+                // A choice stored before the roster came is a plain chat even
+                // when it was a Bot Chat: its id tells it apart.
+                let hiddenChats = Set(hiddenBots.compactMap { $0.canonicalSession?.id })
+                let choices = before.choices.filter {
+                    offersLastChat(botName: $0.reference.botName, hiddenBots: hiddenNames)
+                        && !hiddenChats.contains($0.reference.sessionID)
+                }
                 guard lastConversation != before.lastConversation || choices.count != before.choices.count else { return before }
                 return WidgetWorkspaceSnapshot(
                     id: id, dashboardLabel: before.dashboardLabel, profileLabel: before.profileLabel,

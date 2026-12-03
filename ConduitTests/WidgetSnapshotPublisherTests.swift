@@ -142,7 +142,12 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
             id: WidgetWorkspaceID(dashboardID: dashboardB, profile: "default"), dashboardLabel: "Studio", profileLabel: "Eric",
             lastConversation: nova,
             choices: [WidgetConversationChoice(reference: nova, title: "Nova", isPinned: false, recency: 5),
-                      WidgetConversationChoice(reference: plain, title: "Plain", isPinned: false, recency: 2)],
+                      WidgetConversationChoice(reference: plain, title: "Plain", isPinned: false, recency: 2),
+                      // Its Bot Chat stored as a plain chat, before the roster came.
+                      WidgetConversationChoice(
+                          reference: WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil,
+                                                                 sessionID: "nova-chat", isUnverified: true),
+                          title: "Bot Chat", isPinned: false, recency: 4)],
             recency: 5
         )
         func profile(_ name: String) -> BotProfile {
