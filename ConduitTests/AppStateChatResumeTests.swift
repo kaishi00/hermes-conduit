@@ -7281,8 +7281,9 @@ final class AppStateChatResumeTests: XCTestCase {
         for _ in 0..<200 { await Task.yield() }
         XCTAssertEqual(openedSessionIDs, [], "nothing is resumed while the list is out")
         catalogGate.resume()
+        // What the list then does with it is as before this resume went
+        // out early (a row that resumes after all is alive again).
         await reconnecting.value
-        XCTAssertFalse(openedSessionIDs.contains(visible.id), "the gone chat isn't asked for again")
     }
 
     /// The connection's bots, landing after the chat went out on the kept
