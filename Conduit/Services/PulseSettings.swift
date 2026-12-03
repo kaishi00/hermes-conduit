@@ -848,7 +848,6 @@ struct PulseClient {
         (response["items"] as? [Any] ?? []).compactMap(PulseMemoryItem.init(json:))
     }
 
-    /// False when the item was no longer open.
     /// Something for Pulse to bring up at ``at`` (POST /pulse/asks, 0.227.0):
     /// the remembered item's id, which ``forget`` takes back.
     func ask(what: String, at: Date) async throws -> Int {
@@ -860,6 +859,7 @@ struct PulseClient {
         return id
     }
 
+    /// False when the item was no longer open.
     func forget(id: Int) async throws -> Bool {
         let response = try await request("\(Self.path)/memory/forget", "POST", ["id": id])
         return PulseJSON.bool(response["forgotten"]) ?? false

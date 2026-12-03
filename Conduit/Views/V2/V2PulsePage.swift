@@ -2770,7 +2770,7 @@ struct PulseAskSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(AppLocalization.string("Add")) { add() }
-                        .disabled(trimmed.isEmpty || trimmed.count > Self.limit || adding)
+                        .disabled(trimmed.isEmpty || trimmed.unicodeScalars.count > Self.limit || adding)
                         .accessibilityIdentifier("pulse.add.save")
                 }
             }
