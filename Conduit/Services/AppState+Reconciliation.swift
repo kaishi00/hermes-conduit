@@ -275,13 +275,20 @@ extension AppState {
                     automaticWorkToken: automaticWorkToken,
                     automaticSyncOperationID: automaticOperationID,
                     requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
-                    historySourceUnavailable: historySourceUnavailable
+                    historySourceUnavailable: historySourceUnavailable,
+                    leavesUnprovenIdentityToTheList: resumesShownChat
                 )
-                // The open chat's resume that failed leaves the list to try
-                // its own row, as before: the row may name a runtime the
-                // captured identity didn't. And its bots are never asked
-                // whose chat it is: it is the one on screen either way.
-                if !resumesShownChat {
+                // The open chat's resume that failed or was refused isn't
+                // asked again by the list in this sync: that answer stands,
+                // as the list's own would, and the connection's retry asks
+                // next. Only an answer the list has to judge is asked again
+                // (see reconcile). Its bots are never asked whose chat it
+                // is: it is the one on screen either way.
+                if resumesShownChat {
+                    if !resumedBeforeList, !shownChat.reconciliationAwaitsTheList {
+                        refusedBeforeList = savedChat.sessionID
+                    }
+                } else {
                     if !resumedBeforeList, shownChat.reconciliationSessionWasNotFound {
                         refusedBeforeList = savedChat.sessionID
                     }
@@ -1758,7 +1765,8 @@ extension AppState {
         historySourceUnavailable: Bool = false,
         presentationMigrationSessionIDs: Set<String> = [],
         conversationProfile: String? = nil,
-        widgetLease: WidgetLaunchLease? = nil
+        widgetLease: WidgetLaunchLease? = nil,
+        leavesUnprovenIdentityToTheList: Bool = false
     ) async -> Bool {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
@@ -1835,6 +1843,7 @@ extension AppState {
         shownChat.durablePersistedRowIDs = []
         shownChat.reconciliationWasIdentityRejected = false
         shownChat.reconciliationSessionWasNotFound = false
+        shownChat.reconciliationAwaitsTheList = false
         shownChat.reconciliationWasKanbanWorker = false
         refreshActiveChatScrollSessionIdentity(isReconciling: true)
         turnState = .synchronizing
@@ -2031,6 +2040,24 @@ extension AppState {
                 runtimeSessionID: result.sessionId,
                 durableSessionID: result.storedSessionId
             )
+            // Asked before the chat list landed (the open chat's resume
+            // beside it): only an answer that needs no list is taken here,
+            // one naming this chat's stored id or a runtime id it already
+            // answers to. Whether another runtime id is this chat's or a
+            // different one's is the fresh list's to say, so that answer
+            // is dropped and the list's own resume asks again. An answer
+            // naming a different stored id is refused below either way.
+            if leavesUnprovenIdentityToTheList,
+               !referenceIdentity.acceptedSessionIDs.contains(claim.runtimeSessionID),
+               claim.durableSessionID.map({
+                   $0.isEmpty || (referenceIdentity.durableSessionID == nil
+                       && !referenceIdentity.acceptedSessionIDs.contains($0))
+               }) ?? true {
+                shownChat.durablePersistedRowIDs = savedDurablePersistedRowIDs
+                shownChat.reconciliationAwaitsTheList = true
+                noteConnectionStep("Open chat's resume left to the chat list")
+                return false
+            }
             var context = reconciliation
             switch ConversationIdentityGate.admit(
                 claim: claim,
