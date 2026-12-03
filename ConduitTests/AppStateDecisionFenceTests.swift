@@ -1200,7 +1200,7 @@ final class AppStateDecisionFenceTests: XCTestCase {
     /// A live snapshot listing the session authority's open approval in its
     /// `prompts` draws it, as a resume does; one this device already
     /// answered keeps its answer when a stale snapshot lists it again.
-    func testSessionInfoDrawsTheAuthoritysApprovalPromptAndKeepsAnAnsweredCard() {
+    func testSessionInfoDrawsTheAuthoritysApprovalPromptAndKeepsAnAnsweredCard() throws {
         let appState = makeAppState()
         appState.activeSessionId = "default"
         let snapshot = SessionRuntimeSnapshot(object: [
@@ -1213,9 +1213,10 @@ final class AppStateDecisionFenceTests: XCTestCase {
         appState.handleStreamEvent(.sessionInfo(sessionId: "default", snapshot: snapshot))
         XCTAssertEqual(appState.messages.compactMap(\.approval?.requestId), ["appr-info-1"])
         XCTAssertEqual(appState.messages.first?.approval?.status, .pending)
-
-        appState.messages[0].approval?.status = .approved
-        appState.messages[0].approval?.choice = "once"
+        var card = try XCTUnwrap(appState.messages.first)
+        card.approval?.status = .approved
+        card.approval?.choice = "once"
+        appState.messages[0] = card
         appState.handleStreamEvent(.sessionInfo(sessionId: "default", snapshot: snapshot))
         XCTAssertEqual(appState.messages.count, 1, "no second card")
         XCTAssertEqual(appState.messages.first?.approval?.status, .approved, "an answered card isn't drawn back as waiting")

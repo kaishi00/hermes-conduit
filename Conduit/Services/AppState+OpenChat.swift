@@ -1391,7 +1391,7 @@ extension AppState {
     func showChatOpenFailure(_ message: String, sessionIDs: Set<String> = []) {
         errorMessage = message
         chatOpenFailureShown = message
-        chatOpenFailureSessionIDs = sessionIDs
+        chatOpenFailureSessionIDs = Set(sessionIDs.compactMap(ChatScrollIdentityNormalization.sessionID))
     }
 
     /// A chat opened fine (any chat, or the same one tried again): an open's
@@ -1413,7 +1413,9 @@ extension AppState {
     /// holds it for its end. Without this, a push's open that failed while
     /// Conduit was still reconnecting said "Could not open …" over the chat
     /// the return had just loaded, and kept saying it.
-    func noteChatLanded(sessionIDs: Set<String>) {
+    func noteChatLanded(sessionIDs landed: Set<String>) {
+        // Ids as the scroll identity keeps them, on both sides.
+        let sessionIDs = Set(landed.compactMap(ChatScrollIdentityNormalization.sessionID))
         guard !sessionIDs.isEmpty else { return }
         if let failure = notificationRouteFailure, !failure.sessionIDs.isDisjoint(with: sessionIDs) {
             notificationRouteFailure = nil
@@ -2170,7 +2172,7 @@ extension AppState {
 
     /// The chat a push's route opens, by the ids the push names.
     nonisolated static func notificationRouteChatIDs(_ target: ConduitNotificationTarget) -> Set<String> {
-        Set([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
+        Set([target.sessionId, target.durableSessionID].compactMap(ChatScrollIdentityNormalization.sessionID))
     }
 
     /// A route's attempt for `target` began transition `generation`: the

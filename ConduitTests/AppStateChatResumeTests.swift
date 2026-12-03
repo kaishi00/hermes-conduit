@@ -83,6 +83,16 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(appState.errorMessage)
         XCTAssertNil(appState.chatOpenFailureShown)
 
+        // Ids compare as the scroll identity keeps them: a padded one still
+        // names the chat.
+        appState.showChatOpenFailure(failure, sessionIDs: [" bot-chat-runtime\n"])
+        appState.noteChatLanded(sessionIDs: ["bot-chat-runtime"])
+        XCTAssertNil(appState.errorMessage)
+        XCTAssertEqual(
+            AppState.notificationRouteChatIDs(ConduitNotificationTarget(profile: nil, sessionId: " push-id ", type: "approval.request")),
+            ["push-id"]
+        )
+
         // A failure that named no chat isn't taken down by a landing.
         appState.showChatOpenFailure(failure)
         appState.noteChatLanded(sessionIDs: ["bot-chat-runtime"])
