@@ -137,7 +137,12 @@ enum ChatStepSummaries {
     private static let questionScope = "Only the calls since the user's last message: earlier turns are context, not part of this story."
     private static let explainScope = "Tell only this run, nothing that came before or after."
 
-    private static func questionBody(language: String, words: Int) -> String {
+    /// `pinned` repeats the language at the end, so a model doesn't drift
+    /// into another one (a side-question model, or one swayed by a step's
+    /// result, answered an English chat in Chinese: Eric, 2026-12-03). The
+    /// body without it is still recognized, so an older device's question
+    /// stays hidden.
+    private static func questionBody(language: String, words: Int, pinned: Bool = true) -> String {
         "In \(language), tell the user, looking back, what those steps did and what each one was for: "
             + "what you were looking for, why each step followed the one before, and where a result led you to try something else. "
             + "Your reply already gives the results, so mention one only where it changed what you did next. "
@@ -146,7 +151,12 @@ enum ChatStepSummaries {
             + "One natural, flowing paragraph of at most \(words) words, first person, past tense: "
             + "no list, headings or preamble, and nothing about how many calls there were. "
             + "It labels those steps, folded, in the user's chat app. "
+            + (pinned ? languagePin(language) : "")
             + questionTail
+    }
+
+    private static func languagePin(_ language: String) -> String {
+        "Write it in \(language) only, whatever language the chat, the steps or their results are in. "
     }
 
     /// The body until 2.5 asked for "the train of thought", which Anthropic's
@@ -230,7 +240,12 @@ enum ChatStepSummaries {
            let words = text[tell.upperBound...].firstMatch(of: #/at most (\d+) words/#),
            let count = Int(words.1) {
             let language = String(text[lead.upperBound..<tell.lowerBound])
-            return [questionBody, questionBodyBefore25].contains { make in
+            let bodies: [(String, Int) -> String] = [
+                { questionBody(language: $0, words: $1) },
+                { questionBody(language: $0, words: $1, pinned: false) },
+                questionBodyBefore25,
+            ]
+            return bodies.contains { make in
                 let body = make(language, count)
                 if text.hasPrefix(questionHead) { return text == "\(questionHead). \(questionScope) " + body }
                 if text.hasPrefix(explainHead + ":\n") { return text.hasSuffix("\n\(explainScope) " + body) }

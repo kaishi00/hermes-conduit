@@ -83,6 +83,10 @@ extension ChatTypographyTests {
         XCTAssertTrue(question.contains("Only the calls since the user's last message"))
         XCTAssertTrue(question.contains("at most 27 words"))
         XCTAssertTrue(question.contains("never the tool names"))
+        // The language again at the end, so the answer doesn't drift into
+        // the language of a step's result (Eric, 2026-12-03).
+        XCTAssertTrue(question.hasSuffix(
+            "Write it in French only, whatever language the chat, the steps or their results are in. Reply with the paragraph only."))
         // About half a line on the phone per tool call, two lines to four.
         XCTAssertEqual(ChatStepSummaries.words(toolCount: 1), 18)
         XCTAssertEqual(ChatStepSummaries.words(toolCount: 5), 23)
@@ -111,6 +115,11 @@ extension ChatTypographyTests {
                 + Self.bodyBefore25(language: "German", words: 36)))
         XCTAssertFalse(ChatStepSummaries.isQuestion(
             Self.questionBefore25(language: "German", words: 18).replacingOccurrences(of: "first person", with: "third person")))
+        // And the question before the language was repeated at the end.
+        let unpinned = question.replacingOccurrences(
+            of: "Write it in French only, whatever language the chat, the steps or their results are in. ", with: "")
+        XCTAssertNotEqual(unpinned, question)
+        XCTAssertTrue(ChatStepSummaries.isQuestion(unpinned))
     }
 
     private static func bodyBefore25(language: String, words: Int) -> String {
