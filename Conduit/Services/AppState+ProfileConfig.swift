@@ -310,6 +310,35 @@ extension AppState {
         }
     }
 
+    /// A bot's default folder, its profile's `terminal.cwd` (Edit Bot's
+    /// Default working directory): "" when it has none of its own, nil when
+    /// Hermes didn't answer.
+    func botDefaultFolder(_ profile: String) async -> String? {
+        guard let owner = currentDashboardRuntimeOwner() else { return nil }
+        guard let config = try? await owner.bridge.requestJSON(path: dashboardPath(KeptRoute.config, profile: profile)),
+              ownsDashboardRuntime(owner) else { return nil }
+        let terminal = config["terminal"] as? [String: Any]
+        return (terminal?["cwd"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// Saves a bot's default folder (`terminal.cwd`), where its new chats
+    /// and its workstreams given no folder work. Nil once Hermes kept it,
+    /// else why not.
+    func setBotDefaultFolder(_ profile: String, to folder: String) async -> String? {
+        do {
+            try await updateProfileConfig(profile: profile) { config in
+                var terminal = config["terminal"] as? [String: Any] ?? [:]
+                terminal["cwd"] = folder
+                config["terminal"] = terminal
+            }
+            return nil
+        } catch is CancellationError {
+            return AppLocalization.string("Connect to Hermes to manage bots.")
+        } catch {
+            return UserFacingError.message(for: error)
+        }
+    }
+
     /// One GET, change and PUT of the whole profile config, run after any
     /// earlier one finishes (ProfileConfigWriteQueue, shared with the
     /// voice settings' own service). Settings pages save independently
