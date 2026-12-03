@@ -453,12 +453,7 @@ struct V2PulsePage: View {
         }
         .sheet(isPresented: $showsAsk) {
             PulseAskSheet(currentVisit: { visit }) { id, at, visit in
-                guard isOnScreen(in: visit) else { return }
-                let message = AppLocalization.string("Pulse will bring it up \(PulseAskSheet.whenText(at))", table: .pulse)
-                withAnimation(ConduitMotion.ease(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
-                    undo = PulseUndo(card: id, action: .asked, message: message)
-                }
-                AccessibilityNotification.Announcement(message).post()
+                showUndo(.asked, card: id, back: at, visit: visit)
             }
             .environmentObject(appState)
         }
@@ -1228,7 +1223,10 @@ struct V2PulsePage: View {
         // later, in this visit or the next.
         guard isOnScreen(in: visit) else { return }
         var message = AppLocalization.string("Marked done", table: .pulse)
-        if action == .dismissed {
+        if action == .asked, let back {
+            // Added with + (0.227.0): ``card`` is its remembered item, ``back`` when it comes up.
+            message = AppLocalization.string("Pulse will bring it up \(PulseAskSheet.whenText(back))", table: .pulse)
+        } else if action == .dismissed {
             message = AppLocalization.string("Moved to Done and cleared. Pulse learned nothing from it.", table: .pulse)
             // Put off until a time: the one the plugin set, as the cleared row says it.
             if let back { message = PulseRest.returning(back).undoMessage }
