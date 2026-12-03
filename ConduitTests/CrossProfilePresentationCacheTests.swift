@@ -4130,6 +4130,13 @@ extension CrossProfilePresentationCacheTests {
         // A dashboard left while kept leaves its bots on the grid at once.
         appState.seedCombinedDashboardBots(vps.id, from: [bot("furina"), bot("nahida", hidden: true)], client: outgoing)
         XCTAssertEqual(appState.combinedDashboardBots[vps.id]?.bots.map(\.name), ["furina"])
+        XCTAssertEqual(appState.combinedDashboardBots[vps.id]?.hiddenBots.map(\.name), ["nahida"], "kept for the widgets")
+        // One whose bots are all hidden still keeps them, so the widgets
+        // drop their Bot Chats from the switch on.
+        appState.combinedDashboardBots[vps.id] = nil
+        appState.seedCombinedDashboardBots(vps.id, from: [bot("nahida", hidden: true)], client: outgoing)
+        XCTAssertEqual(appState.combinedDashboardBots[vps.id]?.bots.isEmpty, true)
+        XCTAssertEqual(appState.combinedDashboardBots[vps.id]?.hiddenBots.map(\.name), ["nahida"])
         appState.combinedDashboardBots[vps.id] = nil
 
         // Kept connected, its portrait's tap opens its Bot Chat in place,
