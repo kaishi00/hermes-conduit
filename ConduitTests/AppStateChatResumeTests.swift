@@ -51,6 +51,44 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(appState.chatOpenFailureShown)
     }
 
+    /// A push's open that failed while Conduit was still reconnecting, and
+    /// the return's own reload then landing that same chat: the failure is
+    /// old news, whether the route still holds it or already said it. A
+    /// failure to open another chat stays (Eric 2026-12-03, Furina's Bot
+    /// Chat said "Could not open" over the loaded chat).
+    func testTheChatLandingTakesDownAFailureToOpenThatChat() {
+        let defaults = makeScratchDefaults("AppStateChatResumeTests.chatLandedClearsFailure")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {}
+        )
+        let failure = AppLocalization.string("Could not open \("Furina")'s Bot Chat.")
+        let tap = ConduitNotificationTarget(profile: "furina", sessionId: "push-id", type: "approval.request")
+
+        // Held for the route's end, with the ids the failed open named.
+        let before = appState.notificationRouteErrorSnapshot()
+        appState.showChatOpenFailure(failure, sessionIDs: ["bot-chat-runtime", "bot-chat-stored"])
+        appState.holdNotificationRouteFailure(for: tap, restoring: before, transition: appState.chatViewportTransitionGeneration)
+        XCTAssertNil(appState.errorMessage, "held for the route's end")
+        appState.noteChatLanded(sessionIDs: ["bot-chat-stored"])
+        appState.publishNotificationRouteFailure(for: tap)
+        XCTAssertNil(appState.errorMessage, "the chat landed meanwhile: the route says nothing at its end")
+
+        // Already said, then the chat lands.
+        appState.showChatOpenFailure(failure, sessionIDs: ["bot-chat-runtime"])
+        appState.noteChatLanded(sessionIDs: ["other-chat"])
+        XCTAssertEqual(appState.errorMessage, failure, "another chat landing leaves it")
+        appState.noteChatLanded(sessionIDs: ["bot-chat-runtime", "bot-chat-stored"])
+        XCTAssertNil(appState.errorMessage)
+        XCTAssertNil(appState.chatOpenFailureShown)
+
+        // A failure that named no chat isn't taken down by a landing.
+        appState.showChatOpenFailure(failure)
+        appState.noteChatLanded(sessionIDs: ["bot-chat-runtime"])
+        XCTAssertEqual(appState.errorMessage, failure)
+    }
+
     /// A tap on the room that's already open settles the open while the
     /// failure still waits behind the room: it goes then, and closing the
     /// room shows nothing. Another error behind the room stays.

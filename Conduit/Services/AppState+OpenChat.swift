@@ -461,7 +461,7 @@ extension AppState {
            errorMessage == nil || errorMessageWrites == writes {
             showChatOpenFailure(AppLocalization.string(
                 "Could not open \(bot.displayLabel)'s Bot Chat."
-            ))
+            ), sessionIDs: [resumeID, registryID])
         }
         return outcome == .opened
     }
@@ -1388,9 +1388,10 @@ extension AppState {
     /// more. It's the open's word, not the chat's, so it stays across chat
     /// switches until a chat opens fine (issue 3317: it stayed red over
     /// every chat opened after, for as long as Conduit ran).
-    func showChatOpenFailure(_ message: String) {
+    func showChatOpenFailure(_ message: String, sessionIDs: Set<String> = []) {
         errorMessage = message
         chatOpenFailureShown = message
+        chatOpenFailureSessionIDs = sessionIDs
     }
 
     /// A chat opened fine (any chat, or the same one tried again): an open's
@@ -1399,10 +1400,27 @@ extension AppState {
     func clearChatOpenFailure() {
         guard let shown = chatOpenFailureShown else { return }
         chatOpenFailureShown = nil
+        chatOpenFailureSessionIDs = []
         if errorMessage == shown { errorMessage = nil }
         // A failure that landed while a room covered the chat waits behind
         // it; it goes too, or the room closing would bring it back.
         if chatErrorBehindRoom == shown { chatErrorBehindRoom = nil }
+    }
+
+    /// A chat's resume landed on screen by any way (an open, or the reload a
+    /// return to the app or a reconnect runs): a failure to open that same
+    /// chat is old news, whether it shows or a tapped push's route still
+    /// holds it for its end. Without this, a push's open that failed while
+    /// Conduit was still reconnecting said "Could not open …" over the chat
+    /// the return had just loaded, and kept saying it.
+    func noteChatLanded(sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty else { return }
+        if let failure = notificationRouteFailure, !failure.sessionIDs.isDisjoint(with: sessionIDs) {
+            notificationRouteFailure = nil
+        }
+        if chatOpenFailureShown != nil, !chatOpenFailureSessionIDs.isDisjoint(with: sessionIDs) {
+            clearChatOpenFailure()
+        }
     }
 
     /// Whether saved rows end in a turn with no reply yet: the user's latest
@@ -2113,6 +2131,9 @@ extension AppState {
         let message: String
         var transition: UInt64
         var roomEpoch: Int
+        /// The chat the route was opening: the push's ids, and the ones the
+        /// failed open named. That chat landing makes the words unsaid.
+        var sessionIDs: Set<String> = []
     }
 
     /// Another attempt is due: keep this attempt's words for the window's
@@ -2135,11 +2156,13 @@ extension AppState {
             earlier = before.roomWasShowing ? nil : before.chatError
         }
         if let failure = chatSyncErrorMessage, failure != earlier {
+            let openNamed = failure == chatOpenFailureShown ? chatOpenFailureSessionIDs : []
             notificationRouteFailure = NotificationRouteFailure(
                 target: target,
                 message: failure,
                 transition: transition,
-                roomEpoch: groupRoomEpoch
+                roomEpoch: groupRoomEpoch,
+                sessionIDs: openNamed.union([target.sessionId, target.durableSessionID].compactMap { $0 })
             )
         }
         chatSyncErrorMessage = earlier
@@ -2337,6 +2360,7 @@ extension AppState {
         // Behind a room too: it reaches the line when the room closes back
         // to the chat, still the open's failure.
         chatOpenFailureShown = failure.message
+        chatOpenFailureSessionIDs = failure.sessionIDs
     }
 
     /// The route ended somewhere that explained itself (`unverified`'s own
