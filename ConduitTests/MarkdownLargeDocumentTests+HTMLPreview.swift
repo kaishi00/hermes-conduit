@@ -105,6 +105,10 @@ extension MarkdownLargeDocumentTests {
         XCTAssertTrue(page.contains("<html><head><meta name=\"viewport\""), page)
         XCTAssertTrue(page.contains("--foreground:"))
         XCTAssertTrue(page.contains("color-scheme:light"))
+        // GenUI boards read Hermes Desktop's names for the same colors (hermes-genui#105).
+        for alias in ["--ui-accent:var(--accent)", "--ui-bg-card:var(--card)", "--ui-stroke-tertiary:var(--border)", "--ui-text-tertiary:var(--muted-foreground)"] {
+            XCTAssertTrue(page.contains(alias), alias)
+        }
         let scriptRange = page.range(of: HTMLPreviewPage.messageHandlerName)
         let bodyEnd = page.range(of: "</body>")
         XCTAssertNotNil(scriptRange)
