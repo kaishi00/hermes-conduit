@@ -237,7 +237,7 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   so a test a PR stops compiling without selecting it fails main's push run
   after the merge (Eric's pick, 2026-12-03).
 
-Each build posts two notices on its job: the slowest build phases from
+Each build posts up to three notices on its job: the slowest build phases from
 `-showBuildTimingSummary` (with the cache it restored, how many Swift files
 each target compiled (`ci-build-compiled-counts.py`), and the seconds spent on the destination and waiting for the simulator before the
 build), and the longest
@@ -246,7 +246,16 @@ stretches where the build log stopped growing, with the lines around each
 package resolution, build planning, waiting on the simulator service. A
 build that fails posts its first source errors (up to 8) as annotations,
 which the API serves when the job log can't be read: the log is fetched
-from storage some networks can't reach.
+from storage some networks can't reach. A build that compiled 50 or more files in a target posts a third: what
+made it recompile (`ci-build-rebuild-causes.py`), from the remarks the Swift
+driver writes under `-driver-show-incremental` (in `OTHER_SWIFT_FLAGS`): the
+files whose interface changed and the names others depend on, ranked by how
+many files each sent to compile (no notice when the log has no remarks). A third of PR Smoke runs on 2026-12-02
+rebuilt 280-873 app files from one such change, and the log never said
+which; the notices find the patterns to fix, each with a check like
+`check-hand-written-equality.py`. Adding the flag changed every compile's
+command, so the first builds after it (2026-12-03) compiled everything once.
+Smoke uploads `ci-lane/build/build.log` with its diagnostics.
 
 The smoke job then runs its test steps on the one build and booted
 simulator. **Unit smoke** runs the pinned unit tests as one

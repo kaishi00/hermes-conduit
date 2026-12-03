@@ -48,7 +48,11 @@ MEMBER = re.compile(r"^[ \t]*" + ATTRS + r"(" + MODS + r")" + r"(?:(?:func|let|v
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Strings and comments in one pass: whichever starts first wins, so a URL's
 # // stays in its string and a quote inside a comment stays in the comment.
-NOISE = re.compile(r'"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.S)
+NOISE = re.compile(
+    r'(?P<raw>(?P<hashes>#+)(?:"""[\s\S]*?"""|"[^\n]*?")(?P=hashes))'  # #"..."# and #"""..."""#
+    r'|(?P<str>"""(?:\\[\s\S]|[^\\])*?"""|"(?:\\.|[^"\\\n])*")'
+    r'|//[^\n]*|/\*[\s\S]*?\*/'
+)
 
 
 def private(mods):
@@ -82,7 +86,11 @@ def direct_members(code, open_brace):
 
 def strip(text):
     """Code without comments or string contents, so neither adds a name or a brace."""
-    return NOISE.sub(lambda m: '""' if m.group(0).startswith('"') else " ", text)
+    # Each keeps its newlines, so the ^ anchors still see the lines after it.
+    def blank(m):
+        lines = "\n" * m.group(0).count("\n")
+        return ('""' if m.group("raw") or m.group("str") else " ") + lines
+    return NOISE.sub(blank, text)
 
 
 def scan(repo_root):
@@ -109,8 +117,9 @@ def scan(repo_root):
                 if ":" in m.group(3):
                     conforms.add(base)
                 for mods, member, label in MEMBER.findall(direct_members(code, m.end() - 1)):
-                    # A private extension's members are private too, whatever they say.
-                    if private(mods) or private(access) or not (member or label):
+                    # A member's own access level wins; without one it takes the extension's.
+                    own = {"public", "open", "internal", "private", "fileprivate"} & set(mods.split())
+                    if private(mods if own else access):
                         continue
                     # An init is called by the type's name, whatever its labels.
                     provides.add((base, base if label else member))
@@ -171,7 +180,7 @@ def select(files, classes):
                     wanted.setdefault(other, f"conforms {name}, used by {user}")
                 for base, other in provided_in.get(name, ()):
                     if base in in_play or base not in declared_in:
-                        wanted.setdefault(other, f"adds {base}.{name}, used by {user}")
+                        wanted.setdefault(other, f"adds {base}.{'init' if name == base else name}, used by {user}")
         new = set(wanted) - chosen
         if not new:
             return sorted(chosen), missing, why

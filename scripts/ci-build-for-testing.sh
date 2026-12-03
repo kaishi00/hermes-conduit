@@ -60,6 +60,10 @@ destination_s=$(( $(date +%s) - prep_start ))
 
 # Build-time trims (2026-10-13: builds of 800-900 s were common and a third of
 # a day's runs hit the budget). None of these change what the tests exercise:
+# - OTHER_SWIFT_FLAGS -driver-show-incremental: the Swift driver says why it
+#   queued each file, for ci-build-rebuild-causes.py. Adding it changed every
+#   compile's command, so the first builds after it (2026-12-03) compiled
+#   everything once.
 # - COMPILER_INDEX_STORE_ENABLE=NO: no IDE index is written alongside every
 #   compile (it was on: `-index-store-path` on each swift-frontend call).
 # - -enableCodeCoverage NO: the scheme gathers coverage, which instruments
@@ -148,6 +152,7 @@ run_build() {
   -enableCodeCoverage NO \
   -showBuildTimingSummary \
   COMPILER_INDEX_STORE_ENABLE=NO \
+  OTHER_SWIFT_FLAGS='$(inherited) -driver-show-incremental' \
   ARCHS="${SIMULATOR_ARCH:-arm64}" \
   CODE_SIGN_IDENTITY="" \
   CODE_SIGNING_REQUIRED=NO \
@@ -357,6 +362,22 @@ if ! compiled=$(python3 "$SCRIPT_DIR/ci-build-compiled-counts.py" "$LOG_DIR/buil
   echo "::warning::could not count the Swift files this build compiled"
 fi
 echo "build-for-testing: Swift files compiled: ${compiled:-none}"
+# What made it recompile: the files whose interface changed and the names
+# other files depend on, from the driver's -driver-show-incremental remarks
+# (ci-build-rebuild-causes.py). Posted when any target compiled 50 files or
+# more, the rebuilds worth chasing.
+if ! causes=$(python3 "$SCRIPT_DIR/ci-build-rebuild-causes.py" "$LOG_DIR/build.log"); then
+  causes=""
+  echo "::warning::could not read what made this build recompile"
+fi
+if [ -n "$causes" ]; then
+  echo "::group::what made this build recompile"
+  echo "$causes"
+  echo "::endgroup::"
+  if printf '%s\n' "$compiled" | grep -Eq '(^|, )([5-9][0-9]|[0-9]{3,}) '; then
+    echo "::notice title=Build ${duration}s - what made it recompile (${compiled})::$(printf '%s\n' "$causes" | sed 's/%/%25/g' | awk '{printf "%s%s", (NR > 1 ? "%0A" : ""), $0}')"
+  fi
+fi
 # The notice is readable from the job's annotations, where a long test log
 # would bury the build step's output.
 timing=$(sed -n '/Build Timing Summary/,$p' "$LOG_DIR/build.log" | grep -E '\| *[0-9.]+ seconds' \
