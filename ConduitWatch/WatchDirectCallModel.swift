@@ -95,6 +95,9 @@ final class WatchDirectCallModel: ObservableObject {
     /// waits this long at most for the model's reply to start (round 6:
     /// news sent in that gap took the reply's place).
     static let replyWait: TimeInterval = 8
+    /// How long thinking may hold the stall prompt: past it, a session
+    /// that said it was working and went silent is treated as stalled.
+    static let workingStallCap: TimeInterval = 45
     /// The oldest tool call still running holds job news back this long at
     /// most: past the relay client's own wait, so a relayed call is
     /// answered or given up first.
@@ -309,7 +312,12 @@ final class WatchDirectCallModel: ObservableObject {
     private var modelTurnActive = false
     /// Gemini 4 Live with a thinking level: the model finished speaking but
     /// works on (`.replyPaused`), so queued updates wait for its turn's end.
-    private var modelWorking = false
+    private var modelWorking = false {
+        didSet { if modelWorking != oldValue { modelWorkingSince = modelWorking ? now : nil } }
+    }
+    /// When the model began working, so a session that goes quiet
+    /// mid-work still gets the stall prompt once `workingStallCap` passes.
+    private var modelWorkingSince: TimeInterval?
     private var lastUserSpeechAt: TimeInterval?
     private var lastModelTurnEndedAt: TimeInterval?
     private var lastModelAudioAt: TimeInterval?
@@ -2862,7 +2870,8 @@ final class WatchDirectCallModel: ObservableObject {
         // take a while over one (tools, a long reply).
         guard engine != .localLive, stallPromptedAt == nil, endRequestedAt == nil, phase == .listening,
               let session, session.isReady,
-              !modelTurnActive, !modelWorking, !audio.isPlaying, toolsInFlight.isEmpty,
+              !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty,
+              !modelWorking || modelWorkingSince.map({ now - $0 > Self.workingStallCap }) ?? true,
               WatchStall.isDue(owedSince: replyOwedSince, lastHeardAt: lastUserSpeechAt, now: now) else { return }
         // A tool's answer or an update just went out: its reply comes first.
         if let sent = awaitingAnswerSince, now - sent < Self.replyWait { return }

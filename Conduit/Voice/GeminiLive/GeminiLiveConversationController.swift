@@ -548,6 +548,7 @@ final class GeminiLiveConversationController: ObservableObject {
         let epoch = callEpoch
         modelTurnActive = false
         modelWorking = false
+        deferredRespeaks = []
         suppressingModelTurn = false
         lastUserSpeechAt = nil
         lastModelTurnEndedAt = nil
@@ -609,6 +610,7 @@ final class GeminiLiveConversationController: ObservableObject {
             // The session starts the new connection idle: work a paused
             // reply waited on isn't heard from again.
             self.modelWorking = false
+            self.runDeferredRespeaks()
             // Ending: outcomes stay pending for Hermes to report, so a
             // GoAway handoff during the goodbye must not clear that.
             if self.endRequestedAt == nil {
@@ -656,6 +658,7 @@ final class GeminiLiveConversationController: ObservableObject {
         output.stop()
         modelTurnActive = false
         modelWorking = false
+        deferredRespeaks = []
         suppressingModelTurn = false
         lastPlaybackAt = nil
         lastModelAudioAt = nil
@@ -834,7 +837,7 @@ final class GeminiLiveConversationController: ObservableObject {
     /// finish playing before closing. While the model answers, turnComplete
     /// checks it instead.
     func endIfUnansweredGoodbye() {
-        guard isActive, endRequestedAt == nil, !modelTurnActive,
+        guard isActive, endRequestedAt == nil, !modelTurnActive, !modelWorking,
               let exchangeUserEntry, let entry = transcript.first(where: { $0.id == exchangeUserEntry }),
               session?.transcribesWholeUtterances == true || Self.endsAnUtterance(entry.text),
               VoiceSpokenCommands.asksToEndCall(entry.text, endPhrases: activeEndPhrases) else { return }
@@ -1090,6 +1093,7 @@ final class GeminiLiveConversationController: ObservableObject {
             output.interrupt()
             modelTurnActive = false
             modelWorking = false
+            runDeferredRespeaks()
         case .failed(let message):
             clearAudioPause()
             stopInput()
@@ -1175,6 +1179,7 @@ final class GeminiLiveConversationController: ObservableObject {
             suppressingModelTurn = false
             modelTurnActive = false
             modelWorking = false
+            runDeferredRespeaks()
             lastModelTurnEndedAt = now()
             if let exchangeUserEntry { endIfUserSaidGoodbye(exchangeUserEntry) }
             exchangeUserEntry = nil
@@ -1236,7 +1241,12 @@ final class GeminiLiveConversationController: ObservableObject {
             // Thinking: queued updates wait while the model works, from a
             // silent start on; IDLE lets them through.
             modelWorking = !idle
-            if idle { scheduleIdleFlush() }
+            if idle {
+                runDeferredRespeaks()
+                // A goodbye the work held is checked again now.
+                if exchangeUserEntry != nil { scheduleLateEndPhraseCheck() }
+                scheduleIdleFlush()
+            }
         case .setupComplete, .goAway, .resumptionUpdate:
             break
         }
@@ -1630,6 +1640,11 @@ final class GeminiLiveConversationController: ObservableObject {
             tools.outcomeSent(jobID: jobID)
             return
         }
+        // Thinking: the answer may still come once the model's work ends.
+        if modelWorking {
+            deferredRespeaks.append((jobID, sentAt))
+            return
+        }
         // No answer came, so no turn is running for it.
         modelTurnActive = false
         // Said again once: a model that lets it pass twice won't take it a
@@ -1640,6 +1655,16 @@ final class GeminiLiveConversationController: ObservableObject {
         }
         if let jobID { respokenJobIDs.insert(jobID) }
         reissueAsTextUpdates([jobID])
+    }
+
+    /// Silence checks that came due while the model worked: they run
+    /// once it's idle, so an answer it was still thinking over counts.
+    private var deferredRespeaks: [(jobID: UUID?, sentAt: Date)] = []
+
+    private func runDeferredRespeaks() {
+        let due = deferredRespeaks
+        deferredRespeaks = []
+        for check in due { respeakOutcomeIfSilent(jobID: check.jobID, since: check.sentAt) }
     }
 
     /// Jobs whose news the model let pass once and was sent again.
