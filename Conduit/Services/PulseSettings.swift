@@ -762,6 +762,10 @@ struct PulseRefusal: Equatable {
         case "nothing_to_cancel": return AppLocalization.string("There's nothing to cancel.", table: .pulse)
         case "changed": return AppLocalization.string("Pulse changed in the meantime. Try again.", table: .pulse)
         case "invalid": return AppLocalization.string("Pulse didn't accept that value.", table: .pulse)
+        // Something added with the Pulse screen's + (0.227.0).
+        case "past": return AppLocalization.string("That time has already passed.", table: .pulse)
+        case "too_far": return AppLocalization.string("Pick a time within a year.", table: .pulse)
+        case "reminders_off": return AppLocalization.string("Turn on Pulse's memory and follow-ups first.", table: .pulse)
         // A suggestion's Add, Not now or Undo (0.98.0).
         case "already_added": return AppLocalization.string("This suggestion was already added.", table: .pulse)
         case "dismissed": return AppLocalization.string("This suggestion was set aside with Not now.", table: .pulse)
@@ -845,6 +849,17 @@ struct PulseClient {
     }
 
     /// False when the item was no longer open.
+    /// Something for Pulse to bring up at ``at`` (POST /pulse/asks, 0.227.0):
+    /// the remembered item's id, which ``forget`` takes back.
+    func ask(what: String, at: Date) async throws -> Int {
+        let response = try await request("\(Self.path)/asks", "POST",
+                                         ["what": what, "at": at.timeIntervalSince1970.rounded()])
+        guard let item = response["item"] as? [String: Any], let id = PulseJSON.int(item["id"]) else {
+            throw HermesError.invalidResponse
+        }
+        return id
+    }
+
     func forget(id: Int) async throws -> Bool {
         let response = try await request("\(Self.path)/memory/forget", "POST", ["id": id])
         return PulseJSON.bool(response["forgotten"]) ?? false
