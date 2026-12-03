@@ -761,7 +761,7 @@ struct SessionRewindSnapshot: Equatable {
     static func text(of content: AnyCodable?) -> String? {
         switch content {
         case .string(let text)?:
-            let typed = MessageNormalizer.removingTurnContext(text)
+            let typed = MessageNormalizer.removingTurnContext(text, stored: true)
             return MessageNormalizer.trailingInlineImageMarkers(typed).count > 0 ? nil : typed
         case .array(let parts)? where !parts.isEmpty:
             var words: [String] = []
@@ -6225,7 +6225,7 @@ enum MessageNormalizer {
                 storedSessionId: storedSessionId,
                 alternateIds: Array(altIds),
                 title: obj["title"]?.stringValue
-                    ?? obj["preview"]?.stringValue.map(removingTurnContext)
+                    ?? obj["preview"]?.stringValue.map { removingTurnContext($0, stored: true) }
                     ?? AppLocalization.string("Untitled conversation"),
                 model: obj["model"]?.stringValue ?? "Hermes",
                 updatedLabel: sessionUpdatedLabel(in: obj),
@@ -6254,7 +6254,7 @@ enum MessageNormalizer {
               !title.isEmpty,
               // A chat opening with a picture: its preview is that prompt,
               // with the context Hermes stored after the picture.
-              let preview = obj["preview"]?.stringValue.map(removingTurnContext)?
+              let preview = obj["preview"]?.stringValue.map { removingTurnContext($0, stored: true) }?
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines),
               !preview.isEmpty,
@@ -6591,7 +6591,7 @@ enum MessageNormalizer {
             }
             let rowId = durableRowId(in: obj)
             let userContent: (content: String, rawContent: String?, attachments: [Attachment]?) = role == .user
-                ? splitUserAttachmentReferences(rawContent, messageId: id, rowId: rowId, imageScope: imageScope)
+                ? splitUserAttachmentReferences(rawContent, messageId: id, rowId: rowId, imageScope: imageScope, stored: true)
                 : (content: rawContent, rawContent: nil, attachments: nil)
             let content: String
             if let displayKind, !isToolResult {
@@ -7350,9 +7350,10 @@ enum MessageNormalizer {
         _ source: String,
         messageId: String,
         rowId: Int? = nil,
-        imageScope: TranscriptImageScope? = nil
+        imageScope: TranscriptImageScope? = nil,
+        stored: Bool = false
     ) -> (content: String, rawContent: String?, attachments: [Attachment]?) {
-        let typed = removingTurnContext(source)
+        let typed = removingTurnContext(source, stored: stored)
         let images = splitUserImageReferences(
             typed,
             messageId: messageId,
@@ -7397,6 +7398,20 @@ enum MessageNormalizer {
         return storedPictureLine.firstMatch(in: line, range: NSRange(line.startIndex..<line.endIndex, in: line)) != nil
     }
 
+    /// A history row read with `inline_images=false` has `[image]` for each
+    /// picture instead (`tui_gateway/session_history.py`), and joins the
+    /// part after a picture straight onto it, with no line break.
+    /// Punctuation right after it reads as the person's own words
+    /// (`[image]: a diagram`), so that stays joined.
+    private static let gluedPicture = try? NSRegularExpression(
+        pattern: #"^([ \t]*\[image\])(?=[^\s:;,.!?)])"#,
+        options: [.anchorsMatchLines]
+    )
+
+    private static func isPictureLine(_ line: String, stored: Bool) -> Bool {
+        isStoredPictureLine(line) || (stored && line == inlineImageMarker)
+    }
+
     /// A prompt without the context Hermes added for the model on that turn:
     /// recalled memory (`<memory-context>`) and plugins' `pre_llm_call`
     /// notes. On a turn with a picture Hermes adds them as one more text
@@ -7404,17 +7419,14 @@ enum MessageNormalizer {
     /// flattened to the text after the pictures' `[screenshot]` lines. The
     /// bubble shows only what the user wrote, as a text turn's does (its
     /// context rides in `api_content`, never in `content`).
-    static func removingTurnContext(_ text: String) -> String {
-        guard text.contains("[screenshot") || text.range(of: "memory-context", options: .caseInsensitive) != nil else {
+    static func removingTurnContext(_ text: String, stored: Bool = false) -> String {
+        guard text.contains("[screenshot") || (stored && text.contains(inlineImageMarker))
+                || text.range(of: "memory-context", options: .caseInsensitive) != nil else {
             return text
         }
         var visible = text
-        var lines = visible.components(separatedBy: "\n")
-        if let lastPicture = lines.lastIndex(where: { isStoredPictureLine($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
-           lastPicture < lines.count - 1 {
-            lines.removeSubrange((lastPicture + 1)...)
-            visible = lines.joined(separator: "\n")
-        }
+        // The memory fence goes first, so a marker quoted inside it can't
+        // move the cut and leave a plugin note showing.
         if let memoryContextFence {
             visible = memoryContextFence.stringByReplacingMatches(
                 in: visible,
@@ -7422,6 +7434,19 @@ enum MessageNormalizer {
                 withTemplate: ""
             )
         }
+        if stored, let gluedPicture {
+            visible = gluedPicture.stringByReplacingMatches(
+                in: visible,
+                range: NSRange(visible.startIndex..<visible.endIndex, in: visible),
+                withTemplate: "$1\n"
+            )
+        }
+        var lines = visible.components(separatedBy: "\n")
+        if let lastPicture = lines.lastIndex(where: { isPictureLine($0.trimmingCharacters(in: .whitespacesAndNewlines), stored: stored) }),
+           lastPicture < lines.count - 1 {
+            lines.removeSubrange((lastPicture + 1)...)
+        }
+        visible = lines.joined(separator: "\n")
         return visible == text ? text : visible.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
