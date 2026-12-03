@@ -24942,6 +24942,252 @@
           }
         }
       }
+    },
+    "Its chat" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sein Chat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su chat"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sa discussion"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat asalnya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sua chat"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元のチャット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원래 채팅"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jej czat"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conversa dele"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Его чат"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendi sohbeti"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原来的聊天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原來的聊天"
+          }
+        }
+      }
+    },
+    "This came up in another chat of mine. Look there if you need more of what was said." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das kam in einem anderen Chat von mir auf. Schau dort nach, wenn du mehr davon brauchst, was gesagt wurde."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto surgió en otro chat mío. Búscalo allí si necesitas más de lo que se dijo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C'est venu dans une autre de mes discussions. Regarde là-bas si tu as besoin de plus de ce qui a été dit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ini muncul di chat saya yang lain. Lihat di sana jika perlu lebih banyak dari yang dibicarakan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È venuto fuori in un'altra mia chat. Guarda lì se ti serve altro di quello che è stato detto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これは私の別のチャットで出てきたものです。話の内容がもっと必要なら、そちらを見てください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이건 제 다른 채팅에서 나온 거예요. 오간 이야기가 더 필요하면 그쪽을 찾아보세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To pojawiło się w innym moim czacie. Zajrzyj tam, jeśli potrzebujesz więcej z tego, co powiedziano."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso surgiu em outra conversa minha. Procure lá se precisar de mais do que foi dito."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это всплыло в другом моём чате. Загляни туда, если нужно больше из сказанного."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu benim başka bir sohbetimde geçti. Konuşulanlardan daha fazlası gerekirse oraya bak."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是在我的另一个聊天里提到的。如需更多当时的内容，请去那里查看。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是在我的另一個聊天裡提到的。如需更多當時的內容，請去那裡查看。"
+          }
+        }
+      }
+    },
+    "This came up in my chat “%@”. Look there if you need more of what was said." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das kam in meinem Chat „%@“ auf. Schau dort nach, wenn du mehr davon brauchst, was gesagt wurde."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto surgió en mi chat «%@». Búscalo allí si necesitas más de lo que se dijo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C'est venu dans ma discussion « %@ ». Regarde là-bas si tu as besoin de plus de ce qui a été dit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ini muncul di chat saya “%@”. Lihat di sana jika perlu lebih banyak dari yang dibicarakan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È venuto fuori nella mia chat “%@”. Guarda lì se ti serve altro di quello che è stato detto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これは私のチャット「%@」で出てきたものです。話の内容がもっと必要なら、そちらを見てください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이건 제 채팅 “%@”에서 나온 거예요. 오간 이야기가 더 필요하면 그쪽을 찾아보세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To pojawiło się w moim czacie „%@”. Zajrzyj tam, jeśli potrzebujesz więcej z tego, co powiedziano."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso surgiu na minha conversa “%@”. Procure lá se precisar de mais do que foi dito."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это всплыло в моём чате «%@». Загляни туда, если нужно больше из сказанного."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu benim “%@” sohbetimde geçti. Konuşulanlardan daha fazlası gerekirse oraya bak."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是在我的聊天“%@”里提到的。如需更多当时的内容，请去那里查看。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是在我的聊天「%@」裡提到的。如需更多當時的內容，請去那裡查看。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

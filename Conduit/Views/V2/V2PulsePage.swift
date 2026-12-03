@@ -1888,12 +1888,18 @@ struct V2PulsePage: View {
     /// Do it, or a pick's Ask (`ask`, 0.150.0): the same chat, with the
     /// pick's words in the composer to change before sending. For a card
     /// from no chat, a long press picks where it goes this once: a new
-    /// chat or a bot's Bot Chat (`pulseDoItBotChoices`).
+    /// chat or a bot's Bot Chat (`pulseDoItBotChoices`); for a card from a
+    /// chat, with a plugin that follows Do it elsewhere (0.227.0, issue
+    /// 3827), its own chat too, first.
     private func doItButton(_ card: PulseCard, ask: PulseLook.Action? = nil, bar: Bool = false) -> some View {
-        let bots: [BotProfile] = appState.readingPulseRuntime {
-            appState.pulseCardHasChat(card) ? [] : appState.pulseDoItBotChoices
+        let (bots, ownChat): ([BotProfile], Bool) = appState.readingPulseRuntime {
+            let hasChat = appState.pulseCardHasChat(card)
+            guard !hasChat || appState.pulseDoItGoesPastChats else { return ([], false) }
+            return (appState.pulseDoItBotChoices, hasChat)
         }
-        let bot = appState.readingPulseRuntime { appState.pulseDoItBot(for: card) }
+        let (bot, opensOwn) = appState.readingPulseRuntime {
+            (appState.pulseDoItBot(for: card), appState.pulseDoItOpensOwnChat(card))
+        }
         return Button {
             doIt(card, ask: ask)
         } label: {
@@ -1910,8 +1916,16 @@ struct V2PulsePage: View {
         }
         .modifier(PulseActionStyle(bar: bar, prominent: true, tint: .conduitAccent))
         .contextMenu {
-            if !bots.isEmpty {
+            if !bots.isEmpty || ownChat {
                 Section(AppLocalization.string("Do it in", table: .pulse)) {
+                    if ownChat {
+                        Button {
+                            doIt(card, ask: ask, in: .ownChat)
+                        } label: {
+                            Label(card.chatTitle.isEmpty ? AppLocalization.string("Its chat", table: .pulse) : card.chatTitle,
+                                  systemImage: "bubble.left")
+                        }
+                    }
                     Button {
                         doIt(card, ask: ask, in: .newChat)
                     } label: {
@@ -1928,11 +1942,11 @@ struct V2PulsePage: View {
             }
         }
         .accessibilityHint(Text(ask != nil
-            ? (appState.pulseCardHasChat(card)
+            ? (opensOwn
                 ? AppLocalization.string("Opens the chat with these words to edit before sending", table: .pulse)
                 : bot.map { AppLocalization.string("Opens \($0.displayLabel)'s Bot Chat with these words to edit before sending", table: .pulse) }
                     ?? AppLocalization.string("Opens a new chat with these words to edit before sending", table: .pulse))
-            : (appState.pulseCardHasChat(card)
+            : (opensOwn
                 ? AppLocalization.string("Opens the chat with this reminder ready to send", table: .pulse)
                 : bot.map { AppLocalization.string("Opens \($0.displayLabel)'s Bot Chat with this reminder ready to send", table: .pulse) }
                     ?? AppLocalization.string("Opens a new chat with this reminder ready to send", table: .pulse))))
@@ -1950,7 +1964,7 @@ struct V2PulsePage: View {
             return
         }
         let bot = appState.readingPulseRuntime { appState.pulseDoItBot(for: card, in: picked) }
-        let failure = appState.pulseCardHasChat(card)
+        let failure = appState.readingPulseRuntime({ appState.pulseDoItOpensOwnChat(card, in: picked) })
             ? AppLocalization.string("Couldn't open that chat. Try again.")
             : bot.map { AppLocalization.string("Could not open \($0.displayLabel)'s Bot Chat.") }
                 ?? AppLocalization.string("Couldn't start a new chat. Check your connection and try again.")
@@ -1977,7 +1991,7 @@ struct V2PulsePage: View {
                 if actingCard == card.id { actingCard = nil }
                 if tells {
                     do {
-                        try await client.acted(card: card.id, chat: far.chat)
+                        try await client.acted(card: card.id, chat: far.chat, newChat: far.newChat)
                     } catch {
                         // Said, not marked: the page shows the one on
                         // screen's Pulse by now, where the orange note
@@ -2009,7 +2023,7 @@ struct V2PulsePage: View {
             // Only a card Pulse can mark done, with a Done button to fall back on.
             if tells {
                 do {
-                    try await client.acted(card: card.id, chat: chat)
+                    try await client.acted(card: card.id, chat: chat, newChat: opened.newChat)
                     guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.remove(card.id)
                     // Never before the card came up on the host's clock, which may run ahead.
