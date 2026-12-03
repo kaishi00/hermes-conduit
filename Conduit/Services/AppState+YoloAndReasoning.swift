@@ -128,6 +128,7 @@ extension AppState {
             )
             recordSessionYoloWrite(for: [sessionId, persistedSessionID])
             lastReportedSessionYolo = enabled
+            lastReportedSessionYoloSessionIDs = [sessionId, persistedSessionID]
             runtime.yolo = enabled
             return nil
         } catch {
@@ -143,16 +144,18 @@ extension AppState {
     /// the same precedence applyRuntime uses, so the floor and the sheet's
     /// lock take effect without waiting for the next session snapshot. The
     /// last server-reported session value carries through when known; when
-    /// it isn't, the new mode decides (runtime.yolo may be the old Off's
-    /// forced value, not the session flag).
+    /// it isn't, or it came from another chat (one opened before its own
+    /// snapshot landed), the new mode decides (runtime.yolo may be the old
+    /// Off's forced value, not the session flag).
     func adoptApprovalMode(_ mode: String) {
         runtime.approvalsMode = mode
         let requestedSessionID = activeSessionId
         let resolvedCanonicalSessionID = canonicalSessionID(for: requestedSessionID)
+        let sessionIDs = [resolvedCanonicalSessionID, requestedSessionID].compactMap { $0 }
+        let reportedHere = sessionIDs.contains { lastReportedSessionYoloSessionIDs.contains($0) }
         applyEffectiveYolo(
-            sessionIDsForOverride: [resolvedCanonicalSessionID, requestedSessionID]
-                .compactMap { $0 },
-            snapshotYolo: lastReportedSessionYolo,
+            sessionIDsForOverride: sessionIDs,
+            snapshotYolo: reportedHere ? lastReportedSessionYolo : nil,
             snapshotReportedApprovalsMode: mode
         )
     }
@@ -190,6 +193,14 @@ extension AppState {
             guard activeSessionId == sessionId else { return nil }
             return AppLocalization.string("Unable to change the approval mode: \(UserFacingError.message(for: error))")
         }
+    }
+
+    /// Reads the profile's approval mode back after a typed `/approvals`
+    /// set it, and the chat takes it.
+    func readApprovalModeAfterCommand(client: HermesClient, sessionID: String) async {
+        guard let inForce = try? await client.approvalMode(sessionID),
+              client === self.client, activeSessionId == sessionID else { return }
+        adoptApprovalMode(inForce)
     }
 
     /// Re-assert a persisted per-session YOLO override after a resume.
