@@ -123,11 +123,40 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
                 canonicalSession: nil, lastActive: nil
             )
         }
-        XCTAssertTrue(AppState.offersLastChat(botName: "atlas", roster: [profile("atlas", hidden: false), profile("nova", hidden: true)]))
-        XCTAssertTrue(AppState.offersLastChat(botName: "atlas", roster: []))
-        XCTAssertFalse(AppState.offersLastChat(botName: "atlas", roster: [profile("atlas", hidden: true)]))
+        XCTAssertEqual(AppState.hiddenBotNames([profile("atlas", hidden: false), profile("nova", hidden: true)]), ["nova"])
+        XCTAssertTrue(AppState.offersLastChat(botName: "atlas", hiddenBots: ["nova"]))
+        XCTAssertTrue(AppState.offersLastChat(botName: "atlas", hiddenBots: []))
+        XCTAssertFalse(AppState.offersLastChat(botName: "atlas", hiddenBots: ["atlas"]))
         // A chat that isn't a Bot Chat is always offered.
-        XCTAssertTrue(AppState.offersLastChat(botName: nil, roster: [profile("atlas", hidden: true)]))
+        XCTAssertTrue(AppState.offersLastChat(botName: nil, hiddenBots: ["atlas"]))
+    }
+
+    func testAnotherCombinedDashboardDropsTheLastBotChatOfABotHiddenThere() {
+        let nova = WidgetConversationReference(kind: .bot, scopeProfile: "default", botName: "nova", botLabel: "Nova",
+                                               sessionID: "nova-chat", isUnverified: false)
+        let plain = WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil,
+                                                sessionID: "plain", isUnverified: false)
+        let before = WidgetWorkspaceSnapshot(
+            id: WidgetWorkspaceID(dashboardID: dashboardB, profile: "default"), dashboardLabel: "Studio", profileLabel: "Eric",
+            lastConversation: nova,
+            choices: [WidgetConversationChoice(reference: nova, title: "Nova", isPinned: false, recency: 5),
+                      WidgetConversationChoice(reference: plain, title: "Plain", isPinned: false, recency: 2)],
+            recency: 5
+        )
+        func build(hidden: Set<String>, unread: Bool) -> WidgetWorkspaceSnapshot? {
+            AppState.combinedWidgetWorkspaces(
+                dashboardID: dashboardB, dashboardLabel: "Studio", profiles: ["default"], sessions: [],
+                bots: [], hiddenBots: hidden, botsProfile: "default",
+                unreadProfiles: unread ? ["default"] : [], previous: [before.id: before]
+            ).first
+        }
+        XCTAssertEqual(build(hidden: [], unread: false)?.lastConversation, nova, "a bot still shown keeps its last chat")
+        XCTAssertNil(build(hidden: ["nova"], unread: false)?.lastConversation)
+        XCTAssertEqual(build(hidden: [], unread: true), before, "what was stored stands")
+        let unread = build(hidden: ["nova"], unread: true)
+        XCTAssertNil(unread?.lastConversation)
+        XCTAssertEqual(unread?.choices.map(\.reference.sessionID), ["plain"], "nor is its Bot Chat a choice")
+        XCTAssertEqual(unread?.recency, 2)
     }
 
     func testBotReferenceRoundTripPreservesOwnerAndEvidence() throws {
