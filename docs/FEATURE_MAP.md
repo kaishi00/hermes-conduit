@@ -2352,7 +2352,7 @@ names the model
 - A thinking level (Gemini 4 Live's LOW, MEDIUM or HIGH, for multi-step tool use) isn't offered yet: it needs every function NON_BLOCKING, no response scheduling, and the turn's end read from interaction_status, on the phone, the Watch and the computer (notifier issue 1292).
 - Not device-tested on gemini-4-live yet: a call with jobs, the Watch, a resumed session.
 
-**Checked:** 2026-12-03, #PRNUM (added: Gemini 4 Live by default, notifier issue 1292).
+**Checked:** 2026-12-03, #3835 (added: Gemini 4 Live by default, notifier issue 1292).
 
 ## Qwen direct voice
 
