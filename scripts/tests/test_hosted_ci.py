@@ -236,3 +236,72 @@ class HostedPreparationTests(unittest.TestCase):
             else:
                 with open(env["GITHUB_STEP_SUMMARY"]) as fh:
                     self.assertIn("PINNED", fh.read())
+
+
+class ConfirmBootTests(unittest.TestCase):
+    """scripts/ci-confirm-boot.sh: a boot the preparation couldn't confirm
+    gets a second wait, then a reboot, before the tests (2026-12-03 Nightly)."""
+
+    def _run(self, confirmed, bootstatus_results, udid="PINNED"):
+        with tempfile.TemporaryDirectory() as tmp:
+            bindir = os.path.join(tmp, "bin")
+            os.mkdir(bindir)
+            calls = os.path.join(tmp, "calls")
+            results = os.path.join(tmp, "results")
+            with open(results, "w") as fh:
+                fh.write("".join("%d\n" % r for r in bootstatus_results))
+            with open(os.path.join(bindir, "xcrun"), "w") as fh:
+                fh.write('#!/bin/bash\necho "$*" >> "$CALLS"\n'
+                         'case "$*" in *bootstatus*)\n'
+                         'rc=$(head -n 1 "$RESULTS"); sed -i.bak 1d "$RESULTS"; exit "${rc:-0}";;\n'
+                         'esac\nexit 0\n')
+            os.chmod(os.path.join(bindir, "xcrun"), 0o755)
+            log_dir = os.path.join(tmp, "logs")
+            os.mkdir(log_dir)
+            prep = os.path.join(log_dir, "preparation.json")
+            with open(prep, "w") as fh:
+                json.dump({"udid": udid, "boot_confirmed": confirmed}, fh)
+            env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"],
+                       CALLS=calls, RESULTS=results, LOG_DIR=log_dir, GATE_SLEEP_SCALE="0",
+                       GITHUB_STEP_SUMMARY=os.path.join(tmp, "summary"))
+            proc = subprocess.run(["bash", os.path.join(SCRIPTS_DIR, "ci-confirm-boot.sh")],
+                                  env=env, capture_output=True, text=True, timeout=20)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            ops = open(calls).read().splitlines() if os.path.exists(calls) else []
+            with open(prep) as fh:
+                doc = json.load(fh)
+            return ops, doc, proc.stdout
+
+    def test_a_confirmed_boot_touches_nothing(self):
+        ops, doc, _ = self._run(True, [])
+        self.assertEqual(ops, [])
+        self.assertNotIn("after_build", doc)
+
+    def test_an_unconfirmed_boot_waits_again_first(self):
+        ops, doc, out = self._run(False, [0])
+        self.assertEqual(ops, ["simctl bootstatus PINNED -b"])
+        self.assertEqual(doc["after_build"], "confirmed on a second wait")
+        self.assertIn("Simulator boot confirmed after the build", out)
+
+    def test_a_second_miss_reboots_the_own_device_only(self):
+        ops, doc, _ = self._run(False, [1, 0])
+        self.assertEqual(ops, ["simctl bootstatus PINNED -b", "simctl shutdown PINNED",
+                               "simctl boot PINNED", "simctl bootstatus PINNED -b"])
+        self.assertEqual(doc["after_build"], "confirmed after a reboot")
+        self.assertFalse(any("erase" in op or "all" in op.split() for op in ops))
+
+    def test_a_device_that_never_confirms_is_left_to_xcodebuild(self):
+        ops, doc, out = self._run(False, [1, 1])
+        self.assertEqual(len(ops), 4)
+        self.assertEqual(doc["after_build"], "unconfirmed after a reboot")
+        self.assertIn("letting xcodebuild boot the destination itself", out)
+
+    def test_no_udid_means_no_simctl_call(self):
+        ops, _, _ = self._run(False, [], udid=None)
+        self.assertEqual(ops, [])
+
+    def test_the_hosted_build_confirms_the_boot_after_building(self):
+        with open(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh")) as fh:
+            build = fh.read()
+        self.assertLess(build.index('wait "$prepare_pid"'), build.index("ci-confirm-boot.sh"))
+        self.assertLess(build.index("ci-confirm-boot.sh"), build.index("XCRUN_FILE="))

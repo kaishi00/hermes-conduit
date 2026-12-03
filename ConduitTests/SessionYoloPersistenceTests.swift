@@ -468,6 +468,31 @@ final class SessionYoloPersistenceTests: XCTestCase {
         XCTAssertEqual(ApprovalMode.effective(reported: appState.runtime.approvalsMode, yolo: appState.runtime.yolo), .manual)
     }
 
+    func testAdoptingAModeIgnoresAnotherChatsReportedYolo() {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        let appState = makeAppState(defaults: defaults, store: store)
+        appState.sessions = [session("session-a"), session("session-b")]
+        appState.applyChatResume(SessionResumeResult(
+            sessionId: "session-a",
+            messages: [],
+            snapshot: SessionRuntimeSnapshot(object: [
+                "running": .bool(false),
+                "approvals_mode": .string("smart"),
+                "yolo": .bool(true)
+            ])
+        ))
+        XCTAssertEqual(appState.lastReportedSessionYolo, true)
+
+        // Chat B opened, a mode picked before its own snapshot lands.
+        appState.activeSessionId = "session-b"
+        appState.adoptApprovalMode("manual")
+
+        XCTAssertFalse(appState.runtime.yolo)
+        XCTAssertEqual(ApprovalMode.effective(reported: appState.runtime.approvalsMode, yolo: appState.runtime.yolo), .manual)
+    }
+
     func testApprovalModeChangeOffThenManualRestoresOverrideEffect() {
         let (suite, defaults) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

@@ -3620,6 +3620,9 @@ final class AppState: ObservableObject {
     /// from `runtime.yolo`, which also folds in the profile floor and the
     /// stored override.
     var lastReportedSessionYolo: Bool?
+    /// The chat ids that report came from, so a mode picked in another chat
+    /// before its own snapshot lands never resolves from this one's flag.
+    var lastReportedSessionYoloSessionIDs: Set<String> = []
 
     // MARK: - Saved chat list (AppState+ChatList.swift)
 

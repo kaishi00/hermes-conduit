@@ -54,6 +54,11 @@ if [ "$prepare_rc" -ne 0 ]; then
   exit "$prepare_rc"
 fi
 
+# A boot the preparation couldn't confirm gets one more wait, and a reboot
+# when that fails, before any test launches the app (scripts/ci-confirm-boot.sh,
+# the 2026-12-03 Nightly's first-launch timeout). Returns at once otherwise.
+bash "$SCRIPT_DIR/ci-confirm-boot.sh" || true
+
 xctestrun=$(ls -t "$DERIVED_DATA_PATH"/Build/Products/*.xctestrun 2>/dev/null | head -n 1 || true)
 if [ -z "$xctestrun" ]; then
   echo "::error::no .xctestrun under $DERIVED_DATA_PATH/Build/Products"

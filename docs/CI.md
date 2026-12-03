@@ -449,7 +449,13 @@ This avoids re-resolving an already-selected device by an ambiguous name across
 multiple installed runtimes. Destination settlement remains fatal when no
 device appears; shutdown and boot remain best-effort, with the existing 60s
 command and 200s readiness budgets. Unresolvable IDs retain the existing
-name-based destination fallback. No device erase or additional retry is added.
+name-based destination fallback. No device erase is added. A boot whose readiness wasn't confirmed
+gets one more 200s `bootstatus` wait after the build, then one shutdown and
+boot of its own device when that misses too, before any test launches the app
+(`scripts/ci-confirm-boot.sh`; the 2026-12-03 Nightly's UI shard 1 lost its
+first test to "Timed out while launching application via Xcode" on an
+unconfirmed boot). A confirmed boot skips it; a device that still won't
+confirm is left to xcodebuild, as before.
 The shared library has an optional
 `SIMULATOR_INVENTORY_CACHE` diagnostic sink, enabled only by hosted preparation:
 successful live device lookups retain their inventory without affecting which
