@@ -13,8 +13,8 @@
 
 import Foundation
 
-struct ConnectionTimeline: Equatable {
-    struct Event: Equatable {
+struct ConnectionTimeline: Equatable, Codable {
+    struct Event: Equatable, Codable {
         /// Seconds since the timeline began.
         let offset: TimeInterval
         let label: String
@@ -85,6 +85,61 @@ struct ConnectionTimeline: Equatable {
             lines.append("(recording stopped \(Int(Self.recordingWindow)) s after the start)")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// When the chat was usable again: the first step that says so, or nil
+    /// when the timeline never got there (it failed, or Conduit left first).
+    var chatReadyOffset: TimeInterval? {
+        events.first { event in Self.chatReadyLabels.contains { event.label.hasPrefix($0) } }?.offset
+    }
+
+    /// The steps that failed, as recorded.
+    var failedSteps: [String] {
+        events.map(\.label).filter { $0.contains(" failed") || $0.hasPrefix("Socket refused") }
+    }
+
+    /// How many errors the app put on screen while this was recording. A
+    /// chat that failed to open is one of them, with its own step before.
+    var errorsShown: Int {
+        events.filter { $0.label.hasPrefix(Self.errorShownLabel) }.count
+    }
+
+    /// Whether a socket was opened: a return over the socket that held
+    /// opens none.
+    var openedSocket: Bool {
+        events.contains { $0.label.hasPrefix("Socket open") }
+    }
+
+    /// Whether the socket that was open answered the return's check.
+    var keptSocket: Bool {
+        events.contains { $0.label.hasPrefix("Connection check (") }
+    }
+
+    static let chatReadyLabels = ["Chat ready", "New chat ready", chatCurrentLabel]
+    /// A return over the socket that held found the chat as it was left,
+    /// or brought it up to date without opening it again.
+    static let chatCurrentLabel = "Chat current"
+    static let errorShownLabel = "Error shown"
+    static let chatOpenFailedLabel = "Chat open failed"
+
+    /// One line for the list of recent connections: when, what started it,
+    /// how long until the chat was usable, and what went wrong on the way.
+    func summaryLine(timeZone: TimeZone = .current) -> String {
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = timeZone
+        clock.dateFormat = "MM-dd HH:mm:ss"
+        var parts = [chatReadyOffset.map { "chat ready +\(Self.seconds($0))" } ?? "chat not ready"]
+        if openedSocket {
+            parts.append("new socket")
+        } else if keptSocket {
+            parts.append("socket kept")
+        }
+        let failed = failedSteps.count
+        if failed > 0 { parts.append(failed == 1 ? "1 step failed" : "\(failed) steps failed") }
+        let errors = errorsShown
+        if errors > 0 { parts.append(errors == 1 ? "1 error shown" : "\(errors) errors shown") }
+        return "\(clock.string(from: startedAt))  \(trigger): " + parts.joined(separator: ", ")
     }
 
     static func seconds(_ interval: TimeInterval) -> String {
@@ -209,5 +264,96 @@ struct ConnectionDropHistory: Equatable {
     static func duration(_ interval: TimeInterval) -> String {
         let whole = Int(max(0, interval).rounded())
         return whole < 60 ? "\(whole)s" : "\(whole / 60)m \(whole % 60)s"
+    }
+}
+
+/// The last launches, returns and reconnects, kept on the phone across
+/// launches and shown under the timeline in Diagnostics & logs. One
+/// timeline shows one return; whether returns are slow or fail as a rule
+/// takes the ones before it. Like the timeline, it holds no hosts, ids,
+/// titles or server text.
+struct ConnectionTimelineHistory: Equatable, Codable {
+    static let maximumTimelines = 20
+
+    /// Oldest first.
+    private(set) var timelines: [ConnectionTimeline] = []
+
+    /// Keeps a timeline, in place of the copy kept earlier of the same one
+    /// (it is kept when Conduit leaves the screen and again when the next
+    /// one starts, with whatever steps landed between). False when nothing
+    /// changed. A timeline with no steps says nothing and isn't kept.
+    @discardableResult
+    mutating func keep(_ timeline: ConnectionTimeline) -> Bool {
+        guard !timeline.events.isEmpty else { return false }
+        if let index = timelines.lastIndex(where: { $0.startedAt == timeline.startedAt && $0.trigger == timeline.trigger }) {
+            guard timelines[index] != timeline else { return false }
+            timelines[index] = timeline
+            return true
+        }
+        timelines.append(timeline)
+        if timelines.count > Self.maximumTimelines {
+            timelines.removeFirst(timelines.count - Self.maximumTimelines)
+        }
+        return true
+    }
+
+    /// The timelines before `current`, newest first: one line each.
+    func earlier(than current: ConnectionTimeline?) -> [ConnectionTimeline] {
+        timelines.reversed().filter { $0.startedAt != current?.startedAt || $0.trigger != current?.trigger }
+    }
+
+    /// Nil when there is nothing before `current`.
+    func report(excluding current: ConnectionTimeline?, timeZone: TimeZone = .current) -> String? {
+        let earlier = earlier(than: current)
+        guard !earlier.isEmpty else { return nil }
+        return (["Conduit earlier connections, newest first:"] + earlier.map { $0.summaryLine(timeZone: timeZone) })
+            .joined(separator: "\n")
+    }
+
+    /// Every earlier timeline's steps, newest first, for Copy.
+    func steps(excluding current: ConnectionTimeline?) -> String? {
+        let earlier = earlier(than: current)
+        guard !earlier.isEmpty else { return nil }
+        return earlier.map(\.report).joined(separator: "\n\n")
+    }
+}
+
+/// Reads and writes the history's file. Writes go through one serial queue,
+/// off the main thread: a return to the app is what it measures.
+final class ConnectionTimelineHistoryStore: @unchecked Sendable {
+    static let shared = ConnectionTimelineHistoryStore(url: defaultURL)
+
+    private let url: URL?
+    private let queue = DispatchQueue(label: "com.milim.relay.connection-history", qos: .utility)
+
+    init(url: URL?) {
+        self.url = url
+    }
+
+    static var defaultURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("connection-history.json")
+    }
+
+    func load() -> ConnectionTimelineHistory {
+        guard let url, let data = try? Data(contentsOf: url),
+              let history = try? JSONDecoder().decode(ConnectionTimelineHistory.self, from: data) else {
+            return ConnectionTimelineHistory()
+        }
+        return history
+    }
+
+    func save(_ history: ConnectionTimelineHistory) {
+        guard let url else { return }
+        queue.async {
+            guard let data = try? JSONEncoder().encode(history) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// For tests: returns once the writes asked for so far have landed.
+    func waitForWrites() {
+        queue.sync {}
     }
 }

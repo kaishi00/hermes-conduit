@@ -329,7 +329,8 @@ private struct ArtifactsList: View {
     /// Saved's rows as last read for this list's stores.
     private var savedItems: [ArtifactItem] {
         guard savedKey?.sameStores(as: currentSavedKey) == true else { return [] }
-        return ArtifactPinsClient.items(sources: ownSources, saved: savedRows, query: currentKey.query)
+        return ArtifactPinsClient.items(sources: ownSources, saved: savedRows, query: currentKey.query,
+                                        filter: filter)
     }
 
     /// Every artifact saved in the stores read, so a row says whether
@@ -451,12 +452,13 @@ private struct ArtifactsList: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(ArtifactFilter.allCases) { option in
-                    chip(Text(option.title), isOn: !savedOnly && option == filter) {
-                        savedOnly = false
+                    // A kind keeps Saved on: Images + Saved lists the saved
+                    // pictures (desktop#1150, Eric 2026-12-03).
+                    chip(Text(option.title), isOn: option == filter) {
                         filter = option
                     }
-                    // Saved stands beside All: everything kept, whatever
-                    // its kind.
+                    // Saved stands beside All, a toggle over the kind
+                    // picked; its count is everything kept.
                     // Kept rows show it before the plugin has answered
                     // (offline, just launched); Save itself waits for it.
                     if option == .all, hostIsOnScreen, offersSaved || savedOnly
@@ -464,8 +466,7 @@ private struct ArtifactsList: View {
                         let count = savedIDs.count
                         chip(Text("Saved") + Text(verbatim: count == 0 ? "" : " \(count)"),
                              isOn: savedOnly) {
-                            savedOnly = true
-                            filter = .all
+                            savedOnly.toggle()
                         }
                     }
                 }
@@ -656,7 +657,8 @@ private struct ArtifactsList: View {
         } else if items.isEmpty, savedKey?.sameStores(as: currentSavedKey) != true {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 200)
-        } else if items.isEmpty, !currentKey.query.isEmpty {
+        } else if items.isEmpty, !currentKey.query.isEmpty || filter != .all && !savedIDs.isEmpty {
+            // Something is saved, just none of this kind or search.
             unavailable(title: Text("No Results"), detail: Text("Nothing here matches."), symbol: "magnifyingglass")
         } else if items.isEmpty {
             unavailable(

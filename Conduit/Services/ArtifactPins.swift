@@ -106,10 +106,12 @@ struct ArtifactPinsClient {
     /// What Saved lists for `sources`, from each source's profile's saved
     /// set (`saved[i]` for `sources[i]`, nil for one not read): a store read
     /// for some chats lists only theirs, as the list does. Each artifact
-    /// once, the one saved last first, matching `query`. An artifact saved
+    /// once, the one saved last first, matching `query` and of `filter`'s
+    /// kinds (Saved combines with the kind chip). An artifact saved
     /// in more than one store is its newest row, tagged with the store that
     /// holds it, so its note, its place and its menu are that pin's.
-    static func items(sources: [ArtifactSource], saved: [[ArtifactItem]?], query: String = "") -> [ArtifactItem] {
+    static func items(sources: [ArtifactSource], saved: [[ArtifactItem]?], query: String = "",
+                      filter: ArtifactFilter = .all) -> [ArtifactItem] {
         var newest: [String: ArtifactItem] = [:]
         var order: [String] = []
         for (index, source) in sources.enumerated() {
@@ -127,7 +129,7 @@ struct ArtifactPinsClient {
         }
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return order.compactMap { newest[$0] }
-            .filter { words.isEmpty || matches($0, words) }
+            .filter { filter.includes($0.kind) && (words.isEmpty || matches($0, words)) }
             .sorted { ($0.savedAt ?? .distantPast) > ($1.savedAt ?? .distantPast) }
     }
 

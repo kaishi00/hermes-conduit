@@ -158,6 +158,26 @@ extension CarPlayTransportRecoveryTests {
         }
     }
 
+    /// The timeline a new one replaces is kept for Diagnostics & logs, with
+    /// the errors the app showed while it recorded and which open failed,
+    /// by where it said so, never by its text.
+    func testTheTimelineBeforeIsKeptWithTheErrorsItShowed() {
+        let appState = makeBackoffAppState(BackoffRecorder())
+        appState.beginConnectionTimeline("back in the app after 90.00 s away")
+        appState.showChatOpenFailure("Could not open Furina's Bot Chat.")
+        appState.errorMessage = "Could not open Furina's Bot Chat."
+        let labels = appState.connectionTimeline?.events.map(\.label) ?? []
+        XCTAssertEqual(labels.count, 2, "The same text again is not another error")
+        XCTAssertTrue(labels.first?.hasPrefix("Chat open failed (ReconnectBackoffTests.swift:") == true)
+        XCTAssertEqual(labels.last, ConnectionTimeline.errorShownLabel)
+        XCTAssertFalse(labels.joined().contains("Furina"))
+
+        appState.beginConnectionTimeline("reconnect")
+        XCTAssertEqual(appState.connectionHistory.timelines.map(\.trigger), ["back in the app after 90.00 s away"])
+        XCTAssertEqual(appState.connectionHistory.timelines.first?.errorsShown, 1)
+        XCTAssertNotNil(appState.connectionHistory.report(excluding: appState.connectionTimeline))
+    }
+
     /// A drop minutes into use starts the timeline the reconnect continues,
     /// so Last connection shows why the socket went, and counts in the
     /// drops since launch. The socket's own report after a send already
