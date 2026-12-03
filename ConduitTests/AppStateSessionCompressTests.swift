@@ -305,6 +305,31 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.last?.content, "legacy output")
     }
 
+    func testLegacyRoutesBusyRefusalIsSaidAsInProgress() async throws {
+        let recorder = SlashCallRecorder()
+        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            executeSlash: { _, _, command in
+                recorder.recordSlashExec(command: command)
+                throw RpcError(code: 4009, message: "session busy — a /compress is running; run /compress when it finishes.")
+            },
+            compressSession: { _, _, _ in
+                recorder.recordCompress(sessionID: "composer-origin", focusTopic: nil)
+                throw RpcError(code: -32601, message: "unknown method: session.compress")
+            }
+        ))
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/compress")
+        XCTAssertEqual(recorder.slashExecCount, 1, "The legacy route ran")
+        XCTAssertEqual(
+            harness.appState.messages.last?.content,
+            "Compression is already in progress for this conversation."
+        )
+    }
+
     func testTimeoutDoesNotTriggerLegacyFallback() async throws {
         let recorder = SlashCallRecorder()
         let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
