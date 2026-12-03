@@ -5108,6 +5108,32 @@ final class HermesClient: ObservableObject {
         ])
     }
 
+    /// Hermes' profile-wide approval mode (`approvals.mode`: manual, smart
+    /// or off), written for the profile the chat runs under. Returns the
+    /// mode Hermes says is in force, when it names one.
+    func setApprovalMode(_ sessionId: String, mode: String) async throws -> String? {
+        // Saved in the profile config, so it queues with the other saves: a
+        // save between its read and its write would put the old mode back.
+        let result = try await ProfileConfigWriteQueue.runThrowing { [self] in
+            try await rpc("config.set", params: [
+                "key": "approvals.mode",
+                "session_id": sessionId,
+                "value": mode
+            ])
+        }
+        return result.objectValue?["value"]?.stringValue?.lowercased()
+    }
+
+    /// The approval mode in force for the chat's profile (`config.get
+    /// approvals.mode`), for a write whose answer was lost.
+    func approvalMode(_ sessionId: String) async throws -> String? {
+        let result = try await rpc("config.get", params: [
+            "key": "approvals.mode",
+            "session_id": sessionId
+        ])
+        return result.objectValue?["value"]?.stringValue?.lowercased()
+    }
+
     func contextBreakdown(_ sessionId: String) async throws -> ContextBreakdown {
         let result = try await rpc("session.context_breakdown", params: [
             "session_id": sessionId

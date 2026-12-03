@@ -447,6 +447,27 @@ final class SessionYoloPersistenceTests: XCTestCase {
         XCTAssertEqual(store.storedOverride(for: "default", sessionID: "session-a"), false)
     }
 
+    /// A mode picked before any snapshot reported the session's own YOLO
+    /// (a new chat under Off) decides by itself: Manual shows Manual, not
+    /// the old Off's forced YOLO (#3831's review).
+    func testAdoptingAModeWithNoReportedSessionYoloFollowsTheNewMode() {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        let appState = makeAppState(defaults: defaults, store: store)
+        appState.sessions = [session("session-a")]
+        appState.activeSessionId = "session-a"
+        appState.runtime.approvalsMode = "off"
+        appState.runtime.yolo = true
+        XCTAssertNil(appState.lastReportedSessionYolo)
+
+        appState.adoptApprovalMode("manual")
+
+        XCTAssertEqual(appState.runtime.approvalsMode, "manual")
+        XCTAssertFalse(appState.runtime.yolo)
+        XCTAssertEqual(ApprovalMode.effective(reported: appState.runtime.approvalsMode, yolo: appState.runtime.yolo), .manual)
+    }
+
     func testApprovalModeChangeOffThenManualRestoresOverrideEffect() {
         let (suite, defaults) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
