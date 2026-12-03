@@ -128,6 +128,12 @@ def main(argv=None) -> int:
         modules, oldest = restamp_sdk_modules(args.sdk_modules)
         was = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(oldest / 1e9)) if oldest else "-"
         print(f"ci-normalize-mtimes: stamped {modules} cached SDK module files with the current time (oldest was {was})")
+    elif args.sdk_modules and os.path.isdir(os.path.join(os.path.dirname(args.sdk_modules),
+                                                         "Build", "Intermediates.noindex")):
+        # A restored build without the SDK module directory: if Xcode moved
+        # it, every SDK module rebuilds again, so say so.
+        print(f"::warning::no {args.sdk_modules} in the restored build to stamp; "
+              "if Xcode moved it, cached SDK modules rebuild in every target")
     return 0
 
 

@@ -104,6 +104,18 @@ class SdkModulesTests(unittest.TestCase):
         script = (Path(__file__).resolve().parents[1] / "ci-build-for-testing.sh").read_text()
         self.assertIn('--sdk-modules "$DERIVED_DATA_PATH/SDKExplicitPrecompiledModules"', script)
 
+    def test_a_restored_build_without_the_directory_warns(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q")
+            dd = Path(tmp) / "dd"
+            (dd / "Build" / "Intermediates.noindex").mkdir(parents=True)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                mtimes.main(["--repo-root", str(repo), "--sdk-modules", str(dd / "SDKExplicitPrecompiledModules")])
+            self.assertIn("::warning::no ", out.getvalue())
+
     def test_a_missing_directory_is_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
