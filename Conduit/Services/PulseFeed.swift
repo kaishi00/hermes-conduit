@@ -821,6 +821,10 @@ struct PulseFeedPage: Equatable {
     /// while it isn't, and from an older plugin.
     var quietNow: PulseQuietReason?
     var quietEndsAt: Date?
+    /// Pulse's turns failing in a row, in the plugin's own words (English,
+    /// 0.225.0): how many and since when; nil while they get through, and
+    /// from an older plugin.
+    var trouble: String?
     /// The night (0.86.0), for Not now's choices; nil when there's none,
     /// and from an older plugin.
     var night: PulseNight?
@@ -840,6 +844,8 @@ struct PulseFeedPage: Equatable {
         profile = PulseJSON.profile(json["profile"])
         quietNow = (json["quiet_now"] as? String).flatMap(PulseQuietReason.init(rawValue:))
         quietEndsAt = quietNow == nil ? nil : PulseJSON.date(json["quiet_ends_at"])
+        let trouble = (json["trouble"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.trouble = trouble?.isEmpty == false ? trouble : nil
         night = PulseNight(json: json["night"])
         briefTime = (json["brief_time"] as? String).flatMap(PulseReportTime.minutes)
     }
