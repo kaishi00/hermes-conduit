@@ -70,10 +70,9 @@ the breaking PR fixes `main` forward.
 Each macOS job (`smoke` and every nightly job) runs
 `scripts/ci-hosted-build.sh`. It starts `ci-prepare-smoke.sh` (the pinned
 simulator's lookup, boot and `bootstatus`) in the background and runs
-`ci-build-for-testing.sh` on the same runner, which builds the test products
-at once, at nice 10 (`BUILD_BOOT_NICE`) while the preparation is still going
-(`BUILD_WAIT_FOR_BOOT=1` brings back the old wait for it, at most
-`BUILD_AFTER_TIMEOUT_S`, 600 s). On the v3
+`ci-build-for-testing.sh` on the same runner, which waits for the preparation
+to end (at most `BUILD_AFTER_TIMEOUT_S`, 600 s, then warns and builds
+alongside it) and then builds the test products. On the v3
 runs, boot readiness was a serial ~2.5 minutes after a separate build job and
 an artifact hop.
 
@@ -174,7 +173,7 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   from the network. `project-tests.yml` replaces the Conduit target's
   dependencies, so it lists every package again (a contract test checks it):
   without SwiftMath every nightly unit and timing build failed on 2026-11-30.
-- **A generic build destination, built beside the boot.** With nothing to
+- **A generic build destination, built after the boot.** With nothing to
   compile, the first incremental builds still took 139-340 s: 4-64 s finding
   the pinned device, then 116-213 s with no output around "Resolve Package
   Graph", with or without `-skipPackageUpdates`. The silence ended 30-75 s
@@ -187,14 +186,12 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   boots missed their 200 s readiness budget, and the tests then waited 4-7
   minutes for the device. Even a `-resolvePackageDependencies` call alone
   during the boot sat at "Resolve Package Graph" until 43-73 s after the boot
-  ended (2 of 3 jobs). So `ci-build-for-testing.sh` built only once the
-  preparation had ended (`BUILD_AFTER`), until 2026-12-03: that wait was
-  121-321 s on every Smoke run (median 230 s over 27 runs on 2026-12-02) with
-  the runner's cores otherwise idle. The build now starts at once at a lower
-  CPU priority (nice 10, `BUILD_BOOT_NICE`) while the boot is still going, so
-  the boot gets the cores it asks for and the build the rest; the build's
-  notice says it started beside the boot, and the simulator preparation table
-  shows whether the boot still met its readiness budget. A separate, timed package
+  ended (2 of 3 jobs). So `ci-build-for-testing.sh` builds only once the
+  preparation has ended (`BUILD_AFTER`). Tried again on 2026-12-03 (#3794)
+  with the generic destination and the build at nice 10: xcodebuild sat at
+  "Resolve Package Graph" for 458 s (02:05:34 to 02:13:12, run 47013082426),
+  past the boot's end, against the 121-321 s the wait costs, so the wait
+  stays. A separate, timed package
   resolution ran first until 2026-11-18 (#2747 and the change after it): it
   took 105-219 s after the boot and 312 s beside it, while the build's own
   resolution right after took 3 s and then 0.05 s. The build now resolves
@@ -226,7 +223,8 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
 
 Each build posts two notices on its job: the slowest build phases from
 `-showBuildTimingSummary` (with the cache it restored, how many Swift files
-each target compiled (`ci-build-compiled-counts.py`), the seconds spent on the destination, and that the build started beside the simulator's boot (or, with `BUILD_WAIT_FOR_BOOT=1`, the seconds it waited for it)), and the longest
+each target compiled (`ci-build-compiled-counts.py`), and the seconds spent on the destination and waiting for the simulator before the
+build), and the longest
 stretches where the build log stopped growing, with the lines around each
 (`ci-build-quiet-stretches.py`). The second shows time the first cannot:
 package resolution, build planning, waiting on the simulator service. A

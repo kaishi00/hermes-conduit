@@ -122,11 +122,8 @@ run_with_deadline() {
   # Job control (set -m) puts this one background job into its own process
   # group so a deadline kill takes down the command AND its children without
   # signalling this script itself.
-  # XCODEBUILD_NICE (a shell variable, set by ci-build-for-testing.sh while
-  # the job's simulator boots) lowers the build's CPU priority, and its
-  # children's, for the whole build, so the boot beside it isn't starved.
   set -m
-  ${XCODEBUILD_NICE:+nice -n "$XCODEBUILD_NICE"} xcodebuild "$@" >"$log" 2>&1 3>&- &
+  xcodebuild "$@" >"$log" 2>&1 3>&- &
   runner=$!
   set +m
 
