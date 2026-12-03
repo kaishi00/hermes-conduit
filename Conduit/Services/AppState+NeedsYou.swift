@@ -574,7 +574,7 @@ extension AppState {
                         self.pendingNeedsYouReveal = nil
                     }
                     if self.errorMessage == nil {
-                        self.showChatOpenFailure(unavailable)
+                        self.showChatOpenFailure(unavailable, sessionIDs: Self.notificationRouteChatIDs(target))
                     }
                     return
                 }
