@@ -1388,7 +1388,17 @@ extension AppState {
     /// more. It's the open's word, not the chat's, so it stays across chat
     /// switches until a chat opens fine (issue 3317: it stayed red over
     /// every chat opened after, for as long as Conduit ran).
-    func showChatOpenFailure(_ message: String, sessionIDs: Set<String> = []) {
+    func showChatOpenFailure(
+        _ message: String,
+        sessionIDs: Set<String> = [],
+        file: StaticString = #fileID,
+        line: UInt = #line
+    ) {
+        // Which open failed, by where it said so: the text can't go in the
+        // timeline (it names the chat), and "an open failed" alone doesn't
+        // say what tried to open a chat on a plain return to the app.
+        let source = "\(file)".split(separator: "/").last.map(String.init) ?? "\(file)"
+        noteConnectionStep("\(ConnectionTimeline.chatOpenFailedLabel) (\(source):\(line))")
         errorMessage = message
         chatOpenFailureShown = message
         chatOpenFailureSessionIDs = Set(sessionIDs.compactMap(ChatScrollIdentityNormalization.sessionID))
