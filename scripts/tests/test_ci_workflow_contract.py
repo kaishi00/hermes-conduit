@@ -767,8 +767,8 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_smoke_job_builds_while_the_simulator_boots(self):
         """The smoke job builds its own products with the simulator booting in
-        the background: no shared-artifact hop; the build waits for the
-        preparation and then resolves its own packages."""
+        the background: no shared-artifact hop; the build starts beside the
+        boot and resolves its own packages."""
         text = self._job_text("smoke")
         self.assertIn("bash scripts/ci-hosted-build.sh", text)
         self.assertIn("needs: plan", text)

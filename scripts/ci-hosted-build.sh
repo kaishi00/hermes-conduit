@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI v4: boot the pinned simulator in the background and build the test
 # products on THIS runner. The build starts at once, at a lower CPU priority
-# until the preparation has ended (BUILD_AFTER), so the boot beside it isn't
+# (which only matters while the preparation runs), so the boot beside it isn't
 # starved (it was on #629, when the build waited for the boot instead; see
 # ci-build-for-testing.sh).
 # Exports XCRUN_FILE, DESTINATION and SIMULATOR_UDID for the later steps

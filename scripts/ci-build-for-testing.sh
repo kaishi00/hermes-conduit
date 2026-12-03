@@ -164,8 +164,9 @@ run_build() {
 # minutes for the device). That wait came to 121-321 s on every Smoke run
 # (median 230 s, 27 runs on 2026-12-02) with the cores otherwise idle. The
 # build now targets a generic simulator and needs no device, so it starts at
-# once, at a lower CPU priority (nice 10, BUILD_BOOT_NICE) while the boot is
-# still going: the boot takes the cores it needs, the build the rest.
+# once, at a lower CPU priority (nice 10, BUILD_BOOT_NICE) for the whole build,
+# which only matters while the boot runs: the boot takes the cores it needs,
+# the build the rest.
 # BUILD_WAIT_FOR_BOOT=1 brings the wait back (at most BUILD_AFTER_TIMEOUT_S).
 #
 # No separate package resolution: the timed `-resolvePackageDependencies`
@@ -187,7 +188,9 @@ if [ -n "${BUILD_AFTER:-}" ] && [ "${BUILD_WAIT_FOR_BOOT:-0}" = 1 ]; then
   if [ -e "$BUILD_AFTER" ]; then
     echo "build-for-testing: waited ${boot_wait_s}s for the simulator to boot"
   else
-    echo "::warning::the simulator was still being prepared after ${boot_wait_s}s; building alongside it"
+    XCODEBUILD_NICE=$(decimal_seconds "${BUILD_BOOT_NICE:-}" 10)
+    [ "$XCODEBUILD_NICE" -gt 20 ] && XCODEBUILD_NICE=20
+    echo "::warning::the simulator was still being prepared after ${boot_wait_s}s; building alongside it at nice $XCODEBUILD_NICE"
   fi
 elif [ -n "${BUILD_AFTER:-}" ] && [ ! -e "$BUILD_AFTER" ]; then
   XCODEBUILD_NICE=$(decimal_seconds "${BUILD_BOOT_NICE:-}" 10)
