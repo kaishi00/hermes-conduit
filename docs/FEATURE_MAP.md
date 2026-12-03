@@ -2362,7 +2362,7 @@ Thinking caption, docs/VOICE_SETTINGS.md (done)
 - Not device-tested on gemini-4-live yet: a call with jobs, thinking's fillers and IDLE, the Watch, a resumed session, and how much later a High reply starts.
 - Thinking on the desktop is per computer (localStorage), the phone's per profile; neither syncs to the other.
 
-**Checked:** 2026-12-03, #PRNUM (Thinking, High by default, on the phone, Watch, CarPlay and desktop; notifier issue 1292); 2026-12-03, #3835 (added: Gemini 4 Live by default, notifier issue 1292).
+**Checked:** 2026-12-03, #3835 (added: Gemini 4 Live by default, and Thinking, High by default, on the phone, Watch, CarPlay and desktop; notifier issue 1292).
 
 ## Qwen direct voice
 
