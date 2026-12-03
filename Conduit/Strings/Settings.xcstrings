@@ -15877,170 +15877,6 @@
         }
       }
     },
-    "Keep completed tool details open by default." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abgeschlossene Tool-Details standardmäßig geöffnet lassen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantener abiertos por defecto los detalles de las herramientas completadas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Garder les détails des outils terminés ouverts par défaut."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Biarkan detail alat yang sudah selesai tetap terbuka secara default."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantieni aperti per impostazione predefinita i dettagli degli strumenti completati."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完了したツールの詳細をデフォルトで展開したままにします。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "완료된 도구 세부 정보를 기본적으로 펼쳐 둬요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Domyślnie pozostawiaj szczegóły zakończonych narzędzi rozwinięte."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manter abertos por padrão os detalhes das ferramentas concluídas."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оставлять подробности завершённых инструментов открытыми по умолчанию."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tamamlanan araç ayrıntılarını varsayılan olarak açık tut."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认保持已完成的工具详情展开。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預設展開已完成的工具詳細資訊。"
-          }
-        }
-      }
-    },
-    "Keep tool cards expanded" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tool-Karten ausgeklappt lassen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantener expandidas las tarjetas de herramientas"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Garder les cartes d'outils développées"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Biarkan kartu alat terbuka"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantieni espanse le schede degli strumenti"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ツールカードを展開したままにする"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "도구 카드 펼쳐 두기"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rozwijaj karty narzędzi"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manter cartões de ferramentas expandidos"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не сворачивать карточки инструментов"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Araç kartlarını genişletilmiş tut"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工具卡片保持展开"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保持展開工具卡片"
-          }
-        }
-      }
-    },
     "Layout" : {
       "localizations" : {
         "de" : {
@@ -46589,6 +46425,334 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "YOLO 只會為此對話自動核准工具動作。請在「核准與安全性」中設定設定檔的預設值。"
+          }
+        }
+      }
+    },
+    "Open tool cards" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tool-Karten öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir tarjetas de herramientas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir les cartes d'outils"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka kartu alat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri le schede degli strumenti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ツールカードを開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 카드 펼치기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozwijaj karty narzędzi"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir cartões de ferramentas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Раскрывать карточки инструментов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Araç kartlarını aç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开工具卡片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開工具卡片"
+          }
+        }
+      }
+    },
+    "While running" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Während der Ausführung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mientras se ejecuta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pendant l'exécution"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat berjalan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durante l'esecuzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行中のみ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 중에만"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podczas działania"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durante a execução"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Во время работы"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışırken"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行時"
+          }
+        }
+      }
+    },
+    "When I open them" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn ich sie öffne"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando las abra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand je les ouvre"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat saya membukanya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando le apro"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分で開いたときだけ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 펼칠 때만"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy je rozwinę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando eu abrir"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда я их раскрою"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ben açtığımda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在我展开时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅在我展開時"
+          }
+        }
+      }
+    },
+    "Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immer lässt Schritte und Tool-Details geöffnet. Während der Ausführung öffnet die Schritte, an denen Hermes gerade arbeitet, und klappt sie zu, wenn die Antwort fertig ist. Wenn ich sie öffne lässt Schritte zugeklappt, bis du sie öffnest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre mantiene abiertos los pasos y los detalles de las herramientas. Mientras se ejecuta abre los pasos en los que trabaja Hermes y los pliega cuando termina la respuesta. Cuando las abra mantiene los pasos plegados hasta que los abras."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toujours garde les étapes et les détails des outils ouverts. Pendant l'exécution ouvre les étapes sur lesquelles Hermes travaille, puis les replie à la fin de la réponse. Quand je les ouvre garde les étapes repliées jusqu'à ce que vous les ouvriez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selalu membiarkan langkah dan detail alat terbuka. Saat berjalan membuka langkah yang sedang dikerjakan Hermes, lalu melipatnya saat balasan selesai. Saat saya membukanya membiarkan langkah terlipat sampai Anda membukanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre tiene aperti i passaggi e i dettagli degli strumenti. Durante l'esecuzione apre i passaggi su cui Hermes sta lavorando e li chiude al termine della risposta. Quando le apro tiene chiusi i passaggi finché non li apri."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「常に」はステップとツールの詳細を開いたままにします。「実行中のみ」はHermesが作業中のステップを開き、応答が終わると折りたたみます。「自分で開いたときだけ」は開くまでステップを折りたたんだままにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상: 단계와 도구 세부 정보를 펼쳐 둡니다. 실행 중에만: Hermes가 작업 중인 단계를 펼치고 응답이 끝나면 접습니다. 직접 펼칠 때만: 펼치기 전까지 단계를 접어 둡니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze zostawia kroki i szczegóły narzędzi rozwinięte. Podczas działania rozwija kroki, nad którymi pracuje Hermes, i zwija je po zakończeniu odpowiedzi. Gdy je rozwinę zostawia kroki zwinięte, dopóki ich nie rozwiniesz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre mantém as etapas e os detalhes das ferramentas abertos. Durante a execução abre as etapas em que o Hermes está trabalhando e as recolhe quando a resposta termina. Quando eu abrir mantém as etapas recolhidas até você abri-las."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Всегда» держит шаги и подробности инструментов раскрытыми. «Во время работы» раскрывает шаги, над которыми работает Hermes, и сворачивает их, когда ответ готов. «Когда я их раскрою» держит шаги свёрнутыми, пока вы их не раскроете."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her zaman, adımları ve araç ayrıntılarını açık tutar. Çalışırken, Hermes'in üzerinde çalıştığı adımları açar ve yanıt bitince katlar. Ben açtığımda, siz açana kadar adımları katlı tutar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“始终”让步骤和工具详情保持展开。“运行时”展开 Hermes 正在处理的步骤，回复结束后收起。“仅在我展开时”让步骤保持收起，直到你展开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「一律」讓步驟和工具詳細資料保持展開。「執行時」展開 Hermes 正在處理的步驟，回覆結束後收合。「僅在我展開時」讓步驟保持收合，直到你展開。"
           }
         }
       }

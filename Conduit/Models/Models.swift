@@ -1766,6 +1766,9 @@ struct ProfileDisplayPreferences: Equatable, Codable {
     /// `display.memory_notifications` isn't "off": the self-improvement
     /// review rows draw, the ones a chat already has included.
     var showReviews = true
+    /// `display.conduit_open_running_steps` isn't false: the run of steps
+    /// Hermes is working on opens by itself (ToolCardsOpenMode).
+    var openRunningSteps = true
 
     /// Hermes' reading of `display.memory_notifications`: a YAML bool is
     /// on or off, anything else but "off" (unset, "default", "verbose")
@@ -1782,6 +1785,16 @@ struct ProfileDisplayPreferences: Equatable, Codable {
 
     /// Thinking is hidden and Show thinking is offered.
     var offersShowThinking: Bool { reasoningMode == .onRequest }
+
+    var toolCardsOpenMode: ToolCardsOpenMode {
+        ToolCardsOpenMode(expandTools: expandToolsByDefault, openRunning: openRunningSteps)
+    }
+
+    /// Whether a run of steps opens before the reader picks: a live one
+    /// unless Open tool cards is When I open them, every one when Always.
+    func opensStepRun(live: Bool) -> Bool {
+        (live && openRunningSteps) || expandToolsByDefault
+    }
 }
 
 extension ProfileDisplayPreferences {
@@ -1794,8 +1807,63 @@ extension ProfileDisplayPreferences {
             thinkingOnRequest: reasoning != .off,
             showToolProgress: display["tool_progress"] as? String != "off",
             expandToolsByDefault: display["expand_tools"] as? Bool ?? false,
-            showReviews: Self.showsReviews(display["memory_notifications"])
+            showReviews: Self.showsReviews(display["memory_notifications"]),
+            openRunningSteps: display[ToolCardsOpenMode.openRunningConfigKey] as? Bool ?? true
         )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps
+    }
+
+    /// Kept on the device: a field an older Conduit didn't keep takes its
+    /// default, so the rest still hold.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = ProfileDisplayPreferences()
+        self.init(
+            showReasoning: try container.decodeIfPresent(Bool.self, forKey: .showReasoning) ?? defaults.showReasoning,
+            thinkingOnRequest: try container.decodeIfPresent(Bool.self, forKey: .thinkingOnRequest) ?? defaults.thinkingOnRequest,
+            showToolProgress: try container.decodeIfPresent(Bool.self, forKey: .showToolProgress) ?? defaults.showToolProgress,
+            expandToolsByDefault: try container.decodeIfPresent(Bool.self, forKey: .expandToolsByDefault) ?? defaults.expandToolsByDefault,
+            showReviews: try container.decodeIfPresent(Bool.self, forKey: .showReviews) ?? defaults.showReviews,
+            openRunningSteps: try container.decodeIfPresent(Bool.self, forKey: .openRunningSteps) ?? defaults.openRunningSteps
+        )
+    }
+}
+
+/// Settings > Chat's Open tool cards. Hermes' own `display.expand_tools`
+/// stays a switch other clients read, so Always is that switch on, and
+/// Conduit's `display.conduit_open_running_steps` tells While running (the
+/// run Hermes is working on opens, then folds) from When I open them while
+/// it is off. Unset reads as While running, as before the choice (issue
+/// desktop#1114).
+enum ToolCardsOpenMode: String, CaseIterable {
+    case always
+    case running
+    case never
+
+    /// The settings row's own key: no config value of that name is kept.
+    static let settingKey = "conduit.tool_cards_open"
+    static let openRunningConfigKey = "conduit_open_running_steps"
+
+    init(expandTools: Bool, openRunning: Bool) {
+        self = expandTools ? .always : (openRunning ? .running : .never)
+    }
+
+    /// Read from the profile's `display` block, Hermes' defaults applied.
+    init(display: [String: Any]) {
+        self.init(
+            expandTools: display["expand_tools"] as? Bool ?? false,
+            openRunning: display[Self.openRunningConfigKey] as? Bool ?? true
+        )
+    }
+
+    /// Written into the `display` block. Always leaves Conduit's own key as
+    /// it is, so leaving Always goes back to the last of the two.
+    func write(into display: inout [String: Any]) {
+        display["expand_tools"] = self == .always
+        if self != .always { display[Self.openRunningConfigKey] = self == .running }
     }
 }
 
