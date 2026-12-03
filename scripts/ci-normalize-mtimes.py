@@ -18,9 +18,14 @@ modules, built from the Xcode the cache key pins, but a new runner's SDK files
 carry a later time than the cached modules, so the driver called every one
 "older than input file" and rebuilt all of them in every target, taking 288
 app files with them (#3814's Smoke, 2026-12-03). Stamped now, a module is
-never older than its SDK inputs.
+never older than its SDK inputs. Build/Intermediates.noindex/
+SwiftExplicitPrecompiledModules gets the same, or its modules (WebRTC, XCTest,
+XCUIAutomation in #3816's run) are then older than the SDK modules they
+import. Both hold modules built only from Xcode's and packages' files, which
+a changed package or Xcode replaces with newer ones; a module built from the
+repo's own files must never go in one, since those carry past content stamps.
 
-Usage: ci-normalize-mtimes.py [--repo-root DIR] [--generated PATH ...] [--sdk-modules DIR]
+Usage: ci-normalize-mtimes.py [--repo-root DIR] [--generated PATH ...] [--sdk-modules DIR ...]
 """
 
 from __future__ import annotations
@@ -119,15 +124,24 @@ def main(argv=None) -> int:
     parser.add_argument("--repo-root", default=".")
     parser.add_argument("--generated", action="append", default=[],
                         help="an untracked generated tree to stamp by content")
-    parser.add_argument("--sdk-modules",
-                        help="DerivedData's SDK module directory, stamped with the current time")
+    parser.add_argument("--sdk-modules", action="append", default=[],
+                        help="a DerivedData module directory built only from Xcode's and "
+                             "packages' files, stamped with the current time (repeatable)")
     args = parser.parse_args(argv)
     count = normalize(args.repo_root, args.generated)
     print(f"ci-normalize-mtimes: stamped {count} files by content")
-    if args.sdk_modules and os.path.isdir(args.sdk_modules):
-        modules, oldest = restamp_sdk_modules(args.sdk_modules)
-        was = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(oldest / 1e9)) if oldest else "-"
-        print(f"ci-normalize-mtimes: stamped {modules} cached SDK module files with the current time (oldest was {was})")
+    for directory in args.sdk_modules:
+        if os.path.isdir(directory):
+            modules, oldest = restamp_sdk_modules(directory)
+            was = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(oldest / 1e9)) if oldest else "-"
+            print(f"ci-normalize-mtimes: stamped {modules} cached module files in {os.path.basename(directory)}"
+                  f" with the current time (oldest was {was})")
+        elif os.path.basename(directory) == "SDKExplicitPrecompiledModules" and os.path.isdir(
+                os.path.join(os.path.dirname(directory), "Build", "Intermediates.noindex")):
+            # A restored build without the SDK module directory: if Xcode moved
+            # it, every SDK module rebuilds again, so say so.
+            print(f"::warning::no {directory} in the restored build to stamp; "
+                  "if Xcode moved it, cached SDK modules rebuild in every target")
     return 0
 
 

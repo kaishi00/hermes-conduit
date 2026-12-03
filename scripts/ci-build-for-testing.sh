@@ -85,15 +85,16 @@ destination_s=$(( $(date +%s) - prep_start ))
 # fresh runner gives every file a new inode and the checkout time. So the
 # sources get content-derived timestamps (ci-normalize-mtimes.py), and XCBuild
 # is told to ignore device and inode changes, the setting Apple suggests for
-# CI caches. The cached SDK modules get the current time: a new runner's SDK
-# files are newer than them, which rebuilt every SDK module and 288 app files
-# (#3814's Smoke). A failed incremental build with no error in a source file is
+# CI caches. The cached SDK modules, and the Xcode and package modules built
+# on them, get the current time: a new runner's SDK files are newer than them,
+# which rebuilt every SDK module and 288 app files (#3814's Smoke). A failed incremental build with no error in a source file is
 # retried once from scratch, in case the cache itself is the problem.
 # Hosted runners only: on a developer Mac both would touch the checkout and
 # the user's Xcode settings.
 if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
   python3 "$SCRIPT_DIR/ci-normalize-mtimes.py" --repo-root . --generated "$PROJECT" \
     --sdk-modules "$DERIVED_DATA_PATH/SDKExplicitPrecompiledModules" \
+    --sdk-modules "$DERIVED_DATA_PATH/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules" \
     || echo "::warning::could not stamp the sources by content; this build will recompile everything"
   defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
   export IgnoreFileSystemDeviceInodeChanges=1

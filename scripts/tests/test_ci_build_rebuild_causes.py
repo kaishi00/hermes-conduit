@@ -65,6 +65,10 @@ class RebuildCausesTests(unittest.TestCase):
         self.assertEqual(lines[2], "changed: BotWorkViews.swift")
         self.assertEqual(lines[3], "1 inputs queued: 1 Scheduling changed input")
 
+    def test_stale_modules_show_without_a_rebuild_line(self):
+        text = self.run_on("\n".join(l for l in REAL.splitlines() if "Following explicit" not in l))
+        self.assertIn("SDK modules: 1 called older than their SDK inputs (SwiftShims)", text)
+
     def test_roots_ranked_by_the_files_they_sent_to_compile(self):
         text = self.run_on(LOG)
         lines = text.splitlines()

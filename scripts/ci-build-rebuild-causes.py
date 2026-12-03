@@ -2,18 +2,19 @@
 """Why an incremental build recompiled what it did, from an xcodebuild log.
 
 The build passes `-driver-show-incremental` (ci-build-for-testing.sh), so
-the Swift driver says, for each target, which inputs it queued and why:
-`remark: Incremental compilation: <message> {compile: X.o <= X.swift}`.
-The ones that matter for a slow build are the roots: the files whose
-interface changed, and the names in them that other files depend on, which
-the driver traces as `Traced: <root> -> <name> -> ... in Y.swift`. On
-2026-12-02 a third of PR Smoke runs rebuilt 280-873 of the app's files from
-one such change (a new View in #3751 rebuilt 868), and the build log never
-said which.
+the Swift driver says, for each target, which inputs it queued and why.
+Xcode 27.2 prints these as `note: Incremental compilation: <message>
+{compile: X.o <= X.swift} (in target 'T' from project 'P')` (older drivers
+said `remark:`; REMARK takes both). #3814's own run showed what they hold:
+the SDK modules the driver rebuilt ("Following explicit module dependencies
+will be re-built"), the ones it called "older than input file", a target
+where it turned incremental off, the changed inputs, and any traced roots
+(`Traced: <root> -> <name> -> ... in Y.swift`). On 2026-12-02 a third of PR
+Smoke runs rebuilt 280-873 of the app's files, and the build log never said
+why.
 
-Prints a short summary for the build step's notice: the roots by how many
-files they sent to compile, then how many inputs each kind of remark covered.
-Prints nothing when the log holds no remarks (a build without the flag).
+Prints a short summary for the build step's notice. Prints nothing when the
+log holds no such notes (a build without the flag).
 
   ci-build-rebuild-causes.py BUILD_LOG
 """
@@ -22,7 +23,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 
-# Xcode prints the driver's remarks as `note:` lines ending in the target.
+# Xcode 27.2 prints the driver's remarks as `note:` lines ending in the target.
 REMARK = re.compile(r"(?:remark|note): Incremental compilation: (.*?)"
                     r"(?: \(in target '([^']+)' from project '[^']*'\))?\s*$")
 SWIFT = re.compile(r"((?:/[^\s'{}]*/)?[A-Za-z0-9_+.-]+\.swift)\b")
@@ -103,13 +104,14 @@ def describe(found):
     if not (kinds or dependents or changed or rebuilt or stale or disabled):
         return ""
     out = []
+    names = sorted(set().union(*stale.values())) if stale else []
+    stale_part = (f"{len(names)} called older than their SDK inputs"
+                  f" ({', '.join(names[:5])}{', ...' if len(names) > 5 else ''})") if names else ""
     if rebuilt:
         line = f"SDK module builds: {sum(rebuilt.values())} in {len(rebuilt)} targets"
-        names = sorted(set().union(*stale.values())) if stale else []
-        if names:
-            line += (f"; {len(names)} called older than their SDK inputs"
-                     f" ({', '.join(names[:5])}{', ...' if len(names) > 5 else ''})")
-        out.append(line)
+        out.append(line + (f"; {stale_part}" if stale_part else ""))
+    elif stale_part:
+        out.append(f"SDK modules: {stale_part}")
     for target, reason in sorted(disabled.items()):
         out.append(f"incremental off in {target or 'a target'}: {reason}")
     if dependents:
