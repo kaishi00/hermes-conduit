@@ -310,7 +310,7 @@ extension AppState {
         if refused {
             // The same open would hear the same answer.
             discardNotificationRouteFailure(for: target)
-            showChatOpenFailure(message)
+            showChatOpenFailure(message, sessionIDs: Self.notificationRouteChatIDs(target))
             return .failed
         }
         // Said when the retries run out with no chat opened, as the
@@ -482,7 +482,7 @@ extension AppState {
             guard let self else { return }
             self.showChatOpenFailure(Self.linkedSessionFailureMessage(
                 current: self.errorMessage, sessionWasNotFound: sessionWasNotFound, unavailable: unavailable
-            ))
+            ), sessionIDs: Set(SessionContentSearch.identities(of: session)))
         })
         if open != nil { errorMessage = nil }
         return open != nil

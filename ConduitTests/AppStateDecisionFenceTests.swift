@@ -1213,6 +1213,7 @@ final class AppStateDecisionFenceTests: XCTestCase {
         appState.handleStreamEvent(.sessionInfo(sessionId: "default", snapshot: snapshot))
         XCTAssertEqual(appState.messages.compactMap(\.approval?.requestId), ["appr-info-1"])
         XCTAssertEqual(appState.messages.first?.approval?.status, .pending)
+        guard !appState.messages.isEmpty else { return }
 
         appState.messages[0].approval?.status = .approved
         appState.messages[0].approval?.choice = "once"

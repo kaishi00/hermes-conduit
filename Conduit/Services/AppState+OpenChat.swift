@@ -2170,7 +2170,9 @@ extension AppState {
 
     /// The chat a push's route opens, by the ids the push names.
     nonisolated static func notificationRouteChatIDs(_ target: ConduitNotificationTarget) -> Set<String> {
-        Set([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
+        Set([target.sessionId, target.durableSessionID].compactMap {
+            $0?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty })
     }
 
     /// A route's attempt for `target` began transition `generation`: the
