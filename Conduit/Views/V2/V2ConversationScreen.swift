@@ -150,6 +150,10 @@ struct V2ConversationScreen: View {
     @State private var changesFolder = false
     /// Why Hermes didn't move the chat to the folder picked.
     @State private var folderMoveFailure: String?
+    /// A refusal that came back while the picker was still closing: shown once it's gone.
+    @State private var pendingFolderMoveFailure: String?
+    /// The chat the picker opened for: a pick never moves another one.
+    @State private var folderPickerChat: String?
     /// The bot's screen, opened from the menu (Bot Screen).
     @State private var screenTarget: BotScreenTarget?
     /// What a save from there couldn't do, said as the Bots list says it.
@@ -467,6 +471,10 @@ struct V2ConversationScreen: View {
             if !covered { appState.clearShownChatNotifications() }
         }
         .onDisappear { appState.chatCoveredBySheet = false }
+        // Another chat came on screen (a notification, a link): the picker was the last one's.
+        .onChange(of: appState.activeSessionId) { _, open in
+            if changesFolder, open != folderPickerChat { changesFolder = false }
+        }
         .sheet(isPresented: Binding(
             // The chat open before's Work closes under a Bot Chat on its way.
             get: { workPanelOpen && !fitsSidePanel && workProfile != nil && appState.botChatComingOverAnother == nil },
@@ -513,16 +521,25 @@ struct V2ConversationScreen: View {
             BotEditorSheet(mode: mode) { _, warning, _ in pendingEditBotWarning = warning }
                 .environmentObject(appState)
         }
-        .sheet(isPresented: $changesFolder) {
+        .sheet(isPresented: $changesFolder, onDismiss: {
+            // An alert can't come up over the closing sheet.
+            folderPickerChat = nil
+            if let pending = pendingFolderMoveFailure {
+                pendingFolderMoveFailure = nil
+                folderMoveFailure = pending
+            }
+        }) {
             // Any folder on the chat's host, as the desktop's folder chip
             // moves it: Hermes keeps the folder with the chat, mid-turn too.
             let far = appState.farChat
             ProjectFolderPickerSheet(rootPath: appState.chatWorkspaceFolder(far: far) ?? appState.projectFolderPickerRoot(far: far),
                                      profile: appState.workspaceProfile(far: far), far: far) { folder in
+                guard let chat = folderPickerChat, chat == appState.activeSessionId else { return }
                 Task {
                     switch await appState.moveChatOnScreenFolder(to: folder) {
                     case .moved: Haptics.selection()
-                    case .failed(let message): folderMoveFailure = message
+                    case .failed(let message):
+                        if changesFolder || folderPickerChat != nil { pendingFolderMoveFailure = message } else { folderMoveFailure = message }
                     case .superseded: break
                     }
                 }
@@ -964,7 +981,10 @@ struct V2ConversationScreen: View {
                     onRoomSettings: { showsRoomSettings = true },
                     onArtifacts: { openArtifacts(tab: .made) },
                     onEditBot: { editedBot = .edit($0) },
-                    onChangeFolder: { changesFolder = true },
+                    onChangeFolder: {
+                        folderPickerChat = appState.activeSessionId
+                        changesFolder = true
+                    },
                     onScreen: { screenTarget = $0 },
                     screens: appState.botScreenSupport(for: appState.farChatDashboardID)
                 )

@@ -14,6 +14,12 @@ struct BotDefaultFolderCard: View {
     @State private var loadFailed = false
     @State private var picking = false
     @State private var saveError: String?
+    /// The folder Hermes last confirmed: a failed save goes back to it.
+    @State private var confirmedFolder: String?
+    /// The dashboard the folder shown was read from; a save goes only there.
+    @State private var readFrom: UUID?
+    /// Counts saves, so an earlier one that fails doesn't undo a newer pick.
+    @State private var saves = 0
 
     /// `.` and `auto` are Hermes' own: the folder it runs in.
     private var shownFolder: String? {
@@ -52,10 +58,11 @@ struct BotDefaultFolderCard: View {
                 Button(AppLocalization.string("Try Again")) { Task { await load() } }
                     .buttonStyle(.settings)
             }
-            Text(AppLocalization.string("\(botName)’s chats and workstreams work here unless you move a chat or a workstream is given a folder.", table: .bots))
+            Text(AppLocalization.string("\(botName)’s new chats and workstreams work here unless you move a chat or a workstream is given a folder.", table: .bots))
                 .settingsCaption()
         }
-        .task(id: profile) { await load() }
+        // Another dashboard's bot of the same name is another bot: read again.
+        .task(id: "\(appState.activeDashboardID?.uuidString ?? "")\n\(profile)") { await load() }
         .sheet(isPresented: $picking) {
             ProjectFolderPickerSheet(rootPath: shownFolder ?? appState.projectFolderPickerRoot, profile: profile) { picked in
                 Task { await save(picked) }
@@ -68,21 +75,34 @@ struct BotDefaultFolderCard: View {
 
     private func load() async {
         loadFailed = false
+        folder = nil
+        saveError = nil
+        let dashboard = appState.activeDashboardID
         let answer = await appState.botDefaultFolder(profile)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, dashboard == appState.activeDashboardID else { return }
         folder = answer
+        confirmedFolder = answer
+        readFrom = dashboard
         loadFailed = answer == nil
     }
 
     private func save(_ picked: String) async {
+        // Picked against another dashboard's folder: the card reads this one's first.
+        guard readFrom == appState.activeDashboardID else { return }
         saveError = nil
-        let before = folder
+        saves += 1
+        let save = saves
         folder = picked
-        if let failure = await appState.setBotDefaultFolder(profile, to: picked) {
-            folder = before
-            saveError = failure
+        let failure = await appState.setBotDefaultFolder(profile, to: picked)
+        guard readFrom == appState.activeDashboardID else { return }
+        if let failure {
+            if save == saves {
+                folder = confirmedFolder
+                saveError = failure
+            }
         } else {
-            Haptics.selection()
+            confirmedFolder = picked
+            if save == saves { Haptics.selection() }
         }
     }
 }
