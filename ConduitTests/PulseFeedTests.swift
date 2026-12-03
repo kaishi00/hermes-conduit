@@ -2394,6 +2394,14 @@ final class PulseFeedTests: XCTestCase {
         let deadline = try XCTUnwrap((feed["cards"] as? [[String: Any]])?.first { ($0["id"] as? Int) == 12 })
         XCTAssertFalse(PulseWidgetFeed.offersDoIt(deadline, access: PulseWidgetAccess(
             dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())))
+        // A look the app can't read (no shape) is no reminder to either: the screen and the widget agree.
+        var shapeless = deadline
+        shapeless["look"] = ["reminder": true, "line": "Meeting"]
+        XCTAssertNil(PulseLook(json: shapeless["look"]))
+        XCTAssertEqual(PulseWidgetFeed.offersDoIt(shapeless, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())),
+            PulseWidgetFeed.offersDoIt(shapeless.filter { $0.key != "look" }, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())))
         // A pick's headline and sentence, as plain words; else the card's words.
         let rows = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: PulseWidgetAccess(
             dashboardID: dashboard, pass: pass, capabilities: []), appLanguage: "en") { _, _ in "" }).cards
