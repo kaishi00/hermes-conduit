@@ -103,6 +103,9 @@ struct PulseLook: Equatable {
     let detail: String
     /// At most two, one each of what they do.
     let actions: [Action]
+    /// A calendar entry's card with no named step (notifier 0.226.0): a
+    /// reminder, so no Do it, only Done and Not now (Eric, 2026-12-03).
+    let reminder: Bool
 
     /// Nil for no look, or a shape this build doesn't know with nothing to
     /// draw: the card shows its words.
@@ -126,6 +129,7 @@ struct PulseLook: Equatable {
             }
         }
         self.actions = actions
+        reminder = object["reminder"] as? Bool ?? false
         body = Self.body(shape, facts, calendar: calendar) ?? .plain
     }
 
