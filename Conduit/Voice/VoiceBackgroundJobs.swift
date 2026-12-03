@@ -1789,11 +1789,14 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             }
             // A side chat's first request carries its chat's latest turns
             // (notifier issue 1247), after the request so its mark leads.
+            // Put back when it never went, so the next request carries it.
+            let homeContext = sideChatContext
             let prompt = Self.jobPrompt(for: request + takeSideChatContext(for: job.id))
             let dropTurnSurface = await backend.reportTurnSurface(runtimeID, prompt, fromWatch)
             // A cancel or reset while the report went: nothing is sent.
             guard startIsCurrent(job.id, generation: generation) else {
                 dropTurnSurface(VoiceJobNotSentError())
+                putBackSideChatContext(homeContext)
                 return await abandonStart(job, sessionID: runtimeID, generation: generation)
             }
             notePromptSent(prompt, for: job.id)
@@ -1801,6 +1804,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 try await backend.submit(runtimeID, prompt)
             } catch {
                 dropTurnSurface(error)
+                putBackSideChatContext(homeContext)
                 throw error
             }
             if generation == self.generation { update(job.id) { $0.requestTaken = true } }
@@ -2457,6 +2461,13 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         guard let home = sideChatHome, let context = sideChatContext, !context.isEmpty else { return "" }
         sideChatContext = nil
         return Self.sideChatContextBlock(context, title: home.title)
+    }
+
+    /// The home's turns a request took and didn't send, back for the next
+    /// one, while the call keeps that home and nothing newer replaced them.
+    func putBackSideChatContext(_ context: String?) {
+        guard let context, sideChatHome != nil, sideChatContext == nil else { return }
+        sideChatContext = context
     }
 
     /// Read by Hermes, not shown: not localized.

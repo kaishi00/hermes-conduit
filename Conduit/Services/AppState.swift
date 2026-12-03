@@ -2492,6 +2492,7 @@ final class AppState: ObservableObject {
                     ?? AppLocalization.string("Hermes could not send this to the chat."))
             }
             // A side chat's first turn carries its chat's latest turns.
+            let homeContext = self.voiceBackgroundJobSupervisor.sideChatContext
             let sent = chat.runtimeID == self.localLiveOwnChat?.runtimeSessionID
                 ? text + self.voiceBackgroundJobSupervisor.takeSideChatContextForTurn() : text
             let reportedOn = self.activeDashboardID
@@ -2510,6 +2511,8 @@ final class AppState: ObservableObject {
                 }
             } catch {
                 self.discardTurnSurface(runtimeSessionID: chat.runtimeID, text: sent, after: error, reportedOn: reportedOn)
+                // Not sent: the next turn carries the home's turns instead.
+                self.voiceBackgroundJobSupervisor.putBackSideChatContext(homeContext)
                 throw error
             }
             switch outcome {

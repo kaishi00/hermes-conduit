@@ -2547,10 +2547,12 @@ final class CarPlayVoiceCoordinator {
         if let liveCallStartGate { await liveCallStartGate() }
         // A long chat's call runs its requests in a side chat (notifier issue 1247).
         let attached = await appState.liveCallAttachment(from: thread, source: .composer)
-        guard isCurrent(generation), voiceStartRequest == startRequest else {
-            appState.voiceBackgroundJobSupervisor.pendingSideChat = nil
-            return
-        }
+        // The start attaches it before its first wait, or never (a start
+        // that ends early, or a call already running): no later call takes it.
+        defer { appState.voiceBackgroundJobSupervisor.pendingSideChat = nil }
+        // The mode may have changed while the chat's length was read.
+        guard isCurrent(generation), isConnected, voiceStartRequest == startRequest,
+              CarPlayVoiceMode.current(in: appState) == mode.voiceMode else { return }
         switch mode {
         case .geminiLive:
             await appState.startGeminiLiveForCarPlay(attachingTo: attached)

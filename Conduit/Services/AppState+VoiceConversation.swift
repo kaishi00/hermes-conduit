@@ -845,13 +845,23 @@ extension AppState {
     /// call hangs up and starts again in the new mode, in the chat it was
     /// working in.
     func switchVoiceMode(to choice: VoiceModeChoice) async {
-        guard case .proceed(let thread) = await handOffVoiceMode(to: choice) else { return }
+        // A long chat's call keeps that chat as its home in the new mode
+        // (notifier issue 1247): its requests go on in a side chat, not in
+        // the side chat they ran in as if it were the call's chat.
+        let home = voiceBackgroundJobSupervisor.sideChatHome
+        guard case .proceed(let handedThread) = await handOffVoiceMode(to: choice) else { return }
+        let homeLeft: VoiceThreadTarget? = home.flatMap { voiceBackgroundJobSupervisor.isDeletedChat($0) ? nil : $0 }
+        let thread = home == nil ? handedThread : homeLeft
+        if let thread, home != nil, choice.engine != nil {
+            voiceBackgroundJobSupervisor.pendingSideChat = thread
+        }
+        defer { voiceBackgroundJobSupervisor.pendingSideChat = nil }
         switch choice.engine {
-        case .geminiLive: openGeminiLiveConversation(attachingTo: thread)
-        case .qwenLive: openQwenLiveConversation(attachingTo: thread)
-        case .gptLive: openGPTLiveConversation(attachingTo: thread)
-        case .grokLive: openGrokLiveConversation(attachingTo: thread)
-        case .localLive: openLocalLiveConversation(attachingTo: thread)
+        case .geminiLive: openGeminiLiveConversation(attachingTo: home == nil ? thread : nil)
+        case .qwenLive: openQwenLiveConversation(attachingTo: home == nil ? thread : nil)
+        case .gptLive: openGPTLiveConversation(attachingTo: home == nil ? thread : nil)
+        case .grokLive: openGrokLiveConversation(attachingTo: home == nil ? thread : nil)
+        case .localLive: openLocalLiveConversation(attachingTo: home == nil ? thread : nil)
         case nil:
             // Classic voice talks in the open chat: the call's chat opens
             // first. A call with no chat, or one in a Bot Chat off screen,
@@ -971,10 +981,10 @@ extension AppState {
             // A long chat's call runs its requests in a side chat, the chat
             // staying its home (notifier issue 1247).
             let attached = await liveCallAttachment(from: thread, source: intent.source)
-            guard widgetLease?.isCurrent != false else {
-                voiceBackgroundJobSupervisor.pendingSideChat = nil
-                return false
-            }
+            // The open attaches it at once, or never: a running call that
+            // was only surfaced mustn't hand it to a later call.
+            defer { voiceBackgroundJobSupervisor.pendingSideChat = nil }
+            guard widgetLease?.isCurrent != false else { return false }
             switch liveEngine {
             case .geminiLive: return openGeminiLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
             case .qwenLive: return openQwenLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
