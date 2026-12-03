@@ -144,6 +144,18 @@ private struct PulseWidgetView: View {
         VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : 6) {
             header
             if let snapshot = entry.snapshot {
+                // Pulse's turns keep failing: said over the cards, in the
+                // plugin's words, as the Pulse screen says it.
+                if let trouble = snapshot.trouble {
+                    Label {
+                        Text(verbatim: trouble)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .lineLimit(family == .systemLarge ? 4 : 2)
+                }
                 if let note = snapshot.note {
                     Text(verbatim: note)
                         .font(.caption2)
@@ -210,7 +222,7 @@ private struct PulseWidgetView: View {
                 Text(verbatim: string("Pulse is quiet"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if let next = snapshot.nextLookAt, next > entry.date {
+            } else if snapshot.trouble == nil, let next = snapshot.nextLookAt, next > entry.date {
                 HStack(spacing: 4) {
                     Text(verbatim: string("Next look"))
                     Text(next, style: .time)

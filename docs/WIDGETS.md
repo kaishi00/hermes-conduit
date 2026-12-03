@@ -8,6 +8,8 @@ The **Pulse** widget (small, medium and large) lists Pulse's newest open cards. 
 
 The small Pulse widget shows the top card with **Not now** and **Done** under it; **Do it** is on the medium and large sizes only.
 
+When Pulse's last turns keep failing (plugin 0.225.0 or later), the widget shows the plugin's warning over its cards, as the Pulse screen does, so an empty widget doesn't look like all is well while nothing gets through.
+
 The **Plan limits** widget (small and medium) shows the plan limits Hermes reports for the profile in use, the same numbers as Settings > Usage > Provider quota: how much of each window is used (a 5-hour session, a weekly cap), when it resets, and **Limited** when a sign-in is rate limited. Small shows the first provider's first two windows; medium shows two providers, or one provider's first three windows. It needs no configuration, and it reads Hermes on its own about every 30 minutes, and just after a window resets (issue 2796).
 
 ## New Chat control

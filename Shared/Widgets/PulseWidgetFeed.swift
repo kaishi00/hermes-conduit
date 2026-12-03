@@ -131,7 +131,8 @@ enum PulseWidgetFeed {
         return PulseWidgetSnapshot(
             dashboardID: access.dashboardID, appLanguage: appLanguage, cards: rows, openCount: cards.count,
             nextLookAt: nil,
-            quietUntil: quiet ? number(feed["quiet_ends_at"]).map(Date.init(timeIntervalSince1970:)) ?? .distantFuture : nil
+            quietUntil: quiet ? number(feed["quiet_ends_at"]).map(Date.init(timeIntervalSince1970:)) ?? .distantFuture : nil,
+            trouble: feed["trouble"] as? String
         )
     }
 

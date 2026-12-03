@@ -2386,6 +2386,34 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(rows.first { $0.id == 1 }?.sentence, "")
     }
 
+    /// The widget says what the Pulse screen says when Pulse's turns keep
+    /// failing, in the plugin's words, and keeps it through its own changes.
+    func testPulseWidgetSaysWhenPulsesTurnsKeepFailing() throws {
+        let dashboard = UUID()
+        let pass = LocationHostPass(dashboardID: dashboard, baseURL: "https://host", headers: [:], expiresAt: nil, savedAt: Date())
+        let access = PulseWidgetAccess(dashboardID: dashboard, pass: pass, capabilities: [])
+        let line = "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23."
+        let feed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data("""
+        {"cards": [], "trouble": " \(line) "}
+        """.utf8)) as? [String: Any])
+        let snapshot = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: access, appLanguage: "en") { _, _ in "" })
+        XCTAssertEqual(snapshot.trouble, line)
+        XCTAssertEqual(snapshot.with(note: .some("Couldn't reach Hermes")).trouble, line)
+        let saved = try JSONDecoder().decode(PulseWidgetSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(saved.trouble, line)
+        // A fresh read that gets through takes it off; an older plugin never sends it.
+        for body in [#"{"cards": [], "trouble": ""}"#, #"{"cards": []}"#] {
+            let fresh = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+            let read = try XCTUnwrap(PulseWidgetFeed.snapshot(from: fresh, access: access, appLanguage: "en") { _, _ in "" })
+            XCTAssertNil(read.merging(snapshot).trouble)
+        }
+        // A file saved before the widget carried it still reads.
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any])
+        old["trouble"] = nil
+        XCTAssertNil(try JSONDecoder().decode(PulseWidgetSnapshot.self,
+                                              from: JSONSerialization.data(withJSONObject: old)).trouble)
+    }
+
     /// The widget's capability names are the plugin's, as the app reads them.
     func testPulseWidgetCapabilitiesMatchTheApps() {
         XCTAssertEqual(PulseWidgetAccess.looksCapability, PulseClient.looksCapability)
