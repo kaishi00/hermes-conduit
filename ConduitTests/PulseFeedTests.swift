@@ -1063,7 +1063,8 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertTrue(state.pulseDoItOpensOwnChat(fact))
         XCTAssertFalse(state.pulseDoItOpensOwnChat(fact, in: .newChat))
         XCTAssertEqual(state.pulseDoItMessage(passport), passport.actionMessage + "\n\n"
-                       + AppLocalization.string("This came up in my chat “iMessage with Sam”. Look there if you need more of what was said."))
+                       + AppLocalization.string("This came up in my chat “\(passport.chatTitle)” (session \(passport.chatID)). Look there if you need more of what was said.", table: .pulse))
+        XCTAssertTrue(passport.cameFromLine.contains("imsg"), "the session id, for Hermes' session search")
         XCTAssertEqual(state.pulseDoItMessage(passport, in: .ownChat), passport.actionMessage)
         state.isConnected = true
         state.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),

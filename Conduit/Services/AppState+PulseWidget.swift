@@ -269,8 +269,11 @@ extension AppState {
             request.newChatTitle = PulseWidgetFeed.plain(card.title.isEmpty ? card.news : card.title,
                                                          markdown: card.kind != "followup")
         }
+        // Decided before the send: another dashboard's Pulse opened while it
+        // waits would change the runtime these read.
+        let newChat = acted == nil && pulseCardHasChat(card) && !pulseDoItOpensOwnChat(card)
         _ = try await ShortcutSender(backend: backend).send(request, deadline: deadline)
-        return PulseDoItOpened(chat: acted, newChat: acted == nil && pulseCardHasChat(card) && !pulseDoItOpensOwnChat(card))
+        return PulseDoItOpened(chat: acted, newChat: newChat)
     }
 
     /// A tap on the Pulse widget: the Pulse screen, at the card tapped, on

@@ -345,11 +345,13 @@ struct PulseCard: Equatable, Identifiable {
     }
 
     /// Where the card came from, for Do it's message in another chat: the
-    /// chat's title, so Hermes can look there for more.
+    /// chat's title and its session id (`profile/id` for a named profile,
+    /// as Hermes' session search takes it), so Hermes can look there for more.
     var cameFromLine: String {
-        chatTitle.isEmpty
-            ? AppLocalization.string("This came up in another chat of mine. Look there if you need more of what was said.", table: .pulse)
-            : AppLocalization.string("This came up in my chat “\(chatTitle)”. Look there if you need more of what was said.", table: .pulse)
+        let session = profile.isEmpty ? chatID : "\(profile)/\(chatID)"
+        return chatTitle.isEmpty
+            ? AppLocalization.string("This came up in another chat of mine (session \(session)). Look there if you need more of what was said.", table: .pulse)
+            : AppLocalization.string("This came up in my chat “\(chatTitle)” (session \(session)). Look there if you need more of what was said.", table: .pulse)
     }
 
     /// Whether the card's look shows something wrong: a warning or failing
