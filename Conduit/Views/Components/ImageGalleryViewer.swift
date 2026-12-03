@@ -329,7 +329,7 @@ final class ImageGalleryViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
-        strip.layoutIfNeeded()
+        if strip.superview != nil { strip.layoutIfNeeded() }
         markInStrip(index, animated: false)
         if opensOnGrid, !openedGrid {
             openedGrid = true
@@ -552,11 +552,12 @@ final class ImageGalleryViewController: UIViewController {
         chromeHidden = hidden
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) {
             self.topBar.alpha = hidden ? 0 : 1
-            self.strip.alpha = hidden ? 0 : 1
+            // A single picture's viewer has no strip: don't make one just to hide it.
+            if self.strip.superview != nil { self.strip.alpha = hidden ? 0 : 1 }
             self.bottomShadeView.alpha = hidden ? 0 : 1
             self.setNeedsStatusBarAppearanceUpdate()
         }
-        strip.isUserInteractionEnabled = !hidden
+        if strip.superview != nil { strip.isUserInteractionEnabled = !hidden }
         setNeedsUpdateOfHomeIndicatorAutoHidden()
     }
 
