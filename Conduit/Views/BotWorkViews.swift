@@ -2268,7 +2268,7 @@ struct BotWorkBesideChat: View {
             if let chat = appState.workBesideChat {
                 V2BesideChatPane(chat: chat, inWorkPanel: true)
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if item.needsYou { waitingLine }
+                        if appState.workBesideWaitsOnUser(in: work) { waitingLine }
                     }
             } else {
                 opening
@@ -2317,6 +2317,7 @@ struct BotWorkBesideChat: View {
                 .foregroundStyle(Color.conduitAccent)
                 .accessibilityLabel(AppLocalization.string("Back"))
                 .accessibilityHint(AppLocalization.string("Goes back to the work list."))
+                .accessibilityIdentifier("workBeside.back")
                 Text(verbatim: item.shownTitle)
                     .scaledFont(.headline)
                     .lineLimit(1)

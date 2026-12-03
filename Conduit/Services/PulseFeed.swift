@@ -1424,7 +1424,9 @@ extension AppState {
     /// Do it on this card: one about something Pulse remembers, or a report
     /// item Pulse found on its own (0.77.0).
     func canActOnPulseCard(_ card: PulseCard) -> Bool {
-        card.isActionable
+        // A calendar entry's card with no named step is a reminder: nothing to do but go.
+        guard card.look?.reminder != true else { return false }
+        return card.isActionable
             || card.isFound && card.hasReminder && pulsePlugin.reports(PulseClient.foundActionsCapability)
     }
 

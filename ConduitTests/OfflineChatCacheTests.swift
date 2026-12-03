@@ -4913,6 +4913,63 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(state.workBeside, "Disconnected, nothing can follow it")
     }
 
+    /// The same workstream id tapped from another dashboard is another
+    /// workstream: it opens rather than reading as the one already shown.
+    func testTheSameWorkstreamIDFromAnotherDashboardOpensInThePanel() throws {
+        let (state, _, _) = makeAppState()
+        state.isConnected = true
+        let profile = state.runtimeOnScreen.activeProfile
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: profile, item: item,
+                                          farDashboardID: UUID(), isOpening: false)
+        state.openWorkstreamBeside(item, profile: profile)
+        XCTAssertNil(state.workBeside?.farDashboardID, "The one on this dashboard opens in its place")
+        XCTAssertEqual(state.workBeside?.isOpening, true)
+        state.closeWorkBeside()
+    }
+
+    /// A followed copy resumed mid-reply starts from the words already
+    /// written, so its next deltas carry on from them.
+    func testAFollowedCopyResumedMidReplyKeepsTheWordsSoFar() {
+        let (state, _, _) = makeAppState()
+        let live = SessionResumeResult(
+            sessionId: "rt-w1", messages: [ChatMessage(id: "u1", role: .user, content: "Go", timestamp: "1")],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)], inflight: .object(["assistant": .string("Hello")])))
+        let copy = state.followedChatState(from: live)
+        XCTAssertEqual(copy.turnState, .running)
+        XCTAssertEqual(copy.streamingBuffer, "Hello")
+        let idle = SessionResumeResult(sessionId: "rt-w1", messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
+        XCTAssertEqual(state.followedChatState(from: idle).streamingBuffer, "")
+        // No running state but words in flight: a reply still being written.
+        let unsaid = SessionResumeResult(sessionId: "rt-w1", messages: [],
+                                         snapshot: SessionRuntimeSnapshot(object: [:], inflight: .object(["assistant": .string("Hi")])))
+        XCTAssertEqual(state.followedChatState(from: unsaid).turnState, .running)
+    }
+
+    /// The Work panel's waiting line follows its bot's work list: answered
+    /// or gone from the list, the workstream waits on nothing.
+    func testTheWorkPanelsWaitingLineFollowsTheWorkList() throws {
+        let (state, _, _) = makeAppState()
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "needs_you",
+                                                   "session_id": "w1", "title": "Sign in"]))
+        XCTAssertTrue(item.needsYou)
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        let work = BotWorkStore()
+        func list(_ rows: [[String: Any]]) throws -> BotWorkSnapshot {
+            try XCTUnwrap(BotWorkSnapshot(response: ["ok": true, "policy": "open", "work": rows], profile: "carl"))
+        }
+        work.set(try list([["ref": "W1", "kind": "workstream", "status": "needs_you", "session_id": "w1", "title": "Sign in"]]))
+        XCTAssertTrue(state.workBesideWaitsOnUser(in: work))
+        work.set(try list([["ref": "W1", "kind": "workstream", "status": "running", "session_id": "w1", "title": "Sign in"]]))
+        XCTAssertFalse(state.workBesideWaitsOnUser(in: work), "Answered, the line goes")
+        XCTAssertEqual(state.workBesideItem(in: work)?.status, "running")
+        work.set(try list([]))
+        XCTAssertFalse(state.workBesideWaitsOnUser(in: work), "Gone from the list, it waits on nothing")
+        XCTAssertEqual(state.workBesideItem(in: work)?.ref, "W1", "The panel keeps the one it opened as")
+        state.workBeside = nil
+    }
+
     func testClosingThePaneKeepsFollowingOnlyAReplyStillComing() {
         let (state, _, _) = makeAppState()
         state.sessions = [session("a"), session("b")]

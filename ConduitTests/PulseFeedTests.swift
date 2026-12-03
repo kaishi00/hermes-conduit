@@ -2344,7 +2344,13 @@ final class PulseFeedTests: XCTestCase {
           {"id": 9, "kind": "followup", "level": "screen", "news": "In progress", "item_id": 4,
            "acted_at": 900, "created_at": 800},
           {"id": 10, "kind": "followup", "level": "screen", "news": "Back after a stall", "item_id": 6,
-           "back": "unsent", "acted_at": 600, "created_at": 650}
+           "back": "unsent", "acted_at": 600, "created_at": 650},
+          {"id": 11, "kind": "noticed", "topic": "date", "level": "screen", "news": "Meeting tomorrow", "chat_id": "work",
+           "created_at": 95, "subject": "event:e1:2026-12-03",
+           "look": {"shape": "plain", "line": "Meeting tomorrow", "reminder": true,
+                    "actions": [{"does": "open", "label": "Join", "url": "https://zoom.us/j/1"}]}},
+          {"id": 12, "kind": "noticed", "topic": "deadline", "level": "screen", "news": "Due today", "item_id": 7,
+           "chat_id": "work", "created_at": 90, "look": {"shape": "plain", "line": "Due today", "reminder": true}}
         ]}
         """
         let feed = try json(text)
@@ -2366,7 +2372,8 @@ final class PulseFeedTests: XCTestCase {
             })
             // Newest first; not done, put off, held for the brief, in progress after Do it, or a whole report.
             // A card back after a stall (its Do it older than its return) is listed again.
-            XCTAssertEqual(snapshot.cards.map(\.id), [10, 2, 3, 8, 1])
+            // The reminder card 11 is the sixth and last that fits; 12, older, doesn't.
+            XCTAssertEqual(snapshot.cards.map(\.id), [10, 2, 3, 8, 1, 11])
             for row in snapshot.cards {
                 let card = try XCTUnwrap(page.cards.first { $0.id == row.id })
                 XCTAssertFalse(card.isCleared || card.isHeld || card.isProposal || card.isInProgress)
@@ -2377,6 +2384,24 @@ final class PulseFeedTests: XCTestCase {
                 XCTAssertEqual(row.offersLater, capabilities.contains(PulseClient.dismissCapability))
             }
         }
+        // A calendar entry's card with no named step is a reminder: no Do it, its Join kept.
+        for id in [11, 12] {
+            let card = try XCTUnwrap(page.cards.first { $0.id == id })
+            XCTAssertTrue(card.look?.reminder == true)
+            XCTAssertFalse(state.canActOnPulseCard(card), "card \(id)")
+        }
+        XCTAssertEqual(page.cards.first { $0.id == 11 }?.look?.extraActions.map(\.label), ["Join"])
+        let deadline = try XCTUnwrap((feed["cards"] as? [[String: Any]])?.first { ($0["id"] as? Int) == 12 })
+        XCTAssertFalse(PulseWidgetFeed.offersDoIt(deadline, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())))
+        // A look the app can't read (no shape) is no reminder to either: the screen and the widget agree.
+        var shapeless = deadline
+        shapeless["look"] = ["reminder": true, "line": "Meeting"]
+        XCTAssertNil(PulseLook(json: shapeless["look"]))
+        XCTAssertEqual(PulseWidgetFeed.offersDoIt(shapeless, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())),
+            PulseWidgetFeed.offersDoIt(shapeless.filter { $0.key != "look" }, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())))
         // A pick's headline and sentence, as plain words; else the card's words.
         let rows = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: PulseWidgetAccess(
             dashboardID: dashboard, pass: pass, capabilities: []), appLanguage: "en") { _, _ in "" }).cards
