@@ -255,7 +255,7 @@ rebuilt 280-873 app files from one such change, and the log never said
 which; the notices find the patterns to fix, each with a check like
 `check-hand-written-equality.py`. Adding the flag changed every compile's
 command, so the first builds after it (2026-12-03) compiled everything once.
-Smoke uploads `ci-lane/build/build.log` with its diagnostics.
+Smoke uploads `ci-lane/build/build*.log` (every attempt's log) with its diagnostics.
 
 The smoke job then runs its test steps on the one build and booted
 simulator. **Unit smoke** runs the pinned unit tests as one

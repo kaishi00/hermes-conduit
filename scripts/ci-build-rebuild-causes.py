@@ -86,8 +86,13 @@ def describe(kinds, dependents, changed, queued):
     if dependents:
         out.append("roots (changed file, name: files it sent to compile):")
         ranked = sorted(dependents.items(), key=lambda item: (-len(item[1]), item[0]))
-        for (root, name), files in ranked[:TOP]:
-            out.append(f"  {short(root)}{', ' + name if name else ''}: {len(files)}")
+        shown = ranked[:TOP]
+        bases = Counter(short(root) for root in {root for (root, _), _ in shown})
+        for (root, name), files in shown:
+            label = short(root)
+            if bases[label] > 1:  # same-named files in two targets: name the folder too
+                label = "/".join(root.rsplit("/", 2)[-2:])
+            out.append(f"  {label}{', ' + name if name else ''}: {len(files)}")
     elif changed:
         out.append("changed: " + ", ".join(short(name) for name in list(changed)[:TOP]))
     if kinds:

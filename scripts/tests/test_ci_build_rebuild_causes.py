@@ -67,6 +67,15 @@ class RebuildCausesTests(unittest.TestCase):
         self.assertIn("  Foo.swift, Foo: 1", text)
         self.assertIn("2 inputs: 2 Queuing (initial)", text)
 
+    def test_same_named_roots_in_two_targets_name_their_folder(self):
+        text = self.run_on(
+            f"remark: Incremental compilation: Traced: interface of top-level name 'Foo' in {SRC}/Foo.swift"
+            f" -> implementation of source file from A.swiftdeps in {SRC}/A.swift\n"
+            f"remark: Incremental compilation: Traced: interface of top-level name 'Foo' in /w/ConduitTests/Foo.swift"
+            f" -> implementation of source file from B.swiftdeps in /w/ConduitTests/B.swift\n")
+        self.assertIn("  Conduit/Foo.swift, Foo: 1", text)
+        self.assertIn("  ConduitTests/Foo.swift, Foo: 1", text)
+
     def test_a_first_look_does_not_stand_in_for_the_queue_reason(self):
         text = self.run_on(
             f"remark: Incremental compilation: May skip current input: {{compile: E.o <= {SRC}/E.swift}}\n"
