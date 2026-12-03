@@ -713,6 +713,7 @@ class SmokeJobRunnerTests(unittest.TestCase):
 BUILD_STUB = """#!/usr/bin/env bash
 if [ "${1:-}" = "-help" ]; then echo "usage: xcodebuild -skipPackageUpdates"; exit 0; fi
 printf 'BUILD|%s\\n' "$*" >> "$STUB_LOG"
+printf 'NICE|%s\\n' "$(nice)" >> "$STUB_LOG"
 count=$(grep -c '^BUILD|' "$STUB_LOG")
 case ",$STUB_HANG_RUNS," in
   *",$count,"*)
@@ -730,7 +731,8 @@ echo "** TEST BUILD SUCCEEDED **"
 class _BuildScriptRun:
     """Runs scripts/ci-build-for-testing.sh against BUILD_STUB."""
 
-    def _run(self, hang_runs, hang_error=False, project_yml=None, checkouts=None):
+    def _run(self, hang_runs, hang_error=False, project_yml=None, checkouts=None,
+             build_after=None, extra_env=None):
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = os.path.join(tmp, "bin")
             os.makedirs(bin_dir)
@@ -755,6 +757,15 @@ class _BuildScriptRun:
                 "GITHUB_ACTIONS": "",
             })
             env.pop("BUILD_AFTER", None)
+            env.pop("BUILD_WAIT_FOR_BOOT", None)
+            env.pop("BUILD_BOOT_NICE", None)
+            if build_after is not None:
+                # "missing": the boot is still going; "present": it has ended.
+                marker = os.path.join(tmp, "prepare.end")
+                if build_after == "present":
+                    open(marker, "w").close()
+                env["BUILD_AFTER"] = marker
+            env.update(extra_env or {})
             if project_yml is not None:
                 with open(os.path.join(work, "project.yml"), "w") as fh:
                     fh.write(project_yml)
@@ -764,10 +775,40 @@ class _BuildScriptRun:
                 ["bash", os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh")],
                 cwd=work, env=env, capture_output=True, text=True, timeout=120)
             with open(env["STUB_LOG"]) as fh:
-                builds = [line for line in fh if line.startswith("BUILD|")]
+                lines = fh.readlines()
+            builds = [line for line in lines if line.startswith("BUILD|")]
+            self.nices = [int(line.split("|", 1)[1]) for line in lines if line.startswith("NICE|")]
             stopped = os.path.exists(os.path.join(work, "ci-lane", "build", "build-stopped.log"))
             self.unfinished = os.path.exists(os.path.join(work, "ci-lane", "build", "budget-stopped"))
             return proc, builds, stopped
+
+
+class BuildBesideBootTests(_BuildScriptRun, unittest.TestCase):
+    """The build starts beside the simulator's boot at a lower priority
+    instead of waiting 121-321 s for it (2026-12-03, #3794); a build beside
+    the boot at full priority starved it on #629."""
+
+    def setUp(self):
+        self.base = os.nice(0)
+
+    def test_a_build_beside_the_boot_runs_niced(self):
+        proc, builds, _ = self._run("", build_after="missing")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(len(builds), 1)
+        self.assertEqual(self.nices, [min(self.base + 10, 19)])
+        self.assertIn("building beside the simulator's boot at nice 10", proc.stdout)
+
+    def test_a_build_after_the_boot_runs_at_normal_priority(self):
+        proc, _, _ = self._run("", build_after="present")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.nices, [self.base])
+
+    def test_wait_for_boot_waits_then_nices_a_build_beside_an_unfinished_boot(self):
+        proc, _, _ = self._run("", build_after="missing", extra_env={
+            "BUILD_WAIT_FOR_BOOT": "1", "BUILD_AFTER_TIMEOUT_S": "1", "BUILD_BOOT_NICE": "5"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("still being prepared after", proc.stdout)
+        self.assertEqual(self.nices, [min(self.base + 5, 19)])
 
 
 class BuildResumeTests(_BuildScriptRun, unittest.TestCase):
