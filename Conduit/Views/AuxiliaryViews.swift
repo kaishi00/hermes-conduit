@@ -953,7 +953,7 @@ struct SettingsView: View {
             .init(key: "file_read_max_chars", label: AppLocalization.string("File read limit", table: .settings), help: AppLocalization.string("Most characters Hermes reads from a file in one request.", table: .settings), control: .number(defaultValue: 100_000), requiresSchema: true),
         ]),
         ProfileSettingSection(title: AppLocalization.string("Safety"), symbol: "checkmark.shield", fields: [
-            .init(key: "approvals.mode", label: AppLocalization.string("Approval mode", table: .settings), help: AppLocalization.string("Profile-wide default: manual asks every time; smart asks when risk warrants it; off is YOLO mode. When set to off, Hermes auto-approves everything and per-session YOLO toggles have no effect — that's a Hermes limitation, not a Conduit bug. To use per-session YOLO, set this to manual or smart.", table: .settings), control: .options(["manual", "smart", "off"], defaultValue: "smart")),
+            .init(key: "approvals.mode", label: AppLocalization.string("Approval mode", table: .settings), help: AppLocalization.string("Manual asks before every action that needs approval, Smart lets Hermes judge each action and ask when it's risky, and Off runs without asking. It applies to every chat in this profile, and the Model sheet changes it too.", table: .settings), control: .options(["manual", "smart", "off"], defaultValue: "smart")),
             .init(key: "approvals.timeout", label: AppLocalization.string("Approval timeout", table: .settings), help: AppLocalization.string("Seconds an approval request waits before it times out.", table: .settings), control: .number(defaultValue: 300), requiresSchema: true),
             .init(key: "agent.clarify_timeout", label: AppLocalization.string("Question timeout", table: .settings), help: AppLocalization.string("Seconds a question from Hermes waits for your answer before Hermes goes on without one. 0 means no limit.", table: .settings), control: .number(defaultValue: 90), requiresSchema: true),
             .init(key: "approvals.mcp_reload_confirm", label: AppLocalization.string("Confirm connector reloads", table: .settings), help: AppLocalization.string("Ask before Hermes reloads its MCP connectors.", table: .settings), control: .toggle(defaultValue: true), requiresSchema: true),
@@ -3309,7 +3309,7 @@ enum ContextEngineChoice {
 
 enum ProfileConfigValueDisplay {
     static let optionValueDisplay: [String: [String: String]] = [
-        "approvals.mode": ["manual": "Manual", "smart": "Smart", "off": "YOLO mode"],
+        "approvals.mode": ["manual": "Manual", "smart": "Smart", "off": "Off"],
         "code_execution.mode": ["project": "Project", "strict": "Strict"],
         "agent.image_input_mode": ["auto": "Automatic", "native": "Native images", "text": "Text only"],
         "agent.service_tier": ["normal": "Off", "fast": "Always", "auto": "Start of each turn", "cold": "First turn only", "ultrafast": "Ultrafast"],

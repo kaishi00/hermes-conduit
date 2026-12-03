@@ -257,7 +257,7 @@ extension HermesVoiceGatewayTimeoutTests {
         // A first connection opts in to resumption without a handle.
         let fresh = GeminiLiveProtocol.setupMessage(systemInstruction: "", functions: [], resumptionHandle: nil)["setup"] as? [String: Any]
         XCTAssertEqual((fresh?["sessionResumption"] as? [String: Any])?.isEmpty, true)
-        XCTAssertEqual(fresh?["model"] as? String, GeminiLiveProtocol.model)
+        XCTAssertEqual(fresh?["model"] as? String, "models/gemini-4-live")
     }
 
     func testGeminiLiveToolResponseCarriesSchedulingInsideTheResponse() {

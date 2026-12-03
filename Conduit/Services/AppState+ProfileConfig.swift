@@ -568,22 +568,7 @@ extension AppState {
                 if toolCardsOpen != .always { displayPreferences.openRunningSteps = toolCardsOpen == .running }
             }
             if key == "approvals.mode", let mode = value.textValue?.lowercased() {
-                // Mirror the saved profile mode immediately and re-resolve the
-                // effective indicator state through the same precedence
-                // applyRuntime uses, so the floor and the picker lock take
-                // effect without waiting for the next session snapshot. The
-                // last server-reported session value carries through when
-                // known (runtime.yolo may be the floor-forced value, not the
-                // session flag); only the floor/override precedence re-runs.
-                runtime.approvalsMode = mode
-                let requestedSessionID = activeSessionId
-                let resolvedCanonicalSessionID = canonicalSessionID(for: requestedSessionID)
-                applyEffectiveYolo(
-                    sessionIDsForOverride: [resolvedCanonicalSessionID, requestedSessionID]
-                        .compactMap { $0 },
-                    snapshotYolo: lastReportedSessionYolo ?? runtime.yolo,
-                    snapshotReportedApprovalsMode: nil
-                )
+                adoptApprovalMode(mode)
             }
             return true
         } catch is CancellationError {
