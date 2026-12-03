@@ -588,8 +588,14 @@ extension AppState {
     func holdBackgroundTaskUntilCacheWritesLand() {
         let end = BackgroundTaskHold.begin("conduit.sessionPresentationCache.flush")
         let offlineChatCache = offlineChatCache
+        // The connection history too: the timeline just kept is the one a
+        // relaunch would otherwise never show.
+        let connectionHistoryStore = connectionHistoryStore
         sessionPresentationCache.notifyWhenPendingWritesLand {
-            offlineChatCache.notifyWhenPendingWritesLand(end)
+            offlineChatCache.notifyWhenPendingWritesLand {
+                guard let connectionHistoryStore else { return end() }
+                connectionHistoryStore.notifyWhenPendingWritesLand(end)
+            }
         }
     }
 
