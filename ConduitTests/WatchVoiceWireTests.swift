@@ -103,6 +103,7 @@ extension HermesVoiceGatewayTimeoutTests {
             .directSession(callID: 7, session: .init(token: token, setup: Data([1, 2, 3]), setupBytes: 900, googleSearch: false, voice: "Kore", openingPrompt: nil)),
             .directSession(callID: 7, session: .init(token: token, setup: Data([1, 2, 3]), setupBytes: 900, googleSearch: false, voice: "Kore", openingPrompt: nil, toolGrant: Self.watchToolGrant)),
             .directSession(callID: 7, session: .init(token: token, setup: Data([1, 2, 3]), setupBytes: 900, googleSearch: false, voice: "Kore", openingPrompt: nil, toolGrant: nil, endPhrases: ["goodbye", "再见"])),
+            .directSession(callID: 7, session: .init(token: token, setup: Data([1, 2, 3]), setupBytes: 900, googleSearch: false, voice: "Kore", openingPrompt: nil, toolGrant: nil, endPhrases: nil, thinking: .high)),
             .directTokenIssued(callID: 7, token: token),
             .directGrant(callID: 7),
             .directGrant(callID: 7, carryJobsFrom: "AAAAAAAAAAAAAAAAAAAAAA"),
