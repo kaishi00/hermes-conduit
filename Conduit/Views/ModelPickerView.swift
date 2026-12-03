@@ -303,6 +303,8 @@ struct ModelPickerView: View {
     /// The speed or YOLO value being written, shown until Hermes answers.
     @State private var writingSpeed: ModelSpeed?
     @State private var writingYolo: Bool?
+    /// The approval mode being written, shown until Hermes answers.
+    @State private var writingApprovalMode: ApprovalMode?
     @State private var runSettingsError: String?
     /// The models, kept from Hermes' last answer until it answers: an
     /// empty list alone can't tell loading, failed and none apart.
@@ -1176,29 +1178,10 @@ struct ModelPickerView: View {
                 .tint(.conduitAccent)
                 .disabled(speedLocked)
             }
-            if globalYoloFloor {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("YOLO mode", isOn: .constant(true))
-                        .tint(.conduitAccent)
-                        .disabled(true)
-                    Text(yoloHelpText)
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                // VoiceOver can skim past disabled controls and their separate
-                // footnotes; merge the locked toggle with its rationale so the
-                // reason is always read with the control.
-                .accessibilityElement(children: .combine)
+            if let profileMode {
+                approvalModeControl(profileMode)
             } else {
-                Toggle("YOLO mode", isOn: Binding(
-                    get: { writingYolo ?? appState.chatRuntimeState.yolo },
-                    set: { enabled in Task { @MainActor in await applyYolo(enabled) } }
-                ))
-                .tint(.conduitAccent)
-                .disabled(writingYolo != nil || switchingRow != nil)
-                Text(yoloHelpText)
-                    .scaledFont(.footnote)
-                    .foregroundStyle(.secondary)
+                legacyYoloToggle
             }
             if let runSettingsError {
                 Label(runSettingsError, systemImage: "exclamationmark.triangle.fill")
@@ -1224,18 +1207,81 @@ struct ModelPickerView: View {
     /// Ultrafast.
     private var speedLocked: Bool { writingSpeed != nil || switchingRow != nil }
 
-    /// Hermes auto-approves globally when the profile approval mode is "off", so
-    /// a per-session YOLO toggle cannot require approvals. Lock the toggle on
-    /// and explain why rather than offering a control that silently does nothing.
-    private var globalYoloFloor: Bool {
-        appState.chatRuntimeState.approvalsMode?.lowercased() == "off"
+    /// The profile's approval mode as the chat's Hermes reports it; nil on
+    /// a Hermes that reports none, which gets the YOLO switch instead.
+    private var profileMode: ApprovalMode? {
+        ApprovalMode(reported: appState.chatRuntimeState.approvalsMode)
     }
 
-    private var yoloHelpText: String {
-        if globalYoloFloor {
-            return AppLocalization.string("Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Approvals & safety.", table: .settings)
+    /// Hermes' approval modes, as Hermes Desktop offers them: one pick for
+    /// the profile, written at once. A chat's own YOLO (typed `/yolo`) shows
+    /// under it while it's on, with a way to turn it off.
+    @ViewBuilder
+    private func approvalModeControl(_ reported: ApprovalMode) -> some View {
+        let shown = writingApprovalMode ?? reported
+        VStack(alignment: .leading, spacing: 6) {
+            Text(AppLocalization.string("Approval mode", table: .settings))
+                .accessibilityHidden(true)
+            Picker(AppLocalization.string("Approval mode", table: .settings), selection: Binding(
+                get: { shown },
+                set: { mode in Task { @MainActor in await applyApprovalMode(mode) } }
+            )) {
+                ForEach(ApprovalMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .disabled(writingApprovalMode != nil)
+            Text(approvalModeHelp(shown))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
         }
-        return AppLocalization.string("YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.", table: .settings)
+        if shown != .off, appState.chatRuntimeState.yolo {
+            HStack(alignment: .firstTextBaseline) {
+                Text(AppLocalization.string("YOLO is on for this chat, so it runs without asking.", table: .settings))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button(AppLocalization.string("Turn off")) {
+                    Task { @MainActor in await applyYolo(false) }
+                }
+                .scaledFont(.footnote.weight(.semibold))
+                .disabled(writingYolo != nil || switchingRow != nil)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func approvalModeHelp(_ mode: ApprovalMode) -> String {
+        switch mode {
+        case .manual:
+            return AppLocalization.string("Asks before every action that needs approval. Applies to every chat in this profile.", table: .settings)
+        case .smart:
+            return AppLocalization.string("Hermes judges each action and asks when it's risky. Applies to every chat in this profile.", table: .settings)
+        case .off:
+            return AppLocalization.string("Runs without asking. Applies to every chat in this profile.", table: .settings)
+        }
+    }
+
+    /// The per-chat YOLO switch, for a Hermes that reports no approval mode.
+    @ViewBuilder
+    private var legacyYoloToggle: some View {
+        Toggle("YOLO mode", isOn: Binding(
+            get: { writingYolo ?? appState.chatRuntimeState.yolo },
+            set: { enabled in Task { @MainActor in await applyYolo(enabled) } }
+        ))
+        .tint(.conduitAccent)
+        .disabled(writingYolo != nil || switchingRow != nil)
+        Text(AppLocalization.string("YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.", table: .settings))
+            .scaledFont(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    /// Hermes auto-approves globally when the profile approval mode is "off", so
+    /// a per-session YOLO write would do nothing.
+    private var globalYoloFloor: Bool {
+        appState.chatRuntimeState.approvalsMode?.lowercased() == "off"
     }
 
     private var visibleProviders: [ProviderInfo] {
@@ -1472,6 +1518,20 @@ struct ModelPickerView: View {
         appState.updateChatRuntimeState {
             $0.fast = new != .normal
             $0.serviceTier = new.serviceTier
+        }
+    }
+
+    /// Picking an approval mode writes it at once, for the chat's profile.
+    private func applyApprovalMode(_ mode: ApprovalMode) async {
+        guard writingApprovalMode == nil, mode != profileMode else { return }
+        Haptics.selectionChanged(true)
+        runSettingsError = nil
+        writingApprovalMode = mode
+        defer { writingApprovalMode = nil }
+        // The composer banner sits behind this sheet; the failure is
+        // reported here instead.
+        if let message = await appState.setApprovalModeReportingFailure(mode) {
+            runSettingsError = message
         }
     }
 

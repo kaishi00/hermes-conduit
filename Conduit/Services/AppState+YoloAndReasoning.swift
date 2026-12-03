@@ -138,6 +138,54 @@ extension AppState {
         }
     }
 
+    /// Mirrors a profile approval mode Hermes took (from Settings or the
+    /// Model sheet) at once, and re-resolves the effective indicator through
+    /// the same precedence applyRuntime uses, so the floor and the sheet's
+    /// lock take effect without waiting for the next session snapshot. The
+    /// last server-reported session value carries through when known
+    /// (runtime.yolo may be the floor-forced value, not the session flag);
+    /// only the floor/override precedence re-runs.
+    func adoptApprovalMode(_ mode: String) {
+        runtime.approvalsMode = mode
+        let requestedSessionID = activeSessionId
+        let resolvedCanonicalSessionID = canonicalSessionID(for: requestedSessionID)
+        applyEffectiveYolo(
+            sessionIDsForOverride: [resolvedCanonicalSessionID, requestedSessionID]
+                .compactMap { $0 },
+            snapshotYolo: lastReportedSessionYolo ?? runtime.yolo,
+            snapshotReportedApprovalsMode: nil
+        )
+    }
+
+    /// Sets the chat's profile approval mode (`approvals.mode`) from the
+    /// Model sheet, on the chat's own session so Hermes writes the profile
+    /// the chat runs under (a Bot Chat's included). Hermes answers with the
+    /// mode in force, which the chat takes. Returns the failure to show, or
+    /// nil when it applied or the chat changed meanwhile.
+    func setApprovalModeReportingFailure(_ mode: ApprovalMode) async -> String? {
+        // Another combined dashboard's chat on screen: written on its own
+        // runtime, through its kept connection (AppState+FarChat.swift).
+        let unreachable: String? = AppLocalization.string("Not connected to a conversation.")
+        if let routed = await onChatRuntime(unreachable: unreachable, {
+            await setApprovalModeReportingFailure(mode)
+        }) {
+            return routed
+        }
+        guard let client, let sessionId = activeSessionId else {
+            return AppLocalization.string("Not connected to a conversation.")
+        }
+        do {
+            let applied = try await client.setApprovalMode(sessionId, mode: mode.rawValue)
+            // Another chat's runtime must not take this one's mode.
+            guard client === self.client, activeSessionId == sessionId else { return nil }
+            adoptApprovalMode(applied ?? mode.rawValue)
+            return nil
+        } catch {
+            guard activeSessionId == sessionId else { return nil }
+            return AppLocalization.string("Unable to change the approval mode: \(UserFacingError.message(for: error))")
+        }
+    }
+
     /// Re-assert a persisted per-session YOLO override after a resume.
     ///
     /// The Hermes gateway keeps the per-session YOLO flag in memory only and

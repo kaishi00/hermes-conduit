@@ -1818,6 +1818,15 @@ struct ComposerBar: View {
     /// desktop 1061; Eric picked the warm outline, 2026-12-02).
     static let yoloAmber = Color(red: 0.85, green: 0.51, blue: 0.17)
 
+    /// The approval mode the chat runs under, for the model chip's mark:
+    /// Off while its YOLO is on, else the profile's (Eric, 2026-12-03).
+    private var approvalMode: ApprovalMode? {
+        ApprovalMode.effective(
+            reported: appState.chatRuntimeState.approvalsMode,
+            yolo: appState.chatRuntimeState.yolo
+        )
+    }
+
     /// The model and effort, truncating first when the row is crowded.
     private var modelButton: some View {
         HStack(spacing: 2) {
@@ -1825,10 +1834,13 @@ struct ComposerBar: View {
                 openModelPicker()
             } label: {
                 HStack(spacing: 5) {
-                    if appState.chatRuntimeState.yolo {
-                        Image(systemName: "shield")
+                    if let approvalMode {
+                        // Each approval mode has its mark; Off (or the
+                        // chat's own YOLO) takes the warm amber.
+                        Image(systemName: approvalMode.symbol)
                             .scaledFont(.caption2.weight(.bold))
-                            .foregroundStyle(Self.yoloAmber)
+                            .foregroundStyle(approvalMode == .off ? AnyShapeStyle(Self.yoloAmber) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
+                            .contentTransition(.symbolEffect(.replace))
                             .accessibilityHidden(true)
                     }
                     Text(appState.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : appState.chatRuntimeState.model)
@@ -1853,17 +1865,18 @@ struct ComposerBar: View {
         }
         // YOLO on: a warm outline around the model and its effort, the only
         // mark on the composer (Eric, 2026-12-02, desktop 1061).
-        .padding(.leading, appState.chatRuntimeState.yolo ? 10 : 0)
+        .padding(.leading, approvalMode == .off ? 10 : 0)
         .background {
-            if appState.chatRuntimeState.yolo {
+            if approvalMode == .off {
                 Capsule()
                     .strokeBorder(Self.yoloAmber.opacity(0.7), lineWidth: 1)
                     .frame(height: 30)
                     .accessibilityHidden(true)
             }
         }
-        // /yolo can flip it with the composer on screen: ease, don't pop.
-        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatRuntimeState.yolo)
+        // /yolo or a mode picked elsewhere can change it with the composer
+        // on screen: ease, don't pop.
+        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: approvalMode)
         .scaledFont(.footnote.weight(.semibold))
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         // The rest of the chip's width still opens the sheet.
@@ -3458,7 +3471,12 @@ struct ComposerBar: View {
     private var modelAccessibilityLabel: String {
         let model = appState.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : appState.chatRuntimeState.model
         // Reasoning has its own control beside the model name.
-        let approvals = appState.chatRuntimeState.yolo ? AppLocalization.string(", auto-approve enabled", table: .chat) : ""
+        let approvals: String
+        switch approvalMode {
+        case .off: approvals = AppLocalization.string(", auto-approve enabled", table: .chat)
+        case .some(let mode): approvals = AppLocalization.string(", approvals: \(mode.title)", table: .chat)
+        case nil: approvals = ""
+        }
         let activity = appState.turnState == .running ? AppLocalization.string(", agent working", table: .chat) : ""
         return "\(model)\(approvals)\(activity)"
     }
