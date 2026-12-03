@@ -709,7 +709,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 - Native Apple build/XCTest, real phone audio and model utilization for the proposed automatic path still need validation.
 - Local Live's agent mode has no memory switch: its fast model gets no Hermes memory.
 
-**Checked:** 2026-12-03, 5a822aa (phone transcript-driven memory implementation and portable coordinator tests; upstream PR reference and Apple CI await fork access); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
+**Checked:** 2026-12-03, #3853 (phone transcript-driven memory with scoped single-append delivery; notifier #1300 and Nyx #47; portable coordinator checks passed, native Apple CI pending); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
 
 ## What a GPT-Live call is told
 
