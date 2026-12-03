@@ -357,7 +357,26 @@ final class GeminiLiveConversationController: ObservableObject {
     /// Gemini 4 Live with a thinking level: the model finished speaking but
     /// still works in the background (`.replyPaused`) until its turn ends,
     /// so nothing queued interrupts it.
-    private var modelWorking = false
+    private var modelWorking = false {
+        didSet {
+            guard modelWorking != oldValue else { return }
+            workingCapTask?.cancel()
+            workingCapTask = nil
+            guard modelWorking else { return }
+            let cap = Self.workingCap
+            workingCapTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(cap))
+                guard let self, !Task.isCancelled, self.modelWorking else { return }
+                // A session that said it was working and went silent (the
+                // known Live freeze) doesn't hold the call's news forever.
+                self.workEnded()
+            }
+        }
+    }
+    private var workingCapTask: Task<Void, Never>?
+    /// How long the model's work may hold queued updates and a goodbye, as
+    /// the Watch's stall prompt waits at most this long for it.
+    static let workingCap: TimeInterval = 45
     private var lastUserSpeechAt: Date?
     private var lastModelTurnEndedAt: Date?
     /// An audio interruption took the microphone; the call waits for the
@@ -609,8 +628,7 @@ final class GeminiLiveConversationController: ObservableObject {
             guard let self else { return }
             // The session starts the new connection idle: work a paused
             // reply waited on isn't heard from again.
-            self.modelWorking = false
-            self.runDeferredRespeaks()
+            self.workEnded()
             // Ending: outcomes stay pending for Hermes to report, so a
             // GoAway handoff during the goodbye must not clear that.
             if self.endRequestedAt == nil {
@@ -1092,8 +1110,7 @@ final class GeminiLiveConversationController: ObservableObject {
             if endRequestedAt == nil { phase = .reconnecting }
             output.interrupt()
             modelTurnActive = false
-            modelWorking = false
-            runDeferredRespeaks()
+            workEnded()
         case .failed(let message):
             clearAudioPause()
             stopInput()
@@ -1240,12 +1257,11 @@ final class GeminiLiveConversationController: ObservableObject {
         case .interactionIdle(let idle):
             // Thinking: queued updates wait while the model works, from a
             // silent start on; IDLE lets them through.
-            modelWorking = !idle
             if idle {
-                runDeferredRespeaks()
-                // A goodbye the work held is checked again now.
-                if exchangeUserEntry != nil { scheduleLateEndPhraseCheck() }
+                workEnded()
                 scheduleIdleFlush()
+            } else {
+                modelWorking = true
             }
         case .setupComplete, .goAway, .resumptionUpdate:
             break
@@ -1660,6 +1676,15 @@ final class GeminiLiveConversationController: ObservableObject {
     /// Silence checks that came due while the model worked: they run
     /// once it's idle, so an answer it was still thinking over counts.
     private var deferredRespeaks: [(jobID: UUID?, sentAt: Date)] = []
+
+    /// The model's work ended without a turnComplete (IDLE, a replaced
+    /// connection, the cap): what it held goes ahead.
+    private func workEnded() {
+        modelWorking = false
+        runDeferredRespeaks()
+        // A goodbye the work held is checked again now.
+        if exchangeUserEntry != nil { scheduleLateEndPhraseCheck() }
+    }
 
     private func runDeferredRespeaks() {
         let due = deferredRespeaks

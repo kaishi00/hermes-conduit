@@ -58,6 +58,14 @@ enum GeminiLiveProtocol {
     /// level runs background reasoning for multi-step tool use and needs
     /// every function NON_BLOCKING, no response scheduling, and the turn's
     /// end read from `interactionStatus` (Google's Gemini 4 Live model page).
+    /// Whether a model takes a thinking level: Gemini 4 Live and later.
+    /// A host that names an older one (`CONDUIT_GEMINI_LIVE_MODEL`) gets
+    /// its fast mode, since a thinking setup would be refused there.
+    static func modelThinks(_ model: String) -> Bool {
+        let name = model.lowercased()
+        return !["gemini-2", "gemini-3", "gemini-live-2", "gemini-live-3"].contains { name.contains($0) }
+    }
+
     enum ThinkingLevel: String, CaseIterable, Codable, Sendable {
         case low = "LOW"
         case medium = "MEDIUM"

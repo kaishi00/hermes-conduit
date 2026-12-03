@@ -519,7 +519,7 @@ final class GeminiLiveSession {
             socket = openSocket(URLRequest(url: token.connectURL))
         }
         let id = UUID()
-        let thinks = thinking != nil && !token.isQwen
+        let thinks = thinking != nil && !token.isQwen && GeminiLiveProtocol.modelThinks(token.model)
         setupThinks = thinks
         let setup = GeminiLiveProtocol.setupMessage(
             model: token.model,

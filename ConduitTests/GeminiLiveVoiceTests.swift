@@ -32,7 +32,7 @@ final class FakeGeminiLiveTokens: GeminiLiveTokenProviding {
             token: "tok-\(issued)",
             expiresAt: nil,
             newSessionExpiresAt: nil,
-            model: "gemini-3.8-live",
+            model: "gemini-4-live",
             webSocketURL: URL(string: "wss://generativelanguage.googleapis.com/ws/live")!
         )
     }
@@ -523,6 +523,13 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(heard.last, .turnComplete)
         XCTAssertEqual(heard.filter { $0 == .replyPaused }.count, 1)
         session.stop()
+    }
+
+    func testGeminiLiveThinkingOnlyGoesToModelsThatTakeIt() {
+        XCTAssertTrue(GeminiLiveProtocol.modelThinks("models/gemini-4-live"))
+        XCTAssertTrue(GeminiLiveProtocol.modelThinks("gemini-5-live"))
+        XCTAssertFalse(GeminiLiveProtocol.modelThinks("models/gemini-3.8-live"))
+        XCTAssertFalse(GeminiLiveProtocol.modelThinks("gemini-2.5-flash-native-audio"))
     }
 
     func testGeminiLiveFastModeSessionKeepsSchedulingAndTurnComplete() async throws {

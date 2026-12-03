@@ -3404,7 +3404,10 @@ final class WatchDirectCallModel: ObservableObject {
               transcript.indices.contains(line) else { return }
         let text = transcript[line].text
         if !finished {
-            guard !modelTurnActive, let heard = lastUserSpeechAt, now - heard >= Self.quietGoodbyeDelay,
+            // Thinking: a goodbye said while the model works waits for it,
+            // as on the phone; the tick checks again once it's idle.
+            guard !modelTurnActive, !modelWorking || modelWorkingSince.map({ now - $0 > Self.workingStallCap }) ?? true,
+                  let heard = lastUserSpeechAt, now - heard >= Self.quietGoodbyeDelay,
                   session?.transcribesWholeUtterances == true || Self.endsAnUtterance(text) else { return }
         }
         guard VoiceSpokenCommands.asksToEndCall(text, endPhrases: endPhrases) else { return }
