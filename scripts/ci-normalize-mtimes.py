@@ -123,6 +123,8 @@ def _in_restored_build(directory):
     """True when a DerivedData above `directory` has Build/Intermediates.noindex,
     so the build was restored and the module directory should have been there."""
     parent = os.path.dirname(os.path.abspath(directory))
+    # Three levels: DerivedData/X (the SDK modules) and
+    # DerivedData/Build/Intermediates.noindex/X (the package modules).
     for _ in range(3):
         if os.path.isdir(os.path.join(parent, "Build", "Intermediates.noindex")):
             return True

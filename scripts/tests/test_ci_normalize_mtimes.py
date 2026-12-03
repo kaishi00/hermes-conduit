@@ -132,6 +132,20 @@ class SdkModulesTests(unittest.TestCase):
                              "--sdk-modules", str(inter / "SwiftExplicitPrecompiledModules")])
             self.assertIn("::warning::no ", out.getvalue())
 
+    def test_an_oldest_stamp_of_zero_is_printed(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q")
+            modules = Path(tmp) / "SDKExplicitPrecompiledModules"
+            modules.mkdir()
+            (modules / "A.pcm").write_text("a")
+            os.utime(modules / "A.pcm", ns=(0, 0))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                mtimes.main(["--repo-root", str(repo), "--sdk-modules", str(modules)])
+            self.assertIn("oldest was 1970-01-01T00:00:00Z", out.getvalue())
+
     def test_a_missing_directory_is_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
