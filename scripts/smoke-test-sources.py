@@ -44,7 +44,7 @@ EXT = re.compile(
     re.M,
 )
 # A member an extension adds directly, or an init's first label.
-MEMBER = re.compile(r"^[ \t]*" + ATTRS + r"(" + MODS + r")" + r"(?:(?:func|let|var|case|class|struct|enum|typealias)\s+([A-Za-z_][A-Za-z0-9_]*)|init\??\s*\(\s*([A-Za-z_][A-Za-z0-9_]*))", re.M)
+MEMBER = re.compile(r"^[ \t]*" + ATTRS + r"(" + MODS + r")" + r"(?:(?:func|let|var|case|class|struct|enum|typealias)\s+([A-Za-z_][A-Za-z0-9_]*)|init\??\s*\(\s*([A-Za-z_][A-Za-z0-9_]*|\)))", re.M)
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 TRIPLE = re.compile(r'"""(?:\\.|[^\\])*?"""', re.S)
@@ -52,7 +52,7 @@ STRING = re.compile(r'"(?:\\.|[^"\\\n])*"')
 
 
 def private(mods):
-    return "private" in mods.split()
+    return bool({"private", "fileprivate"} & set(mods.split()))
 
 
 def direct_members(code, open_brace):
@@ -82,7 +82,8 @@ def direct_members(code, open_brace):
 
 def strip(text):
     """Code without comments or string contents, so neither adds a name or a brace."""
-    return STRING.sub('""', COMMENT.sub(" ", TRIPLE.sub('""', text)))
+    # Strings before comments: a URL's // must not hide the rest of its line.
+    return COMMENT.sub(" ", STRING.sub('""', TRIPLE.sub('""', text)))
 
 
 def scan(repo_root):
@@ -110,7 +111,8 @@ def scan(repo_root):
                     conforms.add(base)
                 for mods, member, label in MEMBER.findall(direct_members(code, m.end() - 1)):
                     if not private(mods) and (member or label):
-                        provides.add((base, member or label))
+                        # A label-less init() is called by the type's name.
+                        provides.add((base, base if label == ")" else member or label))
             files[rel] = {
                 "declares": {n for mods, n in DECL.findall(code) if not private(mods)},
                 "extends": extends,

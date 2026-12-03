@@ -20,7 +20,9 @@ final class ATests: XCTestCase {
     func testOne() {
         let first = Fixture.make()  // ZTests in a comment pulls nothing
         let note = "UnusedHelper in a string"
+        let link = URL(string: "https://example.test/a"); _ = (link, Linked.self)
         XCTAssertTrue(AppState.preview.isReady)
+        _ = Session()
         _ = first; _ = note; _ = Spy()
     }
 }
@@ -42,8 +44,12 @@ final class BTests: XCTestCase {
 }
 """,
     "CHelper.swift": "final class CHelper {}\n",
+    # Used after a URL on its line: a string's // is no comment.
+    "Linked.swift": "enum Linked {}\n",
+    # A label-less init an extension adds to an app type, called by its name.
+    "SessionInit.swift": "extension Session {\n    convenience init() { self.init(id: 1) }\n}\n",
     # A private top-level name is out of other files' reach.
-    "DTests.swift": "private func make() {}\nprivate let first = 1\nfinal class DTests: XCTestCase {}\n",
+    "DTests.swift": "private func make() {}\nfileprivate let first = 1\nfinal class DTests: XCTestCase {}\n",
     # Another test class's extension whose method has a local named like a
     # used name: only an extension's own members count.
     "ETests.swift": """final class ETests: XCTestCase {}
@@ -86,7 +92,7 @@ class SmokeTestSourcesTests(unittest.TestCase):
         self.assertEqual(self.chosen(["ATests"]), {
             "TestBundleObserver.swift", "ATests.swift", "ATests+More.swift",
             "Fixture.swift", "Fixture+Equatable.swift", "AppStatePreview.swift",
-            "BTests.swift", "CHelper.swift",
+            "BTests.swift", "CHelper.swift", "Linked.swift", "SessionInit.swift",
         })
 
     def test_the_principal_class_is_always_built(self):
@@ -112,7 +118,7 @@ class SmokeTestSourcesTests(unittest.TestCase):
             rc = sources.main(["--repo-root", str(self.root), "--classes", "ZTests/testZ",
                                "--overlay", str(overlay)])
         self.assertEqual(rc, 0)
-        self.assertIn("2 of 14 test files for 1 classes", out.getvalue())
+        self.assertIn("2 of 16 test files for 1 classes", out.getvalue())
         text = overlay.read_text(encoding="utf-8")
         self.assertIn("include:\n  - path: project.yml\n", text)
         self.assertIn("  ConduitTests:\n    sources:REPLACE:\n", text)
@@ -134,15 +140,15 @@ class ShippedProjectTests(unittest.TestCase):
         self.assertIn("ConduitTestBundleObserver", observer.read_text(encoding="utf-8"))
 
     def test_every_test_class_can_be_placed(self):
-        # A class the scan can't place makes a PR build every test.
+        # A class the scan can't place makes a PR build every test. The
+        # classes are the planner's inventory, the names Smoke may select.
         repo = str(Path(SCRIPTS_DIR).parent)
+        planner = load_module("plan_tests_for_sources", "plan-tests.py")
+        classes = sorted({entry["name"] for entry in planner.discover_test_classes(repo)["unit"]})
+        self.assertGreater(len(classes), 100)
         files, _ = sources.scan(repo)
-        classes = set()
-        for info in files.values():
-            classes |= {name for name in info["declares"] if name.endswith("Tests")}
-        _, missing, _ = sources.select(files, sorted(classes))
+        _, missing, _ = sources.select(files, classes)
         self.assertEqual(missing, [])
-
 
 if __name__ == "__main__":
     unittest.main()
