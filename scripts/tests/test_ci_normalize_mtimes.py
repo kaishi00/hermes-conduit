@@ -103,6 +103,9 @@ class SdkModulesTests(unittest.TestCase):
     def test_hosted_builds_pass_the_sdk_module_directory(self):
         script = (Path(__file__).resolve().parents[1] / "ci-build-for-testing.sh").read_text()
         self.assertIn('--sdk-modules "$DERIVED_DATA_PATH/SDKExplicitPrecompiledModules"', script)
+        # The Xcode and package modules built on them (WebRTC, XCUIAutomation
+        # in #3816's run), or those turn older than the SDK modules.
+        self.assertIn('--sdk-modules "$DERIVED_DATA_PATH/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules"', script)
 
     def test_a_restored_build_without_the_directory_warns(self):
         import contextlib, io
