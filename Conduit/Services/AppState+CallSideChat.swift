@@ -73,10 +73,13 @@ extension AppState {
 
     /// The chat a new live call from `thread` attaches to: `thread`, or
     /// none when the chat is long, with `thread` set as the call's home for
-    /// the attach that follows.
+    /// the attach that follows. A chat with a picture waiting (a screenshot
+    /// question's, a photo) keeps the call, so the picture goes with its
+    /// first request: a side chat's first request can't carry the chat's.
     func liveCallAttachment(from thread: VoiceThreadTarget?, source: PendingVoiceIntent.Source) async -> VoiceThreadTarget? {
         voiceBackgroundJobSupervisor.pendingSideChat = nil
-        guard let thread, CallSideChat.applies(to: source), await callWantsSideChat(thread) else { return thread }
+        guard let thread, CallSideChat.applies(to: source), pendingScreenshot(forThread: thread) == nil,
+              await callWantsSideChat(thread), pendingScreenshot(forThread: thread) == nil else { return thread }
         voiceBackgroundJobSupervisor.pendingSideChat = thread
         return nil
     }
