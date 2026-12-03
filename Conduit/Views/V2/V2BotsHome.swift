@@ -2,20 +2,23 @@
 //  V2BotsHome.swift
 //  Conduit
 //
-//  Bots Home, Conduit's first tab: every bot as a portrait, three across on
-//  a phone, with Pulse and Artifacts as small shortcuts under the title.
-//  A portrait and its name open the bot's Bot Chat; the ⓘ beside the name
-//  opens its Bot Overview (its chat, its work and its artifacts), and so
-//  does the status pill under it when its work is doing something. Group
-//  Chats follow the bots
-//  (designs/bot-mode-coordinator/bots-home-ui.md, layout A).
+//  Bots Home, Conduit's first tab: every bot as a portrait on a phone's
+//  grid, or as a row in its list view (BotsHomeList.swift), with Pulse and
+//  Artifacts as small shortcuts under the title. A portrait and its name
+//  open the bot's Bot Chat; Info in its touch and hold menu opens its Bot
+//  Overview (its chat, its work and its artifacts), and so does the status
+//  pill on it when its work is doing something. Group Chats follow the
+//  bots (designs/bot-mode-coordinator/bots-home-ui.md, layout A, polished
+//  in issue 3845).
 //
 
 import SwiftUI
 import UniformTypeIdentifiers
 import TipKit
 
-/// A named shortcut under Bots Home's title: Pulse, Artifacts.
+/// A named shortcut under Bots Home's title: Pulse, Artifacts. A small chip
+/// (issue 3845: the big pills crowded the bots), its target still 44 points
+/// tall.
 struct V2ShortcutPill: View {
     let systemImage: String
     let title: String
@@ -24,25 +27,25 @@ struct V2ShortcutPill: View {
     var dot = false
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 6) {
             Image(systemName: systemImage)
-                .scaledFont(.subheadline.weight(.semibold))
+                .scaledFont(.caption.weight(.semibold))
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
             Text(verbatim: title)
-                .scaledFont(.subheadline.weight(.semibold))
+                .scaledFont(.footnote.weight(.semibold))
                 .foregroundStyle(Color.primary)
                 .lineLimit(1)
             if dot {
                 Circle()
                     .fill(Color.conduitAccent)
-                    .frame(width: 7, height: 7)
+                    .frame(width: 6, height: 6)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 40)
-        .conduitGlassControl(cornerRadius: 20, interactive: false)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 32)
+        .conduitGlassControl(cornerRadius: 16, interactive: false)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
@@ -243,7 +246,9 @@ struct GroupRoomPortrait: View {
         }
         .buttonStyle(PressableButtonStyle())
         .contextMenu {
-            if let actions { menu(actions) }
+            if let actions {
+                GroupRoomTileMenu(room: room, actions: actions) { done in open(then: done) }
+            }
         }
         .modifier(RoomTileDrag(roomID: room.roomID, enabled: actions != nil) {
             // Drawn outside the view's environment, as a bot's preview.
@@ -302,12 +307,28 @@ struct GroupRoomPortrait: View {
         }
     }
 
-    /// The room's menu, from its tile: what its own menu has that needs no
-    /// open room, then Reorder Group Chats, as a bot's has Reorder Bots.
-    @ViewBuilder
-    private func menu(_ actions: GroupRoomTileActions) -> some View {
+    private var accessibilityValue: String {
+        var parts = [AppLocalization.string("\(room.members.count) members")]
+        if room.isLinked { parts.insert(AppLocalization.string("With linked people"), at: 0) }
+        if talking { parts.insert(AppLocalization.string("Talking now", table: .bots), at: 0) }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// A room's menu, from its tile on Bots Home or its row in the list view
+/// (issue 3845): what its own menu has that needs no open room, then
+/// Reorder Group Chats, as a bot's has Reorder Bots.
+struct GroupRoomTileMenu: View {
+    let room: GroupRoom
+    let actions: GroupRoomTileActions
+    /// Opens the room (as its tap does), then says whether it opened.
+    let open: (@escaping @MainActor (Bool) -> Void) -> Void
+    @EnvironmentObject private var updates: V2ShownUpdates
+    private var appState: AppState { updates.appState }
+
+    var body: some View {
         if let settings = actions.settings {
-            Button { settings { done in open(then: done) } } label: {
+            Button { settings { done in open(done) } } label: {
                 Label(AppLocalization.string("Group Settings"), systemImage: "gearshape")
             }
         }
@@ -345,13 +366,6 @@ struct GroupRoomPortrait: View {
                 Label(AppLocalization.string("Disband Group"), systemImage: "trash")
             }
         }
-    }
-
-    private var accessibilityValue: String {
-        var parts = [AppLocalization.string("\(room.members.count) members")]
-        if room.isLinked { parts.insert(AppLocalization.string("With linked people"), at: 0) }
-        if talking { parts.insert(AppLocalization.string("Talking now", table: .bots), at: 0) }
-        return parts.joined(separator: ", ")
     }
 }
 
@@ -716,8 +730,9 @@ struct BotsLiveDot: View {
 }
 
 /// How large the grid's faces are, and how many go across a phone, for
-/// the bots it shows (Eric, 2026-11-19, 1b): a few large, more smaller, so
-/// three to six bots fill the page and twelve or more still fit on it.
+/// the bots it shows (Eric, 2026-11-19, 1b): up to four large, two across;
+/// from five, an even four-column grid (issue 3845, option A, Eric
+/// 2026-12-03), a little smaller past twelve.
 struct BotPortraitStep: Equatable {
     let columns: Int
     let portrait: CGFloat
@@ -725,23 +740,24 @@ struct BotPortraitStep: Equatable {
     static func of(count: Int) -> BotPortraitStep {
         switch count {
         case ...4: return BotPortraitStep(columns: 2, portrait: 112)
-        case ...9: return BotPortraitStep(columns: 3, portrait: 88)
-        case ...12: return BotPortraitStep(columns: 3, portrait: 72)
+        case ...12: return BotPortraitStep(columns: 4, portrait: 64)
         default: return BotPortraitStep(columns: 4, portrait: 60)
         }
     }
 }
 
 /// Bots Home's pinned bots in a band of their own over the rest, as
-/// Messages pins its contacts (issue 3728): larger faces on a soft card
-/// headed Pinned, then All bots smaller, four across a phone. With none
-/// pinned, or every one, there's no band and the grid is as it was. The
-/// pinned bots keep coming first in the one order (#1742), so the band
-/// changes only their size and place, never the order, a drag or a merge.
+/// Messages pins its contacts (issue 3728): a row headed Pinned on the same
+/// four columns as All bots under it, its faces a little larger, with no
+/// card round them (issue 3845: the card held two or three faces in a lot
+/// of empty space). With none pinned, or every one, there's no band and the
+/// grid is as it was. The pinned bots keep coming first in the one order
+/// (#1742), so the band changes only their size and place, never the
+/// order, a drag or a merge.
 enum BotsHomePinnedBand {
-    /// The band's faces: three across a phone.
-    static let step = BotPortraitStep(columns: 3, portrait: 100)
-    /// The rest under it, smaller than the band's at any count.
+    /// The band's faces: four across a phone, as the rest.
+    static let step = BotPortraitStep(columns: 4, portrait: 68)
+    /// The rest under it, a little smaller than the band's at any count.
     static let restStep = BotPortraitStep(columns: 4, portrait: 60)
 
     /// The pinned items and the rest, each in `items`' order; nil when
@@ -761,39 +777,16 @@ enum BotsHomePinnedBand {
     }
 }
 
-/// The pinned bots' soft card on Bots Home (BotsHomePinnedBand).
-struct BotsHomePinnedCard<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            BotsHomeBandLabel(text: AppLocalization.string("Pinned"))
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-            content
-                .padding(.horizontal, 4)
-                .padding(.bottom, 10)
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(AppLocalization.string("Pinned")))
-    }
-}
-
-/// Pinned's and All bots' label on Bots Home.
+/// Pinned's, All bots' and Group Chats' label on Bots Home: small capitals,
+/// so the sections read apart without cards (issue 3845).
 struct BotsHomeBandLabel: View {
     let text: String
 
     var body: some View {
         Text(verbatim: text)
-            .scaledFont(.footnote.weight(.semibold))
+            .scaledFont(.caption.weight(.semibold))
+            .textCase(.uppercase)
+            .kerning(0.6)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
@@ -1317,11 +1310,11 @@ enum BotPortraitStatus: Equatable {
     }
 }
 
-/// One bot on Bots Home: its portrait in its own color, its name with an ⓘ,
-/// and its status. The portrait and name open the Bot Chat; the ⓘ opens the
-/// overview, and so does the status pill when it says something (a tap on
-/// "Needs you" goes to what needs the user). Idle shows nothing there. A
-/// long press has the Bots list's row menu.
+/// One bot on Bots Home: its portrait in its own color, its whole name and
+/// its status. The portrait and name open the Bot Chat; the status pill
+/// opens the overview when it says something (a tap on "Needs you" goes to
+/// what needs the user). Idle shows nothing there. A long press has the
+/// Bots list's row menu, Info (the overview) first (issue 3845).
 struct BotPortraitCell<MenuContent: View>: View {
     let bot: BotProfile
     @ObservedObject var work: BotWorkStore
@@ -1467,7 +1460,7 @@ struct BotPortraitCell<MenuContent: View>: View {
             .accessibilityLabel(Text(bot.displayLabel))
             .accessibilityValue(Text(accessibilityValue(status)))
             .accessibilityHint(Text(portraitHint))
-            .accessibilityAction(named: Text(AppLocalization.string("Overview"))) { onOverview() }
+            .accessibilityAction(named: Text(BotStatusPill.overviewTitle)) { onOverview() }
             // The pill is hidden from VoiceOver: a wait in the bot's chats
             // that it opens gets its own action, beside Overview.
             .accessibilityActions {
@@ -1483,33 +1476,22 @@ struct BotPortraitCell<MenuContent: View>: View {
             }
             .v2SelectedTrait(selection)
 
-            // The name, and the ⓘ beside it; at accessibility sizes the ⓘ
-            // goes to the status line so the name keeps the cell's width.
-            HStack(spacing: 0) {
-                Button(action: tapped) {
-                    Text(bot.displayLabel)
-                        .scaledFont(portraitSize > 100 ? ScaledFont.title3.weight(.bold) : ScaledFont.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(minHeight: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableButtonStyle())
-                .contextMenu { menu }
-                // The portrait says it, name and all.
-                .accessibilityHidden(true)
-                if !typeSize.isAccessibilitySize { infoButton }
+            // The whole name, on up to two lines: no ⓘ beside it takes its
+            // width, so "Research-assistant" shows in full (issue 3845; Info
+            // is in the touch and hold menu).
+            Button(action: tapped) {
+                BotPortraitName(text: bot.displayLabel, large: portraitSize > 100)
             }
+            .buttonStyle(PressableButtonStyle())
+            .contextMenu { menu }
+            // The portrait says it, name and all.
+            .accessibilityHidden(true)
             .frame(maxWidth: .infinity)
 
             // At accessibility sizes the pill outgrows the face: it keeps
-            // its line under the name, with the ⓘ.
+            // its line under the name.
             if typeSize.isAccessibilitySize {
-                HStack(spacing: 0) {
-                    statusLine(status, onFace: false)
-                    infoButton
-                }
+                statusLine(status, onFace: false)
             }
         }
         // The whole cell, pill included, takes a dropped bot, so a drop
@@ -1581,35 +1563,12 @@ struct BotPortraitCell<MenuContent: View>: View {
         appState.openBotChatFromHome(bot, zooms: openBeside == nil)
     }
 
-    /// The ⓘ: the bot's overview, always. A small glyph with a 44-point-tall
-    /// target that stops at the name.
-    private var infoButton: some View {
-        Button {
-            Haptics.light()
-            onOverview()
-        } label: {
-            Image(systemName: "info.circle")
-                .scaledFont(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                // A 44-point square target that takes 30 points of the row:
-                // drawn over the name's button, it wins the overlap.
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableButtonStyle())
-        .fixedSize()
-        .padding(.horizontal, -7)
-        .help(AppLocalization.string("Overview"))
-        .accessibilityLabel(Text(AppLocalization.string("\(bot.displayLabel)’s overview", table: .bots)))
-        .accessibilityIdentifier("bots.overview.\(bot.name)")
-    }
-
     /// What the bot is doing: nothing when idle (its still ring says so);
     /// anything else a pill that opens the overview, where its work is.
     /// `onFace`: on the face's lower edge, centered on it, so a row never
     /// jumps when a bot starts work; else on its own line, in the same
     /// height either way. VoiceOver hears it as the portrait's value, and
-    /// the ⓘ opens the overview.
+    /// its Info action opens the overview.
     @ViewBuilder
     private func statusLine(_ status: BotPortraitStatus, onFace: Bool) -> some View {
         if status == .idle {
@@ -1807,17 +1766,19 @@ struct BotPortraitCell<MenuContent: View>: View {
             }
             .overlay(alignment: .topTrailing) {
                 if case .needsYou(let count) = status {
-                    Image(systemName: "exclamationmark")
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(Color.orange))
-                        .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
-                        .offset(x: 2, y: -2)
+                    // How many things wait on the person (issue 3845).
+                    BotNeedsYouBadge(count: count)
                         // One small nudge when it first shows, and when more
                         // comes to need the user.
-                        .symbolEffect(.bounce, options: .nonRepeating, value: count)
-                        .accessibilityHidden(true)
+                        .keyframeAnimator(initialValue: CGFloat(1), trigger: count) { badge, scale in
+                            badge.scaleEffect(reduceMotion ? 1 : scale)
+                        } keyframes: { _ in
+                            KeyframeTrack {
+                                SpringKeyframe(1.25, duration: 0.15)
+                                SpringKeyframe(1, duration: 0.3)
+                            }
+                        }
+                        .offset(x: 2, y: -2)
                 }
             }
     }
@@ -1885,6 +1846,44 @@ struct BotPortraitCell<MenuContent: View>: View {
     }
 }
 
+/// A portrait's name on Bots Home, whole on up to two lines (issue 3845: a
+/// long name was cut to "Resea…" beside the ⓘ that took its width).
+struct BotPortraitName: View {
+    let text: String
+    /// The one- and two-bot homes' larger faces.
+    var large = false
+
+    var body: some View {
+        Text(verbatim: text)
+            .scaledFont(large ? ScaledFont.title3.weight(.bold) : ScaledFont.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .contentShape(Rectangle())
+    }
+}
+
+/// How many things wait on the person, on a face's corner and at a list
+/// row's end (issue 3845): the needs-you orange, with the count.
+struct BotNeedsYouBadge: View {
+    let count: Int
+    var size: CGFloat = 24
+
+    var body: some View {
+        Text(verbatim: count > 99 ? "99+" : String(count))
+            .font(.system(size: size * 0.5, weight: .heavy).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, count > 9 ? 5 : 0)
+            .frame(minWidth: size, minHeight: size)
+            .background(Capsule().fill(Color.orange))
+            .overlay(Capsule().strokeBorder(Color(.systemBackground), lineWidth: 2))
+            .fixedSize()
+            .accessibilityHidden(true)
+    }
+}
+
 /// A bot's status pill on Bots Home, this dashboard's and another combined
 /// dashboard's alike.
 struct BotStatusPill: View {
@@ -1895,11 +1894,9 @@ struct BotStatusPill: View {
     /// Whether Bots Home shows: a kept tab not showing holds the orb still.
     var moving = true
 
-    /// The ⓘ's words, which another combined dashboard's portrait shares.
-    static var overviewTitle: String { AppLocalization.string("Overview") }
-    static func overviewLabel(_ bot: BotProfile) -> String {
-        AppLocalization.string("\(bot.displayLabel)’s overview", table: .bots)
-    }
+    /// The overview's name in a bot's menu and VoiceOver's actions, which
+    /// another combined dashboard's portrait shares (issue 3845: Info).
+    static var overviewTitle: String { AppLocalization.string("Info") }
 
     var body: some View {
         HStack(spacing: onFace ? 3 : 4) {
