@@ -2712,10 +2712,6 @@ struct PulseLearnedSheet: View {
     }
 }
 
-/// What Pulse left out (0.84.0): what the latest reports, and from 0.88.0
-/// the latest look ahead, considered and didn't bring up, and why, what
-/// learning or the user's own rules kept out first, each with Bring it up,
-/// which makes it a card on the Pulse screen.
 /// The Pulse screen's +: something for Pulse to bring up later, as
 /// "@pulse bring this up Friday" does in a chat (0.227.0, notifier issue
 /// 1274). Pulse keeps it as one of its reminders and brings it up then,
@@ -2749,7 +2745,7 @@ struct PulseAskSheet: View {
                         .focused($focused)
                         .accessibilityIdentifier("pulse.add.what")
                     Divider()
-                    DatePicker(AppLocalization.string("Bring it up", table: .pulse), selection: $at, in: Date()...,
+                    DatePicker(AppLocalization.string("When to bring it up", table: .pulse), selection: $at, in: Date()...,
                                displayedComponents: [.date, .hourAndMinute])
                         .accessibilityIdentifier("pulse.add.when")
                 }
@@ -2766,7 +2762,9 @@ struct PulseAskSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    // Added once asked: Cancel waits for the answer, so nothing is added unseen.
                     Button(AppLocalization.string("Cancel")) { dismiss() }
+                        .disabled(adding)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(AppLocalization.string("Add")) { add() }
@@ -2778,6 +2776,7 @@ struct PulseAskSheet: View {
         }
         .foldAwareDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(adding)
     }
 
     private func add() {
@@ -2817,6 +2816,10 @@ struct PulseAskSheet: View {
     }
 }
 
+/// What Pulse left out (0.84.0): what the latest reports, and from 0.88.0
+/// the latest look ahead, considered and didn't bring up, and why, what
+/// learning or the user's own rules kept out first, each with Bring it up,
+/// which makes it a card on the Pulse screen.
 struct PulseLeftOutSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
