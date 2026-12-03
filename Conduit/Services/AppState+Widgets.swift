@@ -188,7 +188,11 @@ extension AppState {
             let id = WidgetWorkspaceID(dashboardID: dashboardID, profile: profile)
             guard id.isValid else { return nil }
             let before = previous[id]
-            let lastConversation = before?.lastConversation.flatMap { offers($0) ? $0 : nil }
+            // The last chat carries no title: the stored choice for it does.
+            let lastConversation = before?.lastConversation.flatMap { last in
+                let title = before?.choices.first { $0.reference.sessionID == last.sessionID }?.title
+                return offers(last, title: title) ? last : nil
+            }
             // Its chats couldn't be read and none were before: what the
             // widgets stored stands, rather than an empty list over it,
             // less a bot hidden there since.

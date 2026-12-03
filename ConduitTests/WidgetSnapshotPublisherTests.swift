@@ -213,6 +213,18 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
         ).first
         XCTAssertNil(kept?.lastConversation)
         XCTAssertEqual(kept?.choices.map(\.reference.sessionID), ["plain"])
+
+        // A last chat that is that titled Bot Chat leaves with it.
+        let titledLast = WidgetWorkspaceSnapshot(
+            id: stored.id, dashboardLabel: "Studio", profileLabel: "Eric", lastConversation: titled,
+            choices: stored.choices, recency: 4
+        )
+        let left = AppState.combinedWidgetWorkspaces(
+            dashboardID: dashboardB, dashboardLabel: "Studio", profiles: ["default"], sessions: [],
+            bots: [], hiddenBots: [mira], botsProfile: "default",
+            unreadProfiles: ["default"], previous: [titledLast.id: titledLast]
+        ).first
+        XCTAssertNil(left?.lastConversation)
     }
 
     func testBotReferenceRoundTripPreservesOwnerAndEvidence() throws {
