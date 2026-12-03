@@ -665,6 +665,19 @@ final class HermesNativeCalls: NSObject {
             await openThroughRoute(id, target: target, appState: appState)
             return
         }
+        // The call's chat is already the one open and settled (the user
+        // was in it, and the return to the app resumed it): its voice opens
+        // now. Opening it again read its history first, 7 s on a busy host
+        // with the call silent all along (2026-12-03).
+        if connected, appState.hermesCallChatIsOpen(target) {
+            HermesCallTrace.shared.note("Call's chat already open: no reopen")
+            guard appState.answerHermesCall(request) else {
+                finish(id, reason: .failed, notice: .talk)
+                return
+            }
+            await keepCallWhileVoiceRuns(id, appState: appState, startTimeout: Self.voiceStartTimeout)
+            return
+        }
         let chatWait = Date()
         let errorBefore = appState.errorMessage
         guard connected, await appState.openNotificationTarget(target) else {

@@ -395,6 +395,24 @@ extension AppState {
         }
     }
 
+    /// Whether a call's chat is the chat open now, on this dashboard, with
+    /// no open or resume of it still running: an answered call then opens
+    /// its voice there without opening the chat again.
+    func hermesCallChatIsOpen(_ target: ConduitNotificationTarget) -> Bool {
+        guard let active = activeSessionId, !active.isEmpty,
+              reconciliation == nil, activeRoomSurface == nil, farChatDashboardID == nil,
+              target.dashboardID == nil || target.dashboardID == activeDashboardID,
+              !target.hasMalformedDashboardID else { return false }
+        let callIDs = Set([target.sessionId, target.durableSessionID].compactMap { $0 } + (target.call?.sessionIDs ?? []))
+        return Self.callChatIsOpen(callIDs: callIDs, openIDs: hermesCallChatIDs(for: active).union([active]))
+    }
+
+    /// The id test of `hermesCallChatIsOpen`: any of the call's ids names
+    /// the open chat.
+    nonisolated static func callChatIsOpen(callIDs: Set<String>, openIDs: Set<String>) -> Bool {
+        !callIDs.subtracting([""]).isDisjoint(with: openIDs)
+    }
+
     /// Answers a call from Hermes (#449). Its chat is on screen: voice opens
     /// there and starts with what came of the job instead of a greeting.
     /// False when it can't open the call's own voice.
