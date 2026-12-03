@@ -261,7 +261,9 @@ with the current time after the cache is restored, and the Xcode and
 package modules built on them (`Build/Intermediates.noindex/SwiftExplicitPrecompiledModules`:
 WebRTC, XCTest, XCUIAutomation) with them; the cache key pins the Xcode
 build and runner image, so they still match their SDK. #3816's Smoke then
-compiled 1 Conduit file and built in 666 s (#3814's: 288 and 1266 s). The notices
+compiled 1 Conduit file and built in 666 s (#3814's: 288 and 1266 s), and
+#3817's, with both directories stamped, compiled no Conduit file and rebuilt
+no module; a restored build missing either directory warns. The notices
 find the next pattern to fix, each with a check like
 `check-hand-written-equality.py`.
 Smoke uploads `ci-lane/build/build*.log` (every attempt's log) with its diagnostics.
