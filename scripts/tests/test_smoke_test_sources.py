@@ -134,15 +134,15 @@ class ShippedProjectTests(unittest.TestCase):
         self.assertIn("ConduitTestBundleObserver", observer.read_text(encoding="utf-8"))
 
     def test_every_test_class_can_be_placed(self):
-        # A class the scan can't place makes a PR build every test.
+        # A class the scan can't place makes a PR build every test. The
+        # classes are the planner's inventory, the names Smoke may select.
         repo = str(Path(SCRIPTS_DIR).parent)
+        planner = load_module("plan_tests_for_sources", "plan-tests.py")
+        classes = sorted({entry["name"] for entry in planner.discover_test_classes(repo)["unit"]})
+        self.assertGreater(len(classes), 100)
         files, _ = sources.scan(repo)
-        classes = set()
-        for info in files.values():
-            classes |= {name for name in info["declares"] if name.endswith("Tests")}
-        _, missing, _ = sources.select(files, sorted(classes))
+        _, missing, _ = sources.select(files, classes)
         self.assertEqual(missing, [])
-
 
 if __name__ == "__main__":
     unittest.main()
