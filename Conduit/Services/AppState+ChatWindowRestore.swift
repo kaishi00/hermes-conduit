@@ -154,12 +154,7 @@ extension AppState {
         do {
             resumed = try await actAcrossAwaits(onRuntime: runtime) { () async throws -> SessionResumeResult in
                 guard let client else { throw CancellationError() }
-                return try await openChatResumeSession(
-                    target,
-                    using: client,
-                    compact: false, // its rows in the answer: a kept copy runs no REST hydration
-                    profile: saved.profile == "default" ? nil : saved.profile
-                )
+                return try await resumeFollowedChat(target, using: client, profile: saved.profile)
             }
         } catch {
             // Its window was closed during the resume: nothing to say.
@@ -189,9 +184,7 @@ extension AppState {
             source: .resume
         )
         let ids = Set(saved.sessionIDs).union([resumed.sessionId, stored, key])
-        let state = ChatState()
-        state.messages = resumed.messages
-        state.turnState = resumed.snapshot.running == true ? .running : .idle
+        let state = followedChatState(from: resumed)
         let chat = BackgroundChat(
             sessionIDs: ids,
             durableSessionID: stored,
@@ -221,9 +214,12 @@ extension AppState {
     }
 
     /// Whether a failed resume may work at the next launch: the connection
-    /// dropped or wasn't there, or Hermes didn't answer in time.
+    /// dropped or wasn't there, Hermes didn't answer in time, or a chat too
+    /// long to resume with its rows whose history couldn't be read just now
+    /// (`resumeFollowedChat`).
     nonisolated static func isPassingReopenFailure(_ error: Error) -> Bool {
         if error is CancellationError { return true }
+        if let refusal = error as? RpcError, HermesClient.isResumeTooLongError(refusal) { return true }
         guard let hermes = error as? HermesError else { return false }
         switch hermes {
         case .notConnected, .connectionClosed, .timeout: return true

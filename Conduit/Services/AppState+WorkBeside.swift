@@ -70,7 +70,8 @@ extension AppState {
     /// before, in the chat's own column.
     func openWorkstreamBeside(_ item: BotWorkItem, profile: String, in dashboardID: UUID? = nil) {
         guard !item.sessionID.isEmpty else { return }
-        if workBeside?.item.sessionID == item.sessionID, workBeside?.botProfile == profile { return }
+        if workBeside?.item.sessionID == item.sessionID, workBeside?.botProfile == profile,
+           workBeside?.farDashboardID == dashboardID { return }
         let target = dashboardID ?? (activeDashboardID != dashboardIDOnScreen ? activeDashboardID : nil)
         let runtime: DashboardRuntime
         let owner: FarChatOwner?
@@ -119,15 +120,7 @@ extension AppState {
         do {
             resumed = try await actAcrossAwaits(onRuntime: runtime) { () async throws -> SessionResumeResult in
                 guard let client else { throw CancellationError() }
-                return try await openChatResumeSession(
-                    target,
-                    using: client,
-                    // Its rows come in the answer: the compact resume leaves
-                    // them to the chat's own REST hydration, which a
-                    // followed copy doesn't run (the simulator, 2026-12-02).
-                    compact: false,
-                    profile: profile == "default" ? nil : profile
-                )
+                return try await resumeFollowedChat(target, using: client, profile: profile)
             }
         } catch {
             guard workBeside == opening else { return }
@@ -149,9 +142,7 @@ extension AppState {
             source: .resume
         )
         let ids: Set<String> = [target, resumed.sessionId, stored]
-        let state = ChatState()
-        state.messages = resumed.messages
-        state.turnState = resumed.snapshot.running == true ? .running : .idle
+        let state = followedChatState(from: resumed)
         let chat = BackgroundChat(
             sessionIDs: ids,
             durableSessionID: stored,
@@ -189,11 +180,76 @@ extension AppState {
         openWorkstream(shown.item, profile: shown.botProfile, in: shown.farDashboardID)
     }
 
-    /// The Work panel's workstream as its bot's work list has it now (its
-    /// state, whether it waits on the user); the one it opened as when the
-    /// list no longer has it.
+    /// The Work panel's workstream as its bot's work list has it now; the
+    /// one it opened as when the list no longer has it.
     func workBesideItem(in work: BotWorkStore) -> BotWorkItem? {
         guard let shown = workBeside else { return nil }
-        return work.snapshot(shown.botProfile)?.items.first { $0.sessionID == shown.item.sessionID } ?? shown.item
+        return workBesideListed(in: work) ?? shown.item
+    }
+
+    /// The Work panel's workstream in its bot's work list now, if it's there.
+    private func workBesideListed(in work: BotWorkStore) -> BotWorkItem? {
+        guard let shown = workBeside else { return nil }
+        return work.snapshot(shown.botProfile)?.items.first { $0.sessionID == shown.item.sessionID }
+    }
+
+    /// Whether the Work panel's workstream waits on the user, as its bot's
+    /// work list has it now: one the list no longer has (resolved, answered
+    /// elsewhere) waits on nothing.
+    func workBesideWaitsOnUser(in work: BotWorkStore) -> Bool {
+        workBesideListed(in: work)?.needsYou ?? false
+    }
+
+    /// A followed copy's resume (the Work panel's workstream, a chat window
+    /// reopened at launch): its rows come in the answer, since the copy runs
+    /// none of the open chat's REST hydration (the simulator, 2026-12-02).
+    /// Past `sessions.max_resume_messages` Hermes refuses that (4130), yet
+    /// resumes the chat compact, as the open chat's resume does (issue
+    /// 2025): the copy then shows the newest page of its history, or none
+    /// where there's no history source, and its new turns stream in either
+    /// way. A history read that failed for now keeps the refusal: the Work
+    /// panel says it couldn't open, and a window stays kept for next launch
+    /// (`isPassingReopenFailure`), rather than either showing the chat as
+    /// empty.
+    func resumeFollowedChat(_ target: String, using client: HermesClient, profile: String) async throws -> SessionResumeResult {
+        let scope = profile == "default" ? nil : profile
+        do {
+            return try await openChatResumeSession(target, using: client, compact: false, profile: scope)
+        } catch let refusal as RpcError where HermesClient.isResumeTooLongError(refusal) {
+            let compact = try await openChatResumeSession(target, using: client, compact: true, profile: scope)
+            let history = await persistedTranscriptOutcome(sessionId: target, profile: profile, using: dashboardTicketBridge)
+            if case .unavailable = history { return compact }
+            // The page may answer by the stored id, which the catalog may
+            // not list for a workstream it hides.
+            guard case .hydrated(let persisted) = history,
+                  transcriptMatchesSession(persisted, requestedSessionId: target, resumedSessionId: compact.sessionId)
+                    || compact.storedSessionId.map({
+                        transcriptMatchesSession(persisted, requestedSessionId: target, resumedSessionId: $0)
+                    }) == true
+            else { throw refusal }
+            return SessionResumeResult(
+                sessionId: compact.sessionId,
+                storedSessionId: compact.storedSessionId,
+                messages: persisted.messages,
+                snapshot: compact.snapshot
+            )
+        }
+    }
+
+    /// A followed copy's own state from its resume: its rows, its turn, and
+    /// the words of a reply still being written, so its next deltas carry
+    /// on from them as the open chat's do (reconcile's live projection).
+    func followedChatState(from resumed: SessionResumeResult) -> ChatState {
+        let state = ChatState()
+        state.messages = resumed.messages
+        // An omitted running state with a live projection is a reply still
+        // being written, as the open chat reads it; an explicit false is idle.
+        let live = resumed.snapshot.hasLiveProjection
+        state.turnState = resumed.snapshot.running == true || (resumed.snapshot.running == nil && live) ? .running : .idle
+        if live {
+            state.streamingBuffer = Self.unpersistedInflightAssistantText(
+                resumed.snapshot.inflightAssistantText, after: resumed.messages)
+        }
+        return state
     }
 }
