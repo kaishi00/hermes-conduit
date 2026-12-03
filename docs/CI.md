@@ -187,7 +187,11 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   minutes for the device. Even a `-resolvePackageDependencies` call alone
   during the boot sat at "Resolve Package Graph" until 43-73 s after the boot
   ended (2 of 3 jobs). So `ci-build-for-testing.sh` builds only once the
-  preparation has ended (`BUILD_AFTER`). A separate, timed package
+  preparation has ended (`BUILD_AFTER`). Tried again on 2026-12-03 (#3794)
+  with the generic destination and the build at nice 10: xcodebuild sat at
+  "Resolve Package Graph" for 458 s (02:05:34 to 02:13:12, run 47013082426),
+  past the boot's end, against the 121-321 s the wait costs, so the wait
+  stays. A separate, timed package
   resolution ran first until 2026-11-18 (#2747 and the change after it): it
   took 105-219 s after the boot and 312 s beside it, while the build's own
   resolution right after took 3 s and then 0.05 s. The build now resolves
