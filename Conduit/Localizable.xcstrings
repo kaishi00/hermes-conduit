@@ -114527,6 +114527,88 @@
         }
       }
     },
+    "Pulse reminds you then, with a card and a notification, unless it's done by then. You can also say @pulse in any chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse erinnert dich dann mit einer Karte und einer Mitteilung, sofern es bis dahin nicht erledigt ist. Du kannst auch in jedem Chat @pulse sagen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse te lo recordará entonces con una tarjeta y una notificación, salvo que ya esté hecho. También puedes decir @pulse en cualquier chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse vous le rappelle alors, avec une carte et une notification, sauf si c’est fait d’ici là. Vous pouvez aussi dire @pulse dans n’importe quelle discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse akan mengingatkan Anda saat itu dengan kartu dan notifikasi, kecuali sudah selesai. Anda juga bisa mengucapkan @pulse di chat mana pun."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse te lo ricorderà allora, con una scheda e una notifica, a meno che non sia già fatto. Puoi anche dire @pulse in qualsiasi chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その時刻に、済んでいなければPulseがカードと通知でお知らせします。どのチャットでも@pulseと言って追加できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그때까지 끝나지 않았다면 Pulse가 카드와 알림으로 알려 드립니다. 어떤 채팅에서든 @pulse라고 말해도 됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse przypomni Ci wtedy kartą i powiadomieniem, chyba że będzie już zrobione. Możesz też napisać @pulse w dowolnym czacie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pulse lembra você nesse horário, com um cartão e uma notificação, a menos que já esteja feito. Você também pode dizer @pulse em qualquer chat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse напомнит в это время карточкой и уведомлением, если дело ещё не сделано. Можно также сказать @pulse в любом чате."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse o zaman, iş bitmemişse bir kart ve bildirimle hatırlatır. Herhangi bir sohbette @pulse da diyebilirsiniz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "届时若尚未完成，Pulse 会用卡片和通知提醒你。你也可以在任何聊天中说 @pulse。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屆時若尚未完成，Pulse 會用卡片和通知提醒你。你也可以在任何聊天中說 @pulse。"
+          }
+        }
+      }
+    },
     "Pulse will send a report to its chat shortly." : {
       "localizations" : {
         "de" : {
@@ -203437,84 +203519,166 @@
         }
       }
     },
-    "Pulse reminds you then, with a card and a notification, unless it's done by then. You can also say @pulse in any chat." : {
+    "Unable to change the approval mode: %@" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulse erinnert dich dann mit einer Karte und einer Mitteilung, sofern es bis dahin nicht erledigt ist. Du kannst auch in jedem Chat @pulse sagen."
+            "value" : "Freigabemodus konnte nicht geändert werden: %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulse te lo recordará entonces con una tarjeta y una notificación, salvo que ya esté hecho. También puedes decir @pulse en cualquier chat."
+            "value" : "No se pudo cambiar el modo de aprobación: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulse vous le rappelle alors, avec une carte et une notification, sauf si c’est fait d’ici là. Vous pouvez aussi dire @pulse dans n’importe quelle discussion."
+            "value" : "Impossible de modifier le mode d’approbation : %@"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulse akan mengingatkan Anda saat itu dengan kartu dan notifikasi, kecuali sudah selesai. Anda juga bisa mengucapkan @pulse di chat mana pun."
+            "value" : "Tidak dapat mengubah mode persetujuan: %@"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulse te lo ricorderà allora, con una scheda e una notifica, a meno che non sia già fatto. Puoi anche dire @pulse in qualsiasi chat."
+            "value" : "Impossibile cambiare la modalità di approvazione: %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "その時刻に、済んでいなければPulseがカードと通知でお知らせします。どのチャットでも@pulseと言って追加できます。"
+            "value" : "承認モードを変更できません: %@"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "그때까지 끝나지 않았다면 Pulse가 카드와 알림으로 알려 드립니다. 어떤 채팅에서든 @pulse라고 말해도 됩니다."
+            "value" : "승인 모드를 변경할 수 없습니다: %@"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulse przypomni Ci wtedy kartą i powiadomieniem, chyba że będzie już zrobione. Możesz też napisać @pulse w dowolnym czacie."
+            "value" : "Nie można zmienić trybu zgód: %@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Pulse lembra você nesse horário, com um cartão e uma notificação, a menos que já esteja feito. Você também pode dizer @pulse em qualquer chat."
+            "value" : "Não foi possível alterar o modo de aprovação: %@"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulse напомнит в это время карточкой и уведомлением, если дело ещё не сделано. Можно также сказать @pulse в любом чате."
+            "value" : "Не удалось изменить режим одобрения: %@"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulse o zaman, iş bitmemişse bir kart ve bildirimle hatırlatır. Herhangi bir sohbette @pulse da diyebilirsiniz."
+            "value" : "Onay modu değiştirilemedi: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "届时若尚未完成，Pulse 会用卡片和通知提醒你。你也可以在任何聊天中说 @pulse。"
+            "value" : "无法更改批准模式：%@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "屆時若尚未完成，Pulse 會用卡片和通知提醒你。你也可以在任何聊天中說 @pulse。"
+            "value" : "無法變更核准模式：%@"
+          }
+        }
+      }
+    },
+    "Turn off" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausschalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactiver"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matikan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disattiva"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフにする"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끄기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyłącz"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desativar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выключить"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉"
           }
         }
       }

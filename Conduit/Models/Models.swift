@@ -2176,6 +2176,48 @@ struct RuntimeState: Equatable {
     var yolo: Bool = false
 }
 
+/// Hermes' approval mode (`approvals.mode`), profile-wide: Manual asks
+/// before every action that needs approval, Smart lets Hermes judge the risk
+/// and ask when it's warranted, Off runs without asking. A chat's own YOLO
+/// (`/yolo`) runs it as Off whatever the profile says.
+enum ApprovalMode: String, CaseIterable, Identifiable {
+    case manual, smart, off
+
+    var id: String { rawValue }
+
+    /// The mode Hermes reports, or nil when it reports none (an older
+    /// Hermes) or one this app doesn't know.
+    init?(reported: String?) {
+        guard let raw = reported?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              let mode = ApprovalMode(rawValue: raw) else { return nil }
+        self = mode
+    }
+
+    /// The mode a chat runs under: Off while its YOLO is on, else the
+    /// profile's. Nil when neither is known, so the chip shows no mark.
+    static func effective(reported: String?, yolo: Bool) -> ApprovalMode? {
+        yolo ? .off : ApprovalMode(reported: reported)
+    }
+
+    var title: String {
+        switch self {
+        case .manual: return AppLocalization.string("Manual")
+        case .smart: return AppLocalization.string("Smart")
+        case .off: return AppLocalization.string("Off")
+        }
+    }
+
+    /// The model chip's mark: a raised hand asks, sparkles judge, a struck
+    /// shield runs without asking (Eric, 2026-12-03).
+    var symbol: String {
+        switch self {
+        case .manual: return "hand.raised"
+        case .smart: return "sparkles"
+        case .off: return "shield.slash"
+        }
+    }
+}
+
 // MARK: - Capabilities
 
 struct CapabilitySkill: Identifiable, Equatable {

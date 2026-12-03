@@ -475,6 +475,12 @@ extension AppState {
             if Self.sessionControlCommands.contains(command.name) {
                 await refreshSessionControl(for: sessionId)
             }
+            // A typed `/approvals <mode>` wrote the profile's mode: the chip
+            // and the Model sheet take it now (the gateway listener sends no
+            // session info for it).
+            if command.name == "approvals", !command.argument.isEmpty {
+                await readApprovalModeAfterCommand(client: client, sessionID: sessionId)
+            }
         } catch {
             // A failure after its chat left the screen is saved for that
             // chat too (appendSlashOutput's stale-context branch); a
