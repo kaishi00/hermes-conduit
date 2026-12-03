@@ -875,6 +875,12 @@ extension AppState {
                 // so stream events addressed to a forgotten runtime alias stay
                 // associated with this reconciliation instead of leaking into
                 // or being erased by the transcript replacement.
+                // Not when that same resume, sent beside the list, already
+                // failed or was refused in this sync: that answer stands.
+                if refusedBeforeList == preservedSessionID {
+                    chatResumeCoordinator.abandonPendingAutomaticSync(ownedBy: automaticOperationID)
+                    return chatResumeSyncInterruptionOutcome(for: automaticWorkToken)
+                }
                 let succeeded = await reconcile(
                     sessionId: preservedSessionID,
                     using: client,

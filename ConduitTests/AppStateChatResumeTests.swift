@@ -7247,6 +7247,7 @@ final class AppStateChatResumeTests: XCTestCase {
         await catalogGate.waitUntilSuspended()
         for _ in 0..<500 where asked == 0 { await Task.yield() }
         for _ in 0..<200 { await Task.yield() }
+        XCTAssertEqual(asked, 1, "asked once beside the list")
         XCTAssertEqual(harness.appState.activeSessionId, visible.id, "not rebound before the list lands")
         catalogGate.resume()
         await reconnecting.value
