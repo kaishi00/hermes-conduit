@@ -341,8 +341,29 @@ struct BotWorkPanel: View {
     /// Runs just before a row opens a workstream's chat (the Bots Home
     /// overview arms the zoom with it).
     var onWillOpen: (() -> Void)? = nil
+    /// Beside its Bot Chat: a workstream opens here, in the list's place,
+    /// with Back to it (issue 3771, mockup A; AppState+WorkBeside.swift).
+    var opensWorkstreamsBeside = false
 
     static let recentShown = 3
+
+    /// Opens a row's workstream: here when the panel is beside its Bot
+    /// Chat, else in the chat's own column.
+    private func open(_ item: BotWorkItem) {
+        onWillOpen?()
+        if opensWorkstreamsBeside {
+            appState.openWorkstreamBeside(item, profile: profile, in: farDashboardID)
+        } else {
+            appState.openWorkstream(item, profile: profile, in: farDashboardID)
+        }
+    }
+
+    /// The workstream this panel shows in the list's place, if any.
+    private var shownWorkstream: WorkBesideChat? {
+        guard opensWorkstreamsBeside, let shown = appState.workBeside, shown.botProfile == profile,
+              shown.farDashboardID == farDashboardID else { return nil }
+        return shown
+    }
 
     private var botName: String {
         appState.workBotDisplayName(profile: profile, work: work, farDashboardID: farDashboardID)
@@ -364,7 +385,8 @@ struct BotWorkPanel: View {
                 get: { replies[item.ref] ?? "" },
                 set: { replies[item.ref] = $0.isEmpty ? nil : $0 }
             ),
-            willOpen: onWillOpen
+            willOpen: onWillOpen,
+            open: { open(item) }
         )
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
@@ -391,8 +413,7 @@ struct BotWorkPanel: View {
             }
             if item.kind == .workstream, !item.sessionID.isEmpty {
                 Button {
-                    onWillOpen?()
-                    appState.openWorkstream(item, profile: profile, in: farDashboardID)
+                    open(item)
                 } label: {
                     Label(AppLocalization.string("Open \(item.ref)’s chat", table: .bots), systemImage: "bubble.left.and.bubble.right")
                 }
@@ -438,6 +459,28 @@ struct BotWorkPanel: View {
     }
 
     var body: some View {
+        // A stack, not a Group: a Group hands its modifiers to each child,
+        // so the list leaving for a workstream would run the onDisappear
+        // below and close the workstream it just opened.
+        VStack(spacing: 0) {
+            if let shownWorkstream {
+                BotWorkBesideChat(work: work, shown: shownWorkstream)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                listBody
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+        }
+        .animation(ConduitMotion.response, value: shownWorkstream?.item.sessionID)
+        // Read on behind a workstream shown in its place too: its waiting
+        // line follows the list.
+        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, inChat: showsHeader)
+        // The panel going (closed, the Bot Chat left) takes its workstream
+        // with it: it opens on the list next time.
+        .onDisappear { if opensWorkstreamsBeside { appState.closeWorkBeside() } }
+    }
+
+    private var listBody: some View {
         VStack(spacing: 0) {
             if showsHeader || showsResolved || showsCoordination {
                 header
@@ -472,7 +515,6 @@ struct BotWorkPanel: View {
         .background {
             if showsHeader { SettingsBackdrop().ignoresSafeArea() }
         }
-        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, inChat: showsHeader)
         // A refusal belongs to the panel it was tapped in. The Resolved
         // list stays, so a resolved workstream opened from it knows its
         // chat; it's read again when it shows.
@@ -1196,6 +1238,9 @@ private struct BotWorkRow: View {
     @Binding var reply: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var willOpen: (() -> Void)? = nil
+    /// Opens its workstream's chat where the panel opens it (beside its
+    /// Bot Chat, or in the chat's own column); `willOpen` runs first.
+    var open: (() -> Void)? = nil
     @State private var screenTarget: BotScreenTarget?
 
     private var tint: Color { BotWorkLook.tint(item) }
@@ -1229,8 +1274,7 @@ private struct BotWorkRow: View {
                 Button {
                     Haptics.light()
                     if tapOpensChat {
-                        willOpen?()
-                        appState.openWorkstream(item, profile: profile, in: farDashboardID)
+                        openChat()
                     } else {
                         withAnimation(ConduitMotion.response) { expanded.toggle() }
                     }
@@ -1629,12 +1673,20 @@ private struct BotWorkRow: View {
             : AppLocalization.string("\(botName) can message or stop it again.", table: .bots)
     }
 
+    private func openChat() {
+        if let open {
+            open()
+        } else {
+            willOpen?()
+            appState.openWorkstream(item, profile: profile, in: farDashboardID)
+        }
+    }
+
     /// Its chat, as a button at the top of the opened row.
     private var openChatButton: some View {
         Button {
             Haptics.light()
-            willOpen?()
-            appState.openWorkstream(item, profile: profile, in: farDashboardID)
+            openChat()
         } label: {
             Label(AppLocalization.string("Open \(item.ref)’s chat", table: .bots), systemImage: "bubble.left.and.bubble.right")
                 .frame(maxWidth: .infinity, minHeight: 36)
@@ -2196,5 +2248,89 @@ struct FittedRowOrStack: Layout {
                 y += height + spacing
             }
         }
+    }
+}
+
+/// A workstream's chat in its Bot Chat's Work panel, in the list's place
+/// (issue 3771, mockup A): its rows live, a plain message box, Back to the
+/// list and Open Chat (AppState+WorkBeside.swift). While its chat resumes,
+/// its title and a spinner under the same Back.
+struct BotWorkBesideChat: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject var work: BotWorkStore
+    let shown: WorkBesideChat
+
+    /// Its item as the list has it now.
+    private var item: BotWorkItem { appState.workBesideItem(in: work) ?? shown.item }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let chat = appState.workBesideChat {
+                V2BesideChatPane(chat: chat, inWorkPanel: true)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if item.needsYou { waitingLine }
+                    }
+            } else {
+                opening
+            }
+        }
+        .accessibilityIdentifier("workBeside.chat")
+    }
+
+    /// It waits on the user: what it asks is answered from its chat, where
+    /// its cards are.
+    private var waitingLine: some View {
+        Button {
+            Haptics.light()
+            appState.openWorkBesideInMainColumn()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.bubble.fill")
+                    .foregroundStyle(Color.orange)
+                Text(AppLocalization.string("Waiting on you. Open Chat to answer.", table: .bots))
+                    .scaledFont(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.orange.opacity(0.12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("workBeside.waiting")
+    }
+
+    private var opening: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Button {
+                    Haptics.light()
+                    appState.closeWorkBeside()
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .scaledFont(.system(.body, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.conduitAccent)
+                .accessibilityLabel(AppLocalization.string("Back"))
+                .accessibilityHint(AppLocalization.string("Goes back to the work list."))
+                Text(verbatim: item.shownTitle)
+                    .scaledFont(.headline)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, 8)
+            .frame(height: 52)
+            Spacer()
+            ProgressView()
+                .accessibilityLabel(AppLocalization.string("Loading…"))
+            Spacer()
+        }
+        .background { SettingsBackdrop().ignoresSafeArea() }
     }
 }

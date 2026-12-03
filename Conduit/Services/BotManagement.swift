@@ -500,6 +500,10 @@ struct BotCapabilities: Equatable, Codable {
     var skills: [BotCapability] = []
     var toolsets: [BotCapability] = []
     var mcpServers: [BotCapability] = []
+    /// `toolsets_pinned`: the profile saves its own toolset list, which may
+    /// name toolsets Hermes' default leaves off. Optional so a kept copy from
+    /// before it decodes (as not pinned).
+    var toolsetsPinned: Bool?
 
     var isEmpty: Bool { skills.isEmpty && toolsets.isEmpty && mcpServers.isEmpty }
 
@@ -529,11 +533,15 @@ struct BotCapabilities: Equatable, Codable {
         skills = rows("skills").sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         toolsets = rows("toolsets")
         mcpServers = rows("mcp_servers")
+        toolsetsPinned = object["toolsets_pinned"]?.boolValue ?? false
     }
 
     /// The `profiles.configure` sections for what `edited` changed from
     /// `original`; an untouched section is never written. Toolsets all on
-    /// clear the pin so the platform default applies, as Desktop does.
+    /// clear the pin so the platform default applies, as Desktop does, but
+    /// only for a profile without a list of its own: a saved list can turn
+    /// on a toolset the default leaves off (Kanban, video generation), which
+    /// clearing it would drop (desktop issue 1110).
     /// Hermes reads an empty list the same way, so all off can't be said:
     /// the editor keeps the last tool on (`canTurnOffToolset`). MCP is a
     /// plain on/off per server, so an empty list does mean none.
@@ -545,7 +553,8 @@ struct BotCapabilities: Equatable, Codable {
         }
         if enabledNames(edited.toolsets) != enabledNames(original.toolsets) {
             let enabled = edited.toolsets.filter(\.enabled).map(\.name)
-            params["enabled_toolsets"] = enabled.count == edited.toolsets.count ? [String]() : enabled
+            let backToDefault = enabled.count == edited.toolsets.count && original.toolsetsPinned != true
+            params["enabled_toolsets"] = backToDefault ? [String]() : enabled
         }
         if enabledNames(edited.mcpServers) != enabledNames(original.mcpServers) {
             params["enabled_mcp_servers"] = edited.mcpServers.filter(\.enabled).map(\.name)
@@ -585,7 +594,11 @@ struct BotCapabilities: Equatable, Codable {
     func taking(_ sections: [String], from edited: BotCapabilities) -> BotCapabilities {
         var lists = self
         if sections.contains("skills") { lists.skills = edited.skills }
-        if sections.contains("toolsets") { lists.toolsets = edited.toolsets }
+        if sections.contains("toolsets") {
+            lists.toolsets = edited.toolsets
+            // Only every toolset on, unpinned, went out as none (configureParams).
+            lists.toolsetsPinned = toolsetsPinned == true || edited.toolsets.contains { !$0.enabled }
+        }
         if sections.contains("mcp_servers") { lists.mcpServers = edited.mcpServers }
         return lists
     }

@@ -20,6 +20,9 @@ struct V2BesideChatPane: View {
     /// What its window opened as, where this draws a chat window and not
     /// the pane.
     var windowKey: String?
+    /// A workstream in its Bot Chat's Work panel (AppState+WorkBeside.swift):
+    /// Back to the list and Open Chat in place of the pane's buttons.
+    var inWorkPanel = false
 
     var body: some View {
         // Read once per publish; the pane redraws when they change, not with
@@ -28,6 +31,7 @@ struct V2BesideChatPane: View {
         V2BesideChatPaneContent(
             chat: chat,
             windowKey: windowKey,
+            inWorkPanel: inWorkPanel,
             inputs: V2BesideChatPaneInputs(appState: appState, chat: chat),
             appState: appState
         )
@@ -79,6 +83,7 @@ struct V2BesideChatPaneInputs: Equatable {
 private struct V2BesideChatPaneContent: View, Equatable {
     var chat: BackgroundChat
     var windowKey: String?
+    var inWorkPanel: Bool
     var inputs: V2BesideChatPaneInputs
     @IdentityEquatable var appState: AppState
 
@@ -91,6 +96,7 @@ private struct V2BesideChatPaneContent: View, Equatable {
                     title: inputs.title,
                     dashboardBadge: inputs.dashboardBadge,
                     windowKey: windowKey,
+                    inWorkPanel: inWorkPanel,
                     canMoveToWindow: inputs.canMoveToWindow,
                     appState: appState
                 )
@@ -117,6 +123,7 @@ private struct V2BesideChatPaneHeader: View {
     let title: String
     let dashboardBadge: V2DashboardBadge?
     let windowKey: String?
+    let inWorkPanel: Bool
     let canMoveToWindow: Bool
     /// Held for the buttons, not observed.
     let appState: AppState
@@ -129,6 +136,20 @@ private struct V2BesideChatPaneHeader: View {
 
     private var header: some View {
         HStack(spacing: 6) {
+            if inWorkPanel {
+                Button {
+                    Haptics.light()
+                    appState.closeWorkBeside()
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .scaledFont(.system(.body, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(AppLocalization.string("Back"))
+                .accessibilityHint(AppLocalization.string("Goes back to the work list."))
+                .accessibilityIdentifier("workBeside.back")
+            }
             if let dashboardBadge {
                 CombinedDashboardBadge.Mark(badge: dashboardBadge, size: 16)
                     .accessibilityHidden(true)
@@ -145,7 +166,19 @@ private struct V2BesideChatPaneHeader: View {
                 )
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            if let windowKey {
+            if inWorkPanel {
+                Button {
+                    Haptics.selection()
+                    appState.openWorkBesideInMainColumn()
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(AppLocalization.string("Open Chat"))
+                .accessibilityHint(AppLocalization.string("Opens this workstream's chat in place of the Bot Chat, with its cards and the full composer.", table: .chat))
+                .accessibilityIdentifier("workBeside.open")
+            } else if let windowKey {
                 Button {
                     Haptics.selection()
                     if appState.openWindowChatInMainWindow(windowKey) {
@@ -165,7 +198,7 @@ private struct V2BesideChatPaneHeader: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.conduitAccent)
-        .padding(.leading, 16)
+        .padding(.leading, inWorkPanel ? 4 : 16)
         .padding(.trailing, 8)
         .frame(height: 52)
     }
