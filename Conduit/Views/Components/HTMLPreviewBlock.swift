@@ -638,12 +638,14 @@ enum HTMLPreviewPage {
 
     /// The page fits the phone's width, follows the app's light or dark
     /// look, and sits on the message with no margin or background of its
-    /// own unless the file sets them.
+    /// own unless the file sets them. GenUI boards read Hermes Desktop's
+    /// names for the same colors (`--ui-accent` and the rest,
+    /// hermes-genui#105), so those point at ours too.
     private static func themePrelude(_ theme: HTMLPreviewTheme, presentation: Presentation) -> String {
         let scheme = theme.light ? "light" : "dark"
         let background = presentation == .inline ? "transparent" : (theme.light ? "#ffffff" : "#000000")
         return """
-        <meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:\(scheme);--foreground:\(theme.foreground);--muted-foreground:\(theme.mutedForeground);--accent:\(theme.accent);--border:\(theme.border);--card:\(theme.card)}html,body{margin:0;padding:0;background:\(background);color:var(--foreground);font-family:-apple-system,BlinkMacSystemFont,sans-serif;-webkit-text-size-adjust:100%}</style>
+        <meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:\(scheme);--foreground:\(theme.foreground);--muted-foreground:\(theme.mutedForeground);--accent:\(theme.accent);--border:\(theme.border);--card:\(theme.card);--ui-text-tertiary:var(--muted-foreground);--ui-accent:var(--accent);--ui-stroke-tertiary:var(--border);--ui-bg-card:var(--card)}html,body{margin:0;padding:0;background:\(background);color:var(--foreground);font-family:-apple-system,BlinkMacSystemFont,sans-serif;-webkit-text-size-adjust:100%}</style>
         """
     }
 
