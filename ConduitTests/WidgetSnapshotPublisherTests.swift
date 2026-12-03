@@ -147,14 +147,19 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
                       WidgetConversationChoice(
                           reference: WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil,
                                                                  sessionID: "nova-chat", isUnverified: true),
-                          title: "Bot Chat", isPinned: false, recency: 4)],
+                          title: "Bot Chat", isPinned: false, recency: 4),
+                      // Or by the id it runs under.
+                      WidgetConversationChoice(
+                          reference: WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil,
+                                                                 sessionID: "nova-live", isUnverified: true),
+                          title: "Bot Chat", isPinned: false, recency: 3)],
             recency: 5
         )
         func profile(_ name: String) -> BotProfile {
             BotProfile(
                 name: name, botTitle: nil, displayName: "", profileDescription: "", model: nil, provider: nil,
                 hasAvatar: false, isPinned: false, isHiddenByMeta: true, appearanceColor: nil,
-                canonicalSession: BotCanonicalSession(id: "nova-chat", resolvedID: nil, lastActive: 9, preview: nil),
+                canonicalSession: BotCanonicalSession(id: "nova-chat", resolvedID: "nova-live", lastActive: 9, preview: nil),
                 lastActive: nil
             )
         }

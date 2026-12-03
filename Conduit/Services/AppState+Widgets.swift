@@ -183,7 +183,7 @@ extension AppState {
             if unreadProfiles.contains(profile), let before {
                 // A choice stored before the roster came is a plain chat even
                 // when it was a Bot Chat: its id tells it apart.
-                let hiddenChats = Set(hiddenBots.compactMap { $0.canonicalSession?.id })
+                let hiddenChats = Set(hiddenBots.flatMap { [$0.canonicalSession?.id, $0.canonicalSession?.resolvedID].compactMap { $0 } })
                 let choices = before.choices.filter {
                     offersLastChat(botName: $0.reference.botName, hiddenBots: hiddenNames)
                         && !hiddenChats.contains($0.reference.sessionID)
