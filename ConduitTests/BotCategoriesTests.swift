@@ -126,6 +126,51 @@ final class BotCategoriesTests: XCTestCase {
         XCTAssertEqual(log.writes.map(\.1), [nil, nil])
     }
 
+    /// Edit Bot's Category goes through the one category write, as Bots
+    /// Home files a bot: a change writes it, no change writes nothing, and a
+    /// write that fails says so (#3433, #3444).
+    func testEditBotWritesTheCategoryThroughTheCategoryWrite() async throws {
+        let suite = "BotCategoriesTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: ChatResumeLifecycleOperations(botRoster: { _ in throw CancellationError() })
+        )
+        appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://bots.example", ticket: "bots-test"),
+            profile: "default"
+        )
+        appState.isConnected = true
+        let log = WriteLog()
+        var succeeds = true
+        appState.botCategoryWriterForTesting = { name, tag in
+            log.writes.append((name, tag?.name))
+            return succeeds
+        }
+        let filed = bot("a", category: BotCategoryTag(id: "sec-w", name: "Work"))
+        var draft = BotEditorDraft()
+        draft.category = "Clients"
+        let changed = await appState.updateBot(filed, draft: draft, loadedDetails: nil)
+        XCTAssertEqual(changed, .saved(warning: nil))
+        XCTAssertEqual(log.writes.map(\.0), ["a"])
+        XCTAssertEqual(log.writes.map(\.1), ["Clients"])
+
+        log.writes = []
+        draft.category = "Work"
+        let unchanged = await appState.updateBot(filed, draft: draft, loadedDetails: nil)
+        XCTAssertEqual(unchanged, .saved(warning: nil))
+        XCTAssertTrue(log.writes.isEmpty, "the same category writes nothing")
+
+        succeeds = false
+        draft.category = nil
+        let failed = await appState.updateBot(filed, draft: draft, loadedDetails: nil)
+        XCTAssertEqual(log.writes.map(\.1), [nil], "taken out of its category")
+        XCTAssertEqual(failed, .saved(warning: AppLocalization.string("Could not update \(filed.displayLabel).")))
+    }
+
     /// A folded heading stays folded under its new name; a merge into a
     /// folded name lists it once; a change of case alone keeps it (#3433).
     func testARenameRefoldsTheHeading() {

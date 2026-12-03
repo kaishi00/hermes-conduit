@@ -193,6 +193,13 @@ struct V2PulsePage: View {
     @State private var actingCard: Int?
     @State private var finishingCards: Set<Int> = []
     @State private var showsCleared = false
+    /// The filter picked (`PulseFilter.key`); All each visit, so a filter
+    /// never hides a new card (desktop issue 1060).
+    @State private var pulseFilter: String?
+    /// The page's width: from `PulseColumns.minWidth` in a regular-width
+    /// window, the cards go in columns across it.
+    @State private var pageWidth: CGFloat = 0
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// Handled briefs opened again from their folded row.
     @State private var expandedBriefs: Set<Int> = []
     /// The cards unseen when the page opened: they read as new while it's up.
@@ -209,6 +216,11 @@ struct V2PulsePage: View {
     /// Do it opened their chat but Pulse wasn't told; kept across refreshes
     /// until the card is done.
     @State private var untoldCards: Set<Int> = []
+    /// When Do it was last tapped here and Pulse took it: kept across reads,
+    /// so the card shows In progress from the tap even when a read began
+    /// before it, or the plugin doesn't say (before 0.222.6). Kept with the
+    /// card's `createdAt` then: a card back as new no longer takes it.
+    @State private var tappedHere: [Int: (at: Date, createdAt: Date?)] = [:]
     /// Suggestions Add or Undo was tapped on: they stay where they are while
     /// the page is up, to show how it went.
     @State private var keptCards: Set<Int> = []
@@ -339,8 +351,10 @@ struct V2PulsePage: View {
             showsCleared = false
             expandedBriefs = []
             newCards = nil
+            pulseFilter = nil
             undo = nil
             untoldCards = []
+            tappedHere = [:]
         }
         .onChange(of: appState.pulseOpenRequest) { _, request in
             // Only the page on screen: one covered by a chat leaves it to the one pushed over it.
@@ -467,6 +481,11 @@ struct V2PulsePage: View {
         if let page {
             if page.cards.isEmpty {
                 VStack(spacing: 12) {
+                    if let trouble = page.trouble {
+                        troubleBanner(trouble)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                    }
                     if page.quietNow != nil {
                         quietBanner(page)
                             .padding(.horizontal, 16)
@@ -509,63 +528,110 @@ struct V2PulsePage: View {
 
     private func cardList(_ page: PulseFeedPage) -> some View {
         let layout = PulseLayout(cards: page.cards, keeping: keptCards.union(focusedCard.map { [$0] } ?? []))
-        let fresh = layout.open.filter { newCards?.contains($0.id) == true }
-        let earlier = layout.open.filter { newCards?.contains($0.id) != true }
+        let filters = PulseFilter.filters(layout)
+        // A filter whose last card went falls back to All.
+        let picked = filters.contains { $0.key == pulseFilter } ? pulseFilter : nil
+        let shows = { (card: PulseCard) in picked == nil || PulseFilter.of(card).key == picked }
+        let briefs = layout.briefs.filter { shows($0.card) }
+        let fresh = layout.open.filter { newCards?.contains($0.id) == true && shows($0) }
+        let earlier = layout.open.filter { newCards?.contains($0.id) != true && shows($0) }
         // A brief's new cards count too, though they show in its block; one
         // that brought none counts as one.
         let freshInBriefs = layout.briefs.flatMap { $0.isSummary ? [$0.card] : $0.items }
             .filter { !$0.isCleared && newCards?.contains($0.id) == true }
+        // Under a filter, only the new cards it shows (a brief's when Morning brief is picked).
+        let newCount = picked == nil ? layout.open.filter { newCards?.contains($0.id) == true }.count + freshInBriefs.count
+            : fresh.count + (briefs.isEmpty ? 0 : freshInBriefs.count)
+        let wide = sizeClass == .regular && pageWidth >= PulseColumns.minWidth
         return ScrollViewReader { proxy in
-            List {
-                Group {
-                    if page.quietNow != nil { quietBanner(page).pulseRow() }
-                    summary(layout, new: fresh.count + freshInBriefs.count).pulseRow()
-                    if let learnedNote {
-                        Label {
-                            Text(verbatim: learnedNote)
-                        } icon: {
-                            Image(systemName: "sparkles")
+            Group {
+                if wide {
+                    // A wide window (desktop issue 1060): the brief in a
+                    // column, the cards in two columns beside it, or three
+                    // without it. A ScrollView, so Not now is a long press.
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            topRows(page, layout, new: newCount, filters: filters, picked: picked)
+                            HStack(alignment: .top, spacing: 16) {
+                                if !briefs.isEmpty {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        ForEach(briefs) { brief in
+                                            VStack(alignment: .leading, spacing: 0) { briefRows(brief, wide: true) }
+                                        }
+                                    }
+                                    .containerRelativeFrame(.horizontal) { width, _ in max(0, (width - 32 - 32) / 3) }
+                                }
+                                VStack(alignment: .leading, spacing: 12) {
+                                    let columns = briefs.isEmpty ? 3 : 2
+                                    if !fresh.isEmpty {
+                                        sectionHeading(AppLocalization.string("New"))
+                                        cardColumns(fresh, count: columns)
+                                    }
+                                    if !earlier.isEmpty {
+                                        if !fresh.isEmpty {
+                                            sectionHeading(AppLocalization.string("Earlier", table: .pulse))
+                                        }
+                                        cardColumns(earlier, count: columns)
+                                    }
+                                    if picked == nil, layout.clearedCount > 0 {
+                                        clearedToggle(count: layout.clearedCount)
+                                        if showsCleared {
+                                            ForEach(layout.clearedBriefs) { brief in
+                                                VStack(alignment: .leading, spacing: 0) { briefRows(brief, wide: true) }
+                                            }
+                                            cardColumns(layout.cleared, count: columns)
+                                        }
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                            }
                         }
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                        .pulseRow()
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
                     }
-                    if let errorMessage {
-                        Text(verbatim: errorMessage)
-                            .scaledFont(.footnote)
-                            .foregroundStyle(.red)
-                            .padding(.horizontal, 4)
-                            .pulseRow()
-                    }
-                    ForEach(layout.briefs) { brief in
-                        briefRows(brief)
-                    }
-                    if !fresh.isEmpty {
-                        sectionHeading(AppLocalization.string("New"))
-                        ForEach(fresh) { card in listedCard(card) }
-                    }
-                    if !earlier.isEmpty {
-                        if !fresh.isEmpty || !layout.briefs.isEmpty {
-                            sectionHeading(AppLocalization.string("Earlier", table: .pulse))
-                        }
-                        ForEach(earlier) { card in listedCard(card) }
-                    }
-                    if layout.clearedCount > 0 {
-                        clearedToggle(count: layout.clearedCount)
-                        if showsCleared {
-                            ForEach(layout.clearedBriefs) { brief in
+                    .scrollContentBackground(.hidden)
+                } else {
+                    List {
+                        Group {
+                            topRows(page, layout, new: newCount, filters: filters, picked: picked)
+                            ForEach(briefs) { brief in
                                 briefRows(brief)
                             }
-                            ForEach(layout.cleared) { card in listedCard(card) }
+                            if !fresh.isEmpty {
+                                sectionHeading(AppLocalization.string("New"))
+                                ForEach(fresh) { card in listedCard(card) }
+                            }
+                            if !earlier.isEmpty {
+                                if !fresh.isEmpty || !briefs.isEmpty {
+                                    sectionHeading(AppLocalization.string("Earlier", table: .pulse))
+                                }
+                                ForEach(earlier) { card in listedCard(card) }
+                            }
+                            if picked == nil, layout.clearedCount > 0 {
+                                clearedToggle(count: layout.clearedCount)
+                                if showsCleared {
+                                    ForEach(layout.clearedBriefs) { brief in
+                                        briefRows(brief)
+                                    }
+                                    ForEach(layout.cleared) { card in listedCard(card) }
+                                }
+                            }
                         }
                     }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+            // A filter whose last card went is cleared, so a card under it
+            // coming back later doesn't pick it again and hide the rest.
+            .onChange(of: picked == nil && pulseFilter != nil) { _, gone in
+                if gone { pulseFilter = nil }
+            }
             .onChange(of: focusedCard) { _, card in
                 guard let card else { return }
+                // A card a mark points at shows whatever the filter.
+                pulseFilter = nil
                 withAnimation { proxy.scrollTo(card, anchor: .top) }
                 // Once the scroll has brought the card into the list.
                 Task {
@@ -582,6 +648,93 @@ struct V2PulsePage: View {
                     guard focusedCard == card else { return }
                     voiceOverCard = card
                 }
+            }
+        }
+    }
+
+    /// What sits over the cards: the quiet banner, how many are new, the
+    /// filters, and any note.
+    @ViewBuilder private func topRows(_ page: PulseFeedPage, _ layout: PulseLayout, new count: Int,
+                                      filters: [PulseFilter], picked: String?) -> some View {
+        if let trouble = page.trouble { troubleBanner(trouble).pulseRow() }
+        if page.quietNow != nil { quietBanner(page).pulseRow() }
+        summary(layout, new: count).pulseRow()
+        if !filters.isEmpty { filterRow(filters, picked: picked).pulseRow() }
+        if let learnedNote {
+            Label {
+                Text(verbatim: learnedNote)
+            } icon: {
+                Image(systemName: "sparkles")
+            }
+            .scaledFont(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+            .pulseRow()
+        }
+        if let errorMessage {
+            Text(verbatim: errorMessage)
+                .scaledFont(.footnote)
+                .foregroundStyle(.red)
+                .padding(.horizontal, 4)
+                .pulseRow()
+        }
+    }
+
+    /// Pulse's filters (desktop issue 1060): All, then each heading with its
+    /// count, a status card's Warning and Failing in their colours.
+    private func filterRow(_ filters: [PulseFilter], picked: String?) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                filterChip(AppLocalization.string("All"), count: filters.reduce(0) { $0 + $1.count }, on: picked == nil, tone: nil) {
+                    pulseFilter = nil
+                }
+                ForEach(filters) { filter in
+                    filterChip(filter.title, count: filter.count, on: picked == filter.key, tone: filter.tone) {
+                        pulseFilter = filter.key
+                    }
+                }
+            }
+            .padding(3)
+            .background(Capsule().fill(.thinMaterial))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        }
+        .scrollClipDisabled()
+        .accessibilityIdentifier("pulse.filters")
+    }
+
+    private func filterChip(_ title: String, count: Int, on: Bool, tone: PulseLook.State?, pick: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.light()
+            pick()
+        } label: {
+            HStack(spacing: 5) {
+                Text(verbatim: title)
+                    .scaledFont(.footnote.weight(.semibold))
+                    .foregroundStyle(tone == .warn ? Color.orange : tone == .fail ? Color.red : Color.primary)
+                Text(verbatim: "\(count)")
+                    .scaledFont(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(Capsule().fill(on ? Color.conduitAccent.opacity(0.22) : Color.clear))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Cards in columns on a wide window, each into the shortest column so
+    /// far; Not now on a long press, as a ScrollView has no swipe.
+    private func cardColumns(_ cards: [PulseCard], count: Int) -> some View {
+        PulseColumnsLayout(count: count, spacing: 16) {
+            ForEach(cards) { card in
+                cardView(card)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityFocused($voiceOverCard, equals: card.id)
+                    .id(card.id)
+                    .contextMenu { notNowButton(card) }
+                    .layoutValue(key: PulseCardKey.self, value: card.id)
             }
         }
     }
@@ -700,12 +853,36 @@ struct V2PulsePage: View {
         )
     }
 
+    /// Pulse's turns keep failing (plugin 0.225.0), in the plugin's own
+    /// words: on Eric's host every turn failed for three days and the screen
+    /// just stopped getting reports and briefs (2026-12-03).
+    private func troubleBanner(_ trouble: String) -> some View {
+        Label {
+            Text(verbatim: trouble)
+                .scaledFont(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.thinMaterial))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("pulse.trouble")
+    }
+
     // MARK: Morning brief
 
     /// A morning brief and the cards it brought, as one block, or folded to
     /// one row that opens it again: once the user folds it, or once
     /// everything in it is handled (`PulseLayout.Brief.isFolded`).
-    @ViewBuilder private func briefRows(_ brief: PulseLayout.Brief) -> some View {
+    @ViewBuilder private func briefRows(_ brief: PulseLayout.Brief, wide: Bool = false) -> some View {
         // Open when a Pulse mark pointed at it or one of its cards, even before focus() could expand it.
         if brief.isFolded(folded: appState.readingPulseRuntime({ appState.pulseBriefFold(brief.id) }),
                           opened: expandedBriefs.contains(brief.id), focused: focusedCard) {
@@ -721,8 +898,7 @@ struct V2PulsePage: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityFocused($voiceOverCard, equals: item.id)
                     .id(item.id)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) { notNowButton(item) }
-                    .macSwipeActionsMenu { notNowButton(item) }
+                    .pulseNotNow(wide: wide) { notNowButton(item) }
                     .pulseRow(top: 0, bottom: index == brief.items.count - 1 ? 6 : 0)
             }
         }
@@ -843,10 +1019,13 @@ struct V2PulsePage: View {
                 }
                 lookBody(card)
                 sourceLink(card)
+                inProgressLabel(card)
                 whyNote(card)
                 actionRow(card)
             }
         }
+        // One in progress after Do it steps back, as a card does.
+        .opacity(card.isInProgress ? 0.7 : 1)
         .padding(.horizontal, 16)
         .padding(.top, 0)
         .padding(.bottom, last ? 12 : 4)
@@ -1005,6 +1184,7 @@ struct V2PulsePage: View {
         undoCard = nil
         keptCards = []
         newCards = nil
+        pulseFilter = nil
         focusedCard = nil
         voiceOverCard = nil
         undo = nil  // an undo belongs to the visit that made it
@@ -1044,6 +1224,16 @@ struct V2PulsePage: View {
         actingCard == card.id || finishingCards.contains(card.id) || ratingCards.contains(card.id)
     }
 
+    /// Do it was tapped and it isn't done yet (notifier issue 1234).
+    @ViewBuilder private func inProgressLabel(_ card: PulseCard) -> some View {
+        if let text = card.inProgressText() {
+            Label(text, systemImage: "hourglass")
+                .scaledFont(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     @ViewBuilder private func cardView(_ card: PulseCard) -> some View {
         // A card drawn from its pick (0.150.0) gets the Pulse frame: a short
         // headline, the drawing, and its actions as a bar along the bottom.
@@ -1080,6 +1270,7 @@ struct V2PulsePage: View {
             }
             sourceLink(card)
             whyNote(card)
+            inProgressLabel(card)
             actionRow(card)
             // Put away by Wrong time, its cleared label says so already, unless it got done meanwhile.
             if card.rating == "down", let reason = PulseDownReason(rawValue: card.reason),
@@ -1100,8 +1291,8 @@ struct V2PulsePage: View {
                 .strokeBorder(focusedCard == card.id ? Color.conduitAccent.opacity(0.8) : Color.white.opacity(0.14),
                               lineWidth: focusedCard == card.id ? 1.5 : 1)
         )
-        // A cleared card steps back.
-        .opacity(card.isCleared ? 0.7 : 1)
+        // A cleared card steps back, and one in progress after Do it.
+        .opacity(card.isCleared || card.isInProgress ? 0.7 : 1)
     }
 
     /// The Pulse frame (design D): what it's about and when, the pick's
@@ -1135,6 +1326,7 @@ struct V2PulsePage: View {
                     }
                     sourceLink(card)
                     whyNote(card)
+                    inProgressLabel(card)
                     if card.isCleared {
                         HStack(spacing: 8) {
                             clearedLabel(card)
@@ -1180,7 +1372,7 @@ struct V2PulsePage: View {
                               : PulseLookStyle.washes(look.body) ? style.tint.opacity(0.45) : Color.white.opacity(0.14),
                               lineWidth: focusedCard == card.id ? 1.5 : 1)
         )
-        .opacity(card.isCleared ? 0.7 : 1)
+        .opacity(card.isCleared || card.isInProgress ? 0.7 : 1)
     }
 
     /// The pick's headline in bold and its one more sentence under it (the
@@ -1818,7 +2010,16 @@ struct V2PulsePage: View {
             if tells {
                 do {
                     try await client.acted(card: card.id, chat: chat)
+                    guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.remove(card.id)
+                    // Never before the card came up on the host's clock, which may run ahead.
+                    let tapped = max(Date(), card.createdAt ?? .distantPast)
+                    tappedHere[card.id] = (tapped, card.createdAt)
+                    if let index = page?.cards.firstIndex(where: { $0.id == card.id }), let shown = page?.cards[index] {
+                        withAnimation(ConduitMotion.ease(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
+                            page?.cards[index] = shown.withTapHere(tapped)
+                        }
+                    }
                 } catch {
                     guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.insert(card.id)
@@ -1920,7 +2121,12 @@ struct V2PulsePage: View {
         do {
             let loaded = try await client.feed(proposals: appState.pulseSuggests, looks: appState.pulseLooks)
             guard appState.pulseDashboardID == dashboard else { return }
-            page = loaded
+            var shown = loaded
+            shown.cards = loaded.cards.map { card in
+                guard let tap = tappedHere[card.id], tap.createdAt == card.createdAt else { return card }
+                return card.withTapHere(tap.at)
+            }
+            page = shown
             if newCards == nil, isOnScreen(in: visit) {
                 newCards = Set(loaded.cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
             }
@@ -2233,6 +2439,18 @@ enum PulseTopicTint {
 }
 
 private extension View {
+    /// Not now: a swipe in the list (a right click on a Mac), a long press
+    /// in a wide window's columns, which have no swipe.
+    @ViewBuilder
+    func pulseNotNow<Menu: View>(wide: Bool, @ViewBuilder _ menu: () -> Menu) -> some View {
+        if wide {
+            contextMenu { menu() }
+        } else {
+            swipeActions(edge: .trailing, allowsFullSwipe: true) { menu() }
+                .macSwipeActionsMenu { menu() }
+        }
+    }
+
     /// A Pulse screen row: no list chrome, the cards' own spacing.
     func pulseRow(top: CGFloat = 6, bottom: CGFloat = 6) -> some View {
         listRowBackground(Color.clear)
@@ -2771,6 +2989,65 @@ struct PulseBarRow: Layout {
             subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
                           proposal: ProposedViewSize(width: width, height: bounds.height))
             x += width
+        }
+    }
+}
+
+/// A card's id, for `PulseColumnsLayout` to keep each card's column.
+private struct PulseCardKey: LayoutValueKey {
+    static let defaultValue = 0
+}
+
+/// Pulse's cards in columns on a wide window (desktop issue 1060), each in
+/// its order into the shortest column so far (`PulseColumns.pack`). Where
+/// each goes is settled when the cards or the width change, so opening a
+/// card's Why? never moves the cards after it.
+struct PulseColumnsLayout: Layout {
+    var count: Int
+    var spacing: CGFloat
+
+    struct Cache {
+        var ids: [Int] = []
+        var width: CGFloat = -1
+        var count = 0
+        var columns: [Int] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {}
+
+    private func columnWidth(_ width: CGFloat) -> CGFloat {
+        max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(max(1, count)))
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews, _ cache: inout Cache) -> (columns: [Int], heights: [CGFloat]) {
+        let column = columnWidth(width)
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }
+        let ids = subviews.map { $0[PulseCardKey.self] }
+        if cache.ids != ids || cache.count != count || abs(cache.width - width) > 0.5 || cache.columns.count != subviews.count {
+            cache = Cache(ids: ids, width: width, count: count, columns: PulseColumns.pack(heights, count: count, spacing: spacing))
+        }
+        // Never past the last column, whatever the cache held.
+        return (cache.columns.map { min($0, max(1, count) - 1) }, heights)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let width = proposal.width ?? 600
+        let (columns, heights) = arrange(width, subviews, &cache)
+        var used = Array(repeating: CGFloat(0), count: max(1, count))
+        for (index, column) in columns.enumerated() { used[column] += heights[index] + spacing }
+        return CGSize(width: width, height: max(0, (used.max() ?? 0) - spacing))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let (columns, heights) = arrange(bounds.width, subviews, &cache)
+        let column = columnWidth(bounds.width)
+        var y = Array(repeating: bounds.minY, count: max(1, count))
+        for index in subviews.indices {
+            let at = columns[index]
+            subviews[index].place(at: CGPoint(x: bounds.minX + CGFloat(at) * (column + spacing), y: y[at]),
+                                  anchor: .topLeading, proposal: ProposedViewSize(width: column, height: heights[index]))
+            y[at] += heights[index] + spacing
         }
     }
 }

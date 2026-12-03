@@ -120,6 +120,9 @@ struct BotEditorSheet: View {
                 }
                 categorySection
                 personalitySection
+                if let bot = editedBot {
+                    BotDefaultFolderCard(profile: bot.name, botName: bot.displayLabel)
+                }
                 workSection
                 pluginSection
                 advancedSection

@@ -49,17 +49,20 @@ struct HermesUpdateSection: View {
                 .conduitGlassControl(cornerRadius: 16, tint: Color.conduitAccent.opacity(0.14))
                 .accessibilityIdentifier("settings.hermes.update")
             }
-            Button {
-                appState.checkHermesUpdate(force: true)
-            } label: {
-                Label(AppLocalization.string("Check for Updates"), systemImage: "arrow.clockwise")
-                    .frame(maxWidth: .infinity).padding(.vertical, 6).frame(minHeight: 44)
+            // Updated outside the dashboard: there's nothing to check or run from here.
+            if !updatedElsewhere {
+                Button {
+                    appState.checkHermesUpdate(force: true)
+                } label: {
+                    Label(AppLocalization.string("Check for Updates"), systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity).padding(.vertical, 6).frame(minHeight: 44)
+                }
+                .disabled(!appState.canUpdateHermes)
+                .conduitGlassControl(cornerRadius: 16, tint: .conduitAura.opacity(0.12))
+                .accessibilityIdentifier("settings.hermes.check")
+                Text(AppLocalization.string("Update Hermes runs hermes update on your host. Hermes restarts on the new version, and Conduit reconnects when it's back.", table: .connection))
+                    .scaledFont(.footnote).foregroundStyle(.secondary)
             }
-            .disabled(!appState.canUpdateHermes)
-            .conduitGlassControl(cornerRadius: 16, tint: .conduitAura.opacity(0.12))
-            .accessibilityIdentifier("settings.hermes.check")
-            Text(AppLocalization.string("Update Hermes runs hermes update on your host. Hermes restarts on the new version, and Conduit reconnects when it's back.", table: .connection))
-                .scaledFont(.footnote).foregroundStyle(.secondary)
         }
         .confirmationDialog(AppLocalization.string("Update Hermes on your host?", table: .connection), isPresented: $confirming, titleVisibility: .visible) {
             Button(AppLocalization.string("Update Hermes", table: .connection)) { appState.updateHermes() }
@@ -90,6 +93,8 @@ struct HermesUpdateSection: View {
         }
     }
 
+    private var updatedElsewhere: Bool { state.updatedElsewhere(lastCheck: lastCheck) }
+
     private var confirmMessage: String {
         var lines = [AppLocalization.string("Hermes pulls the new version and restarts. Chats and messaging channels pause until it's back.", table: .connection)]
         if case .checked(let check) = state, let release = check.rollbackTo {
@@ -106,7 +111,17 @@ struct HermesUpdateSection: View {
         case .checking:
             progressRow(AppLocalization.string("Checking for updates…", table: .connection), detail: nil)
         case .checked(let check):
-            if check.canUpdateHere {
+            if case .container(let command, let example) = check.updatedElsewhere {
+                outcomeRow(AppLocalization.string("Updates are managed by the container", table: .connection),
+                           detail: example
+                               ? AppLocalization.string("Update the container where it runs, for example with Docker Compose:", table: .connection)
+                               : AppLocalization.string("Pull the new image, then restart the container where it runs:", table: .connection),
+                           command: command, copyable: true, symbol: "info.circle", tint: .secondary)
+            } else if check.updatedElsewhere == .build {
+                outcomeRow(AppLocalization.string("This build doesn't get updates", table: .connection),
+                           detail: AppLocalization.string("Ask whoever made it for a new build.", table: .connection),
+                           symbol: "info.circle", tint: .secondary)
+            } else if check.canUpdateHere {
                 outcomeRow(Self.availableTitle(check), detail: nil, symbol: "arrow.down.circle.fill", tint: .conduitAccent)
             } else if check.updateAvailable {
                 // An install this dashboard can't update in place.
@@ -156,7 +171,7 @@ struct HermesUpdateSection: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func outcomeRow(_ title: String, detail: String?, command: String? = nil, symbol: String, tint: Color) -> some View {
+    private func outcomeRow(_ title: String, detail: String?, command: String? = nil, copyable: Bool = false, symbol: String, tint: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
@@ -165,9 +180,17 @@ struct HermesUpdateSection: View {
                     Text(verbatim: detail).scaledFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let command, !command.isEmpty {
-                    Text(verbatim: command)
-                        .scaledFont(.caption.monospaced())
-                        .textSelection(.enabled)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(verbatim: command)
+                            .scaledFont(.caption.monospaced())
+                            .textSelection(.enabled)
+                        if copyable {
+                            Button(AppLocalization.string("Copy")) { UIPasteboard.general.string = command }
+                                .scaledFont(.caption.weight(.semibold))
+                                .buttonStyle(.borderless)
+                                .accessibilityIdentifier("settings.hermes.copyCommand")
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

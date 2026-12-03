@@ -547,6 +547,12 @@ extension GatewayRestartTests {
                      try saved("/3.png", session: "s1", at: 3), try saved("/4.png", session: "s1", at: 2)]
         XCTAssertEqual(ArtifactPinsClient.runs(mixed).map { $0.items.map(\.path) },
                        [["/1.png"], ["/2.pdf"], ["/3.png", "/4.png"]], "drawn in the order saved")
+        let kinds = [ArtifactSource(profile: "work", sessionIDs: [])]
+        XCTAssertEqual(ArtifactPinsClient.items(sources: kinds, saved: [mixed], filter: .images).map(\.path),
+                       ["/1.png", "/3.png", "/4.png"], "Images + Saved lists only the saved pictures")
+        XCTAssertEqual(ArtifactPinsClient.items(sources: kinds, saved: [mixed], filter: .files).map(\.path), ["/2.pdf"])
+        XCTAssertEqual(ArtifactPinsClient.items(sources: kinds, saved: [mixed], filter: .links).map(\.path), [],
+                       "none of the kind saved: the list says nothing matches")
         let chat = [ArtifactSource(profile: "work", sessionIDs: ["s1"])]
         XCTAssertEqual(ArtifactPinsClient.items(sources: chat, saved: [work]).map(\.path), ["/a.png"])
     }

@@ -1760,6 +1760,42 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.filter { $0.role == .system }.count, 3, "each start says where the answer will land")
     }
 
+    /// The /btw start flow records its chat before the start returns, so an
+    /// answer that comes first, after the chat left the screen, is saved for
+    /// that chat rather than drawn in the one shown (#3405, #3444).
+    func testASideAgentAnswerBeforeItsStartReturnsIsSavedForItsChat() async throws {
+        final class AppBox { weak var app: AppState? }
+        let box = AppBox()
+        let started = SideAgentRecorder()
+        var operations = ChatResumeLifecycleOperations()
+        operations.startSideAgent = { _, kind, sessionID, text in
+            started.calls.append((kind, sessionID, text))
+            guard let app = box.app else { return nil }
+            XCTAssertNotNil(app.sideAgentProfilesBySession[sessionID], "recorded before the start returns")
+            // The user opened another chat, and the answer came before the start's reply.
+            app.activeSessionId = "chat-b"
+            app.messages = []
+            app.handleStreamEvent(.sideAgentComplete(
+                sessionId: sessionID, kind: .btw, taskId: "btw_1", text: "Ship on Friday.", question: text
+            ))
+            return "btw_1"
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        box.app = harness.appState
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin, session("chat-b")]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/btw what did we decide?")
+
+        XCTAssertEqual(started.calls.map(\.sessionID), ["composer-origin"])
+        XCTAssertFalse(harness.appState.messages.contains { $0.content.contains("Ship on Friday.") },
+                       "the chat on screen doesn't show another chat's answer")
+        XCTAssertTrue(harness.appState.cachedLocalNoteRowsForTesting("composer-origin")
+            .contains { $0.content.contains("Ship on Friday.") }, "saved for the chat it was asked in")
+    }
+
     /// A gateway without the side-agent RPCs keeps the old slash path, and
     /// a command without text goes there too for its usage line.
     func testSideAgentCommandFallsBackToSlashExec() async throws {
@@ -2629,6 +2665,39 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(catalogReads, readsBefore + 1, "New skill commands reach the suggestions")
     }
 
+    func testHermesNewReloadSpellingRunsTheSameReloads() async throws {
+        let recorder = SlashCallRecorder()
+        var calls: [(Bool, Bool)] = []
+        var skills = 0
+        var operations = ChatResumeLifecycleOperations()
+        operations.executeSlash = { _, _, command in
+            recorder.recordSlashExec(command: command)
+            return .object([:])
+        }
+        operations.reloadMCP = { _, _, confirm, always in
+            calls.append((confirm, always))
+            return MCPReloadOutcome(needsConfirmation: false, message: nil)
+        }
+        operations.reloadSkills = { _, _ in
+            skills += 1
+            return "12 skill(s) available"
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/reload mcp now")
+        _ = await harness.appState.submitComposer(text: "/reload Skills")
+        _ = await harness.appState.submitComposer(text: "/reload")
+
+        XCTAssertEqual(calls.map(\.0), [true])
+        XCTAssertEqual(calls.map(\.1), [false])
+        XCTAssertEqual(skills, 1)
+        XCTAssertEqual(recorder.slashExecCount, 1, "Bare /reload is Hermes' own")
+    }
+
     func testReloadCommandsFallBackToSlashExecWithoutTheVerbs() async throws {
         let recorder = SlashCallRecorder()
         var operations = ChatResumeLifecycleOperations()
@@ -2636,8 +2705,15 @@ final class AppStateSessionCompressTests: XCTestCase {
             recorder.recordSlashExec(command: command)
             return .object([:])
         }
-        operations.reloadMCP = { _, _, _, _ in throw RpcError(code: -32601, message: "Method not found") }
-        operations.reloadSkills = { _, _ in throw RpcError(code: -32601, message: "Method not found") }
+        var nativeTries: [String] = []
+        operations.reloadMCP = { _, _, _, _ in
+            nativeTries.append("mcp")
+            throw RpcError(code: -32601, message: "Method not found")
+        }
+        operations.reloadSkills = { _, _ in
+            nativeTries.append("skills")
+            throw RpcError(code: -32601, message: "Method not found")
+        }
         let harness = makeHarness(lifecycleOperations: operations)
         installComposerClient(in: harness)
         let origin = session("composer-origin")
@@ -2646,8 +2722,15 @@ final class AppStateSessionCompressTests: XCTestCase {
 
         _ = await harness.appState.submitComposer(text: "/reload-mcp")
         _ = await harness.appState.submitComposer(text: "/reload-skills")
+        _ = await harness.appState.submitComposer(text: "/reload mcp")
+        _ = await harness.appState.submitComposer(text: "/reload skills")
 
-        XCTAssertEqual(recorder.slashExecCount, 2)
+        XCTAssertEqual(nativeTries, ["mcp", "skills", "mcp", "skills"], "Each spelling tries the RPC first")
+        XCTAssertEqual(
+            recorder.slashExecCommands,
+            ["reload-mcp", "reload-skills", "reload mcp", "reload skills"],
+            "Then falls back to slash.exec as typed"
+        )
     }
 
     func testRefusedCommandShowsHermesHintNotAFailure() async throws {

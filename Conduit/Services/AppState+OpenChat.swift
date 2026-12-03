@@ -461,7 +461,7 @@ extension AppState {
            errorMessage == nil || errorMessageWrites == writes {
             showChatOpenFailure(AppLocalization.string(
                 "Could not open \(bot.displayLabel)'s Bot Chat."
-            ))
+            ), sessionIDs: [resumeID, registryID])
         }
         return outcome == .opened
     }
@@ -1388,9 +1388,20 @@ extension AppState {
     /// more. It's the open's word, not the chat's, so it stays across chat
     /// switches until a chat opens fine (issue 3317: it stayed red over
     /// every chat opened after, for as long as Conduit ran).
-    func showChatOpenFailure(_ message: String) {
+    func showChatOpenFailure(
+        _ message: String,
+        sessionIDs: Set<String> = [],
+        file: StaticString = #fileID,
+        line: UInt = #line
+    ) {
+        // Which open failed, by where it said so: the text can't go in the
+        // timeline (it names the chat), and "an open failed" alone doesn't
+        // say what tried to open a chat on a plain return to the app.
+        let source = "\(file)".split(separator: "/").last.map(String.init) ?? "\(file)"
+        noteConnectionStep("\(ConnectionTimeline.chatOpenFailedLabel) (\(source):\(line))")
         errorMessage = message
         chatOpenFailureShown = message
+        chatOpenFailureSessionIDs = Set(sessionIDs.compactMap(ChatScrollIdentityNormalization.sessionID))
     }
 
     /// A chat opened fine (any chat, or the same one tried again): an open's
@@ -1399,10 +1410,29 @@ extension AppState {
     func clearChatOpenFailure() {
         guard let shown = chatOpenFailureShown else { return }
         chatOpenFailureShown = nil
+        chatOpenFailureSessionIDs = []
         if errorMessage == shown { errorMessage = nil }
         // A failure that landed while a room covered the chat waits behind
         // it; it goes too, or the room closing would bring it back.
         if chatErrorBehindRoom == shown { chatErrorBehindRoom = nil }
+    }
+
+    /// A chat's resume landed on screen by any way (an open, or the reload a
+    /// return to the app or a reconnect runs): a failure to open that same
+    /// chat is old news, whether it shows or a tapped push's route still
+    /// holds it for its end. Without this, a push's open that failed while
+    /// Conduit was still reconnecting said "Could not open …" over the chat
+    /// the return had just loaded, and kept saying it.
+    func noteChatLanded(sessionIDs landed: Set<String>) {
+        // Ids as the scroll identity keeps them, on both sides.
+        let sessionIDs = Set(landed.compactMap(ChatScrollIdentityNormalization.sessionID))
+        guard !sessionIDs.isEmpty else { return }
+        if let failure = notificationRouteFailure, !failure.sessionIDs.isDisjoint(with: sessionIDs) {
+            notificationRouteFailure = nil
+        }
+        if chatOpenFailureShown != nil, !chatOpenFailureSessionIDs.isDisjoint(with: sessionIDs) {
+            clearChatOpenFailure()
+        }
     }
 
     /// Whether saved rows end in a turn with no reply yet: the user's latest
@@ -1466,11 +1496,24 @@ extension AppState {
 
     /// The chat's screen left every tab by the user's own pop (Back, the
     /// edge swipe, Close beside the list): a move of theirs, so a route
-    /// waiting to retry stands down (issue 3610). Not while a route's
-    /// attempt is opening, which may close the chat for a room itself.
+    /// waiting to retry stands down (issue 3610), and so does an attempt
+    /// opening meanwhile (issue 3621). A route that closed a room's screen
+    /// itself marked that pop as its own (`routeClosesChatScreen`): it
+    /// passes once, uncounted.
     func noteChatScreenLeft() {
-        guard activeNotificationOpenAttemptID == nil, !NotificationRouteScope.running else { return }
+        if routeClosesChatScreen {
+            routeClosesChatScreen = false
+            return
+        }
+        guard !NotificationRouteScope.running else { return }
         chatNavigationGeneration &+= 1
+    }
+
+    /// The shell's room screen went with the room: a close of the route's
+    /// own pops it unless something stayed pushed, in which case no pop
+    /// will come to take the mark (issue 3621).
+    func settleRouteChatScreenClose(popped: Bool) {
+        if !popped { routeClosesChatScreen = false }
     }
 
     /// One open with no retry after it, so an `.unverified` failure says why
@@ -2100,6 +2143,9 @@ extension AppState {
         let message: String
         var transition: UInt64
         var roomEpoch: Int
+        /// The chat the route was opening: the push's ids, and the ones the
+        /// failed open named. That chat landing makes the words unsaid.
+        var sessionIDs: Set<String> = []
     }
 
     /// Another attempt is due: keep this attempt's words for the window's
@@ -2122,14 +2168,21 @@ extension AppState {
             earlier = before.roomWasShowing ? nil : before.chatError
         }
         if let failure = chatSyncErrorMessage, failure != earlier {
+            let openNamed = failure == chatOpenFailureShown ? chatOpenFailureSessionIDs : []
             notificationRouteFailure = NotificationRouteFailure(
                 target: target,
                 message: failure,
                 transition: transition,
-                roomEpoch: groupRoomEpoch
+                roomEpoch: groupRoomEpoch,
+                sessionIDs: openNamed.union(Self.notificationRouteChatIDs(target))
             )
         }
         chatSyncErrorMessage = earlier
+    }
+
+    /// The chat a push's route opens, by the ids the push names.
+    nonisolated static func notificationRouteChatIDs(_ target: ConduitNotificationTarget) -> Set<String> {
+        Set([target.sessionId, target.durableSessionID].compactMap(ChatScrollIdentityNormalization.sessionID))
     }
 
     /// A route's attempt for `target` began transition `generation`: the
@@ -2324,6 +2377,7 @@ extension AppState {
         // Behind a room too: it reaches the line when the room closes back
         // to the chat, still the open's failure.
         chatOpenFailureShown = failure.message
+        chatOpenFailureSessionIDs = failure.sessionIDs
     }
 
     /// The route ended somewhere that explained itself (`unverified`'s own

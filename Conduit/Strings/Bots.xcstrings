@@ -1231,88 +1231,6 @@
         }
       }
     },
-    "The backend and model Hermes makes pictures with, as in Capabilities > Tools." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Backend und Modell, mit dem Hermes Bilder erstellt, wie unter Fähigkeiten > Tools."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El backend y el modelo con los que Hermes crea imágenes, como en Capacidades > Herramientas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le backend et le modèle avec lesquels Hermes crée des images, comme dans Capacités > Outils."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Backend dan model yang dipakai Hermes untuk membuat gambar, seperti di Kemampuan > Alat."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il backend e il modello con cui Hermes crea immagini, come in Funzionalità > Strumenti."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes が画像を作るバックエンドとモデル（機能 > ツールと同じ）。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes가 그림을 만드는 백엔드와 모델입니다. 기능 > 도구와 같습니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Backend i model, którymi Hermes tworzy obrazy, jak w Możliwości > Narzędzia."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O backend e o modelo com que o Hermes cria imagens, como em Recursos > Ferramentas."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Бэкенд и модель, которыми Hermes создаёт изображения, как в «Возможности > Инструменты»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes’in resim yaptığı arka uç ve model, Yetenekler > Araçlar’daki gibi."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 生成图片所用的后端和模型，与“能力 > 工具”中相同。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 產生圖片所用的後端和模型，與「功能 > 工具」中相同。"
-          }
-        }
-      }
-    },
     "Tool steps between skill reviews" : {
       "localizations" : {
         "de" : {
@@ -5547,6 +5465,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將此機器人加入新房間。"
+          }
+        }
+      }
+    },
+    "All bots" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Bots"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos los bots"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les bots"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Semua bot"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutti i bot"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのボット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 봇"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wszystkie boty"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos os bots"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все боты"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm botlar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有机器人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有機器人"
           }
         }
       }
@@ -53214,7 +53214,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Все ваши боты на этом Hermes."
+            "value" : "Все ваши боты в этом Hermes."
           }
         },
         "tr" : {
@@ -53296,7 +53296,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Как у категории"
+            "value" : "По правилу категории"
           }
         },
         "tr" : {
@@ -53542,7 +53542,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось изменить, кто может это найти. Попробуйте ещё раз."
+            "value" : "Не удалось изменить, кто видит запись. Попробуйте ещё раз."
           }
         },
         "tr" : {
@@ -53624,7 +53624,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось прочитать каталог ботов."
+            "value" : "Не удалось прочитать справочник ботов."
           }
         },
         "tr" : {
@@ -54034,7 +54034,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Файла не было %@"
+            "value" : "Файл не найден %@"
           }
         },
         "tr" : {
@@ -54116,7 +54116,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Файл был на месте %@"
+            "value" : "Файл найден %@"
           }
         },
         "tr" : {
@@ -54280,7 +54280,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Находят: %@"
+            "value" : "Видят: %@"
           }
         },
         "tr" : {
@@ -54444,7 +54444,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Хранит"
+            "value" : "Справочник"
           }
         },
         "tr" : {
@@ -54526,7 +54526,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Документы, удостоверяющие личность"
+            "value" : "Удостоверения личности"
           }
         },
         "tr" : {
@@ -54854,7 +54854,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Мои боты"
+            "value" : "Все боты"
           }
         },
         "tr" : {
@@ -55018,7 +55018,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Пока ничего не зарегистрировано. %@ добавляет то, что у него есть, когда это может понадобиться другому боту."
+            "value" : "Записей пока нет. %@ сам добавит сюда то, что может пригодиться другим ботам."
           }
         },
         "tr" : {
@@ -55100,7 +55100,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Только бот, который это зарегистрировал, и вы."
+            "value" : "Только бот, создавший запись, и вы."
           }
         },
         "tr" : {
@@ -55182,7 +55182,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Удалить из каталога?"
+            "value" : "Удалить из справочника?"
           }
         },
         "tr" : {
@@ -55592,7 +55592,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эти боты могут найти это в каталоге. Найти — не значит получить содержимое: им всё равно нужно попросить."
+            "value" : "Эти боты увидят запись в справочнике. Содержимое они так не получат — его нужно попросить."
           }
         },
         "tr" : {
@@ -55674,7 +55674,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "То, что %@ указал в каталоге ботов как имеющееся у него, поддерживаемое или доступное, чтобы другие ваши боты знали, к кому обращаться. Только названия, краткие описания и места, никогда не содержимое."
+            "value" : "Здесь то, что %@ записал в справочник, чтобы другие боты знали, к кому обратиться. Только названия и короткие описания, само содержимое остаётся у бота."
           }
         },
         "tr" : {
@@ -55838,7 +55838,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваши боты регистрируют то, что у них есть, что они поддерживают или могут достать, чтобы другие знали, к кому обращаться. В каталоге только названия, краткие описания и места, никогда не содержимое, а найденная запись ничего боту не даёт: ему всё равно нужно попросить бота, у которого это есть. Бот может сделать свою запись более закрытой; открыть её можете только вы, здесь или в том, что хранит бот."
+            "value" : "Боты записывают сюда, что у них есть, чтобы другие знали, к кому обратиться. Само содержимое в справочнике не хранится: чтобы его получить, нужно попросить бота-владельца. Кто видит записи, вы задаёте для каждой категории. Бот может скрыть свою запись от части ботов, но показать её остальным можете только вы."
           }
         },
         "tr" : {
@@ -55920,7 +55920,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Другие ваши боты перестанут находить «%1$@». %2$@ сохранит это и сможет зарегистрировать снова."
+            "value" : "Другие боты перестанут видеть «%1$@» в справочнике. У бота %2$@ это останется, он сможет добавить запись снова."
           }
         },
         "tr" : {
@@ -55939,6 +55939,334 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的其他機器人將找不到「%1$@」。%2$@ 仍保留它，可以再次登記。"
+          }
+        }
+      }
+    },
+    "The backend and model Hermes makes pictures with, as in Skills & tools > Tools." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Backend und Modell, mit dem Hermes Bilder erstellt, wie unter Skills & Tools > Tools."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El backend y el modelo con los que Hermes crea imágenes, como en Habilidades y herramientas > Herramientas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le backend et le modèle avec lesquels Hermes crée des images, comme dans Compétences et outils > Outils."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backend dan model yang dipakai Hermes untuk membuat gambar, seperti di Skill & alat > Alat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il backend e il modello con cui Hermes crea immagini, come in Skill e strumenti > Strumenti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes が画像を作るバックエンドとモデル（スキルとツール > ツールと同じ）。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 그림을 만드는 백엔드와 모델입니다. 스킬 및 도구 > 도구와 같습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backend i model, którymi Hermes tworzy obrazy, jak w Umiejętności i narzędzia > Narzędzia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O backend e o modelo com que o Hermes cria imagens, como em Habilidades e ferramentas > Ferramentas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Бэкенд и модель, которыми Hermes создаёт изображения, как в «Навыки и инструменты > Инструменты»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes’in resim yaptığı arka uç ve model, Beceriler ve araçlar > Araçlar’daki gibi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 生成图片所用的后端和模型，与“技能与工具 > 工具”中相同。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 產生圖片所用的後端和模型，與「技能與工具 > 工具」中相同。"
+          }
+        }
+      }
+    },
+    "Waiting on you. Open Chat to answer." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet auf dich. Zum Antworten den Chat öffnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te está esperando. Abre el chat para responder."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous attend. Ouvrez le chat pour répondre."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menunggumu. Buka Chat untuk menjawab."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ti sta aspettando. Apri la chat per rispondere."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなたの対応を待っています。チャットを開いて回答してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답을 기다리고 있습니다. 채팅을 열어 답하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czeka na Ciebie. Otwórz czat, aby odpowiedzieć."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando por você. Abra o chat para responder."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ждёт вас. Откройте чат, чтобы ответить."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni bekliyor. Yanıtlamak için sohbeti aç."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等你。打开聊天来回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等你。打開聊天來回答。"
+          }
+        }
+      }
+    },
+    "Where Hermes runs" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wo Hermes läuft"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donde se ejecuta Hermes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Là où Hermes s’exécute"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tempat Hermes berjalan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dove gira Hermes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes の実行場所"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 실행되는 곳"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam, gdzie działa Hermes"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onde o Hermes é executado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Там, где запущен Hermes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes’in çalıştığı yer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 运行的位置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 執行的位置"
+          }
+        }
+      }
+    },
+    "%@’s new chats and workstreams work here unless you move a chat or a workstream is given a folder." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Chats und Arbeitsstränge von %@ arbeiten hier, außer du verschiebst einen Chat oder ein Arbeitsstrang bekommt einen Ordner."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los chats nuevos y las tareas de %@ trabajan aquí, salvo que muevas un chat o una tarea reciba una carpeta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nouvelles discussions et les tâches de %@ travaillent ici, sauf si vous déplacez une discussion ou qu’une tâche reçoit un dossier."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat baru dan alur kerja %@ bekerja di sini, kecuali kamu memindahkan chat atau alur kerja diberi folder."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nuove chat e i flussi di lavoro di %@ lavorano qui, a meno che tu non sposti una chat o a un flusso venga data una cartella."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の新しいチャットとワークストリームは、チャットを移動したりワークストリームにフォルダが指定されたりしない限り、ここで作業します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅을 옮기지 않고 작업 흐름에 폴더가 지정되지 않으면 %@의 새 채팅과 작업 흐름은 여기서 작업합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowe czaty i wątki pracy %@ działają tutaj, chyba że przeniesiesz czat albo wątek dostanie własny folder."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os novos chats e as frentes de trabalho de %@ trabalham aqui, a menos que você mova um chat ou uma frente receba uma pasta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новые чаты и рабочие потоки %@ работают здесь, если вы не перемещаете чат и потоку не дана своя папка."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sohbeti taşımadıkça ve bir iş akışına klasör verilmedikçe %@ yeni sohbetleri ve iş akışları burada çalışır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的新聊天和工作流在这里工作，除非你移动聊天或为工作流指定了文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的新聊天和工作流程在這裡工作，除非你移動聊天或為工作流程指定了資料夾。"
           }
         }
       }

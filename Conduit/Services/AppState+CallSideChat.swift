@@ -1,0 +1,86 @@
+//
+//  AppState+CallSideChat.swift
+//  Conduit
+//
+//  A live call started from a long chat runs its requests in a side chat
+//  (notifier issue 1247). A long chat compresses often, and a call joined
+//  to it paused each time, for a minute or more. The chat stays the call's
+//  home: the call is seeded from it, saved with it and carded in it, and
+//  at hang-up the host recaps the call there. Its requests run in a side
+//  chat the first one makes, as an unattached call's do (#1250), filed
+//  under the chat as one of the call's jobs. A short chat is joined as
+//  before.
+//
+
+import Foundation
+
+enum CallSideChat {
+    /// The plugin recaps a call to its chat when the save names the side
+    /// chat (notifier#1247). Without it the chat would never hear what the
+    /// call did, so the call joins the chat as before.
+    static let capability = "voice-side-chat-recap"
+    /// A chat this full is long: half of Hermes' default compression point
+    /// (half the model's window), so a call's requests can't push it over.
+    static let contextShare = 0.25
+    /// The most a call's start waits to learn whether the chat compressed.
+    static let usageWait: Duration = .milliseconds(1500)
+
+    /// Whether a chat is long enough for its calls to run in a side chat:
+    /// it has compressed (it keeps a running summary, and compresses again
+    /// as it grows), or its context is past `contextShare` of its window.
+    static func isLong(contextUsed: Int, contextMax: Int, compressions: Int?) -> Bool {
+        if let compressions, compressions > 0 { return true }
+        guard contextMax > 0, contextUsed > 0 else { return false }
+        return Double(contextUsed) >= Double(contextMax) * contextShare
+    }
+
+    /// Which calls from a chat may run in a side chat: a new one. A call
+    /// from Hermes answered in the chat joins it, since Hermes waits there
+    /// for what it asked.
+    static func applies(to source: PendingVoiceIntent.Source) -> Bool {
+        source != .hermesCall
+    }
+}
+
+extension AppState {
+    /// Whether a call starting from `thread`, the chat on screen, runs its
+    /// requests in a side chat. Read from the open chat's context ring,
+    /// else its compressions (the usage route, waited for briefly). A host
+    /// that can't recap the call keeps it in the chat.
+    func callWantsSideChat(_ thread: VoiceThreadTarget) async -> Bool {
+        guard isOpenChat(thread), case .reported(_, let capabilities) = notifierPlugin.state,
+              capabilities.contains(CallSideChat.capability) else { return false }
+        let runtime = chatRuntimeState
+        let used = runtime.contextIsBaseline ? 0 : runtime.contextUsed
+        if CallSideChat.isLong(contextUsed: used, contextMax: runtime.contextMax, compressions: nil) { return true }
+        let compressions: Int? = await withTaskGroup(of: Int?.self) { group in
+            group.addTask { @MainActor [weak self] in
+                guard let self, case .loaded(let usage)? = await self.loadOpenChatUsage() else { return nil }
+                return usage.compressions
+            }
+            group.addTask {
+                try? await Task.sleep(for: CallSideChat.usageWait)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        // Still the chat asked about: another chat opened meanwhile isn't it.
+        guard isOpenChat(thread) else { return false }
+        return CallSideChat.isLong(contextUsed: used, contextMax: runtime.contextMax, compressions: compressions)
+    }
+
+    /// The chat a new live call from `thread` attaches to: `thread`, or
+    /// none when the chat is long, with `thread` set as the call's home for
+    /// the attach that follows. A chat with a picture waiting (a screenshot
+    /// question's, a photo) keeps the call, so the picture goes with its
+    /// first request: a side chat's first request can't carry the chat's.
+    func liveCallAttachment(from thread: VoiceThreadTarget?, source: PendingVoiceIntent.Source) async -> VoiceThreadTarget? {
+        voiceBackgroundJobSupervisor.pendingSideChat = nil
+        guard let thread, CallSideChat.applies(to: source), pendingScreenshot(forThread: thread) == nil,
+              await callWantsSideChat(thread), pendingScreenshot(forThread: thread) == nil else { return thread }
+        voiceBackgroundJobSupervisor.pendingSideChat = thread
+        return nil
+    }
+}

@@ -674,4 +674,84 @@ final class WidgetSnapshotTests: XCTestCase {
         ] as [[String: Any]]] as [String: Any]]))
         XCTAssertEqual(UsageWidgetFeed.providers(from: [mixed]), [])
     }
+
+    func testTheBotsWidgetListsEachBotOfTheWorkspaceInUsePinnedFirst() throws {
+        // Issue 3666: one widget for every bot, rather than a launcher widget for each.
+        let here = UUID(), there = UUID()
+        func bot(_ name: String, _ label: String?, pinned: Bool = false, recency: Double) -> WidgetConversationChoice {
+            WidgetConversationChoice(
+                reference: WidgetConversationReference(kind: .bot, scopeProfile: name, botName: name, botLabel: label,
+                                                       sessionID: "bc-\(name)", isUnverified: false),
+                title: label ?? name, isPinned: pinned, recency: recency)
+        }
+        func chat(_ id: String, recency: Double) -> WidgetConversationChoice {
+            WidgetConversationChoice(
+                reference: WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil,
+                                                       sessionID: id, isUnverified: false),
+                title: id, isPinned: false, recency: recency)
+        }
+        // Thirty newer chats: every Bot Chat is still kept past the twenty.
+        let chats = (0..<30).map { chat("c\($0)", recency: 1_000 + Double($0)) }
+        let home = WidgetWorkspaceID(dashboardID: here, profile: "default")
+        let workspace = WidgetWorkspaceSnapshot(
+            id: home, dashboardLabel: "Home", profileLabel: "default", lastConversation: nil,
+            choices: chats + [bot("furina", "Furina", recency: 5), bot("tribbie", "Tribbie", pinned: true, recency: 1),
+                              bot("nahida", nil, recency: 9)],
+            recency: 1)
+        XCTAssertEqual(workspace.choices.filter { $0.reference.kind == .bot }.count, 3)
+        // Another dashboard's bots aren't this one's.
+        let far = WidgetWorkspaceSnapshot(
+            id: WidgetWorkspaceID(dashboardID: there, profile: "default"), dashboardLabel: "Far", profileLabel: "default",
+            lastConversation: nil, choices: [bot("raiden", "Raiden", recency: 99)], recency: 2)
+        // Another profile's older record on this dashboard still holds a bot
+        // deleted since: only the workspace in use is listed.
+        let stale = WidgetWorkspaceSnapshot(
+            id: WidgetWorkspaceID(dashboardID: here, profile: "work"), dashboardLabel: "Home", profileLabel: "work",
+            lastConversation: nil, choices: [bot("venti", "Venti", recency: 50), bot("furina", "Furina", recency: 60)],
+            recency: 0)
+        let snapshot = WidgetSnapshot(appLanguage: "en", currentWorkspaceID: home, workspaces: [workspace, far, stale])
+        let bots = WidgetBots.bots(in: snapshot)
+        XCTAssertEqual(bots.map(\.name), ["Tribbie", "nahida", "Furina"])
+        XCTAssertEqual(bots.map(\.profile), ["tribbie", "nahida", "furina"])
+        XCTAssertEqual(bots.first?.initial, "T")
+        let link = try XCTUnwrap(bots.first?.link)
+        let opened = try XCTUnwrap(WidgetLaunchLink(url: link))
+        XCTAssertEqual(opened.action, .resume)
+        XCTAssertEqual(opened.workspace, home)
+        XCTAssertEqual(opened.reference?.botName, "tribbie")
+        XCTAssertEqual(bots.map(\.recency), [1, 9, 5])
+        XCTAssertEqual(WidgetBots.bots(in: nil), [])
+        // With no workspace marked current, the latest one is listed.
+        let latest = WidgetSnapshot(appLanguage: "en", currentWorkspaceID: nil, workspaces: [stale, workspace])
+        XCTAssertEqual(WidgetBots.bots(in: latest).map(\.name), ["Tribbie", "nahida", "Furina"])
+    }
+
+    func testTheSnapshotKeepsAtMostFortyBotChatsPastTheTwenty() {
+        let chats = (0..<25).map { n in
+            WidgetConversationChoice(
+                reference: WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil,
+                                                       sessionID: "c\(n)", isUnverified: false),
+                title: "c\(n)", isPinned: false, recency: 1_000 + Double(n))
+        }
+        let bots = (0..<45).map { n in
+            WidgetConversationChoice(
+                reference: WidgetConversationReference(kind: .bot, scopeProfile: "b\(n)", botName: "b\(n)", botLabel: nil,
+                                                       sessionID: "bc\(n)", isUnverified: false),
+                title: "b\(n)", isPinned: false, recency: Double(n))
+        }
+        let workspace = WidgetWorkspaceSnapshot(
+            id: WidgetWorkspaceID(dashboardID: UUID(), profile: "default"), dashboardLabel: "Home", profileLabel: "default",
+            lastConversation: nil, choices: chats + bots, recency: 1)
+        XCTAssertEqual(WidgetWorkspaceSnapshot.maxBotChoices, 40)
+        XCTAssertEqual(workspace.choices.count, 20 + WidgetWorkspaceSnapshot.maxBotChoices)
+        // The newest forty Bot Chats are the ones kept.
+        let kept = workspace.choices.filter { $0.reference.kind == .bot }.map(\.reference.botName)
+        XCTAssertEqual(kept.count, 40)
+        XCTAssertFalse(kept.contains("b0"))
+        XCTAssertTrue(kept.contains("b44"))
+    }
+
+    func testTheBotsWidgetReadsTheSamePictureCopiesAsPushes() {
+        XCTAssertEqual(NotificationAvatars.appGroup, NotificationE2E.appGroup)
+    }
 }

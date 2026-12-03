@@ -60,7 +60,10 @@ extension AppState {
     /// for `/backup snapshot`, …) stay: they run nothing there, and the
     /// released Hermes still refuses them. The weekly parity check
     /// (scripts/check-hermes-slash-parity.py) flags when Hermes' table and
-    /// this list drift apart.
+    /// this list drift apart. `reload` is here on purpose although
+    /// `/reload mcp` and `/reload skills` run natively: only bare `/reload`
+    /// (the terminal's .env) has no route, so it stays out of the
+    /// suggestions (the parity check's `PARTIAL_ROUTES`).
     static let slashCommandsWithoutConduitRoute: Set<String> = [
         "backup", "battery", "browser", "config", "copy", "discard",
         "export", "focus", "handoff", "hatch", "generate-pet", "history",
@@ -404,6 +407,22 @@ extension AppState {
         case "reload-skills", "reload_skills":
             cancelChatResumeRestoration()
             guard await reloadSkills(client: client, sessionID: sessionId, context: submissionContext) else { break }
+            return
+        case "reload":
+            // Hermes 0.23.6 spells the two `/reload mcp` and `/reload skills`;
+            // they run as above. Bare `/reload` (the terminal's .env) is Hermes'.
+            guard let reload = Self.reloadSubcommand(command.argument) else { break }
+            cancelChatResumeRestoration()
+            if reload.verb == "mcp" {
+                guard await reloadMCPServers(
+                    argument: reload.rest,
+                    client: client,
+                    sessionID: sessionId,
+                    context: submissionContext
+                ) else { break }
+            } else {
+                guard await reloadSkills(client: client, sessionID: sessionId, context: submissionContext) else { break }
+            }
             return
         case "compress", "compact":
             // Dedicated `session.compress` RPC (upstream Desktop parity). Must
@@ -1157,6 +1176,15 @@ extension AppState {
         appendSlashOutput(lines.joined(separator: "\n"), context: context)
     }
 
+    /// `/reload mcp now` as ("mcp", "now"), `/reload skills` as ("skills", ""):
+    /// Hermes 0.23.6's spelling of `/reload-mcp` and `/reload-skills`. Nil
+    /// for anything else after `/reload`.
+    static func reloadSubcommand(_ argument: String) -> (verb: String, rest: String)? {
+        let words = argument.split(whereSeparator: \.isWhitespace)
+        guard let first = words.first?.lowercased(), first == "mcp" || first == "skills" else { return nil }
+        return (first, words.dropFirst().joined(separator: " "))
+    }
+
     /// The words after `/reload-mcp` that go ahead without asking first,
     /// as in Hermes' own clients. `always` also stops Hermes asking again
     /// where Hermes keeps that setting (`hermes dashboard`).
@@ -1196,15 +1224,25 @@ extension AppState {
 
     static func mcpReloadNote(_ outcome: MCPReloadOutcome) -> String {
         guard outcome.needsConfirmation else {
-            if let message = outcome.message { return message }
-            return outcome.deferredForChat
-                ? AppLocalization.string("MCP servers reloaded. This chat takes the change once its reply finishes.")
-                : AppLocalization.string("MCP servers reloaded.")
+            let reloaded: String
+            if let message = outcome.message {
+                reloaded = message
+            } else {
+                reloaded = outcome.deferredForChat
+                    ? AppLocalization.string("MCP servers reloaded. This chat takes the change once its reply finishes.")
+                    : AppLocalization.string("MCP servers reloaded.")
+            }
+            // A reload that applied can still leave servers out (issue 3695).
+            guard !outcome.unavailable.isEmpty else { return reloaded }
+            let names = outcome.unavailable.joined(separator: ", ")
+            return reloaded + "\n" + AppLocalization.string("These MCP servers didn't connect: \(names)")
         }
         let goAhead = AppLocalization.string("Send /reload-mcp now to reload.")
         guard let message = outcome.message else { return goAhead }
-        // Hermes' dashboard already says which words go ahead.
-        return message.contains("/reload-mcp now") ? message : message + "\n" + goAhead
+        // Hermes' dashboard already says which words go ahead (`/reload mcp now`
+        // since Hermes 0.23.6, which Conduit runs too).
+        let saysHow = message.contains("/reload-mcp now") || message.contains("/reload mcp now")
+        return saysHow ? message : message + "\n" + goAhead
     }
 
     /// A reload in which nothing took effect because servers didn't connect

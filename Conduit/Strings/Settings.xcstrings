@@ -1,6 +1,662 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Talk to Hermes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Hermes sprechen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hablar con Hermes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parler à Hermes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bicara dengan Hermes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parla con Hermes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes と話す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes와 대화"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowa z Hermesem"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falar com o Hermes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Общение с Hermes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ile konuş"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与 Hermes 对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與 Hermes 對話"
+          }
+        }
+      }
+    },
+    "How Hermes works" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie Hermes arbeitet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cómo trabaja Hermes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fonctionnement de Hermes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cara Hermes bekerja"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come lavora Hermes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes の動作"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 작동 방식"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jak działa Hermes"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como o Hermes trabalha"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как работает Hermes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes nasıl çalışır"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的工作方式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的運作方式"
+          }
+        }
+      }
+    },
+    "What Hermes can see & do" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was Hermes sehen und tun kann"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que Hermes puede ver y hacer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que Hermes peut voir et faire"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yang bisa dilihat & dilakukan Hermes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cosa Hermes può vedere e fare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes が見られること・できること"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 보고 할 수 있는 것"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co Hermes widzi i może robić"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que o Hermes pode ver e fazer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что Hermes видит и может делать"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes'in görebildikleri ve yapabildikleri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 能看到和做的事"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 能看到和做的事"
+          }
+        }
+      }
+    },
+    "This app" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese App"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette app"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplikasi ini"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 앱"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta aplikacja"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este app"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это приложение"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uygulama"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 App"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 App"
+          }
+        }
+      }
+    },
+    "Server & help" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server & Hilfe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidor y ayuda"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur et aide"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server & bantuan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server e aiuto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバとヘルプ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버 및 도움말"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serwer i pomoc"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidor e ajuda"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервер и помощь"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucu ve yardım"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器与帮助"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器與說明"
+          }
+        }
+      }
+    },
+    "CarPlay & Watch" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay & Watch"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay y Watch"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay et Watch"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay & Watch"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay e Watch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay と Watch"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay 및 Watch"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay i Watch"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay e Watch"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay и Watch"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay ve Watch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay 与 Watch"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay 與 Watch"
+          }
+        }
+      }
+    },
+    "CarPlay, Apple Watch and Siri calls" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch und Siri-Anrufe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch y llamadas con Siri"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch et appels Siri"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch, dan panggilan Siri"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch e chiamate con Siri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay、Apple Watch、Siri の通話"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch 및 Siri 통화"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch i połączenia przez Siri"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch e chamadas pela Siri"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch и звонки через Siri"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay, Apple Watch ve Siri aramaları"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay、Apple Watch 和 Siri 通话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CarPlay、Apple Watch 和 Siri 通話"
+          }
+        }
+      }
+    },
+    "Voice mode, who listens and speaks, Read Aloud, calls" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprachmodus, wer zuhört und spricht, Vorlesen, Anrufe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo de voz, quién escucha y habla, Leer en voz alta, llamadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode vocal, qui écoute et parle, Lecture à voix haute, appels"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode suara, siapa yang mendengar dan berbicara, Bacakan, panggilan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modalità vocale, chi ascolta e parla, Leggi ad alta voce, chiamate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声モード、聞き取りと発話、読み上げ、通話"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 모드, 듣고 말하는 쪽, 소리 내어 읽기, 통화"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryb głosowy, kto słucha i mówi, Czytanie na głos, połączenia"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo de voz, quem ouve e fala, Ler em voz alta, chamadas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Голосовой режим, кто слушает и говорит, чтение вслух, звонки"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ses modu, kim dinler ve konuşur, Sesli Oku, aramalar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音模式、由谁听和说、朗读、通话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音模式、由誰聽和說、朗讀、通話"
+          }
+        }
+      }
+    },
     "Fast model on your host: %@." : {
       "localizations" : {
         "de" : {
@@ -9973,88 +10629,6 @@
         }
       }
     },
-    "Default working directory" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Standard-Arbeitsverzeichnis"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Directorio de trabajo predeterminado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dossier de travail par défaut"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Direktori kerja default"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Directory di lavoro predefinita"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "デフォルトの作業ディレクトリ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "기본 작업 디렉터리"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Domyślny katalog roboczy"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diretório de trabalho padrão"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Рабочий каталог по умолчанию"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Varsayılan çalışma dizini"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认工作目录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預設工作目錄"
-          }
-        }
-      }
-    },
     "Delegate model" : {
       "localizations" : {
         "de" : {
@@ -15217,170 +15791,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已安裝的上下文管理引擎。"
-          }
-        }
-      }
-    },
-    "Keep completed tool details open by default." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abgeschlossene Tool-Details standardmäßig geöffnet lassen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantener abiertos por defecto los detalles de las herramientas completadas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Garder les détails des outils terminés ouverts par défaut."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Biarkan detail alat yang sudah selesai tetap terbuka secara default."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantieni aperti per impostazione predefinita i dettagli degli strumenti completati."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完了したツールの詳細をデフォルトで展開したままにします。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "완료된 도구 세부 정보를 기본적으로 펼쳐 둬요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Domyślnie pozostawiaj szczegóły zakończonych narzędzi rozwinięte."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manter abertos por padrão os detalhes das ferramentas concluídas."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оставлять подробности завершённых инструментов открытыми по умолчанию."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tamamlanan araç ayrıntılarını varsayılan olarak açık tut."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认保持已完成的工具详情展开。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預設展開已完成的工具詳細資訊。"
-          }
-        }
-      }
-    },
-    "Keep tool cards expanded" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tool-Karten ausgeklappt lassen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantener expandidas las tarjetas de herramientas"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Garder les cartes d'outils développées"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Biarkan kartu alat terbuka"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantieni espanse le schede degli strumenti"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ツールカードを展開したままにする"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "도구 카드 펼쳐 두기"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rozwijaj karty narzędzi"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manter cartões de ferramentas expandidos"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не сворачивать карточки инструментов"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Araç kartlarını genişletilmiş tut"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工具卡片保持展开"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保持展開工具卡片"
           }
         }
       }
@@ -21535,88 +21945,6 @@
         }
       }
     },
-    "Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Workspace & safety." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Freigabemodus des Profils ist aus, daher gibt Hermes diese Unterhaltung ohnehin automatisch frei. Dieser Schalter bleibt eingeschaltet, bis du den Profilmodus unter „Arbeitsbereich & Sicherheit“ änderst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El modo de aprobación del perfil está desactivado, así que Hermes aprueba automáticamente esta conversación de todos modos. Este interruptor queda activado hasta que cambies el modo del perfil en Espacio de trabajo y seguridad."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le mode d'approbation du profil est désactivé : Hermes approuve donc automatiquement cette conversation dans tous les cas. Ce bouton reste activé tant que vous ne modifiez pas le mode du profil dans Espace de travail et sécurité."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mode persetujuan profil nonaktif, jadi Hermes tetap menyetujui otomatis percakapan ini. Tombol ini terkunci aktif sampai Anda mengubah mode profil di Ruang kerja & keamanan."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La modalità di approvazione del profilo è disattivata, quindi Hermes approva comunque automaticamente questa conversazione. Questo interruttore resta attivo finché non cambi la modalità del profilo in Spazio di lavoro e sicurezza."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロファイルの承認モードがオフのため、Hermesはこのチャットを常に自動承認します。「ワークスペースと安全性」でプロファイルのモードを変更するまで、このスイッチはオンのまま固定されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "프로필 승인 모드가 꺼져 있어서 Hermes가 이 대화를 어차피 자동 승인해요. ‘작업 공간 및 안전’에서 프로필 모드를 바꾸기 전까지 이 스위치는 켜진 상태로 잠겨 있어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tryb zatwierdzania w profilu jest wyłączony, więc Hermes i tak automatycznie zatwierdza tę rozmowę. Ten przełącznik pozostaje włączony, dopóki nie zmienisz trybu profilu w sekcji Obszar roboczy i bezpieczeństwo."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O modo de aprovação do perfil está desativado, então o Hermes aprova automaticamente esta conversa de qualquer forma. Este botão fica ativado até você alterar o modo do perfil em Espaço de trabalho e segurança."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Режим разрешений профиля выключен, поэтому Hermes в любом случае автоматически разрешает действия в этом чате. Переключатель остаётся включённым, пока вы не измените режим профиля в разделе «Рабочее пространство и безопасность»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil onay modu kapalı olduğundan Hermes bu konuşmayı her durumda otomatik olarak onaylar. Profil modunu Çalışma alanı ve güvenlik bölümünde değiştirene kadar bu anahtar açık olarak kilitli kalır."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "档案的审批模式已关闭，因此 Hermes 无论如何都会自动批准此对话。在“工作区与安全”中更改档案模式之前，此开关将保持开启并锁定。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定檔的核准模式已關閉，因此 Hermes 無論如何都會自動核准此對話。在「工作區與安全性」中變更設定檔模式之前，此開關會鎖定為開啟。"
-          }
-        }
-      }
-    },
     "Profile budget" : {
       "localizations" : {
         "de" : {
@@ -21777,88 +22105,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定檔專屬偏好設定"
-          }
-        }
-      }
-    },
-    "Profile-wide default: manual asks every time; smart asks when risk warrants it; off is YOLO mode. When set to off, Hermes auto-approves everything and per-session YOLO toggles have no effect — that's a Hermes limitation, not a Conduit bug. To use per-session YOLO, set this to manual or smart." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profilweiter Standard: „Manuell“ fragt jedes Mal; „Smart“ fragt, wenn das Risiko es erfordert; „Aus“ ist der YOLO-Modus. Bei „Aus“ gibt Hermes alles automatisch frei, und YOLO-Schalter pro Sitzung haben keine Wirkung – das ist eine Einschränkung von Hermes, kein Fehler von Conduit. Um YOLO pro Sitzung zu nutzen, stelle dies auf „Manuell“ oder „Smart“."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valor predeterminado para todo el perfil: Manual pregunta siempre; Inteligente pregunta cuando el riesgo lo justifica; Desactivado es el modo YOLO. Si está desactivado, Hermes aprueba todo automáticamente y los interruptores YOLO por sesión no tienen efecto (es una limitación de Hermes, no un error de Conduit). Para usar YOLO por sesión, elige Manual o Inteligente."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valeur par défaut pour tout le profil : Manuel demande à chaque fois ; Intelligent demande quand le risque le justifie ; Désactivé correspond au mode YOLO. Une fois désactivé, Hermes approuve tout automatiquement et les bascules YOLO par session n'ont aucun effet : c'est une limite d'Hermes, pas un bug de Conduit. Pour utiliser YOLO par session, choisissez Manuel ou Intelligent."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default untuk seluruh profil: Manual selalu bertanya; Cerdas bertanya jika risikonya memerlukan; mode YOLO (off) tidak bertanya. Jika diatur ke mode YOLO, Hermes menyetujui semuanya secara otomatis dan sakelar YOLO per sesi tidak berpengaruh — itu batasan Hermes, bukan bug Conduit. Untuk menggunakan YOLO per sesi, atur ke Manual atau Cerdas."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valore predefinito per tutto il profilo: Manuale chiede ogni volta; Smart chiede quando il rischio lo giustifica; Disattivato è la modalità YOLO. Se è disattivato, Hermes approva automaticamente tutto e gli interruttori YOLO per sessione non hanno effetto: è un limite di Hermes, non un bug di Conduit. Per usare YOLO per sessione, imposta Manuale o Smart."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロファイル全体のデフォルトです。manualは毎回確認し、smartはリスクに応じて確認します。offはYOLOモードです。offに設定すると、Hermesがすべてを自動承認し、セッションごとのYOLO切り替えは無効になります。これはHermesの制限であり、Conduitの不具合ではありません。セッションごとのYOLOを使うには、manualまたはsmartに設定してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "프로필 전체 기본값이에요. ‘수동’은 매번 묻고, ‘스마트’는 위험할 때만 묻고, off는 ‘YOLO 모드’예요. off로 설정하면 Hermes가 모든 것을 자동 승인하고 세션별 YOLO 전환은 효과가 없어요. 이는 Conduit 버그가 아니라 Hermes의 제한이에요. 세션별 YOLO를 사용하려면 ‘수동’ 또는 ‘스마트’로 설정하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Domyślne ustawienie profilu: tryb ręczny pyta za każdym razem; inteligentny pyta, gdy wymaga tego ryzyko; wyłączony to tryb YOLO. Gdy jest wyłączony, Hermes automatycznie zatwierdza wszystko, a przełączniki YOLO dla poszczególnych sesji nie działają — to ograniczenie Hermesa, a nie błąd Conduit. Aby używać YOLO dla sesji, ustaw tryb ręczny lub inteligentny."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Padrão de todo o perfil: manual pergunta sempre; inteligente pergunta quando o risco justifica; desativado é o modo YOLO. Quando desativado, o Hermes aprova tudo automaticamente e as opções de YOLO por sessão não têm efeito — isso é uma limitação do Hermes, não um bug do Conduit. Para usar o YOLO por sessão, defina como manual ou inteligente."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Значение по умолчанию для профиля: «Вручную» спрашивает каждый раз; «Умный» спрашивает, когда этого требует риск; «Выкл.» — режим YOLO. Если выбрано «Выкл.», Hermes автоматически разрешает всё, и переключатели YOLO для отдельных сеансов не действуют — это ограничение Hermes, а не ошибка Conduit. Чтобы использовать YOLO для отдельных сеансов, выберите «Вручную» или «Умный»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil genelinde varsayılan: Elle her seferinde sorar; Akıllı, risk gerektirdiğinde sorar; Kapalı, YOLO modudur. Kapalı olarak ayarlandığında Hermes her şeyi otomatik onaylar ve oturum başına YOLO anahtarlarının etkisi olmaz — bu bir Conduit hatası değil, Hermes sınırlamasıdır. Oturum başına YOLO kullanmak için bunu Elle veya Akıllı olarak ayarlayın."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "档案级默认：手动模式每次询问；智能模式按风险询问；关闭即 YOLO 模式。设为关闭时 Hermes 会自动批准一切，且各会话的 YOLO 开关不再生效——这是 Hermes 的限制，并非 Conduit 的问题。要使用会话级 YOLO，请将此项设为手动或智能。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定檔層級的預設值：「手動」每次都會詢問；「智慧」會在有風險時才詢問；關閉（off）即「YOLO 模式」。設為關閉時，Hermes 會自動核准所有操作，個別工作階段的 YOLO 開關也不會生效：這是 Hermes 的限制，而非 Conduit 的錯誤。若要使用個別工作階段的 YOLO，請將此項設為「手動」或「智慧」。"
           }
         }
       }
@@ -35833,170 +36079,6 @@
         }
       }
     },
-    "Workspace & safety" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Umgebung & Schutz"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entorno y seguridad"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dossier et sécurité"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Folder & keamanan"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cartella e sicurezza"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースと安全性"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "작업 공간 및 안전"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Folder i ochrona"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ambiente e proteção"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Среда и защита"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ortam ve güvenlik"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作区与安全"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作區與安全性"
-          }
-        }
-      }
-    },
-    "YOLO automatically approves tool actions for this conversation only. Set the profile default in Workspace & safety." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO gibt Tool-Aktionen nur für diese Unterhaltung automatisch frei. Den Standard des Profils legst du unter „Arbeitsbereich & Sicherheit“ fest."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO aprueba automáticamente las acciones de herramientas solo en esta conversación. Define el valor predeterminado del perfil en Espacio de trabajo y seguridad."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO approuve automatiquement les actions d'outils pour cette conversation uniquement. Définissez la valeur par défaut du profil dans Espace de travail et sécurité."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO menyetujui tindakan alat secara otomatis hanya untuk percakapan ini. Atur default profil di Ruang kerja & keamanan."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO approva automaticamente le azioni degli strumenti solo per questa conversazione. Imposta il valore predefinito del profilo in Spazio di lavoro e sicurezza."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLOは、このチャットに限りツールの操作を自動承認します。プロファイルのデフォルトは「ワークスペースと安全性」で設定してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO는 이 대화에서만 도구 작업을 자동 승인해요. 프로필 기본값은 ‘작업 공간 및 안전’에서 설정하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO automatycznie zatwierdza działania narzędzi tylko w tej rozmowie. Domyślne ustawienie profilu zmienisz w sekcji Obszar roboczy i bezpieczeństwo."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O YOLO aprova automaticamente as ações de ferramentas somente nesta conversa. Defina o padrão do perfil em Espaço de trabalho e segurança."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO автоматически разрешает действия инструментов только в этом чате. Значение по умолчанию для профиля задаётся в разделе «Рабочее пространство и безопасность»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO, araç eylemlerini yalnızca bu konuşma için otomatik olarak onaylar. Profil varsayılanını Çalışma alanı ve güvenlik bölümünde ayarlayın."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO 仅为此对话自动批准工具操作。请在“工作区与安全”中设置档案默认值。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YOLO 只會為此對話自動核准工具動作。請在「工作區與安全性」中設定設定檔的預設值。"
-          }
-        }
-      }
-    },
     "Your own server" : {
       "localizations" : {
         "de" : {
@@ -45933,6 +46015,908 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "誰能找到你的機器人擁有的內容"
+          }
+        }
+      }
+    },
+    "Approvals & safety" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigaben & Schutz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprobaciones y seguridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approbations et sécurité"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persetujuan & keamanan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvazioni e sicurezza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認と安全性"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인 및 안전"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zatwierdzenia i ochrona"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprovações e proteção"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтверждения и защита"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar ve güvenlik"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "审批与安全"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核准與安全性"
+          }
+        }
+      }
+    },
+    "YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO gibt Tool-Aktionen nur für diese Unterhaltung automatisch frei. Den Standard des Profils legst du unter „Freigaben & Schutz“ fest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO aprueba automáticamente las acciones de herramientas solo en esta conversación. Define el valor predeterminado del perfil en Aprobaciones y seguridad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO approuve automatiquement les actions d'outils pour cette conversation uniquement. Définissez la valeur par défaut du profil dans Approbations et sécurité."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO menyetujui tindakan alat secara otomatis hanya untuk percakapan ini. Atur default profil di Persetujuan & keamanan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO approva automaticamente le azioni degli strumenti solo per questa conversazione. Imposta il valore predefinito del profilo in Approvazioni e sicurezza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLOは、このチャットに限りツールの操作を自動承認します。プロファイルのデフォルトは「承認と安全性」で設定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO는 이 대화에서만 도구 작업을 자동 승인해요. 프로필 기본값은 ‘승인 및 안전’에서 설정하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO automatycznie zatwierdza działania narzędzi tylko w tej rozmowie. Domyślne ustawienie profilu zmienisz w sekcji Zatwierdzenia i ochrona."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O YOLO aprova automaticamente as ações de ferramentas somente nesta conversa. Defina o padrão do perfil em Aprovações e proteção."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO автоматически разрешает действия инструментов только в этом чате. Значение по умолчанию для профиля задаётся в разделе «Подтверждения и защита»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO, araç eylemlerini yalnızca bu konuşma için otomatik olarak onaylar. Profil varsayılanını Onaylar ve güvenlik bölümünde ayarlayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO 仅为此对话自动批准工具操作。请在“审批与安全”中设置档案默认值。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO 只會為此對話自動核准工具動作。請在「核准與安全性」中設定設定檔的預設值。"
+          }
+        }
+      }
+    },
+    "Open tool cards" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tool-Karten öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir tarjetas de herramientas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir les cartes d'outils"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka kartu alat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri le schede degli strumenti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ツールカードを開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 카드 펼치기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozwijaj karty narzędzi"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir cartões de ferramentas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Раскрывать карточки инструментов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Araç kartlarını aç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开工具卡片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開工具卡片"
+          }
+        }
+      }
+    },
+    "While running" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Während der Ausführung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mientras se ejecuta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pendant l'exécution"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat berjalan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durante l'esecuzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行中のみ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 중에만"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podczas działania"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durante a execução"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Во время работы"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışırken"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行時"
+          }
+        }
+      }
+    },
+    "When I open them" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn ich sie öffne"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando las abra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand je les ouvre"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat saya membukanya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando le apro"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分で開いたときだけ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 펼칠 때만"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy je rozwinę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando eu abrir"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда я их раскрою"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ben açtığımda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在我展开时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅在我展開時"
+          }
+        }
+      }
+    },
+    "Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immer lässt Schritte und Tool-Details geöffnet. Während der Ausführung öffnet die Schritte, an denen Hermes gerade arbeitet, und klappt sie zu, wenn die Antwort fertig ist. Wenn ich sie öffne lässt Schritte zugeklappt, bis du sie öffnest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre mantiene abiertos los pasos y los detalles de las herramientas. Mientras se ejecuta abre los pasos en los que trabaja Hermes y los pliega cuando termina la respuesta. Cuando las abra mantiene los pasos plegados hasta que los abras."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toujours garde les étapes et les détails des outils ouverts. Pendant l'exécution ouvre les étapes sur lesquelles Hermes travaille, puis les replie à la fin de la réponse. Quand je les ouvre garde les étapes repliées jusqu'à ce que vous les ouvriez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selalu membiarkan langkah dan detail alat terbuka. Saat berjalan membuka langkah yang sedang dikerjakan Hermes, lalu melipatnya saat balasan selesai. Saat saya membukanya membiarkan langkah terlipat sampai Anda membukanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre tiene aperti i passaggi e i dettagli degli strumenti. Durante l'esecuzione apre i passaggi su cui Hermes sta lavorando e li chiude al termine della risposta. Quando le apro tiene chiusi i passaggi finché non li apri."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「常に」はステップとツールの詳細を開いたままにします。「実行中のみ」はHermesが作業中のステップを開き、応答が終わると折りたたみます。「自分で開いたときだけ」は開くまでステップを折りたたんだままにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상: 단계와 도구 세부 정보를 펼쳐 둡니다. 실행 중에만: Hermes가 작업 중인 단계를 펼치고 응답이 끝나면 접습니다. 직접 펼칠 때만: 펼치기 전까지 단계를 접어 둡니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze zostawia kroki i szczegóły narzędzi rozwinięte. Podczas działania rozwija kroki, nad którymi pracuje Hermes, i zwija je po zakończeniu odpowiedzi. Gdy je rozwinę zostawia kroki zwinięte, dopóki ich nie rozwiniesz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre mantém as etapas e os detalhes das ferramentas abertos. Durante a execução abre as etapas em que o Hermes está trabalhando e as recolhe quando a resposta termina. Quando eu abrir mantém as etapas recolhidas até você abri-las."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Всегда» держит шаги и подробности инструментов раскрытыми. «Во время работы» раскрывает шаги, над которыми работает Hermes, и сворачивает их, когда ответ готов. «Когда я их раскрою» держит шаги свёрнутыми, пока вы их не раскроете."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her zaman, adımları ve araç ayrıntılarını açık tutar. Çalışırken, Hermes'in üzerinde çalıştığı adımları açar ve yanıt bitince katlar. Ben açtığımda, siz açana kadar adımları katlı tutar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“始终”让步骤和工具详情保持展开。“运行时”展开 Hermes 正在处理的步骤，回复结束后收起。“仅在我展开时”让步骤保持收起，直到你展开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「一律」讓步驟和工具詳細資料保持展開。「執行時」展開 Hermes 正在處理的步驟，回覆結束後收合。「僅在我展開時」讓步驟保持收合，直到你展開。"
+          }
+        }
+      }
+    },
+    "Asks before every action that needs approval. Applies to every chat in this profile." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fragt vor jeder Aktion, die eine Freigabe braucht. Gilt für jeden Chat in diesem Profil."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pregunta antes de cada acción que requiere aprobación. Se aplica a todos los chats de este perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande avant chaque action qui nécessite une approbation. S’applique à toutes les discussions de ce profil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bertanya sebelum setiap tindakan yang perlu persetujuan. Berlaku untuk setiap obrolan di profil ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiede prima di ogni azione che richiede approvazione. Vale per ogni chat di questo profilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認が必要な操作の前に毎回確認します。このプロファイルのすべてのチャットに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인이 필요한 모든 작업 전에 묻습니다. 이 프로필의 모든 채팅에 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pyta przed każdą czynnością wymagającą zgody. Dotyczy każdego czatu w tym profilu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pergunta antes de cada ação que precisa de aprovação. Vale para todos os chats deste perfil."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спрашивает перед каждым действием, которому нужно одобрение. Действует для всех чатов этого профиля."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onay gerektiren her işlemden önce sorar. Bu profildeki tüm sohbetlere uygulanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个需要批准的操作前都会询问。适用于此配置文件中的所有聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個需要核准的操作前都會詢問。適用於此設定檔中的所有聊天。"
+          }
+        }
+      }
+    },
+    "Hermes judges each action and asks when it's risky. Applies to every chat in this profile." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes bewertet jede Aktion und fragt, wenn sie riskant ist. Gilt für jeden Chat in diesem Profil."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes evalúa cada acción y pregunta cuando es arriesgada. Se aplica a todos los chats de este perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes évalue chaque action et demande quand elle est risquée. S’applique à toutes les discussions de ce profil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menilai setiap tindakan dan bertanya jika berisiko. Berlaku untuk setiap obrolan di profil ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes valuta ogni azione e chiede quando è rischiosa. Vale per ogni chat di questo profilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes が各操作を判断し、危険なときに確認します。このプロファイルのすべてのチャットに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 각 작업을 판단해 위험할 때 묻습니다. 이 프로필의 모든 채팅에 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ocenia każdą czynność i pyta, gdy jest ryzykowna. Dotyczy każdego czatu w tym profilu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes avalia cada ação e pergunta quando é arriscada. Vale para todos os chats deste perfil."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes оценивает каждое действие и спрашивает, если оно рискованное. Действует для всех чатов этого профиля."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes her işlemi değerlendirir ve riskliyse sorar. Bu profildeki tüm sohbetlere uygulanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 会判断每个操作，有风险时才询问。适用于此配置文件中的所有聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 會判斷每個操作，有風險時才詢問。適用於此設定檔中的所有聊天。"
+          }
+        }
+      }
+    },
+    "Runs without asking. Applies to every chat in this profile." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läuft, ohne zu fragen. Gilt für jeden Chat in diesem Profil."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ejecuta sin preguntar. Se aplica a todos los chats de este perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’exécute sans demander. S’applique à toutes les discussions de ce profil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berjalan tanpa bertanya. Berlaku untuk setiap obrolan di profil ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Procede senza chiedere. Vale per ogni chat di questo profilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認せずに実行します。このプロファイルのすべてのチャットに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "묻지 않고 실행합니다. 이 프로필의 모든 채팅에 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Działa bez pytania. Dotyczy każdego czatu w tym profilu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Executa sem perguntar. Vale para todos os chats deste perfil."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выполняет без вопросов. Действует для всех чатов этого профиля."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sormadan çalışır. Bu profildeki tüm sohbetlere uygulanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接运行，不询问。适用于此配置文件中的所有聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接執行，不詢問。適用於此設定檔中的所有聊天。"
+          }
+        }
+      }
+    },
+    "YOLO is on for this chat, so it runs without asking." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO ist für diesen Chat an, daher läuft er, ohne zu fragen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO está activado en este chat, así que se ejecuta sin preguntar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO est activé pour cette discussion : elle s’exécute sans demander."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO aktif untuk obrolan ini, jadi berjalan tanpa bertanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO è attivo per questa chat, quindi procede senza chiedere."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットでは YOLO がオンのため、確認せずに実行します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅은 YOLO가 켜져 있어 묻지 않고 실행합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO jest włączone w tym czacie, więc działa bez pytania."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O YOLO está ativado neste chat, então ele executa sem perguntar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом чате включён YOLO, поэтому он выполняет без вопросов."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbette YOLO açık, bu yüzden sormadan çalışır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已开启 YOLO，因此会直接运行，不询问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已開啟 YOLO，因此會直接執行，不詢問。"
+          }
+        }
+      }
+    },
+    "Manual asks before every action that needs approval, Smart lets Hermes judge each action and ask when it's risky, and Off runs without asking. It applies to every chat in this profile, and the Model sheet changes it too." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manuell fragt vor jeder Aktion, die eine Freigabe braucht, Smart lässt Hermes jede Aktion bewerten und fragen, wenn sie riskant ist, und Aus läuft, ohne zu fragen. Gilt für jeden Chat in diesem Profil und lässt sich auch im Modell-Blatt ändern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual pregunta antes de cada acción que requiere aprobación, Inteligente deja que Hermes evalúe cada acción y pregunte cuando es arriesgada, y Desactivado se ejecuta sin preguntar. Se aplica a todos los chats de este perfil y también se cambia desde la hoja de Modelo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manuel demande avant chaque action qui nécessite une approbation, Intelligent laisse Hermes évaluer chaque action et demander quand elle est risquée, et Désactivé s’exécute sans demander. S’applique à toutes les discussions de ce profil et se change aussi depuis la feuille Modèle."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual bertanya sebelum setiap tindakan yang perlu persetujuan, Cerdas membiarkan Hermes menilai setiap tindakan dan bertanya jika berisiko, dan Mati berjalan tanpa bertanya. Berlaku untuk setiap obrolan di profil ini, dan bisa diubah juga dari lembar Model."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manuale chiede prima di ogni azione che richiede approvazione, Smart lascia che Hermes valuti ogni azione e chieda quando è rischiosa, e Off procede senza chiedere. Vale per ogni chat di questo profilo e si cambia anche dal pannello Modello."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動は承認が必要な操作の前に毎回確認し、スマートは Hermes が各操作を判断して危険なときに確認し、オフは確認せずに実行します。このプロファイルのすべてのチャットに適用され、モデルシートからも変更できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수동은 승인이 필요한 모든 작업 전에 묻고, 스마트는 Hermes가 각 작업을 판단해 위험할 때 묻고, 끔은 묻지 않고 실행합니다. 이 프로필의 모든 채팅에 적용되며 모델 시트에서도 바꿀 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ręczny pyta przed każdą czynnością wymagającą zgody, Inteligentny pozwala Hermesowi ocenić każdą czynność i zapytać, gdy jest ryzykowna, a Wyłączony działa bez pytania. Dotyczy każdego czatu w tym profilu i można go też zmienić w arkuszu Model."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual pergunta antes de cada ação que precisa de aprovação, Inteligente deixa o Hermes avaliar cada ação e perguntar quando é arriscada, e Desativado executa sem perguntar. Vale para todos os chats deste perfil e também pode ser alterado na folha Modelo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вручную спрашивает перед каждым действием, которому нужно одобрение, Умный режим даёт Hermes оценить каждое действие и спросить, если оно рискованное, а Выкл. выполняет без вопросов. Действует для всех чатов этого профиля, его можно изменить и в окне модели."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manuel, onay gerektiren her işlemden önce sorar; Akıllı, Hermes'in her işlemi değerlendirip riskliyse sormasını sağlar; Kapalı ise sormadan çalışır. Bu profildeki tüm sohbetlere uygulanır ve Model sayfasından da değiştirilebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动会在每个需要批准的操作前询问，智能让 Hermes 判断每个操作并在有风险时询问，关闭则直接运行不询问。适用于此配置文件中的所有聊天，也可以在模型面板中更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動會在每個需要核准的操作前詢問，智慧讓 Hermes 判斷每個操作並在有風險時詢問，關閉則直接執行不詢問。適用於此設定檔中的所有聊天，也可以在模型面板中更改。"
           }
         }
       }

@@ -41,6 +41,34 @@ extension GatewayRestartTests {
         XCTAssertNil(HermesUpdateCheck(json: ["detail": "Not Found"]))
     }
 
+    /// Issue 3731: a container or a commit build is updated outside the
+    /// dashboard, so Settings shows a calm note, not "Couldn't check".
+    func testAnInstallUpdatedOutsideTheDashboardIsANoteNotAWarning() throws {
+        func check(_ extra: [String: Any]) throws -> HermesUpdateCheck {
+            try XCTUnwrap(HermesUpdateCheck(json: ["current_version": "0.23.6", "update_available": false, "can_apply": false]
+                .merging(extra) { $1 }))
+        }
+        XCTAssertEqual(try check(["install_method": "docker", "update_command": "docker pull nousresearch/hermes-agent:latest"]).updatedElsewhere,
+                       .container(command: "docker pull nousresearch/hermes-agent:latest", example: false))
+        XCTAssertEqual(try check(["install_method": "managed-runtime", "update_command": ""]).updatedElsewhere,
+                       .container(command: HermesUpdateCheck.composeUpdateExample, example: true))
+        XCTAssertEqual(try check(["install_method": "desktop-app"]).updatedElsewhere, .build)
+        for method in ["git", "nix", "apt", "unknown"] {
+            XCTAssertNil(try check(["install_method": method]).updatedElsewhere, method)
+        }
+        XCTAssertNil(try check(["install_method": "docker", "update_available": true]).updatedElsewhere)
+
+        // Settings keeps the last answer while it reads the check again (#3759).
+        let docker = try check(["install_method": "docker", "update_command": "docker pull x"])
+        let git = try check(["install_method": "git"])
+        XCTAssertTrue(HermesUpdateState.checked(docker).updatedElsewhere(lastCheck: nil))
+        XCTAssertTrue(HermesUpdateState.checking.updatedElsewhere(lastCheck: docker))
+        XCTAssertFalse(HermesUpdateState.checking.updatedElsewhere(lastCheck: git))
+        XCTAssertFalse(HermesUpdateState.checking.updatedElsewhere(lastCheck: nil))
+        XCTAssertFalse(HermesUpdateState.checked(git).updatedElsewhere(lastCheck: docker))
+        XCTAssertFalse(HermesUpdateState.idle.updatedElsewhere(lastCheck: docker))
+    }
+
     func testHermesUpdateFollowsTheActionThroughTheRestart() async {
         let host = ScriptedUpdateHost(statuses: [
             .answer(["name": "hermes-update", "running": true, "exit_code": NSNull(), "lines": ["Pulling…"]]),

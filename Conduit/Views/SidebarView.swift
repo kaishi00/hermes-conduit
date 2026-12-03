@@ -1006,7 +1006,7 @@ struct SessionList: View {
                         Label(AppLocalization.string("Archive"), systemImage: "archivebox")
                     }
                     .tint(.orange)
-                    .disabled(appState.isSessionMutationInFlight(session))
+                    .disabled(appState.isSessionMutationInFlight)
 
                     // Not a destructive role: that removes the row before the
                     // confirmation is answered, and on a Mac it can blank the list (#1364).
@@ -1017,7 +1017,7 @@ struct SessionList: View {
                         Label(AppLocalization.string("Delete"), systemImage: "trash")
                     }
                     .tint(.red)
-                    .disabled(appState.isSessionMutationInFlight(session))
+                    .disabled(appState.isSessionMutationInFlight)
                 }
             }
             .listRowBackground(Color.clear)
@@ -1263,7 +1263,7 @@ struct ArchivedSessionsSheet: View {
                                     .conduitGlassControl(cornerRadius: 12, tint: .red.opacity(0.12))
                                     .accessibilityLabel("Delete \(session.title)")
                                 }
-                                .disabled(appState.isSessionMutationInFlight(session))
+                                .disabled(appState.isSessionMutationInFlight)
                             }
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
@@ -1478,6 +1478,7 @@ struct SessionActionMenuItems: View {
                 ChatMuteMenu(session: session)
             }
             archiveButton
+            exportButton
             deleteButton
         } else {
             allItems
@@ -1493,7 +1494,7 @@ struct SessionActionMenuItems: View {
         } label: {
             Label(AppLocalization.string("Rename…"), systemImage: "pencil")
         }
-        .disabled(appState.isSessionMutationInFlight(session))
+        .disabled(appState.isSessionMutationInFlight)
     }
 
     private var starButton: some View {
@@ -1512,7 +1513,7 @@ struct SessionActionMenuItems: View {
         } label: {
             Label(AppLocalization.string("Delete"), systemImage: "trash")
         }
-        .disabled(appState.isSessionMutationInFlight(session))
+        .disabled(appState.isSessionMutationInFlight)
     }
 
     @ViewBuilder
@@ -1577,7 +1578,23 @@ struct SessionActionMenuItems: View {
 
         archiveButton
 
+        exportButton
+
         deleteButton
+    }
+
+    /// Export Chat… (desktop issue 1069): Hermes' export of the chat, in the share sheet.
+    private var exportButton: some View {
+        Button {
+            Haptics.selection()
+            // Next turn, as Rename: the share sheet waits for the menu to close.
+            DispatchQueue.main.async {
+                Task { await appState.exportSession(session) }
+            }
+        } label: {
+            Label(AppLocalization.string("Export Chat…", table: .chat), systemImage: "square.and.arrow.up")
+        }
+        .disabled(appState.isSessionMutationInFlight)
     }
 
     private var archiveButton: some View {
@@ -1590,7 +1607,7 @@ struct SessionActionMenuItems: View {
         } label: {
             Label(AppLocalization.string("Archive"), systemImage: "archivebox")
         }
-        .disabled(appState.isSessionMutationInFlight(session))
+        .disabled(appState.isSessionMutationInFlight)
     }
 }
 
@@ -1835,7 +1852,7 @@ struct MoveToProjectMenu: View {
                 Label(AppLocalization.string("Move to Project", table: .chat), systemImage: "folder")
             }
             // `moveSession` refuses while ANY conversation mutation runs.
-            .disabled(appState.sessionMutationID != nil)
+            .disabled(appState.isSessionMutationInFlight)
         }
     }
 }
@@ -2007,7 +2024,7 @@ private struct ProjectSessionsSheet: View {
                                             Label(AppLocalization.string("Archive"), systemImage: "archivebox")
                                         }
                                         .tint(.orange)
-                                        .disabled(appState.isSessionMutationInFlight(session))
+                                        .disabled(appState.isSessionMutationInFlight)
 
                                         // Not a destructive role: that removes the row before the
                                         // confirmation is answered, and on a Mac it can blank the list (#1364).
@@ -2018,7 +2035,7 @@ private struct ProjectSessionsSheet: View {
                                             Label(AppLocalization.string("Delete"), systemImage: "trash")
                                         }
                                         .tint(.red)
-                                        .disabled(appState.isSessionMutationInFlight(session))
+                                        .disabled(appState.isSessionMutationInFlight)
                                     }
                                     .listRowBackground(Color.clear)
                                     .listRowSeparator(.hidden)

@@ -615,7 +615,7 @@ struct ChatStepPlacement: Equatable {
         guard let position = visible.firstIndex(where: { $0.messageID == messageID }) else { return false }
         guard visible.count >= 2, position > 0 else { return true }
         let live = group.isTrailing && isBusy
-        return disclosure.isGroupExpanded(group.id, default: live || preferences.expandToolsByDefault)
+        return disclosure.isGroupExpanded(group.id, default: preferences.opensStepRun(live: live))
     }
 }
 
@@ -744,7 +744,7 @@ struct ChatStepRow: View {
                 profileShowsReasoning: preferences.showReasoning,
                 offersShowThinking: preferences.offersShowThinking,
                 showTools: preferences.showToolProgress,
-                expandToolsByDefault: preferences.expandToolsByDefault,
+                preferences: preferences,
                 isBusy: rowState.isBusy,
                 summary: key.flatMap { rowState.stepSummaries[$0] },
                 lookingBack: key.map { rowState.stepSummariesAsked.contains($0) } ?? false,
@@ -768,7 +768,10 @@ private struct ChatStepRowBody: View {
     /// It is On request: a run's menu can show its thinking anyway.
     let offersShowThinking: Bool
     let showTools: Bool
-    let expandToolsByDefault: Bool
+    /// Settings > Chat's Open tool cards, which says whether a run opens
+    /// before the reader picks (ProfileDisplayPreferences.opensStepRun,
+    /// as drawsRow reads it).
+    let preferences: ProfileDisplayPreferences
     let isBusy: Bool
     /// The run's summary, once Hermes wrote one.
     var summary: String?
@@ -816,11 +819,12 @@ private struct ChatStepRowBody: View {
                 }
             } else {
                 // Open while the turn is still adding steps, so each one shows
-                // as it happens; one line once it is done.
+                // as it happens (unless Open tool cards is When I open them:
+                // the count grows on one line); one line once it is done.
                 let live = group.isTrailing && isBusy
                 // Not over a step still marked running, hidden ones included.
                 let offersExplain = !live && !group.members.contains(where: \.running)
-                let expanded = disclosure.isGroupExpanded(group.id, default: live || expandToolsByDefault)
+                let expanded = disclosure.isGroupExpanded(group.id, default: preferences.opensStepRun(live: live))
                 let isFirst = position == 0
                 let isLast = position == visible.count - 1
                 if expanded {

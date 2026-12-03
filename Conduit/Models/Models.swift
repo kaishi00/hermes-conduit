@@ -1766,6 +1766,9 @@ struct ProfileDisplayPreferences: Equatable, Codable {
     /// `display.memory_notifications` isn't "off": the self-improvement
     /// review rows draw, the ones a chat already has included.
     var showReviews = true
+    /// `display.conduit_open_running_steps` isn't false: the run of steps
+    /// Hermes is working on opens by itself (ToolCardsOpenMode).
+    var openRunningSteps = true
 
     /// Hermes' reading of `display.memory_notifications`: a YAML bool is
     /// on or off, anything else but "off" (unset, "default", "verbose")
@@ -1782,6 +1785,16 @@ struct ProfileDisplayPreferences: Equatable, Codable {
 
     /// Thinking is hidden and Show thinking is offered.
     var offersShowThinking: Bool { reasoningMode == .onRequest }
+
+    var toolCardsOpenMode: ToolCardsOpenMode {
+        ToolCardsOpenMode(expandTools: expandToolsByDefault, openRunning: openRunningSteps)
+    }
+
+    /// Whether a run of steps opens before the reader picks: a live one
+    /// unless Open tool cards is When I open them, every one when Always.
+    func opensStepRun(live: Bool) -> Bool {
+        (live && openRunningSteps) || expandToolsByDefault
+    }
 }
 
 extension ProfileDisplayPreferences {
@@ -1794,8 +1807,63 @@ extension ProfileDisplayPreferences {
             thinkingOnRequest: reasoning != .off,
             showToolProgress: display["tool_progress"] as? String != "off",
             expandToolsByDefault: display["expand_tools"] as? Bool ?? false,
-            showReviews: Self.showsReviews(display["memory_notifications"])
+            showReviews: Self.showsReviews(display["memory_notifications"]),
+            openRunningSteps: display[ToolCardsOpenMode.openRunningConfigKey] as? Bool ?? true
         )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps
+    }
+
+    /// Kept on the device: a field an older Conduit didn't keep takes its
+    /// default, so the rest still hold.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = ProfileDisplayPreferences()
+        self.init(
+            showReasoning: try container.decodeIfPresent(Bool.self, forKey: .showReasoning) ?? defaults.showReasoning,
+            thinkingOnRequest: try container.decodeIfPresent(Bool.self, forKey: .thinkingOnRequest) ?? defaults.thinkingOnRequest,
+            showToolProgress: try container.decodeIfPresent(Bool.self, forKey: .showToolProgress) ?? defaults.showToolProgress,
+            expandToolsByDefault: try container.decodeIfPresent(Bool.self, forKey: .expandToolsByDefault) ?? defaults.expandToolsByDefault,
+            showReviews: try container.decodeIfPresent(Bool.self, forKey: .showReviews) ?? defaults.showReviews,
+            openRunningSteps: try container.decodeIfPresent(Bool.self, forKey: .openRunningSteps) ?? defaults.openRunningSteps
+        )
+    }
+}
+
+/// Settings > Chat's Open tool cards. Hermes' own `display.expand_tools`
+/// stays a switch other clients read, so Always is that switch on, and
+/// Conduit's `display.conduit_open_running_steps` tells While running (the
+/// run Hermes is working on opens, then folds) from When I open them while
+/// it is off. Unset reads as While running, as before the choice (issue
+/// desktop#1114).
+enum ToolCardsOpenMode: String, CaseIterable {
+    case always
+    case running
+    case never
+
+    /// The settings row's own key: no config value of that name is kept.
+    static let settingKey = "conduit.tool_cards_open"
+    static let openRunningConfigKey = "conduit_open_running_steps"
+
+    init(expandTools: Bool, openRunning: Bool) {
+        self = expandTools ? .always : (openRunning ? .running : .never)
+    }
+
+    /// Read from the profile's `display` block, Hermes' defaults applied.
+    init(display: [String: Any]) {
+        self.init(
+            expandTools: display["expand_tools"] as? Bool ?? false,
+            openRunning: display[Self.openRunningConfigKey] as? Bool ?? true
+        )
+    }
+
+    /// Written into the `display` block. Always leaves Conduit's own key as
+    /// it is, so leaving Always goes back to the last of the two.
+    func write(into display: inout [String: Any]) {
+        display["expand_tools"] = self == .always
+        if self != .always { display[Self.openRunningConfigKey] = self == .running }
     }
 }
 
@@ -2108,6 +2176,48 @@ struct RuntimeState: Equatable {
     var yolo: Bool = false
 }
 
+/// Hermes' approval mode (`approvals.mode`), profile-wide: Manual asks
+/// before every action that needs approval, Smart lets Hermes judge the risk
+/// and ask when it's warranted, Off runs without asking. A chat's own YOLO
+/// (`/yolo`) runs it as Off whatever the profile says.
+enum ApprovalMode: String, CaseIterable, Identifiable {
+    case manual, smart, off
+
+    var id: String { rawValue }
+
+    /// The mode Hermes reports, or nil when it reports none (an older
+    /// Hermes) or one this app doesn't know.
+    init?(reported: String?) {
+        guard let raw = reported?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              let mode = ApprovalMode(rawValue: raw) else { return nil }
+        self = mode
+    }
+
+    /// The mode a chat runs under: Off while its YOLO is on, else the
+    /// profile's. Nil when neither is known, so the chip shows no mark.
+    static func effective(reported: String?, yolo: Bool) -> ApprovalMode? {
+        yolo ? .off : ApprovalMode(reported: reported)
+    }
+
+    var title: String {
+        switch self {
+        case .manual: return AppLocalization.string("Manual")
+        case .smart: return AppLocalization.string("Smart")
+        case .off: return AppLocalization.string("Off")
+        }
+    }
+
+    /// The model chip's mark: a raised hand asks, sparkles judge, a struck
+    /// shield runs without asking (Eric, 2026-12-03).
+    var symbol: String {
+        switch self {
+        case .manual: return "hand.raised"
+        case .smart: return "sparkles"
+        case .off: return "shield.slash"
+        }
+    }
+}
+
 // MARK: - Capabilities
 
 struct CapabilitySkill: Identifiable, Equatable {
@@ -2120,6 +2230,9 @@ struct CapabilitySkill: Identifiable, Equatable {
     var enabled: Bool
     var provenance: String?
     var usage: Int?
+    /// Hermes' skill lock (`hermes curator lock`): the agent can't change
+    /// the skill, which stays usable. Nil from a Hermes without locks.
+    var locked: Bool? = nil
 }
 
 struct CapabilityToolset: Identifiable, Equatable {

@@ -77,6 +77,35 @@ struct HermesUpdateCheck: Equatable {
 
     /// Whether Update Hermes can run from here.
     var canUpdateHere: Bool { updateAvailable && canApply }
+
+    /// The example the note offers when Hermes names no command for its
+    /// container (issues 3731, desktop 1064).
+    static let composeUpdateExample = "docker compose pull && docker compose up -d"
+
+    /// Something outside the dashboard updates this install, which Hermes
+    /// says without checking: a container (Hermes' `docker` image, or
+    /// `managed-runtime`, a dashboard in a container it doesn't update) or a
+    /// build made from a commit (`desktop-app`). Nothing is wrong and Check
+    /// for Updates can't help, so Settings shows a calm note instead of a
+    /// warning (issue 3731).
+    enum UpdatedElsewhere: Equatable {
+        /// `example` when Hermes named no command and the note offers Compose's.
+        case container(command: String, example: Bool)
+        case build
+    }
+
+    var updatedElsewhere: UpdatedElsewhere? {
+        guard !updateAvailable else { return nil }
+        switch installMethod {
+        case "docker", "managed-runtime":
+            if let command = updateCommand, !command.isEmpty { return .container(command: command, example: false) }
+            return .container(command: Self.composeUpdateExample, example: true)
+        case "desktop-app":
+            return .build
+        default:
+            return nil
+        }
+    }
 }
 
 /// Where Update Hermes stands, for Settings > Connection.
@@ -104,6 +133,20 @@ enum HermesUpdateState: Equatable {
     var isInProgress: Bool {
         switch self {
         case .checking, .updating: return true
+        default: return false
+        }
+    }
+}
+
+extension HermesUpdateState {
+    /// This install updates outside the dashboard, so Settings hides Check
+    /// for Updates and its caption. A check read again on opening the page
+    /// keeps `lastCheck`'s answer, so they don't flash in and out meanwhile
+    /// (#3759).
+    func updatedElsewhere(lastCheck: HermesUpdateCheck?) -> Bool {
+        switch self {
+        case .checked(let check): return check.updatedElsewhere != nil
+        case .checking: return lastCheck?.updatedElsewhere != nil
         default: return false
         }
     }

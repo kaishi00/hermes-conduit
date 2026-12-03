@@ -556,6 +556,13 @@ struct SessionRuntimeSnapshot {
     /// Raw authoritative approval still blocking the session. AppState adds
     /// the enclosing runtime session id when normalizing the card.
     let pendingApprovalPayload: [String: AnyCodable]?
+    /// Every approval the session authority still waits on in the chat:
+    /// its resume's `prompts` of kind `approval`, each in its live
+    /// `approval.request` payload's shape. Hermes' authority resume carries
+    /// no `pending_approval`, so an approval asked while Conduit was away
+    /// (its socket gone with the app in the background) comes back from
+    /// here, with the resume itself, as Hermes' own clients show it again.
+    let promptApprovalPayloads: [[String: AnyCodable]]
     /// Unanswered sudo / secret / vault requests re-announced by
     /// `session.resume` (`open_requests`), oldest first. Upstream never puts
     /// `open_requests` in `session.info`, so a live snapshot parses none.
@@ -644,6 +651,10 @@ struct SessionRuntimeSnapshot {
             })
         }
         pendingApprovalPayload = object["pending_approval"]?.objectValue
+        promptApprovalPayloads = (object["prompts"]?.arrayValue ?? []).compactMap { prompt in
+            guard let payload = prompt.objectValue, payload["kind"]?.stringValue == "approval" else { return nil }
+            return payload
+        }
         pendingInputPrompts = InputPromptActivity.pending(inOpenRequests: object["open_requests"])
         pendingConnectionPayload = object["pending_connection"]?.objectValue
         todoState = (object["todo_state"]?.anyValue as? [String: Any]).flatMap { AgentPlan(snapshot: $0) }
@@ -761,7 +772,7 @@ struct SessionRewindSnapshot: Equatable {
     static func text(of content: AnyCodable?) -> String? {
         switch content {
         case .string(let text)?:
-            let typed = MessageNormalizer.removingTurnContext(text)
+            let typed = MessageNormalizer.removingTurnContext(text, stored: true)
             return MessageNormalizer.trailingInlineImageMarkers(typed).count > 0 ? nil : typed
         case .array(let parts)? where !parts.isEmpty:
             var words: [String] = []
@@ -3443,8 +3454,9 @@ final class HermesClient: ObservableObject {
         ])
         if speaksSessionAuthority {
             // The authority's open questions come back in `prompts`, in the
-            // live event's shape: shown again like the live event.
-            // (`approval.pending` lists its approvals, by the same ids.)
+            // live event's shape: shown again like the live event. Its
+            // approvals ride the resume result (`promptApprovalPayloads`),
+            // drawn when the resume lands.
             let promptSession = object["session_id"]?.stringValue ?? sessionId
             for prompt in object["prompts"]?.arrayValue ?? [] {
                 guard let payload = prompt.objectValue, payload["kind"]?.stringValue == "clarify",
@@ -5096,6 +5108,32 @@ final class HermesClient: ObservableObject {
         ])
     }
 
+    /// Hermes' profile-wide approval mode (`approvals.mode`: manual, smart
+    /// or off), written for the profile the chat runs under. Returns the
+    /// mode Hermes says is in force, when it names one.
+    func setApprovalMode(_ sessionId: String, mode: String) async throws -> String? {
+        // Saved in the profile config, so it queues with the other saves: a
+        // save between its read and its write would put the old mode back.
+        let result = try await ProfileConfigWriteQueue.runThrowing { [self] in
+            try await rpc("config.set", params: [
+                "key": "approvals.mode",
+                "session_id": sessionId,
+                "value": mode
+            ])
+        }
+        return result.objectValue?["value"]?.stringValue?.lowercased()
+    }
+
+    /// The approval mode in force for the chat's profile (`config.get
+    /// approvals.mode`), for a write whose answer was lost.
+    func approvalMode(_ sessionId: String) async throws -> String? {
+        let result = try await rpc("config.get", params: [
+            "key": "approvals.mode",
+            "session_id": sessionId
+        ])
+        return result.objectValue?["value"]?.stringValue?.lowercased()
+    }
+
     func contextBreakdown(_ sessionId: String) async throws -> ContextBreakdown {
         let result = try await rpc("session.context_breakdown", params: [
             "session_id": sessionId
@@ -5357,7 +5395,7 @@ final class HermesClient: ObservableObject {
     /// `tui_gateway/methods_session.py`). Its compact resume
     /// (`omit_messages`) counts only the newest segment and still opens the
     /// chat (issue 2025).
-    static func isResumeTooLongError(_ error: RpcError) -> Bool {
+    nonisolated static func isResumeTooLongError(_ error: RpcError) -> Bool {
         error.code == 4130
     }
 
@@ -5889,17 +5927,25 @@ struct MCPReloadOutcome: Equatable {
     /// The listener held back this chat's change while a turn runs or
     /// waits (`session: busy`); the chat takes it once the turn ends.
     var deferredForChat = false
+    /// Configured servers that didn't connect beside what did apply
+    /// (`unavailable`), so a partial reload can name them (issue 3695).
+    var unavailable: [String] = []
 
-    init(needsConfirmation: Bool, message: String?, deferredForChat: Bool = false) {
+    init(needsConfirmation: Bool, message: String?, deferredForChat: Bool = false, unavailable: [String] = []) {
         self.needsConfirmation = needsConfirmation
         self.message = message
         self.deferredForChat = deferredForChat
+        self.unavailable = unavailable
     }
 
     init(from codable: AnyCodable) {
         let object = codable.objectValue ?? [:]
         needsConfirmation = object["status"]?.stringValue == "confirm_required"
         deferredForChat = object["session"]?.stringValue == "busy"
+        unavailable = (object["unavailable"]?.arrayValue ?? []).compactMap { name in
+            let trimmed = name.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
         let text = object["message"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         message = (text?.isEmpty ?? true) ? nil : text
     }
@@ -6217,7 +6263,7 @@ enum MessageNormalizer {
                 storedSessionId: storedSessionId,
                 alternateIds: Array(altIds),
                 title: obj["title"]?.stringValue
-                    ?? obj["preview"]?.stringValue.map(removingTurnContext)
+                    ?? obj["preview"]?.stringValue.map { removingTurnContext($0, stored: true) }
                     ?? AppLocalization.string("Untitled conversation"),
                 model: obj["model"]?.stringValue ?? "Hermes",
                 updatedLabel: sessionUpdatedLabel(in: obj),
@@ -6246,7 +6292,7 @@ enum MessageNormalizer {
               !title.isEmpty,
               // A chat opening with a picture: its preview is that prompt,
               // with the context Hermes stored after the picture.
-              let preview = obj["preview"]?.stringValue.map(removingTurnContext)?
+              let preview = obj["preview"]?.stringValue.map { removingTurnContext($0, stored: true) }?
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines),
               !preview.isEmpty,
@@ -6583,7 +6629,7 @@ enum MessageNormalizer {
             }
             let rowId = durableRowId(in: obj)
             let userContent: (content: String, rawContent: String?, attachments: [Attachment]?) = role == .user
-                ? splitUserAttachmentReferences(rawContent, messageId: id, rowId: rowId, imageScope: imageScope)
+                ? splitUserAttachmentReferences(rawContent, messageId: id, rowId: rowId, imageScope: imageScope, stored: true)
                 : (content: rawContent, rawContent: nil, attachments: nil)
             let content: String
             if let displayKind, !isToolResult {
@@ -7342,9 +7388,10 @@ enum MessageNormalizer {
         _ source: String,
         messageId: String,
         rowId: Int? = nil,
-        imageScope: TranscriptImageScope? = nil
+        imageScope: TranscriptImageScope? = nil,
+        stored: Bool = false
     ) -> (content: String, rawContent: String?, attachments: [Attachment]?) {
-        let typed = removingTurnContext(source)
+        let typed = removingTurnContext(source, stored: stored)
         let images = splitUserImageReferences(
             typed,
             messageId: messageId,
@@ -7389,6 +7436,20 @@ enum MessageNormalizer {
         return storedPictureLine.firstMatch(in: line, range: NSRange(line.startIndex..<line.endIndex, in: line)) != nil
     }
 
+    /// A history row read with `inline_images=false` has `[image]` for each
+    /// picture instead (`tui_gateway/session_history.py`), and joins the
+    /// part after a picture straight onto it, with no line break.
+    /// Punctuation right after it reads as the person's own words
+    /// (`[image]: a diagram`), so that stays joined.
+    private static let gluedPicture = try? NSRegularExpression(
+        pattern: #"^([ \t]*\[image\])(?=[^\s:;,.!?)])"#,
+        options: [.anchorsMatchLines]
+    )
+
+    private static func isPictureLine(_ line: String, stored: Bool) -> Bool {
+        isStoredPictureLine(line) || (stored && line == inlineImageMarker)
+    }
+
     /// A prompt without the context Hermes added for the model on that turn:
     /// recalled memory (`<memory-context>`) and plugins' `pre_llm_call`
     /// notes. On a turn with a picture Hermes adds them as one more text
@@ -7396,17 +7457,14 @@ enum MessageNormalizer {
     /// flattened to the text after the pictures' `[screenshot]` lines. The
     /// bubble shows only what the user wrote, as a text turn's does (its
     /// context rides in `api_content`, never in `content`).
-    static func removingTurnContext(_ text: String) -> String {
-        guard text.contains("[screenshot") || text.range(of: "memory-context", options: .caseInsensitive) != nil else {
+    static func removingTurnContext(_ text: String, stored: Bool = false) -> String {
+        guard text.contains("[screenshot") || (stored && text.contains(inlineImageMarker))
+                || text.range(of: "memory-context", options: .caseInsensitive) != nil else {
             return text
         }
         var visible = text
-        var lines = visible.components(separatedBy: "\n")
-        if let lastPicture = lines.lastIndex(where: { isStoredPictureLine($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
-           lastPicture < lines.count - 1 {
-            lines.removeSubrange((lastPicture + 1)...)
-            visible = lines.joined(separator: "\n")
-        }
+        // The memory fence goes first, so a marker quoted inside it can't
+        // move the cut and leave a plugin note showing.
         if let memoryContextFence {
             visible = memoryContextFence.stringByReplacingMatches(
                 in: visible,
@@ -7414,6 +7472,19 @@ enum MessageNormalizer {
                 withTemplate: ""
             )
         }
+        if stored, let gluedPicture {
+            visible = gluedPicture.stringByReplacingMatches(
+                in: visible,
+                range: NSRange(visible.startIndex..<visible.endIndex, in: visible),
+                withTemplate: "$1\n"
+            )
+        }
+        var lines = visible.components(separatedBy: "\n")
+        if let lastPicture = lines.lastIndex(where: { isPictureLine($0.trimmingCharacters(in: .whitespacesAndNewlines), stored: stored) }),
+           lastPicture < lines.count - 1 {
+            lines.removeSubrange((lastPicture + 1)...)
+        }
+        visible = lines.joined(separator: "\n")
         return visible == text ? text : visible.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

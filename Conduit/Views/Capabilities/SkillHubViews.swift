@@ -2,7 +2,7 @@
 //  SkillHubViews.swift
 //  Conduit
 //
-//  Settings > Capabilities > Skills > Browse Skill Hub: Hermes' skill hub,
+//  Settings > Skills & tools > Skills > Browse Skill Hub: Hermes' skill hub,
 //  as Hermes Desktop's skill catalog browses it. The Hermes Index's
 //  featured skills, a search across every source Hermes has (skills.sh,
 //  GitHub, ClawHub and the rest) or one of them, and a skill's page with

@@ -146,6 +146,14 @@ struct V2ConversationScreen: View {
     @State private var artifactSessionIDs: ArtifactSheetIDs?
     /// Edit Bot from a Bot Chat's ⋯ menu (Eric 2026-11-03).
     @State private var editedBot: BotEditorSheet.Mode?
+    /// Change Folder… from the ⋯ menu: the folder picker for the chat on screen.
+    @State private var changesFolder = false
+    /// Why Hermes didn't move the chat to the folder picked.
+    @State private var folderMoveFailure: String?
+    /// A refusal that came back while the picker was still closing: shown once it's gone.
+    @State private var pendingFolderMoveFailure: String?
+    /// The chat the picker opened for: a pick never moves another one.
+    @State private var folderPickerChat: String?
     /// The bot's screen, opened from the menu (Bot Screen).
     @State private var screenTarget: BotScreenTarget?
     /// What a save from there couldn't do, said as the Bots list says it.
@@ -282,6 +290,16 @@ struct V2ConversationScreen: View {
         }
     }
 
+    /// A sheet or prompt covers the chat: its notifications wait (issue 2064).
+    /// Out of the body, whose modifier chain is near the type-checker's limit.
+    private var sheetCoversChat: Bool {
+        if screenTarget != nil || artifactSessionIDs != nil || chatTitlePendingRename != nil { return true }
+        if chatTitlePendingDeletion != nil || editedBot != nil || changesFolder { return true }
+        if workPanelOpen && !fitsSidePanel && workProfile != nil { return true }
+        if showsRoomSettings || showsRoomInfo || confirmsRoomDisband { return true }
+        return roomCopyPendingDelete != nil || choosesRoomPicture != nil
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             chatColumn
@@ -319,9 +337,15 @@ struct V2ConversationScreen: View {
                 } else {
                     Divider()
                 }
-                BotWorkPanel(work: appState.chatBotWork, profile: workProfile, farDashboardID: appState.farChatDashboardID) {
-                    workPanelOpen = false
-                }
+                // A workstream tapped here opens in the panel's place, the
+                // Bot Chat staying where it is (issue 3771, mockup A).
+                BotWorkPanel(
+                    work: appState.chatBotWork,
+                    profile: workProfile,
+                    farDashboardID: appState.farChatDashboardID,
+                    onClose: { workPanelOpen = false },
+                    opensWorkstreamsBeside: true
+                )
                 .id("\(appState.farChatDashboardID?.uuidString ?? "")\u{1F}\(workProfile)")
                 .frame(width: sidePanelWidth)
                 .transition(.move(edge: .trailing))
@@ -364,6 +388,9 @@ struct V2ConversationScreen: View {
                     .onChange(of: appState.botChatComingOverAnother) { _, coming in
                         if coming != nil { workPanelOpen = false }
                     }
+                    // A workstream's Back beside the list: the Bot Chat it
+                    // went to is known as one (issue 3771).
+                    .onChange(of: appState.chatBotChatProfile) { _, _ in reopenWorkPanelIfReturning() }
             }
         }
         // A file path tapped in a reply: the Folder tab beside the chat, or
@@ -380,6 +407,7 @@ struct V2ConversationScreen: View {
             sidePanelIDs = appState.activeChatArtifactSessionIDs
             sidePanelFar = appState.farChat
             shownChat = chatShown(byOpenChatToo: true)
+            reopenWorkPanelIfReturning()
         }
         // With "Chat popped" and "Bots shown", a pop's steps on a trace.
         .onDisappear { ResponsivenessSignposts.signposter.emitEvent("Conversation disappeared") }
@@ -398,8 +426,10 @@ struct V2ConversationScreen: View {
             sidePanelIDs = appState.activeChatArtifactSessionIDs
             sidePanelFar = appState.farChat
             // A workstream opened from the panel shows its own chat, and
-            // the Bot Chat opens again without it, on any window.
+            // the Bot Chat opens again without it, but for its Back beside
+            // the list, which brings the Work list back.
             workPanelOpen = false
+            reopenWorkPanelIfReturning()
         }
         .onPreferenceChange(V2ComposerExpandedKey.self) { expanded in
             composerExpanded = expanded
@@ -441,11 +471,7 @@ struct V2ConversationScreen: View {
         // The bot's overview and Edit Bot cover the chat too, and a room's
         // settings, info, picture picker and disband prompt cover the room
         // (issue 2064).
-        .onChange(of: screenTarget != nil || artifactSessionIDs != nil || chatTitlePendingRename != nil
-                  || chatTitlePendingDeletion != nil || editedBot != nil
-                  || (workPanelOpen && !fitsSidePanel && workProfile != nil)
-                  || showsRoomSettings || showsRoomInfo || confirmsRoomDisband || roomCopyPendingDelete != nil
-                  || choosesRoomPicture != nil) { _, covered in
+        .onChange(of: sheetCoversChat) { _, covered in
             appState.chatCoveredBySheet = covered
             // What came in under the sheet is read once it closes (#1579).
             if !covered { appState.clearShownChatNotifications() }
@@ -497,6 +523,12 @@ struct V2ConversationScreen: View {
             BotEditorSheet(mode: mode) { _, warning, _ in pendingEditBotWarning = warning }
                 .environmentObject(appState)
         }
+        .modifier(ChatFolderPicker(
+            changesFolder: $changesFolder,
+            folderPickerChat: $folderPickerChat,
+            folderMoveFailure: $folderMoveFailure,
+            pendingFolderMoveFailure: $pendingFolderMoveFailure
+        ))
         .alert(AppLocalization.string("Edit Bot"), isPresented: Binding(
             get: { editBotWarning != nil }, set: { if !$0 { editBotWarning = nil } }
         )) {
@@ -644,9 +676,39 @@ struct V2ConversationScreen: View {
         return appState.activeWorkstream?.profile
     }
 
+    /// Beside the list on a wide window, a workstream opened in the chat's
+    /// column (Open Chat in the Work panel, a link, a push) still goes
+    /// back to its Bot Chat by its Back button (issue 3771); the list's
+    /// own swipes are left alone.
+    private var splitWorkstreamGoesBack: String? {
+        guard shell.isSplit, appState.activeRoomSurface == nil,
+              appState.botChatComingOverAnother == nil else { return nil }
+        return appState.activeWorkstream?.profile
+    }
+
+    /// The Bot Chat a workstream's Back beside the list went to has landed:
+    /// its Work list opens again.
+    private func reopenWorkPanelIfReturning() {
+        guard let returning = appState.botChatOpensWithWork else { return }
+        // Long enough for a far dashboard's roster to be read again before
+        // its Bot Chat lands.
+        guard Date().timeIntervalSince(returning.at) < 15 else {
+            appState.botChatOpensWithWork = nil
+            return
+        }
+        guard appState.chatBotChatProfile == returning.profile, appState.activeWorkstream == nil else { return }
+        // Kept for its few seconds: the Bot Chat's own landing steps can
+        // close the panel again, and this opens it back.
+        workPanelOpen = true
+    }
+
     private func backToCoordinator() {
-        guard let profile = workstreamGoesBack else { return }
+        guard let profile = workstreamGoesBack ?? splitWorkstreamGoesBack else { return }
         Haptics.light()
+        // Beside the list, the Bot Chat comes back with its Work list
+        // open, where the workstream was opened from.
+        // The Bot Chat may come as a new screen, so AppState holds it.
+        appState.botChatOpensWithWork = splitWorkstreamGoesBack != nil ? BotChatOpensWithWork(profile: profile) : nil
         // The workstream's rows leave under the finger; the Bot Chat's
         // come in once they're drawn.
         if slidesBetweenChats { swapMotion.leave(.back) }
@@ -749,7 +811,7 @@ struct V2ConversationScreen: View {
 
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
-        if workstreamGoesBack != nil {
+        if workstreamGoesBack != nil || splitWorkstreamGoesBack != nil {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: backToCoordinator) {
                     Image(systemName: "chevron.backward")
@@ -765,7 +827,8 @@ struct V2ConversationScreen: View {
         // Beside the list on a wide window there is no Back: this
         // closes the chat, as Back does on a phone, and the column goes
         // back to offering a new one.
-        if shell.isSplit {
+        // A workstream's Back stands in for it there.
+        if shell.isSplit, splitWorkstreamGoesBack == nil {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     Haptics.light()
@@ -892,6 +955,10 @@ struct V2ConversationScreen: View {
                     onRoomSettings: { showsRoomSettings = true },
                     onArtifacts: { openArtifacts(tab: .made) },
                     onEditBot: { editedBot = .edit($0) },
+                    onChangeFolder: {
+                        folderPickerChat = appState.activeSessionId
+                        changesFolder = true
+                    },
                     onScreen: { screenTarget = $0 },
                     screens: appState.botScreenSupport(for: appState.farChatDashboardID)
                 )
@@ -1139,6 +1206,8 @@ private struct V2ConversationMenu: View {
     let onRoomSettings: () -> Void
     let onArtifacts: () -> Void
     let onEditBot: (BotProfile) -> Void
+    /// Change Folder…: the chat on screen moves to another folder on its host.
+    let onChangeFolder: () -> Void
     let onScreen: (BotScreenTarget) -> Void
     @ObservedObject var screens: BotScreenSupport
 
@@ -1213,6 +1282,14 @@ private struct V2ConversationMenu: View {
                     }
                     // As the Bots list's Edit Bot: Hermes answers its reads and saves.
                     .disabled(appState.botModePhase != .available || !appState.isConnected)
+                }
+                // A made chat (a Bot Chat's and a workstream's too) moves to any
+                // folder on its host, as the desktop's composer folder chip does.
+                if appState.canMoveChatOnScreenFolder, appState.offlineChatPresentation == nil {
+                    Button(action: onChangeFolder) {
+                        Label(AppLocalization.string("Change Folder…"), systemImage: "folder")
+                    }
+                    .disabled(!appState.chatIsConnected)
                 }
                 if let profile = screenProfile, screens.isSupported(profile) {
                     Button {

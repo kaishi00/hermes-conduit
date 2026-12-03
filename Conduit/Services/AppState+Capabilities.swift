@@ -107,11 +107,11 @@ extension AppState {
     /// opens on it next time, the dashboard switched away from included.
     /// A flip drops the read on its way (it was asked before it): rows
     /// still kept ask again, as they'd otherwise stay up.
-    private func keepFlip(_ route: String, name: String, enabled: Bool, profile: String, owner: DashboardRuntimeOwner, removals: Int) async {
+    private func keepFlip(_ route: String, name: String, field: String = "enabled", enabled: Bool, profile: String, owner: DashboardRuntimeOwner, removals: Int) async {
         if let kept = keptAnswer(route, profile: profile, on: owner), let rows = kept["_array"] as? [Any] {
             let flipped = rows.map { row -> Any in
                 guard var row = row as? [String: Any], row["name"] as? String == name else { return row }
-                row["enabled"] = enabled
+                row[field] = enabled
                 return row
             }
             keepWrittenAnswer(["_array": flipped], for: route, profile: profile, owner: owner, removals: removals)
@@ -160,6 +160,40 @@ extension AppState {
         }
         errorMessage = AppLocalization.string("Could not update skill: \(UserFacingError.message(for: error))")
         // The flip dropped the read on its way: a list still kept asks again.
+        if capabilitiesAreKept { await loadCapabilities() }
+    }
+
+    /// Locks or unlocks a skill against the agent's edits, Hermes'
+    /// `hermes curator lock` (`PUT /api/skills/lock`). Separate from its
+    /// on/off switch: a locked skill stays usable. Hermes keeps it in the
+    /// profile's skills/.usage.json, not config.yaml, so it doesn't wait for
+    /// the config saves; it takes its turn with the other switches, and a
+    /// refusal puts back what Hermes last confirmed, as they do.
+    func setSkillLocked(name: String, locked: Bool) async {
+        let profile = activeProfile
+        guard capabilityRowsAreCurrent(nil), let owner = currentDashboardRuntimeOwner() else { return }
+        let dashboardTicketBridge = owner.bridge
+        let removals = offlineChatCache.removals
+        let current = skills.first(where: { $0.name == name })?.locked ?? !locked
+        shownBot.capabilityLoadGeneration &+= 1
+        if let index = skills.firstIndex(where: { $0.name == name }) {
+            skills[index].locked = locked
+        }
+        let outcome = await shownBot.capabilityToggleWrites.send("\(ObjectIdentifier(owner.bridge))|\(profile)|skill-lock|\(name)", enabled: locked, current: current) {
+            _ = try await dashboardTicketBridge.requestJSON(
+                path: "/api/skills/lock",
+                method: "PUT",
+                body: ["name": name, "locked": locked, "profile": profile]
+            )
+        }
+        if outcome.taken {
+            await keepFlip(KeptRoute.skills, name: name, field: "locked", enabled: locked, profile: profile, owner: owner, removals: removals)
+        }
+        guard ownsDashboardRuntime(owner), let error = outcome.error, profile == activeProfile else { return }
+        if let restore = outcome.restore, let index = skills.firstIndex(where: { $0.name == name }) {
+            skills[index].locked = restore
+        }
+        errorMessage = AppLocalization.string("Could not update skill: \(UserFacingError.message(for: error))")
         if capabilitiesAreKept { await loadCapabilities() }
     }
 
@@ -247,7 +281,8 @@ extension AppState {
             category: dict["category"] as? String,
             enabled: dict["enabled"] as? Bool ?? false,
             provenance: dict["provenance"] as? String,
-            usage: dict["usage"] as? Int
+            usage: dict["usage"] as? Int,
+            locked: dict["locked"] as? Bool
         )
     }
 

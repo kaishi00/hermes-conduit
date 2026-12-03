@@ -1252,5 +1252,12 @@ final class ChatSyncTests: XCTestCase {
         // The same words after a reply are a new message.
         let answered = sentHere + [row("a2", .assistant, "Sure")]
         XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(message, in: answered, after: "a2"), .insert(3))
+        // Whole words, as the kept chat's live adopt reads them: two long
+        // messages that agree for 160 characters aren't one (issue 3621).
+        let opening = String(repeating: "word ", count: 40)
+        let long = row("u4", .user, opening + "first ending", rowId: 3)
+        let otherLong = [row("a1", .assistant, "Earlier reply", rowId: 2), row("local", .user, opening + "second ending")]
+        XCTAssertEqual(OpenChatSync.squashed(long.content), OpenChatSync.squashed(otherLong[1].content))
+        XCTAssertEqual(AppState.placeMessageOfTurnElsewhere(long, in: otherLong, after: "local"), .insert(2))
     }
 }

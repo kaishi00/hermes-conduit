@@ -596,6 +596,43 @@ extension MessageNormalizerTests {
         XCTAssertEqual(MessageNormalizer.visibleUserText("Read this\n[screenshot]\nSee?"), "Read this\n[screenshot]")
     }
 
+    /// A history row read with `inline_images=false` has `[image]` for each
+    /// picture, then the turn's context, joined straight onto the last
+    /// `[image]` (desktop#1103). Only the typed words and the pictures stay.
+    func testImageStandInRowShowsNoTurnContext() {
+        let messages = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .number(63),
+                "role": .string("user"),
+                "content": .string("What is this?\n[image]\n[image][Conduit: sent from an iPhone.]\n<details>more</details>")
+            ])
+        ], imageScope: imageScope)
+
+        XCTAssertEqual(messages[0].content, "What is this?")
+        XCTAssertEqual(messages[0].attachments?.count, 2)
+        XCTAssertFalse(messages[0].content.contains("Conduit:"))
+    }
+
+    func testImageStandInCutOnlyInStoredRows() {
+        // One picture, its context glued on.
+        XCTAssertEqual(
+            MessageNormalizer.removingTurnContext("Look\n[image][Conduit: a plugin note.]", stored: true),
+            "Look\n[image]"
+        )
+        // Words typed after a stand-in, with punctuation, stay as typed.
+        XCTAssertEqual(MessageNormalizer.removingTurnContext("[image]: a diagram", stored: true), "[image]: a diagram")
+        // A marker quoted inside recalled memory doesn't move the cut.
+        XCTAssertEqual(
+            MessageNormalizer.removingTurnContext("Hi\n[image]\n<memory-context>\n[image]\n</memory-context>\nA plugin note.", stored: true),
+            "Hi\n[image]"
+        )
+        // The user's own words outside a stored row keep an [image] line.
+        XCTAssertEqual(
+            MessageNormalizer.visibleUserText("Explain this:\n[image]\nKeep this sentence."),
+            "Explain this:\n[image]\nKeep this sentence."
+        )
+    }
+
     func testChatListPreviewShowsNoRecalledMemory() {
         let preview = MessageNormalizer.sessionListPreview(in: [
             "title": .string("Plugin check"),

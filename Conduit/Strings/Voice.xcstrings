@@ -6433,88 +6433,6 @@
         }
       }
     },
-    "Assistant speech" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sprachausgabe"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voz del asistente"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Parole de l'assistant"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ucapan asisten"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voce dell'assistente"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アシスタントの音声"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "어시스턴트 음성"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mowa asystenta"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fala do assistente"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Речь ассистента"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Asistan konuşması"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "助手语音"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "助理語音"
-          }
-        }
-      }
-    },
     "Assistant text is still continuing in chat." : {
       "localizations" : {
         "de" : {
@@ -6593,88 +6511,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "助理的文字仍在聊天中繼續。"
-          }
-        }
-      }
-    },
-    "Assistant voice" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Assistentenstimme"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voz del asistente"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voix de l'assistant"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suara asisten"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voce dell'assistente"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アシスタントの音声"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "어시스턴트 목소리"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Głos asystenta"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voz do assistente"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Голос ассистента"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Asistan sesi"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "助手语音"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "助理聲音"
           }
         }
       }
@@ -9983,88 +9819,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開始聆聽前，請至少選擇一個有效的喚醒詞。"
-          }
-        }
-      }
-    },
-    "Choose on-device Apple speech or a provider reported by Hermes" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle Apples Spracherkennung auf dem Gerät oder einen von Hermes gemeldeten Anbieter"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige el reconocimiento de voz de Apple en el dispositivo o un proveedor indicado por Hermes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez la reconnaissance vocale d'Apple sur l'appareil ou un fournisseur indiqué par Hermes"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pilih ucapan Apple di perangkat atau penyedia yang dilaporkan Hermes"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scegli il riconoscimento vocale Apple sul dispositivo o un provider indicato da Hermes"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "デバイス上のAppleの音声機能、またはHermesが報告したプロバイダを選択"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "기기 내 Apple 음성 인식 또는 Hermes가 알려 준 제공자를 선택하세요"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wybierz rozpoznawanie mowy Apple na urządzeniu lub dostawcę zgłoszonego przez Hermesa"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escolha a fala da Apple no aparelho ou um provedor informado pelo Hermes"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите встроенное распознавание речи Apple или провайдера, о котором сообщает Hermes"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cihaz üzerinde Apple konuşma tanımayı veya Hermes'in bildirdiği bir sağlayıcıyı seçin"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择 Apple 设备端语音或 Hermes 上报的提供方。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇 Apple 裝置端語音辨識，或 Hermes 回報的供應商"
           }
         }
       }
@@ -13841,88 +13595,6 @@
         }
       }
     },
-    "Credentials on Hermes" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zugangsdaten auf Hermes"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Credenciales en Hermes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Identifiants sur Hermes"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kredensial di Hermes"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Credenziali su Hermes"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes上の認証情報"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes의 자격 증명"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dane uwierzytelniające w Hermesie"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Credenciais no Hermes"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Учётные данные в Hermes"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes'teki kimlik bilgileri"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 上的凭据"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 上的認證資訊"
-          }
-        }
-      }
-    },
     "Default profile" : {
       "localizations" : {
         "de" : {
@@ -15723,88 +15395,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請輸入喚醒詞。"
-          }
-        }
-      }
-    },
-    "Enter your own server's address, not OpenAI's." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib die Adresse deines eigenen Servers ein, nicht die von OpenAI."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Introduce la dirección de tu propio servidor, no la de OpenAI."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saisissez l’adresse de votre propre serveur, pas celle d’OpenAI."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masukkan alamat server Anda sendiri, bukan milik OpenAI."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inserisci l’indirizzo del tuo server, non quello di OpenAI."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAIではなく、自分のサーバーのアドレスを入力してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI가 아닌 내 서버의 주소를 입력하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wpisz adres własnego serwera, a nie OpenAI."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Digite o endereço do seu próprio servidor, não o da OpenAI."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Введите адрес своего сервера, а не OpenAI."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI'ın değil, kendi sunucunuzun adresini girin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请输入你自己的服务器地址，而不是 OpenAI 的。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請輸入你自己的伺服器位址，而不是 OpenAI 的。"
           }
         }
       }
@@ -19089,88 +18679,6 @@
         }
       }
     },
-    "Hermes didn’t report any voice keys for this profile." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes hat für dieses Profil keine Sprachschlüssel gemeldet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes no indicó ninguna clave de voz para este perfil."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes n’a signalé aucune clé vocale pour ce profil."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes tidak melaporkan kunci suara apa pun untuk profil ini."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes non ha segnalato chiavi vocali per questo profilo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermesはこのプロファイルの音声キーを報告しませんでした。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes가 이 프로필의 음성 키를 알려주지 않았습니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes nie zgłosił żadnych kluczy głosowych dla tego profilu."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Hermes não informou nenhuma chave de voz para este perfil."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes не сообщил ни одного голосового ключа для этого профиля."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes bu profil için hiçbir ses anahtarı bildirmedi."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 没有报告此配置文件的任何语音密钥。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 未回報此設定檔的任何語音金鑰。"
-          }
-        }
-      }
-    },
     "Hermes didn’t say whether a key is set" : {
       "localizations" : {
         "de" : {
@@ -21719,88 +21227,6 @@
         }
       }
     },
-    "Keep your voice on machines you run. Hermes still does the work." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine Stimme bleibt auf Rechnern, die du betreibst. Die Arbeit macht weiterhin Hermes."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu voz se queda en equipos que tú controlas. Hermes sigue haciendo el trabajo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre voix reste sur des machines que vous gérez. Hermes fait toujours le travail."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suara Anda tetap di mesin yang Anda jalankan. Hermes tetap mengerjakan tugasnya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La tua voce resta su macchine che gestisci tu. Il lavoro lo fa sempre Hermes."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声は自分で運用するマシン上にとどまります。作業は引き続きHermesが行います。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성이 직접 운영하는 기기에만 머뭅니다. 작업은 계속 Hermes가 합니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twój głos zostaje na maszynach, którymi zarządzasz. Pracę nadal wykonuje Hermes."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sua voz fica em máquinas que você controla. O Hermes continua fazendo o trabalho."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Голос остаётся на ваших машинах. Работу по-прежнему делает Hermes."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sesiniz kendi çalıştırdığınız makinelerde kalır. İşi yine Hermes yapar."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的语音只留在你自己运行的机器上，工作仍由 Hermes 完成。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的語音只留在你自己運行的機器上，工作仍由 Hermes 完成。"
-          }
-        }
-      }
-    },
     "Key set on Hermes" : {
       "localizations" : {
         "de" : {
@@ -21879,88 +21305,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hermes 上已設定金鑰"
-          }
-        }
-      }
-    },
-    "Keys stay on your Hermes host. Conduit only shows the masked key Hermes reports, never the whole key." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schlüssel bleiben auf deinem Hermes-Host. Conduit zeigt nur den maskierten Schlüssel, den Hermes meldet, nie den ganzen Schlüssel."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las claves se quedan en tu host de Hermes. Conduit solo muestra la clave enmascarada que indica Hermes, nunca la clave completa."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les clés restent sur votre hôte Hermes. Conduit n’affiche que la clé masquée indiquée par Hermes, jamais la clé entière."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kunci tetap di host Hermes Anda. Conduit hanya menampilkan kunci tersamar yang dilaporkan Hermes, tidak pernah kunci lengkapnya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le chiavi restano sul tuo host Hermes. Conduit mostra solo la chiave mascherata indicata da Hermes, mai la chiave intera."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "キーはHermesホストに保存されたままです。ConduitはHermesが返すマスク済みのキーだけを表示し、キー全体は表示しません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "키는 Hermes 호스트에 그대로 남습니다. Conduit는 Hermes가 알려주는 가려진 키만 보여주며 전체 키는 절대 보여주지 않습니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Klucze zostają na Twoim hoście Hermes. Conduit pokazuje tylko zamaskowany klucz zgłoszony przez Hermesa, nigdy cały klucz."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As chaves ficam no seu host do Hermes. O Conduit só mostra a chave mascarada que o Hermes informa, nunca a chave inteira."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ключи остаются на вашем хосте Hermes. Conduit показывает только замаскированный ключ, который сообщает Hermes, и никогда весь ключ."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anahtarlar Hermes ana makinenizde kalır. Conduit yalnızca Hermes'in bildirdiği maskelenmiş anahtarı gösterir, asla anahtarın tamamını göstermez."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密钥保留在你的 Hermes 主机上。Conduit 只显示 Hermes 报告的遮盖后密钥，绝不显示完整密钥。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "金鑰會保留在你的 Hermes 主機上。Conduit 只顯示 Hermes 回報的遮蔽金鑰，絕不顯示完整金鑰。"
           }
         }
       }
@@ -28279,88 +27623,6 @@
         }
       }
     },
-    "Private voice" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Private Stimme"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voz privada"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voix privée"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suara pribadi"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voce privata"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プライベート音声"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "개인 음성"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prywatny głos"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voz privada"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Приватный голос"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Özel ses"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "私密语音"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "私密語音"
-          }
-        }
-      }
-    },
     "Professional" : {
       "localizations" : {
         "de" : {
@@ -28521,88 +27783,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iPhone 上開啟的設定檔"
-          }
-        }
-      }
-    },
-    "Provider options are reported by Hermes for this profile" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Anbieteroptionen meldet Hermes für dieses Profil"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes indica las opciones de proveedor para este perfil"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les options de fournisseur sont indiquées par Hermes pour ce profil"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opsi penyedia dilaporkan oleh Hermes untuk profil ini"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le opzioni del provider sono indicate da Hermes per questo profilo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロバイダの選択肢は、このプロファイルについてHermesから報告されたものです"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "제공자 옵션은 Hermes가 이 프로필에 대해 알려 준 거예요"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opcje dostawców są zgłaszane przez Hermesa dla tego profilu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As opções de provedor são informadas pelo Hermes para este perfil"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Варианты провайдеров для этого профиля сообщает Hermes"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sağlayıcı seçeneklerini bu profil için Hermes bildirir"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提供方选项由 Hermes 针对此档案上报。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "供應商選項由 Hermes 針對此設定檔回報"
           }
         }
       }
@@ -33299,88 +32479,6 @@
         }
       }
     },
-    "Speaker and call screen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lautsprecher und Anrufbildschirm"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Altavoz y pantalla de llamada"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Haut-parleur et écran d'appel"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speaker dan layar panggilan"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Altoparlante e schermata di chiamata"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スピーカーと通話画面"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "스피커 및 통화 화면"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Głośnik i ekran połączenia"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alto-falante e tela de chamada"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Динамик и экран звонка"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hoparlör ve arama ekranı"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "扬声器与通话界面"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "揚聲器與通話畫面"
-          }
-        }
-      }
-    },
     "Speaking, silenced" : {
       "localizations" : {
         "de" : {
@@ -33463,88 +32561,6 @@
         }
       }
     },
-    "Speaks the replies. Any OpenAI-compatible speech server, such as Chatterbox." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spricht die Antworten. Jeder OpenAI-kompatible Sprachserver, etwa Chatterbox."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lee las respuestas en voz alta. Cualquier servidor de voz compatible con OpenAI, como Chatterbox."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prononce les réponses. N’importe quel serveur vocal compatible OpenAI, comme Chatterbox."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mengucapkan balasan. Server suara apa pun yang kompatibel dengan OpenAI, seperti Chatterbox."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pronuncia le risposte. Qualsiasi server vocale compatibile con OpenAI, come Chatterbox."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "返答を読み上げます。ChatterboxなどOpenAI互換の音声サーバーなら使えます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "답변을 읽어 줍니다. Chatterbox 같은 OpenAI 호환 음성 서버라면 됩니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Czyta odpowiedzi. Dowolny serwer mowy zgodny z OpenAI, np. Chatterbox."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fala as respostas. Qualquer servidor de voz compatível com a OpenAI, como o Chatterbox."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Озвучивает ответы. Подойдёт любой речевой сервер, совместимый с OpenAI, например Chatterbox."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yanıtları seslendirir. Chatterbox gibi OpenAI uyumlu herhangi bir konuşma sunucusu."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "朗读回复。任何兼容 OpenAI 的语音服务器都可以，比如 Chatterbox。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "朗讀回覆。任何相容 OpenAI 的語音伺服器都可以，例如 Chatterbox。"
-          }
-        }
-      }
-    },
     "Speech Recognition is off" : {
       "localizations" : {
         "de" : {
@@ -33623,252 +32639,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "語音辨識已關閉"
-          }
-        }
-      }
-    },
-    "Speech Recognition isn't allowed. Allow it for Conduit in iPhone Settings, or choose a Hermes provider under Speech to text below." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spracherkennung ist nicht erlaubt. Erlaube sie für Conduit in den iPhone-Einstellungen oder wähle unten unter „Sprache zu Text“ einen Hermes-Anbieter."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El reconocimiento de voz no está permitido. Permítelo para Conduit en los Ajustes del iPhone o elige un proveedor de Hermes en Voz a texto, más abajo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La reconnaissance vocale n'est pas autorisée. Autorisez-la pour Conduit dans les Réglages de l'iPhone, ou choisissez un fournisseur Hermes sous Transcription vocale ci-dessous."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pengenalan Ucapan tidak diizinkan. Izinkan untuk Conduit di Pengaturan iPhone, atau pilih penyedia Hermes di Ucapan ke teks di bawah."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il riconoscimento vocale non è consentito. Consentilo per Conduit nelle Impostazioni di iPhone o scegli un provider Hermes in Trascrizione vocale qui sotto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声認識が許可されていません。iPhoneの「設定」でConduitに許可するか、下の「音声認識」でHermesのプロバイダを選択してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 인식이 허용되지 않았어요. iPhone ‘설정’에서 Conduit에 허용하거나, 아래 ‘음성 텍스트 변환’에서 Hermes 제공자를 선택하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rozpoznawanie mowy nie jest dozwolone. Zezwól na nie aplikacji Conduit w Ustawieniach iPhone’a lub wybierz poniżej dostawcę Hermes w sekcji „Mowa na tekst”."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Reconhecimento de Fala não está permitido. Permita-o para o Conduit nos Ajustes do iPhone ou escolha um provedor do Hermes em Fala para texto abaixo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Распознавание речи не разрешено. Разрешите его для Conduit в Настройках iPhone или выберите провайдера Hermes в разделе «Речь в текст» ниже."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Konuşma Tanıma'ya izin verilmedi. iPhone Ayarları'nda Conduit için izin verin veya aşağıdaki Konuşmadan metne bölümünden bir Hermes sağlayıcısı seçin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未允许语音识别。请在 iPhone 设置中为 Conduit 允许语音识别，或在下方“语音转文字”中选择 Hermes 提供商。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未允許語音辨識。請在 iPhone「設定」中允許 Conduit 使用，或在下方的「語音轉文字」中選擇 Hermes 供應商。"
-          }
-        }
-      }
-    },
-    "Speech Recognition isn't allowed. Allow it for Conduit in iPad Settings, or choose a Hermes provider under Speech to text below." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spracherkennung ist nicht erlaubt. Erlaube sie für Conduit in den iPad-Einstellungen oder wähle unten unter „Sprache zu Text“ einen Hermes-Anbieter."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El reconocimiento de voz no está permitido. Permítelo para Conduit en los Ajustes del iPad o elige un proveedor de Hermes en Voz a texto, más abajo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La reconnaissance vocale n'est pas autorisée. Autorisez-la pour Conduit dans les Réglages de l'iPad, ou choisissez un fournisseur Hermes sous Transcription vocale ci-dessous."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pengenalan Ucapan tidak diizinkan. Izinkan untuk Conduit di Pengaturan iPad, atau pilih penyedia Hermes di Ucapan ke teks di bawah."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il riconoscimento vocale non è consentito. Consentilo per Conduit nelle Impostazioni di iPad o scegli un provider Hermes in Trascrizione vocale qui sotto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声認識が許可されていません。iPadの「設定」でConduitに許可するか、下の「音声認識」でHermesのプロバイダを選択してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 인식이 허용되지 않았어요. iPad ‘설정’에서 Conduit에 허용하거나, 아래 ‘음성 텍스트 변환’에서 Hermes 제공자를 선택하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rozpoznawanie mowy nie jest dozwolone. Zezwól na nie aplikacji Conduit w Ustawieniach iPada lub wybierz poniżej dostawcę Hermes w sekcji „Mowa na tekst”."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Reconhecimento de Fala não está permitido. Permita-o para o Conduit nos Ajustes do iPad ou escolha um provedor do Hermes em Fala para texto abaixo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Распознавание речи не разрешено. Разрешите его для Conduit в Настройках iPad или выберите провайдера Hermes в разделе «Речь в текст» ниже."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Konuşma Tanıma'ya izin verilmedi. iPad Ayarları'nda Conduit için izin verin veya aşağıdaki Konuşmadan metne bölümünden bir Hermes sağlayıcısı seçin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未允许语音识别。请在 iPad 设置中为 Conduit 允许语音识别，或在下方“语音转文字”中选择 Hermes 提供商。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未允許語音辨識。請在 iPad「設定」中允許 Conduit 使用，或在下方的「語音轉文字」中選擇 Hermes 供應商。"
-          }
-        }
-      }
-    },
-    "Speech Recognition isn't allowed. Allow it for Conduit in System Settings → Privacy & Security → Speech Recognition, or choose a Hermes provider under Speech to text below." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spracherkennung ist nicht erlaubt. Erlaube sie für Conduit in den Systemeinstellungen → Datenschutz & Sicherheit → Spracherkennung, oder wähle unten unter Sprache zu Text einen Hermes-Anbieter."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El reconocimiento de voz no está permitido. Permítelo para Conduit en Ajustes del Sistema → Privacidad y seguridad → Reconocimiento de voz, o elige un proveedor de Hermes en Voz a texto, abajo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La reconnaissance vocale n'est pas autorisée. Autorisez-la pour Conduit dans Réglages Système → Confidentialité et sécurité → Reconnaissance vocale, ou choisissez un fournisseur Hermes sous Transcription vocale ci-dessous."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pengenalan Ucapan tidak diizinkan. Izinkan untuk Conduit di Pengaturan Sistem → Privasi & Keamanan → Pengenalan Ucapan, atau pilih penyedia Hermes di Ucapan ke teks di bawah."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il riconoscimento vocale non è consentito. Consentilo per Conduit in Impostazioni di Sistema → Privacy e sicurezza → Riconoscimento vocale, oppure scegli un provider Hermes in Trascrizione vocale qui sotto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声認識が許可されていません。システム設定 → プライバシーとセキュリティ → 音声認識でConduitを許可するか、下の「音声認識」でHermesのプロバイダを選択してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 인식이 허용되지 않았어요. 시스템 설정 → 개인정보 보호 및 보안 → 음성 인식에서 Conduit을 허용하거나, 아래 ‘음성 텍스트 변환’에서 Hermes 제공자를 선택하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rozpoznawanie mowy nie jest dozwolone. Zezwól na nie dla Conduit w Ustawieniach systemowych → Prywatność i ochrona → Rozpoznawanie mowy albo wybierz dostawcę Hermes w sekcji Mowa na tekst poniżej."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Reconhecimento de Fala não está permitido. Permita para o Conduit em Ajustes do Sistema → Privacidade e Segurança → Reconhecimento de Fala, ou escolha um provedor do Hermes em Fala para texto abaixo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Распознавание речи не разрешено. Разрешите его для Conduit в Системных настройках → Конфиденциальность и безопасность → Распознавание речи или выберите провайдера Hermes в разделе «Речь в текст» ниже."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Konuşma Tanıma'ya izin verilmedi. Sistem Ayarları → Gizlilik ve Güvenlik → Konuşma Tanıma'dan Conduit'e izin verin veya aşağıdaki Konuşmadan metne bölümünden bir Hermes sağlayıcısı seçin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未允许语音识别。请在“系统设置”→“隐私与安全性”→“语音识别”中允许 Conduit，或在下方“语音转文字”中选择一个 Hermes 提供商。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未允許語音辨識。請在「系統設定」→「隱私權與安全性」→「語音辨識」中允許 Conduit，或在下方「語音轉文字」中選擇一個 Hermes 供應商。"
           }
         }
       }
@@ -38307,88 +37077,6 @@
         }
       }
     },
-    "This iPhone can't transcribe your language on the device. Choose a Hermes provider under Speech to text below." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieses iPhone kann deine Sprache nicht auf dem Gerät transkribieren. Wähle unten unter „Sprache zu Text“ einen Hermes-Anbieter."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este iPhone no puede transcribir tu idioma en el dispositivo. Elige un proveedor de Hermes en Voz a texto, más abajo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cet iPhone ne peut pas transcrire votre langue sur l'appareil. Choisissez un fournisseur Hermes sous Transcription vocale ci-dessous."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iPhone ini tidak dapat mentranskripsikan bahasa Anda di perangkat. Pilih penyedia Hermes di Ucapan ke teks di bawah."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo iPhone non può trascrivere la tua lingua sul dispositivo. Scegli un provider Hermes in Trascrizione vocale qui sotto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このiPhoneでは、お使いの言語をデバイス上で文字起こしできません。下の「音声認識」でHermesのプロバイダを選択してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 iPhone은 사용 중인 언어를 기기에서 받아쓸 수 없어요. 아래 ‘음성 텍스트 변환’에서 Hermes 제공자를 선택하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ten iPhone nie może lokalnie transkrybować Twojego języka. Wybierz poniżej dostawcę Hermes w sekcji „Mowa na tekst”."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este iPhone não consegue transcrever seu idioma no próprio aparelho. Escolha um provedor do Hermes em Fala para texto abaixo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Этот iPhone не может распознавать ваш язык на устройстве. Выберите провайдера Hermes в разделе «Речь в текст» ниже."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu iPhone, dilinizi cihaz üzerinde metne dönüştüremiyor. Aşağıdaki Konuşmadan metne bölümünden bir Hermes sağlayıcısı seçin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这台 iPhone 无法在设备上转写你的语言。请在下方“语音转文字”中选择 Hermes 提供商。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這部 iPhone 無法在裝置上轉寫你的語言。請在下方的「語音轉文字」中選擇 Hermes 供應商。"
-          }
-        }
-      }
-    },
     "Touch and hold for recent conversations" : {
       "localizations" : {
         "de" : {
@@ -40193,88 +38881,6 @@
         }
       }
     },
-    "Using your own OpenAI-compatible speech server, such as Chatterbox? Set its address in Base URL below. If the server doesn't check keys, any placeholder key works." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nutzt du einen eigenen OpenAI-kompatiblen Sprachserver wie Chatterbox? Trage seine Adresse unten bei Basis-URL ein. Prüft der Server keine Schlüssel, funktioniert jeder Platzhalter-Schlüssel."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Usas tu propio servidor de voz compatible con OpenAI, como Chatterbox? Pon su dirección en URL base, más abajo. Si el servidor no comprueba claves, sirve cualquier clave de relleno."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous utilisez votre propre serveur vocal compatible OpenAI, comme Chatterbox ? Indiquez son adresse dans URL de base ci-dessous. Si le serveur ne vérifie pas les clés, n’importe quelle clé fictive fonctionne."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Memakai server suara sendiri yang kompatibel dengan OpenAI, seperti Chatterbox? Isi alamatnya di URL Dasar di bawah. Jika server tidak memeriksa kunci, kunci pengganti apa pun bisa dipakai."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usi un tuo server vocale compatibile con OpenAI, come Chatterbox? Inserisci il suo indirizzo in URL di base qui sotto. Se il server non controlla le chiavi, va bene qualsiasi chiave segnaposto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chatterboxなど、OpenAI互換の独自音声サーバーを使っていますか？下のベースURLにそのアドレスを入力してください。サーバーがキーを確認しない場合は、任意の仮のキーで動作します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chatterbox 같은 OpenAI 호환 음성 서버를 직접 운영하나요? 아래 기본 URL에 주소를 입력하세요. 서버가 키를 확인하지 않으면 아무 임시 키나 사용할 수 있습니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Używasz własnego serwera mowy zgodnego z OpenAI, np. Chatterbox? Wpisz jego adres w polu Bazowy adres URL poniżej. Jeśli serwer nie sprawdza kluczy, zadziała dowolny klucz zastępczy."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usa seu próprio servidor de voz compatível com a OpenAI, como o Chatterbox? Informe o endereço dele em URL base, abaixo. Se o servidor não verifica chaves, qualquer chave provisória funciona."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Используете свой речевой сервер, совместимый с OpenAI, например Chatterbox? Укажите его адрес ниже в поле «Базовый URL». Если сервер не проверяет ключи, подойдёт любой ключ-заглушка."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chatterbox gibi OpenAI uyumlu kendi konuşma sunucunuzu mu kullanıyorsunuz? Adresini aşağıdaki Temel URL alanına girin. Sunucu anahtarları denetlemiyorsa herhangi bir yer tutucu anahtar çalışır."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在用自己的 OpenAI 兼容语音服务器，比如 Chatterbox？在下方的“基础 URL”中填入它的地址。如果服务器不校验密钥，任意占位密钥都可以。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用自己的 OpenAI 相容語音伺服器，例如 Chatterbox？請在下方的「基礎 URL」填入它的位址。如果伺服器不檢查金鑰，任何預留位置金鑰都可以。"
-          }
-        }
-      }
-    },
     "Voice ID" : {
       "localizations" : {
         "de" : {
@@ -40845,88 +39451,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "語音已關閉：Conduit「設定」>「語音」"
-          }
-        }
-      }
-    },
-    "Voice is on for %@ on this iPhone. Each step below turns green when it's ready; an orange step has a fix." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Sprachmodus ist für %@ auf diesem iPhone aktiv. Jeder Schritt unten wird grün, sobald er bereit ist; für einen orangen Schritt gibt es eine Lösung."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La voz está activada para %@ en este iPhone. Cada paso de abajo se vuelve verde cuando está listo; un paso naranja tiene una solución."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La voix est activée pour %@ sur cet iPhone. Chaque étape ci-dessous passe au vert quand elle est prête ; une étape orange propose une correction."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suara aktif untuk %@ di iPhone ini. Setiap langkah di bawah berubah hijau saat siap; langkah berwarna oranye memiliki perbaikan."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La voce è attiva per %@ su questo iPhone. Ogni passaggio qui sotto diventa verde quando è pronto; un passaggio arancione ha una soluzione."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このiPhoneで%@の音声がオンになっています。下の各手順は準備ができると緑色になります。オレンジ色の手順には解決方法があります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 iPhone에서 %@의 음성이 켜져 있어요. 아래 각 단계는 준비되면 초록색으로 바뀌며, 주황색 단계에는 해결 방법이 있어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Głos jest włączony dla profilu %@ na tym iPhonie. Każdy krok poniżej zmieni kolor na zielony, gdy będzie gotowy; przy pomarańczowym kroku znajdziesz sposób naprawy."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A voz está ativada para %@ neste iPhone. Cada etapa abaixo fica verde quando está pronta; uma etapa laranja tem uma correção."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Голос включён для профиля %@ на этом iPhone. Каждый шаг ниже становится зелёным, когда готов; для оранжевого шага есть исправление."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu iPhone'da %@ için ses açık. Aşağıdaki her adım hazır olduğunda yeşile döner; turuncu bir adımın bir çözümü vardır."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 的语音已在这台 iPhone 上开启。下方每一步就绪后会变为绿色；橙色步骤附有修复方法。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已在這部 iPhone 上為 %@ 開啟語音。下方每個步驟就緒後會變成綠色；橘色步驟附有修正方法。"
           }
         }
       }
@@ -41665,88 +40189,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只有在 Conduit 位於前景時才能要求語音權限。"
-          }
-        }
-      }
-    },
-    "Voice server address" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adresse des Sprachausgabe-Servers"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dirección del servidor de síntesis de voz"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adresse du serveur de synthèse vocale"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alamat server sintesis suara"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Indirizzo del server di sintesi vocale"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声合成サーバーのアドレス"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 합성 서버 주소"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adres serwera głosu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Endereço do servidor de síntese de voz"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Адрес голосового сервера"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ses sentezi sunucusu adresi"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语音合成服务器地址"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "語音合成伺服器位址"
           }
         }
       }
@@ -43571,88 +42013,6 @@
         }
       }
     },
-    "You: %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Du: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tú: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous : %@"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anda: %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "あなた：%@"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "나: %@"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ty: %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Você: %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вы: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Siz: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你：%@"
-          }
-        }
-      }
-    },
     "Your %@ dictation wasn't transcribed. Its recording is saved." : {
       "localizations" : {
         "de" : {
@@ -44801,88 +43161,6 @@
         }
       }
     },
-    "Your speech server speaks too" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Sprachserver spricht auch"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu servidor de voz también habla"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre serveur vocal parle aussi"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Server suaramu juga berbicara"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anche il server vocale parla"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声サーバーで読み上げも"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 서버가 말하기도 담당"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Serwer mowy też mówi"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu servidor de voz também fala"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Голосовой сервер и говорит"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ses sunucunuz konuşur da"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语音服务器也负责朗读"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "語音伺服器也負責朗讀"
-          }
-        }
-      }
-    },
     "Your speech server stopped speaking." : {
       "localizations" : {
         "de" : {
@@ -44965,170 +43243,6 @@
         }
       }
     },
-    "Your speech server. Give it the model address and key shown under Assistant speech." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Sprachserver. Gib ihm die Modelladresse und den Schlüssel, die unter „Sprachausgabe“ stehen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu servidor de voz. Configúralo con la dirección del modelo y la clave que aparecen en Voz del asistente."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre serveur vocal. Donnez-lui l'adresse du modèle et la clé affichées sous Parole de l'assistant."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Server suaramu. Berikan alamat model dan kunci yang ditampilkan di Ucapan asisten."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il tuo server vocale. Impostalo con l'indirizzo del modello e la chiave mostrati in Voce dell'assistente."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声サーバー。アシスタントの音声に表示されているモデルのアドレスとキーを設定してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 서버입니다. 어시스턴트 음성 아래에 표시된 모델 주소와 키를 설정하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twój serwer mowy. Podaj mu adres modelu i klucz widoczne w sekcji Mowa asystenta."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu servidor de voz. Configure nele o endereço do modelo e a chave mostrados em Fala do assistente."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ваш голосовой сервер. Укажите на нём адрес модели и ключ из раздела «Речь ассистента»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ses sunucunuz. Asistan konuşması altında gösterilen model adresini ve anahtarı ona verin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的语音服务器。请为它设置“助手语音”下显示的模型地址和密钥。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的語音伺服器。請為它設定「助理語音」下顯示的模型位址和密鑰。"
-          }
-        }
-      }
-    },
-    "Your speech server. Use Test connection under Speech to text to check it." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Sprachserver. Prüfe ihn mit „Verbindung testen“ unter Sprache zu Text."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu servidor de voz. Usa Probar conexión en Voz a texto para comprobarlo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre serveur vocal. Utilisez Tester la connexion sous Transcription vocale pour le vérifier."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Server suara Anda. Gunakan Uji koneksi di Ucapan ke teks untuk memeriksanya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il tuo server vocale. Usa Verifica connessione in Trascrizione vocale per controllarlo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自分の音声サーバー。「音声認識」の「接続をテスト」で確認できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내 음성 서버. 음성 텍스트 변환에서 연결 테스트로 확인하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twój serwer mowy. Sprawdź go przyciskiem Testuj połączenie w sekcji Mowa na tekst."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu servidor de voz. Use Testar conexão em Fala para texto para verificar."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ваш речевой сервер. Проверьте его кнопкой «Проверить подключение» в разделе «Речь в текст»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kendi konuşma sunucunuz. Kontrol etmek için Konuşmadan metne altındaki Bağlantıyı test et'i kullanın."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的语音服务器。可在“语音转文字”下用“测试连接”检查。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的語音伺服器。可在「語音轉文字」下用「測試連線」檢查。"
-          }
-        }
-      }
-    },
     "Your voice goes to %@" : {
       "localizations" : {
         "de" : {
@@ -45207,88 +43321,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的語音將傳送給 %@"
-          }
-        }
-      }
-    },
-    "Your voice server" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Sprachausgabe-Server"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu servidor de síntesis de voz"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre serveur de synthèse vocale"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Server sintesis suara Anda"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il tuo server di sintesi vocale"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自分の音声合成サーバー"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내 음성 합성 서버"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twój serwer głosu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu servidor de síntese de voz"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ваш голосовой сервер"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ses sentezi sunucunuz"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的语音合成服务器"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的語音合成伺服器"
           }
         }
       }
@@ -50641,170 +48673,6 @@
         }
       }
     },
-    "Classic voice speaks with this voice too. Pick the voice itself, its model and its key under Assistant speech." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Modus „Klassisch“ spricht ebenfalls mit dieser Stimme. Die Stimme selbst, ihr Modell und ihren Schlüssel wählst du unter „Sprachausgabe“."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El modo Clásico también habla con esta voz. Elige la voz en sí, su modelo y su clave en «Voz del asistente»."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le mode Classique parle aussi avec cette voix. Choisis la voix elle-même, son modèle et sa clé dans « Parole de l'assistant »."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mode Klasik juga berbicara dengan suara ini. Pilih suaranya, modelnya, dan kuncinya di Ucapan asisten."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anche la modalità Classica parla con questa voce. Scegli la voce, il suo modello e la sua chiave in «Voce dell'assistente»."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クラシック音声もこの声で話します。声そのもの、モデル、キーは「アシスタントの音声」で選びます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "클래식 음성도 이 목소리로 말합니다. 목소리, 모델, 키는 어시스턴트 음성에서 고르세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tryb Klasyczny też mówi tym głosem. Sam głos, jego model i klucz wybierzesz w sekcji „Mowa asystenta”."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O modo Clássico também fala com esta voz. Escolha a voz, o modelo e a chave em “Fala do assistente”."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Режим «Классический» тоже говорит этим голосом. Сам голос, его модель и ключ выбираются в разделе «Речь ассистента»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Klasik mod da bu sesle konuşur. Sesin kendisini, modelini ve anahtarını Asistan konuşması bölümünden seç."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "经典语音也使用这个声音。声音本身、模型和密钥在“助手语音”中选择。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "經典語音也使用這個聲音。聲音本身、模型和金鑰在「助理語音」中選擇。"
-          }
-        }
-      }
-    },
-    "%@ brings its own listening and speaking, so the speech-to-text and assistant voice steps don't apply. Pick Classic under Voice mode to use them. Read Aloud still speaks with the assistant voice: pick it under Read Aloud." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ bringt eigenes Zuhören und Sprechen mit, daher gelten die Schritte für Spracherkennung und Assistentenstimme nicht. Wähle unter „Sprachmodus“ die Option „Klassisch“, um sie zu nutzen. Vorlesen spricht trotzdem mit der Assistentenstimme: Wähle sie unter „Vorlesen“."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ tiene su propia escucha y habla, así que los pasos de voz a texto y voz del asistente no se aplican. Elige Clásico en Modo de voz para usarlos. Leer en voz alta sigue usando la voz del asistente: elígela en Leer en voz alta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ gère lui-même l'écoute et la parole : les étapes de transcription vocale et de voix de l'assistant ne s'appliquent pas. Choisissez Classique sous Mode vocal pour les utiliser. La lecture à voix haute parle toujours avec la voix de l'assistant : choisissez-la sous Lecture à voix haute."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ memiliki fitur mendengar dan berbicara sendiri, sehingga langkah ucapan ke teks dan suara asisten tidak berlaku. Pilih Klasik di Mode suara untuk menggunakannya. Bacakan tetap memakai suara asisten: pilih di bagian Bacakan."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ ascolta e parla da sé, quindi i passaggi di trascrizione vocale e voce dell'assistente non si applicano. Scegli Classica in Modalità vocale per usarli. Lettura ad alta voce usa comunque la voce dell'assistente: sceglila in Lettura ad alta voce."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@は独自の聞き取りと発話の機能を備えているため、音声認識とアシスタントの音声の手順は適用されません。これらを使うには、「音声モード」で「クラシック」を選択してください。読み上げは引き続きアシスタントの音声で話します。「読み上げ」で選んでください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@에는 자체 듣기와 말하기 기능이 있어서 음성 텍스트 변환과 어시스턴트 목소리 단계는 적용되지 않아요. 이 단계를 사용하려면 ‘음성 모드’에서 ‘클래식’을 선택하세요. 소리 내어 읽기는 계속 어시스턴트 목소리로 말해요. 소리 내어 읽기에서 고르세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ ma własne rozpoznawanie i syntezę mowy, więc kroki „Mowa na tekst” i „Głos asystenta” nie mają zastosowania. Aby z nich korzystać, wybierz „Klasyczny” w sekcji „Tryb głosowy”. Czytanie na głos nadal używa głosu asystenta: wybierz go w sekcji „Czytanie na głos”."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ tem a própria escuta e fala, então as etapas de fala para texto e voz do assistente não se aplicam. Escolha Clássico em Modo de voz para usá-las. Ler em voz alta continua usando a voz do assistente: escolha-a em Ler em Voz Alta."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Режим %@ сам слушает и говорит, поэтому шаги распознавания речи и голоса ассистента к нему не относятся. Чтобы использовать их, выберите «Классический» в разделе «Голосовой режим». Чтение вслух по-прежнему звучит голосом ассистента: выберите его в разделе «Чтение вслух»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ kendi dinleme ve konuşma özelliğiyle gelir; bu nedenle konuşmadan metne ve asistan sesi adımları geçerli değildir. Bunları kullanmak için Ses modu altında Klasik'i seçin. Sesli okuma yine asistan sesiyle konuşur: bunu Sesli Okuma altında seçin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 自带收听和说话功能，因此语音转文字和助手语音这两步不适用。要使用它们，请在“语音模式”中选择“经典”。朗读仍使用助手语音：请在“朗读”中选择。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 自帶聆聽與說話功能，因此語音轉文字和助理聲音這兩個步驟不適用。若要使用這些步驟，請在「語音模式」中選擇「經典」。朗讀仍使用助理聲音：請在「朗讀」中選擇。"
-          }
-        }
-      }
-    },
     "Speaking voice" : {
       "localizations" : {
         "de" : {
@@ -51703,6 +49571,2630 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你接聽的通話會以揚聲器開始，而不是聽筒，除非連接了耳機或汽車。你在 Conduit 中發起的通話本來就使用揚聲器。適用於所有機器人，僅儲存在這台 iPhone 上。"
+          }
+        }
+      }
+    },
+    "Listens with" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hört mit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escucha con"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écoute avec"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mendengar dengan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ascolta con"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 인식"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Słucha przez"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escuta com"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Распознавание"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dinleme"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音识别"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音辨識"
+          }
+        }
+      }
+    },
+    "Calls" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anrufe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appels"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiamate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "통화"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chamadas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонки"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aramalar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話"
+          }
+        }
+      }
+    },
+    "On Hermes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf Hermes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Hermes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur Hermes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Di Hermes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su Hermes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 上"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes에서"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na Hermes"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Hermes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На Hermes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes'te"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Hermes 上"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Hermes 上"
+          }
+        }
+      }
+    },
+    "Your own service" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein eigener Dienst"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu propio servicio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre propre service"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layanan Anda sendiri"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo servizio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分のサービス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 서비스"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Własna usługa"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu próprio serviço"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Свой сервис"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendi hizmetiniz"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你自己的服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你自己的服務"
+          }
+        }
+      }
+    },
+    "OpenAI-compatible service" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI-kompatibler Dienst"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servicio compatible con OpenAI"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service compatible OpenAI"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layanan kompatibel OpenAI"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servizio compatibile con OpenAI"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 互換サービス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 호환 서비스"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usługa zgodna z OpenAI"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serviço compatível com OpenAI"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис, совместимый с OpenAI"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI uyumlu hizmet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 兼容服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 相容服務"
+          }
+        }
+      }
+    },
+    "Service" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dienst"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servicio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layanan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servizio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サービス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서비스"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usługa"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serviço"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервис"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服務"
+          }
+        }
+      }
+    },
+    "Replace key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüssel ersetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazar clave"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer la clé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganti kunci"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sostituisci chiave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーを置き換え"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 교체"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zastąp klucz"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Substituir chave"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заменить ключ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anahtarı değiştir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替換金鑰"
+          }
+        }
+      }
+    },
+    "Paste the service's key" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüssel des Dienstes einfügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pega la clave del servicio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collez la clé du service"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tempel kunci layanan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incolla la chiave del servizio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サービスのキーを貼り付け"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서비스 키 붙여넣기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wklej klucz usługi"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cole a chave do serviço"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вставьте ключ сервиса"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmetin anahtarını yapıştırın"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴服务的密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上服務的金鑰"
+          }
+        }
+      }
+    },
+    "Ready to talk." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereit zum Sprechen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listo para hablar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prêt à parler."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siap bicara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pronto per parlare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "話す準備ができました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화할 준비가 되었습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gotowe do rozmowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pronto para conversar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Можно говорить."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşmaya hazır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以开始说话了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以開始說話了。"
+          }
+        }
+      }
+    },
+    "Apple's speech recognition, on the device. Free." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apples Spracherkennung, auf dem Gerät. Kostenlos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz de Apple, en el dispositivo. Gratis."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La reconnaissance vocale d'Apple, sur l'appareil. Gratuit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pengenalan suara Apple, di perangkat. Gratis."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il riconoscimento vocale di Apple, sul dispositivo. Gratis."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple の音声認識をデバイス上で使用。無料。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기에서 실행되는 Apple 음성 인식. 무료."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozpoznawanie mowy Apple, na urządzeniu. Bezpłatne."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O reconhecimento de fala da Apple, no aparelho. Grátis."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Распознавание речи Apple на устройстве. Бесплатно."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple'ın konuşma tanıması, cihazda. Ücretsiz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 的语音识别，在设备上运行。免费。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 的語音辨識，在裝置上執行。免費。"
+          }
+        }
+      }
+    },
+    "The voices built into iOS. Free." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die in iOS eingebauten Stimmen. Kostenlos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las voces integradas en iOS. Gratis."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les voix intégrées à iOS. Gratuit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suara bawaan iOS. Gratis."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le voci integrate in iOS. Gratis."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS に内蔵の音声。無料。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS에 내장된 음성. 무료."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Głosy wbudowane w iOS. Bezpłatne."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As vozes integradas ao iOS. Grátis."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Встроенные голоса iOS. Бесплатно."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS'a yerleşik sesler. Ücretsiz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 内置的声音。免费。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 內建的聲音。免費。"
+          }
+        }
+      }
+    },
+    "Classic voice speaks with this voice too." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der klassische Sprachmodus spricht auch mit dieser Stimme."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modo de voz Clásico también habla con esta voz."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mode vocal Classique parle aussi avec cette voix."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suara Klasik juga berbicara dengan suara ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anche la voce Classica parla con questa voce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラシック音声もこの声で話します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클래식 음성도 이 음성으로 말합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasyczny tryb głosowy też mówi tym głosem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A voz Clássica também fala com esta voz."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Классический голосовой режим тоже говорит этим голосом."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasik ses de bu sesle konuşur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "经典语音也使用这个声音说话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "經典語音也使用這個聲音說話。"
+          }
+        }
+      }
+    },
+    "How Classic voice hears what you say." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie der klassische Sprachmodus hört, was du sagst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cómo el modo de voz Clásico entiende lo que dices."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment le mode vocal Classique entend ce que vous dites."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cara suara Klasik mendengar ucapan Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come la voce Classica sente ciò che dici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラシック音声があなたの話を聞き取る方法。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클래식 음성이 내 말을 알아듣는 방법."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jak klasyczny tryb głosowy słyszy, co mówisz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como a voz Clássica entende o que você diz."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как классический голосовой режим распознаёт вашу речь."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasik sesin söylediklerinizi nasıl duyduğu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "经典语音如何听取你说的话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "經典語音如何聽取你說的話。"
+          }
+        }
+      }
+    },
+    "The voice Classic speaks with and Read Aloud reads with. Live modes use their own." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Stimme, mit der der klassische Modus spricht und Vorlesen liest. Live-Modi nutzen ihre eigene."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La voz con la que habla el modo Clásico y lee Leer en voz alta. Los modos en vivo usan la suya."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La voix avec laquelle parle le mode Classique et lit la lecture à voix haute. Les modes en direct utilisent la leur."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suara yang dipakai Klasik untuk berbicara dan Bacakan untuk membaca. Mode live memakai suaranya sendiri."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La voce con cui parla la modalità Classica e legge Lettura ad alta voce. Le modalità live usano la propria."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラシックが話し、読み上げが読む声。ライブモードは独自の声を使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클래식이 말하고 소리 내어 읽기가 읽는 음성입니다. 라이브 모드는 자체 음성을 사용합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Głos, którym mówi tryb Klasyczny i czyta Czytanie na głos. Tryby na żywo mają własny."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A voz com que o modo Clássico fala e Ler em Voz Alta lê. Os modos ao vivo usam a própria."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Голос, которым говорит классический режим и читает «Чтение вслух». В живых режимах свой голос."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasik modun konuştuğu ve Sesli Okuma'nın okuduğu ses. Canlı modlar kendi seslerini kullanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "经典模式说话和朗读使用的声音。实时模式使用自己的声音。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "經典模式說話和朗讀使用的聲音。即時模式使用自己的聲音。"
+          }
+        }
+      }
+    },
+    "For OpenAI itself, pick OpenAI under On Hermes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für OpenAI selbst wähle OpenAI unter Auf Hermes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para el propio OpenAI, elige OpenAI en En Hermes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour OpenAI lui-même, choisissez OpenAI sous Sur Hermes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untuk OpenAI sendiri, pilih OpenAI di Di Hermes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per OpenAI stesso, scegli OpenAI in Su Hermes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 本体を使うなら、「Hermes 上」の OpenAI を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 자체를 쓰려면 ‘Hermes에서’ 아래의 OpenAI를 고르세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dla samego OpenAI wybierz OpenAI w sekcji Na Hermes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para o próprio OpenAI, escolha OpenAI em No Hermes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для самого OpenAI выберите OpenAI в разделе «На Hermes»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI'nin kendisi için Hermes'te bölümünden OpenAI'yi seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果要用 OpenAI 本身，请在“在 Hermes 上”中选择 OpenAI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果要用 OpenAI 本身，請在「在 Hermes 上」中選擇 OpenAI。"
+          }
+        }
+      }
+    },
+    "Leave blank for the service's default." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leer lassen für den Standard des Dienstes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjalo en blanco para usar el predeterminado del servicio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laissez vide pour la valeur par défaut du service."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biarkan kosong untuk bawaan layanan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lascia vuoto per il valore predefinito del servizio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空欄にするとサービスの既定値を使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비워 두면 서비스 기본값을 사용합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zostaw puste, aby użyć domyślnego ustawienia usługi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deixe em branco para usar o padrão do serviço."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оставьте пустым, чтобы использовать значение сервиса по умолчанию."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmetin varsayılanı için boş bırakın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空则使用服务的默认值。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空則使用服務的預設值。"
+          }
+        }
+      }
+    },
+    "Speech Recognition isn't allowed. Allow it for Conduit in System Settings → Privacy & Security → Speech Recognition, or pick another under Listens with." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spracherkennung ist nicht erlaubt. Erlaube sie für Conduit unter Systemeinstellungen → Datenschutz & Sicherheit → Spracherkennung oder wähle unter Hört mit etwas anderes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz no está permitido. Permítelo para Conduit en Ajustes del Sistema → Privacidad y seguridad → Reconocimiento de voz, o elige otra opción en Escucha con."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La reconnaissance vocale n'est pas autorisée. Autorisez-la pour Conduit dans Réglages Système → Confidentialité et sécurité → Reconnaissance vocale, ou choisissez autre chose sous Écoute avec."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pengenalan Suara tidak diizinkan. Izinkan untuk Conduit di Pengaturan Sistem → Privasi & Keamanan → Pengenalan Suara, atau pilih yang lain di Mendengar dengan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il riconoscimento vocale non è consentito. Consentilo a Conduit in Impostazioni di Sistema → Privacy e sicurezza → Riconoscimento vocale, oppure scegli un'altra opzione in Ascolta con."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識が許可されていません。システム設定 → プライバシーとセキュリティ → 音声認識 で Conduit を許可するか、音声認識 で別の方法を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 인식이 허용되지 않았습니다. 시스템 설정 → 개인정보 보호 및 보안 → 음성 인식에서 Conduit를 허용하거나 음성 인식에서 다른 항목을 고르세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozpoznawanie mowy jest niedozwolone. Zezwól na nie dla Conduit w Ustawieniach systemowych → Prywatność i ochrona → Rozpoznawanie mowy albo wybierz coś innego w sekcji Słucha przez."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Reconhecimento de Fala não está permitido. Permita-o para o Conduit em Ajustes do Sistema → Privacidade e Segurança → Reconhecimento de Fala, ou escolha outra opção em Escuta com."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Распознавание речи не разрешено. Разрешите его для Conduit в Системных настройках → Конфиденциальность и безопасность → Распознавание речи или выберите другое в разделе «Распознавание»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşma Tanıma'ya izin verilmedi. Sistem Ayarları → Gizlilik ve Güvenlik → Konuşma Tanıma'da Conduit'e izin verin veya Dinleme altında başka bir seçenek seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未允许语音识别。请在系统设置 → 隐私与安全性 → 语音识别中允许 Conduit，或在“语音识别”中选择其他方式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未允許語音辨識。請在系統設定 → 隱私權與安全性 → 語音辨識中允許 Conduit，或在「語音辨識」中選擇其他方式。"
+          }
+        }
+      }
+    },
+    "Speech Recognition isn't allowed. Allow it for Conduit in iPad Settings, or pick another under Listens with." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spracherkennung ist nicht erlaubt. Erlaube sie für Conduit in den iPad-Einstellungen oder wähle unter Hört mit etwas anderes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz no está permitido. Permítelo para Conduit en los Ajustes del iPad, o elige otra opción en Escucha con."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La reconnaissance vocale n'est pas autorisée. Autorisez-la pour Conduit dans les Réglages de l'iPad, ou choisissez autre chose sous Écoute avec."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pengenalan Suara tidak diizinkan. Izinkan untuk Conduit di Pengaturan iPad, atau pilih yang lain di Mendengar dengan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il riconoscimento vocale non è consentito. Consentilo a Conduit nelle Impostazioni dell'iPad, oppure scegli un'altra opzione in Ascolta con."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識が許可されていません。iPad の設定で Conduit を許可するか、音声認識 で別の方法を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 인식이 허용되지 않았습니다. iPad 설정에서 Conduit를 허용하거나 음성 인식에서 다른 항목을 고르세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozpoznawanie mowy jest niedozwolone. Zezwól na nie dla Conduit w Ustawieniach iPada albo wybierz coś innego w sekcji Słucha przez."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Reconhecimento de Fala não está permitido. Permita-o para o Conduit nos Ajustes do iPad, ou escolha outra opção em Escuta com."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Распознавание речи не разрешено. Разрешите его для Conduit в настройках iPad или выберите другое в разделе «Распознавание»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşma Tanıma'ya izin verilmedi. iPad Ayarları'nda Conduit'e izin verin veya Dinleme altında başka bir seçenek seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未允许语音识别。请在 iPad 设置中允许 Conduit，或在“语音识别”中选择其他方式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未允許語音辨識。請在 iPad 設定中允許 Conduit，或在「語音辨識」中選擇其他方式。"
+          }
+        }
+      }
+    },
+    "Speech Recognition isn't allowed. Allow it for Conduit in iPhone Settings, or pick another under Listens with." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spracherkennung ist nicht erlaubt. Erlaube sie für Conduit in den iPhone-Einstellungen oder wähle unter Hört mit etwas anderes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz no está permitido. Permítelo para Conduit en los Ajustes del iPhone, o elige otra opción en Escucha con."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La reconnaissance vocale n'est pas autorisée. Autorisez-la pour Conduit dans les Réglages de l'iPhone, ou choisissez autre chose sous Écoute avec."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pengenalan Suara tidak diizinkan. Izinkan untuk Conduit di Pengaturan iPhone, atau pilih yang lain di Mendengar dengan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il riconoscimento vocale non è consentito. Consentilo a Conduit nelle Impostazioni dell'iPhone, oppure scegli un'altra opzione in Ascolta con."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識が許可されていません。iPhone の設定で Conduit を許可するか、音声認識 で別の方法を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 인식이 허용되지 않았습니다. iPhone 설정에서 Conduit를 허용하거나 음성 인식에서 다른 항목을 고르세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozpoznawanie mowy jest niedozwolone. Zezwól na nie dla Conduit w Ustawieniach iPhone'a albo wybierz coś innego w sekcji Słucha przez."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Reconhecimento de Fala não está permitido. Permita-o para o Conduit nos Ajustes do iPhone, ou escolha outra opção em Escuta com."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Распознавание речи не разрешено. Разрешите его для Conduit в настройках iPhone или выберите другое в разделе «Распознавание»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşma Tanıma'ya izin verilmedi. iPhone Ayarları'nda Conduit'e izin verin veya Dinleme altında başka bir seçenek seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未允许语音识别。请在 iPhone 设置中允许 Conduit，或在“语音识别”中选择其他方式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未允許語音辨識。請在 iPhone 設定中允許 Conduit，或在「語音辨識」中選擇其他方式。"
+          }
+        }
+      }
+    },
+    "This iPhone can't transcribe your language on the device. Pick another under Listens with." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses iPhone kann deine Sprache nicht auf dem Gerät transkribieren. Wähle unter Hört mit etwas anderes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone no puede transcribir tu idioma en el dispositivo. Elige otra opción en Escucha con."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet iPhone ne peut pas transcrire votre langue sur l'appareil. Choisissez autre chose sous Écoute avec."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone ini tidak dapat mentranskripsi bahasa Anda di perangkat. Pilih yang lain di Mendengar dengan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo iPhone non può trascrivere la tua lingua sul dispositivo. Scegli un'altra opzione in Ascolta con."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この iPhone はデバイス上であなたの言語を文字起こしできません。音声認識 で別の方法を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 iPhone은 기기에서 사용자의 언어를 받아쓸 수 없습니다. 음성 인식에서 다른 항목을 고르세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten iPhone nie umie transkrybować Twojego języka na urządzeniu. Wybierz coś innego w sekcji Słucha przez."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone não consegue transcrever seu idioma no aparelho. Escolha outra opção em Escuta com."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот iPhone не может распознавать ваш язык на устройстве. Выберите другое в разделе «Распознавание»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone dilinizi cihazda yazıya dökemiyor. Dinleme altında başka bir seçenek seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPhone 无法在设备上转写你的语言。请在“语音识别”中选择其他方式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPhone 無法在裝置上轉寫你的語言。請在「語音辨識」中選擇其他方式。"
+          }
+        }
+      }
+    },
+    "The rate the service streams speech at. If replies sound slow and deep, or fast and high, it doesn't match." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Rate, mit der der Dienst Sprache streamt. Klingen Antworten langsam und tief oder schnell und hoch, passt sie nicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La frecuencia a la que el servicio transmite la voz. Si las respuestas suenan lentas y graves, o rápidas y agudas, no coincide."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La fréquence à laquelle le service diffuse la voix. Si les réponses semblent lentes et graves, ou rapides et aiguës, elle ne correspond pas."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laju yang dipakai layanan untuk mengalirkan suara. Jika balasan terdengar lambat dan berat, atau cepat dan tinggi, lajunya tidak cocok."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La frequenza con cui il servizio trasmette la voce. Se le risposte suonano lente e profonde, o veloci e acute, non corrisponde."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サービスが音声をストリーミングするレート。返答が遅く低く、または速く高く聞こえるなら、合っていません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서비스가 음성을 스트리밍하는 속도입니다. 답변이 느리고 낮게, 또는 빠르고 높게 들리면 맞지 않는 것입니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Częstotliwość, z jaką usługa przesyła mowę. Jeśli odpowiedzi brzmią wolno i nisko albo szybko i wysoko, nie pasuje."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A taxa em que o serviço transmite a fala. Se as respostas soam lentas e graves, ou rápidas e agudas, ela não corresponde."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Частота, с которой сервис передаёт речь. Если ответы звучат медленно и низко или быстро и высоко, она не совпадает."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmetin konuşmayı akıttığı hız. Yanıtlar yavaş ve kalın ya da hızlı ve ince geliyorsa uyuşmuyordur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务流式传输语音的采样率。如果回复听起来又慢又低沉，或又快又尖，就是不匹配。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服務串流傳輸語音的取樣率。如果回覆聽起來又慢又低沉，或又快又尖，就是不相符。"
+          }
+        }
+      }
+    },
+    "The service's ID for the voice to speak with. Without one, Hermes asks for OpenAI's alloy." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ID des Dienstes für die Stimme, mit der gesprochen wird. Ohne sie fragt Hermes nach OpenAIs alloy."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El ID del servicio para la voz con la que hablar. Sin él, Hermes pide la voz alloy de OpenAI."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'identifiant de la voix à utiliser chez le service. Sans lui, Hermes demande la voix alloy d'OpenAI."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID layanan untuk suara yang dipakai berbicara. Tanpa ID, Hermes meminta suara alloy milik OpenAI."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'ID del servizio per la voce con cui parlare. Senza, Hermes chiede la voce alloy di OpenAI."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "話すときに使う声のサービス上の ID。未設定だと Hermes は OpenAI の alloy を指定します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "말할 때 쓸 음성의 서비스 ID입니다. 없으면 Hermes는 OpenAI의 alloy를 요청합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identyfikator głosu w usłudze, którym ma mówić. Bez niego Hermes prosi o głos alloy OpenAI."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ID do serviço para a voz com que falar. Sem ele, o Hermes pede a voz alloy da OpenAI."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID голоса в сервисе, которым нужно говорить. Без него Hermes запрашивает голос alloy от OpenAI."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşmak için kullanılacak sesin hizmetteki kimliği. Yoksa Hermes, OpenAI'nin alloy sesini ister."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务中用于说话的声音 ID。不填写时，Hermes 会请求 OpenAI 的 alloy。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服務中用於說話的聲音 ID。不填寫時，Hermes 會請求 OpenAI 的 alloy。"
+          }
+        }
+      }
+    },
+    "Used only for this service. Going back to OpenAI takes it out." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur für diesen Dienst. Wenn du wieder zu OpenAI wechselst, wird er entfernt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se usa solo para este servicio. Se quita al volver a OpenAI."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisée uniquement pour ce service. Elle est retirée si vous revenez à OpenAI."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hanya dipakai untuk layanan ini. Kunci ini dihapus saat Anda kembali ke OpenAI."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usata solo per questo servizio. Viene tolta quando torni a OpenAI."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサービスにだけ使います。OpenAI に戻すと削除されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 서비스에만 사용됩니다. OpenAI로 돌아가면 삭제됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Używany tylko dla tej usługi. Zostaje usunięty po powrocie do OpenAI."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usada só para este serviço. É removida quando você volta para a OpenAI."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Используется только для этого сервиса. Удаляется при возврате к OpenAI."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca bu hizmet için kullanılır. OpenAI'ye döndüğünüzde kaldırılır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅用于此服务。切换回 OpenAI 时会将其移除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅用於此服務。切換回 OpenAI 時會將其移除。"
+          }
+        }
+      }
+    },
+    "Voice is on for %@ on this iPhone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprachmodus ist für %@ auf diesem iPhone an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La voz está activada para %@ en este iPhone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La voix est activée pour %@ sur cet iPhone."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suara aktif untuk %@ di iPhone ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La voce è attiva per %@ su questo iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この iPhone で %@ の音声がオンです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 iPhone에서 %@ 음성이 켜져 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Głos jest włączony dla %@ na tym iPhonie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A voz está ativada para %@ neste iPhone."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Голос включён для %@ на этом iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone'da %@ için ses açık."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在此 iPhone 上为 %@ 开启语音。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在此 iPhone 上為 %@ 開啟語音。"
+          }
+        }
+      }
+    },
+    "Where the service answers, usually ending in /v1." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wo der Dienst antwortet, meist mit /v1 am Ende."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dónde responde el servicio; suele terminar en /v1."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Là où le service répond, généralement terminé par /v1."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alamat tempat layanan menjawab, biasanya diakhiri /v1."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dove risponde il servizio, di solito termina con /v1."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サービスが応答するアドレス。通常は /v1 で終わります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서비스가 응답하는 주소로, 보통 /v1로 끝납니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adres, pod którym odpowiada usługa, zwykle kończy się na /v1."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onde o serviço responde, normalmente terminando em /v1."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес, по которому отвечает сервис, обычно оканчивается на /v1."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmetin yanıt verdiği adres, genellikle /v1 ile biter."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务响应的地址，通常以 /v1 结尾。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服務回應的位址，通常以 /v1 結尾。"
+          }
+        }
+      }
+    },
+    "Your speech server. Give it the model address and key shown under Speaks with." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Sprachserver. Gib ihm die Modelladresse und den Schlüssel, die unter Spricht mit stehen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor de voz. Dale la dirección del modelo y la clave que aparecen en Habla con."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur vocal. Donnez-lui l'adresse du modèle et la clé affichées sous Parle avec."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server suara Anda. Berikan alamat model dan kunci yang tampil di Berbicara dengan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo server vocale. Dagli l'indirizzo del modello e la chiave mostrati in Parla con."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなたの音声サーバー。使用する声 に表示されるモデルのアドレスとキーを設定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 음성 서버입니다. 사용할 음성에 표시된 모델 주소와 키를 입력하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twój serwer mowy. Podaj mu adres modelu i klucz widoczne w sekcji Mówi głosem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu servidor de fala. Informe a ele o endereço do modelo e a chave mostrados em Fala com."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш речевой сервер. Укажите ему адрес модели и ключ из раздела «Голос»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşma sunucunuz. Ona Konuşan ses altında gösterilen model adresini ve anahtarı verin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的语音服务器。请为它设置“使用的声音”中显示的模型地址和密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的語音伺服器。請為它設定「使用的聲音」中顯示的模型位址和金鑰。"
+          }
+        }
+      }
+    },
+    "Your speech server. Use Test connection under Listens with to check it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Sprachserver. Prüfe ihn mit Verbindung testen unter Hört mit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor de voz. Usa Probar conexión en Escucha con para comprobarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur vocal. Utilisez Tester la connexion sous Écoute avec pour le vérifier."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server suara Anda. Gunakan Uji koneksi di Mendengar dengan untuk memeriksanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo server vocale. Usa Verifica connessione in Ascolta con per controllarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなたの音声サーバー。音声認識 の 接続をテスト で確認できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 음성 서버입니다. 음성 인식의 연결 테스트로 확인하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twój serwer mowy. Sprawdź go przyciskiem Testuj połączenie w sekcji Słucha przez."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu servidor de fala. Use Testar conexão em Escuta com para verificá-lo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш речевой сервер. Проверьте его кнопкой «Проверить подключение» в разделе «Распознавание»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşma sunucunuz. Kontrol etmek için Dinleme altındaki Bağlantıyı test et'i kullanın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的语音服务器。可用“语音识别”中的“测试连接”检查它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的語音伺服器。可用「語音辨識」中的「測試連線」檢查它。"
+          }
+        }
+      }
+    },
+    "Your voice's ID is on its page on fish.audio. Your key is under API Keys there." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ID deiner Stimme steht auf ihrer Seite bei fish.audio. Deinen Schlüssel findest du dort unter API Keys."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El ID de tu voz está en su página de fish.audio. Tu clave está allí en API Keys."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'identifiant de votre voix est sur sa page sur fish.audio. Votre clé se trouve sous API Keys."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID suara Anda ada di halamannya di fish.audio. Kunci Anda ada di API Keys di sana."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'ID della tua voce è nella sua pagina su fish.audio. La chiave è in API Keys."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声の ID は fish.audio のその声のページにあります。キーは同サイトの API Keys にあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 ID는 fish.audio의 해당 음성 페이지에 있습니다. 키는 그곳의 API Keys에 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identyfikator głosu jest na jego stronie w fish.audio. Klucz znajdziesz tam w API Keys."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ID da sua voz está na página dela no fish.audio. Sua chave fica em API Keys lá."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID голоса указан на его странице на fish.audio. Ключ там же, в разделе API Keys."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesinizin kimliği fish.audio'daki sayfasında. Anahtarınız orada API Keys altında."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声音的 ID 在 fish.audio 上该声音的页面中。密钥在该网站的 API Keys 中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聲音的 ID 在 fish.audio 上該聲音的頁面中。金鑰在該網站的 API Keys 中。"
+          }
+        }
+      }
+    },
+    "fish.audio, Chatterbox, Kokoro and other servers that speak OpenAI's speech API." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro und andere Server, die die Sprach-API von OpenAI sprechen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro y otros servidores compatibles con la API de voz de OpenAI."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro et d'autres serveurs compatibles avec l'API vocale d'OpenAI."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro, dan server lain yang mendukung API suara OpenAI."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro e altri server compatibili con l'API vocale di OpenAI."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio、Chatterbox、Kokoro など、OpenAI の音声 API に対応したサーバー。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro 등 OpenAI 음성 API를 지원하는 서버."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro i inne serwery zgodne z API mowy OpenAI."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro e outros servidores compatíveis com a API de fala da OpenAI."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro и другие серверы с поддержкой речевого API OpenAI."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio, Chatterbox, Kokoro ve OpenAI'nin konuşma API'sini destekleyen diğer sunucular."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio、Chatterbox、Kokoro 等支持 OpenAI 语音 API 的服务器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fish.audio、Chatterbox、Kokoro 等支援 OpenAI 語音 API 的伺服器。"
+          }
+        }
+      }
+    },
+    "Same as System" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie System"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igual que el sistema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identique au système"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sama dengan Sistem"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come il sistema"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "システムと同じ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템과 동일"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tak jak system"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igual ao Sistema"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как в системе"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistemle Aynı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与系统相同"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與系統相同"
+          }
+        }
+      }
+    },
+    "Voice Isolation" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprachisolation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aislamiento de voz"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isolement de la voix"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isolasi Suara"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isolamento voce"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声を分離"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "목소리 분리"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izolacja głosu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isolamento de Voz"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изоляция голоса"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ses Yalıtımı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音突显"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音突顯"
+          }
+        }
+      }
+    },
+    "Wide Spectrum" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Breites Spektrum"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espectro amplio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spectre étendu"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spektrum Lebar"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ampio spettro"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワイドスペクトル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "와이드 스펙트럼"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szerokie spektrum"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amplo Espectro"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Широкий спектр"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geniş Spektrum"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宽频谱"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寬頻譜"
           }
         }
       }

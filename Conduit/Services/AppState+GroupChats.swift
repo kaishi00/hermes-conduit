@@ -748,6 +748,9 @@ extension AppState {
     func closeRoomSurface(clearingRoomError: Bool = true, parkingPendingSend: Bool = true,
                                   handingTo: RoomHandoff = .none) {
         roomHandedTo = handingTo
+        // A route's own close: the shell's pop of the room's screen that
+        // follows isn't the user's (noteChatScreenLeft, issue 3621).
+        if NotificationRouteScope.running, activeRoomSurface != nil { routeClosesChatScreen = true }
         if clearingRoomError, activeRoomSurface != nil {
             errorMessage = nil
         }

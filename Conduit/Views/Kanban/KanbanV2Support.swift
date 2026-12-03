@@ -725,6 +725,98 @@ enum KanbanColumnBoardPolicy {
     }
 }
 
+// MARK: - A calmer board
+
+/// Tasks › Board made calmer (desktop issue 1055): empty lanes fold out of
+/// the board and wait in the jump bar, Blocked is grouped by why it waits,
+/// and Done shows its last week. The desktop's board does the same
+/// (desktop/src/renderer/src/state/kanban.ts: blockGroups, recentDone,
+/// foldLanes).
+enum KanbanCalmBoardPolicy {
+    /// How far back Done shows by itself; the rest is behind Show all.
+    static let doneWindowDays = 7
+
+    /// Blocked's groups by Hermes' block kind, in the order the lane shows
+    /// them: what waits on you first, a block with no kind (by hand, or an
+    /// older Hermes) last as Other.
+    enum BlockGroup: String, CaseIterable, Equatable {
+        case needsInput = "needs_input"
+        case dependency
+        case capability
+        case transient
+        case other
+
+        var title: String {
+            switch self {
+            case .needsInput: return AppLocalization.string("Needs your answer", table: .tasks)
+            case .dependency: return AppLocalization.string("Waiting on another task", table: .tasks)
+            case .capability: return AppLocalization.string("No access", table: .tasks)
+            case .transient: return AppLocalization.string("Flaky failure", table: .tasks)
+            case .other: return AppLocalization.string("Other")
+            }
+        }
+    }
+
+    struct BlockedGroup: Identifiable, Equatable {
+        let group: BlockGroup
+        let tasks: [KanbanTask]
+        var id: String { group.rawValue }
+    }
+
+    static func group(of task: KanbanTask) -> BlockGroup {
+        guard let kind = task.blockKind, let group = BlockGroup(rawValue: kind), group != .other else { return .other }
+        return group
+    }
+
+    /// Blocked's cards in their groups, each in the board's order, empty
+    /// groups left out. Nil when no card has a kind this build knows (an
+    /// older Hermes sends none; a newer one may send only kinds added since):
+    /// one Other heading over the whole lane would say nothing.
+    static func blockedGroups(_ tasks: [KanbanTask]) -> [BlockedGroup]? {
+        guard tasks.contains(where: { group(of: $0) != .other }) else { return nil }
+        return BlockGroup.allCases.compactMap { kind in
+            let members = tasks.filter { group(of: $0) == kind }
+            return members.isEmpty ? nil : BlockedGroup(group: kind, tasks: members)
+        }
+    }
+
+    /// Done's cards finished in the last week (epoch seconds), newest first
+    /// as Hermes sends them. A card with no finish time waits for Show all.
+    static func recentDone(_ tasks: [KanbanTask], now: Date = Date()) -> [KanbanTask] {
+        let since = Int(now.timeIntervalSince1970) - doneWindowDays * 86_400
+        return tasks.filter { ($0.completedAt ?? Int.min) >= since }
+    }
+
+    /// The lanes drawn as columns, and the empty ones folded into the jump
+    /// bar. A lane comes back by itself when a card lands in it, or when
+    /// its chip is tapped (`opened`).
+    static func fold(_ columns: [KanbanColumn], opened: Set<String>) -> (shown: [KanbanColumn], folded: [KanbanColumn]) {
+        let shown = columns.filter { !$0.tasks.isEmpty || opened.contains($0.name) }
+        let folded = columns.filter { $0.tasks.isEmpty && !opened.contains($0.name) }
+        return (shown, folded)
+    }
+
+    /// The lanes New Task picks its lane from: on the column board only the
+    /// lanes it draws (a folded lane takes no column or book page, so a task
+    /// started there would land out of sight); the chip board offers every lane.
+    static func newTaskLanes(_ columns: [KanbanColumn], columnsLayout: Bool, opened: Set<String>) -> [KanbanColumn] {
+        columnsLayout ? fold(columns, opened: opened).shown : columns
+    }
+
+    /// A lane's cards as it draws them: Blocked by group, Done its last week
+    /// unless `showAllDone` or a search is on.
+    static func drawnTasks(_ column: KanbanColumn, showAllDone: Bool, searching: Bool, now: Date = Date()) -> [KanbanTask] {
+        switch column.name {
+        case "blocked":
+            return blockedGroups(column.tasks)?.flatMap(\.tasks) ?? column.tasks
+        case "done" where !showAllDone && !searching:
+            return recentDone(column.tasks, now: now)
+        default:
+            return column.tasks
+        }
+    }
+}
+
 // MARK: - Columns around a Duo's fold
 
 /// How the Tasks board's columns fill an iPhone Duo's inner screen (issue

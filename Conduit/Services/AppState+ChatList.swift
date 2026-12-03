@@ -936,6 +936,7 @@ extension AppState {
         // Its own task: a slow plugin read must not hold up live status.
         Task { [weak self] in await self?.refreshDesktopViewsIfDue() }
         Task { [weak self] in await self?.refreshLastVisibleIfNeeded() }
+        Task { [weak self] in await self?.refreshLatestPreviewsIfNeeded() }
         // The other combined dashboards' rows, through their kept connections.
         if sceneIsInView { Task { [weak self] in await self?.refreshFarLiveSessionStatusesIfDue() } }
         guard sceneIsInView, let client, isConnected else { return false }
@@ -1040,9 +1041,15 @@ extension AppState {
     /// workstream's wake, a silence marker, tool rows, a compaction) doesn't
     /// mark its chat unread with nothing new to read (#3594). Only chats
     /// whose count moved since they were last asked about go out.
+    /// The plugin answers which row each chat last showed (notifier 0.214+).
+    var pluginAnswersLastVisible: Bool {
+        guard case .reported(_, let capabilities) = notifierPlugin.state else { return false }
+        return capabilities.contains("last-visible")
+    }
+
     func refreshLastVisibleIfNeeded() async {
         guard isSceneActive, let bridge = dashboardTicketBridge else { return }
-        guard case .reported(_, let capabilities) = notifierPlugin.state, capabilities.contains("last-visible") else { return }
+        guard pluginAnswersLastVisible else { return }
         let profile = activeProfile
         let now = Date()
         // At most once a desktop-views interval per profile, so a chat the
@@ -1229,7 +1236,8 @@ extension AppState {
         // The same rows every read-state query sees.
         let listed = readStateSessions
         var seenThrough = Set<String>()
-        updateChatReadState { seenThrough = $0.observe(listed, profile: profile) }
+        let followsRewinds = pluginAnswersLastVisible
+        updateChatReadState { seenThrough = $0.observe(listed, profile: profile, followsRewinds: followsRewinds) }
         clearHermesFlagsSeenHere(listed.filter { seenThrough.contains(ChatReadState.durableID(for: $0)) }, profile: profile)
         noteActiveChatSeen(respectingMarks: true)
     }

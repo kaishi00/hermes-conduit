@@ -83,5 +83,77 @@ class NormalizeMtimesTests(unittest.TestCase):
         self.assertEqual(1, mtimes.normalize(str(self.repo)))
 
 
+class SdkModulesTests(unittest.TestCase):
+    """Cached SDK modules are stamped newer than any SDK input, so the driver
+    never calls them "older than input file" (#3814's Smoke rebuilt 369
+    modules and 288 app files from that)."""
+
+    def test_every_module_gets_the_current_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            nested = Path(tmp) / "Foundation-ABC"
+            nested.mkdir()
+            for path in (Path(tmp) / "Swift-1.pcm", nested / "Foundation.pcm"):
+                path.write_text("module")
+                os.utime(path, ns=(10**18, 10**18))
+            count, oldest = mtimes.restamp_sdk_modules(tmp, now_ns=2 * 10**18)
+            self.assertEqual(count, 2)
+            self.assertEqual(oldest, 10**18)
+            self.assertEqual(os.stat(nested / "Foundation.pcm").st_mtime_ns, 2 * 10**18)
+
+    def test_hosted_builds_pass_the_sdk_module_directory(self):
+        script = (Path(__file__).resolve().parents[1] / "ci-build-for-testing.sh").read_text()
+        self.assertIn('--sdk-modules "$DERIVED_DATA_PATH/SDKExplicitPrecompiledModules"', script)
+        # The Xcode and package modules built on them (WebRTC, XCUIAutomation
+        # in #3816's run), or those turn older than the SDK modules.
+        self.assertIn('--sdk-modules "$DERIVED_DATA_PATH/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules"', script)
+
+    def test_a_restored_build_without_the_directory_warns(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q")
+            dd = Path(tmp) / "dd"
+            (dd / "Build" / "Intermediates.noindex").mkdir(parents=True)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                mtimes.main(["--repo-root", str(repo), "--sdk-modules", str(dd / "SDKExplicitPrecompiledModules")])
+            self.assertIn("::warning::no ", out.getvalue())
+
+    def test_a_restored_build_without_the_package_modules_warns(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q")
+            inter = Path(tmp) / "dd" / "Build" / "Intermediates.noindex"
+            inter.mkdir(parents=True)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                mtimes.main(["--repo-root", str(repo),
+                             "--sdk-modules", str(inter / "SwiftExplicitPrecompiledModules")])
+            self.assertIn("::warning::no ", out.getvalue())
+
+    def test_an_oldest_stamp_of_zero_is_printed(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q")
+            modules = Path(tmp) / "SDKExplicitPrecompiledModules"
+            modules.mkdir()
+            (modules / "A.pcm").write_text("a")
+            os.utime(modules / "A.pcm", ns=(0, 0))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                mtimes.main(["--repo-root", str(repo), "--sdk-modules", str(modules)])
+            self.assertIn("oldest was 1970-01-01T00:00:00Z", out.getvalue())
+
+    def test_a_missing_directory_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q")
+            self.assertEqual(mtimes.main(["--repo-root", str(repo),
+                                          "--sdk-modules", str(Path(tmp) / "none")]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -187,7 +187,11 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   minutes for the device. Even a `-resolvePackageDependencies` call alone
   during the boot sat at "Resolve Package Graph" until 43-73 s after the boot
   ended (2 of 3 jobs). So `ci-build-for-testing.sh` builds only once the
-  preparation has ended (`BUILD_AFTER`). A separate, timed package
+  preparation has ended (`BUILD_AFTER`). Tried again on 2026-12-03 (#3794)
+  with the generic destination and the build at nice 10: xcodebuild sat at
+  "Resolve Package Graph" for 458 s (02:05:34 to 02:13:12, run 47013082426),
+  past the boot's end, against the 121-321 s the wait costs, so the wait
+  stays. A separate, timed package
   resolution ran first until 2026-11-18 (#2747 and the change after it): it
   took 105-219 s after the boot and 312 s beside it, while the build's own
   resolution right after took 3 s and then 0.05 s. The build now resolves
@@ -214,10 +218,26 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   the files that still hold one. Two more full rebuilds are known and left:
   a removed or renamed Swift file turns incremental compilation off for its
   target ("inputs were used in the previous compilation but not in this
-  one"), and any change to the app's interface recompiles every test file,
-  since they `@testable import Conduit`.
+  one"), and any change to the app's interface recompiles every test file
+  that is built, since they `@testable import Conduit`.
+- **A PR builds only the tests it runs.** Every test file recompiled on
+  about three in four PR runs (27 runs, 2026-12-02), though Smoke runs a
+  handful of classes. So a PR's Smoke generates its project from an overlay
+  (`ci-smoke-project.yml`, written by `scripts/smoke-test-sources.py`)
+  whose ConduitTests target holds only the files its selected classes need:
+  every file of each class, the bundle's principal class, and, until
+  nothing new comes in, the files declaring a name an included file uses
+  (private ones excepted), a conformance of a type it uses, or a member an
+  extension adds that it calls. The step lists each file and why. The app
+  and its Watch app and extensions are built whole. A build that fails with
+  errors in test files alone may have missed a helper:
+  `ci-build-for-testing.sh` generates `project.yml` (`SMOKE_FULL_TESTS_SPEC`)
+  and builds again on the same DerivedData. A class the scan can't place
+  builds every test from the start. Pushes and the nightly build every test,
+  so a test a PR stops compiling without selecting it fails main's push run
+  after the merge (Eric's pick, 2026-12-03).
 
-Each build posts two notices on its job: the slowest build phases from
+Each build posts up to three notices on its job: the slowest build phases from
 `-showBuildTimingSummary` (with the cache it restored, how many Swift files
 each target compiled (`ci-build-compiled-counts.py`), and the seconds spent on the destination and waiting for the simulator before the
 build), and the longest
@@ -226,7 +246,27 @@ stretches where the build log stopped growing, with the lines around each
 package resolution, build planning, waiting on the simulator service. A
 build that fails posts its first source errors (up to 8) as annotations,
 which the API serves when the job log can't be read: the log is fetched
-from storage some networks can't reach.
+from storage some networks can't reach. A build that compiled 50 or more files in a target posts a third: what
+made it recompile (`ci-build-rebuild-causes.py`), from the notes the Swift
+driver writes under `-driver-show-incremental` (in `OTHER_SWIFT_FLAGS`): the
+SDK modules it rebuilt and the ones it called older than their inputs, a
+target where it turned incremental off, the changed files, and any traced
+roots ranked by how many files each sent to compile (no notice when the log
+has none). A third of PR Smoke runs on 2026-12-02 rebuilt 280-873 app files
+and the log never said why. #3814's own run did: every cached SDK module in
+`SDKExplicitPrecompiledModules` was "older than input file" (the new
+runner's SDK modulemaps), so all of them rebuilt in every target and took
+288 app files along. `ci-normalize-mtimes.py --sdk-modules` now stamps them
+with the current time after the cache is restored, and the Xcode and
+package modules built on them (`Build/Intermediates.noindex/SwiftExplicitPrecompiledModules`:
+WebRTC, XCTest, XCUIAutomation) with them; the cache key pins the Xcode
+build and runner image, so they still match their SDK. #3816's Smoke then
+compiled 1 Conduit file and built in 666 s (#3814's: 288 and 1266 s), and
+#3817's, with both directories stamped, compiled no Conduit file and rebuilt
+no module; a restored build missing either directory warns. The notices
+find the next pattern to fix, each with a check like
+`check-hand-written-equality.py`.
+Smoke uploads `ci-lane/build/build*.log` (every attempt's log) with its diagnostics.
 
 The smoke job then runs its test steps on the one build and booted
 simulator. **Unit smoke** runs the pinned unit tests as one
@@ -524,7 +564,10 @@ caught. `SmokeSelectionTests` asserts they never enter the smoke set, and
 * **No watchdogs or recovery plumbing.** A wedged hosted runner fails the job
   and is re-run by a human, deliberately. Two bounded exceptions: a test
   invocation whose simulator runtime was lost before any test ran reboots the
-  device and runs once more (`scripts/ci-recover-lost-runtime.sh`, the Nightly
+  device and runs once more, and one whose own device was gone ("Unable to
+  find a device matching the provided destination specifier" naming its
+  `SIMULATOR_UDID`) gets a new device of the same type on an installed runtime
+  and runs once more on it (`scripts/ci-recover-lost-runtime.sh`, the Nightly
   reruns entry in docs/FEATURE_MAP.md); and a build its budget stopped with no
   error in a source file goes on once from what it compiled, with
   `BUILD_RESUME_TIMEOUT_SECS` (900 s) more, so a wedged build fails after its

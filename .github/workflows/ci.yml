@@ -476,7 +476,31 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml
+        # A PR builds only the test files its selected classes need
+        # (scripts/smoke-test-sources.py), not all ~400: on about three in four
+        # PR runs every test file recompiled (2026-12-02), though the tests run
+        # come from a handful of classes. The app is always built whole. A
+        # test this misses fails the build in ConduitTests alone, and
+        # ci-build-for-testing.sh then builds every test from project.yml
+        # (SMOKE_FULL_TESTS_SPEC). Pushes build every test, so a test a PR
+        # stops compiling without selecting it shows in main's push run.
+        env:
+          EVENT: ${{ github.event_name }}
+          UNIT_CLASSES: ${{ needs.plan.outputs.unit-csv }}
+        run: |
+          set -euo pipefail
+          spec=project.yml
+          if [ "$EVENT" = "pull_request" ] && [ -n "$UNIT_CLASSES" ]; then
+            rc=0
+            python3 scripts/smoke-test-sources.py --why --classes "$UNIT_CLASSES" --overlay ci-smoke-project.yml || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              spec=ci-smoke-project.yml
+              echo "SMOKE_FULL_TESTS_SPEC=project.yml" >> "$GITHUB_ENV"
+            else
+              echo "::warning title=Building every test::smoke-test-sources.py exited $rc"
+            fi
+          fi
+          xcodegen generate --spec "$spec"
 
       - name: Build and boot the simulator in parallel
         id: build
@@ -514,7 +538,8 @@ jobs:
         # branch's (and main's), never another PR's, so a review-fix push
         # recompiles only what changed since the PR's last run instead of
         # the PR again on top of its base branch. Smoke always builds the full app
-        # (project.yml); the app-only (slim) build the nightly unit shards
+        # (project.yml; a PR only its selected tests' files, which the next
+        # push's restore compiles on top of); the app-only (slim) build the nightly unit shards
         # restore is saved by nightly unit shard 1. A cache outage only
         # warns: it never skips the tests.
         if: >-
@@ -608,6 +633,8 @@ jobs:
           # Nightly) gets one more attempt after a reboot; any other failure
           # stands.
           if [ "$rc" -ne 0 ] && bash scripts/ci-recover-lost-runtime.sh "$UNIT_SMOKE_LOG"; then
+            # A new device's destination, when the old one was gone (issue 3687).
+            . "${LOST_RUNTIME_DESTINATION_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lost-runtime-destination.env}" 2>/dev/null || true
             echo "::warning title=unit smoke::its simulator runtime was lost before any test ran; running it once more"
             rc=0
             run_unit_smoke_once append || rc=$?
@@ -731,6 +758,12 @@ jobs:
           rc=0
           run_classes "$RESULT_DIR/initial.xcresult" "${CLASSES[@]}" 2>&1 | tee "$UI_SMOKE_LOG" || rc=$?
           if [ "$rc" -ne 0 ]; then
+            # A simulator lost before any UI test ran gets a new device for the
+            # retry, as unit smoke does (issue 3687); the destination stays when
+            # recovery doesn't apply.
+            if bash scripts/ci-recover-lost-runtime.sh "$UI_SMOKE_LOG"; then
+              . "${LOST_RUNTIME_DESTINATION_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lost-runtime-destination.env}" 2>/dev/null || true
+            fi
             retry_csv=$(python3 scripts/smoke-retry-classes.py \
               --classes "$UI_CLASSES" --xcresult "$RESULT_DIR/initial.xcresult" \
               --out "$(dirname "$UI_SMOKE_LOG")/ui-retry.json") || retry_csv="$UI_CLASSES"
@@ -766,6 +799,7 @@ jobs:
             ci-lane/unit-smoke.log
             ci-lane/ui-smoke.log
             ci-lane/ui-retry.json
+            ci-lane/build/build*.log
           retention-days: 3
           if-no-files-found: ignore
 

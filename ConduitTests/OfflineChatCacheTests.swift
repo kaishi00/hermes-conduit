@@ -4101,6 +4101,91 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.mergedScenePhase, .active, "The main window on screen keeps the app active")
     }
 
+    /// Runs `body` with the kept chat windows list put back afterwards: the
+    /// list lives in the standard defaults (SavedChatWindows).
+    private func keepingSavedChatWindows(_ body: () async throws -> Void) async rethrows {
+        let standard = UserDefaults.standard
+        let list = standard.data(forKey: SavedChatWindows.listKey)
+        let enabled = standard.object(forKey: SavedChatWindows.enabledKey)
+        standard.removeObject(forKey: SavedChatWindows.enabledKey)
+        defer {
+            standard.set(list, forKey: SavedChatWindows.listKey)
+            standard.set(enabled, forKey: SavedChatWindows.enabledKey)
+        }
+        try await body()
+    }
+
+    /// A window still waiting to reopen never counts in the merged phase,
+    /// so its close reads its own phase (issue 3676): active, the user
+    /// closed it and it's forgotten, even with the merged phase stale in the
+    /// background (the main window gone); in the background, a quit, and
+    /// it stays kept even with a stale active merged phase.
+    func testAWaitingChatWindowsCloseReadsItsOwnPhase() async {
+        await keepingSavedChatWindows {
+            let (state, _, dashboard) = makeAppState()
+            let saved = SavedChatWindow(
+                key: "chat-window-a", dashboardID: dashboard, profile: "default",
+                sessionIDs: ["a"], durableSessionID: "a", title: "Chat A"
+            )
+            state.noteScenePhase(.active, scene: AppState.mainWindowScene)
+            state.noteScenePhase(.background, scene: AppState.mainWindowScene)
+            XCTAssertEqual(state.mergedScenePhase, .background)
+            SavedChatWindows.write([saved])
+            state.reopeningChatWindowKeys.insert(saved.key)
+            state.abandonChatWindowReopen(saved.key, windowPhase: .active)
+            XCTAssertFalse(state.reopeningChatWindowKeys.contains(saved.key), "The reopen stops")
+            XCTAssertEqual(SavedChatWindows.read(), [], "The user's close forgets it")
+
+            state.noteScenePhase(.active, scene: AppState.mainWindowScene)
+            XCTAssertEqual(state.mergedScenePhase, .active)
+            SavedChatWindows.write([saved])
+            state.reopeningChatWindowKeys.insert(saved.key)
+            state.abandonChatWindowReopen(saved.key, windowPhase: .background)
+            XCTAssertFalse(state.reopeningChatWindowKeys.contains(saved.key))
+            XCTAssertEqual(SavedChatWindows.read(), [saved], "A quit's window stays kept")
+        }
+    }
+
+    /// A waiting window closed while its chat resumes says nothing about
+    /// the chat not reopening (issue 3676); the same failure with the
+    /// window still there says so and keeps it for the next launch.
+    func testAChatWindowClosedDuringItsResumeShowsNoNotice() async {
+        await keepingSavedChatWindows {
+            final class Hook { var duringResume: (() -> Void)? }
+            let hook = Hook()
+            let operations = ChatResumeLifecycleOperations(
+                openSessionWithProfile: { _, _, _, _ in
+                    hook.duringResume?()
+                    throw HermesError.connectionClosed
+                }
+            )
+            let (state, _, dashboard) = makeAppState(lifecycleOperations: operations)
+            state.client = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "default"
+            )
+            state.isConnected = true
+            let saved = SavedChatWindow(
+                key: "chat-window-a", dashboardID: dashboard, profile: "default",
+                sessionIDs: ["a"], durableSessionID: "a", title: "Chat A"
+            )
+
+            SavedChatWindows.write([saved])
+            hook.duringResume = { state.abandonChatWindowReopen(saved.key, windowPhase: .active) }
+            let closed = await state.reopenChatWindow(saved.key)
+            XCTAssertFalse(closed)
+            XCTAssertNil(state.pinSyncNotice, "A window the user closed meanwhile says nothing")
+            XCTAssertEqual(SavedChatWindows.read(), [], "The user's close forgets it")
+
+            SavedChatWindows.write([saved])
+            hook.duringResume = nil
+            let failed = await state.reopenChatWindow(saved.key)
+            XCTAssertFalse(failed)
+            XCTAssertNotNil(state.pinSyncNotice, "A window still there says its chat didn't reopen")
+            XCTAssertEqual(SavedChatWindows.read(), [saved], "A dropped connection keeps it for the next launch")
+        }
+    }
+
     /// A left chat's tool result resolves only its own crash-recovery
     /// record: a same-named tool still running in the chat on screen keeps
     /// its record, so a relaunch restores it as running.
@@ -4766,6 +4851,125 @@ final class OfflineChatCacheTests: XCTestCase {
     /// Closing the pane lets go of a chat with no reply running, and goes
     /// on following one whose reply still comes; a chat that couldn't be
     /// followed as it was left (a saved copy still opening) isn't beside.
+    /// A workstream in its Bot Chat's Work panel (issue 3771) is followed
+    /// as the pane's chat is: kept with no reply running, live from its
+    /// events, let go on Back unless a reply still runs, and closed with
+    /// the other kept chats on a switch.
+    func testAWorkstreamInTheWorkPanelIsKeptLikeThePanesChat() throws {
+        let (state, _, dashboard) = makeAppState()
+        state.isConnected = true
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        let copy = BackgroundChat(sessionIDs: ["w1", "rt-w1"], durableSessionID: "w1", title: "Fix it",
+                                  dashboardID: dashboard, profile: state.runtimeOnScreen.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        state.workBeside = WorkBesideChat(ids: copy.sessionIDs, owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.backgroundChats = BackgroundChat.adding(copy, to: [], keeping: state.keptChatIDs)
+        XCTAssertEqual(state.keptChatIDs, ["w1", "rt-w1"])
+        XCTAssertNotNil(state.workBesideChat)
+        XCTAssertTrue(state.isKeptChat(copy))
+        XCTAssertTrue(state.applyBackgroundChatEvent(.sessionBusy(sessionId: "rt-w1", busy: true)))
+        XCTAssertEqual(state.workBesideChat?.isRunning, true, "Its turns reach the copy the panel draws")
+
+        state.closeWorkBeside()
+        XCTAssertNil(state.workBeside)
+        XCTAssertEqual(state.backgroundChats.count, 1, "A reply still coming is followed as any left chat's")
+        state.stopFollowingChats(dashboardID: nil)
+        state.backgroundChats = []
+
+        let idle = BackgroundChat(sessionIDs: ["w1"], durableSessionID: "w1", title: "Fix it",
+                                  dashboardID: dashboard, profile: state.runtimeOnScreen.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.backgroundChats = BackgroundChat.adding(idle, to: [], keeping: state.keptChatIDs)
+        state.closeKeptChats()
+        XCTAssertNil(state.workBeside, "A switch closes it with the pane and the windows")
+        XCTAssertTrue(state.backgroundChats.isEmpty, "An idle copy is let go")
+
+        // Its copy gone (opened in the chat's own column, deleted): the
+        // panel goes back to the list.
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNil(state.workBeside)
+        // Still opening, it waits for its resume.
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: true)
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNotNil(state.workBeside)
+    }
+
+    /// Where its bot isn't the profile on screen here, a workstream tapped
+    /// in the Work panel opens as before, in the chat's own column.
+    func testAWorkstreamOffTheProfileOnScreenOpensInTheChatsColumn() throws {
+        let (state, _, _) = makeAppState()
+        state.isConnected = true
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        state.openWorkstreamBeside(item, profile: "not-\(state.runtimeOnScreen.activeProfile)")
+        XCTAssertNil(state.workBeside)
+        state.isConnected = false
+        state.openWorkstreamBeside(item, profile: state.runtimeOnScreen.activeProfile)
+        XCTAssertNil(state.workBeside, "Disconnected, nothing can follow it")
+    }
+
+    /// The same workstream id tapped from another dashboard is another
+    /// workstream: it opens rather than reading as the one already shown.
+    func testTheSameWorkstreamIDFromAnotherDashboardOpensInThePanel() throws {
+        let (state, _, _) = makeAppState()
+        state.isConnected = true
+        let profile = state.runtimeOnScreen.activeProfile
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: profile, item: item,
+                                          farDashboardID: UUID(), isOpening: false)
+        state.openWorkstreamBeside(item, profile: profile)
+        XCTAssertNil(state.workBeside?.farDashboardID, "The one on this dashboard opens in its place")
+        XCTAssertEqual(state.workBeside?.isOpening, true)
+        state.closeWorkBeside()
+    }
+
+    /// A followed copy resumed mid-reply starts from the words already
+    /// written, so its next deltas carry on from them.
+    func testAFollowedCopyResumedMidReplyKeepsTheWordsSoFar() {
+        let (state, _, _) = makeAppState()
+        let live = SessionResumeResult(
+            sessionId: "rt-w1", messages: [ChatMessage(id: "u1", role: .user, content: "Go", timestamp: "1")],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)], inflight: .object(["assistant": .string("Hello")])))
+        let copy = state.followedChatState(from: live)
+        XCTAssertEqual(copy.turnState, .running)
+        XCTAssertEqual(copy.streamingBuffer, "Hello")
+        let idle = SessionResumeResult(sessionId: "rt-w1", messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
+        XCTAssertEqual(state.followedChatState(from: idle).streamingBuffer, "")
+        // No running state but words in flight: a reply still being written.
+        let unsaid = SessionResumeResult(sessionId: "rt-w1", messages: [],
+                                         snapshot: SessionRuntimeSnapshot(object: [:], inflight: .object(["assistant": .string("Hi")])))
+        XCTAssertEqual(state.followedChatState(from: unsaid).turnState, .running)
+    }
+
+    /// The Work panel's waiting line follows its bot's work list: answered
+    /// or gone from the list, the workstream waits on nothing.
+    func testTheWorkPanelsWaitingLineFollowsTheWorkList() throws {
+        let (state, _, _) = makeAppState()
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "needs_you",
+                                                   "session_id": "w1", "title": "Sign in"]))
+        XCTAssertTrue(item.needsYou)
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        let work = BotWorkStore()
+        func list(_ rows: [[String: Any]]) throws -> BotWorkSnapshot {
+            try XCTUnwrap(BotWorkSnapshot(response: ["ok": true, "policy": "open", "work": rows], profile: "carl"))
+        }
+        work.set(try list([["ref": "W1", "kind": "workstream", "status": "needs_you", "session_id": "w1", "title": "Sign in"]]))
+        XCTAssertTrue(state.workBesideWaitsOnUser(in: work))
+        work.set(try list([["ref": "W1", "kind": "workstream", "status": "running", "session_id": "w1", "title": "Sign in"]]))
+        XCTAssertFalse(state.workBesideWaitsOnUser(in: work), "Answered, the line goes")
+        XCTAssertEqual(state.workBesideItem(in: work)?.status, "running")
+        work.set(try list([]))
+        XCTAssertFalse(state.workBesideWaitsOnUser(in: work), "Gone from the list, it waits on nothing")
+        XCTAssertEqual(state.workBesideItem(in: work)?.ref, "W1", "The panel keeps the one it opened as")
+        state.workBeside = nil
+    }
+
     func testClosingThePaneKeepsFollowingOnlyAReplyStillComing() {
         let (state, _, _) = makeAppState()
         state.sessions = [session("a"), session("b")]

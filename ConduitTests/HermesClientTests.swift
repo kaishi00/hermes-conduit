@@ -618,6 +618,21 @@ final class HermesClientTests: XCTestCase {
         try answer(reasoning, ["key": "reasoning", "value": "high"])
         try await reasoningTask.value
 
+        // The Model sheet's approval mode writes the bot's profile too, and
+        // takes the mode Hermes says is in force.
+        sent = expectSend()
+        let approvalTask = Task { try await client.setApprovalMode("runtime-1", mode: "smart") }
+        try await sent.wait("the approval mode config.set to be sent")
+        let approval = try lastRequest()
+        let approvalParams = try XCTUnwrap(approval["params"] as? [String: Any])
+        XCTAssertEqual(approvalParams["key"] as? String, "approvals.mode")
+        XCTAssertEqual(approvalParams["value"] as? String, "smart")
+        XCTAssertEqual(approvalParams["session_id"] as? String, "runtime-1")
+        XCTAssertEqual(approvalParams["profile"] as? String, "atlas", "the bot's profile's mode is the one written")
+        try answer(approval, ["key": "approvals.mode", "value": "Manual"])
+        let applied = try await approvalTask.value
+        XCTAssertEqual(applied, "manual", "Hermes' answer is the mode in force")
+
         // Another chat keeps the client's own scope.
         sent = expectSend()
         let otherTask = Task { try await client.setReasoning("runtime-2", effort: "low") }

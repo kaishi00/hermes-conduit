@@ -2530,6 +2530,57 @@ final class SessionPresentationCacheTests: XCTestCase {
         XCTAssertTrue(appState.messages.contains { $0.clarify?.requestId == "req-kept" })
     }
 
+    /// The session authority's resume carries no `pending_approval`: an
+    /// approval asked while Conduit was in the background is listed in its
+    /// `prompts`, and shows as the chat lands, by its prompt id, once
+    /// (Eric 2026-12-03: Furina's calendar approval showed only after the
+    /// next message).
+    func testApplyChatResumeDrawsTheAuthoritysOpenApprovals() {
+        let suiteName = "conduit.tests.session-presentation-prompt-approval-\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create isolated UserDefaults suite")
+            return
+        }
+        let cache = SessionPresentationCache(defaults: defaults)
+        let sessionId = "test-apply-resume-prompt-approval-\(UUID().uuidString)"
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: { cache.clear() },
+            sessionPresentationCache: cache
+        )
+        defer {
+            cache.clear()
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+        let resume = SessionResumeResult(
+            sessionId: sessionId,
+            messages: [ChatMessage(id: "a1", role: .assistant, content: "Want me to add it?", timestamp: "2024-01-01")],
+            snapshot: SessionRuntimeSnapshot(object: [
+                "running": .bool(true),
+                "prompts": .array([
+                    .object([
+                        "kind": .string("approval"), "prompt_id": .string("appr-1"), "execution_generation": .number(4),
+                        "command": .string("gws calendar events insert"), "description": .string("Add a calendar event"),
+                        "choices": .array([.string("once"), .string("deny")])
+                    ]),
+                    .object(["kind": .string("clarify"), "prompt_id": .string("q-1"), "question": .string("Which?"),
+                             "choices": .array([.string("A")])])
+                ])
+            ])
+        )
+        XCTAssertEqual(resume.snapshot.promptApprovalPayloads.count, 1, "only the approval prompts")
+
+        XCTAssertTrue(appState.applyChatResume(resume))
+        let approvals = appState.messages.compactMap(\.approval)
+        XCTAssertEqual(approvals.map(\.requestId), ["appr-1"])
+        XCTAssertEqual(approvals.first?.command, "gws calendar events insert")
+        XCTAssertEqual(approvals.first?.status, .pending)
+
+        XCTAssertTrue(appState.applyChatResume(resume))
+        XCTAssertEqual(appState.messages.compactMap(\.approval).count, 1, "a second resume draws it once")
+    }
+
     func testApplyChatResumeRestoresPendingApprovalWhenRunningIsNil() {
         let suiteName = "conduit.tests.session-presentation-approval-\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {

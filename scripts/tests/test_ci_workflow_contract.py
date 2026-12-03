@@ -845,6 +845,24 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("::error title=unit smoke failures::", unit,
                       "the failing cases must reach an annotation")
 
+    def test_a_pr_smoke_builds_only_its_selected_tests(self):
+        """A PR's Smoke builds the ConduitTests files its selected classes need
+        (smoke-test-sources.py): every test file recompiled on about three in
+        four PR runs (2026-12-02). Pushes build every test, and a PR whose
+        selection misses a helper builds every test from project.yml."""
+        smoke = self._job_text("smoke")
+        self.assertIn('if [ "$EVENT" = "pull_request" ] && [ -n "$UNIT_CLASSES" ]; then', smoke)
+        self.assertIn("UNIT_CLASSES: ${{ needs.plan.outputs.unit-csv }}", smoke)
+        self.assertIn('python3 scripts/smoke-test-sources.py --why --classes "$UNIT_CLASSES" '
+                      '--overlay ci-smoke-project.yml', smoke)
+        self.assertIn('echo "SMOKE_FULL_TESTS_SPEC=project.yml" >> "$GITHUB_ENV"', smoke)
+        self.assertLess(smoke.index("smoke-test-sources.py"), smoke.index("bash scripts/ci-hosted-build.sh"))
+        # The overlay includes project.yml relative to itself.
+        self.assertNotIn("/ci-smoke-project.yml", smoke)
+        self.assertIn("ci-smoke-project.yml", _read(os.path.join(REPO_ROOT, ".gitignore")))
+        build = _read(os.path.join(REPO_ROOT, "scripts", "ci-build-for-testing.sh"))
+        self.assertIn('xcodegen generate --spec "$SMOKE_FULL_TESTS_SPEC"', build)
+
     def test_smoke_job_builds_the_full_app(self):
         """Smoke builds the full app on every PR and push, so a PR starts from
         the build main's latest merge saved and recompiles only its change.
@@ -852,7 +870,8 @@ class WorkflowContractTests(unittest.TestCase):
         so a PR recompiled the whole day's main: 682 s against 537 s to
         a finished build, medians of 2026-10-22..29."""
         smoke = self._job_text("smoke")
-        self.assertIn("xcodegen generate --spec project.yml", smoke)
+        self.assertIn("spec=project.yml\n", smoke)
+        self.assertIn('xcodegen generate --spec "$spec"', smoke)
         self.assertNotIn("project-tests.yml\n", smoke)
         self.assertNotIn("ui-spec", self._workflow_text())
         self.assertIn("kind=full\n", smoke)
@@ -975,6 +994,11 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("-retry-tests-on-failure", ui)
         self.assertIn("one targeted retry", ui,
                       "UI smoke absorbs exactly one runner-level flake, visibly")
+        # A simulator lost before any UI test ran gets a new device for that
+        # retry, its destination sourced before the retry runs (#3718).
+        recover = ui.index('bash scripts/ci-recover-lost-runtime.sh "$UI_SMOKE_LOG"')
+        self.assertLess(recover, ui.index("lost-runtime-destination.env"))
+        self.assertLess(ui.index("lost-runtime-destination.env"), ui.index('"$RESULT_DIR/retry.xcresult"'))
 
     def test_smoke_steps_fail_closed_on_an_empty_selection(self):
         # With no -only-testing filter, xcodebuild runs the WHOLE suite.
@@ -1158,7 +1182,7 @@ class NightlyWorkflowTests(unittest.TestCase):
         smoke = _job_text(WORKFLOW, "smoke")
         self.assertIn("kind=full", smoke)
         self.assertIn(CACHE_PATH, smoke)
-        self.assertIn("xcodegen generate --spec project.yml", smoke)
+        self.assertIn("spec=project.yml\n", smoke)
 
     def test_unit_shard_one_saves_the_slim_build_cache_on_main(self):
         """The nightly unit shards build project-tests.yml and restore the

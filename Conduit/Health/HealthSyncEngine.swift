@@ -217,6 +217,9 @@ final class HealthSyncEngine: ObservableObject {
     /// Apple Health woke Conduit with new data while a pass had only just
     /// run: the next pass, for any reason, runs without waiting its turn.
     var changesWaiting = false
+    /// The most JSON a part goes with before it is halved
+    /// (`HealthSyncLimits.maxBatchBytes`; a test's is smaller).
+    var maxBatchBytes = HealthSyncLimits.maxBatchBytes
     private var turnOffs = 0
     /// The state file couldn't be read at launch; nothing runs until it can.
     private var stateUnread = false
@@ -639,19 +642,41 @@ private struct Session {
     /// window over this one (`stale_windows`): those aren't the host's yet.
     @discardableResult
     func send(_ batch: HealthBatch) async throws -> Set<String> {
+        try await sendEach(batch.split())
+    }
+
+    private func sendEach(_ parts: [HealthBatch]) async throws -> Set<String> {
         var notTaken: Set<String> = []
-        for part in batch.split() {
-            let answer = try await post(part)
-            if ((answer["stale_windows"] as? NSNumber)?.intValue ?? 0) > 0 {
-                notTaken.formUnion(part.windowPrints().map(\.key))
-            }
+        for part in parts {
+            notTaken.formUnion(try await sendFitted(part))
         }
         return notTaken
     }
 
-    private func post(_ part: HealthBatch) async throws -> [String: Any] {
-        try checkTime()
+    /// One part, halved while its JSON is over `HealthSyncLimits.maxBatchBytes`
+    /// or the host (or a proxy in front of it) refuses it as too large (413):
+    /// a long catch-up of detailed readings fills 2,000 items with more bytes
+    /// than the host takes, and a refused part used to pause sharing until
+    /// the user set it up again (notifier issue 1250). A part that can't be
+    /// halved (one window) goes as it is, and its 413 pauses as before.
+    private func sendFitted(_ part: HealthBatch) async throws -> Set<String> {
         let plaintext = try JSONSerialization.data(withJSONObject: part.json(), options: [.sortedKeys])
+        let halves = part.halves()
+        if plaintext.count > engine.maxBatchBytes, halves.count > 1 {
+            return try await sendEach(halves)
+        }
+        do {
+            let answer = try await post(part, plaintext: plaintext)
+            guard ((answer["stale_windows"] as? NSNumber)?.intValue ?? 0) > 0 else { return [] }
+            return Set(part.windowPrints().map(\.key))
+        } catch DashboardTicketBridgeError.http(let status, _) where status == 413 && halves.count > 1 {
+            return try await sendEach(halves)
+        }
+    }
+
+    private func post(_ part: HealthBatch, plaintext: Data? = nil) async throws -> [String: Any] {
+        try checkTime()
+        let plaintext = try plaintext ?? JSONSerialization.data(withJSONObject: part.json(), options: [.sortedKeys])
         let body = try HealthSyncCrypto.envelope(plaintext: plaintext, key: key, deviceID: engine.state.deviceID,
                                                  batchID: part.batchID)
         var busyWait = HealthSyncLimits.firstBusyWait

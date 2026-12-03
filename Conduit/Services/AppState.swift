@@ -926,6 +926,22 @@ final class AppState: ObservableObject {
         get { shownRuntime.lastVisibleFailureLogged }
         set { shownRuntime.lastVisibleFailureLogged = newValue }
     }
+    var chatLatestPreviews: ChatLatestPreviews {
+        get { shownRuntime.chatLatestPreviews }
+        set { shownRuntime.chatLatestPreviews = newValue }
+    }
+    var latestPreviewsInFlight: Set<String> {
+        get { shownRuntime.latestPreviewsInFlight }
+        set { shownRuntime.latestPreviewsInFlight = newValue }
+    }
+    var latestPreviewsFailedAt: [String: Date] {
+        get { shownRuntime.latestPreviewsFailedAt }
+        set { shownRuntime.latestPreviewsFailedAt = newValue }
+    }
+    var latestPreviewsFailureLogged: Set<String> {
+        get { shownRuntime.latestPreviewsFailureLogged }
+        set { shownRuntime.latestPreviewsFailureLogged = newValue }
+    }
     var desktopViewsCursor: [String: TimeInterval] {
         get { shownRuntime.desktopViewsCursor }
         set { shownRuntime.desktopViewsCursor = newValue }
@@ -1058,6 +1074,13 @@ final class AppState: ObservableObject {
     @Published var besideChatOwner: FarChatOwner?
     /// Tells the pane beside the chat that its chat's rows or reply moved.
     let besideChatLive = BesideChatLive()
+    /// A workstream's chat shown live in its Bot Chat's Work panel, where
+    /// the panel sits beside the chat (issue 3771, mockup A;
+    /// AppState+WorkBeside.swift). Followed like the pane's chat.
+    @Published var workBeside: WorkBesideChat?
+    /// A workstream's Back beside the list asked for its Bot Chat's Work
+    /// list (AppState+WorkBeside.swift); not published, read as it lands.
+    var botChatOpensWithWork: BotChatOpensWithWork?
     /// The chats shown in windows of their own (AppState+ChatWindows.swift),
     /// each by the ids it answers to. Followed like the pane's chat.
     @Published var windowChatIDs: [Set<String>] = []
@@ -1755,7 +1778,15 @@ final class AppState: ObservableObject {
     /// way (a widget's New Chat or Talk); MainView owns the sheet.
     @Published var settingsDismissRequest: UInt64 = 0
     @Published var errorMessage: String? {
-        didSet { errorMessageWrites &+= 1 }
+        didSet {
+            errorMessageWrites &+= 1
+            // In the connection timeline, so a return that put an error on
+            // screen says so beside the step that failed. Never its text:
+            // it can name a chat or quote the server.
+            if errorMessage != nil, errorMessage != oldValue {
+                noteConnectionStep(ConnectionTimeline.errorShownLabel)
+            }
+        }
     }
     /// Counts every write to `errorMessage`, the same text again included,
     /// so an open can tell whether it said why it failed (issue 2079).
@@ -1764,6 +1795,10 @@ final class AppState: ObservableObject {
     /// a chat that couldn't be opened, or is no longer there. A chat opening
     /// fine afterwards takes it down (issue 3317).
     var chatOpenFailureShown: String?
+    /// The chat that open would have opened, by its ids, when the open
+    /// knew them: that chat landing by another way (a return to the app's
+    /// own reload) makes the failure old news too. Empty when unknown.
+    var chatOpenFailureSessionIDs: Set<String> = []
     /// The open chat's sync error, raised while a room covers the chat. A
     /// room's banner shows `errorMessage`, so a chat that fails to resume
     /// behind it (a return to the app) would put its error in the room
@@ -2018,6 +2053,12 @@ final class AppState: ObservableObject {
     /// recording a step must not re-render every AppState observer in the
     /// middle of the very launch it measures. The sheet reads it when shown.
     var connectionTimeline: ConnectionTimeline?
+    /// The connections before this one, kept on the phone so a slow or
+    /// failed return can be read after the fact, and after a relaunch.
+    /// Read from its file the first time it's needed; tests keep no file.
+    lazy var connectionHistory: ConnectionTimelineHistory = connectionHistoryStore?.load() ?? ConnectionTimelineHistory()
+    var connectionHistoryStore: ConnectionTimelineHistoryStore? =
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? .shared : nil
     /// The chat socket's drops since launch, under the timeline in
     /// Diagnostics & logs. Not @Published, like the timeline.
     var connectionDrops = ConnectionDropHistory()
@@ -2493,7 +2534,10 @@ final class AppState: ObservableObject {
                 attached: self.voiceBackgroundJobSupervisor.liveThread ?? self.voiceBackgroundJobSupervisor.deletedLiveThread,
                 own: own,
                 runtime: { try await self.localLiveChatRuntime($0) },
-                create: { profile in
+                create: { asked in
+                    // A call from a long chat makes its side chat on that
+                    // chat's bot (notifier issue 1247).
+                    let profile = asked ?? self.voiceBackgroundJobSupervisor.sideChatHome?.profile
                     // No profile asked is the call's, as of the ask: the
                     // active one, unless the call went on across a switch.
                     let expected = profile ?? self.voiceCallProfile
@@ -2519,7 +2563,13 @@ final class AppState: ObservableObject {
                 }
             )
             // Not after the call ended meanwhile: a new call has its own.
-            if resolved.own != own, self.voiceBackgroundJobSupervisor.liveCallID == call { self.localLiveOwnChat = resolved.own }
+            if resolved.own != own, self.voiceBackgroundJobSupervisor.liveCallID == call {
+                self.localLiveOwnChat = resolved.own
+                // Made for a call from a long chat: its side chat.
+                if let made = resolved.own, self.voiceBackgroundJobSupervisor.sideChatHome != nil {
+                    self.noteVoiceCallSideChat(made)
+                }
+            }
             return resolved.chat
         },
         isBusy: { [weak self] chat in
@@ -2557,8 +2607,12 @@ final class AppState: ObservableObject {
                 throw VoiceAudioError.unavailable(self.callRefusalMessageForOpenChat()
                     ?? AppLocalization.string("Hermes could not send this to the chat."))
             }
+            // A side chat's first turn carries its chat's latest turns.
+            let homeContext = self.voiceBackgroundJobSupervisor.sideChatContext
+            let sent = chat.runtimeID == self.localLiveOwnChat?.runtimeSessionID
+                ? text + self.voiceBackgroundJobSupervisor.takeSideChatContextForTurn() : text
             let reportedOn = self.activeDashboardID
-            await self.reportTurnSurface(self.messageTurnSurface(spoken: true), runtimeSessionID: chat.runtimeID, text: text)?.value
+            await self.reportTurnSurface(self.messageTurnSurface(spoken: true), runtimeSessionID: chat.runtimeID, text: sent)?.value
             let outcome: PromptSubmissionOutcome
             // The client as of now: a profile switch during the report
             // handed the socket to a new one, and the call goes on there.
@@ -2569,10 +2623,12 @@ final class AppState: ObservableObject {
                     runtimeID: chat.runtimeID, otherSessionIDs: [], profile: chat.profile ?? self.callProfileOffScreen,
                     stillWanted: self.localLiveTurns.currentTurnCheck()
                 ) {
-                    try await client.sendPrompt(chat.runtimeID, text: text, surface: AppState.spokenPromptSurface, voiceTurn: true)
+                    try await client.sendPrompt(chat.runtimeID, text: sent, surface: AppState.spokenPromptSurface, voiceTurn: true)
                 }
             } catch {
-                self.discardTurnSurface(runtimeSessionID: chat.runtimeID, text: text, after: error, reportedOn: reportedOn)
+                self.discardTurnSurface(runtimeSessionID: chat.runtimeID, text: sent, after: error, reportedOn: reportedOn)
+                // Not sent: the next turn carries the home's turns instead.
+                self.voiceBackgroundJobSupervisor.putBackSideChatContext(homeContext)
                 throw error
             }
             switch outcome {
@@ -3303,6 +3359,10 @@ final class AppState: ObservableObject {
     var lastNotificationOpenAttempt: (target: ConduitNotificationTarget, navigation: UInt64)?
     /// The attempt under way and `chatNavigationGeneration` as it began.
     var notificationOpenAttemptStart: (id: UUID, navigation: UInt64)?
+    /// A route closed the room's screen itself (closeRoomSurface in its
+    /// scope): the pop that follows is the route's, not the user's, so
+    /// `noteChatScreenLeft` lets it pass once (issue 3621).
+    var routeClosesChatScreen = false
     var activeAutomaticSyncOperation: AutomaticSyncOperation?
     var activeAutomaticReconnectOperation: AutomaticReconnectOperation?
     var reconnectTask: ChatResumeReconnectCancellation?

@@ -311,6 +311,8 @@ jobs:
               # A runtime lost before any test ran (2026-11-17) gets one more
               # attempt after a reboot; any other failure stands.
               if bash scripts/ci-recover-lost-runtime.sh "$batch_log"; then
+                # A new device's destination, when the old one was gone (issue 3687).
+                . "${LOST_RUNTIME_DESTINATION_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lost-runtime-destination.env}" 2>/dev/null || true
                 echo "::warning title=unit batch $batch_no::its simulator runtime was lost before any test ran; running the batch once more"
                 run_batch_once append || batch_ok=false
               else
@@ -500,6 +502,7 @@ jobs:
             # A runtime lost before any test ran (2026-11-17) gets one more
             # attempt after a reboot, as the unit batches do.
             bash scripts/ci-recover-lost-runtime.sh "$timing_log" || exit 1
+            . "${LOST_RUNTIME_DESTINATION_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lost-runtime-destination.env}" 2>/dev/null || true
             echo "::warning title=timing families::the simulator runtime was lost before any test ran; running them once more"
             run_timing_once append
           fi
@@ -594,6 +597,8 @@ jobs:
           }
           if ! run_ui_once; then
             bash scripts/ci-recover-lost-runtime.sh "$ui_log" || exit 1
+            # A new device's destination, when the old one was gone (issue 3687).
+            . "${LOST_RUNTIME_DESTINATION_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lost-runtime-destination.env}" 2>/dev/null || true
             echo "::warning title=UI shard::the simulator runtime was lost before any test ran; running the shard once more"
             run_ui_once append
           fi

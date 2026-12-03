@@ -2700,6 +2700,25 @@ extension AppStateMultiDashboardTests {
         XCTAssertFalse(appState.displayPreferences.showToolProgress)
     }
 
+    /// Open tool cards saved is the kept choice at once, so runs in the
+    /// open chat open or fold with it; Always leaves Conduit's own key as
+    /// it is (desktop#1114).
+    func testSavingOpenToolCardsKeepsTheNewChoice() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        for (raw, expand, openRunning) in [("never", false, false), ("always", true, false), ("running", false, true)] {
+            let save = Task { await appState.setProfileSetting(ToolCardsOpenMode.settingKey, value: .text(raw)) }
+            try await held.answer(["display": [String: Any]()])   // the config read
+            try await held.answer()                                  // the write
+            let saved = await save.value
+
+            XCTAssertTrue(saved, raw)
+            XCTAssertEqual(appState.displayPreferences.expandToolsByDefault, expand, raw)
+            XCTAssertEqual(appState.displayPreferences.openRunningSteps, openRunning, raw)
+        }
+        let refused = await appState.setProfileSetting(ToolCardsOpenMode.settingKey, value: .text("sometimes"))
+        XCTAssertFalse(refused)
+    }
+
     /// A settings save queued behind one that outlives a switch is never
     /// sent to the dashboard switched to, which has its own profile of the
     /// same name.
@@ -4942,6 +4961,49 @@ extension AppStateMultiDashboardTests {
 
     /// Answers Capabilities' two list reads, which go out together, each by
     /// its path: the `after`th request sent and the next, the oldest waiting.
+    /// A skill's lock (desktop issue 1068) is Hermes' `hermes curator
+    /// lock`: read from the list's `locked` flag, nil from a Hermes without
+    /// locks, written with `PUT /api/skills/lock` apart from the on/off
+    /// switch, kept once Hermes takes it, and put back when it refuses.
+    func testSkillLockIsHermesCuratorLock() async throws {
+        let mac = dashboard("Mac", "https://mac-\(UUID().uuidString.lowercased()).invalid")
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac])
+        let skills: [[String: Any]] = [
+            ["name": "pdf", "category": "docs", "enabled": true, "locked": false],
+            ["name": "sql", "category": "data", "enabled": true],
+        ]
+        let toolsets: [[String: Any]] = [["name": "web", "label": "Web", "enabled": true]]
+        let state = rosterAppState(registry)
+        let held = connectRoster(state, to: mac)
+        let load = Task { await state.loadCapabilities() }
+        try await answerCapabilityLists(held, after: 0, skills: skills, toolsets: toolsets)
+        _ = await load.value
+        XCTAssertEqual(state.skills.first { $0.name == "pdf" }?.locked, false)
+        XCTAssertNil(state.skills.first { $0.name == "sql" }?.locked, "No lock from a Hermes without one")
+
+        let lock = Task { await state.setSkillLocked(name: "pdf", locked: true) }
+        try await held.waitForRequests(3)
+        XCTAssertEqual(held.sent[2].method, "PUT")
+        XCTAssertEqual(held.sent[2].path, "/api/skills/lock")
+        let body = try XCTUnwrap(held.sent[2].body.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        XCTAssertEqual(body["name"] as? String, "pdf")
+        XCTAssertEqual(body["locked"] as? Bool, true)
+        XCTAssertNil(body["enabled"], "The lock leaves the on/off switch alone")
+        XCTAssertEqual(state.skills.first { $0.name == "pdf" }?.locked, true, "Shown at once")
+        try await held.answer(["ok": true, "name": "pdf", "locked": true])
+        await lock.value
+        XCTAssertEqual(state.skills.first { $0.name == "pdf" }?.enabled, true)
+        let kept = state.offlineChatCacheForTesting.keptAnswer(AppState.KeptRoute.skills, dashboardID: mac.id, profile: "default")?["_array"] as? [[String: Any]]
+        XCTAssertEqual(kept?.first { $0["name"] as? String == "pdf" }?["locked"] as? Bool, true, "Kept once Hermes took it")
+
+        let unlock = Task { await state.setSkillLocked(name: "pdf", locked: false) }
+        try await held.waitForRequests(4)
+        try await held.answer(["detail": "skills/.usage.json is damaged"], status: 500)
+        await unlock.value
+        XCTAssertEqual(state.skills.first { $0.name == "pdf" }?.locked, true, "A refusal puts back what Hermes confirmed")
+        XCTAssertNotNil(state.errorMessage)
+    }
+
     private func answerCapabilityLists(
         _ held: HeldDashboardRequests,
         after earlier: Int,

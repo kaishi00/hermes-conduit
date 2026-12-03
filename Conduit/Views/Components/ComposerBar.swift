@@ -87,6 +87,9 @@ struct ComposerBar: View {
     @State private var documentImportContext: AsyncAttachmentContext?
     @State private var cameraImportContext: AsyncAttachmentContext?
     @State private var attachmentGeneration: UInt64 = 0
+    /// Drops still staging their files, by where each began: Send waits
+    /// for the ones of the draft on screen (issue 3637).
+    @State private var stagingDropOrigins: [AsyncAttachmentContext] = []
     @State private var suppressNextTextChangeSuggestions = false
     /// Round 6: non-nil presents the Repair Connection wizard seeded from
     /// the failed connection.
@@ -287,9 +290,17 @@ struct ComposerBar: View {
         return slashPrefix(in: text) != nil || slashArgumentQuery(in: text) != nil
     }
 
+    /// Whether a draft reads as a slash command: a `/` first, leading
+    /// spaces and newlines aside. The chat's suggestions and the room's
+    /// note (issue 3669) both read it this way; the chat's own command
+    /// read (`slashPrefix`) is stricter on top, since it takes one word.
+    static func readsAsSlashCommand(_ text: String) -> Bool {
+        text.drop(while: \.isWhitespace).hasPrefix("/")
+    }
+
     private static func slashPrefix(in text: String) -> String? {
+        guard readsAsSlashCommand(text) else { return nil }
         let trimmed = text.replacingOccurrences(of: "^\\s+", with: "", options: .regularExpression)
-        guard trimmed.hasPrefix("/") else { return nil }
         let prefix = String(trimmed.dropFirst())
         guard !prefix.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
         return prefix.lowercased()
@@ -542,7 +553,7 @@ struct ComposerBar: View {
     }
 
     private var composerStroke: Color {
-        colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)
+        return colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)
     }
 
     /// The composer with its padding and the handlers for requests from
@@ -824,7 +835,7 @@ struct ComposerBar: View {
                     .padding(.top, 8)
             }
 
-            if !attachments.isEmpty || pendingScreenshot != nil {
+            if !attachments.isEmpty || pendingScreenshot != nil || isStagingDrop {
                 attachmentStrip
             }
 
@@ -1056,7 +1067,7 @@ struct ComposerBar: View {
                             .padding(.horizontal, 12)
                             .padding(.top, 6)
                     }
-                    if !attachments.isEmpty || pendingScreenshot != nil {
+                    if !attachments.isEmpty || pendingScreenshot != nil || isStagingDrop {
                         attachmentStrip
                     }
                 },
@@ -1465,6 +1476,9 @@ struct ComposerBar: View {
             replyingTo: replyReference
         )
         guard takeover.isRefusedMessage(outbound, hasAttachments: !attachments.isEmpty) else { return }
+        // A drop still staging holds the resend; the ready notice stays so
+        // Send can go once it's in (issue 3637).
+        guard !isStagingDrop else { return }
         appState.dismissChatTakeover()
         submit()
     }
@@ -1534,6 +1548,19 @@ struct ComposerBar: View {
     private var attachmentStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                // A drop still staging says so, since Send waits for it (issue 3637); first, so
+                // chips filling the strip never push it out of sight.
+                if isStagingDrop {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(AppLocalization.string("Attaching…"))
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 4)
+                    .accessibilityElement(children: .combine)
+                }
                 if let pendingScreenshot {
                     ComposerAttachmentChip(
                         attachment: pendingScreenshot,
@@ -1693,8 +1720,9 @@ struct ComposerBar: View {
             Button(action: performComposerAction) {
                 composerActionFace
             }
-            // Through a short resync it keeps its look but takes no tap.
-            .disabled(lookAction == .unavailable)
+            // Through a short resync it keeps its look but takes no tap; nor
+            // while a dropped file stages, Stop aside (issue 3637).
+            .disabled(lookAction == .unavailable || (isStagingDrop && !stopOnly))
             .allowsHitTesting(action != .unavailable)
             .modifier(composerActionChrome)
             .accessibilityShowsLargeContentViewer {
@@ -1722,6 +1750,8 @@ struct ComposerBar: View {
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
+            // Its sends wait for a staging drop too, Stop aside (issue 3637).
+            .disabled(isStagingDrop && !stopOnly)
             .modifier(composerActionChrome)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityHint(AppLocalization.string("Touch and hold for other ways to send", table: .chat))
@@ -1784,6 +1814,19 @@ struct ComposerBar: View {
         )
     }
 
+    /// YOLO's amber: the model chip's outline and shield (issue 3729,
+    /// desktop 1061; Eric picked the warm outline, 2026-12-02).
+    static let yoloAmber = Color(red: 0.85, green: 0.51, blue: 0.17)
+
+    /// The approval mode the chat runs under, for the model chip's mark:
+    /// Off while its YOLO is on, else the profile's (Eric, 2026-12-03).
+    private var approvalMode: ApprovalMode? {
+        ApprovalMode.effective(
+            reported: appState.chatRuntimeState.approvalsMode,
+            yolo: appState.chatRuntimeState.yolo
+        )
+    }
+
     /// The model and effort, truncating first when the row is crowded.
     private var modelButton: some View {
         HStack(spacing: 2) {
@@ -1791,14 +1834,18 @@ struct ComposerBar: View {
                 openModelPicker()
             } label: {
                 HStack(spacing: 5) {
+                    if let approvalMode {
+                        // Each approval mode has its mark; Off (or the
+                        // chat's own YOLO) takes the warm amber.
+                        Image(systemName: approvalMode.symbol)
+                            .scaledFont(.caption2.weight(.bold))
+                            .foregroundStyle(approvalMode == .off ? AnyShapeStyle(Self.yoloAmber) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
+                            .contentTransition(.symbolEffect(.replace))
+                            .accessibilityHidden(true)
+                    }
                     Text(appState.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : appState.chatRuntimeState.model)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if appState.chatRuntimeState.yolo {
-                        Image(systemName: "shield.slash.fill")
-                            .scaledFont(.caption2.weight(.bold))
-                            .foregroundStyle(Color.orange)
-                    }
                 }
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -1816,6 +1863,20 @@ struct ComposerBar: View {
                     .layoutPriority(1)
             }
         }
+        // YOLO on: a warm outline around the model and its effort, the only
+        // mark on the composer (Eric, 2026-12-02, desktop 1061).
+        .padding(.leading, approvalMode == .off ? 10 : 0)
+        .background {
+            if approvalMode == .off {
+                Capsule()
+                    .strokeBorder(Self.yoloAmber.opacity(0.7), lineWidth: 1)
+                    .frame(height: 30)
+                    .accessibilityHidden(true)
+            }
+        }
+        // /yolo or a mode picked elsewhere can change it with the composer
+        // on screen: ease, don't pop.
+        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: approvalMode)
         .scaledFont(.footnote.weight(.semibold))
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         // The rest of the chip's width still opens the sheet.
@@ -1913,6 +1974,12 @@ struct ComposerBar: View {
     /// `choice` is a long-press pick for this message only; nil keeps the
     /// action the button shows.
     private func submit(_ choice: ComposerSendChoice? = nil) {
+        // A dropped file still staging would be left out (issue 3637):
+        // Send waits for it; typing doesn't.
+        guard !isStagingDrop else {
+            Haptics.warning()
+            return
+        }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil else { return }
         if appState.composerWaitsForChat {
@@ -2723,6 +2790,11 @@ struct ComposerBar: View {
         )
     }
 
+    /// Whether a drop on the draft on screen is still staging its files.
+    private var isStagingDrop: Bool {
+        stagingDropOrigins.contains { shouldAcceptAsyncAttachmentCompletion(startedIn: $0) }
+    }
+
     private func shouldAcceptAsyncAttachmentCompletion(startedIn origin: AsyncAttachmentContext) -> Bool {
         Self.shouldAcceptAsyncAttachmentCompletion(
             startedIn: origin,
@@ -3258,7 +3330,13 @@ struct ComposerBar: View {
         if !files.isEmpty, !isShowingFullEditor { isFocused = true }
         let hasFolders = files.count < providers.count
         let folderNames = AttachmentDrop.folderNames(in: providers)
+        if !files.isEmpty { stagingDropOrigins.append(origin) }
         Task {
+            defer {
+                if !files.isEmpty, let staged = stagingDropOrigins.firstIndex(of: origin) {
+                    stagingDropOrigins.remove(at: staged)
+                }
+            }
             var tally = ImportTally()
             if hasFolders { tally.folders = folderNames }
             for (index, provider) in files.enumerated() {
@@ -3393,7 +3471,12 @@ struct ComposerBar: View {
     private var modelAccessibilityLabel: String {
         let model = appState.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : appState.chatRuntimeState.model
         // Reasoning has its own control beside the model name.
-        let approvals = appState.chatRuntimeState.yolo ? AppLocalization.string(", auto-approve enabled", table: .chat) : ""
+        let approvals: String
+        switch approvalMode {
+        case .off: approvals = AppLocalization.string(", auto-approve enabled", table: .chat)
+        case .some(let mode): approvals = AppLocalization.string(", approvals: \(mode.title)", table: .chat)
+        case nil: approvals = ""
+        }
         let activity = appState.turnState == .running ? AppLocalization.string(", agent working", table: .chat) : ""
         return "\(model)\(approvals)\(activity)"
     }

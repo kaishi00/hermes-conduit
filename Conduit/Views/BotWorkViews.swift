@@ -117,9 +117,17 @@ enum BotWorkLook {
         case "ready", "done": return "checkmark"
         case "stopped": return "stop.fill"
         case "waiting": return "hourglass"
-        case "starting", "running": return "arrow.triangle.2.circlepath"
+        case "starting", "running": return workingSymbol
         default: return "circle"
         }
+    }
+
+    static let workingSymbol = "arrow.triangle.2.circlepath"
+
+    /// Whether the work is going on now, so its mark is the working orb
+    /// rather than a still symbol (an orb is a bot at work, Eric 2026-11-29).
+    static func drawsOrb(_ item: BotWorkItem) -> Bool {
+        symbol(item) == workingSymbol
     }
 
     /// A model's reply as the panel shows it: inline Markdown (bold, code,
@@ -222,9 +230,7 @@ struct ChatDeckWorkRow: View {
                         appState.openWorkstream(item, profile: profile, in: farDashboardID)
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: BotWorkLook.symbol(item))
-                                .foregroundStyle(BotWorkLook.tint(item))
-                                .accessibilityHidden(true)
+                            BotWorkGlyph(item: item, orbSize: 15, relativeTo: .footnote)
                             Text(verbatim: title)
                                 .lineLimit(1)
                         }
@@ -273,10 +279,8 @@ struct WorkstreamTitleLine: View {
             appState.openCoordinator(profile: profile)
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: BotWorkLook.symbol(item))
+                BotWorkGlyph(item: item, orbSize: 13, relativeTo: .caption2)
                     .scaledFont(.caption2.weight(.bold))
-                    .foregroundStyle(BotWorkLook.tint(item))
-                    .accessibilityHidden(true)
                 Text(text)
                     .scaledFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -337,8 +341,29 @@ struct BotWorkPanel: View {
     /// Runs just before a row opens a workstream's chat (the Bots Home
     /// overview arms the zoom with it).
     var onWillOpen: (() -> Void)? = nil
+    /// Beside its Bot Chat: a workstream opens here, in the list's place,
+    /// with Back to it (issue 3771, mockup A; AppState+WorkBeside.swift).
+    var opensWorkstreamsBeside = false
 
     static let recentShown = 3
+
+    /// Opens a row's workstream: here when the panel is beside its Bot
+    /// Chat, else in the chat's own column.
+    private func open(_ item: BotWorkItem) {
+        onWillOpen?()
+        if opensWorkstreamsBeside {
+            appState.openWorkstreamBeside(item, profile: profile, in: farDashboardID)
+        } else {
+            appState.openWorkstream(item, profile: profile, in: farDashboardID)
+        }
+    }
+
+    /// The workstream this panel shows in the list's place, if any.
+    private var shownWorkstream: WorkBesideChat? {
+        guard opensWorkstreamsBeside, let shown = appState.workBeside, shown.botProfile == profile,
+              shown.farDashboardID == farDashboardID else { return nil }
+        return shown
+    }
 
     private var botName: String {
         appState.workBotDisplayName(profile: profile, work: work, farDashboardID: farDashboardID)
@@ -360,7 +385,8 @@ struct BotWorkPanel: View {
                 get: { replies[item.ref] ?? "" },
                 set: { replies[item.ref] = $0.isEmpty ? nil : $0 }
             ),
-            willOpen: onWillOpen
+            willOpen: onWillOpen,
+            open: { open(item) }
         )
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
@@ -387,8 +413,7 @@ struct BotWorkPanel: View {
             }
             if item.kind == .workstream, !item.sessionID.isEmpty {
                 Button {
-                    onWillOpen?()
-                    appState.openWorkstream(item, profile: profile, in: farDashboardID)
+                    open(item)
                 } label: {
                     Label(AppLocalization.string("Open \(item.ref)’s chat", table: .bots), systemImage: "bubble.left.and.bubble.right")
                 }
@@ -434,6 +459,28 @@ struct BotWorkPanel: View {
     }
 
     var body: some View {
+        // A stack, not a Group: a Group hands its modifiers to each child,
+        // so the list leaving for a workstream would run the onDisappear
+        // below and close the workstream it just opened.
+        VStack(spacing: 0) {
+            if let shownWorkstream {
+                BotWorkBesideChat(work: work, shown: shownWorkstream)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                listBody
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+        }
+        .animation(ConduitMotion.response, value: shownWorkstream?.item.sessionID)
+        // Read on behind a workstream shown in its place too: its waiting
+        // line follows the list.
+        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, inChat: showsHeader)
+        // The panel going (closed, the Bot Chat left) takes its workstream
+        // with it: it opens on the list next time.
+        .onDisappear { if opensWorkstreamsBeside { appState.closeWorkBeside() } }
+    }
+
+    private var listBody: some View {
         VStack(spacing: 0) {
             if showsHeader || showsResolved || showsCoordination {
                 header
@@ -468,7 +515,6 @@ struct BotWorkPanel: View {
         .background {
             if showsHeader { SettingsBackdrop().ignoresSafeArea() }
         }
-        .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, inChat: showsHeader)
         // A refusal belongs to the panel it was tapped in. The Resolved
         // list stays, so a resolved workstream opened from it knows its
         // chat; it's read again when it shows.
@@ -1101,17 +1147,53 @@ struct BotWorkWhySheet: View {
 /// while it waits on the user. On the Work panel's rows and Bots Home's.
 struct BotWorkMark: View {
     let item: BotWorkItem
+    /// False while the screen holding it is hidden but kept (Bots Home
+    /// under a pushed chat): its orb draws its still frame then.
+    var moving = true
+    @Environment(\.v2Shell) private var shell
 
     var body: some View {
         let tint = BotWorkLook.tint(item)
         ZStack {
             Circle()
                 .fill(item.needsYou ? Color.orange : tint.opacity(0.16))
-            Image(systemName: BotWorkLook.symbol(item))
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(item.needsYou ? Color.black.opacity(0.85) : tint)
+            if BotWorkLook.drawsOrb(item) {
+                // A kept tab not showing holds the orb still, as Bots Home's pills do.
+                ConduitOrb(state: .working, displaySize: 18, moving: moving && shell.isTabActive)
+            } else {
+                Image(systemName: BotWorkLook.symbol(item))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(item.needsYou ? Color.black.opacity(0.85) : tint)
+            }
         }
         .frame(width: 30, height: 30)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A work line's small mark beside its words: the working orb while the
+/// work runs, else its state's symbol in its tint. The orb keeps to the
+/// text's size and holds still under Reduce Motion (ConduitOrb).
+struct BotWorkGlyph: View {
+    let item: BotWorkItem
+    @ScaledMetric private var orbSize: Double
+    @Environment(\.v2Shell) private var shell
+
+    init(item: BotWorkItem, orbSize: Double, relativeTo style: Font.TextStyle) {
+        self.item = item
+        _orbSize = ScaledMetric(wrappedValue: orbSize, relativeTo: style)
+    }
+
+    var body: some View {
+        Group {
+            if BotWorkLook.drawsOrb(item) {
+                ConduitOrb(state: .working, displaySize: orbSize, moving: shell.isTabActive)
+                    .frame(width: orbSize, height: orbSize)
+            } else {
+                Image(systemName: BotWorkLook.symbol(item))
+                    .foregroundStyle(BotWorkLook.tint(item))
+            }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -1156,6 +1238,9 @@ private struct BotWorkRow: View {
     @Binding var reply: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var willOpen: (() -> Void)? = nil
+    /// Opens its workstream's chat where the panel opens it (beside its
+    /// Bot Chat, or in the chat's own column); `willOpen` runs first.
+    var open: (() -> Void)? = nil
     @State private var screenTarget: BotScreenTarget?
 
     private var tint: Color { BotWorkLook.tint(item) }
@@ -1189,8 +1274,7 @@ private struct BotWorkRow: View {
                 Button {
                     Haptics.light()
                     if tapOpensChat {
-                        willOpen?()
-                        appState.openWorkstream(item, profile: profile, in: farDashboardID)
+                        openChat()
                     } else {
                         withAnimation(ConduitMotion.response) { expanded.toggle() }
                     }
@@ -1589,12 +1673,20 @@ private struct BotWorkRow: View {
             : AppLocalization.string("\(botName) can message or stop it again.", table: .bots)
     }
 
+    private func openChat() {
+        if let open {
+            open()
+        } else {
+            willOpen?()
+            appState.openWorkstream(item, profile: profile, in: farDashboardID)
+        }
+    }
+
     /// Its chat, as a button at the top of the opened row.
     private var openChatButton: some View {
         Button {
             Haptics.light()
-            willOpen?()
-            appState.openWorkstream(item, profile: profile, in: farDashboardID)
+            openChat()
         } label: {
             Label(AppLocalization.string("Open \(item.ref)’s chat", table: .bots), systemImage: "bubble.left.and.bubble.right")
                 .frame(maxWidth: .infinity, minHeight: 36)
@@ -1700,10 +1792,8 @@ struct WorkstreamBar: View {
                     ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
                 layout {
                     HStack(spacing: 6) {
-                        Image(systemName: BotWorkLook.symbol(item))
+                        BotWorkGlyph(item: item, orbSize: 14, relativeTo: .footnote)
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(BotWorkLook.tint(item))
-                            .accessibilityHidden(true)
                         Text(item.needsYou ? AppLocalization.string("Needs you") : item.statusText)
                             .scaledFont(.footnote.weight(.semibold))
                             .foregroundStyle(item.needsYou ? Color.orange : Color.secondary)
@@ -1944,10 +2034,8 @@ struct WorkStartStatusLine: View {
             let detail = (item.doing ?? (item.result.isEmpty ? nil : String(BotWorkLook.rendered(item.result).characters)))?
                 .replacingOccurrences(of: "\n", with: " ")
             HStack(spacing: 5) {
-                Image(systemName: BotWorkLook.symbol(item))
+                BotWorkGlyph(item: item, orbSize: 14, relativeTo: .subheadline)
                     .scaledFont(.caption2.weight(.bold))
-                    .foregroundStyle(BotWorkLook.tint(item))
-                    .accessibilityHidden(true)
                 Text(detail.map { "\(item.statusText) · \($0)" } ?? item.statusText)
                     .scaledFont(.subheadline)
                     .foregroundStyle(.secondary)
@@ -1972,6 +2060,7 @@ struct BotWorkLinkCard: View {
     let profile: String
     let open: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.v2Shell) private var shell
 
     private var item: BotWorkItem? {
         work.snapshot(profile)?.items.first { $0.ref == link.ref }
@@ -1982,12 +2071,18 @@ struct BotWorkLinkCard: View {
         Button(action: open) {
             HStack(spacing: 12) {
                 let item = item
-                Image(systemName: item.map(BotWorkLook.symbol) ?? "arrow.triangle.branch")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(item.map(BotWorkLook.tint) ?? .conduitAccent)
-                    .frame(width: 30, height: 30)
-                    .background((item.map(BotWorkLook.tint) ?? .conduitAccent).opacity(0.16), in: Circle())
-                    .accessibilityHidden(true)
+                Group {
+                    if let item, BotWorkLook.drawsOrb(item) {
+                        ConduitOrb(state: .working, displaySize: 18, moving: shell.isTabActive)
+                    } else {
+                        Image(systemName: item.map(BotWorkLook.symbol) ?? "arrow.triangle.branch")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(item.map(BotWorkLook.tint) ?? .conduitAccent)
+                    }
+                }
+                .frame(width: 30, height: 30)
+                .background((item.map(BotWorkLook.tint) ?? .conduitAccent).opacity(0.16), in: Circle())
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(verbatim: link.ref)
@@ -2153,5 +2248,90 @@ struct FittedRowOrStack: Layout {
                 y += height + spacing
             }
         }
+    }
+}
+
+/// A workstream's chat in its Bot Chat's Work panel, in the list's place
+/// (issue 3771, mockup A): its rows live, a plain message box, Back to the
+/// list and Open Chat (AppState+WorkBeside.swift). While its chat resumes,
+/// its title and a spinner under the same Back.
+struct BotWorkBesideChat: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject var work: BotWorkStore
+    let shown: WorkBesideChat
+
+    /// Its item as the list has it now.
+    private var item: BotWorkItem { appState.workBesideItem(in: work) ?? shown.item }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let chat = appState.workBesideChat {
+                V2BesideChatPane(chat: chat, inWorkPanel: true)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if appState.workBesideWaitsOnUser(in: work) { waitingLine }
+                    }
+            } else {
+                opening
+            }
+        }
+        .accessibilityIdentifier("workBeside.chat")
+    }
+
+    /// It waits on the user: what it asks is answered from its chat, where
+    /// its cards are.
+    private var waitingLine: some View {
+        Button {
+            Haptics.light()
+            appState.openWorkBesideInMainColumn()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.bubble.fill")
+                    .foregroundStyle(Color.orange)
+                Text(AppLocalization.string("Waiting on you. Open Chat to answer.", table: .bots))
+                    .scaledFont(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.orange.opacity(0.12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("workBeside.waiting")
+    }
+
+    private var opening: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Button {
+                    Haptics.light()
+                    appState.closeWorkBeside()
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .scaledFont(.system(.body, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.conduitAccent)
+                .accessibilityLabel(AppLocalization.string("Back"))
+                .accessibilityHint(AppLocalization.string("Goes back to the work list."))
+                .accessibilityIdentifier("workBeside.back")
+                Text(verbatim: item.shownTitle)
+                    .scaledFont(.headline)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, 8)
+            .frame(height: 52)
+            Spacer()
+            ProgressView()
+                .accessibilityLabel(AppLocalization.string("Loading…"))
+            Spacer()
+        }
+        .background { SettingsBackdrop().ignoresSafeArea() }
     }
 }

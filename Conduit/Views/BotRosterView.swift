@@ -707,13 +707,54 @@ struct BotRosterView: View {
         case .pair:
             pairHome
         case .grid:
-            if let sections {
-                categorizedGrid(sections, mixed: othersShown, shown: items.map(\.id))
-            } else if !othersShown {
-                BotPortraitGrid(bots: visibleBots, onDropAtEnd: dropAtEnd) { portrait($0) }
-            } else {
-                mixedGrid(items)
+            portraitGrids(items, sections: sections, mixed: othersShown)
+        }
+    }
+
+    /// Bots Home's grid: the pinned bots' band over the rest when some but
+    /// not all are pinned (BotsHomePinnedBand, issue 3728), the rest under
+    /// their category headings when there are any. Every grid moves a bot
+    /// in the one order, so a drag across the band works as before.
+    @ViewBuilder
+    private func portraitGrids(
+        _ items: [CombinedBotsHomeItem],
+        sections: [BotCategorySection<CombinedBotsHomeItem>]?,
+        mixed: Bool
+    ) -> some View {
+        let shown = items.map(\.id)
+        if let band = BotsHomePinnedBand.split(items, isPinned: { $0.bot.isPinned }) {
+            // The headings sort the rest only: a pinned bot shows once, in
+            // the band, whatever its category.
+            let restSections = sections == nil ? nil : appState.botCategorySections(band.rest)
+            VStack(alignment: .leading, spacing: 0) {
+                BotsHomePinnedCard {
+                    if mixed {
+                        mixedGrid(band.pinned, shown: shown, step: BotsHomePinnedBand.step, among: band.pinned.map(\.id))
+                    } else {
+                        BotPortraitGrid(bots: band.pinned.map(\.bot), onDropAtEnd: dropAtEnd, step: BotsHomePinnedBand.step) { portrait($0) }
+                    }
+                }
+                .padding(.top, 14)
+                if let restSections {
+                    categorizedGrid(restSections, mixed: mixed, shown: shown, step: BotsHomePinnedBand.restStep)
+                        .padding(.top, 12)
+                } else {
+                    BotsHomeBandLabel(text: AppLocalization.string("All bots", table: .bots))
+                        .padding(.top, 20)
+                        .padding(.horizontal, 8)
+                    if mixed {
+                        mixedGrid(band.rest, shown: shown, step: BotsHomePinnedBand.restStep, among: band.rest.map(\.id))
+                    } else {
+                        BotPortraitGrid(bots: band.rest.map(\.bot), onDropAtEnd: dropAtEnd, step: BotsHomePinnedBand.restStep) { portrait($0) }
+                    }
+                }
             }
+        } else if let sections {
+            categorizedGrid(sections, mixed: mixed, shown: shown)
+        } else if !mixed {
+            BotPortraitGrid(bots: visibleBots, onDropAtEnd: dropAtEnd) { portrait($0) }
+        } else {
+            mixedGrid(items)
         }
     }
 
@@ -726,7 +767,8 @@ struct BotRosterView: View {
     private func categorizedGrid(
         _ sections: [BotCategorySection<CombinedBotsHomeItem>],
         mixed: Bool,
-        shown: [String]
+        shown: [String],
+        step: BotPortraitStep? = nil
     ) -> some View {
         let names = sections.compactMap(\.name)
         VStack(alignment: .leading, spacing: 4) {
@@ -735,11 +777,15 @@ struct BotRosterView: View {
                 if !isFolded(section) {
                     if !section.items.isEmpty {
                         if mixed {
-                            mixedGrid(section.items, shown: shown, filing: section)
+                            // Its own heading's bots (under the band, the
+                            // unpinned ones it left): a VoiceOver step never
+                            // lands on a bot another heading draws.
+                            mixedGrid(section.items, shown: shown, filing: section, step: step,
+                                      among: section.items.map(\.id))
                         } else {
                             BotPortraitGrid(bots: section.items.map(\.bot), onDropAtEnd: { dragged in
                                 dropAfterCategory(dragged, section: section)
-                            }, sizedFor: shown.count) { portrait($0) }
+                            }, sizedFor: shown.count, step: step) { portrait($0) }
                         }
                     }
                     let rooms = filedRooms(section)
@@ -919,7 +965,9 @@ struct BotRosterView: View {
     private func mixedGrid(
         _ items: [CombinedBotsHomeItem],
         shown: [String]? = nil,
-        filing section: BotCategorySection<CombinedBotsHomeItem>? = nil
+        filing section: BotCategorySection<CombinedBotsHomeItem>? = nil,
+        step: BotPortraitStep? = nil,
+        among: [String]? = nil
     ) -> some View {
         let shown = shown ?? items.map(\.id)
         return BotPortraitGrid(items: items, onDropAtEnd: { dragged in
@@ -928,12 +976,12 @@ struct BotRosterView: View {
                !BotCategories.same(item.bot.category?.name, section.name) {
                 file(item, under: section.name)
             }
-        }, sizedFor: shown.count) { item in
+        }, sizedFor: shown.count, step: step) { item in
             switch item.kind {
             case .own(let bot):
-                portrait(bot, mixedKey: item.id, shown: shown)
+                portrait(bot, mixedKey: item.id, shown: shown, among: among)
             case .other(_, let section):
-                farPortrait(item, section: section, shown: shown)
+                farPortrait(item, section: section, shown: shown, among: among)
             }
         }
         // A bot the order doesn't name yet keeps the place it shows in, so
@@ -950,6 +998,7 @@ struct BotRosterView: View {
         _ item: CombinedBotsHomeItem,
         section: CombinedDashboardBotsSection,
         shown: [String],
+        among: [String]? = nil,
         arranges: Bool = true
     ) -> some View {
         CombinedDashboardBotPortrait(
@@ -977,18 +1026,20 @@ struct BotRosterView: View {
                 }
             },
             needsYou: appState.needsYou,
-            onMoveEarlier: arranges ? mixedStep(item.id, by: -1, shown: shown) : nil,
-            onMoveLater: arranges ? mixedStep(item.id, by: 1, shown: shown) : nil,
+            onMoveEarlier: arranges ? mixedStep(item.id, by: -1, shown: shown, among: among) : nil,
+            onMoveLater: arranges ? mixedStep(item.id, by: 1, shown: shown, among: among) : nil,
             categoryMenu: categoryMenu(item),
             arranges: arranges
         )
     }
 
     /// VoiceOver's step of a mixed-grid portrait past its neighbour: nil at
-    /// either end.
-    private func mixedStep(_ key: String, by step: Int, shown: [String]) -> (() -> Void)? {
-        guard let index = shown.firstIndex(of: key), shown.indices.contains(index + step) else { return nil }
-        let neighbour = shown[index + step]
+    /// either end. `among`: the bots its grid draws, when the Pinned band or
+    /// a category heading splits the order, so a step never lands on a bot
+    /// in another grid and shows no change. The move itself still places it
+    /// in the full shown order.
+    private func mixedStep(_ key: String, by step: Int, shown: [String], among: [String]? = nil) -> (() -> Void)? {
+        guard let neighbour = BotsHomePinnedBand.neighbour(of: key, by: step, in: among ?? shown) else { return nil }
         return { moveMixed(key, onto: neighbour, shown: shown) }
     }
 
@@ -1046,6 +1097,7 @@ struct BotRosterView: View {
         size: CGFloat? = nil,
         mixedKey: String? = nil,
         shown: [String] = [],
+        among: [String]? = nil,
         arranges: Bool = true
     ) -> some View {
         BotPortraitCell(
@@ -1086,8 +1138,8 @@ struct BotRosterView: View {
             needsYou: appState.needsYou,
             fixedPortraitSize: size,
             dashboardBadge: mixedKey == nil ? nil : appState.activeDashboardID,
-            onMoveEarlier: mixedKey.flatMap { mixedStep($0, by: -1, shown: shown) },
-            onMoveLater: mixedKey.flatMap { mixedStep($0, by: 1, shown: shown) }
+            onMoveEarlier: mixedKey.flatMap { mixedStep($0, by: -1, shown: shown, among: among) },
+            onMoveLater: mixedKey.flatMap { mixedStep($0, by: 1, shown: shown, among: among) }
         )
     }
 
@@ -2360,6 +2412,8 @@ private struct BotRosterRow: View {
         .accessibilityValue(Text(accessibilityValue))
         .accessibilityHint(Text(AppLocalization.string("Opens this bot's chat.", table: .bots)))
         .v2SelectedTrait(selection)
+        // Its Bot Chat's newest message, read again as the chat moves (issue 3717).
+        .task(id: bot.canonicalSession) { await appState.refreshBotChatLatestPreview(bot) }
         .contextMenu {
             BotRosterMenu(bot: bot, canManage: canManage, canDelete: canDelete, rooms: rooms,
                           canStartGroup: canStartGroup, actions: actions, categoryMenu: categoryMenu)
@@ -2393,10 +2447,12 @@ private struct BotRosterRow: View {
         .chat(isActive: appState.activeBotChatProfile == bot.name, beside: openBeside, faintAlone: false)
     }
 
-    /// The Bot Chat's preview, else the description, else the canonical chat's
-    /// literal title (a wire identity, never localized). Never another chat's
-    /// preview (a cron run, a workstream): the row opens the Bot Chat.
+    /// The Bot Chat's newest message (issue 3717), else its first prompt,
+    /// else the description, else the canonical chat's literal title (a wire
+    /// identity, never localized). Never another chat's preview (a cron run,
+    /// a workstream): the row opens the Bot Chat.
     private var subtitleString: String {
+        if let latest = appState.botChatLatestPreviewLine(bot) { return latest }
         let detail = bot.profileDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         let preview = bot.canonicalSession?.preview?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

@@ -1132,6 +1132,38 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(PulseLayout(cards: page.cards, keeping: [2]).open.map(\.id), [9, 3, 2])
     }
 
+    func testFiltersNameEachHeadingWithWarningAndFailingApart() throws {
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [
+          {"id": 9, "kind": "followup", "level": "screen", "news": "Record each decision", "created_at": 300, "item_id": 1},
+          {"id": 8, "kind": "brief", "level": "push", "news": "Three decisions.", "brief": "b1", "created_at": 200},
+          {"id": 7, "kind": "followup", "level": "brief", "news": "In the brief", "brief": "b1", "created_at": 120, "item_id": 2},
+          {"id": 6, "kind": "noticed", "topic": "commitment", "level": "screen", "news": "Cache blocked", "created_at": 110,
+           "look": {"shape": "status", "facts": {"label": "Cache", "state": "warn"}}},
+          {"id": 5, "kind": "noticed", "topic": "fact", "level": "screen", "news": "Memory full", "created_at": 100,
+           "look": {"shape": "status", "facts": {"label": "Memory", "state": "fail"}}},
+          {"id": 4, "kind": "noticed", "topic": "commitment", "level": "screen", "news": "Backup fine", "created_at": 90,
+           "look": {"shape": "status", "facts": {"label": "Backup", "state": "ok"}}},
+          {"id": 3, "kind": "followup", "level": "screen", "news": "Renewal", "created_at": 80, "item_id": 3},
+          {"id": 2, "kind": "followup", "level": "screen", "news": "Done", "created_at": 70, "item_id": 4, "done_at": 75}
+        ]}
+        """)))
+        let filters = PulseFilter.filters(PulseLayout(cards: page.cards))
+        // The brief first, as it shows; the card it brought is in its block, not counted again.
+        XCTAssertEqual(filters.map(\.title), ["Morning brief", "Follow-ups", "Warning", "Failing", "Commitment"])
+        XCTAssertEqual(filters.map(\.count), [1, 2, 1, 1, 1])
+        XCTAssertEqual(filters.map(\.tone), [nil, nil, .warn, .fail, nil])
+        XCTAssertEqual(filters.map(\.key), ["kind:brief", "kind:followup", "status:warn", "status:fail", "topic:commitment"])
+        // One heading only: no filters.
+        XCTAssertEqual(PulseFilter.filters(PulseLayout(cards: page.cards.filter { [9, 3].contains($0.id) })), [])
+    }
+
+    func testWideColumnsFileEachCardIntoTheShortestSoFar() {
+        XCTAssertEqual(PulseColumns.pack([300, 100, 100, 100, 100], count: 2, spacing: 0), [0, 1, 1, 1, 0])
+        // Alike heights alternate, the left one first on a tie.
+        XCTAssertEqual(PulseColumns.pack([100, 100, 100, 100, 100], count: 3, spacing: 16), [0, 1, 2, 0, 1])
+    }
+
     func testABriefThatBroughtNoCardsShowsAsItsSummary() throws {
         let page = try XCTUnwrap(PulseFeedPage(json: json("""
         {"cards": [
@@ -1324,6 +1356,17 @@ final class PulseFeedTests: XCTestCase {
             XCTAssertNil(page.quietEndsAt)
         }
         XCTAssertEqual(PulseClient.quietCapability, "pulse_quiet")
+    }
+
+    func testFeedSaysWhenPulsesTurnsKeepFailing() throws {
+        let failing = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [], "trouble": "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23. "}
+        """)))
+        XCTAssertEqual(failing.trouble, "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23.")
+        // Getting through, or a plugin from before 0.225.0.
+        for body in [#"{"cards": [], "trouble": ""}"#, #"{"cards": [], "trouble": "  "}"#, #"{"cards": []}"#] {
+            XCTAssertNil(try XCTUnwrap(PulseFeedPage(json: json(body))).trouble)
+        }
     }
 
     func testWrongTimeIsOfferedOnceThePluginPicksTheTimeAndPutsTheCardAway() async throws {
@@ -1732,6 +1775,43 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertNil(try card("").backText(now: now))
         XCTAssertNil(try card("later").backText(now: now))
         XCTAssertNil(try XCTUnwrap(PulseCard(json: json(#"{"id": 8, "kind": "followup", "why": "x"}"#))).backText(now: now))
+    }
+
+    func testACardTappedDoItStaysUpInProgressUntilItsDoneOrBack() throws {
+        // Notifier issue 1234: Do it left the card looking like Pulse dropped it.
+        let card = { (extra: String) throws -> PulseCard in
+            try XCTUnwrap(PulseCard(json: self.json("""
+            {"id": 7, "kind": "followup", "level": "screen", "news": "x", "acted_at": 1800000000\(extra)}
+            """)))
+        }
+        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguageStore.defaultsKey)
+        UserDefaults.standard.set("en", forKey: AppLanguageStore.defaultsKey)
+        defer { UserDefaults.standard.set(previousLanguage, forKey: AppLanguageStore.defaultsKey) }
+        let now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date(timeIntervalSince1970: 1_800_000_000)))
+        let acted = try card("")
+        XCTAssertEqual(acted.actedAt, Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertTrue(acted.isInProgress)
+        XCTAssertEqual(acted.inProgressText(now: now), "In progress · Do it yesterday")
+        // Done or put away: no longer in progress.
+        XCTAssertFalse(try card(#", "done_at": 1800000100"#).isInProgress)
+        XCTAssertFalse(try card(#", "dismissed_at": 1800000100"#).isInProgress)
+        // Back after a Do it that stalled is new from when it came back, and
+        // Do it again starts over.
+        XCTAssertFalse(try card(#", "back": "not_done", "created_at": 1800000100"#).isInProgress)
+        XCTAssertTrue(try card(#", "back": "not_done", "created_at": 1799999900"#).isInProgress)
+        // Never tapped, or a plugin before 0.222.6.
+        let untapped = try XCTUnwrap(PulseCard(json: json(#"{"id": 8, "kind": "followup", "news": "x"}"#)))
+        XCTAssertFalse(untapped.isInProgress)
+        XCTAssertNil(untapped.inProgressText(now: now))
+        // A tap here the feed doesn't have yet shows at once, and stays the later of the two.
+        let later = Date(timeIntervalSince1970: 1_800_000_500)
+        XCTAssertEqual(untapped.withTapHere(later).actedAt, later)
+        XCTAssertEqual(acted.withTapHere(later).actedAt, later)
+        XCTAssertEqual(acted.withTapHere(Date(timeIntervalSince1970: 1_799_999_000)).actedAt, acted.actedAt)
+        XCTAssertNil(untapped.withTapHere(nil).actedAt)
+        // Never a tap from before the card came back as new.
+        let back = try card(#", "back": "not_done", "created_at": 1800000600"#)
+        XCTAssertFalse(back.withTapHere(later).isInProgress)
     }
 
     func testTheShortcutsInboxSaysPulseKeepsDeadlinesWithAPluginThatDoes() throws {
@@ -2260,7 +2340,17 @@ final class PulseFeedTests: XCTestCase {
           {"id": 8, "kind": "noticed", "topic": "promise", "level": "screen", "news": "Ask instead", "item_id": 5,
            "chat_id": "work", "created_at": 150,
            "look": {"shape": "plain", "line": "**Ask** about it", "detail": "One more line",
-                    "actions": [{"does": "ask", "label": "Ask", "say": "How's it going?"}]}}
+                    "actions": [{"does": "ask", "label": "Ask", "say": "How's it going?"}]}},
+          {"id": 9, "kind": "followup", "level": "screen", "news": "In progress", "item_id": 4,
+           "acted_at": 900, "created_at": 800},
+          {"id": 10, "kind": "followup", "level": "screen", "news": "Back after a stall", "item_id": 6,
+           "back": "unsent", "acted_at": 600, "created_at": 650},
+          {"id": 11, "kind": "noticed", "topic": "date", "level": "screen", "news": "Meeting tomorrow", "chat_id": "work",
+           "created_at": 95, "subject": "event:e1:2026-12-03",
+           "look": {"shape": "plain", "line": "Meeting tomorrow", "reminder": true,
+                    "actions": [{"does": "open", "label": "Join", "url": "https://zoom.us/j/1"}]}},
+          {"id": 12, "kind": "noticed", "topic": "deadline", "level": "screen", "news": "Due today", "item_id": 7,
+           "chat_id": "work", "created_at": 90, "look": {"shape": "plain", "line": "Due today", "reminder": true}}
         ]}
         """
         let feed = try json(text)
@@ -2280,11 +2370,13 @@ final class PulseFeedTests: XCTestCase {
             let snapshot = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: access, appLanguage: "en") { kind, topic in
                 PulseWidgetFeed.headingKey(kind: kind, topic: topic)
             })
-            // Newest first; not done, put off, held for the brief, or a whole report.
-            XCTAssertEqual(snapshot.cards.map(\.id), [2, 3, 8, 1])
+            // Newest first; not done, put off, held for the brief, in progress after Do it, or a whole report.
+            // A card back after a stall (its Do it older than its return) is listed again.
+            // The reminder card 11 is the sixth and last that fits; 12, older, doesn't.
+            XCTAssertEqual(snapshot.cards.map(\.id), [10, 2, 3, 8, 1, 11])
             for row in snapshot.cards {
                 let card = try XCTUnwrap(page.cards.first { $0.id == row.id })
-                XCTAssertFalse(card.isCleared || card.isHeld || card.isProposal)
+                XCTAssertFalse(card.isCleared || card.isHeld || card.isProposal || card.isInProgress)
                 XCTAssertEqual(row.heading, card.heading, "card \(row.id)")
                 XCTAssertEqual(row.offersDone, state.canMarkPulseCardDone(card), "card \(row.id), \(capabilities)")
                 XCTAssertEqual(row.offersDoIt, state.canActOnPulseCard(card) && !state.canAskFromPulseCard(card),
@@ -2292,6 +2384,24 @@ final class PulseFeedTests: XCTestCase {
                 XCTAssertEqual(row.offersLater, capabilities.contains(PulseClient.dismissCapability))
             }
         }
+        // A calendar entry's card with no named step is a reminder: no Do it, its Join kept.
+        for id in [11, 12] {
+            let card = try XCTUnwrap(page.cards.first { $0.id == id })
+            XCTAssertTrue(card.look?.reminder == true)
+            XCTAssertFalse(state.canActOnPulseCard(card), "card \(id)")
+        }
+        XCTAssertEqual(page.cards.first { $0.id == 11 }?.look?.extraActions.map(\.label), ["Join"])
+        let deadline = try XCTUnwrap((feed["cards"] as? [[String: Any]])?.first { ($0["id"] as? Int) == 12 })
+        XCTAssertFalse(PulseWidgetFeed.offersDoIt(deadline, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())))
+        // A look the app can't read (no shape) is no reminder to either: the screen and the widget agree.
+        var shapeless = deadline
+        shapeless["look"] = ["reminder": true, "line": "Meeting"]
+        XCTAssertNil(PulseLook(json: shapeless["look"]))
+        XCTAssertEqual(PulseWidgetFeed.offersDoIt(shapeless, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())),
+            PulseWidgetFeed.offersDoIt(shapeless.filter { $0.key != "look" }, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())))
         // A pick's headline and sentence, as plain words; else the card's words.
         let rows = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: PulseWidgetAccess(
             dashboardID: dashboard, pass: pass, capabilities: []), appLanguage: "en") { _, _ in "" }).cards
@@ -2299,6 +2409,34 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(rows.first { $0.id == 8 }?.sentence, "One more line")
         XCTAssertEqual(rows.first { $0.id == 1 }?.headline, "Draft the email")
         XCTAssertEqual(rows.first { $0.id == 1 }?.sentence, "")
+    }
+
+    /// The widget says what the Pulse screen says when Pulse's turns keep
+    /// failing, in the plugin's words, and keeps it through its own changes.
+    func testPulseWidgetSaysWhenPulsesTurnsKeepFailing() throws {
+        let dashboard = UUID()
+        let pass = LocationHostPass(dashboardID: dashboard, baseURL: "https://host", headers: [:], expiresAt: nil, savedAt: Date())
+        let access = PulseWidgetAccess(dashboardID: dashboard, pass: pass, capabilities: [])
+        let line = "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23."
+        let feed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data("""
+        {"cards": [], "trouble": " \(line) "}
+        """.utf8)) as? [String: Any])
+        let snapshot = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: access, appLanguage: "en") { _, _ in "" })
+        XCTAssertEqual(snapshot.trouble, line)
+        XCTAssertEqual(snapshot.with(note: .some("Couldn't reach Hermes")).trouble, line)
+        let saved = try JSONDecoder().decode(PulseWidgetSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(saved.trouble, line)
+        // A fresh read that gets through takes it off; an older plugin never sends it.
+        for body in [#"{"cards": [], "trouble": ""}"#, #"{"cards": []}"#] {
+            let fresh = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+            let read = try XCTUnwrap(PulseWidgetFeed.snapshot(from: fresh, access: access, appLanguage: "en") { _, _ in "" })
+            XCTAssertNil(read.merging(snapshot).trouble)
+        }
+        // A file saved before the widget carried it still reads.
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any])
+        old["trouble"] = nil
+        XCTAssertNil(try JSONDecoder().decode(PulseWidgetSnapshot.self,
+                                              from: JSONSerialization.data(withJSONObject: old)).trouble)
     }
 
     /// The widget's capability names are the plugin's, as the app reads them.

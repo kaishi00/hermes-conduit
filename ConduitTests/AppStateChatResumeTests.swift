@@ -51,6 +51,54 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(appState.chatOpenFailureShown)
     }
 
+    /// A push's open that failed while Conduit was still reconnecting, and
+    /// the return's own reload then landing that same chat: the failure is
+    /// old news, whether the route still holds it or already said it. A
+    /// failure to open another chat stays (Eric 2026-12-03, Furina's Bot
+    /// Chat said "Could not open" over the loaded chat).
+    func testTheChatLandingTakesDownAFailureToOpenThatChat() {
+        let defaults = makeScratchDefaults("AppStateChatResumeTests.chatLandedClearsFailure")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {}
+        )
+        let failure = AppLocalization.string("Could not open \("Furina")'s Bot Chat.")
+        let tap = ConduitNotificationTarget(profile: "furina", sessionId: "push-id", type: "approval.request")
+
+        // Held for the route's end, with the ids the failed open named.
+        let before = appState.notificationRouteErrorSnapshot()
+        appState.showChatOpenFailure(failure, sessionIDs: ["bot-chat-runtime", "bot-chat-stored"])
+        appState.holdNotificationRouteFailure(for: tap, restoring: before, transition: appState.chatViewportTransitionGeneration)
+        XCTAssertNil(appState.errorMessage, "held for the route's end")
+        appState.noteChatLanded(sessionIDs: ["bot-chat-stored"])
+        appState.publishNotificationRouteFailure(for: tap)
+        XCTAssertNil(appState.errorMessage, "the chat landed meanwhile: the route says nothing at its end")
+
+        // Already said, then the chat lands.
+        appState.showChatOpenFailure(failure, sessionIDs: ["bot-chat-runtime"])
+        appState.noteChatLanded(sessionIDs: ["other-chat"])
+        XCTAssertEqual(appState.errorMessage, failure, "another chat landing leaves it")
+        appState.noteChatLanded(sessionIDs: ["bot-chat-runtime", "bot-chat-stored"])
+        XCTAssertNil(appState.errorMessage)
+        XCTAssertNil(appState.chatOpenFailureShown)
+
+        // Ids compare as the scroll identity keeps them: a padded one still
+        // names the chat.
+        appState.showChatOpenFailure(failure, sessionIDs: [" bot-chat-runtime\n"])
+        appState.noteChatLanded(sessionIDs: ["bot-chat-runtime"])
+        XCTAssertNil(appState.errorMessage)
+        XCTAssertEqual(
+            AppState.notificationRouteChatIDs(ConduitNotificationTarget(profile: nil, sessionId: " push-id ", type: "approval.request")),
+            ["push-id"]
+        )
+
+        // A failure that named no chat isn't taken down by a landing.
+        appState.showChatOpenFailure(failure)
+        appState.noteChatLanded(sessionIDs: ["bot-chat-runtime"])
+        XCTAssertEqual(appState.errorMessage, failure)
+    }
+
     /// A tap on the room that's already open settles the open while the
     /// failure still waits behind the room: it goes then, and closing the
     /// room shows nothing. Another error behind the room stays.
@@ -3918,6 +3966,51 @@ final class AppStateChatResumeTests: XCTestCase {
         _ = await appState.openNotificationTargetOutcome(roomChat, asRoute: false)
         XCTAssertEqual(appState.lastNotificationOpenAttempt?.target, tap, "the user's open records no attempt")
         XCTAssertTrue(appState.notificationRouteWasLeft(for: tap), "the user's open stands the retry down")
+    }
+
+    /// Issue 3621: the user's pop while a route's attempt is opening is a
+    /// move of theirs, so that attempt's retry stands down; the pop that
+    /// follows a route closing a room's screen itself is the route's, and
+    /// passes once uncounted. A mark no pop took goes when the shell sees
+    /// none came.
+    func testAUserPopDuringARouteAttemptStandsItDownButTheRoutesOwnCloseDoesNot() {
+        let defaults = makeScratchDefaults("AppStateChatResumeTests.popDuringAttempt")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {}
+        )
+        let tap = ConduitNotificationTarget(profile: nil, sessionId: "chat-a", type: "response.ready")
+        let room = GroupRoom(
+            roomID: "room-1", name: "Planning", members: [],
+            authorityGatewayID: "gw-a", authorityEpoch: 1, revision: 1,
+            createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0
+        )
+        let attempt = appState.beginNotificationOpenAttempt(for: tap)
+        XCTAssertEqual(appState.notificationOpenOvertakenOutcome(for: tap, attempt: attempt.id), .retry)
+
+        appState.setActiveRoomSurfaceForTesting(AppState.GroupRoomSurface(dashboardID: UUID(), room: room))
+        NotificationRouteScope.$running.withValue(true) { appState.closeRoomSurface() }
+        XCTAssertTrue(appState.routeClosesChatScreen)
+        let beforeRoutesPop = appState.chatNavigationGeneration
+        appState.noteChatScreenLeft()
+        XCTAssertEqual(appState.chatNavigationGeneration, beforeRoutesPop, "the route's own pop isn't the user's")
+        XCTAssertFalse(appState.routeClosesChatScreen)
+        XCTAssertEqual(appState.notificationOpenOvertakenOutcome(for: tap, attempt: attempt.id), .retry)
+
+        appState.setActiveRoomSurfaceForTesting(AppState.GroupRoomSurface(dashboardID: UUID(), room: room))
+        NotificationRouteScope.$running.withValue(true) { appState.closeRoomSurface() }
+        appState.settleRouteChatScreenClose(popped: false)
+        XCTAssertFalse(appState.routeClosesChatScreen, "no pop came: the mark goes")
+
+        appState.setActiveRoomSurfaceForTesting(AppState.GroupRoomSurface(dashboardID: UUID(), room: room))
+        appState.closeRoomSurface()
+        XCTAssertFalse(appState.routeClosesChatScreen, "a close outside a route marks nothing")
+
+        appState.noteChatScreenLeft()
+        XCTAssertEqual(appState.chatNavigationGeneration, beforeRoutesPop &+ 1, "the user's pop mid-attempt counts")
+        XCTAssertEqual(appState.notificationOpenOvertakenOutcome(for: tap, attempt: attempt.id), .superseded)
+        appState.endNotificationOpenAttempt(id: attempt.id, transitionGeneration: attempt.transition)
     }
 
     /// A refusal from an earlier resume doesn't carry over to this one.

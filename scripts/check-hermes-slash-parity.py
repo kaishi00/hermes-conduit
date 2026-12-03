@@ -47,6 +47,12 @@ ACKNOWLEDGED_WORDS = {
     "approvals": set(),
 }
 
+# Commands Conduit runs only in some forms, so they stay hidden while
+# `executeSlashCommand` has a case for them: Hermes 0.23.6's `/reload mcp`
+# and `/reload skills` run as `/reload-mcp` and `/reload-skills`, while bare
+# `/reload` (the terminal's .env) is Hermes' and stays out of the suggestions.
+PARTIAL_ROUTES = {"reload"}
+
 
 class ParseError(Exception):
     pass
@@ -180,7 +186,7 @@ def find_drift(
                 f"Hermes now runs `/{name}` through slash.exec ({verdict}): take it out of "
                 "`slashCommandsWithoutConduitRoute`."
             )
-    for name in sorted(hidden & native):
+    for name in sorted((hidden & native) - PARTIAL_ROUTES):
         problems.append(f"`/{name}` is both hidden and run by Conduit: keep one.")
 
     for command, words in sorted(conduit_words.items()):

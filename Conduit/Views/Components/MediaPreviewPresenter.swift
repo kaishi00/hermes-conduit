@@ -309,6 +309,14 @@ final class MediaPreviewPresenter {
         return share(item: fileURL, ownedDirectory: nil)
     }
 
+    /// The system share sheet for a file staged for it (`stage(data:filename:)`),
+    /// whose `directory` is removed once the sheet closes: a chat's export
+    /// (Export Chat…).
+    @discardableResult
+    func presentShare(stagedFile fileURL: URL, in directory: URL) -> Bool {
+        share(item: fileURL, ownedDirectory: directory)
+    }
+
     /// The system share sheet for a link (an artifact that is a web page or
     /// a hosted picture), for a menu's Share item as `presentShare(fileURL:)`.
     @discardableResult

@@ -495,7 +495,16 @@ extension AppState {
         // without a tool ID, avoid duplicating an active running card for
         // the same tool and input.
         if let stableToolID {
-            if let known = messages.firstIndex(where: { $0.tool?.id == stableToolID }) {
+            // Only this turn's cards: a provider that numbers its calls per
+            // turn (`functions.web_search:0`) gives a later turn's call an
+            // earlier one's id, and that call is new, not a replay. A steer
+            // or a redirect's correction sits inside the running turn, so
+            // it doesn't start one. A queued prompt does count: it keeps its
+            // flag once its own turn runs, and that turn's calls are new.
+            let turnStart = messages.lastIndex(where: {
+                $0.role == .user && !$0.isSteer && !$0.id.hasPrefix(Self.localCorrectionIDPrefix)
+            }).map { $0 + 1 } ?? messages.startIndex
+            if let known = messages[turnStart...].firstIndex(where: { $0.tool?.id == stableToolID }) {
                 // The rows that brought this tool brought the words before
                 // it: the same words replayed after a resync aren't a live
                 // reply (issue 3216).
@@ -550,10 +559,11 @@ extension AppState {
             if name.lowercased() == "conduit_present" { Task { await syncPresentedScreens() } }
             // Hermes asked to open Apple Maps from the chat on screen.
             // Only a result seen for the first time: a replay after a
-            // reconnect finds its card already complete.
+            // reconnect finds its card already complete. The newest card
+            // under the id: an earlier turn's call numbered the same is done.
             if name.lowercased() == "conduit_maps", let promptID = Self.mapsNavigatePromptID(output),
                let callID = eventToolID?.trimmingCharacters(in: .whitespacesAndNewlines), !callID.isEmpty,
-               !messages.contains(where: { $0.role == .tool && $0.tool?.id == callID && $0.tool?.status == .complete }) {
+               messages.last(where: { $0.role == .tool && $0.tool?.id == callID })?.tool?.status != .complete {
                 noteMapsNavigateExpected(promptID)
             }
         }
@@ -775,6 +785,12 @@ extension AppState {
                    sessionId: sessionID
                ) {
                 applyApprovalActivity(pendingApproval, authoritative: true)
+            }
+            // The session authority's open approvals, as a resume lists them.
+            for payload in snapshot.promptApprovalPayloads {
+                if let approval = MessageNormalizer.approvalActivity(from: payload, sessionId: sessionID) {
+                    applyApprovalActivity(approval, authoritative: true)
+                }
             }
             if let running = snapshot.running {
                 setRunning(running)

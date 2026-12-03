@@ -139,6 +139,11 @@ extension AppState {
                 let display = config["display"] as? [String: Any] ?? [:]
                 return (key, .text(ReasoningDisplayMode(display: display).rawValue))
             }
+            if key == ToolCardsOpenMode.settingKey {
+                // Worked out from two config values (ToolCardsOpenMode).
+                let display = config["display"] as? [String: Any] ?? [:]
+                return (key, .text(ToolCardsOpenMode(display: display).rawValue))
+            }
             return profileSettingValue(in: config, key: key).map { (key, $0) }
         })
     }
@@ -152,7 +157,7 @@ extension AppState {
         var values: [String: ProfileSettingValue] = [
             ReasoningDisplayMode.settingKey: .text(kept.reasoningMode.rawValue),
             "display.tool_progress": .text(kept.showToolProgress ? "all" : "off"),
-            "display.expand_tools": .bool(kept.expandToolsByDefault),
+            ToolCardsOpenMode.settingKey: .text(kept.toolCardsOpenMode.rawValue),
         ]
         if !kept.showReviews { values["display.memory_notifications"] = .text("off") }
         return values.filter { keys.contains($0.key) }
@@ -302,6 +307,35 @@ extension AppState {
             guard ownsDashboardRuntime(owner), profile == activeProfile else { return false }
             errorMessage = AppLocalization.string("Could not save model defaults: \(UserFacingError.message(for: error))")
             return false
+        }
+    }
+
+    /// A bot's default folder, its profile's `terminal.cwd` (Edit Bot's
+    /// Default working directory): "" when it has none of its own, nil when
+    /// Hermes didn't answer.
+    func botDefaultFolder(_ profile: String) async -> String? {
+        guard let owner = currentDashboardRuntimeOwner() else { return nil }
+        guard let config = try? await owner.bridge.requestJSON(path: dashboardPath(KeptRoute.config, profile: profile)),
+              ownsDashboardRuntime(owner) else { return nil }
+        let terminal = config["terminal"] as? [String: Any]
+        return (terminal?["cwd"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// Saves a bot's default folder (`terminal.cwd`), where its new chats
+    /// and its workstreams given no folder work. Nil once Hermes kept it,
+    /// else why not.
+    func setBotDefaultFolder(_ profile: String, to folder: String) async -> String? {
+        do {
+            try await updateProfileConfig(profile: profile) { config in
+                var terminal = config["terminal"] as? [String: Any] ?? [:]
+                terminal["cwd"] = folder
+                config["terminal"] = terminal
+            }
+            return nil
+        } catch is CancellationError {
+            return AppLocalization.string("Connect to Hermes to manage bots.")
+        } catch {
+            return UserFacingError.message(for: error)
         }
     }
 
@@ -487,16 +521,22 @@ extension AppState {
             }
             let reasoning = key == ReasoningDisplayMode.settingKey ? value.textValue.flatMap(ReasoningDisplayMode.init(rawValue:)) : nil
             if key == ReasoningDisplayMode.settingKey, reasoning == nil { return false }
+            let toolCardsOpen = key == ToolCardsOpenMode.settingKey ? value.textValue.flatMap(ToolCardsOpenMode.init(rawValue:)) : nil
+            if key == ToolCardsOpenMode.settingKey, toolCardsOpen == nil { return false }
             try await updateProfileConfig(profile: profile) { [weak self] config in
                 if let reasoning {
                     var display = config["display"] as? [String: Any] ?? [:]
                     reasoning.write(into: &display)
                     config["display"] = display
+                } else if let toolCardsOpen {
+                    var display = config["display"] as? [String: Any] ?? [:]
+                    toolCardsOpen.write(into: &display)
+                    config["display"] = display
                 } else {
                     self?.setProfileSettingValue(value, in: &config, key: key)
                 }
             }
-            if reasoning != nil || key.hasPrefix("display.") { displayPreferencesWriteRevision &+= 1 }
+            if reasoning != nil || toolCardsOpen != nil || key.hasPrefix("display.") { displayPreferencesWriteRevision &+= 1 }
             // The write landed on its own profile; what's mirrored on screen
             // must still be that dashboard's and profile's.
             guard ownsDashboardRuntime(owner), profile == activeProfile else { return true }
@@ -522,23 +562,13 @@ extension AppState {
             if key == "display.expand_tools", let expand = value.boolValue {
                 displayPreferences.expandToolsByDefault = expand
             }
+            if let toolCardsOpen {
+                // Runs in the chat on screen open or fold with it at once.
+                displayPreferences.expandToolsByDefault = toolCardsOpen == .always
+                if toolCardsOpen != .always { displayPreferences.openRunningSteps = toolCardsOpen == .running }
+            }
             if key == "approvals.mode", let mode = value.textValue?.lowercased() {
-                // Mirror the saved profile mode immediately and re-resolve the
-                // effective indicator state through the same precedence
-                // applyRuntime uses, so the floor and the picker lock take
-                // effect without waiting for the next session snapshot. The
-                // last server-reported session value carries through when
-                // known (runtime.yolo may be the floor-forced value, not the
-                // session flag); only the floor/override precedence re-runs.
-                runtime.approvalsMode = mode
-                let requestedSessionID = activeSessionId
-                let resolvedCanonicalSessionID = canonicalSessionID(for: requestedSessionID)
-                applyEffectiveYolo(
-                    sessionIDsForOverride: [resolvedCanonicalSessionID, requestedSessionID]
-                        .compactMap { $0 },
-                    snapshotYolo: lastReportedSessionYolo ?? runtime.yolo,
-                    snapshotReportedApprovalsMode: nil
-                )
+                adoptApprovalMode(mode)
             }
             return true
         } catch is CancellationError {

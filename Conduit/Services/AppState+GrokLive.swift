@@ -154,11 +154,8 @@ extension AppState {
         handBackEndedCallJobsNow()
         // A call started from CarPlay's chat list is attached to that chat,
         // as one started from a chat on the phone is.
-        if let thread {
-            voiceBackgroundJobSupervisor.attachLiveThread(thread)
-        } else {
-            voiceBackgroundJobSupervisor.detachLiveThread()
-        }
+        // With no chat, a long chat's call takes its home here (notifier issue 1247).
+        voiceBackgroundJobSupervisor.attachLiveThread(thread)
         voiceBackgroundJobSupervisor.liveCallReadsReplies = true
         beginVoiceCallRecording(engine: .grokLive)
         await grokLiveController.start()

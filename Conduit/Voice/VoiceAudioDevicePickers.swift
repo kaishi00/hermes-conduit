@@ -26,6 +26,10 @@ final class VoiceAudioRouteNames: ObservableObject {
 
     @Published private(set) var input: String?
     @Published private(set) var output: String?
+    /// The microphone chosen in iOS's input picker, as Settings names it:
+    /// the device picked, or "Same as System" when none is, then the Mic
+    /// Mode when it isn't Standard ("AirPods Pro · Voice Isolation").
+    @Published private(set) var inputChoice: String?
     private var observers: [NSObjectProtocol] = []
 
     /// Whether this device offers the pickers: an iPhone or iPad, not
@@ -53,6 +57,29 @@ final class VoiceAudioRouteNames: ObservableObject {
         let outputName = route.outputs.first?.portName
         if input != inputName { input = inputName }
         if output != outputName { output = outputName }
+        let choice = Self.inputChoice(
+            preferredInput: session.preferredInput?.portName,
+            micMode: Self.micModeName(AVCaptureDevice.preferredMicrophoneMode)
+        )
+        if inputChoice != choice { inputChoice = choice }
+    }
+
+    /// The Settings row's value: the picked microphone or Same as System,
+    /// then a Mic Mode other than Standard.
+    nonisolated static func inputChoice(preferredInput: String?, micMode: String?) -> String {
+        let device = preferredInput.flatMap { $0.isEmpty ? nil : $0 }
+            ?? AppLocalization.string("Same as System", table: .voice)
+        guard let micMode, !micMode.isEmpty else { return device }
+        return "\(device) · \(micMode)"
+    }
+
+    /// iOS's name for a Mic Mode, or nil for Standard, which the row leaves out.
+    nonisolated static func micModeName(_ mode: AVCaptureDevice.MicrophoneMode) -> String? {
+        switch mode {
+        case .voiceIsolation: return AppLocalization.string("Voice Isolation", table: .voice)
+        case .wideSpectrum: return AppLocalization.string("Wide Spectrum", table: .voice)
+        default: return nil
+        }
     }
 }
 
@@ -137,18 +164,38 @@ extension VoiceInputPicker: AVInputPickerInteraction.Delegate {
     }
 }
 
-/// The view the input picker's interaction hangs on.
+/// The view the input picker's interaction hangs on. iOS grows the picker
+/// out of this view and takes its shape, so it is the small rounded control
+/// the person tapped (a call header's capsule, a Settings row's value), not
+/// a whole row: a full-width square view gave a square-cornered box that sat
+/// off the card.
 private struct VoiceInputPickerAnchor: UIViewRepresentable {
     let picker: VoiceInputPicker
+    let cornerRadius: CGFloat
 
     func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+        let view = VoiceInputPickerAnchorView()
         view.isUserInteractionEnabled = false
+        view.maxCornerRadius = cornerRadius
         picker.attach(to: view)
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func updateUIView(_ uiView: UIView, context: Context) {
+        (uiView as? VoiceInputPickerAnchorView)?.maxCornerRadius = cornerRadius
+    }
+}
+
+private final class VoiceInputPickerAnchorView: UIView {
+    var maxCornerRadius: CGFloat = 14 {
+        didSet { setNeedsLayout() }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerCurve = .continuous
+        layer.cornerRadius = min(maxCornerRadius, bounds.height / 2)
+    }
 }
 
 /// iOS's route picker with its own glyph hidden: the label under it shows,
@@ -188,7 +235,7 @@ struct VoiceCallAudioDeviceButtons: View {
                     capsule(symbol: "mic.fill", name: names.input)
                 }
                 .buttonStyle(.plain)
-                .background(VoiceInputPickerAnchor(picker: picker))
+                .background(VoiceInputPickerAnchor(picker: picker, cornerRadius: 14))
                 .accessibilityLabel(Text(AppLocalization.string("Microphone", table: .voice)))
                 .accessibilityValue(Text(verbatim: names.input ?? ""))
                 .accessibilityHint(Text(AppLocalization.string("Chooses the microphone and its Mic Mode", table: .voice)))
@@ -236,10 +283,9 @@ struct VoiceAudioDeviceSettingsSection: View {
             ConduitSettingsSection(title: AppLocalization.string("Microphone and output", table: .voice), symbol: "headphones", tint: .conduitAccent) {
                 if VoiceInputPicker.hasInputPicker {
                     Button { picker.present() } label: {
-                        row(title: AppLocalization.string("Microphone", table: .voice), value: names.input)
+                        row(title: AppLocalization.string("Microphone", table: .voice), value: names.inputChoice, anchor: picker)
                     }
                     .buttonStyle(.plain)
-                    .background(VoiceInputPickerAnchor(picker: picker))
                     .accessibilityHint(Text(AppLocalization.string("Chooses the microphone and its Mic Mode", table: .voice)))
                     .accessibilityIdentifier("voice.audioDevices.microphone")
                     caption(AppLocalization.string("Choose the microphone calls use and its Mic Mode, such as Voice Isolation to keep the room's sound out or Wide Spectrum to pick up everyone nearby. iOS remembers your choice for Conduit's calls.", table: .voice))
@@ -258,19 +304,31 @@ struct VoiceAudioDeviceSettingsSection: View {
         }
     }
 
-    private func row(title: String, value: String?) -> some View {
+    private func row(title: String, value: String?, anchor: VoiceInputPicker? = nil) -> some View {
         HStack {
             Text(verbatim: title)
             Spacer(minLength: 12)
-            if let value, !value.isEmpty {
-                Text(verbatim: value)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            // The value and chevrons, where iOS's picker grows from, as a
+            // menu grows from its button.
+            HStack(spacing: 6) {
+                if let value, !value.isEmpty {
+                    Text(verbatim: value)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .scaledFont(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
-            Image(systemName: "chevron.up.chevron.down")
-                .scaledFont(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+            .background {
+                if let anchor {
+                    VoiceInputPickerAnchor(picker: anchor, cornerRadius: 10)
+                        .padding(.horizontal, -8)
+                        .padding(.vertical, -6)
+                }
+            }
         }
         .contentShape(Rectangle())
         .frame(minHeight: 44)

@@ -4130,6 +4130,13 @@ extension CrossProfilePresentationCacheTests {
         // A dashboard left while kept leaves its bots on the grid at once.
         appState.seedCombinedDashboardBots(vps.id, from: [bot("furina"), bot("nahida", hidden: true)], client: outgoing)
         XCTAssertEqual(appState.combinedDashboardBots[vps.id]?.bots.map(\.name), ["furina"])
+        XCTAssertEqual(appState.combinedDashboardBots[vps.id]?.hiddenBots.map(\.name), ["nahida"], "kept for the widgets")
+        // One whose bots are all hidden still keeps them, so the widgets
+        // drop their Bot Chats from the switch on.
+        appState.combinedDashboardBots[vps.id] = nil
+        appState.seedCombinedDashboardBots(vps.id, from: [bot("nahida", hidden: true)], client: outgoing)
+        XCTAssertEqual(appState.combinedDashboardBots[vps.id]?.bots.isEmpty, true)
+        XCTAssertEqual(appState.combinedDashboardBots[vps.id]?.hiddenBots.map(\.name), ["nahida"])
         appState.combinedDashboardBots[vps.id] = nil
 
         // Kept connected, its portrait's tap opens its Bot Chat in place,
@@ -6747,6 +6754,19 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(supersededOutcome, .superseded)
         XCTAssertNil(appState.activeRoomSurface)
         XCTAssertNil(appState.errorMessage)
+
+        // 2b. A refresh Conduit began (`navigates: false`) during the same
+        // wait isn't the user's move: the far room still opens (issue 3621).
+        replacedKept.runtime.notifierPlugin.state = .unknown
+        appState.errorMessage = nil
+        let refreshedTask = Task { @MainActor in await appState.openFarNotificationInPlace(roomPush, in: mac.id) }
+        try await held.waitForRequests(3)
+        appState.beginExplicitChatViewportTransition(navigates: false)
+        try await held.answer(["ok": true])
+        let refreshedOutcome = await refreshedTask.value
+        XCTAssertNotEqual(refreshedOutcome, .superseded, "a refresh doesn't stand a far room's tap down")
+        XCTAssertNil(appState.errorMessage)
+        if appState.activeRoomSurface != nil { appState.closeGroupRoom() }
 
         // 3. Losing kept room reachability mid-open triggers `closeFarRoomIfLetGo` and `.failed`.
         replacedKept.runtime.notifierPlugin.state = .reported(version: "0.200.0", capabilities: [])

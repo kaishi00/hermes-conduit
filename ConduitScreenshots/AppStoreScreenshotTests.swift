@@ -100,17 +100,17 @@ final class AppStoreScreenshotTests: XCTestCase {
             }
             if tab == "Settings" {
                 // Skills, tools, MCP servers and plugins, for the website's tour.
-                let capabilities = app.buttons
-                    .matching(NSPredicate(format: "label BEGINSWITH 'Capabilities'")).firstMatch
+                // By identifier: the row's name follows the language and the map.
+                let capabilities = app.buttons["settings.skills-tools"]
                 if capabilities.waitForExistence(timeout: 5) {
                     capabilities.tap()
                     // The skills load from the dashboard; wait them out.
                     if !app.textFields["capabilities.search"].waitForExistence(timeout: 10) {
-                        XCTFail("The Capabilities screen never opened")
+                        XCTFail("The Skills & tools screen never opened")
                     }
                     let loading = app.descendants(matching: .any)["capabilities.loading"]
                     if !loading.waitForNonExistence(timeout: 30) {
-                        XCTFail("Capabilities never finished loading")
+                        XCTFail("Skills & tools never finished loading")
                     }
                     settle(3)
                     snap("11-capabilities")
@@ -118,7 +118,7 @@ final class AppStoreScreenshotTests: XCTestCase {
                     if back.exists { back.tap() }
                     settle(1)
                 } else {
-                    XCTFail("No Capabilities row in Settings, so no capabilities screenshot")
+                    XCTFail("No Skills & tools row in Settings, so no capabilities screenshot")
                 }
             }
         }

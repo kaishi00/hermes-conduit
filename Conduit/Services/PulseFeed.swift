@@ -78,6 +78,10 @@ struct PulseCard: Equatable, Identifiable {
     let back: String
     /// When that Do it was tapped.
     let backActedAt: Date?
+    /// When Do it was last tapped on it (0.222.6), nil for never: the card
+    /// stays up, in progress, until it's done, put away or back (notifier
+    /// issue 1234).
+    var actedAt: Date?
     /// The morning brief it went out in (0.68.0): the brief's own card and
     /// the held cards it brought share it, and show together.
     let brief: String
@@ -140,6 +144,7 @@ struct PulseCard: Equatable, Identifiable {
         topic = object["topic"] as? String ?? ""
         back = object["back"] as? String ?? ""
         backActedAt = PulseJSON.date(object["back_acted_at"])
+        actedAt = PulseJSON.date(object["acted_at"])
         brief = object["brief"] as? String ?? ""
         dismissedAt = PulseJSON.date(object["dismissed_at"])
         restUntil = PulseJSON.date(object["rest_until"])
@@ -190,6 +195,34 @@ struct PulseCard: Equatable, Identifiable {
     /// it goes under Done and cleared.
     var isCleared: Bool {
         doneAt != nil || dismissedAt != nil || (isProposal && proposal?.isOpen != true)
+    }
+
+    /// Do it was tapped and it isn't done or put away yet: it stays on the
+    /// screen, dimmed and marked In progress (notifier issue 1234).
+    /// A card back after a Do it that stalled is new again from when it came
+    /// back (`createdAt`), so only a tap since then counts: Do it again
+    /// starts over.
+    var isInProgress: Bool {
+        guard let actedAt, !isCleared else { return false }
+        return createdAt.map { actedAt >= $0 } ?? true
+    }
+
+    /// The card as shown, with a Do it tapped here (`tapped`) the feed may
+    /// not have yet: the later of the two taps, but never one from before
+    /// the card came back as new.
+    func withTapHere(_ tapped: Date?) -> PulseCard {
+        guard let tapped, createdAt.map({ tapped >= $0 }) ?? true else { return self }
+        if let actedAt, actedAt >= tapped { return self }
+        var card = self
+        card.actedAt = tapped
+        return card
+    }
+
+    /// "In progress · Do it 5 min. ago", for an in-progress card.
+    func inProgressText(now: Date = Date()) -> String? {
+        guard isInProgress, let actedAt else { return nil }
+        let when = PulseLook.relativeFormatter().localizedString(for: actedAt, relativeTo: now)
+        return AppLocalization.string("In progress · Do it \(when)", table: .pulse)
     }
 
     /// Put away by Not now or Wrong time, and not done meanwhile. One Pulse
@@ -535,6 +568,64 @@ struct PulseLayout: Equatable {
     var isCaughtUp: Bool { open.isEmpty && briefs.allSatisfy { $0.isHandled && !$0.isSummary } }
 }
 
+/// A filter on the Pulse screen (desktop issue 1060): the cards under one
+/// heading, with a status card in trouble under Warning or Failing apart
+/// from its heading's. A brief counts once, as Morning brief: the cards it
+/// brought show in its block.
+struct PulseFilter: Equatable, Identifiable {
+    let key: String
+    let title: String
+    var count: Int
+    /// A status card's state, drawn in its colour.
+    let tone: PulseLook.State?
+
+    var id: String { key }
+
+    /// The filter a card falls under.
+    static func of(_ card: PulseCard) -> PulseFilter {
+        if !card.isProposal, case .status(_, let state)? = card.look?.body, state != .ok {
+            let title = state == .warn ? AppLocalization.string("Warning") : AppLocalization.string("Failing", table: .pulse)
+            return PulseFilter(key: "status:\(state.rawValue)", title: title, count: 1, tone: state)
+        }
+        // Keyed by kind and topic, not the words, which change with the language.
+        return PulseFilter(key: card.isNoticed ? "topic:\(card.topic)" : "kind:\(card.kind)", title: card.heading, count: 1, tone: nil)
+    }
+
+    /// The filters for what's up, in the order their first card comes (the
+    /// briefs first, as they show), each with its count; none while
+    /// everything shares one.
+    static func filters(_ layout: PulseLayout) -> [PulseFilter] {
+        var found: [PulseFilter] = []
+        for card in layout.briefs.map(\.card) + layout.open {
+            let filter = of(card)
+            if let at = found.firstIndex(where: { $0.key == filter.key }) {
+                found[at].count += 1
+            } else {
+                found.append(filter)
+            }
+        }
+        return found.count > 1 ? found : []
+    }
+}
+
+/// Where each card goes in Pulse's columns on a wide window (desktop issue
+/// 1060): in their order, each into the shortest column so far (the left one
+/// on a tie), so the newest stay at the top and no column runs long.
+enum PulseColumns {
+    /// The width from which the screen lays its cards across the window.
+    static let minWidth: CGFloat = 900
+
+    static func pack(_ heights: [CGFloat], count: Int, spacing: CGFloat) -> [Int] {
+        var used = Array(repeating: CGFloat(0), count: max(1, count))
+        return heights.map { height in
+            var at = 0
+            for column in used.indices.dropFirst() where used[column] < used[at] - 0.5 { at = column }
+            used[at] += height + spacing
+            return at
+        }
+    }
+}
+
 /// A kind's loudness on the ladder, loudest first.
 enum PulseLevel: String, CaseIterable, Identifiable {
     case push, screen, brief, off
@@ -730,6 +821,10 @@ struct PulseFeedPage: Equatable {
     /// while it isn't, and from an older plugin.
     var quietNow: PulseQuietReason?
     var quietEndsAt: Date?
+    /// Pulse's turns failing in a row, in the plugin's own words (English,
+    /// 0.225.0): how many and since when; nil while they get through, and
+    /// from an older plugin.
+    var trouble: String?
     /// The night (0.86.0), for Not now's choices; nil when there's none,
     /// and from an older plugin.
     var night: PulseNight?
@@ -749,6 +844,8 @@ struct PulseFeedPage: Equatable {
         profile = PulseJSON.profile(json["profile"])
         quietNow = (json["quiet_now"] as? String).flatMap(PulseQuietReason.init(rawValue:))
         quietEndsAt = quietNow == nil ? nil : PulseJSON.date(json["quiet_ends_at"])
+        let trouble = (json["trouble"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.trouble = trouble?.isEmpty == false ? trouble : nil
         night = PulseNight(json: json["night"])
         briefTime = (json["brief_time"] as? String).flatMap(PulseReportTime.minutes)
     }
@@ -1327,7 +1424,9 @@ extension AppState {
     /// Do it on this card: one about something Pulse remembers, or a report
     /// item Pulse found on its own (0.77.0).
     func canActOnPulseCard(_ card: PulseCard) -> Bool {
-        card.isActionable
+        // A calendar entry's card with no named step is a reminder: nothing to do but go.
+        guard card.look?.reminder != true else { return false }
+        return card.isActionable
             || card.isFound && card.hasReminder && pulsePlugin.reports(PulseClient.foundActionsCapability)
     }
 

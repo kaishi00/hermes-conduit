@@ -96,6 +96,10 @@ class CheckHermesSlashParityTests(unittest.TestCase):
         native = check.parse_native_routes(app_state)
         self.assertTrue({"steer", "queue", "stop", "new", "compress", "undo", "retry"} <= native)
         self.assertIn("save", check.parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute"))
+        # Hidden and run by Conduit only where it runs some forms (`/reload mcp`, not bare `/reload`).
+        hidden = check.parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute")
+        self.assertEqual(hidden & native, check.PARTIAL_ROUTES)
+        self.assertEqual(check.find_drift({}, {}, hidden & native, native, {}, retired=hidden & native), [])
         self.assertEqual(check.parse_swift_enum_raw_values(picker, "ModelSpeed"), {"normal", "fast", "ultrafast"})
         self.assertIn("none", check.parse_swift_enum_raw_values(picker, "ReasoningEffortLevel"))
 

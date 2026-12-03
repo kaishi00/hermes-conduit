@@ -515,7 +515,9 @@ extension AppState {
         let elsewhere = eventBelongsToActiveSession(sessionId)
             && (rowId.map({ id in !messages.contains(where: { $0.rowId == id }) }) ?? true)
             && (rowId != nil && latestHere?.rowId != nil
-                || OpenChatSync.squashed(latestHere?.content ?? "") != OpenChatSync.squashed(text))
+                // Whole words, as the kept chat reads it: both sides are
+                // whole messages, not the registry's cut preview (issue 3621).
+                || OpenChatSync.wordsOnly(latestHere?.content ?? "") != OpenChatSync.wordsOnly(text))
         // A follow-up waiting in this chat: whatever turn is running here.
         if elsewhere, let activeSessionId {
             notePredictiveFollowUpMessageElsewhere(sessionId: activeSessionId, rowId: rowId)
@@ -656,7 +658,9 @@ extension AppState {
         if shown.contains(where: { ($0.rowId ?? Int.min) > rowId }) { return .notYet }
         if let latest = shown.lastIndex(where: { $0.role == .user }), shown[latest].rowId == nil,
            !shown[(latest + 1)...].contains(where: { $0.role == .assistant }),
-           OpenChatSync.squashed(shown[latest].content) == OpenChatSync.squashed(row.content) {
+           // Whole words: two messages that agree for 160 characters aren't
+           // the same one (issue 3621; `squashed` is for the registry's preview).
+           OpenChatSync.wordsOnly(shown[latest].content) == OpenChatSync.wordsOnly(row.content) {
             return .adopt(latest)
         }
         return .insert(min(start, shown.count))
@@ -1082,8 +1086,11 @@ extension AppState {
         }
     }
 
-    func isSessionMutationInFlight(_ session: SessionSummary) -> Bool {
-        sessionMutationID == session.id
+    /// Whether a chat change or export is under way, on any chat: one runs
+    /// at a time (sessionMutationCanStart), so every chat's Rename, Archive,
+    /// Delete, Export and Move to Project wait for it, not only its own.
+    var isSessionMutationInFlight: Bool {
+        sessionMutationID != nil
     }
 
     /// Whether an archive or delete's result (or failure) is still this
@@ -1109,9 +1116,10 @@ extension AppState {
     }
 
     /// A chat change that didn't happen says so over the Chats list and the
-    /// open chat. `errorMessage` shows only while the composer is locked or
-    /// the connection needs repair, so a refused archive or delete used to
-    /// look like the tap did nothing.
+    /// open chat. `errorMessage` shows under the composer, which isn't on
+    /// screen from the Chats list where these changes start, so a refused
+    /// archive, delete or move used to look like the tap did nothing. The
+    /// drawer shell doesn't draw this notice yet (all chat changes alike).
     func showSessionMutationNotice(_ message: String) {
         showNotice(message, systemImage: "exclamationmark.triangle.fill")
     }
