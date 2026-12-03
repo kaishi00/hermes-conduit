@@ -4094,7 +4094,7 @@ reaches it through each bot's own tools)
 **Open gaps**
 - Sync across installs (stage 3, revocation and full reconciliation as designed) waits for stage 1's metrics.
 
-**Checked:** 2026-12-01, #3677 (added with notifier #1219); #3683 (an entry following a Selected category has no bots of its own; an overtaken failed Holds read is dropped); #3684 (Checked line); #3805 (plain-Russian rewrite of the directory's strings, from kh-mitya's #3793; desktop#1145 the same).
+**Checked:** 2026-12-01, #3677 (added with notifier #1219); #3683 (an entry following a Selected category has no bots of its own; an overtaken failed Holds read is dropped); #3684 (Checked line); #3805 (plain-Russian rewrite of the directory's strings, from kh-mitya's #3793; desktop#1145 the same); #3813 (three Russian strings no longer call an entry a file; desktop#1149).
 
 ## Bot mentions and teammate messages
 
