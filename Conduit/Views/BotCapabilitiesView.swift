@@ -143,7 +143,11 @@ struct BotToolsView: View {
                         capabilities.setEnabled(\.toolsets, name: name, on: on)
                     }
                     .equatable()
-                    Text(AppLocalization.string("With every tool on, the bot follows Hermes' default tools. At least one tool stays on.", table: .bots))
+                    // A profile with its own list keeps it, every tool on included
+                    // (BotCapabilities.configureParams).
+                    Text(capabilities.toolsetsPinned == true
+                        ? AppLocalization.string("At least one tool stays on.", table: .bots)
+                        : AppLocalization.string("With every tool on, the bot follows Hermes' default tools. At least one tool stays on.", table: .bots))
                         .settingsCaption()
                 }
             }
