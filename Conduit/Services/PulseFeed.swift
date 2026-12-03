@@ -63,7 +63,7 @@ struct PulseCard: Equatable, Identifiable {
     /// Do it starts a new chat. "" for a worker whose task wasn't named,
     /// nil for a card from a chat or from no chat.
     let kanbanTask: String?
-    /// Why Do it goes past the card's chat by default (notifier 0.227.0,
+    /// Why Do it goes past the card's chat by default (notifier 0.228.0,
     /// issue 3827): "gateway" for a messaging platform's chat, "idle" for
     /// one quiet for three days; nil when Do it opens it.
     let doItElsewhere: String?
@@ -1419,7 +1419,7 @@ extension AppState {
 
     /// Whether Do it opens the card's own chat (`picked`: a long press's
     /// pick for this one card). A card whose chat is a messaging platform's
-    /// or has gone quiet (`doItElsewhere`, notifier 0.227.0, issue 3827)
+    /// or has gone quiet (`doItElsewhere`, notifier 0.228.0, issue 3827)
     /// goes where a card from no chat goes, Settings > Pulse's Bot Chat or a
     /// new chat, unless its own chat is picked; with an older plugin a card
     /// with a chat always opens it.
@@ -1437,7 +1437,7 @@ extension AppState {
     }
 
     /// Do it can open somewhere other than a card's own chat, and Pulse's
-    /// check follows it there (notifier 0.227.0).
+    /// check follows it there (notifier 0.228.0).
     var pulseDoItGoesPastChats: Bool { notifierPlugin.reports(PulseClient.doItElsewhereCapability) }
 
     /// What Do it leaves in the composer: the card's reminder (or an Ask's
@@ -1750,7 +1750,7 @@ extension AppState {
 
 /// Where Do it goes for a Pulse card, picked for one card.
 enum PulseDoItTarget: Equatable {
-    /// The chat the card came from (notifier 0.227.0, issue 3827).
+    /// The chat the card came from (notifier 0.228.0, issue 3827).
     case ownChat
     case newChat
     /// A bot's Bot Chat, by its profile name.

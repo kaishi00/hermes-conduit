@@ -1056,7 +1056,7 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertNil(fact.doItElsewhere)
         XCTAssertTrue(state.pulseDoItOpensOwnChat(passport), "an older plugin wouldn't follow it elsewhere")
         XCTAssertEqual(state.pulseDoItMessage(passport), passport.actionMessage)
-        state.setNotifierPluginStateForTesting(.reported(version: "0.227.0",
+        state.setNotifierPluginStateForTesting(.reported(version: "0.228.0",
                                                          capabilities: older.union([PulseClient.doItElsewhereCapability])))
         XCTAssertFalse(state.pulseDoItOpensOwnChat(passport))
         XCTAssertTrue(state.pulseDoItOpensOwnChat(passport, in: .ownChat), "a long press picks its own chat")

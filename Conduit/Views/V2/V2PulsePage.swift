@@ -1889,7 +1889,7 @@ struct V2PulsePage: View {
     /// pick's words in the composer to change before sending. For a card
     /// from no chat, a long press picks where it goes this once: a new
     /// chat or a bot's Bot Chat (`pulseDoItBotChoices`); for a card from a
-    /// chat, with a plugin that follows Do it elsewhere (0.227.0, issue
+    /// chat, with a plugin that follows Do it elsewhere (0.228.0, issue
     /// 3827), its own chat too, first.
     private func doItButton(_ card: PulseCard, ask: PulseLook.Action? = nil, bar: Bool = false) -> some View {
         let (bots, ownChat): ([BotProfile], Bool) = appState.readingPulseRuntime {

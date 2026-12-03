@@ -306,7 +306,7 @@ struct PulseSettingsPage: View {
     }
 
     /// Where Do it (and a pick's Ask) goes for a card from no chat (0.164.0): a new chat,
-    /// or a bot's Bot Chat, and from 0.227.0 for a card whose chat Do it goes
+    /// or a bot's Bot Chat, and from 0.228.0 for a card whose chat Do it goes
     /// past (a messaging app's or a quiet one, issue 3827). Kept on this
     /// phone, per dashboard; the widget's Do it follows it too.
     private var doItSection: some View {
@@ -323,7 +323,7 @@ struct PulseSettingsPage: View {
             }
             .accessibilityIdentifier("settings.pulse.do-it-bot")
             // With a plugin that sends Do it past a messaging app's chat or a
-            // quiet one (0.227.0, issue 3827), those cards go here too.
+            // quiet one (0.228.0, issue 3827), those cards go here too.
             Group {
                 if appState.pulseDoItGoesPastChats {
                     Text("Where Do it opens for a card from no chat, such as one from your calendar, and for one from a messaging app's chat or a chat quiet for three days: a new chat, or a bot's Bot Chat. The widget's Do it goes there too. Long-press Do it to pick another for one card, its own chat included.")
