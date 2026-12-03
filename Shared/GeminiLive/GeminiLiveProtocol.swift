@@ -36,7 +36,9 @@ enum LiveVoiceClientMessage: Equatable {
 }
 
 enum GeminiLiveProtocol {
-    static let model = "models/gemini-3.8-live"
+    /// Used only when the host's token names no model; the notifier picks
+    /// the model (CONDUIT_GEMINI_LIVE_MODEL, else Gemini 4 Live).
+    static let model = "models/gemini-4-live"
     static let inputSampleRate: Double = 16_000
     static let outputSampleRate: Double = 24_000
     static let inputMimeType = "audio/pcm;rate=16000"
@@ -73,7 +75,7 @@ enum GeminiLiveProtocol {
         }
     }
 
-    /// `gemini-3.8-live` → `models/gemini-3.8-live`.
+    /// `gemini-4-live` → `models/gemini-4-live`.
     static func qualifiedModel(_ model: String) -> String {
         model.hasPrefix("models/") ? model : "models/" + model
     }

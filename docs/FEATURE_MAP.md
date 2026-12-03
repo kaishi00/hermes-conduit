@@ -2325,6 +2325,35 @@ cards, read from the bot's profile, see Pictures in messages)
 
 **Checked:** 2026-11-18, #2730 (a file card's long-press: Open and Save to Files, issue 1809; a call's on-screen sheet draws the same card, so it has it too; the Watch and CarPlay draw no file cards; README); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #1991 (a seeded chat turn clipped to 1,200 characters names its files after the cut); 2026-11-08, #1989 (the chat's turns a chat call is seeded with name their files, issue 1983); 2026-11-07, #1914 (a group room's bot messages draw their tags as files too, read from the bot's profile; voices unchanged, rooms have none); 2026-11-06, #1884 (a Markdown file card opens the Markdown reader, as Artifacts does since #1879); 2026-11-01, #1631 (an answer to a question this socket never saw passes the call's chat and profile, for the gateway's own listener; see Two Hermes servers); 2026-10-30, #1524 (Hermes Desktop's directives are read alongside, with their own entry, Cards made for Hermes Desktop); 2026-10-28, #1434, carried in #1449.
 
+## Gemini Live's model
+
+Which Google model a Gemini Live call runs on, from the phone, the Watch,
+CarPlay or the computer: the notifier names it in every token it mints.
+
+**Siblings:** the notifier's Gemini Live token and status routes (the model
+they name; done) · phone calls and CarPlay (the token's model; the fallback
+when a token names none, done) · Watch direct calls (the same token and
+fallback through the Watch wire, done) · Conduit for desktop (its fallback,
+done) · Qwen direct voice (not needed: its own model) · text: the
+notifier's README and changelog (done); no Settings caption or briefing
+names the model
+
+**Desktop app:** has it: the host's model, else Gemini 4 Live (`desktop/src/renderer/src/state/geminiLive.ts`, DEFAULT_MODEL).
+
+**Code**
+- Notifier: `notifier/dashboard/api/gemini_qwen_live.py` (DEFAULT_MODEL, MODEL_ENV_VAR, resolve_model, token_request_body); tests: `notifier/tests/test_gemini_live.py`
+- Phone and Watch fallback: `Shared/GeminiLive/GeminiLiveProtocol.swift` (model, setupMessage), read by `Conduit/Voice/GeminiLive/GeminiLiveTokenClient.swift` and `Shared/WatchVoice/WatchDirectWire.swift`
+
+**Rulings**
+- Gemini 4 Live (`gemini-4-live`) by default: Google made it the successor to Gemini 3.8 Live and 3.8 Live Extended Thinking (2026-12-02), at the same price and over three times faster to first audio. With no thinking level it keeps 3.8 Live's turnComplete lifecycle, BLOCKING calls and response scheduling, so the calls need no other change. A host's CONDUIT_GEMINI_LIVE_MODEL still wins (notifier issue 1292, Dr-Amp).
+- The host picks the model and the token locks it (fieldMask `model`); the apps' own constant is only for a token that names none.
+
+**Open gaps**
+- A thinking level (Gemini 4 Live's LOW, MEDIUM or HIGH, for multi-step tool use) isn't offered yet: it needs every function NON_BLOCKING, no response scheduling, and the turn's end read from interaction_status, on the phone, the Watch and the computer (notifier issue 1292).
+- Not device-tested on gemini-4-live yet: a call with jobs, the Watch, a resumed session.
+
+**Checked:** 2026-12-03, #PRNUM (added: Gemini 4 Live by default, notifier issue 1292).
+
 ## Qwen direct voice
 
 A live call on Alibaba Cloud's Qwen realtime model, from the phone or the

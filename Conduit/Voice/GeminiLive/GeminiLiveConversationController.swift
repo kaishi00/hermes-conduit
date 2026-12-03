@@ -2,7 +2,7 @@
 //  GeminiLiveConversationController.swift
 //  Conduit
 //
-//  Gemini Live voice mode: microphone audio streams to gemini-3.8-live and
+//  Gemini Live voice mode: microphone audio streams to gemini-4-live and
 //  its speech streams back, with Hermes background jobs as its tools. It is
 //  a separate mode next to the classic Voice conversation (which it never
 //  touches); AppState guarantees the two never run at once, and both share
