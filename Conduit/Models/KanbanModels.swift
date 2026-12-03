@@ -188,6 +188,10 @@ struct KanbanTask: Codable, Identifiable, Equatable {
     var startedAt: Int?
     var workerPid: Int?
     var lastHeartbeatAt: Int?
+    /// Why a Blocked task waits (Hermes' `block_kind`): `needs_input`,
+    /// `dependency`, `capability` or `transient`; nil on an older Hermes or
+    /// for a block by hand. The board groups Blocked by it.
+    var blockKind: String?
 
     // Detail-only fields. Keeping them on the same value type lets the board
     // and drawer share one decoder while preserving the backend's flat shape.
@@ -214,6 +218,7 @@ struct KanbanTask: Codable, Identifiable, Equatable {
         case startedAt = "started_at"
         case workerPid = "worker_pid"
         case lastHeartbeatAt = "last_heartbeat_at"
+        case blockKind = "block_kind"
         case result
         case createdBy = "created_by"
         case modelOverride = "model_override"
@@ -245,6 +250,7 @@ struct KanbanTask: Codable, Identifiable, Equatable {
         startedAt: Int? = nil,
         workerPid: Int? = nil,
         lastHeartbeatAt: Int? = nil,
+        blockKind: String? = nil,
         result: String? = nil,
         createdBy: String? = nil,
         modelOverride: String? = nil,
@@ -274,6 +280,7 @@ struct KanbanTask: Codable, Identifiable, Equatable {
         self.startedAt = startedAt
         self.workerPid = workerPid
         self.lastHeartbeatAt = lastHeartbeatAt
+        self.blockKind = blockKind
         self.result = result
         self.createdBy = createdBy
         self.modelOverride = modelOverride
@@ -306,6 +313,7 @@ struct KanbanTask: Codable, Identifiable, Equatable {
         startedAt = container.decodeLossyInt(forKey: .startedAt)
         workerPid = container.decodeLossyInt(forKey: .workerPid)
         lastHeartbeatAt = container.decodeLossyInt(forKey: .lastHeartbeatAt)
+        blockKind = (try? container.decodeIfPresent(String.self, forKey: .blockKind)).flatMap { $0.isEmpty ? nil : $0 }
         result = try? container.decodeIfPresent(String.self, forKey: .result)
         createdBy = try? container.decodeIfPresent(String.self, forKey: .createdBy)
         modelOverride = try? container.decodeIfPresent(String.self, forKey: .modelOverride)
