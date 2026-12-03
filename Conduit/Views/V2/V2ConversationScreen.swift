@@ -125,10 +125,12 @@ struct V2ConversationScreen: View {
     @AppStorage(V2ChatListPreference.key) private var chatListBeside = V2ChatListPreference.defaultValue
     @AppStorage(ChatVoiceButtonAction.key) private var appChatVoiceButton = ChatVoiceButtonAction.defaultValue.rawValue
     /// A voice message recorded while the big button is held keeps the
-    /// button under the finger, though the composer opens beside it.
+    /// button under the finger, though the composer opens beside it; a
+    /// locked one keeps it as its Send.
     @ObservedObject private var voiceMessages = VoiceMessageRecorder.shared
 
-    private var hidesVoiceButton: Bool { composerExpanded && !voiceMessages.isHeld }
+    /// Held, or locked (it is then the message's Send), it stays.
+    private var hidesVoiceButton: Bool { composerExpanded && !voiceMessages.isHeld && !voiceMessages.isLocked }
     /// What the round button beside the composer does here.
     private var chatVoiceButtonAction: ChatVoiceButtonAction {
         ChatVoiceButtonAction.resolved(profile: appState.chatVoiceButtonOverride, app: appChatVoiceButton)

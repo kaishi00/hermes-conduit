@@ -510,6 +510,7 @@ struct ConduitApp: App {
 #if DEBUG
             .modifier(WidgetLaunchUITestFixture.modifier(appState: appState))
             .modifier(ScreenshotCallFixtureModifier(appState: appState))
+            .modifier(VoiceMessageUITestFixtureModifier())
 #endif
             // A Hermes call in the Phone app's Recents, tapped: the bot's
             // voice starts (issue 3421).
