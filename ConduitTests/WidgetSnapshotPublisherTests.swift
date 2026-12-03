@@ -187,6 +187,45 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
             bots: [], hiddenBots: [profile("nova")], botsProfile: "default", previous: [:]
         ).first
         XCTAssertEqual(novaProfile?.choices.isEmpty, true)
+
+        // A last chat stored as a plain chat, padded, is known by its id too;
+        // a bot with no canonical chat listed, by the title in its profile.
+        let plainLast = WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil,
+                                                    sessionID: " nova-chat ", isUnverified: true)
+        let titled = WidgetConversationReference(kind: .dashboard, scopeProfile: "Mira", botName: nil, botLabel: nil,
+                                                 sessionID: "mira-chat", isUnverified: true)
+        let stored = WidgetWorkspaceSnapshot(
+            id: WidgetWorkspaceID(dashboardID: dashboardB, profile: "default"), dashboardLabel: "Studio", profileLabel: "Eric",
+            lastConversation: plainLast,
+            choices: [WidgetConversationChoice(reference: titled, title: "Bot Chat", isPinned: false, recency: 4),
+                      WidgetConversationChoice(reference: plain, title: "Plain", isPinned: false, recency: 2)],
+            recency: 4
+        )
+        let mira = BotProfile(
+            name: "mira", botTitle: nil, displayName: "", profileDescription: "", model: nil, provider: nil,
+            hasAvatar: false, isPinned: false, isHiddenByMeta: true, appearanceColor: nil,
+            canonicalSession: nil, lastActive: nil
+        )
+        let kept = AppState.combinedWidgetWorkspaces(
+            dashboardID: dashboardB, dashboardLabel: "Studio", profiles: ["default"], sessions: [],
+            bots: [], hiddenBots: [profile("nova"), mira], botsProfile: "default",
+            unreadProfiles: ["default"], previous: [stored.id: stored]
+        ).first
+        XCTAssertNil(kept?.lastConversation)
+        XCTAssertEqual(kept?.choices.map(\.reference.sessionID), ["plain"])
+
+        // A last chat that is that titled Bot Chat leaves with it.
+        let titledLast = WidgetWorkspaceSnapshot(
+            id: stored.id, dashboardLabel: "Studio", profileLabel: "Eric", lastConversation: titled,
+            choices: stored.choices, recency: 4
+        )
+        let left = AppState.combinedWidgetWorkspaces(
+            dashboardID: dashboardB, dashboardLabel: "Studio", profiles: ["default"], sessions: [],
+            bots: [], hiddenBots: [mira], botsProfile: "default",
+            unreadProfiles: ["default"], previous: [titledLast.id: titledLast]
+        ).first
+        XCTAssertNil(left?.lastConversation)
+        XCTAssertEqual(left?.choices.map(\.reference.sessionID), ["plain"])
     }
 
     func testBotReferenceRoundTripPreservesOwnerAndEvidence() throws {

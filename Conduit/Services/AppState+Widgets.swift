@@ -168,26 +168,38 @@ extension AppState {
     ) -> [WidgetWorkspaceSnapshot] {
         let roster = bots ?? []
         let hiddenNames = hiddenBotNames(hiddenBots)
+        // What the snapshot stored before the roster came holds a Bot Chat as
+        // a plain chat: its ids, trimmed as the hygiene rule trims them, or
+        // its title in its bot's profile, tell it apart.
+        let hiddenChats = Set(hiddenBots.flatMap { [$0.canonicalSession?.id, $0.canonicalSession?.resolvedID] }
+            .compactMap { ChatScrollIdentityNormalization.sessionID($0) })
+        func offers(_ reference: WidgetConversationReference, title: String? = nil) -> Bool {
+            guard offersLastChat(botName: reference.botName, hiddenBots: hiddenNames) else { return false }
+            if let id = ChatScrollIdentityNormalization.sessionID(reference.sessionID), hiddenChats.contains(id) { return false }
+            if title?.trimmingCharacters(in: .whitespacesAndNewlines) == BotMode.canonicalChatTitle,
+               hiddenNames.contains(reference.scopeProfile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+                return false
+            }
+            return true
+        }
         var botsHome = profiles.first { profilesMatch($0, botsProfile) } ?? profiles.first
         if roster.isEmpty { botsHome = nil }
         return profiles.compactMap { profile -> WidgetWorkspaceSnapshot? in
             let id = WidgetWorkspaceID(dashboardID: dashboardID, profile: profile)
             guard id.isValid else { return nil }
             let before = previous[id]
-            let lastConversation = before?.lastConversation.flatMap {
-                offersLastChat(botName: $0.botName, hiddenBots: hiddenNames) ? $0 : nil
+            // The last chat carries no title: the stored choice for it does.
+            let lastConversation = before?.lastConversation.flatMap { last in
+                let title = ChatScrollIdentityNormalization.sessionID(last.sessionID).flatMap { id in
+                    before?.choices.first { ChatScrollIdentityNormalization.sessionID($0.reference.sessionID) == id }?.title
+                }
+                return offers(last, title: title) ? last : nil
             }
             // Its chats couldn't be read and none were before: what the
             // widgets stored stands, rather than an empty list over it,
             // less a bot hidden there since.
             if unreadProfiles.contains(profile), let before {
-                // A choice stored before the roster came is a plain chat even
-                // when it was a Bot Chat: its id tells it apart.
-                let hiddenChats = Set(hiddenBots.flatMap { [$0.canonicalSession?.id, $0.canonicalSession?.resolvedID].compactMap { $0 } })
-                let choices = before.choices.filter {
-                    offersLastChat(botName: $0.reference.botName, hiddenBots: hiddenNames)
-                        && !hiddenChats.contains($0.reference.sessionID)
-                }
+                let choices = before.choices.filter { offers($0.reference, title: $0.title) }
                 guard lastConversation != before.lastConversation || choices.count != before.choices.count else { return before }
                 return WidgetWorkspaceSnapshot(
                     id: id, dashboardLabel: before.dashboardLabel, profileLabel: before.profileLabel,
