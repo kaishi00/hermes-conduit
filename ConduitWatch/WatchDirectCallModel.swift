@@ -1550,8 +1550,10 @@ final class WatchDirectCallModel: ObservableObject {
             suppressingModelTurn = false
             modelWorking = true
             modelTurnEnded("paused")
-        case .interactionIdle:
-            break
+        case .interactionIdle(let idle):
+            // Thinking: a silent start counts as working, so the stall
+            // prompt and queued updates wait for IDLE.
+            modelWorking = !idle
         case .turnComplete:
             modelWorking = false
             // A turn the orb stopped isn't a silent one.
@@ -2860,7 +2862,7 @@ final class WatchDirectCallModel: ObservableObject {
         // take a while over one (tools, a long reply).
         guard engine != .localLive, stallPromptedAt == nil, endRequestedAt == nil, phase == .listening,
               let session, session.isReady,
-              !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty,
+              !modelTurnActive, !modelWorking, !audio.isPlaying, toolsInFlight.isEmpty,
               WatchStall.isDue(owedSince: replyOwedSince, lastHeardAt: lastUserSpeechAt, now: now) else { return }
         // A tool's answer or an update just went out: its reply comes first.
         if let sent = awaitingAnswerSince, now - sent < Self.replyWait { return }
@@ -3515,6 +3517,7 @@ final class WatchDirectCallModel: ObservableObject {
         generationOffset = 0
         suppressingModelTurn = false
         modelTurnActive = false
+        modelWorking = false
         lastUserSpeechAt = nil
         lastModelTurnEndedAt = nil
         lastModelAudioAt = nil

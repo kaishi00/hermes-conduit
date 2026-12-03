@@ -248,6 +248,7 @@ struct GeminiLiveSettingsSection: View {
         .onChange(of: model.personality) { _, newValue in personality = newValue }
         .onChange(of: model.saveCalls) { _, newValue in saveCalls = newValue }
         .onChange(of: model.speakerBargeIn) { _, newValue in speakerBargeIn = newValue }
+        .onChange(of: model.thinking) { _, newValue in thinking = newValue }
     }
 
     private func check() async {

@@ -502,7 +502,7 @@ extension VoiceConversationControllerTests {
         // A filler while the model works ends what it said, not its turn.
         socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
         await settle()
-        XCTAssertEqual(heard, [.setupComplete, .replyPaused])
+        XCTAssertEqual(heard, [.setupComplete, .interactionIdle(false), .replyPaused])
 
         // Its tool answers go without scheduling, which thinking refuses.
         session.send(.toolResponse(id: "c1", name: "recall_memory", result: ["result": "x"], scheduling: .whenIdle))
@@ -515,7 +515,7 @@ extension VoiceConversationControllerTests {
         // IDLE ends the turn.
         socket.deliver(["serverContent": ["interactionStatus": "IDLE"]])
         await settle()
-        XCTAssertEqual(heard, [.setupComplete, .replyPaused, .turnComplete])
+        XCTAssertEqual(heard, [.setupComplete, .interactionIdle(false), .replyPaused, .interactionIdle(true), .turnComplete])
 
         // A turn that ends while idle is an ordinary turnComplete.
         socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IDLE"]])
@@ -1325,6 +1325,14 @@ extension VoiceConversationControllerTests {
         // A dropped connection takes the work with it.
         session.onEvent?(.replyPaused)
         session.onConnectionReplaced?()
+        clock += 60
+        XCTAssertTrue(controller.isConversationIdle)
+
+        // A silent thinking start, before any output, holds them too.
+        session.onEvent?(.interactionIdle(false))
+        clock += 60
+        XCTAssertFalse(controller.isConversationIdle)
+        session.onEvent?(.interactionIdle(true))
         clock += 60
         XCTAssertTrue(controller.isConversationIdle)
         controller.stop()

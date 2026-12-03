@@ -1232,7 +1232,12 @@ final class GeminiLiveConversationController: ObservableObject {
             releaseHeldOutcomes(withdrawn: ids)
             // Only calls still being handled: their task clears the mark.
             withdrawnCallIDs.formUnion(inFlightCallIDs.intersection(ids))
-        case .setupComplete, .goAway, .resumptionUpdate, .interactionIdle:
+        case .interactionIdle(let idle):
+            // Thinking: queued updates wait while the model works, from a
+            // silent start on; IDLE lets them through.
+            modelWorking = !idle
+            if idle { scheduleIdleFlush() }
+        case .setupComplete, .goAway, .resumptionUpdate:
             break
         }
     }

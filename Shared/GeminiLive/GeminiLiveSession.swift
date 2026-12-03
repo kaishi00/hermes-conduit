@@ -604,6 +604,9 @@ final class GeminiLiveSession {
         case .interactionIdle(let idle):
             guard connectionThinks, id == connectionID else { return }
             modelWorking = !idle
+            // Consumers hold stall prompts and queued updates while it works,
+            // including a silent thinking start before any output.
+            onEvent?(.interactionIdle(idle))
             // The work a paused reply was waiting on is done: its turn ends.
             if idle, pausedReply {
                 pausedReply = false
