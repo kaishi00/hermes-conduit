@@ -109,8 +109,9 @@ def scan(repo_root):
                 if ":" in m.group(3):
                     conforms.add(base)
                 for mods, member, label in MEMBER.findall(direct_members(code, m.end() - 1)):
-                    # A private extension's members are private too, whatever they say.
-                    if private(mods) or private(access) or not (member or label):
+                    # A member's own access level wins; without one it takes the extension's.
+                    own = {"public", "open", "internal", "private", "fileprivate"} & set(mods.split())
+                    if private(mods if own else access) or not (member or label):
                         continue
                     # An init is called by the type's name, whatever its labels.
                     provides.add((base, base if label else member))

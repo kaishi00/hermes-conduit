@@ -23,7 +23,7 @@ final class ATests: XCTestCase {
         let link = URL(string: "https://example.test/a"); _ = (link, Linked.self)
         XCTAssertTrue(AppState.preview.isReady)
         _ = Session()
-        _ = (quotedHelper, AfterComments.self, AppState.hidden)
+        _ = (quotedHelper, AfterComments.self, AppState.hidden, Session.shown)
         _ = first; _ = note; _ = Spy()
     }
 }
@@ -67,10 +67,12 @@ extension ETests {
     "FTests.swift": "final class FTests: XCTestCase {}\n",
     "UnusedHelper.swift": "struct UnusedHelper {}\n",
     # A quote inside a block comment stays in the comment.
-    "Quoted.swift": '/* a " quote */ let quotedHelper = 1\n/* later */\nstruct AfterComments {}\n',
+    "Quoted.swift": '/* a " quote */ let quotedHelper = "value"\nstruct AfterComments {}\n/* later */\n',
     # A private extension's members are out of other files' reach; a labeled
     # init is reached by its type's name, not by its label.
     "PrivateExt.swift": "private extension AppState {\n    static var hidden: Int { 1 }\n}\n",
+    # A member's own access level wins over its extension's.
+    "OpenedExt.swift": "private extension Session {\n    internal static var shown: Int { 1 }\n}\n",
     "LabeledInit.swift": "extension Session {\n    convenience init(id: Int, name: String) { self.init(id: id) }\n}\n",
     "ZTests.swift": "final class ZTests: XCTestCase {}\n",
     "Fixtures/vectors.json": "{}\n",
@@ -100,7 +102,7 @@ class SmokeTestSourcesTests(unittest.TestCase):
             "TestBundleObserver.swift", "ATests.swift", "ATests+More.swift",
             "Fixture.swift", "Fixture+Equatable.swift", "AppStatePreview.swift",
             "BTests.swift", "CHelper.swift", "Linked.swift", "SessionInit.swift",
-            "Quoted.swift", "LabeledInit.swift",
+            "Quoted.swift", "LabeledInit.swift", "OpenedExt.swift",
         })
 
     def test_the_principal_class_is_always_built(self):
@@ -126,7 +128,7 @@ class SmokeTestSourcesTests(unittest.TestCase):
             rc = sources.main(["--repo-root", str(self.root), "--classes", "ZTests/testZ",
                                "--overlay", str(overlay)])
         self.assertEqual(rc, 0)
-        self.assertIn("2 of 19 test files for 1 classes", out.getvalue())
+        self.assertIn("2 of 20 test files for 1 classes", out.getvalue())
         text = overlay.read_text(encoding="utf-8")
         self.assertIn("include:\n  - path: project.yml\n", text)
         self.assertIn("  ConduitTests:\n    sources:REPLACE:\n", text)
