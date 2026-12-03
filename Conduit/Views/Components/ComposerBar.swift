@@ -578,11 +578,12 @@ struct ComposerBar: View {
         // Resting, or staying expanded, the voice button keeps its spot on
         // the trailing side.
         .padding(.leading, rests || keepsVoiceButtonBeside ? 16 : (restsWhenIdle ? 12 : 14))
-        // A voice message recorded while the button is held keeps it too.
+        // A voice message recorded while the button is held keeps it too,
+        // and a locked one (the button is its Send).
         .padding(.trailing, Self.trailingInset(
             keepsButtonSpot: rests || keepsVoiceButtonBeside,
             roundButtonBeside: roundButtonBeside,
-            voiceMessageHeld: voiceMessages.isHeld,
+            voiceMessageHeld: voiceMessages.isHeld || voiceMessages.isLocked,
             restsWhenIdle: restsWhenIdle
         ))
         .padding(.top, 8)
