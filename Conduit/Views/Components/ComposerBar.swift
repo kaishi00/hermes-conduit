@@ -765,6 +765,16 @@ struct ComposerBar: View {
         // A session resume can complete before the gateway has refreshed its
         // context accounting. Recheck once the active composer is on screen,
         // rather than making the user open the context sheet to populate it.
+        // The ring's plan-limits dot reads on the chat's open, a model change
+        // and a reply's start and end, at its own slower pace (issue 3847).
+        .task(id: PlanLimitsReadKey(
+            sessionID: updates.inputs.activeSessionId,
+            provider: appState.chatRuntimeState.provider,
+            running: appState.turnState.isRunning,
+            connected: appState.isConnected
+        )) {
+            await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge)
+        }
         .task(id: updates.inputs.activeSessionId) {
             let sessionID = appState.activeSessionId
             guard sessionID != nil else { return }
@@ -1250,7 +1260,7 @@ struct ComposerBar: View {
                     Haptics.selection()
                     appState.showContextSheet = true
                 } label: {
-                    ContextRingView(percent: appState.chatRuntimeState.contextPercent)
+                    ContextRingView(percent: appState.chatRuntimeState.contextPercent, planAlert: appState.planAlertOnScreen?.alert)
                         .frame(width: Self.controlSize, height: Self.controlSize)
                         .contentShape(Self.controlHitShape)
                 }
@@ -1262,6 +1272,8 @@ struct ComposerBar: View {
                     )
                 }
                 .accessibilityLabel("Context usage, \(Int(appState.chatRuntimeState.contextPercent.rounded())) percent")
+                // The ring's dot says which provider is low and how low (issue 3847).
+                .accessibilityValue(Text(verbatim: appState.planAlertOnScreen?.text ?? ""))
 
                 if appState.activeAgents > 0 {
                     Button {
@@ -3486,8 +3498,25 @@ struct ComposerBar: View {
 
 struct ContextRingView: View {
     let percent: Double
+    /// The chat's provider under a fifth left (orange) or limited (red): a
+    /// dot on the ring (issue 3847).
+    var planAlert: ProviderQuotaSummary.Alert? = nil
 
     var body: some View {
+        ZStack(alignment: .topTrailing) {
+            ring
+            if let planAlert {
+                Circle()
+                    .fill(planAlert == .out ? Color.red : Color.orange)
+                    .frame(width: 8, height: 8)
+                    .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                    .offset(x: 1, y: -1)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var ring: some View {
         ZStack {
             Circle()
                 .stroke(Color.secondary.opacity(0.2), lineWidth: 3)
