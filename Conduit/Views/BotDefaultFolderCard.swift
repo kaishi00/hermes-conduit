@@ -82,6 +82,7 @@ struct BotDefaultFolderCard: View {
 
     private func load() async {
         reads += 1
+        let read = reads
         // A picker open on the last read's folders closes with it.
         picking = false
         loadFailed = false
@@ -89,7 +90,8 @@ struct BotDefaultFolderCard: View {
         saveError = nil
         let dashboard = appState.activeDashboardID
         let answer = await appState.botDefaultFolder(profile)
-        guard !Task.isCancelled, dashboard == appState.activeDashboardID else { return }
+        // A later read (Try Again, another dashboard) answers for itself.
+        guard !Task.isCancelled, read == reads, dashboard == appState.activeDashboardID else { return }
         folder = answer
         confirmedFolder = answer
         readFrom = dashboard

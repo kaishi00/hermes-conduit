@@ -521,40 +521,12 @@ struct V2ConversationScreen: View {
             BotEditorSheet(mode: mode) { _, warning, _ in pendingEditBotWarning = warning }
                 .environmentObject(appState)
         }
-        .sheet(isPresented: $changesFolder, onDismiss: {
-            // An alert can't come up over the closing sheet.
-            folderPickerChat = nil
-            if let pending = pendingFolderMoveFailure {
-                pendingFolderMoveFailure = nil
-                folderMoveFailure = pending
-            }
-        }) {
-            // Any folder on the chat's host, as the desktop's folder chip
-            // moves it: Hermes keeps the folder with the chat, mid-turn too.
-            let far = appState.farChat
-            ProjectFolderPickerSheet(rootPath: appState.chatWorkspaceFolder(far: far) ?? appState.projectFolderPickerRoot(far: far),
-                                     profile: appState.workspaceProfile(far: far), far: far) { folder in
-                guard let chat = folderPickerChat, chat == appState.activeSessionId else { return }
-                Task {
-                    switch await appState.moveChatOnScreenFolder(to: folder) {
-                    case .moved: Haptics.selection()
-                    case .failed(let message):
-                        if changesFolder || folderPickerChat != nil { pendingFolderMoveFailure = message } else { folderMoveFailure = message }
-                    case .superseded: break
-                    }
-                }
-            }
-            .foldAwareDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .environmentObject(appState)
-        }
-        .alert(AppLocalization.string("Couldn't do that", table: .chat), isPresented: Binding(
-            get: { folderMoveFailure != nil }, set: { if !$0 { folderMoveFailure = nil } }
-        )) {
-            Button(AppLocalization.string("OK"), role: .cancel) { folderMoveFailure = nil }
-        } message: {
-            Text(verbatim: folderMoveFailure ?? "")
-        }
+        .modifier(ChatFolderPicker(
+            changesFolder: $changesFolder,
+            folderPickerChat: $folderPickerChat,
+            folderMoveFailure: $folderMoveFailure,
+            pendingFolderMoveFailure: $pendingFolderMoveFailure
+        ))
         .alert(AppLocalization.string("Edit Bot"), isPresented: Binding(
             get: { editBotWarning != nil }, set: { if !$0 { editBotWarning = nil } }
         )) {

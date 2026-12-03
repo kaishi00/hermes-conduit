@@ -3311,7 +3311,7 @@ several repos).
 **Desktop app:** has it: the composer's folder chip in every made chat (`desktop/src/renderer/src/components/ChatFolder.tsx`), Change Folder… (`desktop/src/renderer/src/components/NewProjectForm.tsx`, ChooseFolder) and Edit Bot's Default working directory (`desktop/src/renderer/src/components/BotDefaultFolder.tsx`), desktop#1167.
 
 **Code**
-- Phone menu and sheet: `Conduit/Views/V2/V2ConversationScreen.swift` (V2ConversationMenu's Change Folder…, the screen's changesFolder sheet on ProjectFolderPickerSheet and folderMoveFailure), `Conduit/Views/SidebarView.swift` (ProjectFolderPickerSheet)
+- Phone menu and sheet: `Conduit/Views/V2/V2ConversationScreen.swift` (V2ConversationMenu's Change Folder…), `Conduit/Views/V2/ChatFolderPicker.swift` (the changesFolder sheet on ProjectFolderPickerSheet and folderMoveFailure), `Conduit/Views/SidebarView.swift` (ProjectFolderPickerSheet)
 - The move: `Conduit/Services/AppState+FarChat.swift` (canMoveChatOnScreenFolder, moveChatOnScreenFolder), `Conduit/Services/AppState+Projects.swift` (canMoveOpenChatFolder, moveOpenChatFolder), `Conduit/Services/HermesClient.swift` (moveSessionWorkspace)
 - A bot's default: `Conduit/Views/BotDefaultFolderCard.swift`, `Conduit/Views/BotEditorSheet.swift` (where it shows), `Conduit/Services/AppState+ProfileConfig.swift` (botDefaultFolder, setBotDefaultFolder), `Conduit/Views/AuxiliaryViews.swift` (workspaceSections' `terminal.cwd` row)
 - Desktop: `desktop/src/renderer/src/state/useChat.ts` (setFolder), `desktop/src/renderer/src/state/chatActions.ts` (moveChat), `desktop/test/newProjectForm.test.ts` (Change Folder)
