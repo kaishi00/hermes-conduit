@@ -1031,6 +1031,13 @@ final class AppState: ObservableObject {
     @Published var besideChatOwner: FarChatOwner?
     /// Tells the pane beside the chat that its chat's rows or reply moved.
     let besideChatLive = BesideChatLive()
+    /// A workstream's chat shown live in its Bot Chat's Work panel, where
+    /// the panel sits beside the chat (issue 3771, mockup A;
+    /// AppState+WorkBeside.swift). Followed like the pane's chat.
+    @Published var workBeside: WorkBesideChat?
+    /// A workstream's Back beside the list asked for its Bot Chat's Work
+    /// list (AppState+WorkBeside.swift); not published, read as it lands.
+    var botChatOpensWithWork: BotChatOpensWithWork?
     /// The chats shown in windows of their own (AppState+ChatWindows.swift),
     /// each by the ids it answers to. Followed like the pane's chat.
     @Published var windowChatIDs: [Set<String>] = []

@@ -18,10 +18,10 @@ extension AppState {
     nonisolated static let chatWindowLimit = 3
 
     /// Every id of a chat on show away from the chat's own column: the
-    /// pane's and each window's. Those chats stay followed with no reply
+    /// pane's, the Work panel's workstream and each window's. Those chats stay followed with no reply
     /// running. Nil with none.
     var keptChatIDs: Set<String>? {
-        let all = windowChatIDs.reduce(besideChatIDs ?? []) { $0.union($1) }
+        let all = windowChatIDs.reduce((besideChatIDs ?? []).union(workBeside?.ids ?? [])) { $0.union($1) }
         return all.isEmpty ? nil : all
     }
 
@@ -40,6 +40,7 @@ extension AppState {
             let ownerProfile = besideChatOwner?.profile ?? runtimeOnScreen.activeProfile
             if dashboardID == ownerDashboard && profile == ownerProfile { return true }
         }
+        if isWorkBesideChat(dashboardID: dashboardID, profile: profile, answering: ids) { return true }
         return windowChatIDs.contains { windowIDs in
             guard !windowIDs.isDisjoint(with: ids) else { return false }
             let owner = windowOwner(forWindowIDs: windowIDs)
@@ -160,6 +161,7 @@ extension AppState {
     /// close. The chats there are the outgoing one's.
     func closeKeptChats() {
         closeBesideChat()
+        closeWorkBeside()
         let windows = windowChatIDs
         let owners = windowChatOwners
         guard !windows.isEmpty || !owners.isEmpty else { return }
@@ -181,6 +183,9 @@ extension AppState {
     func closeKeptChats(of dashboardID: UUID) {
         if besideChatOwner?.dashboardID == dashboardID {
             closeBesideChat()
+        }
+        if workBeside?.owner?.dashboardID == dashboardID {
+            closeWorkBeside()
         }
         let owners = windowChatOwners
         let matchingKeys = Set(owners.filter { $0.value.dashboardID == dashboardID }.keys)
