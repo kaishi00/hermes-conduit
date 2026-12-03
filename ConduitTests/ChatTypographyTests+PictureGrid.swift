@@ -1,59 +1,68 @@
 import XCTest
 @testable import Conduit
 
-/// Two or more pictures in one message draw as a grid of square tiles
-/// (issue 1801), in a sent message's attachments and a reply's pictures
-/// alike. An extension, so the test plan gains no class.
+/// Two or more pictures in one message draw as one mosaic (issue 1801,
+/// desktop issue 1161), in a sent message's attachments and a reply's
+/// pictures alike. An extension, so the test plan gains no class.
 extension ChatTypographyTests {
-    func testPictureGridPutsTwoToARowOnAPhone() {
-        let plan = PictureGrid.plan(count: 3, width: 290)
+    func testPictureGridLaysTwoSideBySide() {
+        let plan = PictureGrid.plan(count: 2, width: 290)
 
-        XCTAssertEqual(plan.columns, 2)
-        XCTAssertEqual(plan.rows, 2)
-        XCTAssertEqual(plan.tile, 142)
-        XCTAssertLessThanOrEqual(plan.size.width, 290)
+        XCTAssertEqual(plan.size, CGSize(width: 290, height: 174))
+        XCTAssertEqual(plan.frames, [
+            CGRect(x: 0, y: 0, width: 144, height: 174),
+            CGRect(x: 146, y: 0, width: 144, height: 174),
+        ])
     }
 
-    func testPictureGridGoesSideBySideOnAWideChat() {
-        // Three tall screenshots on a Mac's chat sit in one row.
-        let three = PictureGrid.plan(count: 3, width: 640)
-        XCTAssertEqual(three.columns, 3)
-        XCTAssertEqual(three.rows, 1)
-        XCTAssertEqual(three.tile, PictureGrid.maxTile)
+    func testPictureGridLaysThreeAsOneWideOverTwo() {
+        let plan = PictureGrid.plan(count: 3, width: 300)
 
-        // Six even out as two rows of three, not five and one.
-        let six = PictureGrid.plan(count: 6, width: 640)
-        XCTAssertEqual(six.columns, 3)
-        XCTAssertEqual(six.rows, 2)
+        XCTAssertEqual(plan.size, CGSize(width: 300, height: 225))
+        XCTAssertEqual(plan.frames.count, 3)
+        XCTAssertEqual(plan.frames[0], CGRect(x: 0, y: 0, width: 300, height: 134))
+        XCTAssertEqual(plan.frames[1], CGRect(x: 0, y: 136, width: 149, height: 89))
+        XCTAssertEqual(plan.frames[2], CGRect(x: 151, y: 136, width: 149, height: 89))
     }
 
-    func testPictureGridWithoutAWidthAsksForARowOfLargestTiles() {
-        // Asked for its ideal size, the grid wants every tile in a row at
-        // its largest, so a bubble hugging that ideal (a group room's)
-        // still offers it the room's width.
-        let plan = PictureGrid.plan(count: 3, width: nil)
+    func testPictureGridLaysFourAndMoreAsTwoByTwo() {
+        for count in [4, 9] {
+            let plan = PictureGrid.plan(count: count, width: 300)
+            XCTAssertEqual(plan.size, CGSize(width: 300, height: 300))
+            XCTAssertEqual(plan.frames.count, 4)
+            XCTAssertEqual(plan.frames[3], CGRect(x: 151, y: 151, width: 149, height: 149))
+        }
+    }
 
-        XCTAssertEqual(plan.columns, 3)
-        XCTAssertEqual(plan.rows, 1)
-        XCTAssertEqual(plan.tile, PictureGrid.maxTile)
-        XCTAssertEqual(PictureGrid.plan(count: 3, width: .infinity), plan)
+    func testPictureGridKeepsItsSizeOnAWideChat() {
+        // A Mac's or an iPad's wide chat draws the same mosaic, never wider.
+        XCTAssertEqual(PictureGrid.plan(count: 4, width: 760), PictureGrid.plan(count: 4, width: 300))
+        // Asked for its ideal size, it wants its full width, so a bubble
+        // hugging that ideal (a group room's) still gives it that.
+        XCTAssertEqual(PictureGrid.plan(count: 3, width: nil).size.width, PictureGrid.maxWidth)
+        XCTAssertEqual(PictureGrid.plan(count: 3, width: .infinity), PictureGrid.plan(count: 3, width: nil))
         XCTAssertEqual(PictureGrid.plan(count: 0, width: 300).size, .zero)
+        // A narrow column narrows it.
+        XCTAssertLessThanOrEqual(PictureGrid.plan(count: 2, width: 180).size.width, 180)
     }
 
-    func testPictureGridPutsSixInOneRowOnAWideColumn() {
-        let six = PictureGrid.plan(count: 6, width: 760)
-
-        XCTAssertEqual(six.columns, 6)
-        XCTAssertEqual(six.rows, 1)
-        XCTAssertLessThanOrEqual(six.size.width, 760)
-    }
-
-    func testPictureGridShowsSixTilesTheLastSayingHowManyMore() {
+    func testPictureGridShowsFourTilesTheLastSayingHowManyMore() {
         XCTAssertEqual(PictureGrid.shownCount(4), 4)
-        XCTAssertNil(PictureGrid.moreCount(total: 6))
-        XCTAssertEqual(PictureGrid.shownCount(9), 6)
-        // The badge covers the sixth picture, so it counts it too.
-        XCTAssertEqual(PictureGrid.moreCount(total: 9), 4)
+        XCTAssertNil(PictureGrid.moreCount(total: 4))
+        XCTAssertEqual(PictureGrid.shownCount(9), 4)
+        // The badge covers the fourth picture, so it counts it too: seven
+        // say "+4", as on the desktop.
+        XCTAssertEqual(PictureGrid.moreCount(total: 7), 4)
+        XCTAssertEqual(PictureGrid.moreCount(total: 5), 2)
+    }
+
+    func testPictureViewerStripAndGridOnlyForMoreThanOnePicture() {
+        XCTAssertFalse(ImageGallery.showsStrip(count: 1))
+        XCTAssertTrue(ImageGallery.showsStrip(count: 2))
+        // Closing a grid a "+N" opened closes the viewer; one opened from
+        // the viewer goes back to the picture.
+        XCTAssertTrue(ImageGallery.closingGridClosesViewer(openedOnGrid: true))
+        XCTAssertFalse(ImageGallery.closingGridClosesViewer(openedOnGrid: false))
     }
 
     func testRepliesGroupTwoOrMorePicturesInARow() {
