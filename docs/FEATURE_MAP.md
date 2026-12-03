@@ -3469,7 +3469,9 @@ asks about, the sites always allowed and Clear Browsing Data; for the app,
 Open links in, desktop#897; in Settings search) · the workbench's Browser tabs (Coding workspace: they stay, for a host's dev
 server pages, which the shared browser doesn't open) · the sign-in window
 (Native sign-in browser: not needed, it signs a dashboard in and keeps that
-sign-in per dashboard address, apart from every bot's browsing) · Bot Screen
+sign-in per dashboard address, apart from every bot's browsing; done for
+passkeys, desktop#1148: the same preload, in frames too, ends a passkey
+request there as well) · Bot Screen
 (not needed: that is the host's desktop, streamed) · a group room and the chat
 beside the open one (gap: no browser beside them yet) · the phone, the
 iPad, the Watch and CarPlay (not needed: Eric, 2026-11-29, desktop-first and
@@ -3533,7 +3535,7 @@ while the user marks (MARKING_NOTE, `desktop/src/main/sharedBrowserMarks.ts`) an
 - A close's report that comes after its result gave up (15 s) is kept for nobody, so a later close doesn't take it as its own (notifier#1227, notifier issue 1222; 2026-12-01, #3706).
 
 **Open gaps**
-- Passkeys on the Mac and Linux (desktop issue 1143): Electron 44 opens no passkey window there (no iCloud Keychain, Touch ID, password-manager provider or phone by QR code; its Touch ID option makes new device-bound passkeys only), so a site's passkey request waited for good. desktop#1148 ends it as a dismissed prompt does after 10 s (a security key has that long), hides the autofill offer, and the bar says why with Open in Browser; the preload now runs in a page's frames too, where Apple's sign-in runs. Windows keeps Windows Hello. Next (Eric, 2026-12-03): sign-ins copied in from this computer's own browser (Chrome, Edge, Brave), as Hermes Desktop does from the host's, read on the computer Conduit for desktop runs on, since Hermes may be elsewhere.
+- Passkeys on the Mac and Linux (desktop issue 1143): Electron 44 opens no passkey window there (no iCloud Keychain, Touch ID, password-manager provider or phone by QR code; its Touch ID option makes new device-bound passkeys only), so a site's passkey request waited for good. desktop#1148 ends it as a dismissed prompt does after 10 s (a security key has that long), hides the autofill offer, and the bar says why with Open in Browser; the preload now runs in a page's frames too, where Apple's sign-in runs. Windows keeps Windows Hello. Next (Eric, 2026-12-03): sign-ins copied in from this computer's own browser (Chrome, Edge, Brave), as Hermes Desktop does from the host's, read on the computer Conduit for desktop runs on, since Hermes may be elsewhere. The workbench's Browser tabs still wait for good on a passkey: they take no preload by the Coding workspace's ruling, so ending one there is Eric's call (gap).
 - The browser in a voice call was tried in the built app on Linux by making the tool's calls from the window, and in real Gemini and Grok call components on a fake socket; not yet in a spoken call with a real voice provider, so how reliably each model picks the tool is unmeasured, and not on Windows or Mac (desktop#979).
 - On GPT-Live's GA events (the API key, Codex's GA endpoint) a delegation carries no text, so the `Browser:` marker never matches there and isn't taught: a request about the browser goes to Hermes, which uses the browser itself (see Tools and consent in calls).
 - A page read aloud is marked as data, but a voice model that reads it can still be steered by what it says, and that model can send requests to Hermes; Ask before sending to Hermes holds those for the user's OK. Reading is off until the user turns it on.
