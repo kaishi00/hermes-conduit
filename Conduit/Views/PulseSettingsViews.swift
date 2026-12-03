@@ -616,7 +616,7 @@ struct PulseSettingsPage: View {
                 .accessibilityIdentifier("settings.pulse.inbox-deadlines")
                 .confirmationDialog(AppLocalization.string("Turn off deadlines from Shortcuts?", table: .pulse),
                                     isPresented: $confirmsInboxOff, titleVisibility: .visible) {
-                    Button(AppLocalization.string("Turn off", table: .pulse), role: .destructive) {
+                    Button(AppLocalization.string("Turn off"), role: .destructive) {
                         change(["inbox_deadlines": false]) { $0.inboxDeadlines = false }
                     }
                     Button(AppLocalization.string("Cancel"), role: .cancel) {}
