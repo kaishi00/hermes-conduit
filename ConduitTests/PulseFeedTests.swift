@@ -1358,6 +1358,17 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(PulseClient.quietCapability, "pulse_quiet")
     }
 
+    func testFeedSaysWhenPulsesTurnsKeepFailing() throws {
+        let failing = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [], "trouble": "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23. "}
+        """)))
+        XCTAssertEqual(failing.trouble, "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23.")
+        // Getting through, or a plugin from before 0.225.0.
+        for body in [#"{"cards": [], "trouble": ""}"#, #"{"cards": [], "trouble": "  "}"#, #"{"cards": []}"#] {
+            XCTAssertNil(try XCTUnwrap(PulseFeedPage(json: json(body))).trouble)
+        }
+    }
+
     func testWrongTimeIsOfferedOnceThePluginPicksTheTimeAndPutsTheCardAway() async throws {
         let state = try appState()
         state.setNotifierPluginStateForTesting(.reported(version: "0.84.0", capabilities: [

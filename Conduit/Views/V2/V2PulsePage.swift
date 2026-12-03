@@ -481,6 +481,11 @@ struct V2PulsePage: View {
         if let page {
             if page.cards.isEmpty {
                 VStack(spacing: 12) {
+                    if let trouble = page.trouble {
+                        troubleBanner(trouble)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                    }
                     if page.quietNow != nil {
                         quietBanner(page)
                             .padding(.horizontal, 16)
@@ -651,6 +656,7 @@ struct V2PulsePage: View {
     /// filters, and any note.
     @ViewBuilder private func topRows(_ page: PulseFeedPage, _ layout: PulseLayout, new count: Int,
                                       filters: [PulseFilter], picked: String?) -> some View {
+        if let trouble = page.trouble { troubleBanner(trouble).pulseRow() }
         if page.quietNow != nil { quietBanner(page).pulseRow() }
         summary(layout, new: count).pulseRow()
         if !filters.isEmpty { filterRow(filters, picked: picked).pulseRow() }
@@ -845,6 +851,30 @@ struct V2PulsePage: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
         )
+    }
+
+    /// Pulse's turns keep failing (plugin 0.225.0), in the plugin's own
+    /// words: on Eric's host every turn failed for three days and the screen
+    /// just stopped getting reports and briefs (2026-12-03).
+    private func troubleBanner(_ trouble: String) -> some View {
+        Label {
+            Text(verbatim: trouble)
+                .scaledFont(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.thinMaterial))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("pulse.trouble")
     }
 
     // MARK: Morning brief
