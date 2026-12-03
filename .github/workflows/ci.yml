@@ -799,6 +799,7 @@ jobs:
             ci-lane/unit-smoke.log
             ci-lane/ui-smoke.log
             ci-lane/ui-retry.json
+            ci-lane/build/build.log
           retention-days: 3
           if-no-files-found: ignore
 

@@ -888,6 +888,12 @@ class RestoredPackagesTests(_BuildScriptRun, unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertNotIn("-skipPackageUpdates", builds[0])
 
+    def test_the_driver_says_why_it_queued_each_file(self):
+        # ci-build-rebuild-causes.py reads these remarks.
+        proc, builds, _ = self._run("")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("OTHER_SWIFT_FLAGS=$(inherited) -driver-show-incremental", builds[0])
+
     def test_no_restored_checkouts_never_skips(self):
         proc, builds, _ = self._run("", project_yml=PINNED_PACKAGES)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
