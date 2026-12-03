@@ -61,11 +61,10 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(HermesNativeCalls.speakerMoveNote(answeredItself: true, startsOnSpeaker: true), "Answered by itself: on the speaker", "Answering by itself names the move")
     }
 
-    func testACallWhoseChatIsOpenOpensItsVoiceWithoutReopeningIt() {
-        XCTAssertTrue(AppState.callChatIsOpen(callIDs: ["rt_1"], openIDs: ["rt_1", "stored_1"]))
-        XCTAssertTrue(AppState.callChatIsOpen(callIDs: ["rt_new", "stored_1"], openIDs: ["rt_1", "stored_1"]), "By its stored id after a compression")
-        XCTAssertFalse(AppState.callChatIsOpen(callIDs: ["rt_2"], openIDs: ["rt_1", "stored_1"]), "Another chat opens the usual way")
-        XCTAssertFalse(AppState.callChatIsOpen(callIDs: [""], openIDs: [""]), "An empty id names no chat")
+    func testACallNamesItsChatByEveryIdItCarries() {
+        XCTAssertEqual(AppState.callChatIDs(sessionId: "rt_1", durableSessionID: "stored_1", callSessionIDs: ["rt_1", "rt_0", ""]),
+                       ["rt_1", "stored_1", "rt_0"], "The push's id, its durable one and the call's, once each")
+        XCTAssertEqual(AppState.callChatIDs(sessionId: "", durableSessionID: nil, callSessionIDs: []), [], "An empty id names no chat")
     }
 
     func testTheCallTraceNamesTheVolumeAndMode() {

@@ -395,22 +395,25 @@ extension AppState {
         }
     }
 
-    /// Whether a call's chat is the chat open now, on this dashboard, with
-    /// no open or resume of it still running: an answered call then opens
-    /// its voice there without opening the chat again.
+    /// Whether a call's chat is the chat open now, settled: its rows are
+    /// up (not a cold launch's restored id with an empty transcript), no
+    /// open, resume or turn is under way, on the dashboard in use
+    /// (`openChatIsSettled`). An answered call then opens its voice there
+    /// without opening the chat again.
     func hermesCallChatIsOpen(_ target: ConduitNotificationTarget) -> Bool {
-        guard let active = activeSessionId, !active.isEmpty,
-              reconciliation == nil, activeRoomSurface == nil, farChatDashboardID == nil,
-              target.dashboardID == nil || target.dashboardID == activeDashboardID,
-              !target.hasMalformedDashboardID else { return false }
-        let callIDs = Set([target.sessionId, target.durableSessionID].compactMap { $0 } + (target.call?.sessionIDs ?? []))
-        return Self.callChatIsOpen(callIDs: callIDs, openIDs: hermesCallChatIDs(for: active).union([active]))
+        guard farChatDashboardID == nil, !target.hasMalformedDashboardID,
+              target.dashboardID == nil || target.dashboardID == activeDashboardID else { return false }
+        return Self.callChatIDs(sessionId: target.sessionId, durableSessionID: target.durableSessionID,
+                                callSessionIDs: target.call?.sessionIDs ?? [])
+            .contains { openChatIsSettled(as: $0) }
     }
 
-    /// The id test of `hermesCallChatIsOpen`: any of the call's ids names
-    /// the open chat.
-    nonisolated static func callChatIsOpen(callIDs: Set<String>, openIDs: Set<String>) -> Bool {
-        !callIDs.subtracting([""]).isDisjoint(with: openIDs)
+    /// Every id a call names its chat by: the push's, its durable one and
+    /// the call's own, blanks and repeats left out.
+    nonisolated static func callChatIDs(sessionId: String, durableSessionID: String?, callSessionIDs: [String]) -> [String] {
+        var seen = Set<String>()
+        return ([sessionId] + [durableSessionID].compactMap { $0 } + callSessionIDs)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     /// Answers a call from Hermes (#449). Its chat is on screen: voice opens
