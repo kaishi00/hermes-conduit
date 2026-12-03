@@ -190,7 +190,9 @@ extension AppState {
             let before = previous[id]
             // The last chat carries no title: the stored choice for it does.
             let lastConversation = before?.lastConversation.flatMap { last in
-                let title = before?.choices.first { $0.reference.sessionID == last.sessionID }?.title
+                let title = ChatScrollIdentityNormalization.sessionID(last.sessionID).flatMap { id in
+                    before?.choices.first { ChatScrollIdentityNormalization.sessionID($0.reference.sessionID) == id }?.title
+                }
                 return offers(last, title: title) ? last : nil
             }
             // Its chats couldn't be read and none were before: what the

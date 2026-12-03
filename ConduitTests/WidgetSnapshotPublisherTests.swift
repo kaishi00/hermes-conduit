@@ -225,6 +225,7 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
             unreadProfiles: ["default"], previous: [titledLast.id: titledLast]
         ).first
         XCTAssertNil(left?.lastConversation)
+        XCTAssertEqual(left?.choices.map(\.reference.sessionID), ["plain"])
     }
 
     func testBotReferenceRoundTripPreservesOwnerAndEvidence() throws {
