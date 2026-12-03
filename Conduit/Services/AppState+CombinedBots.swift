@@ -26,8 +26,9 @@ struct CombinedDashboardBots: Equatable {
     /// far bots' rings took this dashboard's colors).
     var glows: [String: ProfileGlowRGB] = [:]
     /// The bots hidden there, left out of `bots`: their Bot Chats aren't
-    /// offered anywhere, the widgets' last chat included.
-    var hiddenBots: Set<String> = []
+    /// offered anywhere, the widgets' last chat included, nor taken for an
+    /// ordinary chat of their profile.
+    var hiddenBots: [BotProfile] = []
 }
 
 /// One other dashboard's bots on Bots Home's grid.
@@ -399,7 +400,7 @@ extension AppState {
                 avatars: avatars,
                 at: now,
                 glows: combinedDashboardGlows(id, bots: bots, avatars: avatars),
-                hiddenBots: AppState.hiddenBotNames(snapshot.bots)
+                hiddenBots: snapshot.bots.filter(\.isHiddenByMeta)
             )
             // Its Bot Chats in Siri, Spotlight and the widgets.
             publishCombinedWidgetWorkspaces()
@@ -424,7 +425,7 @@ extension AppState {
             // it couldn't read yet) stays, rather than the name's stand-in.
             glows: (glows ?? combinedDashboardGlows(id, bots: bots, avatars: avatars))
                 .merging(combinedDashboardBots[id]?.glows ?? [:]) { now, _ in now },
-            hiddenBots: AppState.hiddenBotNames(roster)
+            hiddenBots: roster.filter(\.isHiddenByMeta)
         )
     }
 

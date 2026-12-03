@@ -152,20 +152,22 @@ extension AppState {
     /// screen before the roster's evidence. A chat's pin is Hermes' flag,
     /// else what the snapshot last said; the label and last chat are the
     /// snapshot's, since only a visit there knows them, except the Bot Chat
-    /// of a bot hidden there since (`hiddenBots`), as its choices skip it.
+    /// of a bot hidden there since (`hiddenBots`, which `bots` leaves out),
+    /// which is neither the last chat nor a choice, its own or its profile's.
     static func combinedWidgetWorkspaces(
         dashboardID: UUID,
         dashboardLabel: String,
         profiles: [String],
         sessions: [SessionSummary],
         bots: [BotProfile]?,
-        hiddenBots: Set<String> = [],
+        hiddenBots: [BotProfile] = [],
         workstreamIDs: Set<String> = [],
         botsProfile: String,
         unreadProfiles: Set<String> = [],
         previous: [WidgetWorkspaceID: WidgetWorkspaceSnapshot]
     ) -> [WidgetWorkspaceSnapshot] {
         let roster = bots ?? []
+        let hiddenNames = hiddenBotNames(hiddenBots)
         var botsHome = profiles.first { profilesMatch($0, botsProfile) } ?? profiles.first
         if roster.isEmpty { botsHome = nil }
         return profiles.compactMap { profile -> WidgetWorkspaceSnapshot? in
@@ -173,13 +175,13 @@ extension AppState {
             guard id.isValid else { return nil }
             let before = previous[id]
             let lastConversation = before?.lastConversation.flatMap {
-                offersLastChat(botName: $0.botName, hiddenBots: hiddenBots) ? $0 : nil
+                offersLastChat(botName: $0.botName, hiddenBots: hiddenNames) ? $0 : nil
             }
             // Its chats couldn't be read and none were before: what the
             // widgets stored stands, rather than an empty list over it,
             // less a bot hidden there since.
             if unreadProfiles.contains(profile), let before {
-                let choices = before.choices.filter { offersLastChat(botName: $0.reference.botName, hiddenBots: hiddenBots) }
+                let choices = before.choices.filter { offersLastChat(botName: $0.reference.botName, hiddenBots: hiddenNames) }
                 guard lastConversation != before.lastConversation || choices.count != before.choices.count else { return before }
                 return WidgetWorkspaceSnapshot(
                     id: id, dashboardLabel: before.dashboardLabel, profileLabel: before.profileLabel,
@@ -189,7 +191,7 @@ extension AppState {
             let pinnedBefore = Set((before?.choices ?? []).filter(\.isPinned).map(\.reference.sessionID))
             var choices = sessions.compactMap { session -> WidgetConversationChoice? in
                 guard profilesMatch(session.profile ?? "", profile), !session.isArchived, session.source != .cron,
-                      !BotChatHygiene.isCanonicalBotChatRow(session, roster: roster),
+                      !BotChatHygiene.isCanonicalBotChatRow(session, roster: roster + hiddenBots),
                       workstreamIDs.isDisjoint(with: SessionContentSearch.identities(of: session)) else { return nil }
                 let durableID = session.storedSessionId?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let sessionID = (durableID?.isEmpty == false ? durableID : nil) ?? session.id
@@ -274,15 +276,16 @@ extension AppState {
     }
 
     /// The last chat is offered unless it's the Bot Chat of a bot hidden
-    /// since, as the roster's own choices skip a hidden bot.
+    /// since, as the roster's own choices skip a hidden bot. `hiddenBots`
+    /// is `hiddenBotNames`, folded as profiles are.
     static func offersLastChat(botName: String?, hiddenBots: Set<String>) -> Bool {
         guard let botName else { return true }
-        return !hiddenBots.contains(botName)
+        return !hiddenBots.contains(botName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
-    /// The names of a roster's hidden bots.
+    /// The names of a roster's hidden bots, folded for `offersLastChat`.
     static func hiddenBotNames(_ roster: [BotProfile]) -> Set<String> {
-        Set(roster.filter(\.isHiddenByMeta).map(\.name))
+        Set(roster.filter(\.isHiddenByMeta).map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
     }
 
     func chatResumeWidgetReference(for profile: String) -> SessionReference? {

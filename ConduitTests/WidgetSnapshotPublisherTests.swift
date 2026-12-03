@@ -127,6 +127,8 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
         XCTAssertTrue(AppState.offersLastChat(botName: "atlas", hiddenBots: ["nova"]))
         XCTAssertTrue(AppState.offersLastChat(botName: "atlas", hiddenBots: []))
         XCTAssertFalse(AppState.offersLastChat(botName: "atlas", hiddenBots: ["atlas"]))
+        // Folded as profiles are: a link saved as "Atlas" for a bot hidden as "atlas".
+        XCTAssertFalse(AppState.offersLastChat(botName: "Atlas", hiddenBots: AppState.hiddenBotNames([profile("atlas", hidden: true)])))
         // A chat that isn't a Bot Chat is always offered.
         XCTAssertTrue(AppState.offersLastChat(botName: nil, hiddenBots: ["atlas"]))
     }
@@ -143,10 +145,18 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
                       WidgetConversationChoice(reference: plain, title: "Plain", isPinned: false, recency: 2)],
             recency: 5
         )
+        func profile(_ name: String) -> BotProfile {
+            BotProfile(
+                name: name, botTitle: nil, displayName: "", profileDescription: "", model: nil, provider: nil,
+                hasAvatar: false, isPinned: false, isHiddenByMeta: true, appearanceColor: nil,
+                canonicalSession: BotCanonicalSession(id: "nova-chat", resolvedID: nil, lastActive: 9, preview: nil),
+                lastActive: nil
+            )
+        }
         func build(hidden: Set<String>, unread: Bool) -> WidgetWorkspaceSnapshot? {
             AppState.combinedWidgetWorkspaces(
                 dashboardID: dashboardB, dashboardLabel: "Studio", profiles: ["default"], sessions: [],
-                bots: [], hiddenBots: hidden, botsProfile: "default",
+                bots: [], hiddenBots: hidden.map(profile), botsProfile: "default",
                 unreadProfiles: unread ? ["default"] : [], previous: [before.id: before]
             ).first
         }
@@ -157,6 +167,16 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
         XCTAssertNil(unread?.lastConversation)
         XCTAssertEqual(unread?.choices.map(\.reference.sessionID), ["plain"], "nor is its Bot Chat a choice")
         XCTAssertEqual(unread?.recency, 2)
+
+        // Its Bot Chat row, which the roster without it can't place, isn't
+        // taken for an ordinary chat of its profile either.
+        let row = SessionSummary(id: "nova-chat", alternateIds: [], title: "Nova", model: "model", updatedLabel: "",
+                                 lastActivityAt: 5, profile: "nova", source: .chat, isActive: false, isArchived: false)
+        let novaProfile = AppState.combinedWidgetWorkspaces(
+            dashboardID: dashboardB, dashboardLabel: "Studio", profiles: ["nova"], sessions: [row],
+            bots: [], hiddenBots: [profile("nova")], botsProfile: "default", previous: [:]
+        ).first
+        XCTAssertEqual(novaProfile?.choices.isEmpty, true)
     }
 
     func testBotReferenceRoundTripPreservesOwnerAndEvidence() throws {
