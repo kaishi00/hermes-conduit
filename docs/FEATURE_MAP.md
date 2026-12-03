@@ -1281,7 +1281,7 @@ rows as results (done: read at runtime) · the pages that move: CarPlay & Watch
 out of Voice (done, #3730) · text that names where a setting is (Settings
 captions, the feature map's own "Settings > …" paths, README.md, docs/)
 
-**Desktop app:** has it (desktop#1062): the same six groups in the same order, links only, drawn from `SETTINGS_PAGES` (`desktop/src/renderer/src/state/settingsIndex.ts`, Settings in `desktop/src/renderer/src/App.tsx`), the profile card on top; the desktop's own pages are Keys & Quick Ask (Talk to Hermes), Browser & this computer (What Hermes can see & do), Notifications and Windows & startup (This app), and Connection and Help & privacy (Server & help); Chat holds text size, width and attachments, Appearance holds Language. Both apps name the profile pages Models & providers, Skills & tools and Approvals & safety (desktop#1067); the desktop's Help & privacy holds call traces and device reports, the phone's the app's information, data handling and links.
+**Desktop app:** has it (desktop#1062; as a sidebar since desktop#1125): the same six groups in the same order, links only, as a sidebar inside Settings with the open page in the pane beside it (`SETTINGS_GROUPS` in `desktop/src/renderer/src/state/settingsIndex.ts`, `desktop/src/renderer/src/components/SettingsNav.tsx`, Settings in `desktop/src/renderer/src/App.tsx`), the profile picker and the search field on top; How Hermes works has Edit profile after Models & providers, as the phone's; a page's own Back shows only while a search's results wait behind it; the desktop's own pages are Keys & Quick Ask (Talk to Hermes), Browser & this computer (What Hermes can see & do), Notifications and Windows & startup (This app), and Connection and Help & privacy (Server & help); Chat holds text size, width and attachments, Appearance holds Language. Both apps name the profile pages Models & providers, Skills & tools and Approvals & safety (desktop#1067); the desktop's Help & privacy holds call traces and device reports, the phone's the app's information, data handling and links.
 
 **Code**
 - Phone: `Conduit/Views/AuxiliaryViews.swift` (SettingsHome's homeGroups and deviceRows, SettingsDestination, SettingsView's destinationView with the carPlayWatch page)
@@ -1312,7 +1312,7 @@ Watch's Settings is one screen with two pages, nothing to search, and CarPlay
 has none) · text: none yet (no caption or doc describes
 Settings' layout)
 
-**Desktop app:** has it (desktop#822): the field under Settings' title, a results card in place of Settings home, each result opening its page on the row, marked, with focus on its control.
+**Desktop app:** has it (desktop#822; in the sidebar since desktop#1125): the field in Settings' sidebar under the profile picker, a results card in the pane while it holds words, with the sidebar narrowed to the pages that have a match and how many, each result opening its page on the row, marked, with focus on its control; taking the field again shows the results again.
 
 **Code**
 - The phone's field, results, matching and landing: `Conduit/Views/SettingsSearch.swift`; home's rows and the config pages' fields as results, and the pages opened on a result: `Conduit/Views/AuxiliaryViews.swift` (SettingsHome, SettingsView, ConduitSettingsSection, ProfileConfigSettingsPage)
