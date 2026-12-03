@@ -7134,6 +7134,46 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(harness.appState.activeSessionId, active.id)
     }
 
+    /// A return to the app after the socket went reads the chat list while
+    /// the connection's bots are still on their way, as a connect does:
+    /// before, the reconnect waited for the bots, then read the list.
+    func testAReconnectReadsTheChatListWhileItsBotsAreStillOut() async {
+        let catalogGate = ControlledSuspension()
+        let rosterGate = ControlledSuspension()
+        let visible = session("stored-visible")
+        var catalogLoadCount = 0
+        var openedSessionIDs: [String] = []
+        var operations = savedChatFirstOperations(
+            catalog: [visible, session("other")],
+            gate: catalogGate,
+            catalogLoads: { catalogLoadCount += 1 },
+            opened: { openedSessionIDs.append($0) }
+        )
+        operations.mintTicket = { _ in "refreshed-ticket" }
+        operations.loadBotRoster = { await rosterGate.suspend() }
+        let harness = makeHarness(lifecycleOperations: operations)
+        harness.appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "saved-ticket")
+        harness.appState.botRoster = [rosterBot("atlas", canonicalID: "stored-atlas")]
+        harness.appState.sessions = [visible]
+        harness.appState.activeSessionId = visible.id
+        let reconnecting = Task { @MainActor in
+            await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
+        }
+        await rosterGate.waitUntilSuspended()
+        await catalogGate.waitUntilSuspended()
+        XCTAssertEqual(catalogLoadCount, 1, "the list is being read while the bots are still out")
+        XCTAssertEqual(openedSessionIDs, [], "the list's own pick waits for the bots")
+        catalogGate.resume()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(openedSessionIDs, [], "the list landed; the bots haven't")
+        rosterGate.resume()
+        await reconnecting.value
+
+        XCTAssertEqual(openedSessionIDs, [visible.id])
+        XCTAssertEqual(harness.appState.activeSessionId, visible.id)
+        XCTAssertTrue(harness.appState.isConnected)
+    }
+
     /// The connection's bots, landing after the chat went out on the kept
     /// ones, say a bot owns it: the list decides again, and opens it as
     /// that bot's chat, on the bot's profile, as it does with the bots in
