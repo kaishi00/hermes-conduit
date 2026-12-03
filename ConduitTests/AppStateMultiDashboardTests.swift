@@ -2700,6 +2700,25 @@ extension AppStateMultiDashboardTests {
         XCTAssertFalse(appState.displayPreferences.showToolProgress)
     }
 
+    /// Open tool cards saved is the kept choice at once, so runs in the
+    /// open chat open or fold with it; Always leaves Conduit's own key as
+    /// it is (desktop#1114).
+    func testSavingOpenToolCardsKeepsTheNewChoice() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        for (raw, expand, openRunning) in [("never", false, false), ("always", true, false), ("running", false, true)] {
+            let save = Task { await appState.setProfileSetting(ToolCardsOpenMode.settingKey, value: .text(raw)) }
+            try await held.answer(["display": [String: Any]()])   // the config read
+            try await held.answer()                                  // the write
+            let saved = await save.value
+
+            XCTAssertTrue(saved, raw)
+            XCTAssertEqual(appState.displayPreferences.expandToolsByDefault, expand, raw)
+            XCTAssertEqual(appState.displayPreferences.openRunningSteps, openRunning, raw)
+        }
+        let refused = await appState.setProfileSetting(ToolCardsOpenMode.settingKey, value: .text("sometimes"))
+        XCTAssertFalse(refused)
+    }
+
     /// A settings save queued behind one that outlives a switch is never
     /// sent to the dashboard switched to, which has its own profile of the
     /// same name.
