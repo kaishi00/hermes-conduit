@@ -260,10 +260,16 @@ final class VoiceMessageRecorder: ObservableObject {
     /// away mid-recording.
     func resume() {
         guard phase == .paused, !isSendRequested else { return }
+        let take = generation
         do {
             try source?.resume()
         } catch {
-            Task { await stop() }
+            // Only this take: a Cancel and a new start before the task runs
+            // leave the new recording alone.
+            Task { [weak self] in
+                guard let self, self.generation == take else { return }
+                await self.stop()
+            }
             return
         }
         sink.setPaused(false)
