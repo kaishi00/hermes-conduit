@@ -49,3 +49,6 @@ AGENTS.md
 # Claude Code: personal settings and local worktrees
 .claude/settings.local.json
 .claude/worktrees/
+
+# PR Smoke's generated spec (scripts/smoke-test-sources.py)
+ci-smoke-project.yml

@@ -265,6 +265,33 @@ if [ "$status" -eq 124 ] \
   start_sampler
   XCODEBUILD_POLL_INTERVAL_S=2 run_build || status=$?
 fi
+# A PR's Smoke builds only its selected tests' files (SMOKE_FULL_TESTS_SPEC
+# names the spec with every test; scripts/smoke-test-sources.py). When it
+# failed with source errors in test files alone, the selection may have
+# missed a helper: the project is generated with every test and built again
+# on the same DerivedData, so only the tests compile. An error in the app
+# itself is the PR's, and stands.
+source_errors() {
+  grep -E ':[0-9]+:[0-9]+: error:' "$LOG_DIR/build.log" | grep -F "$PWD/" || true
+}
+if [ "$status" -ne 0 ] && [ "$status" -ne 124 ] && [ -n "${SMOKE_FULL_TESTS_SPEC:-}" ] \
+  && [ -n "$(source_errors)" ] && ! source_errors | grep -vF "$PWD/ConduitTests/" >/dev/null; then
+  echo "::warning title=Building every test::the build with only the selected tests' files failed in ConduitTests alone; generating $SMOKE_FULL_TESTS_SPEC and building again"
+  stop_sampler
+  mv "$LOG_DIR/build.log" "$LOG_DIR/build-selected-tests.log"
+  if xcodegen generate --spec "$SMOKE_FULL_TESTS_SPEC"; then
+    if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+      python3 "$SCRIPT_DIR/ci-normalize-mtimes.py" --repo-root . --generated "$PROJECT" || true
+    fi
+    build_kind="$build_kind, every test"
+    status=0
+    start_sampler
+    XCODEBUILD_POLL_INTERVAL_S=2 run_build || status=$?
+  else
+    echo "::error::xcodegen could not generate $SMOKE_FULL_TESTS_SPEC"
+    mv "$LOG_DIR/build-selected-tests.log" "$LOG_DIR/build.log"
+  fi
+fi
 stop_sampler
 finished_at=$(now_iso)
 duration=$(( $(date +%s) - start ))
