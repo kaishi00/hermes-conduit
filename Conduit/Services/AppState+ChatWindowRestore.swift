@@ -154,12 +154,7 @@ extension AppState {
         do {
             resumed = try await actAcrossAwaits(onRuntime: runtime) { () async throws -> SessionResumeResult in
                 guard let client else { throw CancellationError() }
-                return try await openChatResumeSession(
-                    target,
-                    using: client,
-                    compact: false, // its rows in the answer: a kept copy runs no REST hydration
-                    profile: saved.profile == "default" ? nil : saved.profile
-                )
+                return try await resumeFollowedChat(target, using: client, profile: saved.profile)
             }
         } catch {
             // Its window was closed during the resume: nothing to say.

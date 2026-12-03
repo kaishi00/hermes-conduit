@@ -521,6 +521,51 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertNil(harness.appState.errorMessage)
     }
 
+    /// A followed copy (the Work panel's workstream, a chat window reopened
+    /// at launch) resumes with its rows; past Hermes' limit it resumes
+    /// compact and takes the newest page of its history, or none when that
+    /// can't be read, rather than failing (issue 3771).
+    func testAFollowedCopyTooLongForItsRowsResumesCompactWithItsNewestPage() async throws {
+        let recorder = ResumeCallRecorder()
+        var historyAnswers = true
+        let harness = try makeHarness(
+            openSession: { _, sessionID, compact in
+                recorder.record(sessionID: sessionID, compact: compact)
+                if !compact { throw Self.resumeTooLong }
+                return SessionResumeResult(
+                    sessionId: "runtime-long",
+                    storedSessionId: sessionID,
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)])
+                )
+            },
+            persistedTranscript: { _, _, _ in
+                historyAnswers
+                    ? .payload([
+                        "session_id": "stored-long",
+                        "messages": [
+                            ["id": 1, "role": "user", "content": "Still here?", "timestamp": "2026-11-08T10:00:00Z"],
+                            ["id": 2, "role": "assistant", "content": "Yes.", "timestamp": "2026-11-08T10:00:02Z"]
+                        ]
+                    ])
+                    : .unavailable
+            }
+        )
+        let client = try XCTUnwrap(harness.appState.client)
+
+        let withPage = try await harness.appState.resumeFollowedChat("stored-long", using: client, profile: "default")
+        XCTAssertEqual(recorder.calls.map { $0.compact }, [false, true])
+        XCTAssertEqual(withPage.sessionId, "runtime-long")
+        XCTAssertEqual(withPage.storedSessionId, "stored-long")
+        XCTAssertEqual(withPage.messages.map { $0.content }, ["Still here?", "Yes."])
+        XCTAssertEqual(withPage.snapshot.running, true)
+
+        historyAnswers = false
+        let withoutPage = try await harness.appState.resumeFollowedChat("stored-long", using: client, profile: "default")
+        XCTAssertEqual(withoutPage.sessionId, "runtime-long")
+        XCTAssertTrue(withoutPage.messages.isEmpty)
+    }
+
     /// The chat on screen keeps its rows when Hermes refuses the whole
     /// transcript and no history source answers; the next read brings them
     /// up to date. With nothing to keep, the refusal shows, and a later
