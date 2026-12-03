@@ -671,6 +671,13 @@ extension CarPlayVoiceTemplateFactoryTests {
         XCTAssertNoThrow(try AVAudioPlayer(data: data))
     }
 
+    func testASynthesizedRestIsSilentAndTimed() {
+        let data = SynthesizedTone.wav(notes: [(0, 0.5)])
+        let samples = data.dropFirst(44)
+        XCTAssertEqual(samples.count, Int(SynthesizedTone.sampleRate * 0.5) * 2, "16-bit mono, half a second")
+        XCTAssertTrue(samples.allSatisfy { $0 == 0 }, "A rest plays nothing")
+    }
+
     func testShortcutsAreTrimmedCappedAndSaved() throws {
         let defaults = makeScratchDefaults("CarPlayShortcutTests")
         let preferences = CarPlayPreferences(defaults: defaults)
