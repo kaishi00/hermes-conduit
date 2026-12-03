@@ -45,7 +45,7 @@ def root_of(trace):
     steps = [step.strip() for step in trace.split("->")]
     files = [SWIFT.findall(step) for step in steps]
     root_file = next((short(found[-1]) for found in files if found), "?")
-    name = next((QUOTED.findall(step)[0] for step in steps[1:] if QUOTED.findall(step)), "")
+    name = next((QUOTED.findall(step)[0] for step in steps if QUOTED.findall(step)), "")
     dependent = short(files[-1][-1]) if files and files[-1] else ""
     return root_file, name, dependent
 
@@ -61,7 +61,8 @@ def summarize(lines):
             continue
         message = m.group(1).strip()
         compiled = COMPILE.search(message)
-        if compiled:
+        # "May skip" is only a first look; the queue decision that follows is the reason.
+        if compiled and not message.startswith("May skip"):
             source = short(compiled.group(1))
             if source not in queued:
                 queued.add(source)

@@ -52,6 +52,19 @@ class RebuildCausesTests(unittest.TestCase):
         self.assertIn("5 inputs: 3 Queuing because of dependencies discovered later; "
                       "1 Queuing (initial); 1 Skipping input", text)
 
+    def test_a_trace_that_starts_at_a_declaration_names_it(self):
+        text = self.run_on(
+            f"remark: Incremental compilation: Traced: interface of top-level name 'Root' in {SRC}/Root.swift"
+            f" -> implementation of source file from E.swiftdeps in {SRC}/E.swift\n")
+        self.assertIn("  Root.swift, Root: 1", text)
+
+    def test_a_first_look_does_not_stand_in_for_the_queue_reason(self):
+        text = self.run_on(
+            f"remark: Incremental compilation: May skip current input: {{compile: E.o <= {SRC}/E.swift}}\n"
+            f"remark: Incremental compilation: Queuing (initial): {{compile: E.o <= {SRC}/E.swift}}\n")
+        self.assertIn("1 inputs: 1 Queuing (initial)", text)
+        self.assertNotIn("May skip", text)
+
     def test_changed_files_stand_in_when_nothing_is_traced(self):
         text = self.run_on("\n".join(l for l in LOG.splitlines() if "Traced:" not in l))
         self.assertIn("changed: BotWorkGlyph.swift", text)

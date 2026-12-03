@@ -24,7 +24,7 @@ final class ATests: XCTestCase {
         XCTAssertTrue(AppState.preview.isReady)
         _ = Session()
         _ = (quotedHelper, AfterComments.self, AppState.hidden, Session.shown, Session.afterRaw,
-             Session.secret)
+             Session.secret, Session.continued)
         _ = first; _ = note; _ = Spy()
     }
 }
@@ -76,6 +76,8 @@ extension ETests {
     # A raw string's quotes and braces stay inside it, and a multi-line block
     # comment keeps the next declaration on a line of its own.
     "RawJSON.swift": 'extension Session {\n    static let json = #"{"title":"x"}}"#\n    /* one\n    two */ static var afterRaw: Int { 1 }\n}\n',
+    # A backslash-newline inside a multi-line string, then a brace in it.
+    "Continued.swift": 'extension Session {\n    static let text = """\n        prefix \\\n        }\n        """\n    static var continued: Int { 1 }\n}\n',
     "TitleHelper.swift": "extension Session {\n    static var title: String { \"\" }\n}\n",
     # A member's own access level wins over its extension's.
     "OpenedExt.swift": "private extension Session {\n    internal static var shown: Int { 1 }\n}\n",
@@ -108,7 +110,7 @@ class SmokeTestSourcesTests(unittest.TestCase):
             "TestBundleObserver.swift", "ATests.swift", "ATests+More.swift",
             "Fixture.swift", "Fixture+Equatable.swift", "AppStatePreview.swift",
             "BTests.swift", "CHelper.swift", "Linked.swift", "SessionInit.swift",
-            "Quoted.swift", "LabeledInit.swift", "OpenedExt.swift", "RawJSON.swift",
+            "Quoted.swift", "LabeledInit.swift", "OpenedExt.swift", "RawJSON.swift", "Continued.swift",
         })
 
     def test_the_principal_class_is_always_built(self):
@@ -134,7 +136,7 @@ class SmokeTestSourcesTests(unittest.TestCase):
             rc = sources.main(["--repo-root", str(self.root), "--classes", "ZTests/testZ",
                                "--overlay", str(overlay)])
         self.assertEqual(rc, 0)
-        self.assertIn("2 of 23 test files for 1 classes", out.getvalue())
+        self.assertIn("2 of 24 test files for 1 classes", out.getvalue())
         text = overlay.read_text(encoding="utf-8")
         self.assertIn("include:\n  - path: project.yml\n", text)
         self.assertIn("  ConduitTests:\n    sources:REPLACE:\n", text)

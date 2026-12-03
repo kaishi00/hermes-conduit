@@ -250,7 +250,7 @@ from storage some networks can't reach. A build that compiled 50 or more files i
 made it recompile (`ci-build-rebuild-causes.py`), from the remarks the Swift
 driver writes under `-driver-show-incremental` (in `OTHER_SWIFT_FLAGS`): the
 files whose interface changed and the names others depend on, ranked by how
-many files each sent to compile. A third of PR Smoke runs on 2026-12-02
+many files each sent to compile (no notice when the log has no remarks). A third of PR Smoke runs on 2026-12-02
 rebuilt 280-873 app files from one such change, and the log never said
 which; the notices find the patterns to fix, each with a check like
 `check-hand-written-equality.py`. Adding the flag changed every compile's

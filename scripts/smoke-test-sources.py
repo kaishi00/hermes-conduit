@@ -50,7 +50,7 @@ IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # // stays in its string and a quote inside a comment stays in the comment.
 NOISE = re.compile(
     r'(?P<raw>(?P<hashes>#+)(?:"""[\s\S]*?"""|"[^\n]*?")(?P=hashes))'  # #"..."# and #"""..."""#
-    r'|(?P<str>"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*")'
+    r'|(?P<str>"""(?:\\[\s\S]|[^\\])*?"""|"(?:\\.|[^"\\\n])*")'
     r'|//[^\n]*|/\*[\s\S]*?\*/'
 )
 
