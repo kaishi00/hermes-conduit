@@ -142,9 +142,9 @@ extension AppState {
     /// Model sheet) at once, and re-resolves the effective indicator through
     /// the same precedence applyRuntime uses, so the floor and the sheet's
     /// lock take effect without waiting for the next session snapshot. The
-    /// last server-reported session value carries through when known
-    /// (runtime.yolo may be the floor-forced value, not the session flag);
-    /// only the floor/override precedence re-runs.
+    /// last server-reported session value carries through when known; when
+    /// it isn't, the new mode decides (runtime.yolo may be the old Off's
+    /// forced value, not the session flag).
     func adoptApprovalMode(_ mode: String) {
         runtime.approvalsMode = mode
         let requestedSessionID = activeSessionId
@@ -152,8 +152,8 @@ extension AppState {
         applyEffectiveYolo(
             sessionIDsForOverride: [resolvedCanonicalSessionID, requestedSessionID]
                 .compactMap { $0 },
-            snapshotYolo: lastReportedSessionYolo ?? runtime.yolo,
-            snapshotReportedApprovalsMode: nil
+            snapshotYolo: lastReportedSessionYolo,
+            snapshotReportedApprovalsMode: mode
         )
     }
 

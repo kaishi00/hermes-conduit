@@ -5112,11 +5112,15 @@ final class HermesClient: ObservableObject {
     /// or off), written for the profile the chat runs under. Returns the
     /// mode Hermes says is in force, when it names one.
     func setApprovalMode(_ sessionId: String, mode: String) async throws -> String? {
-        let result = try await rpc("config.set", params: [
-            "key": "approvals.mode",
-            "session_id": sessionId,
-            "value": mode
-        ])
+        // Saved in the profile config, so it queues with the other saves: a
+        // save between its read and its write would put the old mode back.
+        let result = try await ProfileConfigWriteQueue.runThrowing { [self] in
+            try await rpc("config.set", params: [
+                "key": "approvals.mode",
+                "session_id": sessionId,
+                "value": mode
+            ])
+        }
         return result.objectValue?["value"]?.stringValue?.lowercased()
     }
 
