@@ -20,6 +20,11 @@ struct BotDefaultFolderCard: View {
     @State private var readFrom: UUID?
     /// Counts saves, so an earlier one that fails doesn't undo a newer pick.
     @State private var saves = 0
+    /// Counts reads: a pick or a save from before the last read (another
+    /// dashboard's) changes nothing on the card, and saves nothing.
+    @State private var reads = 0
+    /// The read the open picker belongs to.
+    @State private var pickerRead = 0
 
     /// `.` and `auto` are Hermes' own: the folder it runs in.
     private var shownFolder: String? {
@@ -30,6 +35,7 @@ struct BotDefaultFolderCard: View {
     var body: some View {
         SettingsCard {
             Button {
+                pickerRead = reads
                 picking = true
             } label: {
                 SettingsLinkRow(
@@ -65,7 +71,8 @@ struct BotDefaultFolderCard: View {
         .task(id: "\(appState.activeDashboardID?.uuidString ?? "")\n\(profile)") { await load() }
         .sheet(isPresented: $picking) {
             ProjectFolderPickerSheet(rootPath: shownFolder ?? appState.projectFolderPickerRoot, profile: profile) { picked in
-                Task { await save(picked) }
+                let read = pickerRead
+                Task { await save(picked, read: read) }
             }
             .foldAwareDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -74,6 +81,9 @@ struct BotDefaultFolderCard: View {
     }
 
     private func load() async {
+        reads += 1
+        // A picker open on the last read's folders closes with it.
+        picking = false
         loadFailed = false
         folder = nil
         saveError = nil
@@ -86,15 +96,15 @@ struct BotDefaultFolderCard: View {
         loadFailed = answer == nil
     }
 
-    private func save(_ picked: String) async {
-        // Picked against another dashboard's folder: the card reads this one's first.
-        guard readFrom == appState.activeDashboardID else { return }
+    private func save(_ picked: String, read: Int) async {
+        // Picked against another read's folder (another dashboard's): nothing is saved.
+        guard read == reads, readFrom == appState.activeDashboardID else { return }
         saveError = nil
         saves += 1
         let save = saves
         folder = picked
         let failure = await appState.setBotDefaultFolder(profile, to: picked)
-        guard readFrom == appState.activeDashboardID else { return }
+        guard read == reads, readFrom == appState.activeDashboardID else { return }
         if let failure {
             if save == saves {
                 folder = confirmedFolder
