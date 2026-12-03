@@ -242,8 +242,11 @@ extension AppState {
     func followedChatState(from resumed: SessionResumeResult) -> ChatState {
         let state = ChatState()
         state.messages = resumed.messages
-        state.turnState = resumed.snapshot.running == true ? .running : .idle
-        if resumed.snapshot.hasLiveProjection {
+        // An omitted running state with a live projection is a reply still
+        // being written, as the open chat reads it; an explicit false is idle.
+        let live = resumed.snapshot.hasLiveProjection
+        state.turnState = resumed.snapshot.running == true || (resumed.snapshot.running == nil && live) ? .running : .idle
+        if live {
             state.streamingBuffer = Self.unpersistedInflightAssistantText(
                 resumed.snapshot.inflightAssistantText, after: resumed.messages)
         }

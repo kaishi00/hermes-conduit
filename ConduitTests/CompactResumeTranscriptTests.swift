@@ -527,16 +527,17 @@ final class CompactResumeTranscriptTests: XCTestCase {
     /// only where there's no history source, and keeps the refusal when the
     /// read fails for now (issue 3771).
     func testAFollowedCopyTooLongForItsRowsResumesCompactWithItsNewestPage() async throws {
-        enum History { case page, missing, failing }
+        enum History { case page, missing, failing, named(String) }
         let recorder = ResumeCallRecorder()
         var history = History.page
+        var storedID: String?
         let harness = try makeHarness(
             openSession: { _, sessionID, compact in
                 recorder.record(sessionID: sessionID, compact: compact)
                 if !compact { throw Self.resumeTooLong }
                 return SessionResumeResult(
                     sessionId: "runtime-long",
-                    storedSessionId: sessionID,
+                    storedSessionId: storedID ?? sessionID,
                     messages: [],
                     snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)])
                 )
@@ -553,6 +554,11 @@ final class CompactResumeTranscriptTests: XCTestCase {
                     ])
                 case .missing: return .unavailable
                 case .failing: return .failed(URLError(.timedOut))
+                case .named(let id):
+                    return .payload([
+                        "session_id": id,
+                        "messages": [["id": 1, "role": "user", "content": "Hi", "timestamp": "2026-11-08T10:00:00Z"]]
+                    ])
                 }
             }
         )
@@ -579,6 +585,21 @@ final class CompactResumeTranscriptTests: XCTestCase {
         } catch let refusal as RpcError {
             XCTAssertEqual(refusal.code, 4130)
             XCTAssertTrue(AppState.isPassingReopenFailure(refusal))
+        }
+
+        // A page by the resume's stored id is the chat's, even with no
+        // catalog row naming it (a workstream the list hides).
+        storedID = "stored-durable"
+        history = .named("stored-durable")
+        let byStored = try await harness.appState.resumeFollowedChat("alias-long", using: client, profile: "default")
+        XCTAssertEqual(byStored.messages.map { $0.content }, ["Hi"])
+        // A page naming another chat keeps the refusal.
+        history = .named("someone-else")
+        do {
+            _ = try await harness.appState.resumeFollowedChat("alias-long", using: client, profile: "default")
+            XCTFail("Another chat's page should keep the refusal")
+        } catch let refusal as RpcError {
+            XCTAssertEqual(refusal.code, 4130)
         }
     }
 

@@ -4940,6 +4940,10 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(copy.streamingBuffer, "Hello")
         let idle = SessionResumeResult(sessionId: "rt-w1", messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
         XCTAssertEqual(state.followedChatState(from: idle).streamingBuffer, "")
+        // No running state but words in flight: a reply still being written.
+        let unsaid = SessionResumeResult(sessionId: "rt-w1", messages: [],
+                                         snapshot: SessionRuntimeSnapshot(object: [:], inflight: .object(["assistant": .string("Hi")])))
+        XCTAssertEqual(state.followedChatState(from: unsaid).turnState, .running)
     }
 
     /// The Work panel's waiting line follows its bot's work list: answered
