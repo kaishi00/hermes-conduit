@@ -1181,8 +1181,17 @@ struct V2PulsePage: View {
                 if undo.action == .asked {
                     // Added with +: its remembered item, not a card.
                     let client = client
+                    let dashboard = appState.pulseDashboardID
+                    let visit = visit
                     Task {
-                        do { _ = try await client.forget(id: undo.card) } catch { showError(PulseRefusal.message(for: error)) }
+                        do {
+                            _ = try await client.forget(id: undo.card)  // false: already gone
+                        } catch {
+                            guard appState.pulseDashboardID == dashboard else { return }
+                            showError(PulseRefusal.message(for: error))
+                            // Not taken back: the bar comes back so Undo can be tried again.
+                            if self.undo == nil, isOnScreen(in: visit) { self.undo = undo }
+                        }
                     }
                 } else if let card = page?.cards.first(where: { $0.id == undo.card }) {
                     switch undo.action {
@@ -2775,16 +2784,21 @@ struct PulseAskSheet: View {
         let visit = currentVisit()
         let text = trimmed
         let when = at
+        // The Pulse it was asked of: another one shown meanwhile drops the answer.
+        let dashboard = appState.pulseDashboardID
+        let client = client
         adding = true
         errorMessage = nil
         Task {
             defer { adding = false }
             do {
                 let id = try await client.ask(what: text, at: when)
+                guard appState.pulseDashboardID == dashboard else { return }
                 Haptics.success()
                 dismiss()
                 onAdded(id, when, visit)
             } catch {
+                guard appState.pulseDashboardID == dashboard else { return }
                 errorMessage = PulseRefusal.message(for: error)
             }
         }
