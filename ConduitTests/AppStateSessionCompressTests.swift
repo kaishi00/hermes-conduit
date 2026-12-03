@@ -363,6 +363,31 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertTrue(harness.appState.messages.last?.content.hasPrefix("⚠️ Compression failed:") == true)
     }
 
+    func testACompressionRunningElsewhereIsSaidAsInProgressNotFailed() async throws {
+        let recorder = SlashCallRecorder()
+        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            executeSlash: { _, _, _ in
+                recorder.recordSlashExec()
+                return .object(["type": .string("exec"), "output": .string("must not run")])
+            },
+            compressSession: { _, _, _ in
+                recorder.recordCompress(sessionID: "composer-origin", focusTopic: nil)
+                throw RpcError(code: 4009, message: "session busy — a /compress is running; run /compress when it finishes.")
+            }
+        ))
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/compress")
+        XCTAssertEqual(recorder.slashExecCount, 0)
+        XCTAssertEqual(
+            harness.appState.messages.last?.content,
+            "Compression is already in progress for this conversation."
+        )
+    }
+
     // MARK: - Response semantics
 
     func testPendingResultIsInformationalAndKeepsTranscript() async throws {
