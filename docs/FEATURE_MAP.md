@@ -4936,7 +4936,7 @@ lost, replaced by a fresh one
 | The room disbanded or left the list | not applicable | dropped, files deleted |
 | An empty chat Hermes lost, replaced by a fresh one | kept, in the fresh chat | not applicable |
 
-**Desktop app:** has it: a draft kept per chat, the 12 most recent, and given back when a send fails (desktop#63, `desktop/src/renderer/src/state/composerDrafts.ts`).
+**Desktop app:** has it: a draft kept per chat, the 12 most recent, and given back when a send fails (desktop#63, `desktop/src/renderer/src/state/composerDrafts.ts`), by its chat rather than the composer that sent it, so a composer closed or replaced meanwhile doesn't lose them (they follow any newer words already in that chat's field or kept draft); a dictation's words too (desktop#1116, issue desktop 1112, `DraftStore.show`/`giveBack`/`addWords`).
 
 **Code**
 - A draft's own chat (issues 2781, 2782): `Conduit/Services/AppState+PendingSend.swift` (composerDraftKeysAreSameChat, composerDraftOwner, composerDraftKey(_:isNotChatOf:), composerDraftOwningRow), `Conduit/Views/Components/ComposerDraftStore.swift` (owner(of:), returnDraft(from:toOwner:)), `Conduit/Views/Components/ComposerBar.swift` (saveDraft's owner, loadDraft), `Conduit/Models/SessionNesting.swift` (durableKey)
