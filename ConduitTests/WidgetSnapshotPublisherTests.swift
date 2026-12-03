@@ -115,6 +115,21 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
         XCTAssertEqual(reloadCount, 2)
     }
 
+    func testTheLastBotChatOfAHiddenBotIsNotOffered() {
+        func profile(_ name: String, hidden: Bool) -> BotProfile {
+            BotProfile(
+                name: name, botTitle: nil, displayName: "", profileDescription: "", model: nil, provider: nil,
+                hasAvatar: false, isPinned: false, isHiddenByMeta: hidden, appearanceColor: nil,
+                canonicalSession: nil, lastActive: nil
+            )
+        }
+        XCTAssertTrue(AppState.offersLastChat(botName: "atlas", roster: [profile("atlas", hidden: false), profile("nova", hidden: true)]))
+        XCTAssertTrue(AppState.offersLastChat(botName: "atlas", roster: []))
+        XCTAssertFalse(AppState.offersLastChat(botName: "atlas", roster: [profile("atlas", hidden: true)]))
+        // A chat that isn't a Bot Chat is always offered.
+        XCTAssertTrue(AppState.offersLastChat(botName: nil, roster: [profile("atlas", hidden: true)]))
+    }
+
     func testBotReferenceRoundTripPreservesOwnerAndEvidence() throws {
         let original = SessionReference(kind: .bot, scopeProfile: "Atlas", botName: "Atlas", botLabel: "Research", sessionID: "canonical", isUnverified: true)
 

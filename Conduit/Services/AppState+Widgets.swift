@@ -30,7 +30,8 @@ extension AppState {
         guard workspaceID.isValid else { return }
         let lastReference = chatResumeWidgetReference(for: activeProfile).flatMap { reference in
             let value = Self.widgetReference(from: reference)
-            return Self.isWidgetSafe(value) ? reference : nil
+            // A bot hidden since is neither the last chat nor a choice.
+            return Self.isWidgetSafe(value) && Self.offersLastChat(botName: reference.botName, roster: botRoster) ? reference : nil
         }
         var choices = activeProfileSessions.compactMap { session -> WidgetConversationChoice? in
             guard !session.isArchived,
@@ -256,6 +257,13 @@ extension AppState {
         let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
         do { try publisher.retainProfiles(profiles, dashboardID: dashboardID) }
         catch { /* Keep the previous valid cache if atomic replacement fails. */ }
+    }
+
+    /// The last chat is offered unless it's the Bot Chat of a bot hidden
+    /// since, as the roster's own choices skip a hidden bot.
+    static func offersLastChat(botName: String?, roster: [BotProfile]) -> Bool {
+        guard let botName else { return true }
+        return !roster.contains { $0.name == botName && $0.isHiddenByMeta }
     }
 
     func chatResumeWidgetReference(for profile: String) -> SessionReference? {
