@@ -1862,6 +1862,8 @@ struct ComposerBar: View {
                     .accessibilityHidden(true)
             }
         }
+        // /yolo can flip it with the composer on screen: ease, don't pop.
+        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatRuntimeState.yolo)
         .scaledFont(.footnote.weight(.semibold))
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         // The rest of the chip's width still opens the sheet.
