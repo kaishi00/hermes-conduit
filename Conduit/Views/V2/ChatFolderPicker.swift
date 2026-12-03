@@ -11,6 +11,8 @@ struct ChatFolderPicker: ViewModifier {
     @Binding var folderMoveFailure: String?
     /// A refusal that came while the sheet was up: shown once it's gone.
     @Binding var pendingFolderMoveFailure: String?
+    /// The chat a refusal on screen (or held for the closing sheet) is for.
+    @State private var failedChat: String?
 
     func body(content: Content) -> some View {
         content
@@ -25,7 +27,7 @@ struct ChatFolderPicker: ViewModifier {
                 let far = appState.farChat
                 ProjectFolderPickerSheet(rootPath: appState.chatWorkspaceFolder(far: far) ?? appState.projectFolderPickerRoot(far: far),
                                          profile: appState.workspaceProfile(far: far), far: far) { folder in
-                    guard let chat = folderPickerChat, chat == appState.activeSessionId else { return }
+                    guard let chat = folderPickerChat, isOnScreen(chat) else { return }
                     Task { await move(chat, to: folder) }
                 }
                 .foldAwareDetents([.medium, .large])
@@ -33,31 +35,41 @@ struct ChatFolderPicker: ViewModifier {
                 .environmentObject(appState)
             }
             .alert(AppLocalization.string("Couldn't do that", table: .chat), isPresented: Binding(
-                get: { folderMoveFailure != nil }, set: { if !$0 { folderMoveFailure = nil } }
+                get: { folderMoveFailure != nil }, set: { if !$0 { folderMoveFailure = nil; failedChat = nil } }
             )) {
-                Button(AppLocalization.string("OK"), role: .cancel) { folderMoveFailure = nil }
+                Button(AppLocalization.string("OK"), role: .cancel) { folderMoveFailure = nil; failedChat = nil }
             } message: {
                 Text(verbatim: folderMoveFailure ?? "")
             }
-            // Another chat came on screen (a notification, a link): the picker was the last one's.
-            .onChange(of: appState.activeSessionId) { _, open in
-                guard open != folderPickerChat else { return }
-                // A refusal held for the closing sheet was the last chat's.
-                pendingFolderMoveFailure = nil
-                if changesFolder { changesFolder = false }
+            // Another chat came on screen (a notification, a link): the picker,
+            // and a refusal shown or held for it, were the last one's. The same
+            // chat under a new runtime id keeps them.
+            .onChange(of: appState.activeSessionId) { _, _ in
+                if let chat = failedChat, !isOnScreen(chat) {
+                    pendingFolderMoveFailure = nil
+                    folderMoveFailure = nil
+                    failedChat = nil
+                }
+                if changesFolder, let chat = folderPickerChat, !isOnScreen(chat) { changesFolder = false }
             }
     }
 
     private func move(_ chat: String, to folder: String) async {
         // Another chat opened before the task ran: the pick was the earlier one's.
-        guard chat == appState.activeSessionId else { return }
+        guard isOnScreen(chat) else { return }
         switch await appState.moveChatOnScreenFolder(to: folder) {
         case .moved: Haptics.selection()
         case .failed(let message):
             // Its chat left the screen meanwhile: the alert would read as the new one's.
-            guard chat == appState.activeSessionId else { break }
+            guard isOnScreen(chat) else { break }
+            failedChat = chat
             if changesFolder || folderPickerChat != nil { pendingFolderMoveFailure = message } else { folderMoveFailure = message }
         case .superseded: break
         }
+    }
+
+    /// The chat is still the one on screen, under a rebound runtime id too.
+    private func isOnScreen(_ chat: String) -> Bool {
+        chat == appState.activeSessionId || appState.leftChatIsChatOnScreen(chat)
     }
 }
