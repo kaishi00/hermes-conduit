@@ -6494,8 +6494,8 @@ Rulings) · the Profiles sheet and Settings > Saved Dashboards during a
 switch (they say Connecting… until the socket is up, and the sheet closes
 then) · a connect the scene's going inactive interrupted (a Face ID
 prompt), finished on the next foreground: done, its bots read beside its
-sync too · the reconnect tail (not needed yet: it still reads the roster
-first, see Open gaps)
+sync too · a reconnect: done, its bots read beside its sync too (#3849),
+and its tail reads busy mode and the display settings
 
 **Desktop app:** has it: the connection's first reads (`desktop/src/main/connection.ts`).
 

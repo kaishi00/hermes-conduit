@@ -200,8 +200,10 @@ extension AppState {
             var resumesShownChat = false
             if savedChat == nil, purpose == .preserveCurrent,
                let preservedIdentity, let shownID = preservedIdentity.resumeTargetID,
-               !(deadResumeRowIDs[Self.deadResumeRowKey(dashboardID: dashboardID, profile: profile)] ?? [])
-                   .contains(where: { preservedIdentity.acceptedSessionIDs.contains($0) || $0 == shownID }) {
+               !conversationIsGone(
+                   sessionIDs: preservedIdentity.acceptedSessionIDs.union([shownID]),
+                   dashboardID: dashboardID, profile: profile
+               ) {
                 savedChat = (shownID, preservedIdentity)
                 resumesShownChat = true
             }
@@ -259,8 +261,10 @@ extension AppState {
                     noteConnectionStep("Chat resume before the chat list")
                     earlyResumeLogger.notice("Chat resume goes out before the chat list")
                 }
-                // Read below only as this resume's own answer: a resume that
-                // stops before asking leaves it as it is.
+                // Read below only as this resume's own answer, the open
+                // chat's included. Cleared before the resume's own fences:
+                // one that stops before asking shows no banner from an
+                // earlier answer either.
                 shownChat.reconciliationSessionWasNotFound = false
                 resumedBeforeList = await reconcile(
                     sessionId: savedChat.sessionID,
@@ -419,6 +423,9 @@ extension AppState {
             // beside the list, say a bot owns the chat resumed on the bots
             // kept from last time.
             if resumedBeforeList {
+                // The chat on screen was never a pick: neither the list nor
+                // the bots are asked whose chat it is.
+                if resumesShownChat { return .completed }
                 let stillCurrent = automaticChatResumeWorkIsCurrent(automaticWorkToken, syncOperationID: automaticOperationID)
                     && chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration)
                 if stillCurrent, let ids = resumedOnEarlyRosterIDs, !ids.isDisjoint(with: botOwnership.botOwnedIDs) {

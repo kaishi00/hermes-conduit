@@ -7216,6 +7216,36 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(harness.appState.chatSyncErrorMessage)
     }
 
+    /// An open chat this run already found gone from Hermes isn't asked
+    /// for beside the list: the list decides, as before.
+    func testAnOpenChatFoundGoneWaitsForTheList() async {
+        let catalogGate = ControlledSuspension()
+        let visible = session("stored-visible")
+        var openedSessionIDs: [String] = []
+        var operations = savedChatFirstOperations(
+            catalog: [visible, session("other")],
+            gate: catalogGate,
+            catalogLoads: {},
+            opened: { openedSessionIDs.append($0) }
+        )
+        operations.mintTicket = { _ in "refreshed-ticket" }
+        let harness = makeHarness(lifecycleOperations: operations)
+        harness.appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "saved-ticket")
+        harness.appState.sessions = [visible]
+        harness.appState.activeSessionId = visible.id
+        let key = "\(harness.appState.activeDashboardID?.uuidString ?? "-")|\(harness.appState.activeProfile)"
+        harness.appState.deadResumeRowIDs[key] = [visible.id]
+        let reconnecting = Task { @MainActor in
+            await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
+        }
+        await catalogGate.waitUntilSuspended()
+        for _ in 0..<200 { await Task.yield() }
+        XCTAssertEqual(openedSessionIDs, [], "nothing is resumed while the list is out")
+        catalogGate.resume()
+        await reconnecting.value
+        XCTAssertFalse(openedSessionIDs.contains(visible.id), "the gone chat isn't asked for again")
+    }
+
     /// The connection's bots, landing after the chat went out on the kept
     /// ones, say a bot owns it: the list decides again, and opens it as
     /// that bot's chat, on the bot's profile, as it does with the bots in
