@@ -160,6 +160,8 @@ enum PulseWidgetFeed {
     /// for the user to change first, which a widget can't).
     static func offersDoIt(_ card: [String: Any], access: PulseWidgetAccess) -> Bool {
         guard !asks(card) else { return false }
+        // A calendar entry's card with no named step is a reminder (notifier 0.226.0).
+        guard (card["look"] as? [String: Any])?["reminder"] as? Bool != true else { return false }
         let kind = card["kind"] as? String ?? ""
         let hasReminder = !((card["news"] as? String ?? "").isEmpty && (card["title"] as? String ?? "").isEmpty)
         let actionable = (kind == "followup" || kind == "noticed" && int(card["item_id"]) != nil)
