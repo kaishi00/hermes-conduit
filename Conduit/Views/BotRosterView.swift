@@ -568,20 +568,26 @@ struct BotRosterView: View {
         let items = appState.combinedBotsHomeItems(own: visibleBots)
         let mixed = items.containsOther
         let sections = appState.botCategorySections(items)
+        // In a combined group, VoiceOver's Move Earlier and Later arrange
+        // the group's one order, as on the mixed grid (#2637); the rows
+        // don't drag and Reorder Bots leaves the menus there.
+        let shown = mixed ? items.map(\.id) : []
         VStack(alignment: .leading, spacing: 0) {
             if let band = BotsHomePinnedBand.split(items, isPinned: { $0.bot.isPinned }) {
+                let pinnedIDs = band.pinned.map(\.id)
                 listLabel(AppLocalization.string("Pinned"))
-                ForEach(band.pinned) { listRow($0, mixed: mixed) }
+                ForEach(band.pinned) { listRow($0, mixed: mixed, shown: shown, among: pinnedIDs) }
                 if sections != nil, let restSections = appState.botCategorySections(band.rest) {
-                    categorizedRows(restSections, mixed: mixed)
+                    categorizedRows(restSections, mixed: mixed, shown: shown)
                 } else {
+                    let restIDs = band.rest.map(\.id)
                     listLabel(AppLocalization.string("All bots", table: .bots))
-                    ForEach(band.rest) { listRow($0, mixed: mixed) }
+                    ForEach(band.rest) { listRow($0, mixed: mixed, shown: shown, among: restIDs) }
                 }
             } else if let sections {
-                categorizedRows(sections, mixed: mixed)
+                categorizedRows(sections, mixed: mixed, shown: shown)
             } else {
-                ForEach(items) { listRow($0, mixed: mixed) }
+                ForEach(items) { listRow($0, mixed: mixed, shown: shown) }
             }
         }
         .padding(.top, 6)
@@ -627,13 +633,16 @@ struct BotRosterView: View {
     /// The list's category headings, each over its bots and the group chats
     /// filed under it, as the grid's.
     @ViewBuilder
-    private func categorizedRows(_ sections: [BotCategorySection<CombinedBotsHomeItem>], mixed: Bool) -> some View {
+    private func categorizedRows(
+        _ sections: [BotCategorySection<CombinedBotsHomeItem>], mixed: Bool, shown: [String] = []
+    ) -> some View {
         let names = sections.compactMap(\.name)
         ForEach(sections) { section in
             categoryHeading(section, names: names)
                 .padding(.horizontal, 6)
             if !isFolded(section) {
-                ForEach(section.items) { listRow($0, mixed: mixed) }
+                let among = section.items.map(\.id)
+                ForEach(section.items) { listRow($0, mixed: mixed, shown: shown, among: among) }
                 ForEach(filedRooms(section)) { room in
                     GroupRosterRow(room: room, actions: roomActions(room))
                 }
@@ -650,8 +659,15 @@ struct BotRosterView: View {
 
     /// One bot's row: this dashboard's with the portrait's menu, another
     /// combined dashboard's with Info and Category, as its portrait.
+    /// `shown`: the group's one order, which VoiceOver's Move Earlier and
+    /// Later arrange in a combined group (empty: no such actions, as while
+    /// the search narrows); `among`: the bots under the same heading.
     @ViewBuilder
-    private func listRow(_ item: CombinedBotsHomeItem, mixed: Bool) -> some View {
+    private func listRow(
+        _ item: CombinedBotsHomeItem, mixed: Bool, shown: [String] = [], among: [String]? = nil
+    ) -> some View {
+        let moveEarlier = shown.isEmpty ? nil : mixedStep(item.id, by: -1, shown: shown, among: among)
+        let moveLater = shown.isEmpty ? nil : mixedStep(item.id, by: 1, shown: shown, among: among)
         switch item.kind {
         case .own(let bot):
             BotsHomeItemRow(
@@ -667,7 +683,9 @@ struct BotRosterView: View {
                         appState.openBotChatFromHome(bot, zooms: openBeside == nil)
                     }
                 },
-                onOverview: { showOverview(bot) }
+                onOverview: { showOverview(bot) },
+                onMoveEarlier: moveEarlier,
+                onMoveLater: moveLater
             ) {
                 BotRosterMenu(
                     bot: bot,
@@ -701,7 +719,9 @@ struct BotRosterView: View {
                         appState.openCombinedBot(bot, in: section.dashboardID, zooms: openBeside == nil)
                     }
                 },
-                onOverview: overview
+                onOverview: overview,
+                onMoveEarlier: moveEarlier,
+                onMoveLater: moveLater
             ) {
                 Button(action: overview) {
                     Label(BotStatusPill.overviewTitle, systemImage: "info.circle")
@@ -2727,6 +2747,9 @@ private struct BotsHomeItemRow<Menu: View>: View {
     let dashboardBadge: UUID?
     let onTap: () -> Void
     let onOverview: () -> Void
+    /// VoiceOver's steps in a combined group's one order; nil elsewhere.
+    var onMoveEarlier: (() -> Void)?
+    var onMoveLater: (() -> Void)?
     @ViewBuilder let menu: () -> Menu
     @EnvironmentObject private var updates: V2ShownUpdates
     private var appState: AppState { updates.appState }
@@ -2793,6 +2816,12 @@ private struct BotsHomeItemRow<Menu: View>: View {
         .accessibilityActions {
             if case .needsYou = status, let wait = chatWait {
                 Button(AppLocalization.string("Needs you")) { appState.openNeedsYou(wait) }
+            }
+            if let onMoveEarlier {
+                Button(AppLocalization.string("Move Earlier"), action: onMoveEarlier)
+            }
+            if let onMoveLater {
+                Button(AppLocalization.string("Move Later"), action: onMoveLater)
             }
         }
         // Its work, read each time Bots Home shows, as its portrait's.

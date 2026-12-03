@@ -173,7 +173,7 @@ struct BotsHomeListRow<Face: View, Menu: View>: View {
                         Text(verbatim: name)
                             .scaledFont(.callout.weight(.semibold))
                             .foregroundStyle(.primary)
-                            .lineLimit(1)
+                            .lineLimit(2)
                         if isPinned {
                             Image(systemName: "pin.fill")
                                 .scaledFont(.caption2.weight(.bold))

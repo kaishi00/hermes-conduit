@@ -158,6 +158,8 @@ extension BotModeTests {
             BotsHomeListTime.label(now.addingTimeInterval(-secondsAgo), now: now, calendar: calendar, locale: locale)
         }
         XCTAssertEqual(label(20), AppLocalization.string("now"))
+        // DateComponentsFormatter's .abbreviated style in English is "14m"
+        // and "3h" (.short is "14 min"), as KanbanV2Tests' durations hold.
         XCTAssertEqual(label(14 * 60), "14m")
         XCTAssertEqual(label(3 * 3600), "3h")
         // Tuesday evening: yesterday, then a weekday, then the date.
