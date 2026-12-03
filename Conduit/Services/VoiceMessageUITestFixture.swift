@@ -197,7 +197,7 @@ struct VoiceMessageUITestFixtureModifier: ViewModifier {
         if VoiceMessageUITestFixture.isEnabled {
             content.overlay(alignment: .top) {
                 Text(verbatim: "Test transport: \(log.value)")
-                    .font(.caption2.monospaced())
+                    .scaledFont(.caption2.monospaced())
                     .lineLimit(3)
                     .padding(4)
                     .background(.yellow.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))
