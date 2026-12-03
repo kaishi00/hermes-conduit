@@ -119,6 +119,17 @@ def restamp_sdk_modules(directory: str, now_ns=None):
     return count, oldest
 
 
+def _in_restored_build(directory):
+    """True when a DerivedData above `directory` has Build/Intermediates.noindex,
+    so the build was restored and the module directory should have been there."""
+    parent = os.path.dirname(os.path.abspath(directory))
+    for _ in range(3):
+        if os.path.isdir(os.path.join(parent, "Build", "Intermediates.noindex")):
+            return True
+        parent = os.path.dirname(parent)
+    return False
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo-root", default=".")
@@ -133,15 +144,14 @@ def main(argv=None) -> int:
     for directory in args.sdk_modules:
         if os.path.isdir(directory):
             modules, oldest = restamp_sdk_modules(directory)
-            was = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(oldest / 1e9)) if oldest else "-"
+            was = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(oldest / 1e9)) if oldest is not None else "-"
             print(f"ci-normalize-mtimes: stamped {modules} cached module files in {os.path.basename(directory)}"
                   f" with the current time (oldest was {was})")
-        elif os.path.basename(directory) == "SDKExplicitPrecompiledModules" and os.path.isdir(
-                os.path.join(os.path.dirname(directory), "Build", "Intermediates.noindex")):
-            # A restored build without the SDK module directory: if Xcode moved
-            # it, every SDK module rebuilds again, so say so.
+        elif _in_restored_build(directory):
+            # A restored build without one of the module directories: if Xcode
+            # moved it, those cached modules rebuild in every target, so say so.
             print(f"::warning::no {directory} in the restored build to stamp; "
-                  "if Xcode moved it, cached SDK modules rebuild in every target")
+                  "if Xcode moved it, its cached modules rebuild in every target")
     return 0
 
 

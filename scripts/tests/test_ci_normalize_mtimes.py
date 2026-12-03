@@ -119,6 +119,19 @@ class SdkModulesTests(unittest.TestCase):
                 mtimes.main(["--repo-root", str(repo), "--sdk-modules", str(dd / "SDKExplicitPrecompiledModules")])
             self.assertIn("::warning::no ", out.getvalue())
 
+    def test_a_restored_build_without_the_package_modules_warns(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q")
+            inter = Path(tmp) / "dd" / "Build" / "Intermediates.noindex"
+            inter.mkdir(parents=True)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                mtimes.main(["--repo-root", str(repo),
+                             "--sdk-modules", str(inter / "SwiftExplicitPrecompiledModules")])
+            self.assertIn("::warning::no ", out.getvalue())
+
     def test_a_missing_directory_is_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
