@@ -5124,6 +5124,16 @@ final class HermesClient: ObservableObject {
         return result.objectValue?["value"]?.stringValue?.lowercased()
     }
 
+    /// The approval mode in force for the chat's profile (`config.get
+    /// approvals.mode`), for a write whose answer was lost.
+    func approvalMode(_ sessionId: String) async throws -> String? {
+        let result = try await rpc("config.get", params: [
+            "key": "approvals.mode",
+            "session_id": sessionId
+        ])
+        return result.objectValue?["value"]?.stringValue?.lowercased()
+    }
+
     func contextBreakdown(_ sessionId: String) async throws -> ContextBreakdown {
         let result = try await rpc("session.context_breakdown", params: [
             "session_id": sessionId

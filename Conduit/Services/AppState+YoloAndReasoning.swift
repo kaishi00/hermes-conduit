@@ -181,6 +181,12 @@ extension AppState {
             adoptApprovalMode(applied ?? mode.rawValue)
             return nil
         } catch {
+            // Hermes may have taken it before the answer was lost: the chat
+            // shows the mode in force, not the one it had.
+            if let inForce = try? await client.approvalMode(sessionId),
+               client === self.client, activeSessionId == sessionId {
+                adoptApprovalMode(inForce)
+            }
             guard activeSessionId == sessionId else { return nil }
             return AppLocalization.string("Unable to change the approval mode: \(UserFacingError.message(for: error))")
         }
