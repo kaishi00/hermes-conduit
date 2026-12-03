@@ -184,9 +184,7 @@ extension AppState {
             source: .resume
         )
         let ids = Set(saved.sessionIDs).union([resumed.sessionId, stored, key])
-        let state = ChatState()
-        state.messages = resumed.messages
-        state.turnState = resumed.snapshot.running == true ? .running : .idle
+        let state = followedChatState(from: resumed)
         let chat = BackgroundChat(
             sessionIDs: ids,
             durableSessionID: stored,

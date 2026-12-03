@@ -142,9 +142,7 @@ extension AppState {
             source: .resume
         )
         let ids: Set<String> = [target, resumed.sessionId, stored]
-        let state = ChatState()
-        state.messages = resumed.messages
-        state.turnState = resumed.snapshot.running == true ? .running : .idle
+        let state = followedChatState(from: resumed)
         let chat = BackgroundChat(
             sessionIDs: ids,
             durableSessionID: stored,
@@ -221,8 +219,13 @@ extension AppState {
             let compact = try await openChatResumeSession(target, using: client, compact: true, profile: scope)
             let history = await persistedTranscriptOutcome(sessionId: target, profile: profile, using: dashboardTicketBridge)
             if case .unavailable = history { return compact }
+            // The page may answer by the stored id, which the catalog may
+            // not list for a workstream it hides.
             guard case .hydrated(let persisted) = history,
                   transcriptMatchesSession(persisted, requestedSessionId: target, resumedSessionId: compact.sessionId)
+                    || compact.storedSessionId.map({
+                        transcriptMatchesSession(persisted, requestedSessionId: target, resumedSessionId: $0)
+                    }) == true
             else { throw refusal }
             return SessionResumeResult(
                 sessionId: compact.sessionId,
@@ -231,5 +234,19 @@ extension AppState {
                 snapshot: compact.snapshot
             )
         }
+    }
+
+    /// A followed copy's own state from its resume: its rows, its turn, and
+    /// the words of a reply still being written, so its next deltas carry
+    /// on from them as the open chat's do (reconcile's live projection).
+    func followedChatState(from resumed: SessionResumeResult) -> ChatState {
+        let state = ChatState()
+        state.messages = resumed.messages
+        state.turnState = resumed.snapshot.running == true ? .running : .idle
+        if resumed.snapshot.hasLiveProjection {
+            state.streamingBuffer = Self.unpersistedInflightAssistantText(
+                resumed.snapshot.inflightAssistantText, after: resumed.messages)
+        }
+        return state
     }
 }

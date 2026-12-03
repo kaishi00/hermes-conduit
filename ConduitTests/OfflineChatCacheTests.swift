@@ -4928,6 +4928,20 @@ final class OfflineChatCacheTests: XCTestCase {
         state.closeWorkBeside()
     }
 
+    /// A followed copy resumed mid-reply starts from the words already
+    /// written, so its next deltas carry on from them.
+    func testAFollowedCopyResumedMidReplyKeepsTheWordsSoFar() {
+        let (state, _, _) = makeAppState()
+        let live = SessionResumeResult(
+            sessionId: "rt-w1", messages: [ChatMessage(id: "u1", role: .user, content: "Go", timestamp: "1")],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)], inflight: .object(["assistant": .string("Hello")])))
+        let copy = state.followedChatState(from: live)
+        XCTAssertEqual(copy.turnState, .running)
+        XCTAssertEqual(copy.streamingBuffer, "Hello")
+        let idle = SessionResumeResult(sessionId: "rt-w1", messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
+        XCTAssertEqual(state.followedChatState(from: idle).streamingBuffer, "")
+    }
+
     /// The Work panel's waiting line follows its bot's work list: answered
     /// or gone from the list, the workstream waits on nothing.
     func testTheWorkPanelsWaitingLineFollowsTheWorkList() throws {
