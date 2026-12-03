@@ -247,6 +247,8 @@ final class ImageGalleryViewController: UIViewController {
     /// The pictures small along the bottom, the one shown ringed; a tap
     /// shows it (desktop issue 1161). Only for more than one picture.
     private lazy var strip = ImageGalleryThumbnails.strip()
+    /// Whether this viewer has a strip; asking `strip` itself would make one.
+    private var hasStrip: Bool { ImageGallery.showsStrip(count: items.count) }
     private let bottomShade = CAGradientLayer()
     private let bottomShadeView = UIView()
     /// The grid of every picture over the viewer, while it shows.
@@ -329,7 +331,7 @@ final class ImageGalleryViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
-        if strip.superview != nil { strip.layoutIfNeeded() }
+        if hasStrip { strip.layoutIfNeeded() }
         markInStrip(index, animated: false)
         if opensOnGrid, !openedGrid {
             openedGrid = true
@@ -470,7 +472,7 @@ final class ImageGalleryViewController: UIViewController {
 
     /// Rings the picture shown in the strip and brings it into view.
     private func markInStrip(_ index: Int, animated: Bool) {
-        guard strip.superview != nil, items.indices.contains(index) else { return }
+        guard hasStrip, strip.superview != nil, items.indices.contains(index) else { return }
         for cell in strip.visibleCells.compactMap({ $0 as? ImageGalleryThumbnailCell }) {
             cell.isCurrent = cell.index == index
         }
@@ -553,11 +555,11 @@ final class ImageGalleryViewController: UIViewController {
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) {
             self.topBar.alpha = hidden ? 0 : 1
             // A single picture's viewer has no strip: don't make one just to hide it.
-            if self.strip.superview != nil { self.strip.alpha = hidden ? 0 : 1 }
+            if self.hasStrip { self.strip.alpha = hidden ? 0 : 1 }
             self.bottomShadeView.alpha = hidden ? 0 : 1
             self.setNeedsStatusBarAppearanceUpdate()
         }
-        if strip.superview != nil { strip.isUserInteractionEnabled = !hidden }
+        if hasStrip { strip.isUserInteractionEnabled = !hidden }
         setNeedsUpdateOfHomeIndicatorAutoHidden()
     }
 
@@ -794,7 +796,7 @@ extension ImageGalleryViewController: UIGestureRecognizerDelegate {
         // hides the bar, and a drag there never closes the viewer.
         guard let touched = touch.view else { return true }
         if let grid, touched.isDescendant(of: grid.view) { return false }
-        return !(strip.superview != nil && touched.isDescendant(of: strip))
+        return !(hasStrip && strip.superview != nil && touched.isDescendant(of: strip))
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
