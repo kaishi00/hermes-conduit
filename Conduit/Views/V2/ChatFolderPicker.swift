@@ -39,6 +39,10 @@ struct ChatFolderPicker: ViewModifier {
             } message: {
                 Text(verbatim: folderMoveFailure ?? "")
             }
+            // Another chat came on screen (a notification, a link): the picker was the last one's.
+            .onChange(of: appState.activeSessionId) { _, open in
+                if changesFolder, open != folderPickerChat { changesFolder = false }
+            }
     }
 
     private func move(_ chat: String, to folder: String) async {

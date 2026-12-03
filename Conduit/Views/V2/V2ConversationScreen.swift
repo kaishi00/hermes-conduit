@@ -290,6 +290,16 @@ struct V2ConversationScreen: View {
         }
     }
 
+    /// A sheet or prompt covers the chat: its notifications wait (issue 2064).
+    /// Out of the body, whose modifier chain is near the type-checker's limit.
+    private var sheetCoversChat: Bool {
+        if screenTarget != nil || artifactSessionIDs != nil || chatTitlePendingRename != nil { return true }
+        if chatTitlePendingDeletion != nil || editedBot != nil || changesFolder { return true }
+        if workPanelOpen && !fitsSidePanel && workProfile != nil { return true }
+        if showsRoomSettings || showsRoomInfo || confirmsRoomDisband { return true }
+        return roomCopyPendingDelete != nil || choosesRoomPicture != nil
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             chatColumn
@@ -461,20 +471,12 @@ struct V2ConversationScreen: View {
         // The bot's overview and Edit Bot cover the chat too, and a room's
         // settings, info, picture picker and disband prompt cover the room
         // (issue 2064).
-        .onChange(of: screenTarget != nil || artifactSessionIDs != nil || chatTitlePendingRename != nil
-                  || chatTitlePendingDeletion != nil || editedBot != nil || changesFolder
-                  || (workPanelOpen && !fitsSidePanel && workProfile != nil)
-                  || showsRoomSettings || showsRoomInfo || confirmsRoomDisband || roomCopyPendingDelete != nil
-                  || choosesRoomPicture != nil) { _, covered in
+        .onChange(of: sheetCoversChat) { _, covered in
             appState.chatCoveredBySheet = covered
             // What came in under the sheet is read once it closes (#1579).
             if !covered { appState.clearShownChatNotifications() }
         }
         .onDisappear { appState.chatCoveredBySheet = false }
-        // Another chat came on screen (a notification, a link): the picker was the last one's.
-        .onChange(of: appState.activeSessionId) { _, open in
-            if changesFolder, open != folderPickerChat { changesFolder = false }
-        }
         .sheet(isPresented: Binding(
             // The chat open before's Work closes under a Bot Chat on its way.
             get: { workPanelOpen && !fitsSidePanel && workProfile != nil && appState.botChatComingOverAnother == nil },
