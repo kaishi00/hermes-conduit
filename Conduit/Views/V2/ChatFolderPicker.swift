@@ -41,7 +41,10 @@ struct ChatFolderPicker: ViewModifier {
             }
             // Another chat came on screen (a notification, a link): the picker was the last one's.
             .onChange(of: appState.activeSessionId) { _, open in
-                if changesFolder, open != folderPickerChat { changesFolder = false }
+                guard open != folderPickerChat else { return }
+                // A refusal held for the closing sheet was the last chat's.
+                pendingFolderMoveFailure = nil
+                if changesFolder { changesFolder = false }
             }
     }
 
