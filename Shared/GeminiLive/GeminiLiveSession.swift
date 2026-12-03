@@ -595,7 +595,7 @@ final class GeminiLiveSession {
 
     /// Thinking refuses function response scheduling.
     private func withoutSchedulingIfThinking(_ message: LiveVoiceClientMessage) -> LiveVoiceClientMessage {
-        guard connectionThinks, case .toolResponse(let id, let name, let result, .some) = message else { return message }
+        guard connectionThinks, case .toolResponse(let id, let name, let result, .some(_)) = message else { return message }
         return .toolResponse(id: id, name: name, result: result, scheduling: nil)
     }
 
