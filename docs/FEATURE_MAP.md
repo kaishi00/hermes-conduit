@@ -5083,9 +5083,12 @@ the notifier's route, capability, CHANGELOG and contract notes (done,
 notifier #868) · Settings > Usage (not needed: the profile over a period,
 unchanged; its estimates caption still holds) · group rooms, voice modes,
 the Watch and CarPlay (not needed: no context ring or chat list menu) ·
-README's "context meter" (done)
+README's "context meter" (done) · the composer's "Compressing…" line, a
+second `/compress` answered, and the ring read again after a compression
+(done, phone and desktop#1200) · the notifier (not needed: Hermes' own
+call, status edges and breakdown carry it)
 
-**Desktop app:** has it: the Context panel with tokens, cost and Compress Now (`desktop/src/renderer/src/components/ContextPanel.tsx`, desktop#20); Compress Now, `/compress`, `/compact` and a Bot Chat's `/new` go to Hermes' compression route as the phone's do, a `compress` mutation on the Webapp, which refuses them through `slash.exec`, and `session.compress` on the older gateway (`desktop/src/renderer/src/state/compress.ts`, desktop#873, desktop#875).
+**Desktop app:** has it: the Context panel with tokens, cost and Compress Now (`desktop/src/renderer/src/components/ContextPanel.tsx`, desktop#20); Compress Now, `/compress`, `/compact` and a Bot Chat's `/new` go to Hermes' compression route as the phone's do, a `compress` mutation on the Webapp, which refuses them through `slash.exec`, and `session.compress` on the older gateway (`desktop/src/renderer/src/state/compress.ts`, desktop#873, desktop#875); the composer says Compressing… while it runs (its call, then a `pending` answer or Hermes' `compacting` status until `compacted`), another `/compress` meanwhile is answered rather than sent, Compress Now waits, and the ring reads the breakdown again after, and moves with `session.info`'s usage (`desktop/src/renderer/src/state/compress.ts`, `desktop/src/renderer/src/components/Composer.tsx`, desktop#1200).
 
 **Code**
 - Reads: `Conduit/Models/SessionUsage.swift` (route, CostStatus, SessionUsageReadout and its notFound), `Conduit/Services/AppState+Usage.swift` (loadOpenChatUsage and openChatUsageSessionID, loadSessionUsage and its stillAsked fence)
@@ -5102,11 +5105,12 @@ README's "context meter" (done)
 - Both faces ask for the id Hermes stores the chat under, which the plugin reads by: a listed row's `storedSessionId ?? id`; the open chat's runtime-to-durable binding, then a Bot Chat's registry row, then the row that owns the id. An id two rows carry is neither's and isn't asked about, the card saying it can't be told apart rather than that it failed (#2757, #2751 review); a chat not listed yet is asked by its open id (issue 2739, #2751).
 - A read's answer and its failure share one fence, the connection it went out on (the dashboard on screen's owner, or a kept connection's bridge and keptAt): what a dashboard left says, good or bad, isn't shown. Usage Details goes down with the Model and Context sheets when another chat takes the screen, on a dashboard switch and on a widget launch (issue 2740, #2751).
 - Compress Now is the typed `/compress` exactly, closing the sheet so the chat's progress shows; it's off while the chat compresses, while a reply runs (Hermes refuses one mid-turn) and while the composer can't act.
+- While a chat compresses the composer says "Compressing…", and a second `/compress` there is answered "Compression is already in progress for this conversation." rather than sent; Hermes' own busy refusal for one running elsewhere ("a /compress is running") reads the same, never as a failure. Once it ends the ring reads the window again, since no reply has ticked it (Eric, 2026-12-03: desktop showed nothing, then a raw refusal, and a stale ring).
 
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-22, #3075 (a chat opened in place from another combined dashboard shows and reads its own context use and its tokens-and-cost card on its runtime, and Compress Now runs there); 2026-11-18, #2757 (#2751 review: a shared id's card says why instead of "Couldn't load", the Bot Chat's id trimmed through canonicalSessionID); 2026-11-18, #2751 (issues 2739 and 2740: the open chat's card asks for its stored id, a read's failure fenced like its answer, Usage Details taken down with the chat it covered; the notifier route needed no change, it reads by the stored id); 2026-11-18, #2704 (added in #2703: issue 2699).
+**Checked:** 2026-12-03, #3846 (Eric's desktop report: Desktop's Compressing… line, second `/compress` answered and ring read again, desktop#1200; the phone words Hermes' busy refusal as already running and reads the ring again after a compression; notifier, rooms, voice, Watch and CarPlay not needed); 2026-11-22, #3075 (a chat opened in place from another combined dashboard shows and reads its own context use and its tokens-and-cost card on its runtime, and Compress Now runs there); 2026-11-18, #2757 (#2751 review: a shared id's card says why instead of "Couldn't load", the Bot Chat's id trimmed through canonicalSessionID); 2026-11-18, #2751 (issues 2739 and 2740: the open chat's card asks for its stored id, a read's failure fenced like its answer, Usage Details taken down with the chat it covered; the notifier route needed no change, it reads by the stored id); 2026-11-18, #2704 (added in #2703: issue 2699).
 
 ## Context ring before the first message
 
