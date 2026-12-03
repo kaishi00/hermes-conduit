@@ -190,6 +190,21 @@ extension AppState {
                 readsNewestFirst = false
                 noteConnectionStep("Newest chat from the list kept from last time")
             }
+            // The chat on screen needs no list to say which chat to open: on
+            // a reconnect or a refresh that keeps it (`.preserveCurrent`) its
+            // resume goes out beside the list read too, by the identity
+            // captured above, the one the list's omission would fall back
+            // to. Before, every return to the app after the socket had gone
+            // held the chat for the list (0.6 to 1 s on a LAN, measured
+            // 2026-12-03). One this run found gone is left to the list.
+            var resumesShownChat = false
+            if savedChat == nil, purpose == .preserveCurrent,
+               let preservedIdentity, let shownID = preservedIdentity.resumeTargetID,
+               !(deadResumeRowIDs[Self.deadResumeRowKey(dashboardID: dashboardID, profile: profile)] ?? [])
+                   .contains(where: { preservedIdentity.acceptedSessionIDs.contains($0) || $0 == shownID }) {
+                savedChat = (shownID, preservedIdentity)
+                resumesShownChat = true
+            }
             let catalogReadFailed = CatalogReadFailure()
             async let catalogRead = profileCatalogNotingFailure(using: client, failure: catalogReadFailed)
             // The list read goes out first; one that has already failed
@@ -228,15 +243,22 @@ extension AppState {
                chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration),
                profile == activeProfile, dashboardID == activeDashboardID,
                self.client === client {
-                chatResumeRestorationRequest = nil
-                chatResumeCoordinator.prepareDirectTarget(
-                    sessionID: savedChat.sessionID,
-                    profile: profile,
-                    purpose: purpose,
-                    owner: automaticOperationID
-                )
-                noteConnectionStep("Chat resume before the chat list")
-                earlyResumeLogger.notice("Chat resume goes out before the chat list")
+                if resumesShownChat {
+                    // The chat on screen stays the destination, as when the
+                    // list omits it: nothing to pick, so no direct target.
+                    noteConnectionStep("Open chat's resume beside the chat list")
+                    earlyResumeLogger.notice("The open chat's resume goes out beside the chat list")
+                } else {
+                    chatResumeRestorationRequest = nil
+                    chatResumeCoordinator.prepareDirectTarget(
+                        sessionID: savedChat.sessionID,
+                        profile: profile,
+                        purpose: purpose,
+                        owner: automaticOperationID
+                    )
+                    noteConnectionStep("Chat resume before the chat list")
+                    earlyResumeLogger.notice("Chat resume goes out before the chat list")
+                }
                 // Read below only as this resume's own answer: a resume that
                 // stops before asking leaves it as it is.
                 shownChat.reconciliationSessionWasNotFound = false
@@ -251,11 +273,17 @@ extension AppState {
                     requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
                     historySourceUnavailable: historySourceUnavailable
                 )
-                if !resumedBeforeList, shownChat.reconciliationSessionWasNotFound {
-                    refusedBeforeList = savedChat.sessionID
-                }
-                if resumedBeforeList, earlyRoster != nil {
-                    resumedOnEarlyRosterIDs = savedChat.identity.acceptedSessionIDs.union([savedChat.sessionID])
+                // The open chat's resume that failed leaves the list to try
+                // its own row, as before: the row may name a runtime the
+                // captured identity didn't. And its bots are never asked
+                // whose chat it is: it is the one on screen either way.
+                if !resumesShownChat {
+                    if !resumedBeforeList, shownChat.reconciliationSessionWasNotFound {
+                        refusedBeforeList = savedChat.sessionID
+                    }
+                    if resumedBeforeList, earlyRoster != nil {
+                        resumedOnEarlyRosterIDs = savedChat.identity.acceptedSessionIDs.union([savedChat.sessionID])
+                    }
                 }
             }
             if let botEvidence, !botEvidenceLanded { await botEvidence() }
