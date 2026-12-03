@@ -39,16 +39,16 @@ KIND = r"(?:class|struct|enum|protocol|actor|typealias|func|let|var)"
 DECL = re.compile(r"^" + ATTRS + r"(" + MODS + r")" + KIND + r"\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 # A top-level extension, its type, and whether it adds conformances.
 EXT = re.compile(
-    r"^" + ATTRS + r"(?:(?:public|internal|fileprivate|private)\s+)?"
+    r"^" + ATTRS + r"((?:public|internal|fileprivate|private)\s+)?"
     r"extension\s+([A-Za-z_][A-Za-z0-9_.]*)([^{]*)\{",
     re.M,
 )
-# A member an extension adds directly, or an init's first label.
+# A member an extension adds directly, or an init (its first label or `)`).
 MEMBER = re.compile(r"^[ \t]*" + ATTRS + r"(" + MODS + r")" + r"(?:(?:func|let|var|case|class|struct|enum|typealias)\s+([A-Za-z_][A-Za-z0-9_]*)|init\??\s*\(\s*([A-Za-z_][A-Za-z0-9_]*|\)))", re.M)
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
-TRIPLE = re.compile(r'"""(?:\\.|[^\\])*?"""', re.S)
-STRING = re.compile(r'"(?:\\.|[^"\\\n])*"')
+# Strings and comments in one pass: whichever starts first wins, so a URL's
+# // stays in its string and a quote inside a comment stays in the comment.
+NOISE = re.compile(r'"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.S)
 
 
 def private(mods):
@@ -82,8 +82,7 @@ def direct_members(code, open_brace):
 
 def strip(text):
     """Code without comments or string contents, so neither adds a name or a brace."""
-    # Strings before comments: a URL's // must not hide the rest of its line.
-    return COMMENT.sub(" ", STRING.sub('""', TRIPLE.sub('""', text)))
+    return NOISE.sub(lambda m: '""' if m.group(0).startswith('"') else " ", text)
 
 
 def scan(repo_root):
@@ -105,14 +104,16 @@ def scan(repo_root):
             provides = set()
             conforms = set()
             for m in EXT.finditer(code):
-                base = m.group(1).split(".")[0]
+                access, base = m.group(1) or "", m.group(2).split(".")[0]
                 extends.add(base)
-                if ":" in m.group(2):
+                if ":" in m.group(3):
                     conforms.add(base)
                 for mods, member, label in MEMBER.findall(direct_members(code, m.end() - 1)):
-                    if not private(mods) and (member or label):
-                        # A label-less init() is called by the type's name.
-                        provides.add((base, base if label == ")" else member or label))
+                    # A private extension's members are private too, whatever they say.
+                    if private(mods) or private(access) or not (member or label):
+                        continue
+                    # An init is called by the type's name, whatever its labels.
+                    provides.add((base, base if label else member))
             files[rel] = {
                 "declares": {n for mods, n in DECL.findall(code) if not private(mods)},
                 "extends": extends,
