@@ -597,7 +597,9 @@ struct BotCapabilities: Equatable, Codable {
         if sections.contains("toolsets") {
             lists.toolsets = edited.toolsets
             // Only every toolset on, unpinned, went out as none (configureParams).
-            lists.toolsetsPinned = toolsetsPinned == true || edited.toolsets.contains { !$0.enabled }
+            // The pin the save was decided from is `edited`'s: another client may
+            // have changed the kept details' meanwhile.
+            lists.toolsetsPinned = edited.toolsetsPinned == true || edited.toolsets.contains { !$0.enabled }
         }
         if sections.contains("mcp_servers") { lists.mcpServers = edited.mcpServers }
         return lists
