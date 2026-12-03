@@ -184,8 +184,7 @@ struct ProviderQuotaLine: View {
     }
 
     static func tint(_ summary: ProviderQuotaSummary) -> Color {
-        guard !summary.isLimited, let left = summary.left else { return .red }
-        return left < 0.2 ? .orange : .secondary
+        summary.alert?.tint ?? .secondary
     }
 
     /// The time alone today, with the weekday within the week, else the date.
@@ -200,4 +199,9 @@ struct ProviderQuotaLine: View {
         }
         return date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
     }
+}
+
+extension ProviderQuotaSummary.Alert {
+    /// The quota line's colour and the context ring's dot (issue 3847).
+    var tint: Color { self == .out ? .red : .orange }
 }

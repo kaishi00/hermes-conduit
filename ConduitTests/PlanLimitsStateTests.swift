@@ -1,0 +1,58 @@
+import XCTest
+@testable import Conduit
+
+/// Issue 3847: the context ring's dot and the Context sheet's Plan limits
+/// show only the quota read for the chat on screen's dashboard and profile,
+/// as the Plan limits widget keeps its read for the one it was made for.
+@MainActor
+final class PlanLimitsStateTests: XCTestCase {
+    private func makeAppState() -> AppState {
+        AppState(
+            defaults: makeScratchDefaults("PlanLimitsStateTests"),
+            loadSavedConnection: false,
+            chatResumeLifecycleOperations: .live
+        )
+    }
+
+    private let quotas = ProviderQuota.list(from: ["providers": [
+        ["slug": "openai-codex", "name": "OpenAI Codex", "usage": ["windows": [["label": "Session", "used_percent": 28] as [String: Any]]]] as [String: Any],
+        ["slug": "anthropic", "name": "Anthropic", "usage": ["windows": [["label": "Session", "used_percent": 84] as [String: Any]]]] as [String: Any],
+    ] as [[String: Any]]])
+
+    func testTheRingAndTheSheetShowOnlyTheReadForTheChatsDashboardAndProfile() {
+        let appState = makeAppState()
+        appState.updateChatRuntimeState { $0.provider = "anthropic" }
+        appState.planLimits = PlanLimitsRead(dashboardID: appState.activeDashboardID, profile: appState.activeProfile, quotas: quotas, askedAt: Date())
+
+        XCTAssertEqual(appState.planLimitsOnScreen.inUse?.slug, "anthropic")
+        XCTAssertEqual(appState.planLimitsOnScreen.others.map(\.slug), ["openai-codex"])
+        XCTAssertEqual(appState.planAlertOnScreen?.alert, .low)
+        XCTAssertTrue(appState.planAlertOnScreen?.text.hasPrefix("Anthropic: ") == true)
+        XCTAssertEqual(ComposerInputs(appState).planAlert, appState.planAlertOnScreen, "the composer redraws when the dot changes")
+
+        // Another profile's read never shows under this one.
+        appState.planLimits = PlanLimitsRead(dashboardID: appState.activeDashboardID, profile: appState.activeProfile + "-other", quotas: quotas, askedAt: Date())
+        XCTAssertNil(appState.planLimitsOnScreen.inUse)
+        XCTAssertTrue(appState.planLimitsOnScreen.others.isEmpty)
+        XCTAssertNil(appState.planAlertOnScreen)
+
+        // Nor another dashboard's.
+        appState.planLimits = PlanLimitsRead(dashboardID: UUID(), profile: appState.activeProfile, quotas: quotas, askedAt: Date())
+        XCTAssertNil(appState.planAlertOnScreen)
+    }
+
+    func testAnAnswerForAnotherProfileDoesntReplaceTheOneShown() {
+        let appState = makeAppState()
+        appState.updateChatRuntimeState { $0.provider = "anthropic" }
+        appState.notePlanLimitsAnswer(quotas, dashboardID: appState.activeDashboardID, profile: appState.activeProfile)
+        XCTAssertEqual(appState.planLimitsOnScreen.inUse?.slug, "anthropic")
+
+        appState.notePlanLimitsAnswer([], dashboardID: appState.activeDashboardID, profile: appState.activeProfile + "-other")
+        XCTAssertEqual(appState.planLimitsOnScreen.inUse?.slug, "anthropic", "a read that lands after a profile switch is dropped")
+    }
+
+    func testTheSheetReadsSoonerThanTheRing() {
+        XCTAssertLessThan(AppState.planLimitsSheetMaxAge, AppState.planLimitsRingMaxAge)
+        XCTAssertEqual(AppState.planLimitsRingMaxAge, 300)
+    }
+}

@@ -51,10 +51,11 @@ extension AppState {
         ProviderQuota.planLimits(planLimitsQuotasOnScreen, provider: chatRuntimeState.provider)
     }
 
-    /// The ring's dot, with the line it stands for.
-    var planAlertOnScreen: (alert: ProviderQuotaSummary.Alert, text: String)? {
+    /// The ring's dot, with the line it stands for. ComposerInputs reads
+    /// it, so an answer landing redraws the ring.
+    var planAlertOnScreen: PlanAlertShown? {
         guard let inUse = planLimitsOnScreen.inUse, let summary = inUse.summary, let alert = summary.alert else { return nil }
-        return (alert, "\(inUse.title): \(ProviderQuotaLine.text(summary))")
+        return PlanAlertShown(alert: alert, text: "\(inUse.title): \(ProviderQuotaLine.text(summary))")
     }
 
     /// Reads the chat on screen's quota unless it was asked for within
@@ -92,6 +93,12 @@ extension AppState {
         guard dashboardID == activeDashboardID, profile == activeProfile else { return }
         planLimits = PlanLimitsRead(dashboardID: dashboardID, profile: profile, quotas: quotas, askedAt: Date())
     }
+}
+
+/// The ring's dot and the line it stands for ("Anthropic: 16% left · resets 6:40 PM").
+struct PlanAlertShown: Equatable {
+    let alert: ProviderQuotaSummary.Alert
+    let text: String
 }
 
 /// What the composer reads the ring's plan limits again on.

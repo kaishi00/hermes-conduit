@@ -765,13 +765,14 @@ struct ComposerBar: View {
         // A session resume can complete before the gateway has refreshed its
         // context accounting. Recheck once the active composer is on screen,
         // rather than making the user open the context sheet to populate it.
-        // The ring's plan-limits dot reads on the chat's open, a model change
+        // The ring's plan-limits dot reads on the chat's open, a provider change
         // and a reply's start and end, at its own slower pace (issue 3847).
         .task(id: PlanLimitsReadKey(
             sessionID: updates.inputs.activeSessionId,
-            provider: appState.chatRuntimeState.provider,
-            running: appState.turnState.isRunning,
-            connected: appState.isConnected
+            provider: updates.inputs.runtime.provider,
+            running: updates.inputs.turnState.isRunning,
+            // The chat's own connection: a far chat's kept one coming back reads again.
+            connected: updates.inputs.isConnected
         )) {
             await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge)
         }
@@ -1260,7 +1261,7 @@ struct ComposerBar: View {
                     Haptics.selection()
                     appState.showContextSheet = true
                 } label: {
-                    ContextRingView(percent: appState.chatRuntimeState.contextPercent, planAlert: appState.planAlertOnScreen?.alert)
+                    ContextRingView(percent: appState.chatRuntimeState.contextPercent, planAlert: updates.inputs.planAlert?.alert)
                         .frame(width: Self.controlSize, height: Self.controlSize)
                         .contentShape(Self.controlHitShape)
                 }
@@ -1273,7 +1274,7 @@ struct ComposerBar: View {
                 }
                 .accessibilityLabel("Context usage, \(Int(appState.chatRuntimeState.contextPercent.rounded())) percent")
                 // The ring's dot says which provider is low and how low (issue 3847).
-                .accessibilityValue(Text(verbatim: appState.planAlertOnScreen?.text ?? ""))
+                .accessibilityValue(Text(verbatim: updates.inputs.planAlert?.text ?? ""))
 
                 if appState.activeAgents > 0 {
                     Button {
@@ -3507,7 +3508,7 @@ struct ContextRingView: View {
             ring
             if let planAlert {
                 Circle()
-                    .fill(planAlert == .out ? Color.red : Color.orange)
+                    .fill(planAlert.tint)
                     .frame(width: 8, height: 8)
                     .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
                     .offset(x: 1, y: -1)

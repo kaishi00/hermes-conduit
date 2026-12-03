@@ -5139,14 +5139,14 @@ Hermes serves `model.options`) · README.md's context meter line (done)
 **Code**
 - State: `Conduit/Services/AppState+PlanLimits.swift` (PlanLimitsRead, planLimitsOnScreen and the chat's owner it's fenced to, planAlertOnScreen, refreshPlanLimits on the chat's own runtime and its two paces, notePlanLimitsAnswer, PlanLimitsReadKey), `Conduit/Services/AppState.swift` (planLimits), `Conduit/Services/AppState+Usage.swift` (loadProviderQuotas hands its answer on)
 - Quota: `Shared/Usage/ProviderQuota.swift` (ProviderQuota.planLimits, ProviderQuotaSummary.alert)
-- Views: `Conduit/Views/PlanLimitsViews.swift` (ProviderQuotaDetail, which Settings > Usage draws too, and PlanLimitsSection), `Conduit/Views/AuxiliaryViews.swift` (ContextSheet's section and its read), `Conduit/Views/Components/ComposerBar.swift` (ContextRingView's dot, the ring's accessibility value, the PlanLimitsReadKey task), `Conduit/Views/UsageSettingsViews.swift` (quotaSection)
-- Tests: `ConduitTests/HermesClientTests+Usage.swift` (testPlanLimitsPutTheChatsProviderFirstAndDotTheRingWhenItRunsLow)
+- Views: `Conduit/Views/PlanLimitsViews.swift` (ProviderQuotaDetail, which Settings > Usage draws too, and PlanLimitsSection), `Conduit/Views/AuxiliaryViews.swift` (ContextSheet's section and its read), `Conduit/Views/Components/ComposerBar.swift` (ContextRingView's dot, the ring's accessibility value, the PlanLimitsReadKey task), `Conduit/Views/Components/ComposerUpdates.swift` (ComposerInputs.planAlert, so a read landing redraws the ring), `Conduit/Views/Components/ProviderLogoView.swift` (ProviderQuotaSummary.Alert.tint, the line's and the dot's colour), `Conduit/Views/UsageSettingsViews.swift` (quotaSection)
+- Tests: `ConduitTests/HermesClientTests+Usage.swift` (testPlanLimitsPutTheChatsProviderFirstAndDotTheRingWhenItRunsLow), `ConduitTests/PlanLimitsStateTests.swift` (the read fenced to the chat's dashboard and profile, the composer redrawing on the dot)
 
 **Rulings**
 - In the sheet the ring opens, with a dot on the ring, never a new chip or icon in the composer or the reply row (Eric, 2026-12-03, picked over a card alone and an always-on chip).
 - Hermes' numbers only, the same rows and summary as Settings > Usage and the provider rows: the chat's provider matched by its slug; a provider that reports none isn't listed, and when the chat's provider reports none the others are listed alone and the ring has no dot.
 - The dot follows the provider row's line: orange under a fifth left of its tightest window, red when limited; none otherwise.
-- Read on the chat's open, a model change and a reply's start and end, at most every five minutes, since a provider's quota check can be rate-limited on the host; the sheet's open reads one older than half a minute. A failed read keeps what was shown; another dashboard's or profile's read never shows.
+- Read on the chat's open, a change of the chat's provider or its connection, and a reply's start and end, at most every five minutes, since a provider's quota check can be rate-limited on the host; the sheet's open reads one older than half a minute. A failed read keeps what was shown; another dashboard's or profile's read never shows.
 
 **Open gaps**
 - Not tried on a device: the dot's size beside the ring's percent, and the sheet with a pool's accounts.
@@ -5190,7 +5190,7 @@ Watch and CarPlay (not needed: no context ring)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-30, #3576 (a late baseline for another model yields), #3568 (added, with desktop#877 and notifier#1181).
+**Checked:** 2026-12-03, #3860 (ContextRingView gains Plan limits' dot, see that entry; the ring itself unchanged); 2026-11-30, #3576 (a late baseline for another model yields), #3568 (added, with desktop#877 and notifier#1181).
 
 ## Reply speed
 
@@ -7152,7 +7152,7 @@ Models & providers line)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-21, #2951 (the Model page's top card keeps a cube for a model on no listed provider, as the sheet's does; siblings say which card changed how); 2026-11-21, #2949 (logos on the first screen too: the model card, Quick picks and search matches, and the Model page's top card); 2026-11-20, #2892 (ProviderQuota moved to Shared/Usage for the Plan limits widget, which reads the same rows; no behavior change here); 2026-11-10, #2161 (entry added; from its review, the lists Edit filters keep each row's quota, Edit's list shows logos, a host's word wins over a model maker's, and the sheet's card shows the display name; Edit's search matches the name it shows)
+**Checked:** 2026-12-03, #3860 (ProviderQuotaLine's colour now comes from ProviderQuotaSummary.Alert, which the context ring's dot shares; no change on the rows); 2026-11-21, #2951 (the Model page's top card keeps a cube for a model on no listed provider, as the sheet's does; siblings say which card changed how); 2026-11-21, #2949 (logos on the first screen too: the model card, Quick picks and search matches, and the Model page's top card); 2026-11-20, #2892 (ProviderQuota moved to Shared/Usage for the Plan limits widget, which reads the same rows; no behavior change here); 2026-11-10, #2161 (entry added; from its review, the lists Edit filters keep each row's quota, Edit's list shows logos, a host's word wins over a model maker's, and the sheet's card shows the display name; Edit's search matches the name it shows)
 
 ## Pinned and recent models
 
