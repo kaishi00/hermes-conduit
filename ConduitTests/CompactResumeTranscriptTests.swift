@@ -523,8 +523,9 @@ final class CompactResumeTranscriptTests: XCTestCase {
 
     /// A followed copy (the Work panel's workstream, a chat window reopened
     /// at launch) resumes with its rows; past Hermes' limit it resumes
-    /// compact and takes the newest page of its history, or none when that
-    /// can't be read, rather than failing (issue 3771).
+    /// compact and takes the newest page of its history. It opens with none
+    /// only where there's no history source, and keeps the refusal when the
+    /// read fails for now (issue 3771).
     func testAFollowedCopyTooLongForItsRowsResumesCompactWithItsNewestPage() async throws {
         enum History { case page, missing, failing }
         let recorder = ResumeCallRecorder()

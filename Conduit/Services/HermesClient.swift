@@ -5357,7 +5357,7 @@ final class HermesClient: ObservableObject {
     /// `tui_gateway/methods_session.py`). Its compact resume
     /// (`omit_messages`) counts only the newest segment and still opens the
     /// chat (issue 2025).
-    static func isResumeTooLongError(_ error: RpcError) -> Bool {
+    nonisolated static func isResumeTooLongError(_ error: RpcError) -> Bool {
         error.code == 4130
     }
 
