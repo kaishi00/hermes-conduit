@@ -32,12 +32,17 @@ extension AppState {
     /// The sheet is opened to look: a read older than this goes again.
     static let planLimitsSheetMaxAge: TimeInterval = 30
 
-    /// The quota for the dashboard and profile on screen, or none. A chat
-    /// opened in place from another combined dashboard has none: its Hermes'
-    /// quota isn't read, and this one's isn't its.
+    /// The dashboard and profile the chat on screen runs on: another
+    /// combined dashboard's for a chat opened in place there.
+    private var planLimitsOwnerOnScreen: (dashboardID: UUID?, profile: String) {
+        if let farChat { return (farChat.dashboardID, farChat.profile) }
+        return (activeDashboardID, activeProfile)
+    }
+
+    /// The quota for the chat on screen's dashboard and profile, or none.
     private var planLimitsQuotasOnScreen: [ProviderQuota] {
-        guard farChat == nil, let read = planLimits,
-              read.dashboardID == activeDashboardID, read.profile == activeProfile else { return [] }
+        let owner = planLimitsOwnerOnScreen
+        guard let read = planLimits, read.dashboardID == owner.dashboardID, read.profile == owner.profile else { return [] }
         return read.quotas ?? []
     }
 
@@ -52,11 +57,26 @@ extension AppState {
         return (alert, "\(inUse.title): \(ProviderQuotaLine.text(summary))")
     }
 
-    /// Reads the profile's quota unless it was asked for within `maxAge`.
+    /// Reads the chat on screen's quota unless it was asked for within
+    /// `maxAge`: on its own dashboard's runtime for a chat opened in place
+    /// from another combined dashboard, so its Hermes' quota shows there.
     /// The kept answer stands in at once; a failed read leaves what was
     /// shown. Settings > Usage's own reads land here too (loadProviderQuotas).
     func refreshPlanLimits(maxAge: TimeInterval) async {
-        guard farChat == nil, isConnected else { return }
+        switch chatRuntimeRoute {
+        case .inScope:
+            guard isConnected else { return }
+            await refreshPlanLimitsInScope(maxAge: maxAge)
+        case .far(let runtime):
+            await actAcrossAwaits(onRuntime: runtime) { await refreshPlanLimitsInScope(maxAge: maxAge) }
+        case .unreachable:
+            return
+        }
+    }
+
+    /// For the dashboard and profile in scope: the one on screen, or a far
+    /// chat's own.
+    private func refreshPlanLimitsInScope(maxAge: TimeInterval) async {
         let dashboardID = activeDashboardID
         let profile = activeProfile
         let current = planLimits.flatMap { $0.dashboardID == dashboardID && $0.profile == profile ? $0 : nil }
@@ -67,7 +87,7 @@ extension AppState {
     }
 
     /// An answer `loadProviderQuotas` read for the dashboard and profile
-    /// still on screen.
+    /// still in scope; another one's never replaces the chat on screen's.
     func notePlanLimitsAnswer(_ quotas: [ProviderQuota], dashboardID: UUID?, profile: String) {
         guard dashboardID == activeDashboardID, profile == activeProfile else { return }
         planLimits = PlanLimitsRead(dashboardID: dashboardID, profile: profile, quotas: quotas, askedAt: Date())

@@ -5,7 +5,8 @@
 //  A provider's quota drawn whole (Settings > Usage's Provider quota), and
 //  the Context sheet's Plan limits (issue 3847): the chat's provider with
 //  each window, then every other provider that reports a quota on a line,
-//  with All usage opening Settings > Usage.
+//  with All usage opening Settings > Usage. A chat opened in place from
+//  another combined dashboard shows its own dashboard's quota.
 //
 
 import SwiftUI
@@ -141,6 +142,9 @@ struct PlanLimitsSection: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let inUse: ProviderQuota?
     let others: [ProviderQuota]
+    /// Settings > Usage is the dashboard on screen's: not offered for a chat
+    /// opened in place from another combined dashboard.
+    var showsAllUsage = true
 
     var body: some View {
         ConduitSettingsSection(title: AppLocalization.string("Plan limits"), symbol: "gauge.with.dots.needle.50percent", tint: .conduitAura) {
@@ -161,13 +165,15 @@ struct PlanLimitsSection: View {
                 .padding(.vertical, 2)
                 .accessibilityElement(children: .combine)
             }
-            NavigationLink {
-                UsageSettingsDetail()
-            } label: {
-                Text(AppLocalization.string("All usage", table: .settings))
-                    .scaledFont(.subheadline)
+            if showsAllUsage {
+                NavigationLink {
+                    UsageSettingsDetail()
+                } label: {
+                    Text(AppLocalization.string("All usage", table: .settings))
+                        .scaledFont(.subheadline)
+                }
+                .accessibilityIdentifier("context.planLimits.allUsage")
             }
-            .accessibilityIdentifier("context.planLimits.allUsage")
         }
     }
 }

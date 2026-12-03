@@ -5128,15 +5128,16 @@ widget) · provider rows' quota line (done: the other providers' lines are the
 same ProviderQuotaLine) · Chat usage and Compress Now (done: the same sheet,
 which keeps its order above) · a Bot Chat and a project chat (done: the same
 composer, the profile on screen's quota) · another combined dashboard's chat
-opened in place (gap: no Plan limits and no dot, since its Hermes' quota
-isn't read and this dashboard's isn't its) · group rooms, voice modes, the
+opened in place (done: read on its own runtime, from its own dashboard and
+profile; All usage, the dashboard on screen's page, isn't offered there) ·
+group rooms, voice modes, the
 Watch and CarPlay (not needed: no context ring) · the notifier (not needed:
 Hermes serves `model.options`) · README.md's context meter line (done)
 
-**Desktop app:** has it: Plan limits in the Context panel, the ring's dot and its tooltip, All usage to Settings > Usage, reading the same kept `model.options` answer as Settings > Usage (desktop#1207; `desktop/src/renderer/src/components/ContextPanel.tsx`, `desktop/src/renderer/src/components/Composer.tsx`).
+**Desktop app:** has it (a chat there is always the dashboard on screen's, so it has no far-chat case): Plan limits in the Context panel, the ring's dot and its tooltip, All usage to Settings > Usage, reading the same kept `model.options` answer as Settings > Usage (desktop#1207; `desktop/src/renderer/src/components/ContextPanel.tsx`, `desktop/src/renderer/src/components/Composer.tsx`).
 
 **Code**
-- State: `Conduit/Services/AppState+PlanLimits.swift` (PlanLimitsRead, planLimitsOnScreen, planAlertOnScreen, refreshPlanLimits and its two paces, notePlanLimitsAnswer, PlanLimitsReadKey), `Conduit/Services/AppState.swift` (planLimits), `Conduit/Services/AppState+Usage.swift` (loadProviderQuotas hands its answer on)
+- State: `Conduit/Services/AppState+PlanLimits.swift` (PlanLimitsRead, planLimitsOnScreen and the chat's owner it's fenced to, planAlertOnScreen, refreshPlanLimits on the chat's own runtime and its two paces, notePlanLimitsAnswer, PlanLimitsReadKey), `Conduit/Services/AppState.swift` (planLimits), `Conduit/Services/AppState+Usage.swift` (loadProviderQuotas hands its answer on)
 - Quota: `Shared/Usage/ProviderQuota.swift` (ProviderQuota.planLimits, ProviderQuotaSummary.alert)
 - Views: `Conduit/Views/PlanLimitsViews.swift` (ProviderQuotaDetail, which Settings > Usage draws too, and PlanLimitsSection), `Conduit/Views/AuxiliaryViews.swift` (ContextSheet's section and its read), `Conduit/Views/Components/ComposerBar.swift` (ContextRingView's dot, the ring's accessibility value, the PlanLimitsReadKey task), `Conduit/Views/UsageSettingsViews.swift` (quotaSection)
 - Tests: `ConduitTests/HermesClientTests+Usage.swift` (testPlanLimitsPutTheChatsProviderFirstAndDotTheRingWhenItRunsLow)
@@ -5148,10 +5149,9 @@ Hermes serves `model.options`) · README.md's context meter line (done)
 - Read on the chat's open, a model change and a reply's start and end, at most every five minutes, since a provider's quota check can be rate-limited on the host; the sheet's open reads one older than half a minute. A failed read keeps what was shown; another dashboard's or profile's read never shows.
 
 **Open gaps**
-- A chat opened in place from another combined dashboard shows no Plan limits and no dot.
 - Not tried on a device: the dot's size beside the ring's percent, and the sheet with a pool's accounts.
 
-**Checked:** 2026-12-03, #3860 (added: issue 3847)
+**Checked:** 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
 
 ## Context ring before the first message
 

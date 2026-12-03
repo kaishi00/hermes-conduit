@@ -93,7 +93,7 @@ struct ContextSheet: View {
                 // The chat's provider's quota and the others' (issue 3847).
                 let plan = appState.planLimitsOnScreen
                 if plan.inUse != nil || !plan.others.isEmpty {
-                    PlanLimitsSection(inUse: plan.inUse, others: plan.others)
+                    PlanLimitsSection(inUse: plan.inUse, others: plan.others, showsAllUsage: appState.farChat == nil)
                 }
 
                 if breakdown != nil {
