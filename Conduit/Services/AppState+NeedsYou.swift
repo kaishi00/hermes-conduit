@@ -600,7 +600,7 @@ extension AppState {
                     current: self.errorMessage,
                     sessionWasNotFound: sessionWasNotFound,
                     unavailable: unavailable
-                ))
+                ), sessionIDs: Set(SessionContentSearch.identities(of: row)))
             }) else { return false }
             ensureKeptPluginReport(for: dashboardID)
             errorMessage = nil
@@ -624,7 +624,7 @@ extension AppState {
                         current: self.errorMessage,
                         sessionWasNotFound: sessionWasNotFound,
                         unavailable: unavailable
-                    ))
+                    ), sessionIDs: Set(item.sessionIDs.filter { !$0.isEmpty }))
                 })
             }
             awaitFarNeedsYouChatOpen(open, reveal: reveal)
