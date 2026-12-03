@@ -5107,7 +5107,7 @@ section sits under Compress Now, see that entry)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-03, #PRNUM (Plan limits added to the Context sheet, an entry of its own); 2026-11-22, #3075 (a chat opened in place from another combined dashboard shows and reads its own context use and its tokens-and-cost card on its runtime, and Compress Now runs there); 2026-11-18, #2757 (#2751 review: a shared id's card says why instead of "Couldn't load", the Bot Chat's id trimmed through canonicalSessionID); 2026-11-18, #2751 (issues 2739 and 2740: the open chat's card asks for its stored id, a read's failure fenced like its answer, Usage Details taken down with the chat it covered; the notifier route needed no change, it reads by the stored id); 2026-11-18, #2704 (added in #2703: issue 2699).
+**Checked:** 2026-12-03, #3860 (Plan limits added to the Context sheet, an entry of its own); 2026-11-22, #3075 (a chat opened in place from another combined dashboard shows and reads its own context use and its tokens-and-cost card on its runtime, and Compress Now runs there); 2026-11-18, #2757 (#2751 review: a shared id's card says why instead of "Couldn't load", the Bot Chat's id trimmed through canonicalSessionID); 2026-11-18, #2751 (issues 2739 and 2740: the open chat's card asks for its stored id, a read's failure fenced like its answer, Usage Details taken down with the chat it covered; the notifier route needed no change, it reads by the stored id); 2026-11-18, #2704 (added in #2703: issue 2699).
 
 ## Plan limits beside the chat
 
@@ -5151,7 +5151,7 @@ Hermes serves `model.options`) · README.md's context meter line (done)
 - A chat opened in place from another combined dashboard shows no Plan limits and no dot.
 - Not tried on a device: the dot's size beside the ring's percent, and the sheet with a pool's accounts.
 
-**Checked:** 2026-12-03, #PRNUM (added: issue 3847)
+**Checked:** 2026-12-03, #3860 (added: issue 3847)
 
 ## Context ring before the first message
 
