@@ -769,8 +769,9 @@ enum KanbanCalmBoardPolicy {
     }
 
     /// Blocked's cards in their groups, each in the board's order, empty
-    /// groups left out. Nil when no card has a kind (an older Hermes): one
-    /// Other heading over the whole lane would say nothing.
+    /// groups left out. Nil when no card has a kind this build knows (an
+    /// older Hermes sends none; a newer one may send only kinds added since):
+    /// one Other heading over the whole lane would say nothing.
     static func blockedGroups(_ tasks: [KanbanTask]) -> [BlockedGroup]? {
         guard tasks.contains(where: { group(of: $0) != .other }) else { return nil }
         return BlockGroup.allCases.compactMap { kind in
@@ -793,6 +794,13 @@ enum KanbanCalmBoardPolicy {
         let shown = columns.filter { !$0.tasks.isEmpty || opened.contains($0.name) }
         let folded = columns.filter { $0.tasks.isEmpty && !opened.contains($0.name) }
         return (shown, folded)
+    }
+
+    /// The lanes New Task picks its lane from: on the column board only the
+    /// lanes it draws (a folded lane takes no column or book page, so a task
+    /// started there would land out of sight); the chip board offers every lane.
+    static func newTaskLanes(_ columns: [KanbanColumn], columnsLayout: Bool, opened: Set<String>) -> [KanbanColumn] {
+        columnsLayout ? fold(columns, opened: opened).shown : columns
     }
 
     /// A lane's cards as it draws them: Blocked by group, Done its last week

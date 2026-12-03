@@ -416,6 +416,24 @@ extension ChatTypographyTests {
         XCTAssertNil(settings["display.skin"])
     }
 
+    /// Unread, Open tool cards shows the kept When I open them and While
+    /// running, not Always or Hermes' default.
+    @MainActor
+    func testChatSettingsShowTheKeptOpenToolCardsChoiceUnread() async throws {
+        for (openRunning, shown) in [(false, "never"), (true, "running")] {
+            let defaults = makeScratchDefaults("OpenToolCardsKeptTests-\(shown)")
+            let kept = ProfileDisplayPreferences(expandToolsByDefault: false, openRunningSteps: openRunning)
+            defaults.set(["unscoped.default": try JSONEncoder().encode(kept)], forKey: "profileDisplayPreferencesByDashboard")
+            let state = AppState(
+                defaults: defaults,
+                loadSavedConnection: false,
+                sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+            )
+            let settings = await state.loadProfileSettings(keys: [ToolCardsOpenMode.settingKey])
+            XCTAssertEqual(settings[ToolCardsOpenMode.settingKey], .text(shown))
+        }
+    }
+
     /// Open tool cards (desktop#1114): Always is Hermes' expand_tools,
     /// Conduit's key tells While running from When I open them, and unset
     /// reads as While running, as before the choice.
@@ -423,6 +441,12 @@ extension ChatTypographyTests {
         XCTAssertEqual(ToolCardsOpenMode(display: [:]), .running)
         XCTAssertEqual(ToolCardsOpenMode(display: ["expand_tools": true, "conduit_open_running_steps": false]), .always)
         XCTAssertEqual(ToolCardsOpenMode(display: ["expand_tools": false, "conduit_open_running_steps": false]), .never)
+
+        for mode in ToolCardsOpenMode.allCases {
+            var written: [String: Any] = [:]
+            mode.write(into: &written)
+            XCTAssertEqual(ToolCardsOpenMode(display: written), mode)
+        }
 
         var display: [String: Any] = ["conduit_open_running_steps": false]
         ToolCardsOpenMode.always.write(into: &display)
