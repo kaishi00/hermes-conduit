@@ -1693,7 +1693,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         // model chosen for that bot, as an unnamed job on the phone's does.
         var callsOwnModel = callsModel
         // A Bot Chat call whose chat was deleted stays on its bot (issue 1797).
-        let callsBot = liveThread?.profile ?? (liveThread == nil ? deletedLiveThread?.profile : nil)
+        let callsBot = liveThread?.profile ?? (liveThread == nil ? unattachedCallBot : nil)
         switch routed {
         case .run(let task, let target, let label):
             // A Bot Chat call's job runs on its bot, as the coordinator's own.
@@ -1721,7 +1721,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         anchored.number = lastJobNumber
         jobs.append(anchored)
         onJobCreated?(job.id)
-        if joinsCall, profile == deletedLiveThread?.profile, liveThread == nil, callChatClaim == nil, let callID = liveCallID {
+        if joinsCall, profile == unattachedCallBot, liveThread == nil, callChatClaim == nil, let callID = liveCallID {
             callChatClaim = (job.id, callID)
             // Marked before Hermes can answer, so a reply that beats the
             // adoption is still matched against replays.
@@ -1787,7 +1787,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 $0.requestSent = true
                 $0.sentAt = Date()
             }
-            let prompt = Self.jobPrompt(for: request)
+            // A side chat's first request carries its chat's latest turns
+            // (notifier issue 1247), after the request so its mark leads.
+            let prompt = Self.jobPrompt(for: request + takeSideChatContext(for: job.id))
             let dropTurnSurface = await backend.reportTurnSurface(runtimeID, prompt, fromWatch)
             // A cancel or reset while the report went: nothing is sent.
             guard startIsCurrent(job.id, generation: generation) else {
@@ -2034,7 +2036,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// on the profile in use that Hermes took.
     private func adoptCallChat(_ jobID: UUID) {
         // A Bot Chat call whose chat was deleted takes its next chat on that bot.
-        guard liveThread == nil, liveCallID != callChatClosedCallID, let job = job(jobID), job.profile == deletedLiveThread?.profile,
+        guard liveThread == nil, liveCallID != callChatClosedCallID, let job = job(jobID), job.profile == unattachedCallBot,
               let callID = job.callAnchor?.callID, callID == liveCallID, liveCallTranscript?() != nil,
               let runtimeID = job.runtimeSessionID, !runtimeID.isEmpty else { return }
         switch job.status {
@@ -2377,8 +2379,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// attached (one that failed rather than hung up) lets go first, so its
     /// turns are never announced to this call.
     func attachLiveThread(_ thread: VoiceThreadTarget?) {
+        let side = thread == nil ? pendingSideChat : nil
+        pendingSideChat = nil
         detachLiveThread()
         liveThread = thread
+        sideChatHome = side
+        sideChatContext = nil
     }
 
     /// A call that says nothing but its own replies (Local Live) drops what
@@ -2411,6 +2417,54 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// The chat the call was attached to until it was deleted: the call's
     /// new chat is made on its bot. Cleared when the call leaves.
     private(set) var deletedLiveThread: VoiceThreadTarget?
+
+    /// A call started from a long chat (notifier issue 1247): the chat is
+    /// the call's home (its seed, its saved call, its card), but the call
+    /// isn't attached to it. Its first ordinary request makes a side chat
+    /// on the home's bot, as an unattached call's does (#1250), so the
+    /// home's compression never pauses the call. Cleared when the call
+    /// leaves.
+    @Published private(set) var sideChatHome: VoiceThreadTarget?
+    /// The home's latest turns, for the side chat's first request: the
+    /// call's seed, set as the call's recording begins.
+    private(set) var sideChatContext: String?
+    /// Set just before a call starts: the next attach (with no chat) takes
+    /// it as that call's home. Anything else that attaches drops it.
+    var pendingSideChat: VoiceThreadTarget?
+
+    func noteSideChatContext(_ context: String) {
+        guard sideChatHome != nil else { return }
+        sideChatContext = context
+    }
+
+    /// The bot an unattached call's chat is made on: its side chat's home's,
+    /// else the deleted chat's.
+    private var unattachedCallBot: String? {
+        sideChatHome.map { $0.profile } ?? deletedLiveThread?.profile
+    }
+
+    /// The side chat's context block for `jobID`, once: only for the call's
+    /// first ordinary request, while the call has a home.
+    private func takeSideChatContext(for jobID: UUID) -> String {
+        guard sideChatHome != nil, callChatClaim?.jobID == jobID, let context = sideChatContext, !context.isEmpty else { return "" }
+        sideChatContext = nil
+        return Self.sideChatContextBlock(context, title: sideChatHome?.title ?? "")
+    }
+
+    /// The side chat's context block, once, for a Local Live call whose
+    /// turns run in its side chat: its first turn carries it.
+    func takeSideChatContextForTurn() -> String {
+        guard let home = sideChatHome, let context = sideChatContext, !context.isEmpty else { return "" }
+        sideChatContext = nil
+        return Self.sideChatContextBlock(context, title: home.title)
+    }
+
+    /// Read by Hermes, not shown: not localized.
+    nonisolated static func sideChatContextBlock(_ context: String, title: String) -> String {
+        let named = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chat = named.isEmpty ? "the chat" : "the chat \"\(named)\""
+        return "\n\n[This call started in \(chat), which is long, so its requests run here. Its latest messages, for context only:]\n\(context)"
+    }
 
     /// The ids of the sessions made on the profile in use (the jobs and the
     /// call's chat that name no profile), for a call that keeps its profile
@@ -2535,6 +2589,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     func detachLiveThread() {
         liveThread = nil
         deletedLiveThread = nil
+        sideChatHome = nil
+        sideChatContext = nil
         if let kept = keptCallChat {
             keptCallChat = nil
             backend.callLeftChat(kept.profile, kept.chat, kept.call)
@@ -3215,6 +3271,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         callChatClosedCallID = nil
         deletedChatIDs.removeAll()
         deletedLiveThread = nil
+        sideChatHome = nil
+        sideChatContext = nil
         liveCallID = nil
         liveCallStartedAt = nil
         callOpening = nil

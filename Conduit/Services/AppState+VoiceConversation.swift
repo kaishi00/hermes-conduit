@@ -968,12 +968,19 @@ extension AppState {
                 }
                 guard isConnected else { return false }
             }
+            // A long chat's call runs its requests in a side chat, the chat
+            // staying its home (notifier issue 1247).
+            let attached = await liveCallAttachment(from: thread, source: intent.source)
+            guard widgetLease?.isCurrent != false else {
+                voiceBackgroundJobSupervisor.pendingSideChat = nil
+                return false
+            }
             switch liveEngine {
-            case .geminiLive: return openGeminiLiveConversation(attachingTo: thread, initialCaptureAuthorization: initialCaptureAuthorization)
-            case .qwenLive: return openQwenLiveConversation(attachingTo: thread, initialCaptureAuthorization: initialCaptureAuthorization)
-            case .gptLive: return openGPTLiveConversation(attachingTo: thread, initialCaptureAuthorization: initialCaptureAuthorization)
-            case .grokLive: return openGrokLiveConversation(attachingTo: thread, initialCaptureAuthorization: initialCaptureAuthorization)
-            case .localLive: return openLocalLiveConversation(attachingTo: thread, initialCaptureAuthorization: initialCaptureAuthorization)
+            case .geminiLive: return openGeminiLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
+            case .qwenLive: return openQwenLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
+            case .gptLive: return openGPTLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
+            case .grokLive: return openGrokLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
+            case .localLive: return openLocalLiveConversation(attachingTo: attached, initialCaptureAuthorization: initialCaptureAuthorization)
             }
         }
         // Mutual exclusion: the voice conversation owns playback while its

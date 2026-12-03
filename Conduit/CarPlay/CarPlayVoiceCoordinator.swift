@@ -2545,31 +2545,37 @@ final class CarPlayVoiceCoordinator {
               CarPlayVoiceMode.current(in: appState) == mode.voiceMode else { return }
         appState.keepVoiceFromHermesCallCleanup()
         if let liveCallStartGate { await liveCallStartGate() }
+        // A long chat's call runs its requests in a side chat (notifier issue 1247).
+        let attached = await appState.liveCallAttachment(from: thread, source: .composer)
+        guard isCurrent(generation), voiceStartRequest == startRequest else {
+            appState.voiceBackgroundJobSupervisor.pendingSideChat = nil
+            return
+        }
         switch mode {
         case .geminiLive:
-            await appState.startGeminiLiveForCarPlay(attachingTo: thread)
+            await appState.startGeminiLiveForCarPlay(attachingTo: attached)
             // The surface went away while connecting: nothing presents it now.
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayGeminiLive()
             }
         case .qwenLive:
-            await appState.startQwenLiveForCarPlay(attachingTo: thread)
+            await appState.startQwenLiveForCarPlay(attachingTo: attached)
             // The surface went away while connecting: nothing presents it now.
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayQwenLive()
             }
         case .gptLive:
-            await appState.startGPTLiveForCarPlay(attachingTo: thread)
+            await appState.startGPTLiveForCarPlay(attachingTo: attached)
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayGPTLive()
             }
         case .grokLive:
-            await appState.startGrokLiveForCarPlay(attachingTo: thread)
+            await appState.startGrokLiveForCarPlay(attachingTo: attached)
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayGrokLive()
             }
         case .localLive:
-            await appState.startLocalLiveForCarPlay(attachingTo: thread)
+            await appState.startLocalLiveForCarPlay(attachingTo: attached)
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayLocalLive()
             }

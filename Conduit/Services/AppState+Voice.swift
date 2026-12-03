@@ -406,7 +406,7 @@ extension AppState {
         liveCallProfile = activeProfile
         liveCallDashboardID = activeDashboardID
         // A Bot Chat's call speaks as its bot (issue 2768).
-        liveCallSpeaker = callSpeaker(for: voiceBackgroundJobSupervisor.liveThread)
+        liveCallSpeaker = callSpeaker(for: voiceBackgroundJobSupervisor.liveThread ?? voiceBackgroundJobSupervisor.sideChatHome)
         liveCallBot = liveCallSpeaker
         liveCallSpeakerStart = UUID()
         // The call screen shows the jobs this call starts, saved or not.
@@ -419,8 +419,14 @@ extension AppState {
         // A call started from the open chat, or a call from Hermes answered
         // in it, follows on from the chat: every live mode is seeded with
         // its latest turns, GPT-Live as history (issue 1983).
-        if resume == nil, let thread = voiceBackgroundJobSupervisor.liveThread, isOpenChat(thread) {
+        // So does one from a long chat that runs its requests in a side chat
+        // (notifier issue 1247): the side chat's first request carries the
+        // same turns.
+        if resume == nil, let thread = voiceBackgroundJobSupervisor.liveThread ?? voiceBackgroundJobSupervisor.sideChatHome, isOpenChat(thread) {
             liveVoiceResumeContext = VoiceResumeContext.chat(messages, runningNotes: turnState.mayBeRunning ? shownChat.runningTurnNoteIDs : nil)
+            if let recent = liveVoiceResumeContext?.recent, !recent.isEmpty {
+                voiceBackgroundJobSupervisor.noteSideChatContext(VoiceResumePlan.transcriptLines(recent))
+            }
         }
         hermesCallToldCards = []
         hermesCallbackEngine = engine
@@ -437,7 +443,9 @@ extension AppState {
         let profile = activeProfile
         let callDashboard = (id: activeDashboardID?.uuidString ?? "-", owner: currentDashboardRuntimeOwner())
         let owner = callDashboard.owner
-        let thread = voiceBackgroundJobSupervisor.liveThread
+        // A call from a long chat is kept with that chat too, though its
+        // requests run in a side chat (notifier issue 1247).
+        let thread = voiceBackgroundJobSupervisor.liveThread ?? voiceBackgroundJobSupervisor.sideChatHome
         // A call attached to a chat is kept with it, not as a row of its own
         // (#556); a Bot Chat's in the bot's profile, where the chat lives.
         let chatID = resume == nil ? thread.flatMap { voiceCallChatID(for: $0, profile: profile) } : nil
@@ -687,6 +695,7 @@ extension AppState {
                 )
             }
             if let chatID, let attachment {
+                self.tagVoiceCallSideChat(recorder.sideChatID, chatID: chatID, chatProfile: recorder.chatProfile, title: attachment.thread.title)
                 self.linkVoiceCall(attachment, callSessionID: "", chatID: chatID, profile: recorder.profile)
                 return
             }
@@ -866,6 +875,7 @@ extension AppState {
                         profile: profile
                     )
                 }
+                tagVoiceCallSideChat(request.sideChatID, chatID: result.chatID, chatProfile: request.chatProfile, title: entry.chatAttachment?.thread.title)
                 if let attachment = entry.chatAttachment {
                     if let sessionID = result.sessionID {
                         linkVoiceCall(attachment, callSessionID: sessionID, profile: profile)
