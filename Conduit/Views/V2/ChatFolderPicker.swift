@@ -51,6 +51,8 @@ struct ChatFolderPicker: ViewModifier {
         switch await appState.moveChatOnScreenFolder(to: folder) {
         case .moved: Haptics.selection()
         case .failed(let message):
+            // Its chat left the screen meanwhile: the alert would read as the new one's.
+            guard chat == appState.activeSessionId else { break }
             if changesFolder || folderPickerChat != nil { pendingFolderMoveFailure = message } else { folderMoveFailure = message }
         case .superseded: break
         }
