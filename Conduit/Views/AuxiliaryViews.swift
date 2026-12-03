@@ -944,7 +944,7 @@ struct SettingsView: View {
 
     static var workspaceSections: [ProfileSettingSection] { [
         ProfileSettingSection(title: AppLocalization.string("Workspace"), symbol: "folder", fields: [
-            .init(key: "terminal.cwd", label: AppLocalization.string("Default working directory", table: .settings), help: AppLocalization.string("Server-side path for new workspaces.", table: .settings), control: .text(defaultValue: "")),
+            .init(key: "terminal.cwd", label: AppLocalization.string("Default working directory"), help: AppLocalization.string("Server-side path for new workspaces.", table: .settings), control: .text(defaultValue: "")),
             .init(key: "code_execution.mode", label: AppLocalization.string("Code execution mode", table: .settings), help: AppLocalization.string("Default execution boundary.", table: .settings), control: .options(["project", "strict"], defaultValue: "project")),
             .init(key: "terminal.persistent_shell", label: AppLocalization.string("Persistent shell", table: .settings), help: AppLocalization.string("SSH backend: keep exported variables between commands. The working directory always carries over.", table: .settings), control: .toggle(defaultValue: true), requiresSchema: true),
             .init(key: "terminal.env_passthrough", label: AppLocalization.string("Environment passthrough", table: .settings), help: AppLocalization.string("Environment variables passed into tool commands, one per line.", table: .settings), control: .stringList, requiresSchema: true),
