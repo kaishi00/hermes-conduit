@@ -1,0 +1,358 @@
+import Foundation
+import XCTest
+@testable import Conduit
+
+@MainActor
+final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
+    @MainActor private final class Harness {
+        let session = FakeGPTLiveSessionControl()
+        let backend = FakeVoiceJobBackend()
+        let supervisor: VoiceBackgroundJobSupervisor
+        let controller: GPTLiveConversationController
+
+        init(allowed: @escaping @MainActor () -> Bool = { true },
+             lookup: @escaping GPTLiveConversationController.AutomaticMemoryLookup) {
+            supervisor = VoiceBackgroundJobSupervisor(backend: backend.backend, pollInterval: .seconds(3_600))
+            let session = self.session
+            controller = GPTLiveConversationController(
+                makeSession: { session },
+                availability: { .available(model: "gpt-live-1-codex", voice: "cove") },
+                briefing: { "[rules]" }, supervisor: supervisor,
+                memoryLookup: lookup, memoryAllowed: allowed, memoryDebounceSeconds: 0,
+                requestPermission: { true },
+                headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+            )
+        }
+
+        var memory: [String] {
+            session.appended.filter { $0.channel == .commentary && $0.delegationID == nil }.map(\.text)
+        }
+    }
+
+    private func settle(until done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !done(), ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertTrue(done(), "The scripted asynchronous operation did not settle", file: file, line: line)
+    }
+
+    private func drain() async {
+        for _ in 0..<100 { await Task.yield() }
+    }
+
+    func testBothTranscriptDialectsTriggerWithoutDelegationAndNeverAtStartup() async throws {
+        let events: [[String: Any]] = [
+            ["type": "input_transcript.added", "item": ["text": "Am I allergic to peanuts?"]],
+            ["type": "session.input_transcript.delta", "delta": "Am I allergic to peanuts?"],
+        ]
+        for wire in events {
+            var queries: [String] = []
+            let h = Harness { query, budget in
+                queries.append(query)
+                XCTAssertLessThan(budget, GPTLiveProtocol.contextAppendMaxBytes)
+                return "I am allergic to peanuts, but peanut oil is unassessed."
+            }
+            await h.controller.start()
+            XCTAssertTrue(queries.isEmpty)
+            h.session.becomeReady()
+            await drain()
+            XCTAssertTrue(queries.isEmpty, "Opening a call must not run a generic recall")
+            let data = try JSONSerialization.data(withJSONObject: wire)
+            let event = try XCTUnwrap(GPTLiveProtocol.decode(String(decoding: data, as: UTF8.self)))
+            h.session.onEvent?(event)
+            await settle { queries.count == 1 && h.memory.count == 1 }
+            XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
+            XCTAssertTrue(h.memory[0].contains("peanut oil is unassessed"))
+            for dialect in [GPTLiveProtocol.Dialect.ga, .frameless] {
+                let messages = GPTLiveProtocol.contextAppendMessages(h.memory[0], channel: .commentary, dialect: dialect)
+                XCTAssertEqual(messages.count, 1, "A memory result must never become a partial multi-message send")
+            }
+            XCTAssertTrue(h.backend.submissions.isEmpty, "Automatic recall is not a Hermes agent job")
+            h.controller.stop()
+        }
+    }
+
+    func testFinalOnlyUserTurnIsRecalledWithoutAssistantOrDelegation() async {
+        var queries: [String] = []
+        let h = Harness { query, _ in queries.append(query); return "我的邮箱是 owner@example.com。" }
+        await h.controller.start()
+        h.session.becomeReady()
+        h.session.onEvent?(.turnDone(role: "user", transcript: "我的邮箱是什么？"))
+        await settle { queries.count == 1 && h.memory.count == 1 }
+        XCTAssertEqual(queries, ["我的邮箱是什么？"])
+        h.controller.stop()
+    }
+
+    func testMemoryDisabledNeverCallsBackendAndWithdrawalDropsPendingResult() async {
+        var allowed = false
+        var requests = 0
+        var answer: CheckedContinuation<String, Error>?
+        let h = Harness(allowed: { allowed }) { _, _ in
+            requests += 1
+            return try await withCheckedThrowingContinuation { answer = $0 }
+        }
+        await h.controller.start()
+        h.session.becomeReady()
+        h.session.onEvent?(.inputTranscript("What do you remember?"))
+        await drain()
+        XCTAssertEqual(requests, 0)
+        allowed = true
+        h.session.onEvent?(.inputTranscript(" About my email?"))
+        await settle { answer != nil }
+        allowed = false
+        answer?.resume(returning: "PRIVATE_PENDING_EMAIL")
+        answer = nil
+        await drain()
+        XCTAssertTrue(h.memory.isEmpty)
+        h.controller.stop()
+    }
+
+    func testHangupAndReplacedSessionNeverReceiveAnOldLookup() async {
+        var answer: CheckedContinuation<String, Error>?
+        var sessions: [FakeGPTLiveSessionControl] = []
+        let backend = FakeVoiceJobBackend()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: backend.backend, pollInterval: .seconds(3_600))
+        let controller = GPTLiveConversationController(
+            makeSession: { let session = FakeGPTLiveSessionControl(); sessions.append(session); return session },
+            availability: { .available(model: "gpt-live-1-codex", voice: "cove") },
+            briefing: { "[rules]" }, supervisor: supervisor,
+            memoryLookup: { _, _ in try await withCheckedThrowingContinuation { answer = $0 } },
+            memoryAllowed: { true }, memoryDebounceSeconds: 0,
+            requestPermission: { true }, headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        await controller.start()
+        sessions[0].becomeReady()
+        sessions[0].onEvent?(.inputTranscript("What is my email?"))
+        await settle { answer != nil }
+        controller.stop()
+        await controller.start()
+        sessions[1].becomeReady()
+        answer?.resume(returning: "PRIVATE_OLD_CALL_EMAIL")
+        answer = nil
+        await drain()
+        XCTAssertFalse(sessions.flatMap(\.appended).contains { $0.text.contains("PRIVATE_OLD_CALL_EMAIL") })
+        controller.stop()
+    }
+
+    func testReconnectingTheSameSessionRetiresItsOldMemoryGeneration() async {
+        var answer: CheckedContinuation<String, Error>?
+        var requests = 0
+        let h = Harness { _, _ in
+            requests += 1
+            return try await withCheckedThrowingContinuation { answer = $0 }
+        }
+        await h.controller.start()
+        h.session.becomeReady()
+        h.session.onEvent?(.inputTranscript("What is my email?"))
+        await settle { answer != nil }
+        h.session.isReady = false
+        h.session.onStateChange?(.connecting)
+        h.session.becomeReady()
+        answer?.resume(returning: "PRIVATE_PRE_RECONNECT_EMAIL")
+        answer = nil
+        await drain()
+        XCTAssertEqual(requests, 1, "A reconnect is not a new generic recall")
+        XCTAssertTrue(h.memory.isEmpty)
+        h.controller.stop()
+    }
+
+    func testMemoryRecallClientPinsProfileAndPreservesTheEntireBoundedResult() async throws {
+        var reads: [(path: String, body: [String: Any], timeout: Int)] = []
+        let result = "我对花生过敏。\n但是花生油仍未确认。"
+        let client = GeminiLiveTokenClient(profile: { "bot-profile" }) { path, method, body, timeout in
+            XCTAssertEqual(method, "POST")
+            reads.append((path, body ?? [:], timeout))
+            return ["ok": true, "available": true, "results": result]
+        }
+        let received = try await client.recallMemory(query: "我对什么过敏？", maxUTF8Bytes: 400)
+        XCTAssertEqual(received, result, "A multiline condition must not be trimmed or split")
+        XCTAssertTrue(reads[0].path.contains("profile=bot-profile"))
+        XCTAssertEqual(reads[0].body["max_utf8_bytes"] as? Int, 400)
+        XCTAssertEqual(reads[0].body["timeout_ms"] as? Int, 750)
+        XCTAssertEqual(reads[0].timeout, 2_000)
+    }
+
+    func testOldHostOversizedRecallIsOmittedWholeAndNormalRecallStaysCompatible() async throws {
+        let result = "I am allergic to peanuts.\n" + String(repeating: "未确认", count: 100)
+        var reads: [(body: [String: Any], timeout: Int)] = []
+        let client = GeminiLiveTokenClient { _, _, body, timeout in
+            reads.append((body ?? [:], timeout))
+            return ["ok": true, "available": true, "results": result]
+        }
+        let omitted = try await client.recallMemory(query: "peanuts", maxUTF8Bytes: 400)
+        XCTAssertEqual(omitted, "", "Omit the entire old answer without treating it as a provider failure")
+        let ordinary = try await client.recallMemory(query: "peanuts")
+        XCTAssertEqual(ordinary, result)
+        XCTAssertEqual(reads[1].body["query"] as? String, "peanuts")
+        XCTAssertNil(reads[1].body["max_utf8_bytes"])
+        XCTAssertNil(reads[1].body["timeout_ms"])
+        XCTAssertEqual(reads[1].timeout, GeminiLiveTokenClient.memoryRecallTimeoutMilliseconds)
+    }
+
+    func testHealthyEmptyRecallDoesNotDelayTheNextMeaningfulLookup() async {
+        var requests: [String] = []
+        let client = GeminiLiveTokenClient { _, _, body, _ in
+            requests.append(body?["query"] as? String ?? "")
+            if requests.count == 1 {
+                return ["ok": true, "available": false, "results": "", "reason": "empty"]
+            }
+            return ["ok": true, "available": true, "results": "I am allergic to peanuts."]
+        }
+        var time: TimeInterval = 0
+        var delivered: [String] = []
+        let coordinator = GPTLiveMemoryCoordinator(
+            lookup: { query, budget in try await client.recallMemory(query: query, maxUTF8Bytes: budget) },
+            canUseMemory: { true },
+            deliver: { delivered.append($0); return true },
+            now: { time }, debounceSeconds: 0
+        )
+        defer { coordinator.end() }
+        coordinator.begin()
+        coordinator.updateTranscript("Hello", utteranceID: UUID())
+        await settle { coordinator.lastOutcome != nil }
+        XCTAssertEqual(coordinator.lastOutcome, .empty)
+        XCTAssertTrue(delivered.isEmpty)
+        // The ordinary three-second interval has elapsed; a ten-second
+        // failure cooldown would incorrectly suppress this second query.
+        time = 3
+        coordinator.updateTranscript("What am I allergic to?", utteranceID: UUID())
+        await settle { requests.count == 2 && delivered.count == 1 }
+        XCTAssertEqual(requests, ["Hello", "What am I allergic to?"])
+        XCTAssertEqual(coordinator.lastOutcome, .queued)
+    }
+
+    func testBoundedRecallStillRejectsMalformedResponsesAndTransportErrors() async {
+        let malformed: [[String: Any]] = [
+            ["ok": true, "available": false, "results": "Unexpected private text"],
+            ["ok": true, "results": ""],
+            ["ok": true, "available": false],
+            ["ok": false, "available": false, "results": ""],
+        ]
+        for response in malformed {
+            let client = GeminiLiveTokenClient { _, _, _, _ in response }
+            do {
+                _ = try await client.recallMemory(query: "allergies", maxUTF8Bytes: 400)
+                XCTFail("A malformed response must remain a lookup failure")
+            } catch is GeminiLiveMemoryError { }
+            catch { XCTFail("Unexpected error: \(error)") }
+        }
+        let client = GeminiLiveTokenClient { _, _, _, _ in throw URLError(.notConnectedToInternet) }
+        do {
+            _ = try await client.recallMemory(query: "allergies", maxUTF8Bytes: 400)
+            XCTFail("A transport failure must not be hidden as a healthy omission")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .notConnectedToInternet)
+        } catch { XCTFail("Unexpected error: \(error)") }
+    }
+
+    func testHangupInvalidatesSuspendedHostMemoryAndPersonalityReads() async throws {
+        let app = AppState(defaults: makeScratchDefaults("GPTAutomaticMemorySetup"), loadSavedConnection: false)
+        app.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        app.isConnected = true
+        app.installVoiceCapabilityStateForTesting(
+            bridge: DashboardTicketBridge(baseURL: "https://example.com"),
+            snapshot: VoiceCapabilitySnapshot(isGatewayConnected: true, supportsTranscription: false,
+                                              supportsSpeech: false, unavailableReason: "No STT"),
+            isVoiceEnabled: false, transcriptionMode: .hermes,
+            appleSpeechAvailability: .ready(localeIdentifier: "en-US")
+        )
+        app.activeProfile = "workspace"
+        app.liveCallProfile = "workspace"
+        app.showGPTLiveSheet = true
+        app.setGPTLiveMemoryEnabled(true)
+        app.setGPTLivePersonalityEnabled(true)
+        let binding = try XCTUnwrap(GPTLiveAutomaticMemoryBinding(app))
+        var memoryReply: CheckedContinuation<[String: Any], Error>?
+        var readPersonality = false
+        let client = GeminiLiveTokenClient { path, _, _, _ in
+            if path.hasPrefix(GeminiLiveTokenClient.memoryContextPath) {
+                return try await withCheckedThrowingContinuation { memoryReply = $0 }
+            }
+            XCTAssertTrue(path.hasPrefix(GeminiLiveTokenClient.personalityPath))
+            readPersonality = true
+            return ["ok": true, "available": true, "text": "PRIVATE_LATE_PERSONA"]
+        }
+        let hostReads = Task { @MainActor in
+            async let memory = client.memoryContext()
+            async let personality = client.personality()
+            let (readMemory, readPersona) = await (memory, personality)
+            // Use the same commit gate as the controller's availability
+            // closure, after real client parsing has completed.
+            return app.applyGPTLiveHostContext(memory: readMemory, personality: readPersona, binding: binding)
+        }
+        await settle { memoryReply != nil && readPersonality }
+        XCTAssertTrue(binding.matchesCall(app))
+        app.stopGPTLiveConversation()
+        XCTAssertTrue(app.callIsConnected, "The dashboard remains connected after this voice hangup")
+        XCTAssertEqual(app.voiceCallProfile, "workspace")
+        memoryReply?.resume(returning: ["ok": true, "available": true, "recall": true,
+                                        "context": "PRIVATE_LATE_MEMORY"])
+        memoryReply = nil
+        let committed = await hostReads.value
+        XCTAssertFalse(committed)
+        XCTAssertFalse(binding.matchesCall(app))
+        XCTAssertNil(app.gptLiveMemoryContext)
+        XCTAssertNil(app.gptLivePersonality)
+    }
+
+    func testCallBindingUsesConsentOwnerAndSpeakerInsteadOfTheProfileOnScreen() throws {
+        let oldConsent = LiveVoiceProviderConsent.isGranted(.gptLive)
+        LiveVoiceProviderConsent.setGranted(true, for: .gptLive)
+        defer { LiveVoiceProviderConsent.setGranted(oldConsent, for: .gptLive) }
+        let app = AppState(defaults: makeScratchDefaults("GPTAutomaticMemoryBinding"), loadSavedConnection: false)
+        app.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        app.isConnected = true
+        app.installVoiceCapabilityStateForTesting(
+            bridge: DashboardTicketBridge(baseURL: "https://example.com"),
+            snapshot: VoiceCapabilitySnapshot(isGatewayConnected: true, supportsTranscription: false,
+                                              supportsSpeech: false, unavailableReason: "No STT"),
+            isVoiceEnabled: false, transcriptionMode: .hermes,
+            appleSpeechAvailability: .ready(localeIdentifier: "en-US")
+        )
+        app.activeProfile = "workspace"
+        app.setGPTLiveMemoryEnabled(true)
+        app.liveCallProfile = "workspace"
+        app.liveCallSpeaker = "bot"
+        app.showGPTLiveSheet = true
+        app.gptLiveMemoryContext = GeminiLiveMemoryContext(text: "", canRecall: true)
+        let binding = try XCTUnwrap(GPTLiveAutomaticMemoryBinding(app))
+        XCTAssertEqual(binding.profile, "workspace")
+        XCTAssertEqual(binding.speakerProfile, "bot")
+        XCTAssertTrue(binding.mayRecall(app))
+        app.activeProfile = "other-profile-on-screen"
+        XCTAssertTrue(binding.mayRecall(app), "A UI switch must not move the call's memory source")
+        app.liveCallSpeaker = "different-bot"
+        XCTAssertFalse(binding.mayRecall(app))
+        app.liveCallSpeaker = "bot"
+        app.liveCallProfile = "different-consent-owner"
+        XCTAssertFalse(binding.mayRecall(app))
+        app.liveCallProfile = "workspace"
+        let originalDashboard = app.liveCallDashboardID
+        app.liveCallDashboardID = UUID()
+        XCTAssertFalse(binding.mayRecall(app))
+        app.liveCallDashboardID = originalDashboard
+        app.isConnected = false
+        XCTAssertFalse(binding.mayRecall(app))
+        app.isConnected = true
+        app.gptLiveMemoryContext = GeminiLiveMemoryContext(text: "", canRecall: false)
+        XCTAssertFalse(binding.mayRecall(app))
+        app.gptLiveMemoryContext = GeminiLiveMemoryContext(text: "", canRecall: true)
+        var preferences = app.loadVoiceProfilePreferences(profile: "workspace")
+        preferences.gptLiveMemory = false
+        app.saveVoiceProfilePreferences(preferences, profile: "workspace")
+        XCTAssertFalse(binding.mayRecall(app))
+        preferences.gptLiveMemory = true
+        app.saveVoiceProfilePreferences(preferences, profile: "workspace")
+        LiveVoiceProviderConsent.setGranted(false, for: .gptLive)
+        XCTAssertFalse(binding.mayRecall(app))
+        LiveVoiceProviderConsent.setGranted(true, for: .gptLive)
+        XCTAssertTrue(binding.mayRecall(app))
+        app.installVoiceCapabilityStateForTesting(
+            bridge: DashboardTicketBridge(baseURL: "https://example.com"),
+            snapshot: VoiceCapabilitySnapshot(isGatewayConnected: true, supportsTranscription: false,
+                                              supportsSpeech: false, unavailableReason: "No STT"),
+            isVoiceEnabled: false, transcriptionMode: .hermes,
+            appleSpeechAvailability: .ready(localeIdentifier: "en-US")
+        )
+        XCTAssertFalse(binding.mayRecall(app), "A replacement bridge is a different authenticated connection")
+    }
+}

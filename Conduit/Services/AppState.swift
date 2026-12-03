@@ -26,6 +26,49 @@ let lifecycleLog = Logger(subsystem: "com.milim.relay", category: "TurnLifecycle
 /// never prompt text, credentials, or speech content.
 let speechOwnershipLog = Logger(subsystem: "com.milim.relay", category: "SpeechOwnership")
 
+/// A voice lookup keeps the call's actual dashboard, consent owner and bot
+/// speaker. Moving the UI to another profile/dashboard does not move a call.
+/// The request client also captures its bridge/profile instead of reading
+/// mutable AppState fields after an asynchronous suspension.
+@MainActor
+final class GPTLiveAutomaticMemoryBinding {
+    let dashboardID: UUID?
+    let profile: String
+    let speakerProfile: String
+    private let setupID: UUID
+    private let speakerStart: UUID
+    private weak var bridge: DashboardTicketBridge?
+    let client: GeminiLiveTokenClient
+
+    init?(_ state: AppState) {
+        guard let bridge = state.callBridge else { return nil }
+        self.dashboardID = state.voiceCallDashboardID
+        self.profile = state.voiceCallProfile
+        let speaker = state.voiceCallSpeakerProfile
+        self.speakerProfile = speaker
+        self.setupID = state.gptLiveMemorySetup
+        self.speakerStart = state.liveCallSpeakerStart
+        self.bridge = bridge
+        self.client = GeminiLiveTokenClient(bridge: bridge, profile: { speaker })
+    }
+
+    func matchesCall(_ state: AppState) -> Bool {
+        guard let bridge else { return false }
+        return state.callIsConnected && state.callBridge === bridge
+            && state.voiceCallDashboardID == dashboardID
+            && state.voiceCallProfile == profile
+            && state.voiceCallSpeakerProfile == speakerProfile
+            && state.liveCallSpeakerStart == speakerStart
+            && state.gptLiveMemorySetup == setupID
+    }
+
+    func mayRecall(_ state: AppState) -> Bool {
+        matchesCall(state) && state.callVoicePreferences.gptLiveMemory == true
+            && state.gptLiveMemoryContext?.canRecall == true
+            && LiveVoiceProviderConsent.missing(.gptLive) == nil
+    }
+}
+
 @MainActor
 final class AppState: ObservableObject {
 
@@ -2161,6 +2204,27 @@ final class AppState: ObservableObject {
     /// starts and dropped when it closes.
     var gptLivePersonality: String?
     var gptLiveMemoryContext: GeminiLiveMemoryContext?
+    fileprivate var gptLiveMemorySetup = UUID()
+    private var gptLiveAutomaticMemoryBinding: GPTLiveAutomaticMemoryBinding?
+
+    /// Retire pending host reads as well as future automatic lookups. A
+    /// dashboard may stay connected after the voice call has ended.
+    func invalidateGPTLiveMemorySetup() {
+        gptLiveMemorySetup = UUID()
+        gptLiveAutomaticMemoryBinding = nil
+    }
+
+    /// Commit the private host text only while the call that asked for it
+    /// still owns this setup. Both reads may have outlived a hangup.
+    @discardableResult
+    func applyGPTLiveHostContext(memory: GeminiLiveMemoryContext?, personality: String?,
+                                 binding: GPTLiveAutomaticMemoryBinding) -> Bool {
+        guard binding.matchesCall(self) else { return false }
+        gptLiveMemoryContext = callVoicePreferences.gptLiveMemory == true ? memory : nil
+        gptLivePersonality = callVoicePreferences.gptLivePersonality == true ? personality : nil
+        gptLiveAutomaticMemoryBinding = gptLiveMemoryContext?.canRecall == true ? binding : nil
+        return true
+    }
     /// Whether the next GPT-Live call does its own web lookups ("Look up:")
     /// on the host's search backend, read when it starts.
     var gptLiveWebLookUps = false
@@ -2199,19 +2263,31 @@ final class AppState: ObservableObject {
                 // A Bot Chat's call speaks as its bot; one the bot can't start
                 // (no key for this mode on its profile) runs as the workspace.
                 guard let self else { return try await client.availability() }
-                return try await self.availabilityAsCallSpeaker({ $0.isAvailable }) { [weak self] in
-                    let status = try await client.availability()
-                    if status.isAvailable, let self {
-                        // Off only when the user turned web lookups off.
-                        let wantsLookUps = (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off
-                        async let lookUps = wantsLookUps ? hostContext.webSearchAvailable() : false
-                        self.gptLiveMemoryContext = self.callVoicePreferences.gptLiveMemory == true ? await hostContext.memoryContext() : nil
-                        self.gptLivePersonality = self.callVoicePreferences.gptLivePersonality == true ? await hostContext.personality() : nil
-                        await self.prepareVoiceHostTools(for: .gptLive)
-                        self.gptLiveWebLookUps = await lookUps
-                    }
-                    return status
+                self.invalidateGPTLiveMemorySetup()
+                let setup = self.gptLiveMemorySetup
+                self.gptLiveMemoryContext = nil
+                self.gptLivePersonality = nil
+                self.gptLiveWebLookUps = false
+                let status = try await self.availabilityAsCallSpeaker({ $0.isAvailable }) {
+                    try await client.availability()
                 }
+                guard status.isAvailable, self.gptLiveMemorySetup == setup,
+                      let binding = GPTLiveAutomaticMemoryBinding(self) else { return status }
+                // Capture after the bot/workspace availability fallback. Both
+                // reads overlap, but neither can change its source mid-flight.
+                let wantsMemory = self.callVoicePreferences.gptLiveMemory == true
+                let wantsPersona = self.callVoicePreferences.gptLivePersonality == true
+                let wantsLookUps = (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off
+                async let memory = wantsMemory ? binding.client.memoryContext() : nil
+                async let persona = wantsPersona ? binding.client.personality() : nil
+                async let lookUps = wantsLookUps ? binding.client.webSearchAvailable() : false
+                let (readMemory, readPersona, readsLookUps) = await (memory, persona, lookUps)
+                guard self.applyGPTLiveHostContext(memory: readMemory, personality: readPersona,
+                                                   binding: binding) else { return status }
+                await self.prepareVoiceHostTools(for: .gptLive)
+                guard binding.matchesCall(self) else { return status }
+                self.gptLiveWebLookUps = readsLookUps
+                return status
             },
             // Fails closed: without the app state, the stored answer decides.
             missingConsent: { [weak self] in self?.requestLiveVoiceConsentIfMissing(.gptLive) ?? LiveVoiceProviderConsent.missing(.gptLive) },
@@ -2219,6 +2295,21 @@ final class AppState: ObservableObject {
             openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt },
             supervisor: self.voiceBackgroundJobSupervisor,
             webSearch: hostContext,
+            memoryLookup: { [weak self] query, maxUTF8Bytes in
+                guard let self, let binding = self.gptLiveAutomaticMemoryBinding,
+                      binding.mayRecall(self) else {
+                    throw GeminiLiveMemoryError(reason: "Memory is not available on this call")
+                }
+                let text = try await binding.client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes)
+                guard self.gptLiveAutomaticMemoryBinding === binding, binding.mayRecall(self) else {
+                    throw CancellationError()
+                }
+                return text
+            },
+            memoryAllowed: { [weak self] in
+                guard let self, let binding = self.gptLiveAutomaticMemoryBinding else { return false }
+                return binding.mayRecall(self)
+            },
             // The same "End conversation" phrases as the other voice modes.
             endConversationPhrases: { [weak self] in
                 guard let self else { return [] }
