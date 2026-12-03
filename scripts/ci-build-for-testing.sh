@@ -366,7 +366,10 @@ echo "build-for-testing: Swift files compiled: ${compiled:-none}"
 # other files depend on, from the driver's -driver-show-incremental remarks
 # (ci-build-rebuild-causes.py). Posted when any target compiled 50 files or
 # more, the rebuilds worth chasing.
-causes=$(python3 "$SCRIPT_DIR/ci-build-rebuild-causes.py" "$LOG_DIR/build.log" 2>/dev/null || true)
+if ! causes=$(python3 "$SCRIPT_DIR/ci-build-rebuild-causes.py" "$LOG_DIR/build.log"); then
+  causes=""
+  echo "::warning::could not read what made this build recompile"
+fi
 if [ -n "$causes" ]; then
   echo "::group::what made this build recompile"
   echo "$causes"

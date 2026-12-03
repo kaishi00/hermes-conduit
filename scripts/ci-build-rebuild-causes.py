@@ -23,7 +23,7 @@ import sys
 from collections import Counter, defaultdict
 
 REMARK = re.compile(r"remark: Incremental compilation: (.*)$")
-SWIFT = re.compile(r"([A-Za-z0-9_+.-]+\.swift)\b")
+SWIFT = re.compile(r"((?:/[^\s'{}]*/)?[A-Za-z0-9_+.-]+\.swift)\b")
 COMPILE = re.compile(r"\{compile: [^}]*<= ([^}\s]+\.swift)\}")
 QUOTED = re.compile(r"'([^']+)'")
 TOP = 8
@@ -40,20 +40,22 @@ def kind(message):
 
 
 def root_of(trace):
-    """(file, name) for the start of a `Traced:` chain: the file whose
-    interface changed and the first name the chain went through."""
+    """(file, name, dependent) for a `Traced:` chain: the file whose
+    interface changed, the first name the chain went through, and the file it
+    sent to compile. Files stay full paths, so same-named files in two
+    targets stay apart; `short` is for display."""
     steps = [step.strip() for step in trace.split("->")]
     files = [SWIFT.findall(step) for step in steps]
-    root_file = next((short(found[-1]) for found in files if found), "?")
+    root_file = next((found[-1] for found in files if found), "?")
     name = next((QUOTED.findall(step)[0] for step in steps if QUOTED.findall(step)), "")
-    dependent = short(files[-1][-1]) if files and files[-1] else ""
+    dependent = files[-1][-1] if files and files[-1] else ""
     return root_file, name, dependent
 
 
 def summarize(lines):
     kinds = Counter()
     queued = set()
-    changed = Counter()
+    changed = {}
     dependents = defaultdict(set)
     for line in lines:
         m = REMARK.search(line)
@@ -63,7 +65,7 @@ def summarize(lines):
         compiled = COMPILE.search(message)
         # "May skip" is only a first look; the queue decision that follows is the reason.
         if compiled and not message.startswith("May skip"):
-            source = short(compiled.group(1))
+            source = compiled.group(1)
             if source not in queued:
                 queued.add(source)
                 kinds[kind(message)] += 1
@@ -73,7 +75,7 @@ def summarize(lines):
                 dependents[(root, name)].add(dependent)
         elif "changed" in message.lower() and not compiled:
             for name in SWIFT.findall(message):
-                changed[short(name)] += 1
+                changed.setdefault(name, None)
     return kinds, dependents, changed, len(queued)
 
 
@@ -85,9 +87,9 @@ def describe(kinds, dependents, changed, queued):
         out.append("roots (changed file, name: files it sent to compile):")
         ranked = sorted(dependents.items(), key=lambda item: (-len(item[1]), item[0]))
         for (root, name), files in ranked[:TOP]:
-            out.append(f"  {root}{', ' + name if name else ''}: {len(files)}")
+            out.append(f"  {short(root)}{', ' + name if name else ''}: {len(files)}")
     elif changed:
-        out.append("changed: " + ", ".join(f"{name}" for name, _ in changed.most_common(TOP)))
+        out.append("changed: " + ", ".join(short(name) for name in list(changed)[:TOP]))
     if kinds:
         out.append(f"{queued} inputs: " + "; ".join(f"{n} {k}" for k, n in kinds.most_common(5)))
     return "\n".join(out)

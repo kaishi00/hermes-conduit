@@ -732,6 +732,7 @@ case ",$STUB_HANG_RUNS," in
 esac
 mkdir -p "$DERIVED_DATA_PATH/Build/Products"
 touch "$DERIVED_DATA_PATH/Build/Products/Conduit.xctestrun"
+if [ -n "${STUB_BUILD_OUTPUT:-}" ]; then printf '%s\\n' "$STUB_BUILD_OUTPUT"; fi
 echo "** TEST BUILD SUCCEEDED **"
 """
 
@@ -740,7 +741,7 @@ class _BuildScriptRun:
     """Runs scripts/ci-build-for-testing.sh against BUILD_STUB."""
 
     def _run(self, hang_runs, hang_error=False, project_yml=None, checkouts=None,
-             fail_runs="", fail_files="", full_tests_spec=None):
+             fail_runs="", fail_files="", full_tests_spec=None, output=""):
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = os.path.join(tmp, "bin")
             os.makedirs(bin_dir)
@@ -763,6 +764,7 @@ class _BuildScriptRun:
                 "STUB_FAIL_RUNS": fail_runs,
                 "STUB_FAIL_FILES": fail_files,
                 "SMOKE_FULL_TESTS_SPEC": full_tests_spec or "",
+                "STUB_BUILD_OUTPUT": output,
                 "DERIVED_DATA_PATH": os.path.join(work, "dd"),
                 "BUILD_DESTINATION": "generic/platform=iOS Simulator",
                 "BUILD_TIMEOUT_SECS": "2",
@@ -853,6 +855,35 @@ class SelectedTestsFallbackTests(_BuildScriptRun, unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(len(builds), 2)
         self.assertIn("error file=ConduitTests/ATests.swift,line=5,col=9", proc.stdout)
+
+
+def compiled_log(count):
+    """A build log in which Conduit compiled COUNT files, all sent by one
+    changed name (one with a % in it, which a notice must escape)."""
+    src = "/w/Conduit"
+    lines = [f"remark: Incremental compilation: Traced: interface of top-level name '100%' in {src}/Root.swift"
+             f" -> implementation of source file from F{i}.swiftdeps in {src}/F{i}.swift" for i in range(count)]
+    lines += [f"SwiftCompile normal arm64 {src}/F{i}.swift (in target 'Conduit' from project 'Conduit')"
+              for i in range(count)]
+    return "\n".join(lines)
+
+
+class RebuildCausesNoticeTests(_BuildScriptRun, unittest.TestCase):
+    """A build that compiled 50+ files in a target posts what made it
+    recompile (ci-build-rebuild-causes.py); a smaller one only logs it."""
+
+    def test_fifty_files_post_the_notice(self):
+        proc, _, _ = self._run("", output=compiled_log(50))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("::group::what made this build recompile", proc.stdout)
+        self.assertIn("what made it recompile (50 Conduit)::", proc.stdout)
+        self.assertIn("Root.swift, 100%25: 50", proc.stdout)
+
+    def test_fewer_files_only_log_it(self):
+        proc, _, _ = self._run("", output=compiled_log(49))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("::group::what made this build recompile", proc.stdout)
+        self.assertNotIn("what made it recompile (", proc.stdout)
 
 
 PINNED_PACKAGES = """name: Conduit
