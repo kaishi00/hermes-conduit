@@ -223,8 +223,10 @@ extension AppState {
             let catalogReadFailed = CatalogReadFailure()
             // With a chat going out ahead of the list, a due cron read
             // follows the sync too (below), so the chat's history isn't
-            // read beside 200 cron rows.
-            let chatGoesAhead = savedChat != nil
+            // read beside 200 cron rows. The newest chats' short read may
+            // still pick one, so it counts: when it picks none, the cron
+            // read still follows the sync.
+            let chatGoesAhead = savedChat != nil || readsNewestFirst
             async let catalogRead = profileCatalogNotingFailure(
                 using: client, failure: catalogReadFailed, cronFollowsTheChat: chatGoesAhead
             )
