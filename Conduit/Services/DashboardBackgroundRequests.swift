@@ -81,7 +81,8 @@ extension DashboardTicketBridge {
         body: [String: Any]? = nil,
         encodedBody: Data? = nil,
         timeoutMilliseconds: Int = 12_000,
-        maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes
+        maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
     ) async throws -> [String: Any] {
         guard !isInvalidated else { throw DashboardTicketBridgeError.notReady }
         guard let url = Self.pageRequestURL(path: path, baseURL: baseURL) else {
@@ -115,13 +116,15 @@ extension DashboardTicketBridge {
         let result: (data: Data, response: URLResponse, oversized: Bool)
         do {
             if let loadWithoutPageForTesting {
+                try beforeSend?()
                 let (data, response) = try await loadWithoutPageForTesting(request)
                 result = (data, response, false)
             } else {
                 result = try await Self.load(
                     request,
                     deadline: .milliseconds(max(1_000, timeoutMilliseconds)),
-                    maxResponseBytes: maxResponseBytes
+                    maxResponseBytes: maxResponseBytes,
+                    beforeSend: beforeSend
                 )
             }
         } catch let error as URLError {
@@ -245,10 +248,12 @@ extension DashboardTicketBridge {
         _ request: URLRequest,
         deadline: Duration,
         maxResponseBytes: Int,
-        session: URLSession = DashboardBackgroundSession.shared
+        session: URLSession = DashboardBackgroundSession.shared,
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
     ) async throws -> (data: Data, response: URLResponse, oversized: Bool) {
         try await withThrowingTaskGroup(of: (data: Data, response: URLResponse, oversized: Bool).self) { group in
             group.addTask {
+                try await beforeSend?()
                 let (bytes, response) = try await session.bytes(for: request)
                 if let length = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Length").flatMap(Int.init),
                    length > maxResponseBytes {

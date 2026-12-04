@@ -370,6 +370,38 @@ final class GPTLiveConversationController: ObservableObject {
     /// for the new session's history; a new call passes nil.
     private let makeSession: @MainActor (_ recap: [VoiceResumeTurn]?) -> GPTLiveSessionControlling
     private let availability: @MainActor () async throws -> GPTLiveAvailability
+    typealias AutomaticMemoryLookup = GPTLiveMemoryCoordinator.Lookup
+    private let memoryLookup: AutomaticMemoryLookup?
+    private let memoryAllowed: @MainActor () -> Bool
+    private let memoryDebounceSeconds: TimeInterval
+    private weak var memorySession: GPTLiveSessionControlling?
+    private var memoryUtteranceID: UUID?
+    // Display rows can close when the model interrupts. Recall follows the
+    // user's whole turn. Nil suppresses partial text until a final or new turn.
+    private var memoryTranscript: String? = ""
+    private lazy var memoryCoordinator = GPTLiveMemoryCoordinator(
+        lookup: { [weak self] query, maxUTF8Bytes, maySend in
+            guard let lookup = self?.memoryLookup else {
+                throw GeminiLiveMemoryError(reason: "Memory is not available on this call")
+            }
+            return try await lookup(query, maxUTF8Bytes, maySend)
+        },
+        canUseMemory: { [weak self] in self?.mayRecallMemory == true },
+        deliver: { [weak self] text in
+            guard let self, self.mayRecallMemory, let session = self.session,
+                  text.utf8.count <= GPTLiveProtocol.contextAppendMaxBytes else { return false }
+            // Exactly one protocol message: appendContext's Bool also counts
+            // partial multi-message sends, which are unsafe for memory facts.
+            let queued = session.appendContext(text, channel: .commentary, delegationID: nil)
+            if queued { self.trace("Automatic memory reference queued") }
+            return queued
+        },
+        debounceSeconds: memoryDebounceSeconds
+    )
+    private var mayRecallMemory: Bool {
+        memoryLookup != nil && memoryAllowed() && isActive && endRequestedAt == nil
+            && session != nil && session === memorySession && session?.isReady == true
+    }
     /// Conduit's rules plus the persona and memory the user allowed, read
     /// when the call starts.
     private let briefing: @MainActor () -> String
@@ -485,6 +517,9 @@ final class GPTLiveConversationController: ObservableObject {
         openingPrompt: @escaping @MainActor () -> String? = { nil },
         supervisor: GeminiLiveJobSupervising,
         webSearch: GeminiLiveWebSearching? = nil,
+        memoryLookup: AutomaticMemoryLookup? = nil,
+        memoryAllowed: @escaping @MainActor () -> Bool = { false },
+        memoryDebounceSeconds: TimeInterval = 0,
         requestPermission: @escaping @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
         now: @escaping () -> Date = Date.init,
         endConversationPhrases: @escaping @MainActor () -> [String] = { [] },
@@ -498,6 +533,9 @@ final class GPTLiveConversationController: ObservableObject {
         self.makeSession = makeSession
         self.reconnectDelay = reconnectDelay
         self.availability = availability
+        self.memoryLookup = memoryLookup
+        self.memoryAllowed = memoryAllowed
+        self.memoryDebounceSeconds = memoryDebounceSeconds
         self.missingConsent = missingConsent
         self.briefing = briefing
         self.openingPrompt = openingPrompt
@@ -519,6 +557,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// voice mode (or to API billing) on its own.
     func start() async {
         guard !isActive else { return }
+        retireAutomaticMemory()
         let widgetAuthorization = initialWidgetCaptureAuthorization
         initialWidgetCaptureAuthorization = nil
         // A mute belongs to the call it was set in: a new call (one started
@@ -917,6 +956,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// once GPT-Live's goodbye has played (or after `endTimeout`).
     func requestEnd() {
         guard isActive, endRequestedAt == nil else { return }
+        retireAutomaticMemory()
         endRequestedAt = now()
         phase = .ending
         session?.setMicrophoneEnabled(false)
@@ -989,6 +1029,12 @@ final class GPTLiveConversationController: ObservableObject {
                 sendOpeningIfNeeded()
             }
             phase = endRequestedAt != nil ? .ending : audioPaused ? .paused : modelTurnActive ? .speaking : .listening
+            if endRequestedAt == nil, memorySession !== session {
+                memorySession = session
+                memoryUtteranceID = nil
+                memoryTranscript = ""
+                memoryCoordinator.begin()
+            }
             if endRequestedAt == nil { deliverPendingJobUpdates() }
             scheduleIdleFlush()
         case .dropped:
@@ -1038,6 +1084,7 @@ final class GPTLiveConversationController: ObservableObject {
                 phase = .failed(ended)
             }
         case .connecting:
+            retireAutomaticMemory()
             // A reconnect's session shows the call reconnecting.
             if endRequestedAt == nil, phase != .reconnecting { phase = .connecting }
         case .idle:
@@ -1180,6 +1227,7 @@ final class GPTLiveConversationController: ObservableObject {
             // Someone is talking: the opening is under way or not wanted.
             clearOpeningHold()
             appendTranscript(text, speaker: .user)
+            appendMemoryTranscript(text)
         case .outputTranscript(let text):
             traceFirstSpeech(of: .assistant, text)
             // Kept while paused: GPT-Live can't be told to hold its turn, so
@@ -1200,13 +1248,20 @@ final class GPTLiveConversationController: ObservableObject {
                 traceFirstSpeech(of: .user, text)
                 lastUserSpeechAt = now()
                 clearOpeningHold()
+                let utteranceID = memoryUtteranceID ?? UUID()
+                let recallText = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? memoryTranscript : text
+                memoryUtteranceID = nil
+                memoryTranscript = ""
                 let finished = finishTurn(userTurnEntries, speaker: .user, text: text)
                 openUserEntry = nil
                 userTurnEntries = []
-                if let finished {
+                let handledLocally = finished.map { finished in
                     finishedTurn = FinishedTurn(speaker: .user, text: finished)
-                    userFinished(finished)
-                }
+                    return userFinished(finished)
+                } ?? false
+                let query = recallText ?? ""
+                updateAutomaticMemory(handledLocally || Self.isReadBack(query) ? "" : query,
+                                      utteranceID: utteranceID)
             case "assistant":
                 traceFirstSpeech(of: .assistant, text)
                 modelTurnActive = false
@@ -1576,18 +1631,19 @@ final class GPTLiveConversationController: ObservableObject {
 
     /// The user finished an utterance: an end phrase ends the call, and the
     /// spoken job commands ("job status", "cancel background jobs") are
-    /// answered here rather than becoming Hermes jobs.
-    private func userFinished(_ text: String) {
-        guard endRequestedAt == nil else { return }
+    /// answered here rather than becoming Hermes jobs. Returns true for a
+    /// command handled locally, which also excludes it from memory recall.
+    private func userFinished(_ text: String) -> Bool {
+        guard endRequestedAt == nil else { return true }
         if VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) {
             requestEnd()
-            return
+            return true
         }
         // Asked to hear the chat's last reply: Hermes' own words follow,
         // even when the model answers from memory instead of delegating.
         // Also when asked for after sentences of their own ("I think you
         // have it already. Could you just read what we said?", #451).
-        if VoiceThreadRouting.wantsLastReply(text) || VoiceThreadRouting.endsWithLastReplyRequest(text) {
+        if Self.isReadBack(text) {
             // Words that ask for it never go to Hermes (#451). A request
             // waiting for their OK is asked about again once it's read.
             settleLatestUserTurn()
@@ -1595,12 +1651,13 @@ final class GPTLiveConversationController: ObservableObject {
             // reads it too, rather than waiting to be sent to Hermes (#451).
             if let answer = bridge.userAskedToHearAReply(text) { deliver(answer) }
             readLastReply()
-            return
+            return true
         }
         switch VoiceBackgroundJobCommands.parse(text) {
         case .status?:
             settleLatestUserTurn()
             session?.appendContext(bridge.statusContext(), channel: .commentary, delegationID: nil)
+            return true
         case .cancelAll?:
             settleLatestUserTurn()
             let call = session
@@ -1613,11 +1670,17 @@ final class GPTLiveConversationController: ObservableObject {
                 self.session?.appendContext(GPTLiveDelegationBridge.relay(reply), channel: .speakable, delegationID: nil)
                 self.dispatch(self.bridge.pendingUpdates())
             }
+            return true
         default:
             // A request waiting for the user's OK (#451): these words may
             // answer it, or send it ("send it to Hermes").
             if let answer = bridge.userFinishedSpeaking(text) { deliver(answer) }
+            return false
         }
+    }
+
+    private static func isReadBack(_ text: String) -> Bool {
+        VoiceThreadRouting.wantsLastReply(text) || VoiceThreadRouting.endsWithLastReplyRequest(text)
     }
 
     /// Sends the chat's last reply to be read out, with its cue.
@@ -1881,10 +1944,12 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     var pendingContextCountForTesting: Int { pendingContext.count }
+    var automaticMemoryLookupInProgressForTesting: Bool { memoryCoordinator.lookupInProgress }
 
     /// Detaches and closes the current session so none of its callbacks
     /// reach this controller again.
     private func retireSession() {
+        retireAutomaticMemory()
         callLimitTask?.cancel()
         callLimitTask = nil
         clearOpeningHold()
@@ -1898,6 +1963,46 @@ final class GPTLiveConversationController: ObservableObject {
         old.onAudioPaused = nil
         audioPaused = false
         old.stop()
+    }
+
+    private func retireAutomaticMemory() {
+        memoryCoordinator.end()
+        memorySession = nil
+        memoryUtteranceID = nil
+        memoryTranscript = ""
+    }
+
+    private func appendMemoryTranscript(_ fragment: String) {
+        guard memoryLookup != nil else { return }
+        guard mayRecallMemory else {
+            memoryTranscript = nil
+            memoryCoordinator.invalidate()
+            return
+        }
+        guard var text = memoryTranscript else { return }
+        if memoryUtteranceID == nil {
+            let id = UUID()
+            memoryUtteranceID = id
+            // New speech supersedes the previous lookup. Keep these words
+            // local until the whole turn can be classified as a read-back.
+            memoryCoordinator.updateTranscript("", utteranceID: id)
+        }
+        let remaining = GPTLiveMemoryCoordinator.maximumRawQueryScalars - text.unicodeScalars.count
+        guard fragment.unicodeScalars.prefix(remaining + 1).count <= remaining else {
+            memoryTranscript = nil
+            return
+        }
+        text += fragment
+        memoryTranscript = text
+    }
+
+    private func updateAutomaticMemory(_ text: String, utteranceID: UUID) {
+        guard memoryLookup != nil else { return }
+        guard mayRecallMemory else {
+            memoryCoordinator.invalidate()
+            return
+        }
+        memoryCoordinator.updateTranscript(text, utteranceID: utteranceID)
     }
 
     // MARK: Transcript

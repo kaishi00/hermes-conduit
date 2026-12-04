@@ -332,6 +332,7 @@ extension AppState {
     /// Personal text (the host's memory and persona) isn't kept around
     /// between conversations, nor once nothing presents one.
     private func dropGPTLiveHostContext() {
+        invalidateGPTLiveMemorySetup()
         gptLiveMemoryContext = nil
         gptLiveWebLookUps = false
         gptLivePersonality = nil

@@ -1251,7 +1251,8 @@ final class DashboardTicketBridge: NSObject {
         maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
         // A POST that only reads (the history page) fails with the page like a
         // GET, rather than being kept through invalidate() as a write is.
-        readsOnly: Bool
+        readsOnly: Bool,
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
     ) async throws -> [String: Any] {
         try await DashboardTicketBridgeError.explainingPluginRefusal(path: path) {
             try await sendJSON(
@@ -1260,7 +1261,8 @@ final class DashboardTicketBridge: NSObject {
                 body: body,
                 timeoutMilliseconds: timeoutMilliseconds,
                 maxResponseBytes: maxResponseBytes,
-                readsOnly: readsOnly
+                readsOnly: readsOnly,
+                beforeSend: beforeSend
             )
         }
     }
@@ -1271,7 +1273,8 @@ final class DashboardTicketBridge: NSObject {
         body: [String: Any]?,
         timeoutMilliseconds: Int,
         maxResponseBytes: Int,
-        readsOnly: Bool
+        readsOnly: Bool,
+        beforeSend: (@MainActor @Sendable () throws -> Void)?
     ) async throws -> [String: Any] {
         let isRead = readsOnly || ["GET", "HEAD"].contains(method.uppercased())
         // Counted when it starts and again when it ends, so a read sent while
@@ -1288,7 +1291,8 @@ final class DashboardTicketBridge: NSObject {
                 method: method,
                 body: body,
                 timeoutMilliseconds: timeoutMilliseconds,
-                maxResponseBytes: maxResponseBytes
+                maxResponseBytes: maxResponseBytes,
+                beforeSend: beforeSend
             )
         }
         // Reads go out natively with the page's cookies whenever a store
@@ -1304,7 +1308,8 @@ final class DashboardTicketBridge: NSObject {
                     method: method,
                     body: body,
                     timeoutMilliseconds: timeoutMilliseconds,
-                    maxResponseBytes: maxResponseBytes
+                    maxResponseBytes: maxResponseBytes,
+                    beforeSend: beforeSend
                 )
             } catch DashboardTicketBridgeError.notReady where webViewCanRun() && !isInvalidated {
                 // No cookie in any store yet: through the page.
@@ -1314,6 +1319,8 @@ final class DashboardTicketBridge: NSObject {
             }
         }
         try await waitUntilReady()
+        // The call that owns a private request can stop while this page loads.
+        try beforeSend?()
 
         requestID += 1
         let id = requestID

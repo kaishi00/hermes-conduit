@@ -74,6 +74,11 @@ final class GeminiLiveTokenClient: GeminiLiveTokenProviding, GeminiLiveWebSearch
     static let webSearchTimeoutMilliseconds = 25_000
     /// Past the host's 12 s bound on a memory recall, for the same reason.
     static let memoryRecallTimeoutMilliseconds = 15_000
+    /// Automatic voice recall is optional context, so it never waits on the
+    /// ordinary memory request's long timeout. Older hosts ignore the extra
+    /// body fields; their entire answer must still fit the caller's budget.
+    static let automaticMemoryTimeoutMilliseconds = 2_000
+    static let automaticMemoryProviderTimeoutMilliseconds = 750
     /// Past the host's 15 s timeout to Google when it mints a token, so a
     /// slow mint isn't spent for nothing.
     static let tokenTimeoutMilliseconds = 20_000
@@ -211,6 +216,35 @@ final class GeminiLiveTokenClient: GeminiLiveTokenProviding, GeminiLiveWebSearch
             timeoutMilliseconds: Self.memoryRecallTimeoutMilliseconds
         )
         return try Self.memoryRecall(from: response)
+    }
+
+    /// A complete, byte-bounded result for one quiet GPT-Live append. Never
+    /// shorten this at a character or line boundary: a fact can be multiline.
+    func recallMemory(query: String, maxUTF8Bytes: Int) async throws -> String {
+        guard (1...4000).contains(maxUTF8Bytes) else {
+            throw GeminiLiveMemoryError(reason: "The memory byte budget is invalid")
+        }
+        let response = try await fetch(
+            scoped(Self.memoryRecallPath),
+            "POST",
+            ["query": query, "max_utf8_bytes": maxUTF8Bytes,
+             "timeout_ms": Self.automaticMemoryProviderTimeoutMilliseconds],
+            timeoutMilliseconds: Self.automaticMemoryTimeoutMilliseconds
+        )
+        guard response["ok"] as? Bool == true,
+              let available = response["available"] as? Bool,
+              let text = response["results"] as? String else {
+            throw GeminiLiveMemoryError(reason: "Hermes memory is not available for this voice lookup")
+        }
+        if !available {
+            guard text.isEmpty else {
+                throw GeminiLiveMemoryError(reason: "Hermes memory returned an invalid voice lookup")
+            }
+            return ""
+        }
+        // A healthy no-match or an old host's oversized answer is an
+        // omission, not a failed backend that needs a retry cooldown.
+        return text.utf8.count <= maxUTF8Bytes ? text : ""
     }
 
     // MARK: Parsing (static for tests)

@@ -220,6 +220,46 @@ The two are kept apart so nobody pays for the one they didn't pick:
 - When Hermes calls you, the call uses the ChatGPT plan unless "Calls from Hermes on the API key" is on.
 - Apple Watch GPT-Live calls always use the ChatGPT plan.
 
+### Automatic Hermes memory in GPT-Live
+
+With **Use Hermes memory** on and a memory provider available, phone and iPad
+GPT-Live calls can look up relevant memory from completed user turns without
+waiting for a model delegation. The same controller covers CarPlay and calls
+Hermes places to this phone. It reads the called bot's profile when the call
+speaks as a bot; the initiating profile's sharing choice still controls it.
+The call keeps that source when you switch profiles in the UI. If the Dashboard
+signs in again during the same call, new reads use the renewed connection and
+old replies are dropped.
+
+Reads are optional context and never hold the voice conversation. Conduit
+keeps the user's fragments together when the assistant speaks mid-turn. Local
+commands such as asking to read the last reply stay in Conduit. Recall keeps
+one lookup in flight and limits requests below the host's shared quota. It checks
+sharing and the current turn just before sending and discards replies from an
+older utterance, session or source. No generic lookup runs
+when a call starts, and this path does not write memory. Existing saved-call
+archival is unchanged.
+
+A result is sent quietly as reference data only when its entire text and
+framing fit one 500-UTF-8-byte GPT-Live append. Longer results are omitted whole,
+not cut at a line or character that could remove a condition or negation.
+The optional bounded recall fields are compatible with older plugins; an older
+plugin or provider's answer must still fit whole. A provider with bounded voice
+recall support, such as the companion Nyx implementation, can choose complete
+source evidence within the smaller budget instead of returning a large block.
+
+Both ChatGPT-plan event sets (GA and frameless) use their existing quiet-context
+encoding; an API-key GPT-Live call uses the same transcript path. This adds no
+new billing path and does not rely on a `Recall:` marker or function tools.
+Queued context is not confirmation that the model used it. GPT-Live cannot be
+reliably paused before every answer, so a late lookup may help a later part of
+the conversation rather than its first words.
+
+Watch GPT-Live and desktop automatic recall are not connected in this phone
+change. Gemini, Qwen and Grok retain their existing model-triggered recall.
+Apple device audio, ASR accuracy and actual model memory use require separate
+validation; portable coordinator tests do not establish those outcomes.
+
 ### Ending a live call by voice
 
 Gemini Live, Grok Live and GPT-Live end hands-free. One of your goodbye phrases ends the call even with courtesies around it or several in a row ("Cool. Okay, goodbye.", "Bye. Goodbye."). Asking it to "hang up" or "end the call" works too (English only), unless you've emptied the End Conversation phrases. On Grok Live the transcript needn't end in punctuation, so a lone "bye" ends the call too. When the goodbye is part of a longer sentence, the model decides: it says a short goodbye, then ends the call. Gemini and Grok do this with their end_conversation tool. GPT-Live has no tools, so it delegates an "End call:" marker instead; with the End Conversation phrases emptied, GPT-Live doesn't end the call that way either. Background jobs keep running on Hermes after the call ends.
