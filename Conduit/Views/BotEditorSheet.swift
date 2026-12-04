@@ -1137,7 +1137,8 @@ struct BotEditorSheet: View {
     /// Model page opens if the first read failed.
     private func readReasoningIfMissing() async {
         guard let bot = editedBot, draft.reasoningBaseline == nil,
-              let effort = await appState.botReasoningEffort(bot.name) else { return }
+              let effort = await appState.botReasoningEffort(bot.name),
+              draft.reasoningBaseline == nil else { return } // the first read to answer sets it
         if draft.reasoning.isEmpty { draft.reasoning = effort }
         draft.reasoningBaseline = effort
     }

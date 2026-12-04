@@ -1379,6 +1379,9 @@ extension AppState {
             if let plugin = BotPlugin.leftAsMadeWarning(startsFresh: startsFresh) {
                 warning += " " + plugin
             }
+            if draft.reasoningToSave != nil {
+                warning += " " + AppLocalization.string("The reasoning was not saved.")
+            }
             return .saved(warning: warning)
         }
 
