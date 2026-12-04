@@ -384,6 +384,14 @@ extension AppState {
             )
         } catch {
             if error is CancellationError, !isCurrentComposerSubmission(context) { return }
+            // The legacy route's busy refusal reads as the dedicated one's.
+            if Self.isCompressionAlreadyRunning(error) {
+                appendSlashOutput(
+                    AppLocalization.string("Compression is already in progress for this conversation."),
+                    context: context
+                )
+                return
+            }
             appendSlashOutput(
                 AppLocalization.string(
                     "⚠️ Compression failed: \(UserFacingError.message(for: error))"
