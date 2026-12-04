@@ -622,14 +622,37 @@ final class ConduitBackgroundStore: ObservableObject {
     /// Picks whose copy is gone (a restore without the folder) drop the picture: glow again if that was the kind.
     func dropMissingPictures() {
         if everywhere.picture.v > 0, !hasPicture(everywhere.picture.v) { saveEverywhere(everywhere.withoutPicture()) }
+        var all = bots
+        var changed = false
         for (dashboard, mine) in bots {
             for (profile, pick) in mine where pick.picture.v > 0 && !hasPicture(pick.picture.v) {
-                var all = bots
-                all[dashboard]?[profile] = pick.withoutPicture()
-                bots = all
+                // A bot whose whole pick was the picture shows the Everywhere one again, as a bot with none does.
+                all[dashboard]?[profile] = pick.kind == .picture ? nil : pick.withoutPicture()
+                if all[dashboard]?.isEmpty == true { all[dashboard] = nil }
+                changed = true
             }
         }
-        if let data = try? JSONEncoder().encode(bots), !bots.isEmpty { defaults.set(data, forKey: Self.botsKey) }
+        if changed {
+            bots = all
+            if all.isEmpty { defaults.removeObject(forKey: Self.botsKey) } else if let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: Self.botsKey) }
+        }
+        sweepPictures()
+    }
+
+    /// Deletes copies no pick names (a removal that failed, a bot or dashboard
+    /// removed while its copy couldn't go) once they're a minute old, so a
+    /// pick still being saved is left alone.
+    private func sweepPictures(now: Date = Date()) {
+        let named = Set([everywhere.picture.v] + bots.values.flatMap { $0.values.map(\.picture.v) }).subtracting([0])
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+        for name in names where name.hasPrefix("picture-") && name.hasSuffix(".jpg") {
+            guard let v = Int(name.dropFirst("picture-".count).dropLast(".jpg".count)), v > 0, !named.contains(v) else { continue }
+            let url = pictureURL(v)
+            guard let made = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
+                  now.timeIntervalSince(made) > 60 else { continue }
+            images.removeObject(forKey: NSNumber(value: v))
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     /// The brightest and darkest areas of a picture, as "#RRGGBB": it's cut

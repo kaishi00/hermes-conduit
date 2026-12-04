@@ -160,8 +160,13 @@ extension ProfileModelDefaultsTests {
         XCTAssertFalse(store.hasPicture(copy))
         XCTAssertTrue(store.hasPicture(picture.v))
         // A copy that's gone drops the picture: glow again.
+        // A bot whose whole pick was a picture that's gone shows the Everywhere one again.
+        try store.giveOwn(atlas)
+        let second = try XCTUnwrap(store.own(atlas)).picture.v
+        store.removePicture(second)
         store.removePicture(picture.v)
         store.dropMissingPictures()
         XCTAssertEqual(store.everywhere.kind, .glow)
+        XCTAssertNil(store.own(atlas))
     }
 }
