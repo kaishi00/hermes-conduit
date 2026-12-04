@@ -75,29 +75,39 @@ struct ModelSearchResultText: View {
     var logo: ProviderInfo?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: title)
-                .scaledFont(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-            HStack(spacing: 4) {
+        // The provider's logo leads, the model over its provider (desktop
+        // issue 1158, as the desktop's rows draw them).
+        HStack(spacing: 10) {
+            Group {
                 if let logo {
-                    ProviderLogoView(provider: logo, size: 14)
-                        .accessibilityHidden(true)
+                    ProviderLogoView(provider: logo, size: 18)
                 } else {
                     Image(systemName: "cube.transparent")
-                        .accessibilityHidden(true)
+                        .scaledFont(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
-                Text(verbatim: provider)
-                    .lineLimit(1)
             }
-            .scaledFont(.caption.weight(.semibold))
-            .foregroundStyle(.conduitAccent)
-            if let detail, !detail.isEmpty, detail != title {
-                Text(verbatim: detail)
+            .frame(width: 30, height: 30)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                // Cut in the middle, so ids that share a long prefix keep
+                // the end that tells them apart.
+                Text(verbatim: title)
+                    .scaledFont(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(verbatim: provider)
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(1)
+                if let detail, !detail.isEmpty, detail != title {
+                    Text(verbatim: detail)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
         }
     }

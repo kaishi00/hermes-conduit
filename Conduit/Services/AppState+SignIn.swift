@@ -67,6 +67,10 @@ extension AppState {
                 self.handleDisconnect()
             }
         }
+        client.onRequestAnswered = { [weak self] method, sentAt, error in
+            guard let self, self.activeClientEpoch == epoch else { return }
+            self.noteRequestInTimeline(method, sentAt: sentAt, error: error)
+        }
     }
 
     /// Cold-start restore of the saved connection. Its ticket was spent when
