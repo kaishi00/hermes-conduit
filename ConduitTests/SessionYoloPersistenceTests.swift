@@ -753,6 +753,47 @@ final class SessionYoloPersistenceTests: XCTestCase {
         XCTAssertEqual(appState.runtime.approvalsMode, "off", "the pick that landed first stands")
     }
 
+    func testAuthorityCreateReadsTheNewChatsApprovalMode() async {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let reads = ApprovalModeReadRecorder()
+        var operations = ChatResumeLifecycleOperations(
+            loadCatalog: { _, _ in [] },
+            openSession: { _, sessionID, _ in
+                SessionResumeResult(
+                    sessionId: sessionID,
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in }
+        )
+        operations.createSession = { _, _ in (sessionId: "new-chat", storedSessionId: nil, profile: "default") }
+        operations.readApprovalMode = { _, sessionID in
+            reads.sessionIDs.append(sessionID)
+            return "off"
+        }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        let appState = makeAppState(defaults: defaults, store: store, lifecycleOperations: operations)
+        let client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        client.setSessionAuthorityForTesting(true)
+        appState.client = client
+        appState.isConnected = true
+
+        let created = await appState.createNewSession()
+        // The read runs after the create returns.
+        for _ in 0..<200 where appState.runtime.approvalsMode == nil {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(created, "new-chat")
+        XCTAssertEqual(reads.sessionIDs, ["new-chat"], "the read names the created chat")
+        XCTAssertEqual(appState.runtime.approvalsMode, "off", "the new chat takes its profile's mode")
+    }
+
     func testDashboardResumeTakesTheSnapshotsModeWithoutAnotherRead() async {
         let (suite, defaults) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
