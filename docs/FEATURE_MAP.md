@@ -11182,7 +11182,7 @@ CarPlay (not applicable: their own looks)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-04, #PRNUM (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
+**Checked:** 2026-12-04, #3929 (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
 ## Profile names
 
 What Conduit calls a profile, and where it is renamed. A bot is a Hermes
