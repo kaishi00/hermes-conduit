@@ -67,6 +67,9 @@ extension AppState {
                 self.handleDisconnect()
             }
         }
+        // The screen's own connection, or (through `keep`) the dashboard
+        // of the chat open in place: a fenced client's requests aren't
+        // listed.
         client.onRequestAnswered = { [weak self] method, sentAt, error in
             guard let self, self.activeClientEpoch == epoch else { return }
             self.noteRequestInTimeline(method, sentAt: sentAt, error: error)

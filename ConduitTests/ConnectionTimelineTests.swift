@@ -232,6 +232,8 @@ extension ConnectionFailureTests {
         // The resume has its own step, and the keepalive its own report.
         XCTAssertFalse(ConnectionTimeline.listsRequest("session.resume", took: 5, error: nil))
         XCTAssertFalse(ConnectionTimeline.listsRequest("ping", took: 5, error: HermesError.timeout("ping")))
+        // Other reads send it too, and the "Running chats" step has no time.
+        XCTAssertTrue(ConnectionTimeline.listsRequest("session.active_list", took: 5, error: nil))
     }
 
     func testTimelineCapsItsEvents() {

@@ -178,6 +178,28 @@ extension CarPlayTransportRecoveryTests {
         XCTAssertNotNil(appState.connectionHistory.report(excluding: appState.connectionTimeline))
     }
 
+    /// A slow request lands in the timeline by its method name while the
+    /// timeline records, and not after its window or when it was quick.
+    func testASlowRequestIsListedWhileTheTimelineRecords() {
+        let appState = makeBackoffAppState(BackoffRecorder())
+        appState.beginConnectionTimeline("reconnect")
+        appState.noteRequestInTimeline("session.context_breakdown", sentAt: Date().addingTimeInterval(-1.4), error: nil)
+        appState.noteRequestInTimeline("commands.catalog", sentAt: Date().addingTimeInterval(-0.05), error: nil)
+        appState.noteRequestInTimeline("commands.catalog", sentAt: Date().addingTimeInterval(-0.05), error: HermesError.timeout("commands.catalog"))
+        let labels = appState.connectionTimeline?.events.map(\.label) ?? []
+        XCTAssertEqual(labels.count, 2)
+        XCTAssertTrue(labels.first?.hasPrefix("Request session.context_breakdown (1.") == true, "\(labels)")
+        XCTAssertTrue(labels.last?.hasPrefix("Request commands.catalog failed after ") == true, "\(labels)")
+
+        appState.connectionTimeline = ConnectionTimeline(
+            trigger: "cold launch",
+            startedAt: Date().addingTimeInterval(-ConnectionTimeline.recordingWindow - 60)
+        )
+        appState.noteRequestInTimeline("session.context_breakdown", sentAt: Date().addingTimeInterval(-2), error: nil)
+        XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
+        XCTAssertEqual(appState.connectionTimeline?.stepsAfterWindow, false, "A request after the window isn't counted as a step")
+    }
+
     /// A drop minutes into use starts the timeline the reconnect continues,
     /// so Last connection shows why the socket went, and counts in the
     /// drops since launch. The socket's own report after a send already
