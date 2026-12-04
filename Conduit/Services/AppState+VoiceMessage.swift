@@ -24,8 +24,7 @@ extension AppState {
     }
 
     /// Starts a voice message in the open chat.
-    func startVoiceMessage() async {
-        let recorder = VoiceMessageRecorder.shared
+    func startVoiceMessage(recorder: VoiceMessageRecorder = .shared) async {
         guard !recorder.isActive else { return }
         await recorder.start(
             sessionID: activeSessionId,
@@ -37,8 +36,7 @@ extension AppState {
     /// Returns false when it couldn't: the recording stays, with a reason,
     /// so it can be sent again or thrown away.
     @discardableResult
-    func sendRecordedVoiceMessage() async -> Bool {
-        let recorder = VoiceMessageRecorder.shared
+    func sendRecordedVoiceMessage(recorder: VoiceMessageRecorder = .shared) async -> Bool {
         // The composer's own limit (Settings), as for any attached file.
         let limitMegabytes = AttachmentSizeLimit.clampedMegabytes(
             UserDefaults.standard.object(forKey: AttachmentSizeLimit.preferenceKey) as? Int
@@ -101,5 +99,39 @@ extension AppState {
         }
         if recorder.recording == recording { recorder.finishSending() }
         return true
+    }
+
+    /// Sends the recording `take` (a held one let go, or a locked one's
+    /// Send, recording or paused): it stops, its last words settle, and it
+    /// goes once, in the chat it was made for. Nothing goes when it was
+    /// cancelled or replaced meanwhile, or another send of it is under way,
+    /// so a release, a Send tap and a late start never send twice or send
+    /// a newer recording. A start still coming up is waited on for at most
+    /// `startWait`; past that the recording stays, with its controls.
+    @discardableResult
+    func sendVoiceMessageWhenStopped(
+        take: UInt64,
+        recorder: VoiceMessageRecorder = .shared,
+        startWait: Duration = .seconds(5)
+    ) async -> Bool {
+        guard recorder.requestSend(take: take) else { return false }
+        defer { recorder.endSendRequest(take: take) }
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: startWait)
+        while recorder.take == take, recorder.phase == .starting {
+            guard clock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard recorder.take == take else { return false }
+        if recorder.phase == .recording || recorder.phase == .paused {
+            await recorder.stop()
+        }
+        // Already stopping on its own (the length cap, or the microphone
+        // went away): still sent once it's ready.
+        while recorder.take == take, recorder.phase == .finishing {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard recorder.take == take, recorder.phase == .recorded else { return false }
+        return await sendRecordedVoiceMessage(recorder: recorder)
     }
 }

@@ -8145,17 +8145,18 @@ Classic voice utterances
 
 **Code**
 - Dictation: `Conduit/Voice/ComposerDictationService.swift` (maximumDuration), `Conduit/Voice/DictationRecognizers.swift` (HermesDictationRecognizer.maximumRecordedBytes)
-- Voice messages: `Conduit/Voice/VoiceMessageRecorder.swift` (maximumDuration)
+- Voice messages: `Conduit/Voice/VoiceMessageRecorder.swift` (maximumDuration, recordedDuration)
 - Classic: `Conduit/Voice/VoiceConversationController.swift` (maximumUtterance)
 
 **Rulings**
 - Dictation and voice messages stop by themselves at 15 minutes and keep what was said; Hermes dictation keeps at most that much audio for its upload (2026-10-24, #1222, from #1004).
+- A voice message's 15 minutes count recorded time: a paused locked recording doesn't use them up (2026-12-02, issue 3512).
 - A Classic utterance ends at 60 seconds.
 
 **Open gaps**
 - Dictation stopping at the limit says nothing; the words are in the draft.
 
-**Checked:** 2026-10-24, at #1222.
+**Checked:** 2026-12-03, #3857, carrying #3843 by richardkyeung (a pause doesn't count toward a voice message's 15 minutes, issue 3512); 2026-10-24, at #1222.
 
 ## Voice message transcription engine
 
@@ -8187,6 +8188,52 @@ Watch and CarPlay (not needed, no voice messages) · agent settings catalog
 - None known.
 
 **Checked:** 2026-11-10, at #2147.
+
+## Voice message: hold, slide to lock, pause
+
+The chat's big voice button set to Voice message: hold to record, let go to
+send, slide away to throw it away; slide up onto the lock to keep recording
+with the finger lifted, then Send, Pause/Resume or Cancel (issue 3512). Locking
+frees the finger; it isn't recording with the phone locked or in the
+background.
+
+**Siblings:** the big voice button set to Voice message in chats, project
+chats and Bot Chat (done, one `V2VoiceButton`) · the voice message bar (done,
+a locked recording shows a lock, the time and Cancel) · tap to record, Stop,
+listen back and Send (not changed, tested) · the composer's layout around a
+held or locked recording (done, the button stays beside an expanded composer
+and the field keeps its room) · voice message length (done, a pause doesn't
+count, see Dictation and voice message length) · voice message transcription
+engine (not needed, the same recognizer runs across pauses) · the attachment
+size limit (not changed) · leaving the chat, a phone call, Siri or a route
+change mid-recording (not changed: they end a locked or paused recording as
+any other) · composer dictation and the big button set to Dictation (not
+needed, no hold) · group rooms (not needed, their composer dictates and has
+no voice messages) · live calls, Push to Talk, the Watch and CarPlay (not
+needed, no voice messages) · on a Mac the round button records voice messages
+with the same gesture under a pointer (not checked separately) · strings
+(done, four in Voice.xcstrings, all shipped languages) ·
+docs/VOICE_SETTINGS.md "Record a voice message" (done)
+
+**Desktop app:** partly: a voice message records from a click, hands-free, with Cancel and Send, so there's no hold to lock (`desktop/src/renderer/src/state/useRecorder.ts`); gap: no Pause/Resume.
+
+**Code**
+- Recorder: `Conduit/Voice/VoiceMessageRecorder.swift` (lock, pause, resume, recordedDuration, requestSend and endSendRequest, take; the sink drops buffers while paused), `Conduit/Voice/VoiceMessageAudioSource.swift` (MicrophoneVoiceMessageSource: pause stops the engine and with it the microphone)
+- Send: `Conduit/Services/AppState+VoiceMessage.swift` (sendVoiceMessageWhenStopped, sendRecordedVoiceMessage)
+- Button: `Conduit/Views/V2/V2VoiceButton.swift` (slideToLockDistance, lockProgress, tap and finishPress), `Conduit/Views/Components/VoiceMessageBar.swift` (the locked bar, V2VoiceMessageLockAccessory: the lock while held, Pause/Resume once locked)
+- Layout: `Conduit/Views/V2/V2ConversationScreen.swift` (hidesVoiceButton), `Conduit/Views/Components/ComposerBar.swift` (trailingInset's voiceMessageHeld)
+- Tests: `ConduitTests/VoiceMessageLockTests.swift`, `ConduitUITests/VoiceMessageLockUITests.swift` (through `Conduit/Services/VoiceMessageUITestFixture.swift`, DEBUG only: a generated tone for the microphone, synthetic words, AppState's test transport)
+
+**Rulings**
+- Hold and let go sends, slide away cancels, slide up 60 pt (more up than sideways) locks; a locked recording isn't stopped or sent by lifting the finger (issue 3512, maintainer's direction).
+- Locked: the big button is Send, Pause/Resume sits above it, Cancel in the bar. Pause stops capture, not just the animation; Resume records into the same file and transcript (issue 3512).
+- A send belongs to the recording it was asked for (its take) and the chat it was made in: it goes once, from recording or paused; a cancel, a late release or a start that answers after its cancel never sends or brings a recording back (issue 3512).
+
+**Open gaps**
+- Tried on one iPhone with its real microphone (an ad-hoc build of this branch): it works. Haptics weren't checked on their own, and an iPad or Mac wasn't tried on hardware.
+- A second tap after the message has gone finds the button back at Record and starts a new recording.
+
+**Checked:** 2026-12-03, #3857, carrying #3843 by richardkyeung (new entry, issue 3512; tried on an iPhone with its real microphone).
 
 ## Send while dictating
 

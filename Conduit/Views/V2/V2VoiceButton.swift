@@ -70,6 +70,9 @@ struct V2VoiceButton: View {
     static let holdToRecordDelay: TimeInterval = 0.3
     /// How far the finger slides away before letting go cancels.
     static let slideToCancelDistance: CGFloat = 80
+    /// How far up the finger slides to lock a held recording: short of the
+    /// cancel distance, so sliding straight up locks before it cancels.
+    static let slideToLockDistance: CGFloat = 60
 
     static let diameter: CGFloat = 56
 
@@ -244,6 +247,9 @@ struct V2VoiceButtonContent: View, Equatable {
     @State private var releaseCancels = false
     /// This press became a held recording (whether or not it started).
     @State private var holdStarted = false
+    /// How far toward the lock the finger has slid, 0...1, for the lock's
+    /// pill above the button.
+    @State private var lockProgress: CGFloat = 0
     /// Down on the button; resets on release and on a cancelled press.
     @GestureState private var isPressing = false
     /// A resync has kept the button off past `ResyncGrace.duration`: it dims.
@@ -277,7 +283,8 @@ struct V2VoiceButtonContent: View, Equatable {
     private func canAct(composerTakesVoice: Bool, canStartCall: Bool) -> Bool {
         if dictates { return composerTakesVoice }
         if recordsMessage {
-            return composerTakesVoice && (!voiceMessages.isActive || voiceMessages.isHeld)
+            // Held, it takes the release; locked, it is the message's Send.
+            return composerTakesVoice && (!voiceMessages.isActive || voiceMessages.isHeld || voiceMessages.isLocked)
         }
         if returnsToCall || needsSetup { return true }
         return !isStarting && canStartCall
@@ -318,6 +325,7 @@ struct V2VoiceButtonContent: View, Equatable {
     private var label: String {
         if returnsToCall { return AppLocalization.string("Return to call", table: .voice) }
         if dictates { return AppLocalization.string("Dictate") }
+        if recordsMessage, voiceMessages.isLocked { return AppLocalization.string("Send voice message", table: .voice) }
         if recordsMessage { return AppLocalization.string("Record voice message", table: .voice) }
         if needsSetup { return AppLocalization.string("Set up voice", table: .voice) }
         switch context {
@@ -339,6 +347,7 @@ struct V2VoiceButtonContent: View, Equatable {
                 ? AppLocalization.string("Types what you say into the message. Touch and hold for a live call.", table: .voice)
                 : nil
         }
+        if recordsMessage, voiceMessages.isLocked { return nil }
         if recordsMessage {
             return canAct
                 ? AppLocalization.string("Records a voice message. Or touch and hold to record, and let go to send.", table: .voice)
@@ -446,6 +455,14 @@ struct V2VoiceButtonContent: View, Equatable {
         .accessibilityShowsLargeContentViewer {
             Label(label, systemImage: dictates || recordsMessage ? chatAction.symbol : "waveform")
         }
+        // Above the button, outside its press, label and dimming: the lock
+        // to slide to while held, then a locked recording's Pause/Resume,
+        // which works even while its Send waits for the chat.
+        .overlay(alignment: .top) {
+            if isChatButton, recordsMessage {
+                V2VoiceMessageLockAccessory(recorder: voiceMessages, lockProgress: lockProgress)
+            }
+        }
     }
 
     @ViewBuilder private var face: some View {
@@ -463,7 +480,17 @@ struct V2VoiceButtonContent: View, Equatable {
 
     private var circleFace: some View {
         Group {
-            if dictates || recordsMessage {
+            if recordsMessage, voiceMessages.isLocked {
+                // A locked recording's Send.
+                if voiceMessages.isSendRequested || voiceMessages.isSending {
+                    ProgressView().tint(Color.black.opacity(0.82))
+                } else {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 22, weight: .bold))
+                        .conduitFixedGlyph()
+                        .foregroundStyle(Color.black.opacity(0.82))
+                }
+            } else if dictates || recordsMessage {
                 Image(systemName: chatAction.symbol)
                     .font(.system(size: 22, weight: .semibold))
                     .conduitFixedGlyph()
@@ -490,6 +517,12 @@ struct V2VoiceButtonContent: View, Equatable {
         }
         if recordsMessage {
             Haptics.medium()
+            if voiceMessages.isLocked {
+                // Recording or paused: stops, and goes once.
+                let take = voiceMessages.take
+                Task { await appState.sendVoiceMessageWhenStopped(take: take) }
+                return
+            }
             Task { await appState.startVoiceMessage() }
             return
         }
@@ -497,7 +530,8 @@ struct V2VoiceButtonContent: View, Equatable {
     }
 
     /// A tap starts a recording to preview; a press held past a moment
-    /// records until let go and sends, unless the finger slid away.
+    /// records until let go and sends, unless the finger slid away. Slid
+    /// up, it locks: the recording goes on once the finger lifts.
     private var holdToRecord: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
@@ -516,9 +550,22 @@ struct V2VoiceButtonContent: View, Equatable {
                         await appState.startVoiceMessage()
                     }
                 }
+                guard voiceMessages.isHeld else { return }
+                let up = -value.translation.height
+                lockProgress = min(1, max(0, up / V2VoiceButton.slideToLockDistance))
+                // Mostly up, far enough: locked, and the rest of this press
+                // (its release included) does nothing.
+                if up >= V2VoiceButton.slideToLockDistance, abs(value.translation.width) < up {
+                    if voiceMessages.lock() {
+                        Haptics.medium()
+                        releaseCancels = false
+                        lockProgress = 0
+                        return
+                    }
+                }
                 let distance = hypot(value.translation.width, value.translation.height)
                 let cancels = distance > V2VoiceButton.slideToCancelDistance
-                if voiceMessages.isHeld, cancels != releaseCancels {
+                if cancels != releaseCancels {
                     releaseCancels = cancels
                     Haptics.selection()
                 }
@@ -536,42 +583,30 @@ struct V2VoiceButtonContent: View, Equatable {
         pressBegan = nil
         releaseCancels = false
         holdStarted = false
+        lockProgress = 0
         guard held else {
             // A tap, not a hold.
             if !cancelled, canAct { tap() }
             return
         }
-        // The recording couldn't start: its reason is showing.
+        // The recording couldn't start (its reason is showing), or it was
+        // locked: letting go leaves it running, with its controls.
         guard voiceMessages.isHeld else { return }
         voiceMessages.isHeld = false
         // Nobody let go: the recording carries on with its Stop button,
         // to preview before sending.
         guard !cancelled else { return }
-        Task { @MainActor in
-            // Let go while the microphone was still coming up. Not for
-            // long: a start that waits on longer is left to its Stop
-            // button rather than sent much later.
-            let deadline = Date().addingTimeInterval(5)
-            while voiceMessages.phase == .starting {
-                guard Date() < deadline else { return }
-                try? await Task.sleep(for: .milliseconds(50))
-            }
-            if cancels {
-                Haptics.light()
-                voiceMessages.cancel()
-                return
-            }
-            if voiceMessages.phase == .recording {
-                await voiceMessages.stop()
-            }
-            // Already stopping on its own (the length cap, or the
-            // microphone went away): still let go to send.
-            while voiceMessages.phase == .finishing {
-                try? await Task.sleep(for: .milliseconds(50))
-            }
-            guard voiceMessages.phase == .recorded else { return }
-            await appState.sendRecordedVoiceMessage()
+        if cancels {
+            Haptics.light()
+            voiceMessages.cancel()
+            return
         }
+        // This recording only: one cancelled or replaced meanwhile (a
+        // tap starting another) is never stopped or sent by this release.
+        // A start still coming up is waited on briefly; one that waits on
+        // longer is left to its Stop button rather than sent much later.
+        let take = voiceMessages.take
+        Task { await appState.sendVoiceMessageWhenStopped(take: take) }
     }
 
     /// Dictation in the open chat's composer, which expands to show it.
