@@ -328,7 +328,7 @@ struct BotEditorSheet: View {
             // The avatar itself is decorative everywhere else; here it is the
             // only sign of whether the bot will have a picture.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(AppLocalization.string("Picture", table: .bots)))
+            .accessibilityLabel(Text(AppLocalization.string("Picture")))
             .accessibilityValue(Text(pictureStateDescription))
             // One menu for every way to set the picture: side by side they
             // wrapped letter by letter on a phone (Eric, 2026-11-06).

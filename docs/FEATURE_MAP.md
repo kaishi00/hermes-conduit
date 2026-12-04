@@ -11100,8 +11100,9 @@ rooms (the profile in use; each member's name and bubble in its bot's glow
 color, see Bot messages in group rooms) · rooms over Links (the color each
 bot is drawn in goes to the other people's Conduits, see
 Linked Rooms) · Settings and its pages · the Profiles and All
-profiles sheets · the Live Activity's color · Settings captions and
-model-facing text (none describe the glow)
+profiles sheets · the Live Activity's color · Window background (Glow is
+its default; a picture, solid or gradient pick replaces the glow) · Settings
+captions and model-facing text (none describe the glow)
 
 **Desktop app:** has it: the backdrop and Bots Home's rings, with Background glow in Edit Bot kept on the computer (desktop#70, `desktop/src/renderer/src/state/glowColors.ts`).
 
@@ -11120,7 +11121,7 @@ model-facing text (none describe the glow)
 - The drawer shell (Appearance, V2 off) draws every chat on the gold backdrop, a Bot Chat included, though the Model and Context sheets over it take the chat's glow.
 - The chat's other sheets (gateway diagnostics, workspace browser, delegate agents, pinned replies) never took a profile glow and stay gold.
 
-**Checked:** 2026-11-17, #2665 (a bot with no color in Hermes glows in its starter face's); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #2000 (`linked-rooms` merged into main for 2.4.0, as its PRs left this entry); 2026-11-08, #1994 (the backdrop's drift has an entry of its own, Backdrop drift; the glow color is unchanged); 2026-11-07, #1973 (on `linked-rooms`, rooms over Links send each bot's color to the other people's Conduits); 2026-11-06, #1874 (group room names and bubbles take the glow).
+**Checked:** 2026-12-04, #3929 (Window background can replace the glow with a picture, solid or gradient; the glow itself unchanged); 2026-11-17, #2665 (a bot with no color in Hermes glows in its starter face's); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #2000 (`linked-rooms` merged into main for 2.4.0, as its PRs left this entry); 2026-11-08, #1994 (the backdrop's drift has an entry of its own, Backdrop drift; the glow color is unchanged); 2026-11-07, #1973 (on `linked-rooms`, rooms over Links send each bot's color to the other people's Conduits); 2026-11-06, #1874 (group room names and bubbles take the glow).
 
 ## Backdrop drift
 
@@ -11146,6 +11147,7 @@ describes it)
 
 **Rulings**
 - Only main surfaces drift (`drifts: true`); sheets and pushed screens keep the still composition (#474).
+- A Window background picture, solid or gradient that applies takes the glows' place, so nothing drifts behind it; a bot left on Glow drifts as before (#3929).
 - Settings > Appearance > Moving background turns the drift off everywhere it runs, on this device. It starts off when the iPad app runs on a Mac and on everywhere else: a Mac window is several times a phone's, and redrawing a whole-window glow ten times a second made the window lag on an M3 Pro (Eric, 2026-11-25, #3325). The working line's breathing is left out: it shows work in progress, not the background.
 - The drift pauses with the app inactive, Reduce Motion, Low Power Mode, a hot device (serious or critical), or Conduit idle for a couple of minutes with no turn running, and resumes from the phase it showed, never jumping (#465, #474).
 - UI tests and the App Store screenshots launch with `CONDUIT_STILL_BACKDROP=1` (`XCUIApplication.conduit()`), which holds the drift still: XCUITest waits for the app to settle before each step, and a drifting backdrop never settles (about two minutes a tap, #1994). The demo videos keep the drift. The same launches, the demo videos' too, set `CONDUIT_NO_PASSWORD_AUTOFILL=1` (Connection setup guide's ruling, #2958).
@@ -11154,8 +11156,51 @@ describes it)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-25, #3325 (Moving background switch, off by default on a Mac); 2026-11-21, #2960 (the UI tests', screenshots' and demo videos' launches also keep Passwords AutoFill off, #2958; the drift itself unchanged); 2026-11-08, #1994 (added; the glows move with the timeline, issue 1980; the Tasks root drifts like Chats and Bots, Settings and the iPad chat placeholder hold still; UI tests and screenshots hold it still; on the iPad simulator the drift ran its full cycle and held its phase through an idle pause and resume).
+**Checked:** 2026-12-04, #3929 (a Window background picture, solid or gradient replaces the moving glows, and the clock pauses while it shows); 2026-11-25, #3325 (Moving background switch, off by default on a Mac); 2026-11-21, #2960 (the UI tests', screenshots' and demo videos' launches also keep Passwords AutoFill off, #2958; the drift itself unchanged); 2026-11-08, #1994 (added; the glows move with the timeline, issue 1980; the Tasks root drifts like Chats and Bots, Settings and the iPad chat placeholder hold still; UI tests and screenshots hold it still; on the iPad simulator the drift ran its full cycle and held its phase through an idle pause and resume).
 
+
+## Window background
+
+Settings > Appearance > Window background: what's behind Conduit's screens on
+this device. Glow (the profile's glow color, the look Conduit has always had),
+a picture (with Dim and Blur), a solid or a gradient, each solid and gradient
+with its own pick for dark and for light mode, and a readability check of the
+text on it (Easy to read, Harder to read, Too hard to read, with Use a safer
+shade, Apply anyway, or Dim to a percent that reads). Applies to picks what's
+edited: the bot picked at the top of Settings (the profile in use), which can
+keep its own background, or Everywhere, which every bot without one shows.
+
+**Siblings:** every backdrop (`ConduitBackdrop`: the tab roots, the open chat,
+Settings and its pages, sheets, the copy behind a bar's fade) · the open chat
+(its bot's own: chats, project chats, Bot Chat, a far dashboard's chat on that
+dashboard; a group room shows Everywhere) · the sheets over the open chat (Model,
+Context: the open chat's) · a chat in a window of its own on an
+iPad and the kept chat beside the open one (the chat's bot) · deleting a bot and removing a dashboard (their picks and pictures go) ·
+Profile glow color (a bot left on Glow keeps its glow) · Backdrop drift (a
+picture, solid or gradient doesn't drift) · Settings search (the card) ·
+Settings captions · model-facing text (none describes it) · the Apple Watch and
+CarPlay (not applicable: their own looks)
+
+**Desktop app:** has it: Settings › Appearance › Window background with Applies to, per bot on each dashboard with Everywhere as the fallback (desktop#1053, desktop#1278, `desktop/src/renderer/src/state/background.ts`).
+
+**Code**
+- `Conduit/Services/ConduitBackground.swift` (ConduitBackground, ConduitBackgroundReadability, ConduitBackgroundOwner, ConduitBackgroundStore, ConduitBackgroundFill), `Conduit/Views/WindowBackgroundSettings.swift` (the Settings section and its preview)
+- Drawn: `Conduit/Theme.swift` (ConduitBackdrop's `appliedBackground`), `Conduit/Views/V2/V2TopBar.swift` (V2Backdrop, the fade's copy), `Conduit/Views/V2/V2ConversationScreen.swift` (the chat's bot, Everywhere in a room), `Conduit/ConduitApp.swift` (the profile in use as the default owner), `Conduit/Views/V2/V2BesideChatPane.swift` (a chat beside or in its own window: its bot's), `Conduit/Services/AppState+OpenChat.swift` (conversationBackgroundOwner) and `Conduit/Views/RootView.swift` (the Model and Context sheets), `Conduit/Views/TranscriptCellEnvironment.swift` (the owner copied into the rows)
+- Forgotten: `Conduit/Services/AppState+BotMode.swift` (deleteBot), `Conduit/Services/AppState+Dashboards.swift` (removeDashboardScopedPresentation)
+- Tests: `ConduitTests/ConduitBackgroundTests.swift`
+
+**Rulings**
+- Built on both apps from XRGC-Digital's desktop request (desktop#1265) and the phone's (issue 3792), so the two work the same way: the same choices, fields, ranges, presets and safe shades (Eric, 2026-12-04).
+- A bot's own background follows the glow's bot: the open chat's, else the profile in use. Bot Chats and chats in their own windows show their bot's; a room has no one bot, so it shows Everywhere (2026-12-04, desktop#1265).
+- Kept on this device, not synced: a picture would have to travel (2026-12-04). Issue 3792 asked for sync; it stays local, as the desktop's always has.
+- A solid or gradient that fails the check is only previewed until the person applies it anyway or picks a safer shade; the pick itself is never changed for them. Text needs 4.5:1; secondary text 3:1, since the system's secondary label reaches only about 3.3:1 on Conduit's own light backdrop (2026-12-04).
+- Each pick's picture is a copy of its own (Give a bot its own background copies the Everywhere one), so Reset, a new picture or deleting the bot removes only that pick's copy.
+
+**Open gaps**
+- Sync across devices (issue 3792 asked for it): picks stay on each device on both apps for now; pictures would need a copy of their own on each device.
+- Gradient angle: the phone draws it in unit space, so on a tall window a 45° gradient leans steeper than the desktop's CSS one.
+
+**Checked:** 2026-12-04, #3929 (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
 ## Profile names
 
 What Conduit calls a profile, and where it is renamed. A bot is a Hermes

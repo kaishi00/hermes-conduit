@@ -627,8 +627,14 @@ struct V2ConversationScreen: View {
     private var chatColumn: some View {
         ZStack {
             // A Bot Chat glows in its bot's color, as its working line does;
-            // a group room keeps the profile in use.
-            V2Backdrop(glowProfile: appState.activeRoomSurface == nil ? appState.conversationIdentityProfile : nil)
+            // a group room keeps the profile in use. The window background
+            // follows the chat's bot, on its own dashboard for a far chat; a
+            // room has no one bot, so it shows the Everywhere one (desktop#1265).
+            V2Backdrop(
+                glowProfile: appState.activeRoomSurface == nil ? appState.conversationIdentityProfile : nil,
+                glowDashboard: appState.farChat?.dashboardID,
+                everywhere: appState.activeRoomSurface != nil
+            )
             conversation
                 // The bar over a workstream's own chat while it needs a
                 // tap (Bot workstreams); a Bot Chat's work shows under

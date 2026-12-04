@@ -82,6 +82,8 @@ struct TranscriptCellEnvironment: Equatable {
     @OptionalIdentityEquatable var v2ShownUpdates: V2ShownUpdates?
     var conduitAccent: ConduitAccent
     var settingsGlowTint: Color?
+    /// Whose window background a backdrop in a row shows; no row's size hangs on it.
+    var conduitBackgroundOwner: ConduitBackgroundOwner?
     /// A sheet's half-open height under a laptop-posture fold; no row's size
     /// hangs on it.
     var foldSheetLower: CGFloat?
@@ -133,6 +135,7 @@ struct TranscriptCellEnvironment: Equatable {
         v2ShownUpdates = values.v2ShownUpdates
         conduitAccent = values.conduitAccent
         settingsGlowTint = values.settingsGlowTint
+        conduitBackgroundOwner = values.conduitBackgroundOwner
         foldSheetLower = values.foldSheetLower
         locale = values.locale
         dynamicTypeSize = values.dynamicTypeSize
@@ -168,6 +171,7 @@ struct TranscriptCellEnvironment: Equatable {
         same.windowSideInsets = windowSideInsets
         same.conduitAccent = conduitAccent
         same.settingsGlowTint = settingsGlowTint
+        same.conduitBackgroundOwner = conduitBackgroundOwner
         same.foldSheetLower = foldSheetLower
         same.groupMemberTints = groupMemberTints
         same.readsOpenRoomRuntime = readsOpenRoomRuntime
@@ -298,6 +302,7 @@ private struct TranscriptCellConduitEnvironmentMore: ViewModifier {
             .environment(\.v2ShownUpdates, values.v2ShownUpdates)
             .environment(\.conduitAccent, values.conduitAccent)
             .environment(\.settingsGlowTint, values.settingsGlowTint)
+            .environment(\.conduitBackgroundOwner, values.conduitBackgroundOwner)
             .environment(\.foldSheetLower, values.foldSheetLower)
     }
 }

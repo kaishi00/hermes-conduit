@@ -2656,7 +2656,7 @@ struct PulseLearnedSheet: View {
                     PulseLearnedLine(preference: preference, headed: false)
                     Spacer(minLength: 8)
                     if preference.canReset {
-                        Button(AppLocalization.string("Reset", table: .pulse)) { reset(preference) }
+                        Button(AppLocalization.string("Reset")) { reset(preference) }
                             .buttonStyle(.settings)
                             .disabled(working)
                             .accessibilityLabel(Text(AppLocalization.string("Reset what Pulse learned: \(preference.subject)", table: .pulse)))

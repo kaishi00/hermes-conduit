@@ -432,6 +432,7 @@ struct ConduitApp: App {
     private func chatWindowContent(_ key: String?) -> some View {
         V2ChatWindow(key: key)
             .environmentObject(appState)
+            .environment(\.conduitBackgroundOwner, ConduitBackgroundOwner(dashboard: appState.activeDashboardID, profile: appState.activeProfile))
             .environment(\.locale, appLanguage.resolvedLocale)
             .preferredColorScheme(appState.themePreference.colorScheme)
             .tint(.conduitAccent)
@@ -465,6 +466,9 @@ struct ConduitApp: App {
             // The accent colours resolve the choice from this trait, so a
             // new pick redraws in place: no view is rebuilt.
             .environment(\.conduitAccent, accentChoice)
+            // Every backdrop shows the profile in use's window background
+            // unless its screen names another bot (desktop#1265).
+            .environment(\.conduitBackgroundOwner, ConduitBackgroundOwner(dashboard: appState.activeDashboardID, profile: appState.activeProfile))
             .background(WindowAccentTint(choice: accentChoice))
             // Notes touches app-wide so the backdrop can rest when idle.
             .background(InteractionIdleTouchProbe())
