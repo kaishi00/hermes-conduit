@@ -28,8 +28,7 @@ let speechOwnershipLog = Logger(subsystem: "com.milim.relay", category: "SpeechO
 
 /// A voice lookup keeps the call's actual dashboard, consent owner and bot
 /// speaker. Moving the UI to another profile/dashboard does not move a call.
-/// The request client also captures its bridge/profile instead of reading
-/// mutable AppState fields after an asynchronous suspension.
+/// Each request pins the current authenticated bridge for this dashboard.
 @MainActor
 final class GPTLiveAutomaticMemoryBinding {
     let dashboardID: UUID?
@@ -37,7 +36,9 @@ final class GPTLiveAutomaticMemoryBinding {
     let speakerProfile: String
     private let setupID: UUID
     private let speakerStart: UUID
-    private weak var bridge: DashboardTicketBridge?
+    private let baseURL: String
+    private let bridgeDashboardID: UUID?
+    private weak var setupBridge: DashboardTicketBridge?
     let client: GeminiLiveTokenClient
 
     init?(_ state: AppState) {
@@ -48,13 +49,14 @@ final class GPTLiveAutomaticMemoryBinding {
         self.speakerProfile = speaker
         self.setupID = state.gptLiveMemorySetup
         self.speakerStart = state.liveCallSpeakerStart
-        self.bridge = bridge
+        self.baseURL = bridge.baseURL
+        self.bridgeDashboardID = bridge.dashboardID
+        self.setupBridge = bridge
         self.client = GeminiLiveTokenClient(bridge: bridge, profile: { speaker })
     }
 
-    func matchesCall(_ state: AppState) -> Bool {
-        guard let bridge else { return false }
-        return state.callIsConnected && state.callBridge === bridge
+    private func matchesScope(_ state: AppState) -> Bool {
+        state.callIsConnected
             && state.voiceCallDashboardID == dashboardID
             && state.voiceCallProfile == profile
             && state.voiceCallSpeakerProfile == speakerProfile
@@ -62,10 +64,22 @@ final class GPTLiveAutomaticMemoryBinding {
             && state.gptLiveMemorySetup == setupID
     }
 
+    func matchesCall(_ state: AppState) -> Bool {
+        guard let setupBridge else { return false }
+        return matchesScope(state) && state.callBridge === setupBridge
+    }
+
+    func recallBridge(_ state: AppState) -> DashboardTicketBridge? {
+        guard matchesScope(state), let bridge = state.callBridge,
+              bridge.baseURL == baseURL, bridge.dashboardID == bridgeDashboardID,
+              state.callVoicePreferences.gptLiveMemory == true,
+              state.gptLiveMemoryContext?.canRecall == true,
+              LiveVoiceProviderConsent.missing(.gptLive) == nil else { return nil }
+        return bridge
+    }
+
     func mayRecall(_ state: AppState) -> Bool {
-        matchesCall(state) && state.callVoicePreferences.gptLiveMemory == true
-            && state.gptLiveMemoryContext?.canRecall == true
-            && LiveVoiceProviderConsent.missing(.gptLive) == nil
+        recallBridge(state) != nil
     }
 }
 
@@ -1755,6 +1769,11 @@ final class AppState: ObservableObject {
     var botChatLatestMark: String?
     @Published var showModelPicker = false
     @Published var showContextSheet = false
+    /// The provider quota the context ring and the Context sheet's Plan
+    /// limits draw (issue 3847), by the dashboard and profile each was read
+    /// for, so a read for one never takes another's place
+    /// (AppState+PlanLimits.swift).
+    @Published var planLimits: [PlanLimitsOwner: PlanLimitsRead] = [:]
     /// The listed chat whose Usage Details sheet is open (issue 2699),
     /// from any chat list's long-press menu.
     @Published var sessionUsageTarget: SessionSummary?
@@ -2285,16 +2304,24 @@ final class AppState: ObservableObject {
         // Memory and persona come from the same host routes Gemini Live reads.
         let hostContext = geminiLiveTokenClient
         let controller = GPTLiveConversationController(
-            makeSession: { [weak self] in
+            makeSession: { [weak self] recap in
+                // A reconnect after a drop (issue 3874) gives the new
+                // session the call so far, after the chat it was seeded with.
+                let seed = self?.liveVoiceResumeContext
+                let history = recap.map { VoiceResumeContext.reconnecting(seed: seed, call: $0).gptLiveHistory }
                 let session = GPTLiveSession(
                     client: client,
-                    history: self?.liveVoiceResumeContext?.gptLiveHistory ?? [],
+                    history: history ?? seed?.gptLiveHistory ?? [],
                     voice: self?.gptLiveCallVoice,
                     briefing: self?.gptLiveBriefing() ?? GPTLiveConversationController.briefing(),
                     // A call Hermes made opens with its brief instead (#449),
                     // spoken first rather than waiting for the user (#544).
-                    greeting: self?.liveHermesCall == nil ? self?.liveCallStyle.greeting : nil,
-                    callOpening: self?.liveHermesCall != nil
+                    // A reconnect's session opens with the rejoin note alone.
+                    greeting: recap == nil && self?.liveHermesCall == nil ? self?.liveCallStyle.greeting : nil,
+                    callOpening: recap == nil && self?.liveHermesCall != nil,
+                    // A reconnect's audio waits while the controller keeps
+                    // what the user says until it's ready (issue 3874).
+                    holdsAudio: recap != nil
                 )
                 // The session's own setup steps in the call trace (#1611).
                 session.onTrace = { LiveCallTrace.shared.note($0) }
@@ -2338,12 +2365,13 @@ final class AppState: ObservableObject {
             webSearch: hostContext,
             memoryLookup: { [weak self] query, maxUTF8Bytes in
                 guard let self, let binding = self.gptLiveAutomaticMemoryBinding,
-                      binding.mayRecall(self) else {
+                      let bridge = binding.recallBridge(self) else {
                     throw GeminiLiveMemoryError(reason: "Memory is not available on this call")
                 }
-                let text = try await binding.client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes)
-                guard self.gptLiveAutomaticMemoryBinding === binding, binding.mayRecall(self) else {
-                    throw CancellationError()
+                let client = GeminiLiveTokenClient(bridge: bridge, profile: { binding.speakerProfile })
+                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes)
+                guard self.gptLiveAutomaticMemoryBinding === binding, binding.recallBridge(self) === bridge else {
+                    return ""
                 }
                 return text
             },

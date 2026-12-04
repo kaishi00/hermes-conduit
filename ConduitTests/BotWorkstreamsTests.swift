@@ -110,10 +110,11 @@ extension BotModeTests {
         // Another combined dashboard's bots join the grid: one or two give way.
         XCTAssertEqual(BotsHomeLayout.of(visibleBots: 1, accessibilitySize: false, othersShown: true), .grid)
         XCTAssertEqual(BotsHomeLayout.of(visibleBots: 2, accessibilitySize: false, othersShown: true), .grid)
-        // The grid's faces step down as bots are added (1b).
+        // The grid's faces step down as bots are added (1b), four across
+        // from five (issue 3845).
         let steps = [3, 4, 5, 9, 10, 12, 13, 16].map { BotPortraitStep.of(count: $0) }
-        XCTAssertEqual(steps.map(\.columns), [2, 2, 3, 3, 3, 3, 4, 4])
-        XCTAssertEqual(steps.map(\.portrait), [112, 112, 88, 88, 72, 72, 60, 60])
+        XCTAssertEqual(steps.map(\.columns), [2, 2, 4, 4, 4, 4, 4, 4])
+        XCTAssertEqual(steps.map(\.portrait), [112, 112, 64, 64, 64, 64, 60, 60])
         // Pinned bots get a band of larger faces over the rest (issue 3728),
         // only while some but not all are pinned; both keep the one order.
         let pins = [("a", true), ("b", false), ("c", true), ("d", false)]
@@ -122,7 +123,7 @@ extension BotModeTests {
         XCTAssertEqual(band?.rest.map(\.0), ["b", "d"])
         XCTAssertNil(BotsHomePinnedBand.split(pins.map { ($0.0, false) }) { $0.1 })
         XCTAssertNil(BotsHomePinnedBand.split(pins.map { ($0.0, true) }) { $0.1 })
-        XCTAssertEqual(BotsHomePinnedBand.step, BotPortraitStep(columns: 3, portrait: 100))
+        XCTAssertEqual(BotsHomePinnedBand.step, BotPortraitStep(columns: 4, portrait: 68))
         XCTAssertEqual(BotsHomePinnedBand.restStep, BotPortraitStep(columns: 4, portrait: 60))
         // A combined group's category grids (issue 3743): shared order
         // [A, B, C] with A and C under one heading, B under another. Each
@@ -139,6 +140,37 @@ extension BotModeTests {
         // Seconds and milliseconds read as the same moment.
         XCTAssertEqual(BotsHomeWork.lastActiveLabel(1_799_999_400, now: now),
                        BotsHomeWork.lastActiveLabel(1_799_999_400_000, now: now))
+    }
+
+    /// Bots Home's list view (issue 3845): the remembered choice reads an
+    /// unknown value as the grid, and a row's time reads as a chat list's.
+    func testBotsHomeListLayoutAndTime() throws {
+        XCTAssertEqual(BotsHomeLayoutChoice.stored("list"), .list)
+        XCTAssertEqual(BotsHomeLayoutChoice.stored("grid"), .grid)
+        XCTAssertEqual(BotsHomeLayoutChoice.stored(""), .grid)
+        XCTAssertEqual(BotsHomeLayoutChoice.stored("cards"), .grid)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let locale = Locale(identifier: "en_US")
+        // Wednesday 2026-12-02, 15:00 UTC.
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 15)))
+        func label(_ secondsAgo: TimeInterval) -> String {
+            BotsHomeListTime.label(now.addingTimeInterval(-secondsAgo), now: now, calendar: calendar, locale: locale)
+        }
+        XCTAssertEqual(label(20), AppLocalization.string("now"))
+        // DateComponentsFormatter's .abbreviated style in English is "14m"
+        // and "3h" (.short is "14 min"), as KanbanV2Tests' durations hold.
+        XCTAssertEqual(label(14 * 60), "14m")
+        XCTAssertEqual(label(3 * 3600), "3h")
+        // Tuesday evening: yesterday, then a weekday, then the date.
+        XCTAssertEqual(label(20 * 3600), ChatListSection.yesterday.title)
+        XCTAssertEqual(label(3 * 86_400), "Sun")
+        XCTAssertEqual(label(10 * 86_400), "11/22")
+        // Seconds and milliseconds read as the same moment; none unset.
+        XCTAssertEqual(BotsHomeListTime.date(lastActive: 1_800_000_000),
+                       BotsHomeListTime.date(lastActive: 1_800_000_000_000))
+        XCTAssertNil(BotsHomeListTime.date(lastActive: nil))
+        XCTAssertNil(BotsHomeListTime.date(lastActive: 0))
     }
 
     func testWorkPanelRefusesAnAnswerThatIsntAList() {
@@ -222,6 +254,9 @@ extension BotModeTests {
         XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "W2", "kind": "workstream", "model": NSNull()])).model)
         XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "W3", "kind": "workstream"])).model,
                      "an older plugin names none")
+        XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "W4", "kind": "workstream",
+                                                     "model": ["reasoning_effort": "high"]])).model,
+                     "a level alone names no model of the bot's")
         XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "A1", "kind": "ask_out",
                                                      "model": ["model": "gpt-5.5"]])).model)
     }
@@ -1229,6 +1264,36 @@ extension BotModeTests {
         XCTAssertEqual(sent as? [String: String], ["model": "gpt-5.5"])
         XCTAssertTrue(own.change(from: picked)["workstream_model"] is NSNull)
         XCTAssertEqual(own.change(from: picked).count, 1)
+    }
+
+    /// Same as Bot Chat with a reasoning level of its own (Eric
+    /// 2026-12-04): read and sent without a model, the provider dropped.
+    func testAWorkstreamModelOfOnlyALevelIsReadAndSent() throws {
+        let read = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "strict", "max_running": 2,
+            "workstream_model": ["reasoning_effort": "high"],
+        ]))
+        let level = try XCTUnwrap(read.workstreamModel)
+        XCTAssertTrue(level.followsBotChat)
+        XCTAssertEqual(level.reasoningEffort, "high")
+        var picked = BotWorkSettings()
+        picked.workstreamModel = BotWorkSettings.Model(model: "", provider: "anthropic", reasoningEffort: "low")
+        let sent = try XCTUnwrap(picked.change(from: BotWorkSettings())["workstream_model"] as? [String: String])
+        XCTAssertEqual(sent, ["reasoning_effort": "low"])
+        XCTAssertNil(BotWorkSettings.Model(["provider": "anthropic"]))
+    }
+
+    /// A bot's reasoning is written only when picked for a new bot or
+    /// changed on an edited one.
+    func testABotsReasoningIsWrittenOnlyWhenPickedOrChanged() {
+        var draft = BotEditorDraft()
+        XCTAssertNil(draft.reasoningToSave)
+        draft.reasoning = "high"
+        XCTAssertEqual(draft.reasoningToSave, "high")
+        draft.reasoningBaseline = "high"
+        XCTAssertNil(draft.reasoningToSave)
+        draft.reasoning = "none"
+        XCTAssertEqual(draft.reasoningToSave, "none")
     }
 
     func testTheApprovalsCaptionSaysWhenHermesWontAsk() {

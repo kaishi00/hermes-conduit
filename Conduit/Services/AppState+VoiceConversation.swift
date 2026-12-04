@@ -914,6 +914,9 @@ extension AppState {
         widgetLease: WidgetLaunchLease? = nil,
         initialCaptureAuthorization: WidgetInitialCaptureAuthorization? = nil
     ) async -> Bool {
+        // An answered call's tone stops before any voice takes the audio:
+        // a live call's microphone would carry it to the model.
+        HermesCallConnectingTone.shared.voiceOpening()
         guard isConnected else { return false }
         // Siri or the Action button naming no profile: the hands-free one.
         let intent = applyingHandsFreeProfile(to: intent)

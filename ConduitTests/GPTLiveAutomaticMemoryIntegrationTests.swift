@@ -15,7 +15,7 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             supervisor = VoiceBackgroundJobSupervisor(backend: backend.backend, pollInterval: .seconds(3_600))
             let session = self.session
             controller = GPTLiveConversationController(
-                makeSession: { session },
+                makeSession: { _ in session },
                 availability: { .available(model: "gpt-live-1-codex", voice: "cove") },
                 briefing: { "[rules]" }, supervisor: supervisor,
                 memoryLookup: lookup, memoryAllowed: allowed, memoryDebounceSeconds: 0,
@@ -61,14 +61,40 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             h.session.onEvent?(event)
             await settle { queries.count == 1 && h.memory.count == 1 }
             XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
-            XCTAssertTrue(h.memory[0].contains("peanut oil is unassessed"))
+            let memory = try XCTUnwrap(h.memory.first)
+            XCTAssertTrue(memory.contains("peanut oil is unassessed"))
             for dialect in [GPTLiveProtocol.Dialect.ga, .frameless] {
-                let messages = GPTLiveProtocol.contextAppendMessages(h.memory[0], channel: .commentary, dialect: dialect)
+                let messages = GPTLiveProtocol.contextAppendMessages(memory, channel: .commentary, dialect: dialect)
                 XCTAssertEqual(messages.count, 1, "A memory result must never become a partial multi-message send")
             }
             XCTAssertTrue(h.backend.submissions.isEmpty, "Automatic recall is not a Hermes agent job")
             h.controller.stop()
         }
+    }
+
+    func testInterleavedAssistantSpeechDoesNotSplitTheUserRecallQuery() async {
+        var queries: [String] = []
+        let h = Harness { query, _ in queries.append(query); return "I am allergic to peanuts." }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        h.session.onEvent?(.inputTranscript("Am I aller"))
+        h.session.onEvent?(.outputTranscript("Let me check."))
+        h.session.onEvent?(.inputTranscript("gic to peanuts?"))
+        await settle { queries.count == 1 }
+        XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
+    }
+
+    func testFinalTranscriptReplacesTheAccumulatedFragments() async {
+        var queries: [String] = []
+        let h = Harness { query, _ in queries.append(query); return "I am allergic to peanuts." }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        h.session.onEvent?(.inputTranscript("Am I allergic to pears?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: "Am I allergic to peanuts?"))
+        await settle { queries.count == 1 }
+        XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
     }
 
     func testFinalOnlyUserTurnIsRecalledWithoutAssistantOrDelegation() async {
@@ -96,7 +122,7 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         await drain()
         XCTAssertEqual(requests, 0)
         allowed = true
-        h.session.onEvent?(.inputTranscript(" About my email?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: "What is my email?"))
         await settle { answer != nil }
         allowed = false
         answer?.resume(returning: "PRIVATE_PENDING_EMAIL")
@@ -112,7 +138,7 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         let backend = FakeVoiceJobBackend()
         let supervisor = VoiceBackgroundJobSupervisor(backend: backend.backend, pollInterval: .seconds(3_600))
         let controller = GPTLiveConversationController(
-            makeSession: { let session = FakeGPTLiveSessionControl(); sessions.append(session); return session },
+            makeSession: { _ in let session = FakeGPTLiveSessionControl(); sessions.append(session); return session },
             availability: { .available(model: "gpt-live-1-codex", voice: "cove") },
             briefing: { "[rules]" }, supervisor: supervisor,
             memoryLookup: { _, _ in try await withCheckedThrowingContinuation { answer = $0 } },
@@ -133,7 +159,7 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         controller.stop()
     }
 
-    func testReconnectingTheSameSessionRetiresItsOldMemoryGeneration() async {
+    func testControllerConnectingTransitionRetiresItsOldMemoryGeneration() async {
         var answer: CheckedContinuation<String, Error>?
         var requests = 0
         let h = Harness { _, _ in
@@ -346,13 +372,13 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertFalse(binding.mayRecall(app))
         LiveVoiceProviderConsent.setGranted(true, for: .gptLive)
         XCTAssertTrue(binding.mayRecall(app))
-        app.installVoiceCapabilityStateForTesting(
-            bridge: DashboardTicketBridge(baseURL: "https://example.com"),
-            snapshot: VoiceCapabilitySnapshot(isGatewayConnected: true, supportsTranscription: false,
-                                              supportsSpeech: false, unavailableReason: "No STT"),
-            isVoiceEnabled: false, transcriptionMode: .hermes,
-            appleSpeechAvailability: .ready(localeIdentifier: "en-US")
-        )
-        XCTAssertFalse(binding.mayRecall(app), "A replacement bridge is a different authenticated connection")
+        let original = try XCTUnwrap(binding.recallBridge(app))
+        let replacement = DashboardTicketBridge(baseURL: "https://example.com")
+        app.installDashboardTicketBridgeForTesting(replacement)
+        XCTAssertFalse(binding.matchesCall(app), "Late startup reads cannot commit from the old bridge")
+        XCTAssertTrue(binding.recallBridge(app) === replacement, "The same call can read through its renewed bridge")
+        XCTAssertFalse(binding.recallBridge(app) === original, "An old response fails the request's bridge check")
+        app.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: "https://different.example.com"))
+        XCTAssertFalse(binding.mayRecall(app), "A URL change cannot carry memory permission to another host")
     }
 }

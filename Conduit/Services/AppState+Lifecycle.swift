@@ -261,6 +261,9 @@ extension AppState {
         var cronFromCache = false
         /// This read fetched the cron rows itself and committed them.
         var fetchedCron = false
+        /// A cron read was due but left for after the chat this sync opens
+        /// ahead of the list; the cached cron rows are listed meanwhile.
+        var cronDeferred = false
     }
 
     /// Which catalog a full read reads: the same profile, dashboard and
@@ -588,8 +591,14 @@ extension AppState {
     func holdBackgroundTaskUntilCacheWritesLand() {
         let end = BackgroundTaskHold.begin("conduit.sessionPresentationCache.flush")
         let offlineChatCache = offlineChatCache
+        // The connection history too: the timeline just kept is the one a
+        // relaunch would otherwise never show.
+        let connectionHistoryStore = connectionHistoryStore
         sessionPresentationCache.notifyWhenPendingWritesLand {
-            offlineChatCache.notifyWhenPendingWritesLand(end)
+            offlineChatCache.notifyWhenPendingWritesLand {
+                guard let connectionHistoryStore else { return end() }
+                connectionHistoryStore.notifyWhenPendingWritesLand(end)
+            }
         }
     }
 
@@ -670,7 +679,7 @@ extension AppState {
         // Beside the sync, as the connect path reads them: the early resume
         // goes out on the bots on hand or kept from this dashboard's last
         // read, and the list's own pick waits for these.
-        let botEvidence = Task { @MainActor [weak self] in
+        let botEvidence = ConnectionBotsRead { [weak self] in
             guard let self else { return }
             async let profilesLoad: Void = self.loadChatResumeProfiles()
             async let rosterLoad: Void = self.loadChatResumeBotRoster()
@@ -684,14 +693,14 @@ extension AppState {
                 purpose: owed.purpose,
                 using: token,
                 automaticWorkToken: ownedAutomaticWorkToken,
-                botEvidence: { await botEvidence.value },
+                botEvidence: botEvidence,
                 onCatalogPublished: { publishedCatalog = true }
             )
         } onCancel: {
-            botEvidence.cancel()
+            Task { @MainActor in botEvidence.cancel() }
         }
         // A sync that stopped early still leaves the loads to finish.
-        await botEvidence.value
+        await botEvidence.value()
         // Same rule as the connect path: retired once the catalog was
         // published; otherwise still owed (a failed catalog load retries on
         // the next healthy foreground), as `.preserveCurrent` if the user
@@ -1065,17 +1074,21 @@ extension AppState {
             // while a real server switch discards its in-flight rows.
             guard read.profile == activeProfile,
                   defaults.string(forKey: Self.chatResumeServerIdentityKey) == read.serverIdentity else {
+                noteConnectionStep("Running chats set aside: the connection changed meanwhile")
                 return .unavailable("Probe superseded by connection change")
             }
             recordActiveListEvidence(rows, profile: read.profile)
             let acceptedIDs = acceptedIdentitySessionIDs(forRequested: requestedSessionID)
-            if let row = rows.first(where: {
+            // In the timeline: a chat Hermes no longer runs is opened
+            // again, one it still runs is only checked.
+            let row = rows.first {
                 acceptedIDs.contains($0.runtimeSessionId) || acceptedIDs.contains($0.storedSessionId)
-            }) {
-                return .live(row)
             }
+            noteConnectionStep("Running chats, \(rows.count) rows: this chat \(row?.status ?? "not among them")")
+            if let row { return .live(row) }
             return .absent
         } catch {
+            noteConnectionStep("Running chats", error: error)
             return .unavailable(UserFacingError.message(for: error))
         }
     }

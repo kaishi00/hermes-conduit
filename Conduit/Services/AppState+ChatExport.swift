@@ -29,7 +29,27 @@ enum ChatExport {
     }
 }
 
+extension ChatExport {
+    /// Copy Session Reference (desktop#1195): the reference Hermes Desktop's
+    /// composer writes and Hermes' `session_search` resolves,
+    /// `@session:<profile>/<id>`. No profile known is `default`, as Hermes
+    /// Desktop writes it. No host part: Hermes' format can't hold one.
+    static func sessionReference(sessionID: String, profile: String?) -> String {
+        let profile = profile?.trimmingCharacters(in: .whitespaces) ?? ""
+        return "@session:\(profile.isEmpty ? "default" : profile)/\(sessionID)"
+    }
+}
+
 extension AppState {
+    /// A chat's Hermes reference, in the profile it lives in: the row's own
+    /// profile on the dashboard on screen (the profile in use, or another
+    /// one's under All), and another combined dashboard's row names that
+    /// dashboard's own profile.
+    func sessionReference(_ session: SessionSummary) -> String {
+        let profile = session.combinedDashboardID == nil ? rowProfile(session) : session.profile
+        return ChatExport.sessionReference(sessionID: session.durableKey, profile: profile)
+    }
+
     /// Reads the chat's export from its own dashboard and profile and offers
     /// it in the share sheet. False, with a notice, when it couldn't.
     @discardableResult

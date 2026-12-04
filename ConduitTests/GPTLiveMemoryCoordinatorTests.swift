@@ -180,6 +180,37 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         XCTAssertEqual(h.permission.attempted, [GPTLiveMemoryCoordinator.referencePrefix + "family@example.net"])
     }
 
+    func testRevisionAfterSchedulingSkipsTheOldDispatchAndItsQuotaCharge() async {
+        let clock = MemoryTestClock()
+        let utterance = UUID()
+        var queries: [String] = []
+        var readyToRevise: (() -> Void)?
+        let coordinator = GPTLiveMemoryCoordinator(
+            lookup: { query, _ in queries.append(query); return "" },
+            canUseMemory: { true },
+            deliver: { _ in false },
+            now: {
+                let revise = readyToRevise
+                readyToRevise = nil
+                revise?()
+                return clock.time
+            },
+            sleep: { try await clock.sleep($0) },
+            debounceSeconds: 0,
+            maximumRequestsPerMinute: 1
+        )
+        defer { coordinator.end(); clock.finish() }
+        coordinator.begin()
+        // Change the revision as the first wake reserves its lookup task,
+        // before that task can enter the provider.
+        readyToRevise = { coordinator.updateTranscript("Am I allergic to peanuts?", utteranceID: utterance) }
+        coordinator.updateTranscript("Am I allergic", utteranceID: utterance)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while coordinator.lastOutcome == nil, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
+        XCTAssertEqual(coordinator.lastOutcome, .empty)
+    }
+
     func testTheSameWordsInANewUserEntryAreANewLookupNotAContentCache() async {
         let h = MemoryCoordinatorHarness(minimumInterval: 0)
         defer { h.close() }
@@ -384,7 +415,7 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         XCTAssertEqual(h.backend.requests.count, 2)
     }
 
-    func testWholeChineseMultilineConditionsRemainUnmodifiedInOneAppend() async {
+    func testWholeChineseMultilineConditionsRemainUnmodifiedInOneAppend() async throws {
         let h = MemoryCoordinatorHarness()
         defer { h.close() }
         let evidence = "我对花生过敏。\n但是花生油尚未确认。"
@@ -393,7 +424,8 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         h.backend.answer(0, evidence)
         await h.drain()
         XCTAssertEqual(h.permission.attempted, [GPTLiveMemoryCoordinator.referencePrefix + evidence])
-        XCTAssertLessThanOrEqual(h.permission.attempted[0].utf8.count, GPTLiveProtocol.contextAppendMaxBytes)
+        let sent = try XCTUnwrap(h.permission.attempted.first)
+        XCTAssertLessThanOrEqual(sent.utf8.count, GPTLiveProtocol.contextAppendMaxBytes)
         XCTAssertEqual(h.coordinator.lastOutcome, .queued)
     }
 
@@ -443,6 +475,23 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         await h.ask(text)
         XCTAssertTrue(h.backend.requests.isEmpty)
         XCTAssertEqual(h.coordinator.lastOutcome, .queryTooLong)
+    }
+
+    func testCanonicallyEquivalentRevisionStillHasToFitTheScalarLimit() async {
+        let h = MemoryCoordinatorHarness()
+        defer { h.close() }
+        let id = UUID()
+        let composed = String(repeating: "\u{E9}", count: 500)
+        let decomposed = String(repeating: "e\u{301}", count: 500)
+        XCTAssertEqual(composed, decomposed)
+        h.coordinator.begin()
+        await h.ask(composed, utteranceID: id)
+        XCTAssertEqual(h.backend.requests.count, 1)
+        h.coordinator.updateTranscript(decomposed, utteranceID: id)
+        h.backend.answer(0, "Obsolete memory")
+        await h.drain()
+        XCTAssertEqual(h.coordinator.lastOutcome, .queryTooLong)
+        XCTAssertTrue(h.permission.attempted.isEmpty)
     }
 
     func testFiveHundredCodePointsAreQueriedWholeAndFiveHundredOneAreNot() async {

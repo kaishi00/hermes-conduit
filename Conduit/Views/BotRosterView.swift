@@ -37,7 +37,7 @@ struct BotRosterView: View {
     /// An approval one of your agents waits for in a room someone else
     /// hosts, with its card.
     @State private var presentedApproval: RoomApproval?
-    /// The bot whose Bot Overview shows (Bots Home's ⓘ or status pill).
+    /// The bot whose Bot Overview shows (Info in its menu on Bots Home, or its status pill).
     @State private var overviewBot: BotProfile?
     /// The combined dashboard the overview's bot is on, when it's another
     /// one's shown in place; nil for this dashboard's bot.
@@ -84,6 +84,8 @@ struct BotRosterView: View {
     @State private var pendingCategoryDelete: String?
     /// Folded category headings, by key, one per line (this device only).
     @AppStorage(BotCategories.foldedKey) private var foldedCategories = ""
+    /// Bots Home's grid or list (issue 3845), set by the title bar's switch.
+    @AppStorage(BotsHomeLayoutChoice.storageKey) private var layoutRaw = BotsHomeLayoutChoice.grid.rawValue
     /// Bots Home's one tip on its gestures (BotsHomeGesturesTip).
     private let gesturesTip = BotsHomeGesturesTip()
     @Environment(\.v2Shell) private var shell
@@ -541,9 +543,191 @@ struct BotRosterView: View {
     @ViewBuilder
     private var portraitGrid: some View {
         if BotSearch.isActive(botQuery) {
-            searchResults
+            if listLayout { searchRows } else { searchResults }
+        } else if listLayout {
+            arrangedRows
         } else {
             arrangedPortraits
+        }
+    }
+
+    /// Bots Home draws rows, not portraits (issue 3845): the title bar's
+    /// switch, on Bots Home only (the drawer shell's list has its own rows).
+    private var listLayout: Bool {
+        createRequest != nil && BotsHomeLayoutChoice.stored(layoutRaw) == .list
+    }
+
+    // MARK: - List view (issue 3845)
+
+    /// Bots Home's list: the pinned bots under Pinned, then the rest under
+    /// All bots (or their category headings), every combined dashboard's in
+    /// the group's one order, then Hidden. Rows don't drag: Reorder Bots and
+    /// Start a Room with… in a bot's menu arrange them.
+    @ViewBuilder
+    private var arrangedRows: some View {
+        let items = appState.combinedBotsHomeItems(own: visibleBots)
+        let mixed = items.containsOther
+        let sections = appState.botCategorySections(items)
+        // In a combined group, VoiceOver's Move Earlier and Later arrange
+        // the group's one order, as on the mixed grid (#2637); the rows
+        // don't drag and Reorder Bots leaves the menus there.
+        let shown = mixed ? items.map(\.id) : []
+        VStack(alignment: .leading, spacing: 0) {
+            if let band = BotsHomePinnedBand.split(items, isPinned: { $0.bot.isPinned }) {
+                let pinnedIDs = band.pinned.map(\.id)
+                listLabel(AppLocalization.string("Pinned"))
+                ForEach(band.pinned) { listRow($0, mixed: mixed, shown: shown, among: pinnedIDs) }
+                if sections != nil, let restSections = appState.botCategorySections(band.rest) {
+                    categorizedRows(restSections, mixed: mixed, shown: shown)
+                } else {
+                    let restIDs = band.rest.map(\.id)
+                    listLabel(AppLocalization.string("All bots", table: .bots))
+                    ForEach(band.rest) { listRow($0, mixed: mixed, shown: shown, among: restIDs) }
+                }
+            } else if let sections {
+                categorizedRows(sections, mixed: mixed, shown: shown)
+            } else {
+                ForEach(items) { listRow($0, mixed: mixed, shown: shown) }
+            }
+        }
+        .padding(.top, 6)
+        .modifier(BotsTalkingRoomsReader())
+        if !hiddenBots.isEmpty {
+            hiddenDisclosure
+            if showsHiddenBots {
+                ForEach(hiddenBots) { bot in
+                    listRow(ownItem(bot), mixed: false)
+                        .opacity(0.6)
+                }
+            }
+        }
+    }
+
+    /// The list while the search narrows: the matches in the one order with
+    /// no headings, then the hidden ones that match, dimmed.
+    @ViewBuilder
+    private var searchRows: some View {
+        let items = appState.combinedBotsHomeItems(own: visibleBots)
+        let mixed = BotsHomeSearch.isMixed(items: items)
+        let found = items.filter { BotSearch.matches($0.bot, query: botQuery) }
+        let foundHidden = hiddenBots.filter { BotSearch.matches($0, query: botQuery) }
+        if found.isEmpty && foundHidden.isEmpty {
+            Text(AppLocalization.string("No bots match"))
+                .scaledFont(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+                .rosterListRow(divider: false)
+        }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(found) { listRow($0, mixed: mixed) }
+            ForEach(foundHidden) { bot in
+                listRow(ownItem(bot), mixed: false)
+                    .opacity(0.6)
+            }
+        }
+        .padding(.top, 6)
+        .modifier(BotsTalkingRoomsReader())
+    }
+
+    /// The list's category headings, each over its bots and the group chats
+    /// filed under it, as the grid's.
+    @ViewBuilder
+    private func categorizedRows(
+        _ sections: [BotCategorySection<CombinedBotsHomeItem>], mixed: Bool, shown: [String] = []
+    ) -> some View {
+        let names = sections.compactMap(\.name)
+        ForEach(sections) { section in
+            categoryHeading(section, names: names)
+                .padding(.horizontal, 6)
+            if !isFolded(section) {
+                let among = section.items.map(\.id)
+                ForEach(section.items) { listRow($0, mixed: mixed, shown: shown, among: among) }
+                ForEach(filedRooms(section)) { room in
+                    GroupRosterRow(room: room, actions: roomActions(room))
+                }
+            }
+        }
+    }
+
+    private func listLabel(_ text: String) -> some View {
+        BotsHomeBandLabel(text: text)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 2)
+    }
+
+    /// One bot's row: this dashboard's with the portrait's menu, another
+    /// combined dashboard's with Info and Category, as its portrait.
+    /// `shown`: the group's one order, which VoiceOver's Move Earlier and
+    /// Later arrange in a combined group (empty: no such actions, as while
+    /// the search narrows); `among`: the bots under the same heading.
+    @ViewBuilder
+    private func listRow(
+        _ item: CombinedBotsHomeItem, mixed: Bool, shown: [String] = [], among: [String]? = nil
+    ) -> some View {
+        let moveEarlier = shown.isEmpty ? nil : mixedStep(item.id, by: -1, shown: shown, among: among)
+        let moveLater = shown.isEmpty ? nil : mixedStep(item.id, by: 1, shown: shown, among: among)
+        switch item.kind {
+        case .own(let bot):
+            BotsHomeItemRow(
+                item: item,
+                work: appState.botWork,
+                needsYou: appState.needsYou,
+                room: newRoom.isEmpty || bot.isHiddenByMeta ? .off : (isInNewRoom(bot.name) ? .member : .notMember),
+                dashboardBadge: mixed ? appState.activeDashboardID : nil,
+                onTap: {
+                    if !newRoom.isEmpty, !bot.isHiddenByMeta {
+                        toggleNewRoom(bot)
+                    } else {
+                        appState.openBotChatFromHome(bot, zooms: openBeside == nil)
+                    }
+                },
+                onOverview: { showOverview(bot) },
+                onMoveEarlier: moveEarlier,
+                onMoveLater: moveLater
+            ) {
+                BotRosterMenu(
+                    bot: bot,
+                    canManage: canManageBots,
+                    canDelete: appState.canDeleteBot(bot),
+                    rooms: botRooms(bot),
+                    canStartGroup: canStartGroups && !bot.isHiddenByMeta,
+                    // Reorder Bots arranges this dashboard's order only.
+                    actions: actions(for: bot, reorders: !mixed),
+                    categoryMenu: categoryMenu(item)
+                )
+            }
+        case .other(let bot, let section):
+            let far = bringsFar(item.id) != nil
+            let overview = {
+                appState.openCombinedBotOverview(bot, in: section.dashboardID) { shown, dashboard in
+                    overviewDashboardID = dashboard
+                    overviewBot = shown
+                }
+            }
+            BotsHomeItemRow(
+                item: item,
+                work: appState.botWork,
+                needsYou: appState.needsYou,
+                room: newRoom.isEmpty || !far ? .off : (newRoom.contains(item.id) ? .member : .notMember),
+                dashboardBadge: section.dashboardID,
+                onTap: {
+                    if !newRoom.isEmpty, far {
+                        toggleNewRoomFar(item.id)
+                    } else {
+                        appState.openCombinedBot(bot, in: section.dashboardID, zooms: openBeside == nil)
+                    }
+                },
+                onOverview: overview,
+                onMoveEarlier: moveEarlier,
+                onMoveLater: moveLater
+            ) {
+                Button(action: overview) {
+                    Label(BotStatusPill.overviewTitle, systemImage: "info.circle")
+                }
+                if let menu = categoryMenu(item) { menu }
+            }
         }
     }
 
@@ -727,14 +911,14 @@ struct BotRosterView: View {
             // the band, whatever its category.
             let restSections = sections == nil ? nil : appState.botCategorySections(band.rest)
             VStack(alignment: .leading, spacing: 0) {
-                BotsHomePinnedCard {
-                    if mixed {
-                        mixedGrid(band.pinned, shown: shown, step: BotsHomePinnedBand.step, among: band.pinned.map(\.id))
-                    } else {
-                        BotPortraitGrid(bots: band.pinned.map(\.bot), onDropAtEnd: dropAtEnd, step: BotsHomePinnedBand.step) { portrait($0) }
-                    }
+                BotsHomeBandLabel(text: AppLocalization.string("Pinned"))
+                    .padding(.top, 14)
+                    .padding(.horizontal, 8)
+                if mixed {
+                    mixedGrid(band.pinned, shown: shown, step: BotsHomePinnedBand.step, among: band.pinned.map(\.id))
+                } else {
+                    BotPortraitGrid(bots: band.pinned.map(\.bot), onDropAtEnd: dropAtEnd, step: BotsHomePinnedBand.step) { portrait($0) }
                 }
-                .padding(.top, 14)
                 if let restSections {
                     categorizedGrid(restSections, mixed: mixed, shown: shown, step: BotsHomePinnedBand.restStep)
                         .padding(.top, 12)
@@ -1622,6 +1806,7 @@ struct BotRosterView: View {
 
     private func actions(for bot: BotProfile, reorders: Bool = true) -> BotRosterRow.Actions {
         BotRosterRow.Actions(
+            overview: { showOverview(bot) },
             edit: { editorMode = .edit(bot) },
             togglePin: {
                 Task { managementNotice = await appState.setBotPinned(bot, pinned: !bot.isPinned) }
@@ -1759,8 +1944,8 @@ struct BotRosterView: View {
                 }
                 // Once, under the bots, until it's closed or a gesture is
                 // used (BotsHomeGesturesTip); not while the search narrows,
-                // when nothing lifts.
-                if !BotSearch.isActive(botQuery) {
+                // when nothing lifts, nor on the list, whose rows don't drag.
+                if !BotSearch.isActive(botQuery), !listLayout {
                     TipView(gesturesTip)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
@@ -1990,23 +2175,20 @@ struct BotRosterView: View {
     }
 
     /// Bots Home's Group Chats: a heading in line with the pictures, with
-    /// New Group Chat as its +, as New Bot is the title bar's.
+    /// New Group Chat as a small "+ New" beside it (issue 3845: the big +
+    /// over an empty section read as the page's main button).
     @ViewBuilder
     private var homeGroupSection: some View {
         if showsHomeGroupSection {
             HStack(alignment: .center) {
-                Text(AppLocalization.string("Group Chats", table: .bots))
-                    .scaledFont(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
+                BotsHomeBandLabel(text: AppLocalization.string("Group Chats", table: .bots))
                 Spacer(minLength: 8)
                 if showsNewGroup {
-                    // New Bot's glass +.
-                    V2AddButton(title: AppLocalization.string("New Group Chat"), action: startNewGroup)
+                    BotsHomeNewGroupButton(action: startNewGroup)
                         .accessibilityIdentifier("bots.newGroupChat")
-                        // Disabled would dim the glyph (V2AddGlyph) and then
-                        // brighten it as Hermes answers: it keeps its look and
-                        // takes taps once Hermes has answered.
+                        // Disabled would dim it and then brighten it as
+                        // Hermes answers: it keeps its look and takes taps
+                        // once Hermes has answered.
                         .allowsHitTesting(canStartGroups)
                 }
             }
@@ -2030,16 +2212,20 @@ struct BotRosterView: View {
                 .padding(.bottom, 4)
             }
             if showsRoomHint {
-                // No rooms yet: how to start one, gone with the first.
-                Text(AppLocalization.string("Hold one bot over another to start a room.", table: .bots))
-                    .scaledFont(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // No rooms yet: how to start one, two faces meeting on a
+                // card, gone with the first (issue 3845).
+                BotsHomeRoomHintCard(bots: Array(visibleBots.prefix(2)),
+                                     layout: listLayout ? .list : .grid)
                     .padding(.horizontal, 16)
                     .padding(.top, 2)
                     .padding(.bottom, 16)
                     // So the last linked room's faces go when it does.
                     .modifier(HomeRoomLooksReader())
+            } else if listLayout {
+                homeRoomRows
+                    .padding(.bottom, 16)
+                    .modifier(HomeRoomLooksReader())
+                    .modifier(BotsTalkingRoomsReader())
             } else {
                 BotRoomGrid(order: homeRooms.map(\.roomID), onDropAtEnd: { dropRoom($0, onto: nil) }) { homeRoomTiles }
                     .padding(.horizontal, 16)
@@ -2121,6 +2307,53 @@ struct BotRosterView: View {
             )
             .matchedGeometryEffect(id: BotsHomeAnchorKey.newRoom, in: roomTiles)
             .transition(.scale(scale: 0.4).combined(with: .opacity))
+        }
+    }
+
+    /// Bots Home's group chats as rows, in the list view (issue 3845): the
+    /// tiles' order and kinds, each with its menu where its tile has one;
+    /// rows don't drag (Reorder Group Chats in a room's menu does). The
+    /// room being started stays a tile, where the faces fly to.
+    @ViewBuilder
+    private var homeRoomRows: some View {
+        let combinedRooms = appState.combinedRoomTilesAroundThisDashboard
+        let searching = BotSearch.isActive(botQuery)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(combinedRooms.before) { tile in
+                CombinedRoomRosterRow(tile: tile, showsTalking: true)
+            }
+            ForEach(homeRooms.filter { searching || appState.groupRoomCategory($0.roomID) == nil }) { room in
+                GroupRosterRow(room: room, actions: roomActions(room))
+            }
+            if hostedGroupsAvailable {
+                ForEach(appState.shownLinkedRoomCopyRows) { copy in
+                    RoomCopyRosterRow(copy: copy, showsTalking: true)
+                }
+            }
+            ForEach(combinedRooms.after) { tile in
+                CombinedRoomRosterRow(tile: tile, showsTalking: true)
+            }
+            ForEach(appState.shownDesktopGroupChats) { group in
+                DesktopGroupRosterRow(group: group, onRemove: desktopRemoval(group)) {
+                    presentedDesktopGroup = group
+                }
+            }
+        }
+        if !newRoom.isEmpty {
+            BotRoomGrid(order: [], onDropAtEnd: nil) {
+                NewRoomPortrait(
+                    bots: newRoomBots + newRoomFar.map(\.bot),
+                    flying: Set(roomFlights.map(\.name)),
+                    name: newRoom.roomName(suggested: AppLocalization.string("New room", table: .bots)),
+                    members: joinedNames(newRoomBots + newRoomFar.map(\.bot)),
+                    onTap: { if !creatingNewRoom { newRoomNameFocused = true } },
+                    canJoin: canJoinNewRoom,
+                    onDrop: dropOnNewRoom
+                )
+                .transition(.scale(scale: 0.4).combined(with: .opacity))
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
         }
     }
 
@@ -2291,6 +2524,8 @@ struct BotRosterView: View {
 /// same-name recreate is a genuinely fresh room upstream).
 struct GroupRosterRow: View {
     let room: GroupRoom
+    /// On Bots Home's list view (issue 3845), its tile's menu.
+    var actions: GroupRoomTileActions?
     /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
@@ -2303,20 +2538,39 @@ struct GroupRosterRow: View {
             appState.dismissSidebarDrawer()
             Task { await appState.openGroupRoom(room) }
         } label: {
-            RosterIconRow(title: room.name, subtitle: subtitleText) { size in
+            RosterIconRow(title: room.name, subtitle: subtitleText, talking: talking) { size in
                 GroupRoomIcon(picture: appState.groupRoomPicture(roomID: room.roomID), members: room.members, size: size)
                     .environment(\.groupRoomLooks, appState.homeRoomLooks(roomID: room.roomID))
                     .modifier(RoomTileBadge(systemImage: RoomTileBadge.linked, shown: room.isLinked))
             }
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            if let actions {
+                GroupRoomTileMenu(room: room, actions: actions) { done in
+                    Task {
+                        await appState.openGroupRoom(room)
+                        done(appState.activeRoomSurface?.room.roomID == room.roomID)
+                    }
+                }
+            }
+        }
         .rosterListRow(selection: .room(room.roomID, beside: openBeside))
         .accessibilityLabel(Text(room.name))
-        .accessibilityValue(Text(room.isLinked
-            ? [AppLocalization.string("With linked people"), subtitleText].joined(separator: ", ")
-            : subtitleText))
+        .accessibilityValue(Text(accessibilityValue))
         .accessibilityHint(Text(AppLocalization.string("Opens this group chat.")))
         .v2SelectedTrait(.room(room.roomID, beside: openBeside))
+    }
+
+    /// On Bots Home's list, whose rooms read their talk as the tiles do
+    /// (`BotsTalkingRoomsReader`): "Talking now" while its bots talk.
+    private var talking: Bool { actions != nil && appState.talkingRoomIDs.contains(room.roomID) }
+
+    private var accessibilityValue: String {
+        var parts = [subtitleText]
+        if room.isLinked { parts.insert(AppLocalization.string("With linked people"), at: 0) }
+        if talking { parts.insert(BotRoomTalkingText.now, at: 0) }
+        return parts.joined(separator: ", ")
     }
 
     private var subtitleText: String {
@@ -2349,6 +2603,9 @@ private struct BotRosterRow: View {
 
     /// What the row's menu and swipe actions do (Desktop's row menu).
     struct Actions {
+        /// Info: the bot's overview (its chat, work and artifacts), first in
+        /// its menu since the ⓘ beside a portrait's name went (issue 3845).
+        let overview: () -> Void
         let edit: () -> Void
         let togglePin: () -> Void
         let toggleHidden: () -> Void
@@ -2485,6 +2742,165 @@ private struct BotRosterRow: View {
     }
 }
 
+/// A bot's row on Bots Home's list view (issue 3845), this dashboard's or
+/// another combined dashboard's: BotsHomeListRow with the face, ring and
+/// status its portrait would have, the bot's work and newest message read
+/// as the portrait reads them, and its chat growing out of the face.
+private struct BotsHomeItemRow<Menu: View>: View {
+    let item: CombinedBotsHomeItem
+    /// Followed so the status redraws as the bot's work and waits change.
+    @ObservedObject var work: BotWorkStore
+    @ObservedObject var needsYou: NeedsYouStore
+    let room: BotPortraitRoom
+    /// In a combined group, the dashboard whose bot this is.
+    let dashboardBadge: UUID?
+    let onTap: () -> Void
+    let onOverview: () -> Void
+    /// VoiceOver's steps in a combined group's one order; nil elsewhere.
+    var onMoveEarlier: (() -> Void)?
+    var onMoveLater: (() -> Void)?
+    @ViewBuilder let menu: () -> Menu
+    @EnvironmentObject private var updates: V2ShownUpdates
+    private var appState: AppState { updates.appState }
+    @Environment(\.v2OpenBeside) private var openBeside
+    @Environment(\.v2Shell) private var shell
+    @Environment(\.botsHomeCovered) private var covered
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var devicePower = DevicePowerState.shared
+
+    private var bot: BotProfile { item.bot }
+
+    private var farSection: CombinedDashboardBotsSection? {
+        if case .other(_, let section) = item.kind { return section }
+        return nil
+    }
+
+    private var animates: Bool {
+        shell.isTabActive && !shell.isRootCovered && !covered && scenePhase == .active
+            && !reduceMotion && !devicePower.isLowPowerModeEnabled
+    }
+
+    private var selection: V2RowSelection {
+        guard farSection == nil else { return .none }
+        return .chat(isActive: appState.activeBotChatProfile == bot.name, beside: openBeside, faintAlone: false)
+    }
+
+    private var color: Color {
+        farSection.map { $0.color(bot) } ?? appState.botColor(bot)
+    }
+
+    /// Its Bot Chat's newest message, else its description, else the Bot
+    /// Chat's title, as the Bots list's row says it.
+    private var subtitle: String {
+        if farSection == nil, let latest = appState.botChatLatestPreviewLine(bot) { return latest }
+        let preview = PreviewText.plain(bot.canonicalSession?.preview?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+        if !preview.isEmpty { return preview }
+        let detail = bot.profileDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        return detail.isEmpty ? BotMode.canonicalChatTitle : detail
+    }
+
+    var body: some View {
+        let status = appState.botsHomeStatus(item)
+        BotsHomeListRow(
+            name: bot.displayLabel,
+            status: status,
+            subtitle: subtitle,
+            lastActive: BotsHomeListTime.date(lastActive: bot.canonicalSession?.lastActive ?? bot.lastActive),
+            isPinned: bot.isPinned,
+            room: room,
+            selection: selection,
+            accessibilityExtra: farSection?.badge.name,
+            hint: farSection.map { CombinedDashboardBotPortrait.openHint(appState, dashboardID: $0.dashboardID) }
+                ?? AppLocalization.string("Opens this bot's chat.", table: .bots),
+            onTap: {
+                Haptics.light()
+                onTap()
+            },
+            face: { size in face(size: size, status: status) },
+            menu: menu
+        )
+        .accessibilityAction(named: Text(BotStatusPill.overviewTitle)) { onOverview() }
+        .accessibilityActions {
+            if case .needsYou = status, let wait = chatWait {
+                Button(AppLocalization.string("Needs you")) { appState.openNeedsYou(wait) }
+            }
+            if let onMoveEarlier {
+                Button(AppLocalization.string("Move Earlier"), action: onMoveEarlier)
+            }
+            if let onMoveLater {
+                Button(AppLocalization.string("Move Later"), action: onMoveLater)
+            }
+        }
+        // Its work, read each time Bots Home shows, as its portrait's.
+        .task(id: "\(item.id)\u{1F}\(appState.isConnected)\u{1F}\(appState.servesBotWorkstreams)\u{1F}\(shell.isTabActive)") {
+            guard shell.isTabActive else { return }
+            await updates.settled()
+            guard !Task.isCancelled else { return }
+            if let farSection {
+                await appState.refreshCombinedDashboardBotWork(farSection.dashboardID, profile: bot.name)
+            } else {
+                await appState.refreshBotWork(profile: bot.name)
+            }
+        }
+        // Its Bot Chat's newest message, read again as the chat moves.
+        .task(id: bot.canonicalSession) {
+            guard farSection == nil else { return }
+            await appState.refreshBotChatLatestPreview(bot)
+        }
+    }
+
+    /// The wait its Needs you opens, as the portrait's pill.
+    private var chatWait: NeedsYouItem? {
+        if let farSection {
+            return appState.combinedBotChatWaitThePillOpens(bot, in: farSection.dashboardID)
+        }
+        let snapshot = appState.servesBotWorkstreams ? work.snapshot(bot.name) : nil
+        guard (snapshot?.isOn == true ? snapshot?.needsYouCount ?? 0 : 0) == 0 else { return nil }
+        return appState.newestBotChatWait(bot.name, leavingOut: snapshot?.knownSessionIDs ?? [])
+    }
+
+    @ViewBuilder
+    private func face(size: CGFloat, status: BotPortraitStatus) -> some View {
+        Group {
+            if let farSection {
+                BotAvatarView(
+                    name: bot.name,
+                    label: bot.displayLabel,
+                    colorString: bot.shownColor,
+                    image: AppState.avatar(in: farSection.avatars, for: bot.name)
+                        .flatMap { ProfileAvatarImageCache.image(at: $0) },
+                    size: size,
+                    playback: nil,
+                    face: bot.faceLook
+                )
+            } else {
+                // 44 at the default Text Size, scaled by the face itself.
+                BotMonogramView(bot: bot, size: 44)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    // Where its face flies from when it joins a room.
+                    .anchorPreference(key: BotsHomeAnchorKey.self, value: .bounds) { [BotsHomeAnchorKey.bot(bot.name): $0] }
+            }
+        }
+        .padding(3)
+        .modifier(BotZoomSource(name: farSection == nil ? bot.name : item.id))
+        .modifier(BotPortraitMotion(
+            status: status,
+            color: color,
+            highlighted: selection == .open || room == .member,
+            animates: animates,
+            finishedAt: nil
+        ))
+        .overlay(alignment: .bottomTrailing) {
+            if let dashboardBadge, room != .member {
+                CombinedDashboardBadge(dashboardID: dashboardBadge, size: 18)
+                    .offset(x: 3, y: 3)
+            }
+        }
+    }
+}
+
 /// A bot's menu, on its Bots list row and its Bots Home portrait
 /// (Desktop's row menu).
 private struct BotRosterMenu: View {
@@ -2499,6 +2915,9 @@ private struct BotRosterMenu: View {
     var categoryMenu: BotCategoryMenu?
 
     var body: some View {
+        Button(action: actions.overview) {
+            Label(BotStatusPill.overviewTitle, systemImage: "info.circle")
+        }
         Button(action: actions.newChat) {
             Label(AppLocalization.string("New Chat"), systemImage: "square.and.pencil")
         }
@@ -2677,6 +3096,9 @@ private struct BotModeNoticeRow: View {
 struct RosterIconRow<Icon: View>: View {
     let title: String
     var subtitle: String? = nil
+    /// A group chat whose bots talk now: "Talking now" in gold for the
+    /// subtitle and a gold ring on the icon, as its tile on Bots Home.
+    var talking = false
     /// A create action: the title in gold.
     var isAction = false
     /// A marker after the text (Desktop's computer on its mirrored groups).
@@ -2689,13 +3111,23 @@ struct RosterIconRow<Icon: View>: View {
         HStack(spacing: 12) {
             icon(iconSize)
                 .frame(width: iconSize, height: iconSize)
+                .overlay {
+                    if talking {
+                        Circle().strokeBorder(Color.conduitAccent.opacity(0.85), lineWidth: 2).padding(-3)
+                    }
+                }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .scaledFont(.callout.weight(.semibold))
                     .foregroundStyle(isAction ? Color.conduitAccent : Color.primary)
                     .lineLimit(1)
-                if let subtitle {
+                if talking {
+                    Text(BotRoomTalkingText.now)
+                        .scaledFont(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.conduitAccent)
+                        .lineLimit(1)
+                } else if let subtitle {
                     Text(subtitle)
                         .scaledFont(.subheadline)
                         .foregroundStyle(Color.primary.opacity(0.58))

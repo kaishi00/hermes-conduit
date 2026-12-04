@@ -283,14 +283,7 @@ extension AppState {
                 modelConfig["default"] = model
                 modelConfig["provider"] = provider
                 config["model"] = modelConfig
-                // Hermes reads the profile default from `agent.reasoning_effort`
-                // (Desktop writes it there too). The PUT deep-merges, so an old
-                // top-level `reasoning` stays on disk; loading reads the agent
-                // key first, so it no longer wins.
-                var agentConfig = config["agent"] as? [String: Any] ?? [:]
-                agentConfig["reasoning_effort"] = reasoning
-                config["agent"] = agentConfig
-                config["reasoning"] = nil
+                Self.setProfileReasoningEffort(reasoning, in: &config)
             }
             // The kept config has the new model now; the catalog, which
             // marks the provider in use (a delegate inherits its models),
@@ -337,6 +330,41 @@ extension AppState {
         } catch {
             return UserFacingError.message(for: error)
         }
+    }
+
+    /// A bot's reasoning, its profile's `agent.reasoning_effort` as Hermes
+    /// reads it (Medium when unset), for Edit Bot's Model page; nil when
+    /// Hermes didn't answer.
+    func botReasoningEffort(_ profile: String) async -> String? {
+        guard let owner = currentDashboardRuntimeOwner() else { return nil }
+        guard let config = try? await owner.bridge.requestJSON(path: dashboardPath(KeptRoute.config, profile: profile)),
+              ownsDashboardRuntime(owner) else { return nil }
+        return Self.profileReasoningEffort(in: config)
+    }
+
+    /// Saves a bot's reasoning (`agent.reasoning_effort` in its profile),
+    /// what its new chats and workstreams on its model start with. Whether
+    /// Hermes kept it.
+    func setBotReasoningEffort(_ profile: String, to effort: String) async -> Bool {
+        do {
+            try await updateProfileConfig(profile: profile) { config in
+                Self.setProfileReasoningEffort(effort, in: &config)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Hermes reads a profile's default reasoning from
+    /// `agent.reasoning_effort` (its dashboard and Desktop write it there
+    /// too). The PUT deep-merges, so an old top-level `reasoning` stays on
+    /// disk; loading reads the agent key first, so it no longer wins.
+    nonisolated static func setProfileReasoningEffort(_ effort: String, in config: inout [String: Any]) {
+        var agentConfig = config["agent"] as? [String: Any] ?? [:]
+        agentConfig["reasoning_effort"] = effort
+        config["agent"] = agentConfig
+        config["reasoning"] = nil
     }
 
     /// One GET, change and PUT of the whole profile config, run after any

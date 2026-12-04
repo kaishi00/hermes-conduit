@@ -36,7 +36,9 @@ enum LiveVoiceClientMessage: Equatable {
 }
 
 enum GeminiLiveProtocol {
-    static let model = "models/gemini-3.8-live"
+    /// Used only when the host's token names no model; the notifier picks
+    /// the model (CONDUIT_GEMINI_LIVE_MODEL, else Gemini 4 Live).
+    static let model = "models/gemini-4-live"
     static let inputSampleRate: Double = 16_000
     static let outputSampleRate: Double = 24_000
     static let inputMimeType = "audio/pcm;rate=16000"
@@ -49,6 +51,25 @@ enum GeminiLiveProtocol {
         case whenIdle = "WHEN_IDLE"
         /// Absorb silently; use later in the conversation.
         case silent = "SILENT"
+    }
+
+    /// Whether a model takes a thinking level: Gemini 4 Live and later.
+    /// A host that names an older one (`CONDUIT_GEMINI_LIVE_MODEL`) gets
+    /// its fast mode, since a thinking setup would be refused there.
+    static func modelThinks(_ model: String) -> Bool {
+        let name = model.lowercased()
+        return !["gemini-2", "gemini-3", "gemini-live-2", "gemini-live-3"].contains { name.contains($0) }
+    }
+
+    /// Gemini 4 Live's thinking level. nil (the default) is its fast mode:
+    /// 3.8 Live's turnComplete lifecycle, BLOCKING calls and scheduling. A
+    /// level runs background reasoning for multi-step tool use and needs
+    /// every function NON_BLOCKING, no response scheduling, and the turn's
+    /// end read from `interactionStatus` (Google's Gemini 4 Live model page).
+    enum ThinkingLevel: String, CaseIterable, Codable, Sendable {
+        case low = "LOW"
+        case medium = "MEDIUM"
+        case high = "HIGH"
     }
 
     enum FunctionBehavior: String {
@@ -73,7 +94,7 @@ enum GeminiLiveProtocol {
         }
     }
 
-    /// `gemini-3.8-live` → `models/gemini-3.8-live`.
+    /// `gemini-4-live` → `models/gemini-4-live`.
     static func qualifiedModel(_ model: String) -> String {
         model.hasPrefix("models/") ? model : "models/" + model
     }
@@ -84,9 +105,14 @@ enum GeminiLiveProtocol {
         functions: [FunctionDeclaration],
         googleSearch: Bool = true,
         voice: String? = nil,
+        thinking: ThinkingLevel? = nil,
         resumptionHandle: String?
     ) -> [String: Any] {
-        var tools: [[String: Any]] = [["functionDeclarations": functions.map(\.json)]]
+        // Thinking refuses BLOCKING calls.
+        let declarations = thinking == nil ? functions : functions.map {
+            FunctionDeclaration(name: $0.name, description: $0.description, parameters: $0.parameters, behavior: .nonBlocking)
+        }
+        var tools: [[String: Any]] = [["functionDeclarations": declarations.map(\.json)]]
         // Gemini's own Google Search answers quick lookups (weather, news,
         // facts) directly instead of sending them through a Hermes job.
         if googleSearch { tools.append(["googleSearch": [String: Any]()]) }
@@ -95,6 +121,9 @@ enum GeminiLiveProtocol {
             sessionResumption["handle"] = resumptionHandle
         }
         var generationConfig: [String: Any] = ["responseModalities": ["AUDIO"]]
+        if let thinking {
+            generationConfig["thinkingConfig"] = ["thinkingLevel": thinking.rawValue]
+        }
         // No voice leaves Gemini's own default.
         if let voice, !voice.isEmpty {
             generationConfig["speechConfig"] = [
@@ -270,6 +299,15 @@ enum GeminiLiveProtocol {
         /// The user started speaking: stop playback now.
         case interrupted
         case turnComplete
+        /// Thinking only: the model finished speaking (a filler, a tool
+        /// call's acknowledgement) but keeps working in the background, so
+        /// the conversation isn't idle yet. The session sends this in place
+        /// of a turnComplete that came while `interactionStatus` was
+        /// IN_PROGRESS, and a turnComplete once it turns IDLE.
+        case replyPaused
+        /// Thinking's `interactionStatus`: false while the model works
+        /// (IN_PROGRESS), true once it is IDLE. The session consumes it.
+        case interactionIdle(Bool)
         case toolCall([FunctionCall])
         case toolCallCancellation([String])
         case goAway(timeLeft: TimeInterval?)
@@ -303,6 +341,12 @@ enum GeminiLiveProtocol {
             }
             if content["interrupted"] as? Bool == true {
                 events.append(.interrupted)
+            }
+            // Before turnComplete: the session reads a frame's status first.
+            switch content["interactionStatus"] as? String {
+            case "IN_PROGRESS": events.append(.interactionIdle(false))
+            case "IDLE": events.append(.interactionIdle(true))
+            default: break
             }
             if content["turnComplete"] as? Bool == true {
                 events.append(.turnComplete)

@@ -19,7 +19,12 @@ extension ImageGalleryItem {
         guard attachment.kind == .image else { return nil }
         let filename = AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
         let keptKey = resolver?.imageCacheKey(for: attachment)
-        return ImageGalleryItem(id: attachmentID(attachment), title: attachment.name.isEmpty ? filename : attachment.name) {
+        let uri = attachment.uri
+        return ImageGalleryItem(id: attachmentID(attachment), title: attachment.name.isEmpty ? filename : attachment.name,
+                                thumbnail: {
+            if let local = localFile(uri) { return await ImageGalleryThumbnails.local(local) }
+            return await ImageGalleryThumbnails.kept(keptKey)
+        }) {
             if let local = localFile(attachment.uri) {
                 return .file(ImageGalleryFile(url: local, ownedDirectory: nil))
             }
@@ -57,7 +62,11 @@ extension ImageGalleryItem {
         }
         guard let destination = WebFallbackImageDestination.resolve(url) else { return nil }
         let fallback = alt.isEmpty ? "image" : alt
-        return ImageGalleryItem(id: webID(url), title: alt.isEmpty ? destination.lastPathComponent : alt) {
+        return ImageGalleryItem(id: webID(url), title: alt.isEmpty ? destination.lastPathComponent : alt,
+                                thumbnail: {
+            // The row's own decode, under the address it loaded.
+            URL(string: url).flatMap { BoundedRemoteImage.cachedImage($0, maxPixelSize: BoundedRemoteImage.replyMaxPixelSize) }
+        }) {
             switch await MediaPreviewPresenter.boundedDownloadResult(destination) {
             case .downloaded(let data, let response):
                 let name = MediaPreviewPresenter.filename(for: destination, response: response, fallback: fallback)
@@ -74,7 +83,7 @@ extension ImageGalleryItem {
     @MainActor
     static func gatewayMedia(path: String, title: String, keptKey: String?,
                              dataURL: ((String) async -> String?)?) -> ImageGalleryItem {
-        ImageGalleryItem(id: mediaID(path: path), title: title) {
+        ImageGalleryItem(id: mediaID(path: path), title: title, thumbnail: { await ImageGalleryThumbnails.kept(keptKey) }) {
             if let keptKey, let kept = TranscriptImageCache.cachedFile(for: keptKey, touch: true) {
                 return .file(ImageGalleryFile(url: kept, ownedDirectory: nil))
             }

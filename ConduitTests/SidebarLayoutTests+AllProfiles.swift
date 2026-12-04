@@ -227,6 +227,43 @@ extension SidebarLayoutTests {
         XCTAssertEqual(ProjectAcrossProfiles.folderKey("C:\\work\\app\\"), "C:\\work\\app", "a Windows host's folder too")
     }
 
+    func testProjectsUnderAllListEveryProfilesProjectsOnceAFolder() {
+        func counted(_ id: String, path: String?, home: Bool = false, count: Int,
+                     previews: [SessionSummary] = []) -> ProjectSummary {
+            var listed = project(id, path: path, home: home)
+            listed.sessionCount = count
+            listed.previewSessions = previews
+            return listed
+        }
+        let atlas = ProjectAcrossProfiles.ProfileProjects(profile: "atlas", projects: [
+            counted("a-home", path: nil, home: true, count: 2),
+            counted("a-app", path: "/srv/app/", count: 3, previews: [allRow("a1", profile: "atlas", at: 10)]),
+            counted("a-notes", path: nil, count: 1)
+        ])
+        let hermes = ProjectAcrossProfiles.ProfileProjects(profile: "default", projects: [
+            counted("h-home", path: nil, home: true, count: 4),
+            counted("h-app", path: "/srv/app", count: 1, previews: [allRow("h1", profile: "default", at: 20)]),
+            counted("h-web", path: "/srv/web", count: 9),
+            counted("h-notes", path: nil, count: 1)
+        ])
+
+        // All's order is atlas, default; the profile in use is default.
+        let rows = ProjectAcrossProfiles.listing([atlas, hermes], inUse: "default")
+        XCTAssertEqual(rows.map(\.id), ["h-home", "h-web", "h-app", "a-notes", "h-notes"],
+                       "Home first, then the most chats; the same folder is one row, a folderless project each profile's own")
+        XCTAssertEqual(rows.map(\.listedProfile), ["default", "default", "default", "atlas", "default"],
+                       "a row opens the profile in use's project when it has one")
+        XCTAssertEqual(rows[0].listedProfiles, ["atlas", "default"], "the profiles named in All's order")
+        XCTAssertEqual(rows[0].sessionCount, 6)
+        XCTAssertEqual(rows[2].previewSessions.map(\.id), ["h1", "a1"], "previews newest first across profiles")
+        XCTAssertEqual(rows[1].listedProfiles, ["default"])
+        XCTAssertEqual(Set(rows.map(\.listID)).count, rows.count, "each row has its own id")
+
+        let fromAtlas = ProjectAcrossProfiles.listing([atlas, hermes], inUse: "bot")
+        XCTAssertEqual(fromAtlas.first?.listedProfile, "atlas",
+                       "with the profile in use left out of All, the first profile's project opens")
+    }
+
     func testAProjectPageMergesEachProfilesLanesNewestFirst() {
         let atlas = ProjectProfileLanes(profile: "atlas", lanes: [
             ProjectSessionLane(id: "a-root", title: "app", sessions: [allRow("a1", profile: "atlas", at: 10)], path: "/srv/app"),

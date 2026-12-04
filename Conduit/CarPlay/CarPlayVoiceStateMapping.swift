@@ -97,7 +97,7 @@ enum CarPlayVoiceState: String, CaseIterable, Equatable {
     static func map(gptLive phase: GPTLiveConversationController.Phase) -> CarPlayVoiceState {
         switch phase {
         case .idle: return .ready
-        case .connecting, .paused, .ending: return .processing
+        case .connecting, .reconnecting, .paused, .ending: return .processing
         case .listening: return .listening
         case .speaking: return .responding
         case .failed: return .error
@@ -122,7 +122,7 @@ enum CarPlayGPTLiveListenAction: Equatable {
     static func forPhase(_ phase: GPTLiveConversationController.Phase) -> CarPlayGPTLiveListenAction {
         switch phase {
         case .idle, .failed: return .start
-        case .connecting, .listening, .speaking, .paused, .ending: return .nothing
+        case .connecting, .reconnecting, .listening, .speaking, .paused, .ending: return .nothing
         }
     }
 }

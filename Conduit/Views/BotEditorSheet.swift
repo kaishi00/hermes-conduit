@@ -831,22 +831,39 @@ struct BotEditorSheet: View {
                         }
                     }
                     NavigationLink {
-                        BotModelPicker(provider: $draft.provider, model: $draft.model, allowsInherit: isCreating)
+                        BotModelPicker(
+                            provider: $draft.provider, model: $draft.model, allowsInherit: isCreating,
+                            // Hermes keeps it in the bot's profile as its chats'
+                            // default; a new bot keeps Start From's unless one's picked.
+                            reasoning: ModelChooserReasoning(
+                                effort: draft.reasoning,
+                                inheritTitle: isCreating ? AppLocalization.string("Same as Start From", table: .bots) : nil,
+                                disabled: !isCreating && draft.reasoningBaseline == nil,
+                                // Until its level is read, a dash and no bar lit, never Off.
+                                unread: !isCreating && draft.reasoningBaseline == nil,
+                                set: { draft.reasoning = $0 }
+                            )
+                        )
+                        // A read that failed with the details is asked again here.
+                        .task { await readReasoningIfMissing() }
                     } label: {
                         let model = showsKeptDetails ? keptDetails?.model ?? "" : draft.model
                         let provider = showsKeptDetails ? keptDetails?.provider ?? "" : draft.provider
+                        let reasoning = showsKeptDetails || draft.reasoning.isEmpty
+                            ? nil : ReasoningEffortLevel.displayTitle(for: draft.reasoning)
                         if model.isEmpty {
                             ModelChooserLinkRow(
                                 title: AppLocalization.string("Model"),
                                 value: BotModelPicker.summary(model: model, allowsInherit: isCreating),
-                                detail: nil
+                                detail: reasoning
                             )
                         } else {
                             // The model and provider as the catalog names them.
                             let lines = ModelChooserLinkRow.lines(
                                 pick: ModelChooserPick(provider: provider, model: model),
                                 providers: appState.keptModelProviders(),
-                                defaultTitle: ""
+                                defaultTitle: "",
+                                reasoning: reasoning
                             )
                             ModelChooserLinkRow(title: AppLocalization.string("Model"), value: lines.value, detail: lines.detail)
                         }
@@ -1114,6 +1131,18 @@ struct BotEditorSheet: View {
         draft.model = loaded.model
         draft.capabilities = loaded.capabilities
         detailsState = .loaded
+        await readReasoningIfMissing()
+    }
+
+    /// Its reasoning is in its config, not `profiles.describe`: the bars
+    /// wait for it, and a level picked meanwhile stays. Read again when the
+    /// Model page opens if the first read failed.
+    private func readReasoningIfMissing() async {
+        guard let bot = editedBot, draft.reasoningBaseline == nil,
+              let effort = await appState.botReasoningEffort(bot.name),
+              draft.reasoningBaseline == nil else { return } // the first read to answer sets it
+        if draft.reasoning.isEmpty { draft.reasoning = effort }
+        draft.reasoningBaseline = effort
     }
 
     private func save() {

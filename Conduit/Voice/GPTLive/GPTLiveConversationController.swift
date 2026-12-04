@@ -49,9 +49,12 @@ protocol GPTLiveSessionControlling: AnyObject {
     func appendContext(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> Bool
     func setMicrophoneEnabled(_ enabled: Bool)
     func setSpeakerEnabled(_ enabled: Bool)
+    /// A reconnect's session holds its audio until this (issue 3874).
+    func resumeAudio()
 }
 
 extension GPTLiveSessionControlling {
+    func resumeAudio() {}
     var greetingApplied: Bool { false }
     var billing: GPTLiveBilling { .subscription }
     func start(initialCaptureAuthorization: WidgetInitialCaptureAuthorization?) { start() }
@@ -71,10 +74,27 @@ final class GPTLiveConversationController: ObservableObject {
         /// Another sound took the audio (an alarm, a phone call, Siri):
         /// the call stays connected and picks up again once it ends.
         case paused
+        /// The connection was lost mid-call: a new GPT-Live session for the
+        /// same call is opening, with the conversation so far (issue 3874).
+        case reconnecting
         /// Saying goodbye: the microphone is closed and the call ends once
         /// GPT-Live goes quiet.
         case ending
         case failed(String)
+    }
+
+    /// New sessions tried after a call's connection is lost, before it
+    /// fails (so at most 1 + 3 in a row), as the other live modes retry.
+    static let maximumReconnectAttempts = 3
+
+    /// Told to the new session once it's ready, after a drop: the turns so
+    /// far are its history. Written for the model, so not localized.
+    static let rejoinNote = "[The call's connection to you broke and this is a new session for the same call; the conversation so far, or as much of it as fits, is in your history. \(WatchRejoin.unheard) Say in a few words that you're back. If your last answer was cut off, or the user's last question got no answer, give it now.]"
+
+    /// The rejoin note when the phone kept what the user said while the
+    /// call was down (issue 3874).
+    static func rejoinNote(saidMeanwhile words: String) -> String {
+        "[The call's connection to you broke and this is a new session for the same call; the conversation so far, or as much of it as fits, is in your history. Say in a few words that you're back, then go on.] " + LiveCallGap.note(words)
     }
 
     /// Read-backs (#451): the phone's delegation bridge answers "Read back:"
@@ -297,11 +317,40 @@ final class GPTLiveConversationController: ObservableObject {
     var isActive: Bool {
         switch phase {
         case .idle, .failed: return false
-        case .connecting, .listening, .speaking, .paused, .ending: return true
+        case .connecting, .reconnecting, .listening, .speaking, .paused, .ending: return true
         }
     }
 
     var isEnding: Bool { endRequestedAt != nil }
+
+    /// The reconnect under way after a drop: which retry it is (0 for the
+    /// first new session), and the wait before it.
+    private var reconnectAttempt = 0
+    private var reconnectTask: Task<Void, Never>?
+    private let reconnectDelay: @MainActor (Int) async throws -> Void
+    /// When an API-key call's time limit began: a reconnect keeps counting
+    /// from the call's start, not the new session's.
+    private var callLimitStartedAt: Date?
+    /// What the user says while the call is down (issue 3874): the WebRTC
+    /// peer is gone, so a capture of its own keeps the microphone until the
+    /// new session is ready, then hands it back.
+    private let gap = LiveCallGapRecorder()
+    private var gapInput: GeminiLiveAudioInput?
+    private var gapTask: Task<Void, Never>?
+    /// Words from a drop whose session was replaced before they came back:
+    /// they go with the next rejoin's note.
+    private var carriedGapWords: String?
+    /// Which rejoin `gapTask` is: the last one clears it when it's done.
+    private var gapRejoin = 0
+    /// Moves on when a call's gaps are dropped (it ended or failed), so an
+    /// earlier rejoin still transcribing never writes into the next call.
+    private var gapCall = 0
+    /// The capture a drop records with. Replaceable for tests.
+    var makeGapInput: @MainActor () -> GeminiLiveAudioInput = { CaptureServiceGeminiLiveInput(capture: AVAudioCaptureService()) }
+    /// Turns the gap into words. Replaceable for tests.
+    lazy var gapTranscriber: LiveCallGapTranscribing = LiveCallGapOnDeviceTranscriber()
+    /// The soft cue when the connection drops. Replaceable for tests.
+    var playDropCue: @MainActor () -> Void = { LiveCallDropCue.shared.play() }
 
     /// The call's audio is paused for another sound (#376).
     private var audioPaused = false
@@ -311,7 +360,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// Where the call settles when nobody is speaking.
     private var restingPhase: Phase { audioPaused ? .paused : .listening }
 
-    private let makeSession: @MainActor () -> GPTLiveSessionControlling
+    /// Builds a call's session. A reconnect passes the call's turns so far,
+    /// for the new session's history; a new call passes nil.
+    private let makeSession: @MainActor (_ recap: [VoiceResumeTurn]?) -> GPTLiveSessionControlling
     private let availability: @MainActor () async throws -> GPTLiveAvailability
     typealias AutomaticMemoryLookup = @MainActor (String, Int) async throws -> String
     private let memoryLookup: AutomaticMemoryLookup?
@@ -319,6 +370,9 @@ final class GPTLiveConversationController: ObservableObject {
     private let memoryDebounceSeconds: TimeInterval
     private weak var memorySession: GPTLiveSessionControlling?
     private var memoryUtteranceID: UUID?
+    // Display rows can close when the model interrupts. Recall follows the
+    // user's whole turn. Nil suppresses partial text until a final or new turn.
+    private var memoryTranscript: String? = ""
     private lazy var memoryCoordinator = GPTLiveMemoryCoordinator(
         lookup: { [weak self] query, maxUTF8Bytes in
             guard let lookup = self?.memoryLookup else {
@@ -450,7 +504,7 @@ final class GPTLiveConversationController: ObservableObject {
     private var conduitSentAt: Date?
 
     init(
-        makeSession: @escaping @MainActor () -> GPTLiveSessionControlling,
+        makeSession: @escaping @MainActor (_ recap: [VoiceResumeTurn]?) -> GPTLiveSessionControlling,
         availability: @escaping @MainActor () async throws -> GPTLiveAvailability,
         missingConsent: @escaping @MainActor () -> LiveVoiceModeName? = { nil },
         briefing: @escaping @MainActor () -> String = { GPTLiveConversationController.briefing() },
@@ -463,9 +517,15 @@ final class GPTLiveConversationController: ObservableObject {
         requestPermission: @escaping @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
         now: @escaping () -> Date = Date.init,
         endConversationPhrases: @escaping @MainActor () -> [String] = { [] },
-        headsetMute: HeadsetMicrophoneMute? = nil
+        headsetMute: HeadsetMicrophoneMute? = nil,
+        reconnectDelay: @escaping @MainActor (Int) async throws -> Void = { attempt in
+            // The first new session goes at once; retries wait 1, 2, 4 s.
+            guard attempt > 0 else { return }
+            try await Task.sleep(for: .seconds(1 << (attempt - 1)))
+        }
     ) {
         self.makeSession = makeSession
+        self.reconnectDelay = reconnectDelay
         self.availability = availability
         self.memoryLookup = memoryLookup
         self.memoryAllowed = memoryAllowed
@@ -540,6 +600,10 @@ final class GPTLiveConversationController: ObservableObject {
         closeOpenEntries()
         activeEndPhrases = endConversationPhrases()
         hostIssue = nil
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
+        callLimitStartedAt = nil
         // Nothing reaches OpenAI, the call's credential included, until the
         // user has allowed it to hear them (#827).
         if let mode = missingConsent() {
@@ -572,15 +636,159 @@ final class GPTLiveConversationController: ObservableObject {
             return
         }
         bridge.connectionReplaced()
+        openSession(recap: nil, initialCaptureAuthorization: widgetAuthorization)
+    }
+
+    /// Replaces the session with a new one: a call's first, or a
+    /// reconnect's with the turns so far.
+    private func openSession(recap: [VoiceResumeTurn]?, initialCaptureAuthorization: WidgetInitialCaptureAuthorization?) {
         retireSession()
-        let session = makeSession()
+        let session = makeSession(recap)
         session.onEvent = { [weak self] in self?.handle($0) }
         session.onStateChange = { [weak self] in self?.sessionStateChanged($0) }
         session.onAudioPaused = { [weak self] in self?.audioPauseChanged($0) }
         audioPaused = false
         self.session = session
         if isMicrophoneMuted { session.setMicrophoneEnabled(false) }
-        session.start(initialCaptureAuthorization: widgetAuthorization)
+        session.start(initialCaptureAuthorization: initialCaptureAuthorization)
+    }
+
+    // MARK: Reconnecting
+
+    /// The call's connection was lost mid-call (issue 3874): GPT-Live takes
+    /// no new offer on an answered call, so a new session opens for the
+    /// same call, given the conversation so far, as Grok Live's does.
+    private func connectionDropped() {
+        retireSession()
+        guard endRequestedAt == nil else {
+            // Saying goodbye: nothing is left to reconnect for.
+            finishEnd()
+            return
+        }
+        // What waited to go out goes back, and is delivered again once the
+        // new session is ready; replies on their way to the old one too.
+        idleFlushTask?.cancel()
+        idleFlushTask = nil
+        returnPendingSends()
+        bridge.connectionReplaced()
+        modelTurnActive = false
+        closeOpenEntries()
+        // The greeting is once per call: its fallback ended with this session.
+        clearOpeningHold()
+        phase = .reconnecting
+        trace("Reconnecting as a new GPT-Live session")
+        playDropCue()
+        startGapCapture()
+        reconnect(attempt: 0)
+    }
+
+    private func startGapCapture() {
+        gap.begin()
+        guard gapInput == nil else { return }
+        let input = makeGapInput()
+        input.onChunk = { [weak self] chunk in
+            guard let self, !self.isMicrophoneMuted, !self.audioPaused else { return }
+            self.gap.append(chunk)
+        }
+        do {
+            try input.start()
+            gapInput = input
+        } catch {
+            // The call still reconnects; what's said meanwhile is lost.
+            input.onChunk = nil
+            trace("Couldn't record while reconnecting")
+        }
+    }
+
+    private func stopGapCapture() {
+        gapInput?.onChunk = nil
+        gapInput?.stop()
+        gapInput = nil
+    }
+
+    private func cancelGap() {
+        stopGapCapture()
+        gap.cancel()
+        gapTask?.cancel()
+        gapTask = nil
+        carriedGapWords = nil
+        gapCall += 1
+    }
+
+    /// The new session is ready: the microphone goes back to it, and the
+    /// model is told it's back, with what the user said meanwhile when the
+    /// phone could transcribe it (waiting at most `LiveCallGap.transcriptionWait`).
+    private func rejoin() {
+        stopGapCapture()
+        session?.resumeAudio()
+        let audio = gap.finish()
+        let earlier = gapTask
+        guard audio != nil || earlier != nil else {
+            sendRejoin(saying: nil)
+            return
+        }
+        let call = session
+        let transcriber = gapTranscriber
+        gapRejoin += 1
+        let mine = gapRejoin
+        let thisCall = gapCall
+        gapTask = Task { [weak self] in
+            // An earlier drop still transcribing goes first and carries its
+            // words; one transcription at a time, as the recognizer is shared.
+            await earlier?.value
+            let said = await LiveCallGap.words(from: audio, with: transcriber)
+            guard let self, !Task.isCancelled, let call, self.gapCall == thisCall, self.isActive, self.endRequestedAt == nil else { return }
+            if self.gapRejoin == mine { self.gapTask = nil }
+            if let said {
+                self.trace("Words said while reconnecting: \(said.unicodeScalars.count) characters")
+            } else if audio != nil {
+                self.trace("Words said while reconnecting not transcribed")
+            }
+            guard self.session === call else {
+                // Dropped again first: the words go with the next rejoin, and
+                // only then in the transcript, so no session gets them twice.
+                self.carriedGapWords = LiveCallGap.joined(self.carriedGapWords, said)
+                return
+            }
+            self.sendRejoin(saying: said)
+        }
+    }
+
+    /// The rejoin note, quoting what was said meanwhile, with words carried
+    /// from an earlier drop first; the words go in the transcript as the user's.
+    private func sendRejoin(saying said: String?) {
+        let words = LiveCallGap.joined(carriedGapWords, said)
+        carriedGapWords = nil
+        if let words {
+            transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
+            finishedTurn = FinishedTurn(speaker: .user, text: words)
+        }
+        sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
+    }
+
+    private func sendRejoinNote(_ note: String) {
+        let told = session?.appendContext(note, channel: .speakable, delegationID: nil) == true
+        trace(told ? "Rejoin note sent" : "Rejoin note not sent")
+    }
+
+    private func reconnect(attempt: Int) {
+        reconnectTask?.cancel()
+        reconnectAttempt = attempt
+        let delay = reconnectDelay
+        reconnectTask = Task { [weak self] in
+            do { try await delay(attempt) } catch { return }
+            guard let self, !Task.isCancelled, self.phase == .reconnecting else { return }
+            self.reconnectTask = nil
+            self.openSession(recap: self.recapTurns(), initialCaptureAuthorization: nil)
+        }
+    }
+
+    /// The call's finished turns, oldest first, for a new session's history.
+    private func recapTurns() -> [VoiceResumeTurn] {
+        transcript.compactMap { entry in
+            let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : VoiceResumeTurn(speaker: entry.speaker, text: text)
+        }
     }
 
     /// The start numbered `attempt` is still the one under way: nobody
@@ -594,6 +802,11 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     func stop() {
+        cancelGap()
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
+        callLimitStartedAt = nil
         idleFlushTask?.cancel()
         idleFlushTask = nil
         sendClaimTask?.cancel()
@@ -664,8 +877,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// goodbye and ends, like a spoken "goodbye".
     private func startCallLimitIfNeeded() {
         guard billing == .api, callLimitTask == nil, let limit = apiCallLimit?(), let call = session else { return }
+        // A reconnected call's limit runs on from the call's start.
+        let startedAt = callLimitStartedAt ?? now()
+        callLimitStartedAt = startedAt
+        let left = max(.zero, limit - .seconds(now().timeIntervalSince(startedAt)))
         callLimitTask = Task { [weak self, weak call] in
-            do { try await Task.sleep(for: limit) } catch { return }
+            do { try await Task.sleep(for: left) } catch { return }
             // Only the call it was set for: a newer call has its own limit.
             guard !Task.isCancelled, let self, let call, self.session === call, self.isActive, !self.isEnding else { return }
             self.callLimitTask = nil
@@ -728,6 +945,11 @@ final class GPTLiveConversationController: ObservableObject {
     private func sessionStateChanged(_ state: GPTLiveSession.State) {
         switch state {
         case .ready:
+            let rejoined = phase == .reconnecting
+            if rejoined {
+                reconnectAttempt = 0
+                trace("Reconnected")
+            }
             voiceNote = session?.voiceNote
             billing = session?.billing
             startCallLimitIfNeeded()
@@ -745,17 +967,39 @@ final class GPTLiveConversationController: ObservableObject {
                     ? "Briefing sent after the start: \(text.unicodeScalars.count) characters"
                     : "Briefing not sent after the start")
             }
-            sendOpeningIfNeeded()
+            if rejoined {
+                // The opening was the call's first session's; the model is
+                // told it's back instead, and an opening the first never
+                // got to send isn't sent later.
+                hasSentOpening = true
+                rejoin()
+            } else {
+                sendOpeningIfNeeded()
+            }
             phase = endRequestedAt != nil ? .ending : audioPaused ? .paused : modelTurnActive ? .speaking : .listening
             if endRequestedAt == nil, memorySession !== session {
                 memorySession = session
                 memoryUtteranceID = nil
+                memoryTranscript = ""
                 memoryCoordinator.begin()
             }
             if endRequestedAt == nil { deliverPendingJobUpdates() }
             scheduleIdleFlush()
+        case .dropped:
+            connectionDropped()
         case .failed(let message):
             retireSession()
+            if phase == .reconnecting, endRequestedAt == nil {
+                // A new session that didn't start: try again, then give up
+                // with its reason.
+                if reconnectAttempt < Self.maximumReconnectAttempts {
+                    trace("Reconnect attempt \(reconnectAttempt + 1) failed")
+                    reconnect(attempt: reconnectAttempt + 1)
+                    return
+                }
+                trace("Reconnect gave up")
+                cancelGap()
+            }
             if endRequestedAt == nil {
                 // Nothing queued can go out on a failed call.
                 idleFlushTask?.cancel()
@@ -769,19 +1013,28 @@ final class GPTLiveConversationController: ObservableObject {
         case .stopped:
             // GPT-Live ended the call itself.
             guard session != nil else { return }
+            let ended = AppLocalization.string("GPT-Live ended the conversation.", table: .voice)
+            // A reconnect's session closed before it started: on the same
+            // poor network, that's one more failed attempt.
+            if phase == .reconnecting, endRequestedAt == nil {
+                sessionStateChanged(.failed(ended))
+                return
+            }
             if endRequestedAt != nil {
                 finishEnd()
             } else {
                 retireSession()
+                cancelGap()
                 idleFlushTask?.cancel()
                 idleFlushTask = nil
                 returnPendingSends()
                 bridge.connectionReplaced()
-                phase = .failed(AppLocalization.string("GPT-Live ended the conversation.", table: .voice))
+                phase = .failed(ended)
             }
         case .connecting:
             retireAutomaticMemory()
-            if endRequestedAt == nil { phase = .connecting }
+            // A reconnect's session shows the call reconnecting.
+            if endRequestedAt == nil, phase != .reconnecting { phase = .connecting }
         case .idle:
             break
         }
@@ -922,10 +1175,7 @@ final class GPTLiveConversationController: ObservableObject {
             // Someone is talking: the opening is under way or not wanted.
             clearOpeningHold()
             appendTranscript(text, speaker: .user)
-            if let id = openUserEntry, let entry = transcript.first(where: { $0.id == id }) {
-                memoryUtteranceID = userTurnEntries.first ?? id
-                updateAutomaticMemory(entry.text, utteranceID: memoryUtteranceID ?? id)
-            }
+            appendMemoryTranscript(text)
         case .outputTranscript(let text):
             traceFirstSpeech(of: .assistant, text)
             // Kept while paused: GPT-Live can't be told to hold its turn, so
@@ -946,16 +1196,18 @@ final class GPTLiveConversationController: ObservableObject {
                 traceFirstSpeech(of: .user, text)
                 lastUserSpeechAt = now()
                 clearOpeningHold()
-                let utteranceID = userTurnEntries.first ?? memoryUtteranceID ?? UUID()
+                let utteranceID = memoryUtteranceID ?? UUID()
+                let recallText = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? memoryTranscript : text
+                memoryUtteranceID = nil
+                memoryTranscript = ""
                 let finished = finishTurn(userTurnEntries, speaker: .user, text: text)
                 openUserEntry = nil
                 userTurnEntries = []
                 if let finished {
                     finishedTurn = FinishedTurn(speaker: .user, text: finished)
                     userFinished(finished)
-                    updateAutomaticMemory(finished, utteranceID: utteranceID)
                 }
-                memoryUtteranceID = nil
+                if let recallText { updateAutomaticMemory(recallText, utteranceID: utteranceID) }
             case "assistant":
                 traceFirstSpeech(of: .assistant, text)
                 modelTurnActive = false
@@ -1654,9 +1906,32 @@ final class GPTLiveConversationController: ObservableObject {
         memoryCoordinator.end()
         memorySession = nil
         memoryUtteranceID = nil
+        memoryTranscript = ""
+    }
+
+    private func appendMemoryTranscript(_ fragment: String) {
+        guard memoryLookup != nil else { return }
+        guard mayRecallMemory else {
+            memoryTranscript = nil
+            memoryCoordinator.invalidate()
+            return
+        }
+        guard var text = memoryTranscript else { return }
+        let id = memoryUtteranceID ?? UUID()
+        memoryUtteranceID = id
+        let remaining = GPTLiveMemoryCoordinator.maximumRawQueryScalars - text.unicodeScalars.count
+        guard fragment.unicodeScalars.prefix(remaining + 1).count <= remaining else {
+            memoryTranscript = nil
+            memoryCoordinator.updateTranscript("", utteranceID: id)
+            return
+        }
+        text += fragment
+        memoryTranscript = text
+        memoryCoordinator.updateTranscript(text, utteranceID: id)
     }
 
     private func updateAutomaticMemory(_ text: String, utteranceID: UUID) {
+        guard memoryLookup != nil else { return }
         guard mayRecallMemory else {
             memoryCoordinator.invalidate()
             return

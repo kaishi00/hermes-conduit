@@ -46,7 +46,7 @@ extension AppState {
         automaticWorkToken existingAutomaticWorkToken: ChatResumeAutomaticWorkToken?,
         requiredViewportTransitionGeneration: UInt64? = nil,
         historySourceUnavailable: Bool = false,
-        botEvidence: (@MainActor () async -> Void)? = nil,
+        botEvidence: ConnectionBotsRead? = nil,
         onCatalogPublished: () -> Void = {}
     ) async -> ChatResumeSyncExecutionOutcome {
         // The chat on screen is another combined dashboard's, opened in
@@ -58,6 +58,11 @@ extension AppState {
             requiredViewportTransitionGeneration
         ) else { return .superseded }
         if !chatOnScreenIsInScope || !actingOnRuntimeOnScreen {
+            // The bots go out beside the list, as at the sync's other start
+            // points, unless this is another dashboard's runtime with its
+            // own chat on screen: that chat resumes on this socket, so the
+            // bots follow it, when the caller asks for them.
+            if actingOnRuntimeOnScreen || !chatOnScreenIsInScope { botEvidence?.start() }
             return await syncBesideFarChat(
                 using: existingReconciliationToken,
                 onCatalogPublished: onCatalogPublished
@@ -157,7 +162,7 @@ extension AppState {
                 let onHand = shownBotRoster
                 if onHand.isEmpty {
                     let waitedAt = Date()
-                    await botEvidence()
+                    await botEvidence.value()
                     botEvidenceLanded = true
                     noteConnectionStep("Chat sync waited for the bots: none on hand", since: waitedAt)
                 } else {
@@ -190,8 +195,41 @@ extension AppState {
                 readsNewestFirst = false
                 noteConnectionStep("Newest chat from the list kept from last time")
             }
+            // The chat on screen needs no list to say which chat to open: on
+            // a reconnect or a refresh that keeps it (`.preserveCurrent`) its
+            // resume goes out beside the list read too, by the identity
+            // captured above, the one the list's omission would fall back
+            // to. Before, every return to the app after the socket had gone
+            // held the chat for the list (0.6 to 1 s on a LAN, measured
+            // 2026-12-03). One this run found gone is left to the list.
+            var resumesShownChat = false
+            if savedChat == nil, purpose == .preserveCurrent,
+               let preservedIdentity, let shownID = preservedIdentity.resumeTargetID,
+               !conversationIsGone(
+                   sessionIDs: preservedIdentity.acceptedSessionIDs.union([shownID]),
+                   dashboardID: dashboardID, profile: profile
+               ) {
+                savedChat = (shownID, preservedIdentity)
+                resumesShownChat = true
+            }
+            // The bots' read goes out now unless a chat is about to: that
+            // chat's resume and history go first, and the bots follow once
+            // it has opened. Sent together, the chat's history came back
+            // behind the bots' (1.4 to 2 s for a 0.1 s read on 4 of 6
+            // returns, Gridania 2026-12-03).
+            // While the newest chats' short read may still pick one, they
+            // wait for its answer too.
+            if savedChat == nil, !readsNewestFirst { botEvidence?.start() }
             let catalogReadFailed = CatalogReadFailure()
-            async let catalogRead = profileCatalogNotingFailure(using: client, failure: catalogReadFailed)
+            // With a chat going out ahead of the list, a due cron read
+            // follows the sync too (below), so the chat's history isn't
+            // read beside 200 cron rows. The newest chats' short read may
+            // still pick one, so it counts: when it picks none, the cron
+            // read still follows the sync.
+            let chatGoesAhead = savedChat != nil || readsNewestFirst
+            async let catalogRead = profileCatalogNotingFailure(
+                using: client, failure: catalogReadFailed, cronFollowsTheChat: chatGoesAhead
+            )
             // The list read goes out first; one that has already failed
             // leaves the chat to the connection's retry, as before.
             // Until the read has started, not just one turn: a single
@@ -215,7 +253,7 @@ extension AppState {
                 case .listLanded:
                     earlyResumeLogger.notice("Chat resume waits for the chat list: it landed before the newest chats")
                 }
-                if savedChat != nil { latestPickedBeforeList = savedChat?.sessionID }
+                if savedChat != nil { latestPickedBeforeList = savedChat?.sessionID  } else { botEvidence?.start() }
             }
             // A notification, a new chat, a saved-list pick or an open of
             // its own (a link, Siri, CarPlay) that came in during the yield
@@ -228,17 +266,26 @@ extension AppState {
                chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration),
                profile == activeProfile, dashboardID == activeDashboardID,
                self.client === client {
-                chatResumeRestorationRequest = nil
-                chatResumeCoordinator.prepareDirectTarget(
-                    sessionID: savedChat.sessionID,
-                    profile: profile,
-                    purpose: purpose,
-                    owner: automaticOperationID
-                )
-                noteConnectionStep("Chat resume before the chat list")
-                earlyResumeLogger.notice("Chat resume goes out before the chat list")
-                // Read below only as this resume's own answer: a resume that
-                // stops before asking leaves it as it is.
+                if resumesShownChat {
+                    // The chat on screen stays the destination, as when the
+                    // list omits it: nothing to pick, so no direct target.
+                    noteConnectionStep("Open chat's resume beside the chat list")
+                    earlyResumeLogger.notice("The open chat's resume goes out beside the chat list")
+                } else {
+                    chatResumeRestorationRequest = nil
+                    chatResumeCoordinator.prepareDirectTarget(
+                        sessionID: savedChat.sessionID,
+                        profile: profile,
+                        purpose: purpose,
+                        owner: automaticOperationID
+                    )
+                    noteConnectionStep("Chat resume before the chat list")
+                    earlyResumeLogger.notice("Chat resume goes out before the chat list")
+                }
+                // Read below only as this resume's own answer, the open
+                // chat's included. Cleared before the resume's own fences:
+                // one that stops before asking shows no banner from an
+                // earlier answer either.
                 shownChat.reconciliationSessionWasNotFound = false
                 resumedBeforeList = await reconcile(
                     sessionId: savedChat.sessionID,
@@ -249,16 +296,29 @@ extension AppState {
                     automaticWorkToken: automaticWorkToken,
                     automaticSyncOperationID: automaticOperationID,
                     requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
-                    historySourceUnavailable: historySourceUnavailable
+                    historySourceUnavailable: historySourceUnavailable,
+                    listForUnprovenIdentity: resumesShownChat ? catalogReadFailed : nil
                 )
-                if !resumedBeforeList, shownChat.reconciliationSessionWasNotFound {
-                    refusedBeforeList = savedChat.sessionID
-                }
-                if resumedBeforeList, earlyRoster != nil {
-                    resumedOnEarlyRosterIDs = savedChat.identity.acceptedSessionIDs.union([savedChat.sessionID])
+                // The open chat's resume that failed or was refused isn't
+                // asked again by the list in this sync: that answer stands,
+                // as the list's own would, and the connection's retry asks
+                // next. An answer the list has to judge waited for it inside
+                // the resume (see reconcile). Its bots are never asked whose chat it
+                // is: it is the one on screen either way.
+                if resumesShownChat {
+                    if !resumedBeforeList, !shownChat.reconciliationAwaitsTheList {
+                        refusedBeforeList = savedChat.sessionID
+                    }
+                } else {
+                    if !resumedBeforeList, shownChat.reconciliationSessionWasNotFound {
+                        refusedBeforeList = savedChat.sessionID
+                    }
+                    if resumedBeforeList, earlyRoster != nil {
+                        resumedOnEarlyRosterIDs = savedChat.identity.acceptedSessionIDs.union([savedChat.sessionID])
+                    }
                 }
             }
-            if let botEvidence, !botEvidenceLanded { await botEvidence() }
+            if let botEvidence, !botEvidenceLanded { await botEvidence.value() }
             let catalogLoad = try await catalogRead
             pendingCatalogReadTicket = nil
             // The rest of a due full read runs once this sync is over, so
@@ -268,7 +328,7 @@ extension AppState {
             // the sync that replaced it.
             var publishedCatalog = false
             defer {
-                if catalogLoad.olderPagesDeferred, publishedCatalog {
+                if catalogLoad.olderPagesDeferred || catalogLoad.cronDeferred, publishedCatalog {
                     loadDeferredCatalogPages(after: client, profile: profile, dashboardID: dashboardID)
                 }
             }
@@ -391,6 +451,9 @@ extension AppState {
             // beside the list, say a bot owns the chat resumed on the bots
             // kept from last time.
             if resumedBeforeList {
+                // The chat on screen was never a pick: neither the list nor
+                // the bots are asked whose chat it is.
+                if resumesShownChat { return .completed }
                 let stillCurrent = automaticChatResumeWorkIsCurrent(automaticWorkToken, syncOperationID: automaticOperationID)
                     && chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration)
                 if stillCurrent, let ids = resumedOnEarlyRosterIDs, !ids.isDisjoint(with: botOwnership.botOwnedIDs) {
@@ -833,6 +896,12 @@ extension AppState {
                 // so stream events addressed to a forgotten runtime alias stay
                 // associated with this reconciliation instead of leaking into
                 // or being erased by the transcript replacement.
+                // Not when that same resume, sent beside the list, already
+                // failed or was refused in this sync: that answer stands.
+                if refusedBeforeList == preservedSessionID {
+                    chatResumeCoordinator.abandonPendingAutomaticSync(ownedBy: automaticOperationID)
+                    return chatResumeSyncInterruptionOutcome(for: automaticWorkToken)
+                }
                 let succeeded = await reconcile(
                     sessionId: preservedSessionID,
                     using: client,
@@ -1459,7 +1528,8 @@ extension AppState {
     /// that failed at once keeps the old order (no resume ahead of it).
     func profileCatalogNotingFailure(
         using client: HermesClient,
-        failure: CatalogReadFailure
+        failure: CatalogReadFailure,
+        cronFollowsTheChat: Bool = false
     ) async throws -> ProfileCatalogLoad {
         failure.began = true
         defer {
@@ -1470,7 +1540,12 @@ extension AppState {
         do {
             // The newest page another read sent moments ago serves the
             // sync's pick as well as its own would (issue 2604).
-            return try await profileCatalog(using: client, deferringOlderPages: true, joinsReadInFlight: true)
+            let load = try await profileCatalog(
+                using: client, deferringOlderPages: true, joinsReadInFlight: true,
+                cronFollowsTheChat: cronFollowsTheChat
+            )
+            failure.rows = load.sessions
+            return load
         } catch {
             failure.failed = true
             throw error
@@ -1723,7 +1798,8 @@ extension AppState {
         historySourceUnavailable: Bool = false,
         presentationMigrationSessionIDs: Set<String> = [],
         conversationProfile: String? = nil,
-        widgetLease: WidgetLaunchLease? = nil
+        widgetLease: WidgetLaunchLease? = nil,
+        listForUnprovenIdentity: CatalogReadFailure? = nil
     ) async -> Bool {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
@@ -1800,6 +1876,7 @@ extension AppState {
         shownChat.durablePersistedRowIDs = []
         shownChat.reconciliationWasIdentityRejected = false
         shownChat.reconciliationSessionWasNotFound = false
+        shownChat.reconciliationAwaitsTheList = false
         shownChat.reconciliationWasKanbanWorker = false
         refreshActiveChatScrollSessionIdentity(isReconciling: true)
         turnState = .synchronizing
@@ -1996,11 +2073,55 @@ extension AppState {
                 runtimeSessionID: result.sessionId,
                 durableSessionID: result.storedSessionId
             )
+            // Asked before the chat list landed (the open chat's resume
+            // beside it): an answer that needs no list is taken at once,
+            // one naming this chat's stored id or a runtime id it already
+            // answers to. Whether another runtime id is this chat's or a
+            // different one's is the fresh list's to say (a Hermes that
+            // names no stored id answers so every time), so that answer
+            // waits here for the list read already under way and is judged
+            // with its rows: one resume either way, and no later than when
+            // the resume waited for the list. An answer naming a different
+            // stored id is refused below without the wait.
+            var admissionCatalog = sessions + cronSessions
+            if let listForUnprovenIdentity,
+               !referenceIdentity.acceptedSessionIDs.contains(claim.runtimeSessionID),
+               claim.durableSessionID.map({
+                   $0.isEmpty || (referenceIdentity.durableSessionID == nil
+                       && !referenceIdentity.acceptedSessionIDs.contains($0))
+               }) ?? true {
+                noteConnectionStep("Open chat's resume waits for the chat list to say whose it is")
+                await listForUnprovenIdentity.ended()
+                guard automaticChatResumeWorkIsCurrent(
+                        automaticWorkToken,
+                        syncOperationID: automaticSyncOperationID
+                      ),
+                      chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration),
+                      token == shownChat.reconciliationToken,
+                      profile == activeProfile,
+                      self.client === client else {
+                    // Another open or sync took the screen during the wait:
+                    // its chat's state is its own, so nothing is written.
+                    settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
+                    chatResumeCoordinator.abandonPendingAutomaticSync(ownedBy: automaticSyncOperationID)
+                    return false
+                }
+                guard let listed = listForUnprovenIdentity.rows else {
+                    // The list read failed: nothing is taken, and the sync
+                    // ends on that failure as it would have.
+                    shownChat.durablePersistedRowIDs = savedDurablePersistedRowIDs
+                    shownChat.reconciliationAwaitsTheList = true
+                    return false
+                }
+                // The lists as they stand after the wait, not as they stood
+                // before it: a chat that arrived meanwhile counts.
+                admissionCatalog = sessions + cronSessions + listed
+            }
             var context = reconciliation
             switch ConversationIdentityGate.admit(
                 claim: claim,
                 selected: referenceIdentity,
-                catalog: sessions + cronSessions
+                catalog: admissionCatalog
             ) {
             case .failure(let rejection):
                 sessionCatalogLog.fault(
@@ -4346,6 +4467,21 @@ final class CatalogReadFailure {
     /// (Jump to latest activity's short read, racing it).
     var finished = false
     var onFinish: (@MainActor () -> Void)?
+    /// The rows the read answered with, for a resume sent beside it whose
+    /// answer only the list can judge.
+    var rows: [SessionSummary]?
+
+    /// Returns once the read has ended, keeping whoever else waits on it.
+    func ended() async {
+        guard !finished else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let earlier = onFinish
+            onFinish = {
+                earlier?()
+                continuation.resume()
+            }
+        }
+    }
 }
 
 /// Whichever of the short read and the list ends first answers; the other
