@@ -1719,7 +1719,7 @@ struct BotRosterView: View {
                                 // A 44 pt target; the next face's sits on top
                                 // where they overlap, as the faces do.
                                 .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+                                .contentShape(BotFaceShape())
                         }
                         .buttonStyle(.plain)
                         .disabled(creatingNewRoom)
@@ -1741,7 +1741,7 @@ struct BotRosterView: View {
                             )
                             .overlay(BotFaceShape().strokeBorder(Color(.systemBackground), lineWidth: 2))
                             .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                            .contentShape(BotFaceShape())
                         }
                         .buttonStyle(.plain)
                         .disabled(creatingNewRoom)

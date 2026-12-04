@@ -148,7 +148,7 @@ struct BotRoomPortraitLabel<Icon: View>: View {
             icon(size)
                 .frame(width: size, height: size)
                 .padding(4)
-                .modifier(BotZoomSource(name: zoomSource))
+                .modifier(BotZoomSource(name: zoomSource, round: true))
                 .overlay {
                     Circle().strokeBorder(
                         gold ? Color.conduitAccent.opacity(0.85) : Color.primary.opacity(0.14),
@@ -2338,10 +2338,13 @@ extension EnvironmentValues {
     }
 }
 
-/// The portrait the chat grows from: a circle, keyed by its bot, or by
-/// its room (`BotZoomArm.roomKey`). No key: no source.
+/// The portrait the chat grows from: a bot's squircle, or a room's circle
+/// (`round`), keyed by its bot, or by its room (`BotZoomArm.roomKey`). No
+/// key: no source.
 struct BotZoomSource: ViewModifier {
     let name: String?
+    /// A room's icon, which is round; a bot's face is a squircle.
+    var round = false
     @Environment(\.botZoomNamespace) private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -2358,9 +2361,12 @@ struct BotZoomSource: ViewModifier {
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .matchedTransitionSource(id: name, in: namespace) { source in
                             // Only a RoundedRectangle may clip a source: half
-                            // the portrait's side is its circle.
+                            // the side is a room's circle, BotFaceShape's
+                            // ratio a bot's squircle.
                             source.clipShape(RoundedRectangle(
-                                cornerRadius: min(proxy.size.width, proxy.size.height) / 2))
+                                cornerRadius: min(proxy.size.width, proxy.size.height)
+                                    * (round ? 0.5 : BotFaceShape.cornerRatio),
+                                style: .continuous))
                         }
                 }
             }
