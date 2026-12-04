@@ -7449,10 +7449,10 @@ enum MessageNormalizer {
     /// part after a picture straight onto it, with no line break.
     /// Punctuation right after it reads as the person's own words
     /// (`[image]: a diagram`, `[image]'s`, `[image](…)`, `[image]—`,
-    /// `[image]…`), so that stays joined (issue 3783). A bracket doesn't:
+    /// `[image]-`, `[image]…`, `[image]“…”`), so that stays joined (issue 3783). A bracket doesn't:
     /// a plugin's note (`[Conduit: …]`) is what Hermes glues on.
     private static let gluedPicture = try? NSRegularExpression(
-        pattern: #"^([ \t]*\[image\])(?=[^\s:;,.!?()…'’"”—–])"#,
+        pattern: #"^([ \t]*\[image\])(?=[^\s:;,.!?()…'’‘"”“—–-])"#,
         options: [.anchorsMatchLines]
     )
 

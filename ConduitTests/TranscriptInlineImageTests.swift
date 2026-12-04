@@ -621,7 +621,7 @@ extension MessageNormalizerTests {
         )
         // Words typed after a stand-in, with punctuation, stay as typed.
         XCTAssertEqual(MessageNormalizer.removingTurnContext("[image]: a diagram", stored: true), "[image]: a diagram")
-        for typed in ["[image]'s colors", "[image](see above)", "[image]—a sketch", "[image]… again", "[image]\"quoted\""] {
+        for typed in ["[image]'s colors", "[image](see above)", "[image]—a sketch", "[image]… again", "[image]\"quoted\"", "[image]“quoted”", "[image]‘quoted’", "[image]-ish"] {
             XCTAssertEqual(MessageNormalizer.removingTurnContext(typed, stored: true), typed, typed)
         }
         // A marker quoted inside recalled memory doesn't move the cut.
