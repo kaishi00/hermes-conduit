@@ -133,6 +133,7 @@ final class FakeGeminiLiveSessionControl: GeminiLiveSessionControlling {
     var isReady = false
     var connectionGeneration = 0
     var transcribesWholeUtterances = false
+    var connectionThinks: Bool?
     private(set) var started = 0
     private(set) var stopped = 0
     private(set) var sent: [[String: Any]] = []
@@ -1290,6 +1291,7 @@ extension VoiceConversationControllerTests {
         headsetMute: HeadsetMicrophoneMute? = nil,
         notificationCenter: NotificationCenter = NotificationCenter(),
         holdsJobCalls: Bool = true,
+        tools: GeminiLiveToolBridge? = nil,
         clock: @escaping () -> Date
     ) -> (GeminiLiveConversationController, FakeGeminiLiveSessionControl, FakeGeminiLiveInput, FakeGeminiLiveOutput, VoiceBackgroundJobSupervisor) {
         let tokens = providedTokens ?? FakeGeminiLiveTokens()
@@ -1300,7 +1302,7 @@ extension VoiceConversationControllerTests {
         let controller = GeminiLiveConversationController(
             makeSession: { session },
             availability: { try await tokens.availability() },
-            tools: GeminiLiveToolBridge(supervisor: supervisor, webSearch: webSearch, holdsJobCalls: holdsJobCalls),
+            tools: tools ?? GeminiLiveToolBridge(supervisor: supervisor, webSearch: webSearch, holdsJobCalls: holdsJobCalls),
             input: input,
             output: output,
             now: clock,
@@ -1311,6 +1313,23 @@ extension VoiceConversationControllerTests {
             notificationCenter: notificationCenter
         )
         return (controller, session, input, output, supervisor)
+    }
+
+    func testGeminiLiveBridgeFollowsWhetherTheConnectionThinks() async {
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        // Set up for a thinking model, as a Thinking level asks for.
+        let bridge = GeminiLiveToolBridge(supervisor: supervisor, holdsJobCalls: false)
+        let (controller, session, _, _, _) = makeGeminiController(tools: bridge, clock: { Date(timeIntervalSince1970: 1_000) })
+        await controller.start()
+        // The host named an older model, which connected without thinking:
+        // its job calls stay open, as fast mode needs.
+        session.connectionThinks = false
+        session.becomeReady()
+        XCTAssertTrue(bridge.holdsJobCalls)
+        session.connectionThinks = true
+        session.becomeReady()
+        XCTAssertFalse(bridge.holdsJobCalls)
+        controller.stop()
     }
 
     func testGeminiThinkingPausedReplyHoldsUpdatesUntilTheTurnEnds() async {

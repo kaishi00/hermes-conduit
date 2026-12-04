@@ -1085,6 +1085,9 @@ final class GeminiLiveConversationController: ObservableObject {
     private func sessionStateChanged(_ state: GeminiLiveSession.State) {
         switch state {
         case .ready:
+            // The model the host names decides, not the setting alone: a
+            // Thinking level asked of an older model connects without one.
+            if let thinks = session?.connectionThinks { tools.holdsJobCalls = !thinks }
             if audioPaused, !restartAudioAfterPause(audioReturned: false) {
                 // Still paused: the microphone stays off until the other
                 // sound ends, and nothing is sent the user can't hear.
