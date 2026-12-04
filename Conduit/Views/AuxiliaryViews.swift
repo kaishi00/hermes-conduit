@@ -92,7 +92,7 @@ struct ContextSheet: View {
                     .accessibilityValue(Text("\(String(Int(appState.chatRuntimeState.contextPercent.rounded())))%"))
                     .padding(.top, 2)
                     if !segments.isEmpty {
-                        ContextLegend(segments: segments, capacity: capacity)
+                        ContextLegend(segments: segments, capacity: capacity, used: Int(appState.chatRuntimeState.contextUsed))
                     }
                 }
 
@@ -245,10 +245,13 @@ struct ContextHeadline: View {
 struct ContextLegend: View {
     let segments: [ContextWindowBar.Segment]
     let capacity: Int
+    /// The headline's live tokens: the breakdown is read once, so Free never
+    /// claims more room than the live count leaves.
+    var used: Int = 0
 
     var body: some View {
         let shown = segments.filter { $0.tokens > 0 }
-        let filled = shown.reduce(0) { $0 + $1.tokens }
+        let filled = max(shown.reduce(0) { $0 + $1.tokens }, used)
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], alignment: .leading, spacing: 7) {
             ForEach(shown) { segment in
                 row(label: segment.label, tokens: segment.tokens) {
