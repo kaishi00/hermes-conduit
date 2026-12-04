@@ -1461,6 +1461,10 @@ final class HermesClient: ObservableObject {
 
     // Callback for stream events (set by AppState)
     var onEvent: ((StreamEvent) -> Void)?
+    /// Each request's method, when it was sent and how it ended, once its
+    /// answer, timeout or cancellation is in. Observational: Last connection
+    /// lists the slow ones (AppState.noteRequestInTimeline).
+    var onRequestAnswered: ((_ method: String, _ sentAt: Date, _ error: Error?) -> Void)?
     /// Holds a reply's text while it could still be a silence marker, so
     /// `[SILENT]` never reaches `onEvent` (issue 2700).
     private var silenceMarkerFilter = SilenceMarkerStreamFilter()
@@ -2572,6 +2576,33 @@ final class HermesClient: ObservableObject {
 
         let sendWatch = AuthorityAnswerSend.watch
         let home = PendingRequestHome(self)
+        let sentAt = Date()
+        do {
+            let answer = try await answerToRequest(
+                id: id, method: method, body: body, timeout: timeout,
+                sessionID: scopedParams?["session_id"] as? String,
+                socket: socket, sendWatch: sendWatch, home: home
+            )
+            onRequestAnswered?(method, sentAt, nil)
+            return answer
+        } catch {
+            onRequestAnswered?(method, sentAt, error)
+            throw error
+        }
+    }
+
+    /// Writes one request's frame and waits for its answer, its timeout or
+    /// its cancellation.
+    private func answerToRequest(
+        id: Int,
+        method: String,
+        body: Data,
+        timeout: TimeInterval,
+        sessionID: String?,
+        socket: any HermesWebSocket,
+        sendWatch: SendWatch?,
+        home: PendingRequestHome
+    ) async throws -> AnyCodable {
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { continuation in
                 guard !Task.isCancelled else {
@@ -2595,7 +2626,7 @@ final class HermesClient: ObservableObject {
                     continuation: continuation,
                     timer: timer,
                     method: method,
-                    sessionID: scopedParams?["session_id"] as? String,
+                    sessionID: sessionID,
                     isCallRequest: CallRequestScope.isCallRequest,
                     home: home
                 )
