@@ -42,6 +42,47 @@ extension ChatOnScreenTests {
         XCTAssertNil(NeedsYouItem(host: ["id": "x", "kind": "other", "session_ids": ["s"]], profile: "atlas"))
     }
 
+    /// A bot's portrait counts its workstreams that wait on the user, and
+    /// Needs you lists the same ones (notifier 0.230.0, Eric 2026-12-04):
+    /// a workstream's approval names its work, and one cut off or asking
+    /// for the screen is a row of its own, with no card to scroll to.
+    func testNeedsYouListsTheWorkstreamsAPortraitCounts() throws {
+        var approval = needsYouWait("a1", "w-1", at: 3)
+        approval["work"] = "W1"
+        let asks = try XCTUnwrap(NeedsYouItem(host: approval, profile: "atlas"))
+        XCTAssertEqual(asks.kind, .approval)
+        XCTAssertEqual(asks.work, "W1")
+        XCTAssertNil(asks.workWait)
+        XCTAssertTrue(asks.revealsCard, "its chat's card holds it")
+        let cut: [String: Any] = ["id": "work-W2", "kind": "workstream", "reason": "interrupted", "work": "W2",
+                                  "session_ids": ["w-2"], "title": "Tidy the docs", "summary": "Hermes restarted",
+                                  "questions": 0, "at": 2]
+        let row = try XCTUnwrap(NeedsYouItem(host: cut, profile: "atlas"))
+        XCTAssertEqual(row.kind, .workstream)
+        XCTAssertEqual(row.workWait, .interrupted)
+        XCTAssertEqual(row.sessionIDs, ["w-2"])
+        XCTAssertEqual(row.summaryLine, "Hermes restarted")
+        XCTAssertFalse(row.revealsCard, "its bar shows it, there's no card to scroll to")
+        XCTAssertEqual(row.kindLine, AppLocalization.string("Cut off before it finished"))
+        var screen = cut
+        screen["reason"] = "screen"
+        let looks = try XCTUnwrap(NeedsYouItem(host: screen, profile: "atlas"))
+        XCTAssertEqual(looks.workWait, .screen)
+        XCTAssertEqual(looks.kindLine, AppLocalization.string("Needs you on its screen"))
+        var waits = cut
+        waits["reason"] = "needs_you"
+        XCTAssertEqual(try XCTUnwrap(NeedsYouItem(host: waits, profile: "atlas")).kindLine, AppLocalization.string("Needs you"))
+        // A reason a newer plugin names still lists the row, as the portrait counts it; one naming no work isn't one.
+        var unknown = cut
+        unknown["reason"] = "later"
+        let later = try XCTUnwrap(NeedsYouItem(host: unknown, profile: "atlas"))
+        XCTAssertNil(later.workWait)
+        XCTAssertEqual(later.kindLine, AppLocalization.string("Needs you"))
+        var unnamed = cut
+        unnamed.removeValue(forKey: "work")
+        XCTAssertNil(NeedsYouItem(host: unnamed, profile: "atlas"))
+    }
+
     /// Issue 2683: a card drawn from its row answers through the gateway
     /// the list named, else the profile's pairing key, else the gateway the
     /// host reported; and its answer is then sealed, never plaintext.
