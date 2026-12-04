@@ -269,9 +269,10 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         h.backend.answer(0, "The old call's fact")
         await h.drain()
         XCTAssertTrue(h.permission.attempted.isEmpty)
-        XCTAssertEqual(h.backend.requests.count, 1)
-        await h.advance(10)
+        // The retired read freed its slot without a backoff: the new call's
+        // question goes at once, never alongside the old one.
         XCTAssertEqual(h.backend.requests.count, 2)
+        XCTAssertEqual(h.backend.maximumActive, 1)
         h.backend.answer(1, "The new call's fact")
         await h.drain()
         XCTAssertEqual(h.permission.attempted, [GPTLiveMemoryCoordinator.referencePrefix + "The new call's fact"])
@@ -351,7 +352,6 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         await h.drain()
         XCTAssertTrue(h.permission.attempted.isEmpty)
         await h.ask("A source in the new profile")
-        await h.advance(10)
         XCTAssertEqual(h.backend.requests.count, 2)
         h.backend.answer(1, "The currently authorized source")
         await h.drain()
