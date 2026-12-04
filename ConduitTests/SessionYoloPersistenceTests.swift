@@ -753,6 +753,43 @@ final class SessionYoloPersistenceTests: XCTestCase {
         XCTAssertEqual(appState.runtime.approvalsMode, "off", "the pick that landed first stands")
     }
 
+    func testAnEarlierReadLandingFirstNeverStopsALaterOne() async {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let held = HeldApprovalModeReads()
+        var operations = ChatResumeLifecycleOperations(
+            loadCatalog: { _, _ in [] },
+            openSession: { _, sessionID, _ in
+                SessionResumeResult(sessionId: sessionID, messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
+            },
+            refreshContext: { _, _ in }
+        )
+        operations.readApprovalMode = { _, _ in
+            await withCheckedContinuation { held.waiting.append($0) }
+        }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        let appState = makeAppState(defaults: defaults, store: store, lifecycleOperations: operations)
+        appState.activeSessionId = "session-a"
+        let client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        appState.client = client
+
+        // The resume's read goes out, then a typed /approvals off reads back.
+        let earlier = Task { await appState.readApprovalModeAfterResume(client: client, sessionID: "session-a") }
+        while held.waiting.count < 1 { await Task.yield() }
+        let later = Task { await appState.readApprovalModeAfterCommand(client: client, sessionID: "session-a") }
+        while held.waiting.count < 2 { await Task.yield() }
+        // They answer in send order.
+        held.waiting[0].resume(returning: "manual")
+        await earlier.value
+        held.waiting[1].resume(returning: "off")
+        await later.value
+
+        XCTAssertEqual(appState.runtime.approvalsMode, "off", "the later read's answer stands")
+    }
+
     func testAuthorityCreateReadsTheNewChatsApprovalMode() async {
         let (suite, defaults) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1624,6 +1661,12 @@ private final class SessionYoloResumeGate {
 @MainActor
 private final class ApprovalModePickLandingFirst {
     weak var appState: AppState?
+}
+
+/// Approval mode reads held until the test answers them, in its order.
+@MainActor
+private final class HeldApprovalModeReads {
+    var waiting: [CheckedContinuation<String?, Never>] = []
 }
 
 private final class ApprovalModeReadRecorder {
