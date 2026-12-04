@@ -238,6 +238,35 @@ final class SessionCatalogCacheTests: XCTestCase {
         )
     }
 
+    /// The dashboard's total counts rows its list leaves out: Furina's
+    /// list of 400 said 402, so its third page came back empty, the walk
+    /// never counted as whole and every return read all three pages again.
+    /// An empty listing page the total falls inside is the list's end; one
+    /// with a whole page or more still promised, or that isn't a listing,
+    /// or that follows no rows, proves nothing.
+    func testAnEmptyPageTheTotalFallsInsideEndsTheChatList() {
+        func ends(
+            isListing: Bool = true, rowsBefore: Int = 366, offset: Int = 400,
+            hasMore: Bool? = nil, nextOffset: Int? = nil, total: Int? = 402
+        ) -> Bool {
+            AppState.emptyPageEndsTheChatList(
+                isListing: isListing, rowsBefore: rowsBefore, offset: offset,
+                hasMore: hasMore, nextOffset: nextOffset, total: total
+            )
+        }
+        XCTAssertTrue(ends(), "total 402, nothing at 400: the list ended at 400")
+        XCTAssertTrue(ends(total: nil), "no total named, and nothing more to read")
+        XCTAssertTrue(ends(hasMore: false, total: 900), "has_more false ends it whatever the total")
+        XCTAssertFalse(ends(total: 600), "a whole page more is promised")
+        XCTAssertFalse(ends(hasMore: true), "the dashboard says more follows")
+        XCTAssertFalse(ends(nextOffset: 600), "a next page is named")
+        XCTAssertFalse(ends(hasMore: false, nextOffset: 600), "a next page named outranks has_more false")
+        XCTAssertTrue(ends(total: 350), "a total the walk already passed ends it too")
+        XCTAssertFalse(ends(isListing: false), "an answer with no sessions list isn't a page")
+        XCTAssertFalse(ends(rowsBefore: 0), "nothing listed ahead of it")
+        XCTAssertFalse(ends(rowsBefore: 0, offset: 0, total: 0), "an empty first page never replaces the cached list")
+    }
+
     func testFailedCronFetchDoesNotPoisonTheCronCache() {
         var cache = SessionCatalogCache()
         let live = session(id: "live-id", title: "Live")
