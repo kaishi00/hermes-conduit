@@ -796,6 +796,18 @@ enum KanbanCalmBoardPolicy {
         return (shown, folded)
     }
 
+    /// Whether a drawn lane offers its fold button: only an empty one (drawn
+    /// because its chip opened it), since a lane with cards can't fold.
+    static func canFold(_ column: KanbanColumn) -> Bool {
+        column.tasks.isEmpty
+    }
+
+    /// The opened lanes once `lane`'s fold button is pressed: it goes back
+    /// under Empty, the others stay open.
+    static func folding(_ lane: String, opened: Set<String>) -> Set<String> {
+        opened.subtracting([lane])
+    }
+
     /// The lanes New Task picks its lane from: on the column board only the
     /// lanes it draws (a folded lane takes no column or book page, so a task
     /// started there would land out of sight); the chip board offers every lane.
