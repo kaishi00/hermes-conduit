@@ -48,6 +48,12 @@ final class GPTLiveSession {
     /// Whether the host answered this call's session request, so `billing`
     /// is the path it confirmed rather than the default.
     private var answered = false
+    /// When the host answered, so a call ended while it connects says how
+    /// long it waited for GPT-Live (a trace that stopped at "Host answered"
+    /// read like a stall when the user had hung up a moment later).
+    private var answeredAt: Date?
+    /// WebRTC's connection came up for this call (traced once).
+    private var peerConnected = false
     /// The event set the call speaks: the GA events on the API key or on
     /// Codex's GA endpoint, else the frameless ones (issue 2236).
     private(set) var dialect: GPTLiveProtocol.Dialect = .frameless
@@ -122,6 +128,8 @@ final class GPTLiveSession {
         sessionID = nil
         billing = .subscription
         answered = false
+        answeredAt = nil
+        peerConnected = false
         dialect = .frameless
         turns = GPTLiveProtocol.TurnAssembler()
         state = .connecting
@@ -140,6 +148,11 @@ final class GPTLiveSession {
             guard let self, let peer, self.peer === peer else { return }
             self.connectionInterrupted(interrupted, peer: peer)
         }
+        peer.onConnected = { [weak self, weak peer] in
+            guard let self, let peer, self.peer === peer, self.state == .connecting, !self.peerConnected else { return }
+            self.peerConnected = true
+            self.onTrace?("WebRTC connected")
+        }
         peer.onAudioPaused = { [weak self, weak peer] paused in
             guard let self, let peer, self.peer === peer, self.state == .ready || self.state == .connecting else { return }
             self.onAudioPaused?(paused)
@@ -153,6 +166,7 @@ final class GPTLiveSession {
     /// wait for.
     func stop() {
         guard state != .stopped else { return }
+        if state == .connecting { onTrace?(Self.endedWhileConnectingStep(answeredAt: answeredAt)) }
         if let peer, state == .ready {
             // Best effort: lets GPT-Live end its side cleanly.
             peer.send((try? GPTLiveProtocol.encode(GPTLiveProtocol.sessionCloseMessage())) ?? "")
@@ -228,6 +242,7 @@ final class GPTLiveSession {
             sessionID = answer.sessionID
             billing = answer.billing
             answered = true
+            answeredAt = Date()
             dialect = GPTLiveProtocol.Dialect(answer.billing, gaEvents: answer.gaEvents)
             // Codex's GA endpoint drops the instructions the request
             // carried (its session.started brings its own), so whatever the
@@ -238,6 +253,7 @@ final class GPTLiveSession {
             voiceNote = Self.voiceNote(requested: voice, applied: answer.voice)
             try await peer.acceptAnswer(answer.sdp)
             guard isCurrent(peer) else { return }
+            onTrace?("Answer applied: waiting for session.started")
         } catch {
             guard isCurrent(peer) else { return }
             // The request's own failure is already traced; this is the
@@ -312,6 +328,15 @@ final class GPTLiveSession {
         return "Host answered: \(builder), \(path), briefing applied \(answer.briefingApplied ? (answer.briefingClipped ? "yes, cut to fit" : "yes") : "no")"
             + ", opening applied \(answer.greetingApplied ? "yes" : "no")"
             + (traceCode(answer.voice).map { ", voice \($0)" } ?? "")
+    }
+
+    /// The call ended (a hang-up, or the user closed it) before GPT-Live
+    /// started the session: how long after the host answered, or that the
+    /// host never had.
+    nonisolated static func endedWhileConnectingStep(answeredAt: Date?, now: Date = Date()) -> String {
+        guard let answeredAt else { return "Ended before the host answered" }
+        let seconds = max(0, now.timeIntervalSince(answeredAt))
+        return "Ended while connecting, \(String(format: "%.1f", seconds)) s after the host answered"
     }
 
     /// An error code or voice name fit for the trace: a short identifier,
@@ -439,6 +464,7 @@ final class GPTLiveSession {
         peer?.onMessage = nil
         peer?.onDisconnected = nil
         peer?.onConnectionInterrupted = nil
+        peer?.onConnected = nil
         peer?.onAudioPaused = nil
         peer?.close()
         peer = nil
