@@ -105,9 +105,9 @@ struct ConnectionTimeline: Equatable, Codable {
     }
 
     /// Whether a socket was opened: a return over the socket that held
-    /// opens none.
+    /// opens none, and one that failed to open is a failed step.
     var openedSocket: Bool {
-        events.contains { $0.label.hasPrefix("Socket open") }
+        events.contains { $0.label.hasPrefix("Socket open (") }
     }
 
     /// Whether the socket that was open answered the return's check.
@@ -122,13 +122,20 @@ struct ConnectionTimeline: Equatable, Codable {
     static let errorShownLabel = "Error shown"
     static let chatOpenFailedLabel = "Chat open failed"
 
+    /// One formatter for every line: the sheet reads the list each second.
+    /// Only the main thread writes a summary.
+    private static let summaryClock: DateFormatter = {
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.dateFormat = "MM-dd HH:mm:ss"
+        return clock
+    }()
+
     /// One line for the list of recent connections: when, what started it,
     /// how long until the chat was usable, and what went wrong on the way.
     func summaryLine(timeZone: TimeZone = .current) -> String {
-        let clock = DateFormatter()
-        clock.locale = Locale(identifier: "en_US_POSIX")
+        let clock = Self.summaryClock
         clock.timeZone = timeZone
-        clock.dateFormat = "MM-dd HH:mm:ss"
         var parts = [chatReadyOffset.map { "chat ready +\(Self.seconds($0))" } ?? "chat not ready"]
         if openedSocket {
             parts.append("new socket")
@@ -349,6 +356,14 @@ final class ConnectionTimelineHistoryStore: @unchecked Sendable {
             guard let data = try? JSONEncoder().encode(history) else { return }
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Calls back once the writes asked for so far have landed: the hold
+    /// taken as Conduit leaves the screen ends on it.
+    func notifyWhenPendingWritesLand(_ completion: @escaping @MainActor () -> Void) {
+        queue.async {
+            DispatchQueue.main.async { completion() }
         }
     }
 

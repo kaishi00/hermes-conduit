@@ -588,8 +588,14 @@ extension AppState {
     func holdBackgroundTaskUntilCacheWritesLand() {
         let end = BackgroundTaskHold.begin("conduit.sessionPresentationCache.flush")
         let offlineChatCache = offlineChatCache
+        // The connection history too: the timeline just kept is the one a
+        // relaunch would otherwise never show.
+        let connectionHistoryStore = connectionHistoryStore
         sessionPresentationCache.notifyWhenPendingWritesLand {
-            offlineChatCache.notifyWhenPendingWritesLand(end)
+            offlineChatCache.notifyWhenPendingWritesLand {
+                guard let connectionHistoryStore else { return end() }
+                connectionHistoryStore.notifyWhenPendingWritesLand(end)
+            }
         }
     }
 
@@ -1057,6 +1063,15 @@ extension AppState {
         }
         do {
             let rows = try read.rows.get()
+            // In the timeline: a chat Hermes no longer runs is opened
+            // again, one it still runs is only checked.
+            defer {
+                let acceptedIDs = acceptedIdentitySessionIDs(forRequested: requestedSessionID)
+                let row = rows.first {
+                    acceptedIDs.contains($0.runtimeSessionId) || acceptedIDs.contains($0.storedSessionId)
+                }
+                noteConnectionStep("Running chats, \(rows.count) rows: this chat \(row?.status ?? "not among them")")
+            }
             // Currency fence: rows observed before a SERVER change must not
             // repopulate the index scope that change cleared. The fence is
             // the committed server identity — the exact boundary
@@ -1076,6 +1091,7 @@ extension AppState {
             }
             return .absent
         } catch {
+            noteConnectionStep("Running chats", error: error)
             return .unavailable(UserFacingError.message(for: error))
         }
     }
