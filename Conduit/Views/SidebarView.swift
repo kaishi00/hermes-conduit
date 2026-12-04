@@ -719,11 +719,11 @@ struct SessionList: View {
                         Haptics.light()
                         selectedProject = project
                     } label: {
-                        ProjectRow(project: project, isUnread: unreadProjects.contains(project.id))
+                        ProjectRow(project: project, isUnread: unreadProjects.contains(project.listID))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityValue(unreadProjects.contains(project.id) ? AppLocalization.string("Unread") : "")
+                    .accessibilityValue(unreadProjects.contains(project.listID) ? AppLocalization.string("Unread") : "")
                     .accessibilityHint(appState.isProjectEditable(project)
                         ? AppLocalization.string("Opens the conversations in this project. Swipe or touch and hold to rename or delete it.", table: .chat)
                         : AppLocalization.string("Opens the conversations in this project.", table: .chat))

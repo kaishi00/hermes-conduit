@@ -577,12 +577,11 @@ struct V2ChatsView: View {
     private var sessionsBar: V2SessionsBarControls {
         V2SessionsBarControls.resolve(
             defaults: updates.defaults,
-            pulseAvailable: appState.showsPulseScreen,
-            allProfilesChatsOn: appState.isAllProfilesChatsOn
+            pulseAvailable: appState.showsPulseScreen
         )
     }
 
-    /// Hidden Projects and All profiles both keep the list on Sessions.
+    /// Hidden Projects keeps the list on Sessions.
     private var showingProjects: Bool { sessionsBar.presentation == .projects }
 
     /// All's rows carry their profile's picture, unless the list groups by
@@ -780,9 +779,9 @@ struct V2ChatsView: View {
         // then has no client, so Projects loads once it connects, and again
         // each time Projects is shown. The session catalog's own load keeps
         // the project list fresh behind Sessions.
-        .task(id: "\(appState.activeProfile)|\(appState.isConnected)|\(showingProjects)|\(shell.isTabActive)") {
+        .task(id: "\(appState.activeProfile)|\(appState.isConnected)|\(showingProjects)|\(shell.isTabActive)|\(projectsProfilesKey)") {
             guard appState.isConnected, showingProjects, shell.isTabActive else { return }
-            await appState.refreshProjects()
+            await refreshShownProjects()
         }
         // The list's first read once the connection is up (a sign-in lands
         // here before its catalog sync has published anything): when that
@@ -895,7 +894,6 @@ struct V2ChatsView: View {
                         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showingProjects)
                 }
                 .buttonStyle(PressableButtonStyle())
-                .disabled(appState.isAllProfilesChatsOn)
                 .accessibilityLabel(showingProjects ? AppLocalization.string("Show sessions") : AppLocalization.string("Browse projects", table: .chat))
                 .macTooltip(showingProjects ? AppLocalization.string("Show sessions") : AppLocalization.string("Browse projects", table: .chat))
             }
@@ -2741,8 +2739,9 @@ struct V2ChatsView: View {
 
     private var displayedProjects: [ProjectSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return appState.projects }
-        return appState.projects.filter { project in
+        let projects = shownProjects
+        guard !query.isEmpty else { return projects }
+        return projects.filter { project in
             project.title.matchesChatSearch(query)
                 || project.previewSessions.contains { $0.title.matchesChatSearch(query) }
         }
@@ -2755,7 +2754,7 @@ struct V2ChatsView: View {
             isPinned: appState.isSessionPinned,
             matches: sessionMatches
         ), session: { $0 })
-        let unreadProjects = appState.projectsWithUnread()
+        let unreadProjects = appState.projectsWithUnread(in: shownProjects)
         return List {
             if barStacked == false {
                 searchField
@@ -2788,7 +2787,7 @@ struct V2ChatsView: View {
                     Text(AppLocalization.string("Hermes didn’t answer. Pull down or try again.", table: .chat))
                 } actions: {
                     Button(AppLocalization.string("Try Again")) {
-                        Task { await appState.refreshProjects() }
+                        Task { await refreshShownProjects() }
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -2814,8 +2813,8 @@ struct V2ChatsView: View {
                 .listRowSeparator(.hidden)
             } else if !displayedProjects.isEmpty {
                 Section {
-                    ForEach(displayedProjects) { project in
-                        projectRow(project, isUnread: unreadProjects.contains(project.id))
+                    ForEach(displayedProjects, id: \.listID) { project in
+                        projectRow(project, isUnread: unreadProjects.contains(project.listID))
                     }
                 } header: {
                     projectsHeader
@@ -2833,6 +2832,25 @@ struct V2ChatsView: View {
         .modifier(V2SectionListRecovery(moving: $listMoving, generation: $listGeneration))
         .id(listGeneration)
         .refreshable {
+            await refreshShownProjects()
+        }
+    }
+
+    /// Under All, Projects lists every profile All lists (desktop issue
+    /// 1165); otherwise the profile in use's.
+    private var shownProjects: [ProjectSummary] {
+        appState.isAllProfilesChatsOn ? appState.allProfilesProjectListing : appState.projects
+    }
+
+    /// What Projects lists from: the profiles All lists, while All is on.
+    private var projectsProfilesKey: String {
+        appState.isAllProfilesChatsOn ? appState.allProfilesIncluded.joined(separator: "\u{1F}") : ""
+    }
+
+    private func refreshShownProjects() async {
+        if appState.isAllProfilesChatsOn {
+            await appState.refreshAllProfilesProjects()
+        } else {
             await appState.refreshProjects()
         }
     }
@@ -2862,7 +2880,8 @@ struct V2ChatsView: View {
 
     private func projectRow(_ project: ProjectSummary, isUnread: Bool) -> some View {
         NavigationLink(value: V2Route.project(project)) {
-            V2ProjectRow(project: project, runningCount: runningCount(project), isUnread: isUnread)
+            V2ProjectRow(project: project, runningCount: runningCount(project), isUnread: isUnread,
+                         profiles: appState.isAllProfilesChatsOn ? project.listedProfiles : nil)
         }
         .accessibilityHint(appState.isProjectEditable(project)
             ? AppLocalization.string("Opens the conversations in this project. Swipe or touch and hold to rename or delete it.", table: .chat)
@@ -3509,6 +3528,8 @@ struct V2ProjectRow: View {
     let project: ProjectSummary
     let runningCount: Int
     var isUnread = false
+    /// Under All, the profiles that have the project, on a line of their own.
+    var profiles: [String]? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -3542,6 +3563,9 @@ struct V2ProjectRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                if let profiles, !profiles.isEmpty {
+                    V2ProjectProfilesLine(profiles: profiles)
+                }
                 if runningCount > 0 {
                     HStack(spacing: 5) {
                         V2StatusGlyph(status: .running)
@@ -3570,6 +3594,36 @@ struct V2ProjectRow: View {
         ]
         .compactMap { $0 }
         .joined(separator: ", ")
+    }
+}
+
+/// Under All, the profiles a Projects row lists, below its name (desktop
+/// issue 1165): one profile's picture and name, or several pictures and
+/// their names.
+struct V2ProjectProfilesLine: View {
+    @EnvironmentObject private var appState: AppState
+    @ScaledMetric(relativeTo: .footnote) private var avatarSize: CGFloat = 16
+    let profiles: [String]
+
+    var body: some View {
+        let names = profiles.map { appState.profileDisplayName($0) }
+        HStack(spacing: 5) {
+            HStack(spacing: -4) {
+                ForEach(Array(profiles.prefix(3).enumerated()), id: \.offset) { index, profile in
+                    ProfileAvatarView(
+                        profile: profile,
+                        displayName: names[index],
+                        url: appState.profileAvatarURL(for: profile),
+                        size: avatarSize
+                    )
+                }
+            }
+            .accessibilityHidden(true)
+            Text(verbatim: ListFormatter.localizedString(byJoining: names))
+                .scaledFont(.footnote)
+                .foregroundStyle(Color.primary.opacity(0.58))
+                .lineLimit(1)
+        }
     }
 }
 

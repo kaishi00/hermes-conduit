@@ -44,6 +44,55 @@ extension AppState {
         return allProfilesIncluded.filter { !Self.profilesMatch($0, owner) }
     }
 
+    /// Projects under All: every profile All lists, one row a project, the
+    /// profile in use's from its own read (`ProjectAcrossProfiles.listing`).
+    /// With only the profile in use listed, its own list.
+    var allProfilesProjectListing: [ProjectSummary] {
+        let included = allProfilesIncluded
+        let inUse = activeProfile
+        guard included.count > 1 || !included.contains(where: { Self.profilesMatch($0, inUse) }) else { return projects }
+        let reads = included.compactMap { profile -> ProjectAcrossProfiles.ProfileProjects? in
+            if Self.profilesMatch(profile, inUse) {
+                return ProjectAcrossProfiles.ProfileProjects(profile: profile, projects: projects)
+            }
+            return shownBot.otherProfilesProjects[profile].map {
+                ProjectAcrossProfiles.ProfileProjects(profile: profile, projects: $0)
+            }
+        }
+        return ProjectAcrossProfiles.listing(reads, inUse: inUse)
+    }
+
+    /// Reads Projects under All: the profile in use's list as usual, and
+    /// the other listed profiles' at the same time. One that fails keeps
+    /// what it listed; a new connection starts them afresh. Only the newest
+    /// read writes.
+    func refreshAllProfilesProjects() async {
+        guard let client else { return }
+        let inUse = activeProfile
+        let others = allProfilesIncluded.filter { !Self.profilesMatch($0, inUse) }
+        shownBot.otherProfilesProjectsGeneration &+= 1
+        let generation = shownBot.otherProfilesProjectsGeneration
+        if shownBot.otherProfilesProjectsClient != ObjectIdentifier(client) {
+            shownBot.otherProfilesProjects = [:]
+            shownBot.otherProfilesProjectsClient = ObjectIdentifier(client)
+        }
+        let reads = others.map { profile in
+            Task { @MainActor () -> [ProjectSummary]? in
+                try? await client.projects(inProfile: profile)
+            }
+        }
+        await loadProjects(using: client, profile: inUse)
+        var answers: [[ProjectSummary]?] = []
+        for read in reads { answers.append(await read.value) }
+        // A newer read's answers stand: an older one landing after it
+        // writes nothing.
+        guard self.client === client, Self.profilesMatch(activeProfile, inUse),
+              generation == shownBot.otherProfilesProjectsGeneration else { return }
+        for (profile, answer) in zip(others, answers) {
+            if let answer { shownBot.otherProfilesProjects[profile] = answer }
+        }
+    }
+
     /// A project's chats in `owner`, the profile the page opened in, which
     /// a tap on another profile's chat switches away from.
     func loadProjectSessions(_ project: ProjectSummary, inProfile owner: String) async -> ProjectSessionDetail? {

@@ -97,6 +97,12 @@ final class BotState: ObservableObject {
     /// every render.
     var projectPositionsBySessionID: [String: Int]?
     @Published var supportsProjects = false
+    /// Under All, the other listed profiles' projects as last read, through
+    /// `otherProfilesProjectsClient`: a profile whose read fails keeps its
+    /// rows, as All's chats do.
+    @Published var otherProfilesProjects: [String: [ProjectSummary]] = [:]
+    var otherProfilesProjectsClient: ObjectIdentifier?
+    var otherProfilesProjectsGeneration: UInt64 = 0
     @Published var projectsLoading = false
     /// The last projects load failed for a reason other than the host not
     /// having projects (a dropped or timed-out request), so an empty list

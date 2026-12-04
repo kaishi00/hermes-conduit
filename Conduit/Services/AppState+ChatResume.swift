@@ -724,6 +724,8 @@ extension AppState {
         cronSessions = []
         archivedSessions = []
         projects = []
+        shownBot.otherProfilesProjects = [:]
+        shownBot.otherProfilesProjectsClient = nil
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false
