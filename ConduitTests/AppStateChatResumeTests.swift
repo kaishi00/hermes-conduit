@@ -3538,6 +3538,17 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNotNil(asked.asked)
         appState.openNeedsYou(asked)
         XCTAssertNil(appState.pendingNeedsYouReveal, "no card to land at")
+        // A workstream waiting on its own (cut off, or on its screen) shows
+        // it on its chat's bar, not in a card: the chat opens and an earlier
+        // reveal doesn't scroll it to another wait's card (notifier 0.230.0).
+        appState.openNeedsYou(NeedsYouItem(waitID: "w5", profile: "default", kind: .approval, sessionIDs: ["stored-c"]))
+        XCTAssertEqual(appState.pendingNeedsYouReveal?.opening, "stored-c")
+        var cutOff = NeedsYouItem(waitID: "work-W2", profile: "default", kind: .workstream, sessionIDs: ["stored-w"])
+        cutOff.work = "W2"
+        cutOff.workWait = .interrupted
+        XCTAssertFalse(cutOff.revealsCard)
+        appState.openNeedsYou(cutOff)
+        XCTAssertNil(appState.pendingNeedsYouReveal, "a workstream's wait has no card to land at")
         var older = NeedsYouItem(waitID: "asked-P6", profile: "default", kind: .question, sessionIDs: ["runtime-a"],
                                  since: Date(timeIntervalSince1970: 1))
         older.asked = BotWorkCoordination.Item(row: ["id": "P6", "kind": "proposal", "at": 1.0, "text": "Pause it?",
