@@ -212,7 +212,9 @@ extension AppState {
             // it has opened. Sent together, the chat's history came back
             // behind the bots' (1.4 to 2 s for a 0.1 s read on 4 of 6
             // returns, Gridania 2026-12-03).
-            if savedChat == nil { botEvidence?.start() }
+            // While the newest chats' short read may still pick one, they
+            // wait for its answer too.
+            if savedChat == nil, !readsNewestFirst { botEvidence?.start() }
             let catalogReadFailed = CatalogReadFailure()
             async let catalogRead = profileCatalogNotingFailure(using: client, failure: catalogReadFailed)
             // The list read goes out first; one that has already failed
@@ -238,7 +240,7 @@ extension AppState {
                 case .listLanded:
                     earlyResumeLogger.notice("Chat resume waits for the chat list: it landed before the newest chats")
                 }
-                if savedChat != nil { latestPickedBeforeList = savedChat?.sessionID }
+                if savedChat != nil { latestPickedBeforeList = savedChat?.sessionID  } else { botEvidence?.start() }
             }
             // A notification, a new chat, a saved-list pick or an open of
             // its own (a link, Siri, CarPlay) that came in during the yield
