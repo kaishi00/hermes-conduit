@@ -212,7 +212,13 @@ extension AppState {
         await readApprovalMode(client: client, sessionID: sessionID, after: "resume")
     }
 
-    /// The shared read behind both: the chat takes the mode Hermes names,
+    /// Reads it for a chat just created on the authority, whose create
+    /// answers no mode either; the kept one may be another profile's.
+    func readApprovalModeAfterCreate(client: HermesClient, sessionID: String) async {
+        await readApprovalMode(client: client, sessionID: sessionID, after: "create")
+    }
+
+    /// The shared read behind all three: the chat takes the mode Hermes names,
     /// if it's still the chat on screen on the same client and no newer
     /// mode landed while it was out (a pick's answer arrives by request id,
     /// not send order, so it can beat this read back).

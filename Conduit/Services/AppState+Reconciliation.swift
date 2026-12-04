@@ -2980,7 +2980,7 @@ extension AppState {
                 // and the one kept may be a Bot Chat's profile's: the new
                 // chat takes its own profile's word, as a resume does.
                 Task { [weak self] in
-                    await self?.readApprovalModeAfterResume(client: client, sessionID: runtimeSessionID)
+                    await self?.readApprovalModeAfterCreate(client: client, sessionID: runtimeSessionID)
                 }
             }
 
