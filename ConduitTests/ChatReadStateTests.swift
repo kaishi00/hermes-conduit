@@ -493,7 +493,15 @@ final class ChatReadStateTests: XCTestCase {
     /// Projects under All: each row dots by its own previews, keyed by its
     /// list id, and another profile's chat never borrows the read state of
     /// the profile in use's chat with the same id (#3887).
+    @MainActor
     func testProjectDotsUnderAllKeepEachProfilesRowApart() {
+        let defaults = makeScratchDefaults("ChatReadStateTests")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
         func chat(_ id: String, profile: String, unread: Bool?) -> SessionSummary {
             var session = SessionSummary(
                 id: id,
