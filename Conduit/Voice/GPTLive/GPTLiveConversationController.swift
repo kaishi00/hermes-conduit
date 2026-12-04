@@ -49,9 +49,12 @@ protocol GPTLiveSessionControlling: AnyObject {
     func appendContext(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> Bool
     func setMicrophoneEnabled(_ enabled: Bool)
     func setSpeakerEnabled(_ enabled: Bool)
+    /// A reconnect's session holds its audio until this (issue 3874).
+    func resumeAudio()
 }
 
 extension GPTLiveSessionControlling {
+    func resumeAudio() {}
     var greetingApplied: Bool { false }
     var billing: GPTLiveBilling { .subscription }
     func start(initialCaptureAuthorization: WidgetInitialCaptureAuthorization?) { start() }
@@ -87,6 +90,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// Told to the new session once it's ready, after a drop: the turns so
     /// far are its history. Written for the model, so not localized.
     static let rejoinNote = "[The call's connection to you broke and this is a new session for the same call; the conversation so far, or as much of it as fits, is in your history. \(WatchRejoin.unheard) Say in a few words that you're back. If your last answer was cut off, or the user's last question got no answer, give it now.]"
+
+    /// The rejoin note when the phone kept what the user said while the
+    /// call was down (issue 3874).
+    static func rejoinNote(saidMeanwhile words: String) -> String {
+        "[The call's connection to you broke and this is a new session for the same call; the conversation so far is in your history. Say in a few words that you're back, then go on.] " + LiveCallGap.note(words)
+    }
 
     /// Read-backs (#451): the phone's delegation bridge answers "Read back:"
     /// itself, so a Watch call (whose delegations go to the relay) leaves
@@ -322,6 +331,18 @@ final class GPTLiveConversationController: ObservableObject {
     /// When an API-key call's time limit began: a reconnect keeps counting
     /// from the call's start, not the new session's.
     private var callLimitStartedAt: Date?
+    /// What the user says while the call is down (issue 3874): the WebRTC
+    /// peer is gone, so a capture of its own keeps the microphone until the
+    /// new session is ready, then hands it back.
+    private let gap = LiveCallGapRecorder()
+    private var gapInput: GeminiLiveAudioInput?
+    private var gapTask: Task<Void, Never>?
+    /// The capture a drop records with. Replaceable for tests.
+    var makeGapInput: @MainActor () -> GeminiLiveAudioInput = { CaptureServiceGeminiLiveInput(capture: AVAudioCaptureService()) }
+    /// Turns the gap into words. Replaceable for tests.
+    lazy var gapTranscriber: LiveCallGapTranscribing = LiveCallGapOnDeviceTranscriber()
+    /// The soft cue when the connection drops. Replaceable for tests.
+    var playDropCue: @MainActor () -> Void = { LiveCallDropCue.shared.play() }
 
     /// The call's audio is paused for another sound (#376).
     private var audioPaused = false
@@ -607,7 +628,74 @@ final class GPTLiveConversationController: ObservableObject {
         closeOpenEntries()
         phase = .reconnecting
         trace("Reconnecting as a new GPT-Live session")
+        playDropCue()
+        startGapCapture()
         reconnect(attempt: 0)
+    }
+
+    private func startGapCapture() {
+        gap.begin()
+        guard gapInput == nil else { return }
+        let input = makeGapInput()
+        input.onChunk = { [weak self] chunk in
+            guard let self, !self.isMicrophoneMuted, !self.audioPaused else { return }
+            self.gap.append(chunk)
+        }
+        do {
+            try input.start()
+            gapInput = input
+        } catch {
+            // The call still reconnects; what's said meanwhile is lost.
+            input.onChunk = nil
+            trace("Couldn't record while reconnecting")
+        }
+    }
+
+    private func stopGapCapture() {
+        gapInput?.onChunk = nil
+        gapInput?.stop()
+        gapInput = nil
+    }
+
+    private func cancelGap() {
+        stopGapCapture()
+        gap.cancel()
+        gapTask?.cancel()
+        gapTask = nil
+    }
+
+    /// The new session is ready: the microphone goes back to it, and the
+    /// model is told it's back, with what the user said meanwhile when the
+    /// phone could transcribe it (waiting at most `LiveCallGap.transcriptionWait`).
+    private func rejoin() {
+        stopGapCapture()
+        session?.resumeAudio()
+        guard let audio = gap.finish() else {
+            sendRejoinNote(Self.rejoinNote)
+            return
+        }
+        let call = session
+        let transcriber = gapTranscriber
+        gapTask?.cancel()
+        gapTask = Task { [weak self] in
+            let words = await LiveCallGap.words(from: audio, with: transcriber)
+            guard let self, !Task.isCancelled, let call, self.session === call, self.endRequestedAt == nil else { return }
+            self.gapTask = nil
+            guard let words else {
+                self.trace("Words said while reconnecting not transcribed")
+                self.sendRejoinNote(Self.rejoinNote)
+                return
+            }
+            self.trace("Words said while reconnecting: \(words.unicodeScalars.count) characters")
+            self.transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
+            self.finishedTurn = FinishedTurn(speaker: .user, text: words)
+            self.sendRejoinNote(Self.rejoinNote(saidMeanwhile: words))
+        }
+    }
+
+    private func sendRejoinNote(_ note: String) {
+        let told = session?.appendContext(note, channel: .speakable, delegationID: nil) == true
+        trace(told ? "Rejoin note sent" : "Rejoin note not sent")
     }
 
     private func reconnect(attempt: Int) {
@@ -641,6 +729,7 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     func stop() {
+        cancelGap()
         reconnectTask?.cancel()
         reconnectTask = nil
         reconnectAttempt = 0
@@ -807,8 +896,7 @@ final class GPTLiveConversationController: ObservableObject {
             if rejoined {
                 // The opening was the call's first session's; the model is
                 // told it's back instead.
-                let told = session?.appendContext(Self.rejoinNote, channel: .speakable, delegationID: nil) == true
-                trace(told ? "Rejoin note sent" : "Rejoin note not sent")
+                rejoin()
             } else {
                 sendOpeningIfNeeded()
             }
@@ -828,6 +916,7 @@ final class GPTLiveConversationController: ObservableObject {
                     return
                 }
                 trace("Reconnect gave up")
+                cancelGap()
             }
             if endRequestedAt == nil {
                 // Nothing queued can go out on a failed call.
@@ -853,6 +942,7 @@ final class GPTLiveConversationController: ObservableObject {
                 finishEnd()
             } else {
                 retireSession()
+                cancelGap()
                 idleFlushTask?.cancel()
                 idleFlushTask = nil
                 returnPendingSends()

@@ -90,6 +90,9 @@ final class GPTLiveSession {
     /// A call Hermes placed: the host makes the model open it (#544).
     private let callOpening: Bool
     private let makePeer: @MainActor () -> GPTLivePeer
+    /// A reconnect's session: its audio waits for `resumeAudio()`, while
+    /// the controller keeps what the user says until it's ready.
+    private let holdsAudio: Bool
     private let startTimeout: Duration
     private let reconnectGrace: Duration
     private var peer: GPTLivePeer?
@@ -111,6 +114,7 @@ final class GPTLiveSession {
         greeting: String? = nil,
         callOpening: Bool = false,
         makePeer: @escaping @MainActor () -> GPTLivePeer = { WebRTCGPTLivePeer() },
+        holdsAudio: Bool = false,
         startTimeout: Duration = GPTLiveSession.startTimeout,
         reconnectGrace: Duration = GPTLiveSession.reconnectGrace
     ) {
@@ -121,6 +125,7 @@ final class GPTLiveSession {
         self.greeting = greeting
         self.callOpening = callOpening
         self.makePeer = makePeer
+        self.holdsAudio = holdsAudio
         self.startTimeout = startTimeout
         self.reconnectGrace = reconnectGrace
     }
@@ -145,6 +150,7 @@ final class GPTLiveSession {
         let peer = makePeer()
         self.peer = peer
         if !isMicrophoneEnabled { peer.setMicrophoneEnabled(false) }
+        if holdsAudio { peer.holdAudio() }
         peer.onMessage = { [weak self, weak peer] text in
             guard let self, let peer, self.peer === peer else { return }
             self.received(text)
@@ -214,6 +220,11 @@ final class GPTLiveSession {
 
     func setSpeakerEnabled(_ enabled: Bool) {
         peer?.setSpeakerEnabled(enabled)
+    }
+
+    /// Lets a held peer's audio start (see `holdsAudio`).
+    func resumeAudio() {
+        peer?.resumeAudio()
     }
 
     // MARK: Connection

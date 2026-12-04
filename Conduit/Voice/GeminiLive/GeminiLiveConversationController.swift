@@ -405,6 +405,14 @@ final class GeminiLiveConversationController: ObservableObject {
     /// sound ended: the session can still be settling right after it.
     static let audioResumeDelays: [Duration] = [.zero, .milliseconds(500), .seconds(1), .seconds(2)]
     private var pendingTextTurns: [String] = []
+    /// What the user says while the connection is down, given to the model
+    /// once it's back (issue 3874).
+    private let gap = LiveCallGapRecorder()
+    private var gapTask: Task<Void, Never>?
+    /// Turns a reconnect's gap into words. Replaceable for tests.
+    lazy var gapTranscriber: LiveCallGapTranscribing = LiveCallGapOnDeviceTranscriber()
+    /// The soft cue when the connection drops. Replaceable for tests.
+    var playDropCue: @MainActor () -> Void = { LiveCallDropCue.shared.play() }
     /// A finished job's answer on its open call, held until the
     /// conversation is quiet: sent while the model answered something
     /// else, Gemini could take it without ever saying it.
@@ -660,6 +668,7 @@ final class GeminiLiveConversationController: ObservableObject {
 
     func stop() {
         initialWidgetCaptureAuthorization = nil
+        cancelGap()
         idleFlushTask?.cancel()
         idleFlushTask = nil
         endTask?.cancel()
@@ -1113,12 +1122,21 @@ final class GeminiLiveConversationController: ObservableObject {
             // answer back up.
             if endRequestedAt == nil { dispatch(tools.pendingUpdates(), holdingOutcomes: true) }
             scheduleIdleFlush()
+            deliverGap()
         case .reconnecting:
-            if endRequestedAt == nil { phase = .reconnecting }
+            if endRequestedAt == nil {
+                phase = .reconnecting
+                // Once per drop: a retry within it keeps recording.
+                if !gap.isRecording {
+                    playDropCue()
+                    gap.begin()
+                }
+            }
             output.interrupt()
             modelTurnActive = false
             workEnded()
         case .failed(let message):
+            cancelGap()
             clearAudioPause()
             stopInput()
             output.stop()
@@ -1276,7 +1294,13 @@ final class GeminiLiveConversationController: ObservableObject {
     }
 
     private func microphoneChunk(_ chunk: Data) {
-        guard !isMicrophoneMuted, !audioPaused, let session, session.isReady else { return }
+        guard !isMicrophoneMuted, !audioPaused else { return }
+        // Reconnecting: kept for the model, which can't hear it now.
+        if gap.isRecording {
+            gap.append(chunk)
+            return
+        }
+        guard let session, session.isReady else { return }
         guard !isMicrophoneGatedForSpeaker else { return }
         session.send(.audio(chunk))
     }
@@ -1316,6 +1340,42 @@ final class GeminiLiveConversationController: ObservableObject {
         pendingTextTurns.insert(Self.acknowledgementPrompt, at: 0)
         scheduleIdleFlush()
         flushPendingTextIfIdle()
+    }
+
+    // MARK: Words said while reconnecting
+
+    /// The call is back: what the user said while it was down is
+    /// transcribed on the device and given to the model, and shown as their
+    /// line (issue 3874). Nothing goes while the call is saying goodbye.
+    private func deliverGap() {
+        guard let audio = gap.finish(), endRequestedAt == nil else { return }
+        let epoch = callEpoch
+        let transcriber = gapTranscriber
+        gapTask?.cancel()
+        gapTask = Task { [weak self] in
+            let words = await LiveCallGap.words(from: audio, with: transcriber)
+            guard let self, !Task.isCancelled, self.callEpoch == epoch, self.isActive, self.endRequestedAt == nil else { return }
+            self.gapTask = nil
+            guard let words else {
+                self.trace("Words said while reconnecting not transcribed")
+                return
+            }
+            self.trace("Words said while reconnecting sent: \(words.unicodeScalars.count) characters")
+            self.publishFinished(self.openUserEntry)
+            self.publishFinished(self.openAssistantEntry)
+            self.closeOpenEntries()
+            let entry = VoiceConversationTranscriptEntry(speaker: .user, text: words)
+            self.transcript.append(entry)
+            self.finishedTurn = FinishedTurn(speaker: .user, text: words)
+            self.pendingTextTurns.append(LiveCallGap.note(words))
+            self.scheduleIdleFlush()
+        }
+    }
+
+    private func cancelGap() {
+        gap.cancel()
+        gapTask?.cancel()
+        gapTask = nil
     }
 
     /// Google wouldn't resume the conversation, so a new server session

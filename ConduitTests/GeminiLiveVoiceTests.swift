@@ -1312,6 +1312,7 @@ extension VoiceConversationControllerTests {
             headsetMute: headsetMute ?? HeadsetMicrophoneMute(system: FakeSystemInputMute()),
             notificationCenter: notificationCenter
         )
+        controller.playDropCue = {}
         return (controller, session, input, output, supervisor)
     }
 
