@@ -276,13 +276,13 @@ extension AppState {
                     automaticSyncOperationID: automaticOperationID,
                     requiredViewportTransitionGeneration: requiredViewportTransitionGeneration,
                     historySourceUnavailable: historySourceUnavailable,
-                    leavesUnprovenIdentityToTheList: resumesShownChat
+                    listForUnprovenIdentity: resumesShownChat ? catalogReadFailed : nil
                 )
                 // The open chat's resume that failed or was refused isn't
                 // asked again by the list in this sync: that answer stands,
                 // as the list's own would, and the connection's retry asks
-                // next. Only an answer the list has to judge is asked again
-                // (see reconcile). Its bots are never asked whose chat it
+                // next. An answer the list has to judge waited for it inside
+                // the resume (see reconcile). Its bots are never asked whose chat it
                 // is: it is the one on screen either way.
                 if resumesShownChat {
                     if !resumedBeforeList, !shownChat.reconciliationAwaitsTheList {
@@ -1518,7 +1518,9 @@ extension AppState {
         do {
             // The newest page another read sent moments ago serves the
             // sync's pick as well as its own would (issue 2604).
-            return try await profileCatalog(using: client, deferringOlderPages: true, joinsReadInFlight: true)
+            let load = try await profileCatalog(using: client, deferringOlderPages: true, joinsReadInFlight: true)
+            failure.rows = load.sessions
+            return load
         } catch {
             failure.failed = true
             throw error
@@ -1772,7 +1774,7 @@ extension AppState {
         presentationMigrationSessionIDs: Set<String> = [],
         conversationProfile: String? = nil,
         widgetLease: WidgetLaunchLease? = nil,
-        leavesUnprovenIdentityToTheList: Bool = false
+        listForUnprovenIdentity: CatalogReadFailure? = nil
     ) async -> Bool {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
@@ -2047,28 +2049,46 @@ extension AppState {
                 durableSessionID: result.storedSessionId
             )
             // Asked before the chat list landed (the open chat's resume
-            // beside it): only an answer that needs no list is taken here,
+            // beside it): an answer that needs no list is taken at once,
             // one naming this chat's stored id or a runtime id it already
             // answers to. Whether another runtime id is this chat's or a
-            // different one's is the fresh list's to say, so that answer
-            // is dropped and the list's own resume asks again. An answer
-            // naming a different stored id is refused below either way.
-            if leavesUnprovenIdentityToTheList,
+            // different one's is the fresh list's to say (a Hermes that
+            // names no stored id answers so every time), so that answer
+            // waits here for the list read already under way and is judged
+            // with its rows: one resume either way, and no later than when
+            // the resume waited for the list. An answer naming a different
+            // stored id is refused below without the wait.
+            var admissionCatalog = sessions + cronSessions
+            if let listForUnprovenIdentity,
                !referenceIdentity.acceptedSessionIDs.contains(claim.runtimeSessionID),
                claim.durableSessionID.map({
                    $0.isEmpty || (referenceIdentity.durableSessionID == nil
                        && !referenceIdentity.acceptedSessionIDs.contains($0))
                }) ?? true {
-                shownChat.durablePersistedRowIDs = savedDurablePersistedRowIDs
-                shownChat.reconciliationAwaitsTheList = true
-                noteConnectionStep("Open chat's resume left to the chat list")
-                return false
+                noteConnectionStep("Open chat's resume waits for the chat list to say whose it is")
+                await listForUnprovenIdentity.ended()
+                guard automaticChatResumeWorkIsCurrent(
+                        automaticWorkToken,
+                        syncOperationID: automaticSyncOperationID
+                      ),
+                      chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration),
+                      token == shownChat.reconciliationToken,
+                      profile == activeProfile,
+                      self.client === client,
+                      let listed = listForUnprovenIdentity.rows else {
+                    // The list failed or the sync was replaced meanwhile:
+                    // nothing is taken, and the sync ends as it would have.
+                    shownChat.durablePersistedRowIDs = savedDurablePersistedRowIDs
+                    shownChat.reconciliationAwaitsTheList = true
+                    return false
+                }
+                admissionCatalog += listed
             }
             var context = reconciliation
             switch ConversationIdentityGate.admit(
                 claim: claim,
                 selected: referenceIdentity,
-                catalog: sessions + cronSessions
+                catalog: admissionCatalog
             ) {
             case .failure(let rejection):
                 sessionCatalogLog.fault(
@@ -4413,6 +4433,21 @@ final class CatalogReadFailure {
     /// (Jump to latest activity's short read, racing it).
     var finished = false
     var onFinish: (@MainActor () -> Void)?
+    /// The rows the read answered with, for a resume sent beside it whose
+    /// answer only the list can judge.
+    var rows: [SessionSummary]?
+
+    /// Returns once the read has ended, keeping whoever else waits on it.
+    func ended() async {
+        guard !finished else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let earlier = onFinish
+            onFinish = {
+                earlier?()
+                continuation.resume()
+            }
+        }
+    }
 }
 
 /// Whichever of the short read and the list ends first answers; the other

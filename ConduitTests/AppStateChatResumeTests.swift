@@ -1704,10 +1704,10 @@ final class AppStateChatResumeTests: XCTestCase {
 
         await harness.appState.syncSession()
 
-        // Asked beside the list read, then again with the list in hand:
-        // only the list can say whose runtime id this is, so the first
-        // answer is left to it (#3849).
-        XCTAssertEqual(requests, ["stored-a", "stored-a"])
+        // Asked beside the list read; only the list can say whose runtime
+        // id this is, so the answer waits for it and is refused with its
+        // rows (#3849).
+        XCTAssertEqual(requests, ["stored-a"])
         XCTAssertEqual(harness.appState.activeSessionId, "runtime-a", "A foreign runtime id must not rebind the selection")
         XCTAssertEqual(harness.appState.messages, [])
         XCTAssertEqual(harness.appState.activeChatScrollSessionIdentity.canonicalSessionID, "stored-a")
@@ -7250,7 +7250,7 @@ final class AppStateChatResumeTests: XCTestCase {
 
     /// An answer the fresh list has to judge (a runtime id the open chat
     /// didn't answer to, no stored id named) isn't taken beside the list:
-    /// the list's own resume asks again and decides with its rows.
+    /// it waits for the list and is judged with its rows, asked once.
     func testAnOpenChatsUnprovenEarlyAnswerIsLeftToTheList() async {
         let catalogGate = ControlledSuspension()
         let visible = session("stored-visible")
@@ -7285,7 +7285,7 @@ final class AppStateChatResumeTests: XCTestCase {
         catalogGate.resume()
         await reconnecting.value
 
-        XCTAssertEqual(asked, 2, "asked again, once, with the list in hand")
+        XCTAssertEqual(asked, 1, "judged with the list in hand, not asked again")
     }
 
     /// An open chat this run already found gone from Hermes isn't asked
