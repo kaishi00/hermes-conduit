@@ -45,12 +45,16 @@ struct ConnectionTimeline: Equatable, Codable {
 
     /// A request has a step of its own only when it was slow or failed:
     /// each return sends dozens, and the timeline holds 60 steps. The
-    /// resume has its step already ("Chat resume"), the keepalive's ping
+    /// resume and the running-chats read are each one request with a step
+    /// already ("Chat resume", "Running chats"), the keepalive's ping has
     /// its own report, and a request cancelled here never ran to an answer.
+    /// A step made of several requests (the bot roster) keeps its own line
+    /// beside them: the request's line says which of them was slow.
     static let slowRequest: TimeInterval = 0.3
+    static let requestsWithTheirOwnStep: Set<String> = ["session.resume", "session.active_list", "ping"]
 
     static func listsRequest(_ method: String, took: TimeInterval, error: Error?) -> Bool {
-        if method == "session.resume" || method == "ping" { return false }
+        if requestsWithTheirOwnStep.contains(method) { return false }
         if error is CancellationError { return false }
         return error != nil || took >= slowRequest
     }
