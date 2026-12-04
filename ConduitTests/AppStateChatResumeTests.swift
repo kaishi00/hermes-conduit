@@ -7286,6 +7286,93 @@ final class AppStateChatResumeTests: XCTestCase {
         await reconnecting.value
 
         XCTAssertEqual(asked, 1, "judged with the list in hand, not asked again")
+        XCTAssertFalse(harness.appState.shownChat.reconciliationAwaitsTheList, "the list answered")
+    }
+
+    /// The list read failing while that answer waits takes nothing from
+    /// it: the chat stays as it was, marked as still owed the list, and
+    /// isn't asked again in this sync.
+    func testAnOpenChatsUnprovenEarlyAnswerIsDroppedWhenTheListFails() async {
+        let catalogGate = ControlledSuspension()
+        let scheduler = ControlledReconnectScheduler()
+        let visible = session("stored-visible")
+        var asked = 0
+        var operations = savedChatFirstOperations(
+            catalog: [visible],
+            gate: catalogGate,
+            catalogLoads: {},
+            opened: { _ in },
+            failList: true
+        )
+        operations.mintTicket = { _ in "refreshed-ticket" }
+        operations.openSession = { _, _, compact in
+            if compact { asked += 1 }
+            return SessionResumeResult(
+                sessionId: "runtime-new",
+                messages: [ChatMessage(id: "m1", role: .assistant, content: "Hi", timestamp: "1")],
+                snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+            )
+        }
+        let harness = makeHarness(
+            reconnectScheduler: scheduler.schedule(after:operation:),
+            lifecycleOperations: operations
+        )
+        harness.appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "saved-ticket")
+        harness.appState.sessions = [visible]
+        harness.appState.activeSessionId = visible.id
+        let reconnecting = Task { @MainActor in
+            await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
+        }
+        await catalogGate.waitUntilSuspended()
+        for _ in 0..<500 where asked == 0 { await Task.yield() }
+        catalogGate.resume()
+        await reconnecting.value
+
+        XCTAssertEqual(asked, 1, "not asked again once the list failed")
+        XCTAssertEqual(harness.appState.activeSessionId, visible.id, "not rebound to the unjudged answer")
+        XCTAssertTrue(harness.appState.shownChat.reconciliationAwaitsTheList)
+    }
+
+    /// Another chat opened while that answer waits keeps the screen: the
+    /// waiting resume writes nothing to it once the list lands.
+    func testAnOpenChatsUnprovenEarlyAnswerLeavesAChatOpenedMeanwhileAlone() async {
+        let catalogGate = ControlledSuspension()
+        let visible = session("stored-visible")
+        let other = session("stored-other")
+        var asked = 0
+        var operations = savedChatFirstOperations(
+            catalog: [visible, other],
+            gate: catalogGate,
+            catalogLoads: {},
+            opened: { _ in }
+        )
+        operations.mintTicket = { _ in "refreshed-ticket" }
+        operations.openSession = { _, sessionID, compact in
+            if compact, sessionID == visible.id { asked += 1 }
+            return SessionResumeResult(
+                sessionId: sessionID == visible.id ? "runtime-new" : sessionID,
+                messages: [ChatMessage(id: "m-\(sessionID)", role: .assistant, content: "Hi", timestamp: "1")],
+                snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+            )
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        harness.appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "saved-ticket")
+        harness.appState.sessions = [visible, other]
+        harness.appState.activeSessionId = visible.id
+        let reconnecting = Task { @MainActor in
+            await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
+        }
+        await catalogGate.waitUntilSuspended()
+        for _ in 0..<500 where asked == 0 { await Task.yield() }
+        for _ in 0..<200 { await Task.yield() }
+        _ = await harness.appState.openSession(other.id)
+        XCTAssertEqual(harness.appState.activeSessionId, other.id)
+        catalogGate.resume()
+        await reconnecting.value
+
+        XCTAssertEqual(asked, 1, "the chat that lost the screen isn't asked again")
+        XCTAssertEqual(harness.appState.activeSessionId, other.id, "the chat opened meanwhile keeps the screen")
+        XCTAssertFalse(harness.appState.shownChat.reconciliationAwaitsTheList, "and none of the wait's state")
     }
 
     /// An open chat this run already found gone from Hermes isn't asked
