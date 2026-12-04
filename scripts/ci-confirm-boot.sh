@@ -14,6 +14,9 @@
 # device that still won't confirm is left to xcodebuild, as before, with a
 # warning. A confirmed boot (the usual case) returns at once.
 #
+# No preparation.json (its reporting failed) or no UDID in it (the name
+# fallback) means the boot state is unknown: nothing is called, as before.
+#
 # Exit 0 always: like the preparation, readiness is best-effort and the tests
 # report whatever goes wrong next.
 set -uo pipefail

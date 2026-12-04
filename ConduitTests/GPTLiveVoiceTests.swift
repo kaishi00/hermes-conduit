@@ -564,6 +564,7 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(steps, [
             "Session request: briefing \(briefing.unicodeScalars.count) characters (persona yes, memory no), call from Hermes, 0 history items",
             "Host answered: built by Hermes, ChatGPT plan, briefing applied yes, opening applied yes, voice cove",
+            "Answer applied: waiting for session.started",
             "session.started",
             "Connection interrupted",
             "Connection back",
@@ -581,6 +582,31 @@ extension HermesVoiceGatewayTimeoutTests {
         // notifier #719: a briefing the host cut to fit Codex's seeded-items budget says so.
         XCTAssertEqual(GPTLiveSession.answerStep(GPTLiveSessionAnswer(sessionID: nil, sdp: "v=0", briefingApplied: true, briefingClipped: true, source: "plugin")),
                        "Host answered: built by the plugin, ChatGPT plan, briefing applied yes, cut to fit, opening applied no")
+    }
+
+    func testGPTLiveSessionTracesACallEndedWhileItConnects() async {
+        let client = FakeGPTLiveClient()
+        let (session, peer) = makeGPTSession(client: client)
+        var steps: [String] = []
+        session.onTrace = { steps.append($0) }
+        session.start()
+        await settle()
+        XCTAssertEqual(steps.last, "Answer applied: waiting for session.started")
+        // The real peer reports its connection; a hang-up before
+        // session.started says how long GPT-Live had (issue: a trace that
+        // stopped at "Host answered" read like a stall).
+        session.stop()
+        XCTAssertTrue(steps.last?.hasPrefix("Ended while connecting, ") == true, steps.last ?? "")
+        XCTAssertTrue(steps.last?.hasSuffix(" s after the host answered") == true)
+        XCTAssertTrue(peer.closed)
+
+        let answeredAt = Date(timeIntervalSince1970: 100)
+        XCTAssertEqual(GPTLiveSession.endedWhileConnectingStep(answeredAt: answeredAt, now: answeredAt.addingTimeInterval(0.26)),
+                       "Ended while connecting, 0.3 s after the host answered")
+        XCTAssertEqual(GPTLiveSession.endedWhileConnectingStep(answeredAt: nil), "Ended before the host answered")
+
+        session.stop()
+        XCTAssertEqual(steps.filter { $0.hasPrefix("Ended") }.count, 1, "A stopped call isn't traced again")
     }
 
     func testGPTLiveSessionTracesARefusedRequest() async {
