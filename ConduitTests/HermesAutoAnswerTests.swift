@@ -61,6 +61,12 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(HermesNativeCalls.speakerMoveNote(answeredItself: true, startsOnSpeaker: true), "Answered by itself: on the speaker", "Answering by itself names the move")
     }
 
+    func testACallNamesItsChatByEveryIdItCarries() {
+        XCTAssertEqual(AppState.callChatIDs(sessionId: "rt_1", durableSessionID: "stored_1", callSessionIDs: ["rt_1", "rt_0", ""]),
+                       ["rt_1", "stored_1", "rt_0"], "The push's id, its durable one and the call's, once each")
+        XCTAssertEqual(AppState.callChatIDs(sessionId: "", durableSessionID: nil, callSessionIDs: []), [], "An empty id names no chat")
+    }
+
     func testAnAnsweredCallPlaysItsConnectingToneUntilItsVoiceOpens() {
         var plays = 0
         var stops = 0
