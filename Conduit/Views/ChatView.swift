@@ -1757,6 +1757,7 @@ struct UserBubble: View {
                 HStack(spacing: 2) {
                     Spacer(minLength: 0)
                     MessageTimestampLabel(timestamp: message.timestamp)
+                        .lineLimit(1)
                     UserMessageCopyButton(message: message)
                     UserMessageMoreMenu(message: message)
                 }

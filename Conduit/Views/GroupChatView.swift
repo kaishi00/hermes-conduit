@@ -1112,6 +1112,7 @@ struct GroupUserBubble<Footer: View>: View {
                         Text(GroupBubbleTime.text(timestamp))
                             .scaledFont(.caption2)
                             .foregroundStyle(.conduitTertiary)
+                            .lineLimit(1)
                     }
                     // Like a chat, Copy takes only what the user wrote.
                     if !ownText.isEmpty {
