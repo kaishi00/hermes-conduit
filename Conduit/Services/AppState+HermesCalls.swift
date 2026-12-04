@@ -395,6 +395,36 @@ extension AppState {
         }
     }
 
+    /// Whether a call's chat is the chat open now, settled: its rows are
+    /// up (not a cold launch's restored id with an empty transcript), no
+    /// open, resume or turn is under way, on the dashboard in use
+    /// (`openChatIsSettled`), and owned by the call's profile: the bot's in
+    /// its Bot Chat, which keeps the workspace profile. An answered call
+    /// then opens its voice there without opening the chat again.
+    func hermesCallChatIsOpen(_ target: ConduitNotificationTarget) -> Bool {
+        let owner = activeBotChatProfile ?? activeProfile
+        guard farChatDashboardID == nil, !target.hasMalformedDashboardID,
+              target.dashboardID == nil || target.dashboardID == activeDashboardID,
+              // A call from another profile opens there, as a tap would.
+              target.profile.map({ $0.isEmpty || profilesMatch($0, owner) }) ?? true else { return false }
+        let ids = Self.callChatIDs(sessionId: target.sessionId, durableSessionID: target.durableSessionID,
+                                   callSessionIDs: target.call?.sessionIDs ?? [])
+        if ids.contains(where: { openChatIsSettled(as: $0) }) { return true }
+        // A Bot Chat has no catalog row to tie its stored id to the runtime
+        // id it's open under; its resume recorded the pair.
+        guard let open = activeSessionId, openChatIsSettled(as: open),
+              let durable = conversationIdentityIndex.durableID(forRuntime: open, profile: owner) else { return false }
+        return ids.contains(durable)
+    }
+
+    /// Every id a call names its chat by: the push's, its durable one and
+    /// the call's own, blanks and repeats left out.
+    nonisolated static func callChatIDs(sessionId: String, durableSessionID: String?, callSessionIDs: [String]) -> [String] {
+        var seen = Set<String>()
+        return ([sessionId] + [durableSessionID].compactMap { $0 } + callSessionIDs)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
     /// Answers a call from Hermes (#449). Its chat is on screen: voice opens
     /// there and starts with what came of the job instead of a greeting.
     /// False when it can't open the call's own voice.

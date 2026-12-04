@@ -63,6 +63,8 @@ struct ComposerInputs: Equatable {
     let canResumeVoiceCall: Bool
     let isPreparingVoiceResume: Bool
     let chatVoiceButtonOverride: String?
+    /// The ring's plan-limits dot and its line (issue 3847).
+    let planAlert: PlanAlertShown?
 
     @MainActor
     init(_ appState: AppState) {
@@ -120,6 +122,7 @@ struct ComposerInputs: Equatable {
         canResumeVoiceCall = appState.canResumeVoiceCall
         isPreparingVoiceResume = appState.isPreparingVoiceResume
         chatVoiceButtonOverride = appState.chatVoiceButtonOverride
+        planAlert = appState.planAlertOnScreen
     }
 }
 

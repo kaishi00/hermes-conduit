@@ -281,7 +281,8 @@ extension AppState {
         storePulseHomes(homes)
     }
 
-    /// Do it's New Chat, for a Pulse item from no chat (PulseFeed.swift):
+    /// Do it's New Chat, for a Pulse item from no chat, or from a chat Do it
+    /// goes past (`doItElsewhere`, issue 3827; PulseFeed.swift):
     /// only when New Chat can start one at once, never one that waits. The
     /// chat is the one this call's own create opened, as createNewSession
     /// returns it, while it's still the one open: another create landing

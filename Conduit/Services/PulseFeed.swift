@@ -63,6 +63,10 @@ struct PulseCard: Equatable, Identifiable {
     /// Do it starts a new chat. "" for a worker whose task wasn't named,
     /// nil for a card from a chat or from no chat.
     let kanbanTask: String?
+    /// Why Do it goes past the card's chat by default (notifier 0.228.0,
+    /// issue 3827): "gateway" for a messaging platform's chat, "idle" for
+    /// one quiet for three days; nil when Do it opens it.
+    let doItElsewhere: String?
     /// Hermes' `messages.id` of the promise in its chat.
     let messageID: Int?
     let createdAt: Date?
@@ -136,6 +140,7 @@ struct PulseCard: Equatable, Identifiable {
         chatID = object["chat_id"] as? String ?? ""
         chatTitle = object["chat_title"] as? String ?? ""
         kanbanTask = object["kanban_task"] as? String
+        doItElsewhere = (object["do_it_elsewhere"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         messageID = PulseJSON.int(object["message_id"])
         createdAt = PulseJSON.date(object["created_at"])
         seenAt = PulseJSON.date(object["seen_at"])
@@ -337,6 +342,16 @@ struct PulseCard: Equatable, Identifiable {
         default:
             return AppLocalization.string("Pulse brought this up: \(reminder)\n\nLet's look into it.", table: .pulse)
         }
+    }
+
+    /// Where the card came from, for Do it's message in another chat: the
+    /// chat's title and its session id (`profile/id` for a named profile,
+    /// as Hermes' session search takes it), so Hermes can look there for more.
+    var cameFromLine: String {
+        let session = profile.isEmpty ? chatID : "\(profile)/\(chatID)"
+        return chatTitle.isEmpty
+            ? AppLocalization.string("This came up in another chat of mine (session \(session)). Look there if you need more of what was said.", table: .pulse)
+            : AppLocalization.string("This came up in my chat “\(chatTitle)” (session \(session)). Look there if you need more of what was said.", table: .pulse)
     }
 
     /// Whether the card's look shows something wrong: a warning or failing
@@ -1198,9 +1213,10 @@ extension PulseClient {
     /// answered and marks the card done if it got done. Only the card is
     /// named: a new chat Do it started for an item from no chat is found by
     /// the reminder's words, which it shares with the card (notifier #362).
-    func acted(card: Int, chat: PulseActedChat? = nil) async throws {
+    func acted(card: Int, chat: PulseActedChat? = nil, newChat: Bool = false) async throws {
         var body: [String: Any] = ["card": card]
         if let chat { body["chat"] = ["profile": chat.profile, "id": chat.id] }
+        if newChat, chat == nil { body["new_chat"] = true }
         _ = try await request("\(Self.path)/acted", "POST", body)
     }
 
@@ -1401,6 +1417,39 @@ extension AppState {
         return !card.chatID.isEmpty && card.chatID != pulseHomeChat && card.kanbanTask == nil
     }
 
+    /// Whether Do it opens the card's own chat (`picked`: a long press's
+    /// pick for this one card). A card whose chat is a messaging platform's
+    /// or has gone quiet (`doItElsewhere`, notifier 0.228.0, issue 3827)
+    /// goes where a card from no chat goes, Settings > Pulse's Bot Chat or a
+    /// new chat, unless its own chat is picked; with an older plugin a card
+    /// with a chat always opens it.
+    func pulseDoItOpensOwnChat(_ card: PulseCard, in picked: PulseDoItTarget? = nil) -> Bool {
+        if let runtime = pulseRuntime, runtime !== shownRuntime {
+            return act(onRuntime: runtime) { pulseDoItOpensOwnChat(card, in: picked) }
+        }
+        guard pulseCardHasChat(card) else { return false }
+        guard pulseDoItGoesPastChats else { return true }
+        switch picked {
+        case .ownChat: return true
+        case .newChat, .bot: return false
+        case nil: return card.doItElsewhere == nil
+        }
+    }
+
+    /// Do it can open somewhere other than a card's own chat, and Pulse's
+    /// check follows it there (notifier 0.228.0).
+    var pulseDoItGoesPastChats: Bool { notifierPlugin.reports(PulseClient.doItElsewhereCapability) }
+
+    /// What Do it leaves in the composer: the card's reminder (or an Ask's
+    /// `words`), and, in a chat other than the one it came from, where it
+    /// came from, so the model can look there for more (Hermes' session
+    /// search) rather than start without it (issue 3827).
+    func pulseDoItMessage(_ card: PulseCard, words: String? = nil, in picked: PulseDoItTarget? = nil) -> String {
+        let message = words ?? card.actionMessage
+        guard pulseCardHasChat(card), !pulseDoItOpensOwnChat(card, in: picked) else { return message }
+        return message + "\n\n" + card.cameFromLine
+    }
+
     /// The Kanban task a card from a worker links to, when it was named.
     func pulseCardTask(_ card: PulseCard) -> String? {
         card.kanbanTask.flatMap { $0.isEmpty ? nil : $0 }
@@ -1552,7 +1601,8 @@ extension AppState {
               pulseNewChatRefusal(for: card, in: picked) == nil else { return nil }
         let dashboard = activeDashboardID
         var chat: PulseActedChat?
-        if pulseCardHasChat(card) {
+        var newChat = false
+        if pulseDoItOpensOwnChat(card, in: picked) {
             openPulseCardChat(card)
             guard await waitForOpenChat(card.chatID, on: dashboard) else { return nil }
         } else if let bot = pulseDoItBot(for: card, in: picked) {
@@ -1567,9 +1617,11 @@ extension AppState {
                       profilesMatch(activeProfile, pulseHomeProfile) else { return nil }
             }
             guard await startPulseNewChat() != nil, activeDashboardID == dashboard else { return nil }
+            // In place of the card's own chat: Pulse's check finds it by its subject.
+            newChat = pulseCardHasChat(card)
         }
-        prefillComposer(words ?? card.actionMessage)
-        return PulseDoItOpened(chat: chat)
+        prefillComposer(pulseDoItMessage(card, words: words, in: picked))
+        return PulseDoItOpened(chat: chat, newChat: newChat)
     }
 
     /// Why Do it can't start a new chat for a card from no chat right now,
@@ -1583,7 +1635,7 @@ extension AppState {
     /// A card going to a bot's Bot Chat (`pulseDoItBot`) needs only the
     /// connection: its open says the rest.
     func pulseNewChatRefusal(for card: PulseCard, in picked: PulseDoItTarget? = nil) -> String? {
-        guard !pulseCardHasChat(card) else { return nil }
+        guard !pulseDoItOpensOwnChat(card, in: picked) else { return nil }
         if pulseDoItBot(for: card, in: picked) != nil {
             return isConnected ? nil : Self.connectToChatWithBotsMessage
         }
@@ -1660,13 +1712,13 @@ extension AppState {
         return activeDashboardID.flatMap { pulseDoItBots[$0.uuidString] }
     }
 
-    /// The bot whose Bot Chat Do it opens for `card`: none for a card with
-    /// a chat of its own, else the one picked this once, else Settings >
+    /// The bot whose Bot Chat Do it opens for `card`: none for a card whose
+    /// own chat Do it opens, else the one picked this once, else Settings >
     /// Pulse's.
     func pulseDoItBot(for card: PulseCard, in picked: PulseDoItTarget? = nil) -> BotProfile? {
-        guard !pulseCardHasChat(card) else { return nil }
+        guard !pulseDoItOpensOwnChat(card, in: picked) else { return nil }
         switch picked {
-        case .newChat: return nil
+        case .newChat, .ownChat: return nil
         case .bot(let name): return pulseDoItBotChoices.first { $0.name == name }
         case nil: return pulseDoItBot
         }
@@ -1699,17 +1751,21 @@ extension AppState {
     }
 }
 
-/// Where Do it goes for a Pulse card from no chat, picked for one card.
+/// Where Do it goes for a Pulse card, picked for one card.
 enum PulseDoItTarget: Equatable {
+    /// The chat the card came from (notifier 0.228.0, issue 3827).
+    case ownChat
     case newChat
     /// A bot's Bot Chat, by its profile name.
     case bot(String)
 }
 
 /// What Do it opened: the Bot Chat it opened for acted to name, nil for a
-/// new chat or the card's own.
+/// new chat or the card's own; `newChat` when a new chat took the place of
+/// the card's own chat, which acted says (issue 3827).
 struct PulseDoItOpened {
     let chat: PulseActedChat?
+    var newChat = false
 }
 
 /// The chat Do it used for a card from no chat, as acted names it.
@@ -1738,6 +1794,9 @@ extension PulseClient {
     /// Acted takes the chat Do it used for a card from no chat (a bot's Bot
     /// Chat), which Pulse's check reads (0.164.0).
     static let actedChatCapability = "pulse_acted_chat"
+    /// Do it on a card from a chat can go elsewhere, and the feed says when
+    /// it does by default (issue 3827).
+    static let doItElsewhereCapability = "pulse_do_it_elsewhere"
     /// Cards can be swiped away, and briefs name the cards they brought (0.68.0).
     static let dismissCapability = "pulse_dismiss"
     /// The morning brief comes every day with what's still open (0.76.0).

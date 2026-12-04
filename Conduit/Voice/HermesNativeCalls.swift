@@ -659,7 +659,7 @@ final class HermesNativeCalls: NSObject {
         HermesCallTrace.shared.note("Conduit in the background: opening from the call")
         let connectionWait = Date()
         let wasConnected = appState.isConnected
-        let connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
+        var connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
         HermesCallTrace.shared.note(
             connected ? (wasConnected ? "Already connected" : "Connected") : "Not connected in time",
             since: connectionWait
@@ -670,6 +670,38 @@ final class HermesNativeCalls: NSObject {
         if PhoneScenePresence.isInForeground {
             HermesCallTrace.shared.note("Conduit came on screen: opening like the Talk button")
             await openThroughRoute(id, target: target, appState: appState)
+            return
+        }
+        // The call's chat is already the one open and settled, its rows up
+        // (the user was in it, and the return to the app resumed it; never a
+        // cold launch's restored id with no transcript yet): its voice opens
+        // now. Opening it again read its history first, 7 s on a busy host
+        // with the call silent all along (2026-12-03). A socket quiet since
+        // iOS held Conduit suspended may have died unseen, its rows missing
+        // the reply the call is about: one ping first, and one that doesn't
+        // answer closes it, and the chat opens the usual way once the
+        // connection is back. The ping decides, never `isConnected` alone:
+        // the close reaches it a moment later, so the wait for the drop
+        // comes before the wait for the reconnect.
+        var socketAnswered = true
+        if connected, appState.hermesCallChatIsOpen(target), let client = appState.client {
+            socketAnswered = await appState.quietTransportLiveness(client) != false
+            guard calls[id] != nil, !Task.isCancelled else { return }
+            if !socketAnswered {
+                HermesCallTrace.shared.note("Quiet connection didn't answer", since: connectionWait)
+                await appState.awaitConnectionDropped(timeout: .seconds(2))
+                connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
+                HermesCallTrace.shared.note(connected ? "Reconnected" : "Not reconnected in time", since: connectionWait)
+                guard calls[id] != nil, !Task.isCancelled else { return }
+            }
+        }
+        if connected, socketAnswered, appState.hermesCallChatIsOpen(target) {
+            HermesCallTrace.shared.note("Call's chat already open: no reopen", since: connectionWait)
+            guard appState.answerHermesCall(request) else {
+                finish(id, reason: .failed, notice: .talk)
+                return
+            }
+            await keepCallWhileVoiceRuns(id, appState: appState, startTimeout: Self.voiceStartTimeout)
             return
         }
         let chatWait = Date()

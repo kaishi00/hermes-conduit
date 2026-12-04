@@ -53,6 +53,9 @@ enum WatchVoiceWire {
         /// The profile's spoken end phrases: the user saying one ends the
         /// call, as on the iPhone. Nil from an older iPhone.
         var endPhrases: [String]? = nil
+        /// Gemini 4 Live's thinking level, as the phone's calls use it.
+        /// Nil is its fast mode (and an older iPhone's).
+        var thinking: GeminiLiveProtocol.ThinkingLevel? = nil
     }
 
     /// One call's grant to run web_search and recall_memory, and with the

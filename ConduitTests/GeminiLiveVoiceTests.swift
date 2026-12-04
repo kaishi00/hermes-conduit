@@ -32,7 +32,7 @@ final class FakeGeminiLiveTokens: GeminiLiveTokenProviding {
             token: "tok-\(issued)",
             expiresAt: nil,
             newSessionExpiresAt: nil,
-            model: "gemini-3.8-live",
+            model: "gemini-4-live",
             webSocketURL: URL(string: "wss://generativelanguage.googleapis.com/ws/live")!
         )
     }
@@ -133,6 +133,7 @@ final class FakeGeminiLiveSessionControl: GeminiLiveSessionControlling {
     var isReady = false
     var connectionGeneration = 0
     var transcribesWholeUtterances = false
+    var connectionThinks: Bool?
     private(set) var started = 0
     private(set) var stopped = 0
     private(set) var sent: [[String: Any]] = []
@@ -257,7 +258,7 @@ extension HermesVoiceGatewayTimeoutTests {
         // A first connection opts in to resumption without a handle.
         let fresh = GeminiLiveProtocol.setupMessage(systemInstruction: "", functions: [], resumptionHandle: nil)["setup"] as? [String: Any]
         XCTAssertEqual((fresh?["sessionResumption"] as? [String: Any])?.isEmpty, true)
-        XCTAssertEqual(fresh?["model"] as? String, GeminiLiveProtocol.model)
+        XCTAssertEqual(fresh?["model"] as? String, "models/gemini-4-live")
     }
 
     func testGeminiLiveToolResponseCarriesSchedulingInsideTheResponse() {
@@ -438,13 +439,15 @@ extension HermesVoiceGatewayTimeoutTests {
 extension VoiceConversationControllerTests {
     private func makeGeminiSession(
         tokens: FakeGeminiLiveTokens,
-        upgradeRefusal: GeminiLiveServerClose? = nil
+        upgradeRefusal: GeminiLiveServerClose? = nil,
+        thinking: GeminiLiveProtocol.ThinkingLevel? = nil
     ) -> (GeminiLiveSession, () -> [FakeGeminiLiveSocket]) {
         var sockets: [FakeGeminiLiveSocket] = []
         let session = GeminiLiveSession(
             tokens: tokens,
             systemInstruction: "test",
             functions: GeminiLiveToolBridge.functionDeclarations,
+            thinking: thinking,
             openSocket: { request in
                 let socket = FakeGeminiLiveSocket(url: request.url!)
                 socket.upgradeRefusal = upgradeRefusal
@@ -454,6 +457,100 @@ extension VoiceConversationControllerTests {
             reconnectDelay: { _ in }
         )
         return (session, { sockets })
+    }
+
+    func testGeminiLiveThinkingSetupAsksForTheLevelAndMakesEveryCallNonBlocking() throws {
+        let setup = try XCTUnwrap(GeminiLiveProtocol.setupMessage(
+            model: "gemini-4-live",
+            systemInstruction: "",
+            functions: GeminiLiveToolBridge.functionDeclarations,
+            thinking: .high,
+            resumptionHandle: nil
+        )["setup"] as? [String: Any])
+        let config = try XCTUnwrap(setup["generationConfig"] as? [String: Any])
+        XCTAssertEqual((config["thinkingConfig"] as? [String: Any])?["thinkingLevel"] as? String, "HIGH")
+        let declarations = try XCTUnwrap(((setup["tools"] as? [[String: Any]])?.first)?["functionDeclarations"] as? [[String: Any]])
+        XCTAssertFalse(declarations.isEmpty)
+        XCTAssertEqual(Set(declarations.map { $0["behavior"] as? String }), ["NON_BLOCKING"], "thinking refuses BLOCKING calls")
+
+        // Fast mode (no level) sends no thinking config and keeps BLOCKING calls.
+        let fast = try XCTUnwrap(GeminiLiveProtocol.setupMessage(systemInstruction: "", functions: GeminiLiveToolBridge.functionDeclarations, resumptionHandle: nil)["setup"] as? [String: Any])
+        XCTAssertNil((fast["generationConfig"] as? [String: Any])?["thinkingConfig"])
+        let fastBehaviors = (((fast["tools"] as? [[String: Any]])?.first)?["functionDeclarations"] as? [[String: Any]])?.compactMap { $0["behavior"] as? String }
+        XCTAssertTrue(fastBehaviors?.contains("BLOCKING") == true)
+    }
+
+    func testGeminiLiveDecodesInteractionStatusBeforeTurnComplete() throws {
+        let frame: [String: Any] = ["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]]
+        let data = try JSONSerialization.data(withJSONObject: frame)
+        XCTAssertEqual(GeminiLiveProtocol.decode(data), [.interactionIdle(false), .turnComplete])
+        let idle = try JSONSerialization.data(withJSONObject: ["serverContent": ["interactionStatus": "IDLE"]])
+        XCTAssertEqual(GeminiLiveProtocol.decode(idle), [.interactionIdle(true)])
+    }
+
+    func testGeminiLiveThinkingSessionPausesTheReplyUntilTheModelIsIdle() async throws {
+        let (session, sockets) = makeGeminiSession(tokens: FakeGeminiLiveTokens(), thinking: .low)
+        var heard: [GeminiLiveProtocol.ServerEvent] = []
+        session.onEvent = { heard.append($0) }
+        session.start()
+        await settle()
+        let socket = try XCTUnwrap(sockets().first)
+        let setup = socket.sent.first?["setup"] as? [String: Any]
+        XCTAssertEqual(((setup?["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: Any])?["thinkingLevel"] as? String, "LOW")
+        socket.deliver(["setupComplete": [String: Any]()])
+        await settle()
+
+        // A filler while the model works ends what it said, not its turn.
+        socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        await settle()
+        XCTAssertEqual(heard, [.setupComplete, .interactionIdle(false), .replyPaused])
+
+        // Its tool answers go without scheduling, which thinking refuses.
+        session.send(.toolResponse(id: "c1", name: "recall_memory", result: ["result": "x"], scheduling: .whenIdle))
+        await settle()
+        let response = ((socket.sent.last?["toolResponse"] as? [String: Any])?["functionResponses"] as? [[String: Any]])?.first
+        XCTAssertEqual(response?["id"] as? String, "c1")
+        XCTAssertNil(response?["scheduling"])
+        XCTAssertNil((response?["response"] as? [String: Any])?["scheduling"])
+
+        // IDLE ends the turn.
+        socket.deliver(["serverContent": ["interactionStatus": "IDLE"]])
+        await settle()
+        XCTAssertEqual(heard, [.setupComplete, .interactionIdle(false), .replyPaused, .interactionIdle(true), .turnComplete])
+
+        // A turn that ends while idle is an ordinary turnComplete.
+        socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IDLE"]])
+        await settle()
+        XCTAssertEqual(heard.last, .turnComplete)
+        XCTAssertEqual(heard.filter { $0 == .replyPaused }.count, 1)
+        session.stop()
+    }
+
+    func testGeminiLiveThinkingOnlyGoesToModelsThatTakeIt() {
+        XCTAssertTrue(GeminiLiveProtocol.modelThinks("models/gemini-4-live"))
+        XCTAssertTrue(GeminiLiveProtocol.modelThinks("gemini-5-live"))
+        XCTAssertFalse(GeminiLiveProtocol.modelThinks("models/gemini-3.8-live"))
+        XCTAssertFalse(GeminiLiveProtocol.modelThinks("gemini-2.5-flash-native-audio"))
+    }
+
+    func testGeminiLiveFastModeSessionKeepsSchedulingAndTurnComplete() async throws {
+        let (session, sockets) = makeGeminiSession(tokens: FakeGeminiLiveTokens())
+        var heard: [GeminiLiveProtocol.ServerEvent] = []
+        session.onEvent = { heard.append($0) }
+        session.start()
+        await settle()
+        let socket = try XCTUnwrap(sockets().first)
+        socket.deliver(["setupComplete": [String: Any]()])
+        await settle()
+        // A status a fast session gets is ignored: its turnComplete ends the turn.
+        socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        await settle()
+        XCTAssertEqual(heard.last, .turnComplete)
+        session.send(.toolResponse(id: "c1", name: "recall_memory", result: ["result": "x"], scheduling: .whenIdle))
+        await settle()
+        let response = ((socket.sent.last?["toolResponse"] as? [String: Any])?["functionResponses"] as? [[String: Any]])?.first
+        XCTAssertEqual(response?["scheduling"] as? String, "WHEN_IDLE")
+        session.stop()
     }
 
     func testGeminiLiveSessionSendsSetupWithAFreshTokenAndStreamsOnlyWhenReady() async throws {
@@ -1194,6 +1291,7 @@ extension VoiceConversationControllerTests {
         headsetMute: HeadsetMicrophoneMute? = nil,
         notificationCenter: NotificationCenter = NotificationCenter(),
         holdsJobCalls: Bool = true,
+        tools: GeminiLiveToolBridge? = nil,
         clock: @escaping () -> Date
     ) -> (GeminiLiveConversationController, FakeGeminiLiveSessionControl, FakeGeminiLiveInput, FakeGeminiLiveOutput, VoiceBackgroundJobSupervisor) {
         let tokens = providedTokens ?? FakeGeminiLiveTokens()
@@ -1204,7 +1302,7 @@ extension VoiceConversationControllerTests {
         let controller = GeminiLiveConversationController(
             makeSession: { session },
             availability: { try await tokens.availability() },
-            tools: GeminiLiveToolBridge(supervisor: supervisor, webSearch: webSearch, holdsJobCalls: holdsJobCalls),
+            tools: tools ?? GeminiLiveToolBridge(supervisor: supervisor, webSearch: webSearch, holdsJobCalls: holdsJobCalls),
             input: input,
             output: output,
             now: clock,
@@ -1215,6 +1313,55 @@ extension VoiceConversationControllerTests {
             notificationCenter: notificationCenter
         )
         return (controller, session, input, output, supervisor)
+    }
+
+    func testGeminiLiveBridgeFollowsWhetherTheConnectionThinks() async {
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        // Set up for a thinking model, as a Thinking level asks for.
+        let bridge = GeminiLiveToolBridge(supervisor: supervisor, holdsJobCalls: false)
+        let (controller, session, _, _, _) = makeGeminiController(tools: bridge, clock: { Date(timeIntervalSince1970: 1_000) })
+        await controller.start()
+        // The host named an older model, which connected without thinking:
+        // its job calls stay open, as fast mode needs.
+        session.connectionThinks = false
+        session.becomeReady()
+        XCTAssertTrue(bridge.holdsJobCalls)
+        session.connectionThinks = true
+        session.becomeReady()
+        XCTAssertFalse(bridge.holdsJobCalls)
+        controller.stop()
+    }
+
+    func testGeminiThinkingPausedReplyHoldsUpdatesUntilTheTurnEnds() async {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _, _) = makeGeminiController(clock: { clock })
+        await controller.start()
+        session.becomeReady()
+        XCTAssertTrue(controller.isConversationIdle)
+
+        // The model said "let me check" and keeps working.
+        session.onEvent?(.replyPaused)
+        clock += 60
+        XCTAssertFalse(controller.isConversationIdle, "nothing queued interrupts its background work")
+
+        session.onEvent?(.turnComplete)
+        clock += 60
+        XCTAssertTrue(controller.isConversationIdle)
+
+        // A dropped connection takes the work with it.
+        session.onEvent?(.replyPaused)
+        session.onConnectionReplaced?()
+        clock += 60
+        XCTAssertTrue(controller.isConversationIdle)
+
+        // A silent thinking start, before any output, holds them too.
+        session.onEvent?(.interactionIdle(false))
+        clock += 60
+        XCTAssertFalse(controller.isConversationIdle)
+        session.onEvent?(.interactionIdle(true))
+        clock += 60
+        XCTAssertTrue(controller.isConversationIdle)
+        controller.stop()
     }
 
     func testLiveCallSpeakerMuteSilencesTheOutputAndHoldsItsNewsUntilUnmuted() async {

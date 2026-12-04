@@ -59859,6 +59859,88 @@
         }
       }
     },
+    "Gemini Live thinking" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini Live-Denken"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Razonamiento de Gemini Live"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réflexion de Gemini Live"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berpikir Gemini Live"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ragionamento di Gemini Live"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini Live の思考"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini Live 생각"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Myślenie Gemini Live"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raciocínio do Gemini Live"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Размышления Gemini Live"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini Live düşünme"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini Live 思考"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini Live 思考"
+          }
+        }
+      }
+    },
     "GPT-Live" : {
       "localizations" : {
         "de" : {
@@ -203943,6 +204025,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "列表"
+          }
+        }
+      }
+    },
+    "Where Do it opens for a card from no chat, such as one from your calendar, and for one from a messaging app's chat or a chat quiet for three days: a new chat, or a bot's Bot Chat. The widget's Do it goes there too. Long-press Do it to pick another for one card, its own chat included." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wo „Erledigen“ eine Karte öffnet, die aus keinem Chat kam, etwa eine aus deinem Kalender, und eine aus dem Chat einer Messaging-App oder einem Chat, der seit drei Tagen ruht: ein neuer Chat oder der Bot-Chat eines Bots. „Erledigen“ im Widget geht auch dorthin. Halte „Erledigen“ gedrückt, um für eine Karte etwas anderes zu wählen, auch ihren eigenen Chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dónde se abre Hacerlo para una tarjeta que no vino de ningún chat, como una de tu calendario, y para una del chat de una app de mensajería o de un chat sin actividad desde hace tres días: un chat nuevo o el chat de bot de un bot. Hacerlo en el widget también va allí. Mantén pulsado Hacerlo para elegir otro para una tarjeta, incluido su propio chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Où « S'en occuper » s'ouvre pour une carte qui ne vient d'aucune discussion, comme une carte de votre calendrier, et pour une carte venant d'une discussion d'une app de messagerie ou d'une discussion calme depuis trois jours : une nouvelle discussion ou la discussion de bot d'un bot. « S'en occuper » dans le widget y va aussi. Appuyez longuement sur « S'en occuper » pour en choisir un autre pour une carte, sa propre discussion comprise."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tempat Kerjakan dibuka untuk kartu yang tidak berasal dari chat mana pun, misalnya dari kalender Anda, dan untuk kartu dari chat aplikasi perpesanan atau chat yang sepi selama tiga hari: chat baru, atau Obrolan Bot milik sebuah bot. Kerjakan di widget juga ke sana. Tekan lama Kerjakan untuk memilih yang lain bagi satu kartu, termasuk chat asalnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dove si apre Fallo per una scheda che non viene da nessuna chat, come una dal tuo calendario, e per una da una chat di un'app di messaggistica o da una chat ferma da tre giorni: una nuova chat o la chat di un bot. Anche Fallo nel widget va lì. Tieni premuto Fallo per sceglierne un'altra per una scheda, compresa la sua chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カレンダーからのカードなど、どのチャットからでもないカードと、メッセージアプリのチャットや3日間動きのないチャットからのカードで「実行」を開く場所：新しいチャット、またはボットのボットチャット。ウィジェットの「実行」もそこに送られます。カード1枚だけ別の場所（元のチャットも含む）にするには「実行」を長押しします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "캘린더에서 온 카드처럼 어떤 채팅에서도 오지 않은 카드와, 메시징 앱의 채팅이나 3일 동안 조용한 채팅에서 온 카드에서 실행을 열 곳: 새 채팅 또는 봇의 봇 채팅. 위젯의 실행도 그곳으로 갑니다. 카드 하나만 다른 곳(원래 채팅 포함)을 고르려면 실행을 길게 누르세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdzie „Zrób to” otwiera kartę, która nie pochodzi z żadnego czatu, na przykład z kalendarza, oraz kartę z czatu komunikatora albo z czatu, który milczy od trzech dni: nowy czat albo czat z botem. „Zrób to” w widżecie też tam trafia. Przytrzymaj „Zrób to”, aby wybrać coś innego dla jednej karty, także jej własny czat."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onde Fazer abre para um card que não veio de nenhuma conversa, como um do seu calendário, e para um que veio da conversa de um app de mensagens ou de uma conversa parada há três dias: uma nova conversa ou o Chat de Bot de um bot. O Fazer do widget também vai para lá. Toque e segure Fazer para escolher outro para um card, inclusive a conversa de onde ele veio."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Где открывается «Сделать» для карточки, которая пришла не из чата, например из календаря, и для карточки из чата мессенджера или чата, молчащего три дня: новый чат или чат с ботом. «Сделать» в виджете тоже отправляет туда. Нажмите и удерживайте «Сделать», чтобы выбрать другое для одной карточки, в том числе её собственный чат."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takviminizden gelen gibi hiçbir sohbetten gelmeyen bir kartta ve bir mesajlaşma uygulamasının sohbetinden ya da üç gündür sessiz bir sohbetten gelen kartta Yap'ın açılacağı yer: yeni bir sohbet ya da bir botun Bot Sohbeti. Widget'taki Yap da oraya gider. Tek bir kart için kendi sohbeti dahil başka birini seçmek üzere Yap'a uzun basın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不是来自任何聊天的卡片（例如来自日历的），以及来自消息应用聊天或三天没有动静的聊天的卡片上，“去做”打开的位置：新聊天，或某个机器人的 Bot Chat。小组件的“去做”也会发到那里。长按“去做”可为单张卡片另选，包括它原来的聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不是來自任何聊天的卡片（例如來自行事曆的），以及來自訊息 App 聊天或三天沒有動靜的聊天的卡片上，「去做」打開的位置：新聊天，或某個機器人的機器人聊天。小工具的「去做」也會傳到那裡。長按「去做」可為單張卡片另選，包括它原來的聊天。"
           }
         }
       }

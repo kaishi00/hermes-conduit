@@ -223,16 +223,21 @@ extension AppState {
               let runtime = runtime(for: id) else { return .notInPlace }
         // What the card may do and where it goes, as its own Pulse reads it.
         let farDefault = profileAppearanceStore.loadDefaultName(dashboardID: id)
-        let (allowed, hasChat, bot, profile) = act(onRuntime: runtime) {
+        let (allowed, hasChat, bot, profile, homeProfile, message) = act(onRuntime: runtime) {
             (
                 words != nil ? canAskFromPulseCard(card) : canActOnPulseCard(card),
-                pulseCardHasChat(card),
+                pulseDoItOpensOwnChat(card, in: picked),
                 pulseDoItBot(for: card, in: picked),
-                notificationProfileID(card.profile.isEmpty ? pulseHomeProfile : card.profile, defaultName: farDefault)
+                notificationProfileID(card.profile.isEmpty ? pulseHomeProfile : card.profile, defaultName: farDefault),
+                notificationProfileID(pulseHomeProfile, defaultName: farDefault),
+                pulseDoItMessage(card, words: words, in: picked)
             )
         }
         guard allowed else { return .failed(nil) }
         var chat: PulseActedChat?
+        // A new chat in place of the card's own chat (issue 3827): in Pulse's
+        // profile, as for a card from no chat, and acted says so.
+        let pastOwn = !hasChat && act(onRuntime: runtime) { pulseCardHasChat(card) }
         if hasChat {
             let reveal = card.messageID.map { ArtifactReveal(messageID: $0, opening: card.chatID) }
             pendingArtifactReveal = reveal
@@ -273,7 +278,7 @@ extension AppState {
         } else {
             // A card from no chat: a new chat in that dashboard's Pulse
             // profile, made and opened there.
-            switch await startFarPulseNewChat(profile: profile ?? "default", in: id) {
+            switch await startFarPulseNewChat(profile: (pastOwn ? homeProfile : profile) ?? "default", in: id) {
             case .notInPlace: return .notInPlace
             case .failed(let said): return .failed(said)
             case .started: break
@@ -287,8 +292,8 @@ extension AppState {
            !act(onRuntime: runtime, { chatOwnSessionIDs(for: shown) }).contains(card.chatID) {
             return .failed(nil)
         }
-        prefillComposer(words ?? card.actionMessage)
-        return .opened(PulseDoItOpened(chat: chat))
+        prefillComposer(message)
+        return .opened(PulseDoItOpened(chat: chat, newChat: pastOwn && bot == nil))
     }
 
     /// Whether a step tapped on `dashboard`'s Pulse (`pulseDashboardID` at
