@@ -613,7 +613,9 @@ extension AppState {
             // Beside the sync, not ahead of it: the saved chat's resume goes
             // out on the bots on hand or kept from this dashboard's last
             // read, and the list's own pick waits for these (a slow host
-            // answers the profile list in over a second).
+            // answers the profile list in over a second). The sync starts
+            // the read: at once with no chat to open ahead of the list,
+            // otherwise once that chat has opened (ConnectionBotsRead).
             let botEvidence = ConnectionBotsRead { [weak self] in
                 guard let self else { return }
                 async let profilesLoad: Void = self.loadChatResumeProfiles()
@@ -1656,7 +1658,8 @@ extension AppState {
             // the chat list's read goes out at once, and the list's own pick
             // waits for the bots. Before, every return to the app after the
             // socket had gone waited a round trip for the bots, then another
-            // for the list.
+            // for the list. The sync starts the read, after the open chat
+            // when one goes out ahead of the list (ConnectionBotsRead).
             let botEvidence = ConnectionBotsRead { [weak self] in
                 guard let self else { return }
                 async let profilesLoad: Void = self.loadChatResumeProfiles()

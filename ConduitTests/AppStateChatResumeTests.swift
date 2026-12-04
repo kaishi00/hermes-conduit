@@ -7238,6 +7238,64 @@ final class AppStateChatResumeTests: XCTestCase {
         await reconnecting.value
     }
 
+    /// Under Jump to latest activity the bots wait for the newest chats'
+    /// short read too: the chat it picks opens first, then the bots go out.
+    func testAReconnectAsksForItsBotsOnceTheNewestChatHasOpened() async {
+        let catalogGate = ControlledSuspension()
+        let newer = session("newer")
+        var order: [String] = []
+        var operations = savedChatFirstOperations(
+            catalog: [newer, session("older")],
+            gate: catalogGate,
+            catalogLoads: { order.append("list") },
+            opened: { order.append("chat \($0)") },
+            newest: [newer, session("older")]
+        )
+        operations.mintTicket = { _ in "refreshed-ticket" }
+        operations.loadBotRoster = { order.append("bots") }
+        let harness = makeHarness(lifecycleOperations: operations)
+        harness.appState.setChatResumeBehavior(.latestActivity)
+        harness.appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "saved-ticket")
+        harness.appState.botRoster = [rosterBot("atlas", canonicalID: "stored-atlas")]
+        let reconnecting = Task { @MainActor in
+            await harness.appState.reconnectForRetry(purpose: .automaticReturn)
+        }
+        await catalogGate.waitUntilSuspended()
+        for _ in 0..<2000 where !order.contains("bots") { await Task.yield() }
+        XCTAssertEqual(order, ["list", "chat \(newer.id)", "bots"], "while the list is still out")
+        catalogGate.resume()
+        await reconnecting.value
+
+        XCTAssertEqual(order, ["list", "chat \(newer.id)", "bots"], "each once")
+    }
+
+    /// A short read that fails picks no chat: the bots go out then, beside
+    /// the list, rather than waiting for it.
+    func testAReconnectAsksForItsBotsBesideTheListWhenTheNewestChatsPickNone() async {
+        let catalogGate = ControlledSuspension()
+        var order: [String] = []
+        var operations = savedChatFirstOperations(
+            catalog: [session("other")],
+            gate: catalogGate,
+            catalogLoads: { order.append("list") },
+            opened: { _ in }
+        )
+        operations.mintTicket = { _ in "refreshed-ticket" }
+        operations.loadBotRoster = { order.append("bots") }
+        let harness = makeHarness(lifecycleOperations: operations)
+        harness.appState.setChatResumeBehavior(.latestActivity)
+        harness.appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "saved-ticket")
+        harness.appState.botRoster = [rosterBot("atlas", canonicalID: "stored-atlas")]
+        let reconnecting = Task { @MainActor in
+            await harness.appState.reconnectForRetry(purpose: .automaticReturn)
+        }
+        await catalogGate.waitUntilSuspended()
+        for _ in 0..<2000 where !order.contains("bots") { await Task.yield() }
+        XCTAssertEqual(Set(order), ["list", "bots"], "both out while the list is still gated")
+        catalogGate.resume()
+        await reconnecting.value
+    }
+
     /// The open chat's resume that fails beside the list isn't asked a
     /// second time once the list lands: one failure, as when the list's
     /// own resume failed, and the connection's retry asks next.
