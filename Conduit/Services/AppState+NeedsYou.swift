@@ -544,7 +544,7 @@ extension AppState {
               let primaryID = item.sessionIDs.first(where: { !$0.isEmpty }) else { return false }
         let secondaryID = item.sessionIDs.dropFirst().first(where: { !$0.isEmpty }) ?? primaryID
         let unavailable = AppLocalization.string("Couldn't open that chat. Try again.")
-        let reveal: NeedsYouReveal? = item.asked == nil ? NeedsYouReveal(opening: primaryID) : nil
+        let reveal: NeedsYouReveal? = item.revealsCard ? NeedsYouReveal(opening: primaryID) : nil
         switch plan {
         case .botChat(let bot):
             let target = ConduitNotificationTarget(
@@ -552,7 +552,7 @@ extension AppState {
                 sessionId: secondaryID,
                 durableSessionID: primaryID,
                 dashboardID: dashboardID,
-                type: item.asked == nil ? (item.kind == .approval ? "approval.needed" : "input.needed") : nil,
+                type: item.revealsCard ? (item.kind == .approval ? "approval.needed" : "input.needed") : nil,
                 decision: nil
             )
             retainNeedsYouRelayGateway(for: item, on: dashboardID)
@@ -676,7 +676,7 @@ extension AppState {
         // whose kept connection was let go or lacks those reads still switches.
         if let dashboardID = item.dashboardID, dashboardID != activeDashboardID {
             if item.roomID == nil, isOpenChat(item), !openChatOpenFailed {
-                pendingNeedsYouReveal = item.asked != nil ? nil : NeedsYouReveal(opening: activeSessionId)
+                pendingNeedsYouReveal = item.revealsCard ? NeedsYouReveal(opening: activeSessionId) : nil
                 dismissSidebarDrawer()
                 if activeRoomSurface != nil { closeGroupRoom() }
                 clearChatOpenFailure()
@@ -724,8 +724,9 @@ extension AppState {
         // Another profile's chat doesn't open during a call (it says so),
         // so nothing waits to scroll.
         let refused = !isOpen && !profilesMatch(item.profile, activeProfile) && isCallEndingProfileSwitch
-        // A question asked past its turn has no card in its chat to scroll to: the chat just opens.
-        if item.asked != nil {
+        // A question asked past its turn, or a workstream waiting on its own, has no card in its chat to scroll to:
+        // the chat just opens.
+        if !item.revealsCard {
             // Nor does an earlier wait's reveal scroll it to another card,
             // unless this open is refused and that chat still opens.
             if !refused { pendingNeedsYouReveal = nil }

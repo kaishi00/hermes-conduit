@@ -9,7 +9,11 @@
 //  waiting, and the Needs you list. None of them answers anything: each
 //  opens the chat at its card (AppState+NeedsYou). A question Hermes drew no
 //  card for in the chat (the turn ran in another Hermes process) brings its
-//  card with its row, and the chat draws that one (issue 2556).
+//  card with its row, and the chat draws that one (issue 2556). The bot's
+//  workstreams that wait on the user are listed too (notifier 0.230.0), the
+//  same ones its portrait counts as "needs you", so the two never disagree
+//  (Eric, 2026-12-04): each opens the workstream's chat, where its bar and
+//  card answer it.
 //
 
 import Foundation
@@ -19,6 +23,16 @@ struct NeedsYouItem: Identifiable, Equatable {
     enum Kind: String, Equatable {
         case approval
         case question
+        /// A workstream waiting on the user with no approval or question in
+        /// its chat (notifier 0.230.0): cut off, or asking for the screen.
+        case workstream
+    }
+
+    /// Why a workstream waits on its own (`kind` .workstream).
+    enum WorkWait: String, Equatable {
+        case interrupted
+        case screen
+        case needsYou = "needs_you"
     }
 
     /// The plugin's id for this wait: a new wait in the same chat gets a new one.
@@ -54,6 +68,15 @@ struct NeedsYouItem: Identifiable, Equatable {
     /// the chat that asked, as every row does (the list only opens): it's
     /// answered there in a reply, or with a tap on the bot's Work panel.
     var asked: BotWorkCoordination.Item? = nil
+    /// The workstream the wait is in (its ref, notifier 0.230.0): its row
+    /// opens the workstream's chat, whose bar holds its card.
+    var work: String? = nil
+    /// Why a workstream waits on its own; nil for an approval or a question.
+    var workWait: WorkWait? = nil
+
+    /// Whether its chat holds a card to scroll to: not a question asked
+    /// past its turn, nor a workstream waiting on its own (its bar shows it).
+    var revealsCard: Bool { asked == nil && kind != .workstream }
 
     var id: String {
         dashboardID.map { "\($0.uuidString)\u{1F}\(hostKey)" } ?? hostKey
@@ -92,6 +115,9 @@ struct NeedsYouItem: Identifiable, Equatable {
     init?(host: [String: Any], profile: String) {
         guard let waitID = host["id"] as? String, !waitID.isEmpty,
               let kind = (host["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
+        let work = (host["work"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        let workWait = (host["reason"] as? String).flatMap(WorkWait.init(rawValue:))
+        guard kind != .workstream || (work != nil && workWait != nil) else { return nil }
         let ids = (host["session_ids"] as? [String] ?? [])
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -113,6 +139,8 @@ struct NeedsYouItem: Identifiable, Equatable {
                 .flatMap { $0.isEmpty ? nil : $0 },
             card: kind == .question ? PushNotificationService.waitingQuestionCard(from: host) : nil
         )
+        self.work = work
+        self.workWait = kind == .workstream ? workWait : nil
     }
 
     /// A profile's `/waiting` answer as its rows, each carrying the relay
@@ -162,6 +190,12 @@ struct NeedsYouItem: Identifiable, Equatable {
         case .approval: return AppLocalization.string("Approval needed")
         case .question where questions > 1: return AppLocalization.string("\(Int(questions)) questions", table: .chat)
         case .question: return AppLocalization.string("Question")
+        case .workstream:
+            switch workWait {
+            case .interrupted: return AppLocalization.string("Cut off before it finished")
+            case .screen: return AppLocalization.string("Needs you on its screen")
+            case .needsYou, nil: return AppLocalization.string("Needs you")
+            }
         }
     }
 
@@ -171,7 +205,7 @@ struct NeedsYouItem: Identifiable, Equatable {
     var summaryLine: String {
         switch kind {
         case .approval: return ApprovalDisplayText.revealingHidden(HermesApprovalText.description(summary))
-        case .question: return ApprovalDisplayText.revealingHidden(summary)
+        case .question, .workstream: return ApprovalDisplayText.revealingHidden(summary)
         }
     }
 }
