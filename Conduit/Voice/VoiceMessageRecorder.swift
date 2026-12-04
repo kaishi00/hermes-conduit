@@ -11,6 +11,11 @@
 //  dropped connection, a time limit) never stops the recording: the
 //  message goes with the words so far, or none.
 //
+//  A recording held on the chat's big button can be locked (slide up), so
+//  it goes on hands-free once the finger lifts, and a locked one can be
+//  paused: capture stops (the microphone with it) and resumes into the
+//  same file, so the message's length and words are only what was said.
+//
 
 import AVFAudio
 import Foundation
@@ -20,13 +25,23 @@ import os
 final class VoiceMessageRecorder: ObservableObject {
     /// One recorder for the app: the chat's big button starts it and the
     /// composer shows it.
-    static let shared = VoiceMessageRecorder()
+    static let shared: VoiceMessageRecorder = {
+        #if DEBUG
+        // The voice message UI-test fixture records a generated tone, so no
+        // voice is ever captured (VoiceMessageUITestFixture).
+        if VoiceMessageUITestFixture.isEnabled { return VoiceMessageUITestFixture.makeRecorder() }
+        #endif
+        return VoiceMessageRecorder()
+    }()
 
     enum Phase: Equatable {
         case idle
         /// Permission or the microphone is still coming up.
         case starting
         case recording
+        /// Capture stopped for now (a locked recording's Pause); resumes
+        /// into the same message.
+        case paused
         /// Stopped; the last words are on their way.
         case finishing
         /// Ready to preview and send.
@@ -50,6 +65,7 @@ final class VoiceMessageRecorder: ObservableObject {
     /// so only the recording bar redraws for it, not the whole composer.
     @MainActor
     final class Meter: ObservableObject {
+        /// The time recorded so far, pauses left out.
         @Published fileprivate(set) var elapsed: TimeInterval = 0
         /// Recent loudness, 0...1, oldest first.
         @Published fileprivate(set) var levels: [Float] = []
@@ -64,30 +80,74 @@ final class VoiceMessageRecorder: ObservableObject {
     @Published var isSending = false
     /// Recording while the chat's big button is held: letting go sends.
     @Published var isHeld = false
+    /// A held recording slid up to lock: it goes on hands-free, letting go
+    /// sends nothing, and the bar offers Send, Pause/Resume and Cancel.
+    @Published private(set) var isLocked = false
+    /// The take whose send was asked for (a held release, or a locked
+    /// Send) while it stops and its last words settle: a second ask for it
+    /// is turned away, so a message goes once.
+    @Published private(set) var sendRequestedTake: UInt64?
     /// Why the last start failed, for the composer to say.
     @Published var errorMessage: String?
     /// The chat the message is for: it is dropped if another opens.
     private(set) var sessionID: String?
 
     private let audioCoordinator: VoiceAudioSessionCoordinator
+    private let makeSource: @MainActor (VoiceAudioSessionCoordinator) -> any VoiceMessageAudioSource
+    private let authorize: @MainActor () async -> Bool
+    private let makeRecognizer: @MainActor (DictationEngine, [String], () -> HermesVoiceGateway?) async throws -> any DictationRecognizer
+    private let now: () -> Date
     private let sink = VoiceMessageAudioSink()
-    private var engine: AVAudioEngine?
+    private var source: (any VoiceMessageAudioSource)?
     private var lease: VoiceAudioLease?
     private var audioObservers: [NSObjectProtocol] = []
     private var recognizer: (any DictationRecognizer)?
     private var writer: VoiceMessageFileWriter?
     /// The stopped file while its last words settle, before `recording`.
     private var pendingURL: URL?
-    private var startedAt: Date?
+    /// Recorded time before the current stretch (the pauses left out).
+    private var recordedBefore: TimeInterval = 0
+    /// When the current stretch of recording began; nil while paused.
+    private var stretchStartedAt: Date?
     private var ticker: Task<Void, Never>?
     private var settling: Task<Void, Never>?
     private var generation: UInt64 = 0
 
-    init(audioCoordinator: VoiceAudioSessionCoordinator? = nil) {
+    /// `source` makes each recording's audio source (the microphone
+    /// unless a test gives its own); `authorize` asks for the microphone,
+    /// for a source that uses it; `makeRecognizer` makes the words'
+    /// recognizer for the chosen engine.
+    init(
+        audioCoordinator: VoiceAudioSessionCoordinator? = nil,
+        source: (@MainActor (VoiceAudioSessionCoordinator) -> any VoiceMessageAudioSource)? = nil,
+        authorize: (@MainActor () async -> Bool)? = nil,
+        makeRecognizer: (@MainActor (DictationEngine, [String], () -> HermesVoiceGateway?) async throws -> any DictationRecognizer)? = nil,
+        now: @escaping () -> Date = Date.init
+    ) {
         self.audioCoordinator = audioCoordinator ?? .shared
+        self.makeSource = source ?? { coordinator in
+            MicrophoneVoiceMessageSource(reassert: { try coordinator.reassert() })
+        }
+        self.authorize = authorize ?? {
+            if AVAudioApplication.shared.recordPermission == .undetermined {
+                _ = await AVAudioApplication.requestRecordPermission()
+            }
+            return AVAudioApplication.shared.recordPermission == .granted
+        }
+        self.makeRecognizer = makeRecognizer ?? { choice, words, hermesGateway in
+            try await ComposerDictationService.makeRecognizer(choice, words: words, hermesGateway: hermesGateway)
+        }
+        self.now = now
     }
 
     var isActive: Bool { phase != .idle }
+
+    /// Which recording this is: every start and every cancel make a new
+    /// one, so work begun for one never acts on another.
+    var take: UInt64 { generation }
+
+    /// A send was asked for this recording and is still under way.
+    var isSendRequested: Bool { sendRequestedTake == generation && phase != .idle }
 
     /// Starts recording for the chat `sessionID`. `hermesGateway` makes the
     /// connected Hermes' gateway, for the Hermes engine.
@@ -108,16 +168,17 @@ final class VoiceMessageRecorder: ObservableObject {
         meter.elapsed = 0
         recording = nil
 
-        if AVAudioApplication.shared.recordPermission == .undetermined {
-            _ = await AVAudioApplication.requestRecordPermission()
-        }
-        guard self.generation == generation else { return }
-        guard AVAudioApplication.shared.recordPermission == .granted else {
-            fail(AppLocalization.string("Voice messages need microphone access. You can allow it in Settings.", table: .voice))
-            return
+        let source = makeSource(audioCoordinator)
+        if source.usesMicrophone {
+            let granted = await authorize()
+            guard self.generation == generation else { return }
+            guard granted else {
+                fail(AppLocalization.string("Voice messages need microphone access. You can allow it in Settings.", table: .voice))
+                return
+            }
         }
         // Words are a bonus: without a recognizer the audio still goes.
-        let recognizer = try? await ComposerDictationService.makeRecognizer(choice, words: words, hermesGateway: hermesGateway)
+        let recognizer = try? await makeRecognizer(choice, words, hermesGateway)
         guard self.generation == generation else {
             recognizer?.cancel()
             return
@@ -131,10 +192,14 @@ final class VoiceMessageRecorder: ObservableObject {
         let format: AVAudioFormat
         let writer: VoiceMessageFileWriter
         do {
-            lease = try audioCoordinator.acquire(.conversationCapture) { [weak self] in
-                self?.audioWasLost(generation: generation)
+            if source.usesMicrophone {
+                lease = try audioCoordinator.acquire(.conversationCapture) { [weak self] in
+                    self?.audioWasLost(generation: generation)
+                }
             }
-            format = try startAudio()
+            self.source = source
+            let sink = sink
+            format = try source.start { buffer in sink.append(buffer) }
             url = Self.newFileURL()
             writer = try VoiceMessageFileWriter(url: url, format: format)
             observeAudioLoss(generation: generation)
@@ -154,7 +219,61 @@ final class VoiceMessageRecorder: ObservableObject {
         }
         self.writer = writer
         sink.start(writer: writer, recognizer: recognizerInput)
-        startedAt = Date()
+        recordedBefore = 0
+        stretchStartedAt = now()
+        phase = .recording
+        tick(generation: generation)
+    }
+
+    /// The time recorded so far, pauses left out.
+    private func recordedDuration() -> TimeInterval {
+        recordedBefore + (stretchStartedAt.map { max(0, now().timeIntervalSince($0)) } ?? 0)
+    }
+
+    /// The held recording goes on hands-free: letting go of the button no
+    /// longer sends it. Returns whether it locked.
+    @discardableResult
+    func lock() -> Bool {
+        guard isHeld, phase == .starting || phase == .recording else { return false }
+        isHeld = false
+        isLocked = true
+        return true
+    }
+
+    /// Stops capturing (the microphone goes off) until `resume`. The time
+    /// and the words stop where they are.
+    func pause() {
+        guard phase == .recording, !isSendRequested else { return }
+        recordedBefore = recordedDuration()
+        stretchStartedAt = nil
+        meter.elapsed = recordedBefore
+        ticker?.cancel()
+        ticker = nil
+        // A buffer already on its way from the audio thread is dropped too.
+        sink.setPaused(true)
+        source?.pause()
+        phase = .paused
+    }
+
+    /// Captures again into the same message. When the microphone can't
+    /// come back, what was recorded is kept, ready to send, as when it goes
+    /// away mid-recording.
+    func resume() {
+        guard phase == .paused, !isSendRequested else { return }
+        let take = generation
+        do {
+            try source?.resume()
+        } catch {
+            // Only this take: a Cancel and a new start before the task runs
+            // leave the new recording alone.
+            Task { [weak self] in
+                guard let self, self.generation == take else { return }
+                await self.stop()
+            }
+            return
+        }
+        sink.setPaused(false)
+        stretchStartedAt = now()
         phase = .recording
         tick(generation: generation)
     }
@@ -164,10 +283,12 @@ final class VoiceMessageRecorder: ObservableObject {
     /// too short (and is thrown away).
     @discardableResult
     func stop() async -> Recording? {
-        guard phase == .recording else { return recording }
+        guard phase == .recording || phase == .paused else { return recording }
         let generation = generation
+        let duration = recordedDuration()
+        recordedBefore = duration
+        stretchStartedAt = nil
         phase = .finishing
-        let duration = startedAt.map { Date().timeIntervalSince($0) } ?? meter.elapsed
         meter.elapsed = duration
         ticker?.cancel()
         ticker = nil
@@ -219,7 +340,26 @@ final class VoiceMessageRecorder: ObservableObject {
         self.recording = recording
         pendingURL = nil
         phase = .recorded
+        // Stopped with no send on its way (the length cap, the microphone
+        // gone): the preview takes over from the locked controls.
+        if sendRequestedTake != generation { isLocked = false }
         return recording
+    }
+
+    /// Asks to send the recording `take`: false when it is no longer the
+    /// recording, is already being sent, or has nothing to send.
+    func requestSend(take: UInt64) -> Bool {
+        guard take == generation, phase != .idle, sendRequestedTake != take, !isSending else { return false }
+        sendRequestedTake = take
+        return true
+    }
+
+    /// The send asked for `take` is over: sent (and gone), or not, when a
+    /// recording left behind shows its preview and why.
+    func endSendRequest(take: UInt64) {
+        guard sendRequestedTake == take else { return }
+        sendRequestedTake = nil
+        if take == generation, phase == .recorded { isLocked = false }
     }
 
     /// Throws the message away, recorded or not.
@@ -250,12 +390,15 @@ final class VoiceMessageRecorder: ObservableObject {
     private func reset() {
         phase = .idle
         isHeld = false
+        isLocked = false
+        sendRequestedTake = nil
         meter.elapsed = 0
         meter.levels = []
         meter.transcript = ""
         recording = nil
         pendingURL = nil
-        startedAt = nil
+        recordedBefore = 0
+        stretchStartedAt = nil
         sessionID = nil
     }
 
@@ -286,10 +429,10 @@ final class VoiceMessageRecorder: ObservableObject {
         settling?.cancel()
     }
 
-    /// The microphone went away (a phone call, Siri, a route change):
-    /// keep what was recorded, ready to send.
+    /// The microphone went away (a phone call, Siri, a route change),
+    /// recording or paused: keep what was recorded, ready to send.
     private func audioWasLost(generation: UInt64) {
-        guard generation == self.generation, phase == .recording else { return }
+        guard generation == self.generation, phase == .recording || phase == .paused else { return }
         Task { await stop() }
     }
 
@@ -299,8 +442,8 @@ final class VoiceMessageRecorder: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(80))
                 guard let self, !Task.isCancelled, self.generation == generation,
-                      self.phase == .recording, let startedAt = self.startedAt else { return }
-                let elapsed = Date().timeIntervalSince(startedAt)
+                      self.phase == .recording else { return }
+                let elapsed = self.recordedDuration()
                 self.meter.elapsed = elapsed
                 var levels = self.meter.levels
                 levels.append(self.sink.takePeakLevel())
@@ -324,58 +467,21 @@ final class VoiceMessageRecorder: ObservableObject {
                 if AudioSessionInterruption(note) == .began { lost(note) }
             },
             center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil, using: lost),
-            center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil, using: lost),
         ]
-    }
-
-    /// Opens the microphone and returns the format its buffers come in.
-    private func startAudio() throws -> AVAudioFormat {
-        var format: AVAudioFormat?
-        try VoiceAudioEngineRecovery.startFresh(
-            rebuild: { stopAudio() },
-            reassert: { try audioCoordinator.reassert() },
-            start: { format = try startAudioAttempt() }
-        )
-        guard let format else { throw VoiceAudioInputFormatUnavailable() }
-        return format
-    }
-
-    private func startAudioAttempt() throws -> AVAudioFormat {
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let hardwareFormat = input.inputFormat(forBus: 0)
-        let nodeOutputFormat = input.outputFormat(forBus: 0)
-        guard hardwareFormat.sampleRate > 0, hardwareFormat.channelCount > 0,
-              nodeOutputFormat.sampleRate > 0, nodeOutputFormat.channelCount > 0 else {
-            throw VoiceAudioInputFormatUnavailable()
+        // Only its own engine's changes: with no engine, an observer for
+        // any object would hear every engine in the app.
+        if let engine = source?.engine {
+            audioObservers.append(
+                center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil, using: lost)
+            )
         }
-        let tapFormat = VoiceAudioEngineRecovery.tapFormat(
-            nodeOutput: nodeOutputFormat,
-            hardware: hardwareFormat
-        )
-        let sink = sink
-        input.installTap(onBus: 0, bufferSize: 1_024, format: tapFormat) { buffer, _ in
-            sink.append(buffer)
-        }
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            input.removeTap(onBus: 0)
-            engine.stop()
-            throw error
-        }
-        self.engine = engine
-        return tapFormat ?? nodeOutputFormat
     }
 
     private func stopAudio() {
         for observer in audioObservers { NotificationCenter.default.removeObserver(observer) }
         audioObservers = []
-        guard let engine else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        self.engine = nil
+        source?.stop()
+        source = nil
     }
 
     private func releaseAudio() {
@@ -405,6 +511,8 @@ private final class VoiceMessageAudioSink: @unchecked Sendable {
         var recognizer: (any DictationAudioInput)?
         var peak: Float = 0
         var writeFailed = false
+        /// Paused: buffers still arriving are dropped.
+        var isPaused = false
     }
 
     private let state = OSAllocatedUnfairLock<State>(uncheckedState: State())
@@ -415,12 +523,23 @@ private final class VoiceMessageAudioSink: @unchecked Sendable {
             state.recognizer = recognizer
             state.peak = 0
             state.writeFailed = false
+            state.isPaused = false
+        }
+    }
+
+    /// While paused, nothing reaches the file, the recognizer or the
+    /// waveform: a buffer the audio thread had already taken is dropped.
+    func setPaused(_ paused: Bool) {
+        state.withLockUnchecked { state in
+            state.isPaused = paused
+            state.peak = 0
         }
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
         let level = Self.peak(of: buffer)
         state.withLockUnchecked { state in
+            guard !state.isPaused else { return }
             if state.writer?.write(buffer) == false { state.writeFailed = true }
             state.recognizer?.append(buffer)
             state.peak = max(state.peak, level)
@@ -451,6 +570,7 @@ private final class VoiceMessageAudioSink: @unchecked Sendable {
             state.recognizer = nil
             state.writer = nil
             state.peak = 0
+            state.isPaused = false
             return state.writeFailed
         }
     }

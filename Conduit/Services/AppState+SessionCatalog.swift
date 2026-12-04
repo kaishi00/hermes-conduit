@@ -225,6 +225,7 @@ extension AppState {
                     // Up to 25 pages take a while: a read started meanwhile
                     // saw newer rows, so this one must not land after it.
                     if yieldsToNewerReads, readSequence != catalogReadSequence {
+                        noteConnectionStep("Chat list set aside: a newer read started")
                         throw CatalogReadSuperseded()
                     }
                     // Nor does any read write over the cached rows of one
@@ -263,6 +264,7 @@ extension AppState {
                             order: commitOrder
                         ) else {
                             catalogRetryCount += 1
+                            noteConnectionStep("Chat list read again: the kept list changed meanwhile (\(catalogRetryCount) of \(maximumCatalogRetries))")
                             guard catalogRetryCount < maximumCatalogRetries else {
                                 sessionCatalogLog.warning(
                                     "Dashboard catalog mutation retry budget exhausted for \(profile, privacy: .public); using gateway fallback."

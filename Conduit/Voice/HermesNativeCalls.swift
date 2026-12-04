@@ -170,6 +170,8 @@ final class HermesNativeCalls: NSObject {
         /// Telling the relay this phone answered it.
         var settling: Task<HermesRingSettleResult, Never>? = nil
         var answered = false
+        /// When it was answered, so a hang-up says how long after.
+        var answeredAt: Date?
         /// The voice conversation the answer opened is running.
         var voiceStarted = false
         var unanswered: Task<Void, Never>?
@@ -590,6 +592,8 @@ final class HermesNativeCalls: NSObject {
         }
         HermesCallTrace.shared.note("Answered")
         calls[action.callUUID]?.answered = true
+        calls[action.callUUID]?.answeredAt = Date()
+        HermesCallConnectingTone.shared.beginCall()
         // Taken here: a stop for its ring that comes later leaves no missed call.
         noticed(calls[action.callUUID]?.ring?.id)
         calls[action.callUUID]?.unanswered?.cancel()
@@ -626,6 +630,9 @@ final class HermesNativeCalls: NSObject {
         await waitForAudio()
         HermesCallTrace.shared.note(audioActive ? "Call audio ready" : "Call audio not ready, going on", since: audioWait)
         guard calls[id] != nil, !Task.isCancelled else { return }
+        // Opening the chat and its voice can take seconds: the call isn't
+        // silent meanwhile (openVoiceConversation stops it).
+        if audioActive { HermesCallConnectingTone.shared.start() }
         // The Apple Watch rang too and was answered first: the call is there.
         // Declined there first, the answer here still stands: the user
         // picked up on the iPhone.
@@ -740,7 +747,10 @@ final class HermesNativeCalls: NSObject {
         let startBy = ContinuousClock.now + startTimeout
         while calls[id] != nil, !Task.isCancelled {
             if appState.isVoiceInUse {
-                if !started { HermesCallTrace.shared.note("Voice in use", since: voiceWait) }
+                if !started {
+                    HermesCallTrace.shared.note("Voice in use", since: voiceWait)
+                    HermesCallConnectingTone.shared.stop("voice in use")
+                }
                 started = true
                 calls[id]?.voiceStarted = true
                 inAppMuteChanged(id, muted: appState.nativeCallVoiceMuted)
@@ -1011,6 +1021,7 @@ final class HermesNativeCalls: NSObject {
     /// `end`: how it ended when not by `notice` alone (on the Watch).
     private func finish(_ id: UUID, reason: CXCallEndedReason, notice: HermesNativeCallPlan.Notice, end: HermesCallEnd? = nil) {
         guard let call = calls.removeValue(forKey: id) else { return }
+        HermesCallConnectingTone.shared.stop("call ended")
         HermesCallTrace.shared.note("Call ended (\(Self.traceLabel(reason)))")
         call.unanswered?.cancel()
         call.autoAnswer?.cancel()
@@ -1440,6 +1451,21 @@ final class HermesNativeCalls: NSObject {
         }
     }
 
+    /// What a hang-up of an answered call says, timed from the answer: a
+    /// call hung up before its voice started never spoke (a slow chat open
+    /// left it silent, 2026-12-03).
+    nonisolated static func hangUpNote(voiceStarted: Bool) -> String {
+        voiceStarted ? "Hung up" : "Hung up before the call's voice started"
+    }
+
+    /// Whether call audio coming on (late, or back) restarts the connecting
+    /// tone for a call: answered, its voice not started. An answered call
+    /// always has its work running until it ends and leaves `calls`; the
+    /// tone itself stays off once the voice is opening (`voiceOpening`).
+    nonisolated static func audioRestartsConnectingTone(answered: Bool, voiceStarted: Bool) -> Bool {
+        answered && !voiceStarted
+    }
+
     /// The user declined or hung up in CallKit.
     private func end(_ action: CXEndCallAction) {
         if let call = outgoing.removeValue(forKey: action.callUUID) {
@@ -1459,7 +1485,11 @@ final class HermesNativeCalls: NSObject {
             action.fulfill()
             return
         }
-        HermesCallTrace.shared.note(call.answered ? "Hung up" : "Declined")
+        HermesCallConnectingTone.shared.stop("hung up")
+        HermesCallTrace.shared.note(
+            call.answered ? Self.hangUpNote(voiceStarted: call.voiceStarted) : "Declined",
+            since: call.answered ? call.answeredAt : nil
+        )
         call.unanswered?.cancel()
         call.autoAnswer?.cancel()
         call.work?.cancel()
@@ -1619,6 +1649,7 @@ extension HermesNativeCalls: CXProviderDelegate {
     nonisolated func providerDidReset(_ provider: CXProvider) {
         MainActor.assumeIsolated {
             HermesCallTrace.shared.note("CallKit reset")
+            HermesCallConnectingTone.shared.stop("CallKit reset")
             let answered = self.calls.values.filter(\.answered).map(\.target)
             for call in self.calls.values {
                 call.unanswered?.cancel()
@@ -1700,6 +1731,12 @@ extension HermesNativeCalls: CXProviderDelegate {
                 }
             }
             self.audioActive = true
+            // Audio that came on late (after connect's wait) or came back
+            // while the call still opens: the tone resumes until its voice
+            // opens. Once the voice is opening, it never starts again.
+            if self.calls.values.contains(where: { Self.audioRestartsConnectingTone(answered: $0.answered, voiceStarted: $0.voiceStarted) }) {
+                HermesCallConnectingTone.shared.start()
+            }
             self.observeRoute()
             self.resumeAudioWaiters()
             NotificationCenter.default.post(name: .hermesCallAudioActivated, object: nil)
@@ -1709,6 +1746,7 @@ extension HermesNativeCalls: CXProviderDelegate {
 
     nonisolated func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
         MainActor.assumeIsolated {
+            HermesCallConnectingTone.shared.stop("call audio off")
             HermesCallTrace.shared.note("CallKit audio off")
             VoiceAudioSessionCoordinator.shared.nativeCallAudioDeactivated()
             self.audioActive = false

@@ -26,8 +26,20 @@ struct ImageGalleryItem: Identifiable {
     let id: String
     /// The name it is shared and saved under, shown above it.
     let title: String
+    /// A small copy for the viewer's strip and grid (desktop issue 1161),
+    /// from what the phone holds already: never a fetch. Nil, or nil
+    /// returned, shows a symbol until the viewer has the original.
+    let thumbnail: (@MainActor () async -> UIImage?)?
     /// Fetches the original to a file.
     let load: @MainActor () async -> ImageGalleryLoad
+
+    init(id: String, title: String, thumbnail: (@MainActor () async -> UIImage?)? = nil,
+         load: @escaping @MainActor () async -> ImageGalleryLoad) {
+        self.id = id
+        self.title = title
+        self.thumbnail = thumbnail
+        self.load = load
+    }
 
     static func mediaID(path: String) -> String { "path:\(path)" }
     static func webID(_ url: String) -> String { "web:\(url)" }
@@ -142,13 +154,24 @@ enum ImageGallery {
     }
 
     /// Opens `item` among `source`'s pictures, showing `placeholder` (the
-    /// row's own copy) until the original is in.
+    /// row's own copy) until the original is in. `showsGrid` (a mosaic's
+    /// "+N") opens on the grid of every picture, `item` ringed in it.
     @MainActor
     @discardableResult
-    static func open(_ item: ImageGalleryItem, in source: ImageGallerySource?, placeholder: UIImage? = nil) -> Bool {
+    static func open(_ item: ImageGalleryItem, in source: ImageGallerySource?, placeholder: UIImage? = nil,
+                     showsGrid: Bool = false) -> Bool {
         let placed = placing(item, in: source?.items() ?? [])
-        return MediaPreviewPresenter.shared.presentGallery(placed.items, startingAt: placed.index, placeholder: placeholder)
+        return MediaPreviewPresenter.shared.presentGallery(placed.items, startingAt: placed.index, placeholder: placeholder,
+                                                           showsGrid: showsGrid)
     }
+
+    /// Whether the viewer shows its strip of pictures and its grid button:
+    /// only when it pages through more than one.
+    static func showsStrip(count: Int) -> Bool { count > 1 }
+
+    /// What closing the grid does: back to the picture under it, or, when
+    /// the viewer opened on the grid (a "+N"), the viewer closes too.
+    static func closingGridClosesViewer(openedOnGrid: Bool) -> Bool { openedOnGrid }
 
     /// The step a finished drag ends in: whether it closes the viewer.
     /// Past a fifth of the screen, or flung, it closes; back towards the
@@ -206,6 +229,8 @@ final class ImageGalleryViewController: UIViewController {
     private let topShade = CAGradientLayer()
     private let doneButton = UIButton(type: .system)
     private let shareButton = UIButton(type: .system)
+    /// Opens the grid of every picture (desktop issue 1161).
+    private let gridButton = UIButton(type: .system)
     private let titleLabel = UILabel()
     private let counterLabel = UILabel()
     private lazy var dismissPan = UIPanGestureRecognizer(target: self, action: #selector(dismissPanned(_:)))
@@ -219,14 +244,32 @@ final class ImageGalleryViewController: UIViewController {
     private let pages = NSHashTable<ImageGalleryPageController>.weakObjects()
     private var closed = false
     private var chromeHidden = false
+    /// The pictures small along the bottom, the one shown ringed; a tap
+    /// shows it (desktop issue 1161). Only for more than one picture.
+    private lazy var strip = ImageGalleryThumbnails.strip()
+    /// Whether this viewer has a strip; asking `strip` itself would make one.
+    private var hasStrip: Bool { ImageGallery.showsStrip(count: items.count) }
+    private let bottomShade = CAGradientLayer()
+    private let bottomShadeView = UIView()
+    /// The grid of every picture over the viewer, while it shows.
+    private var grid: ImageGalleryGridController?
+    /// The viewer opened on the grid (a mosaic's "+N"): closing the grid
+    /// closes it.
+    private let opensOnGrid: Bool
+    /// Small copies for the strip and the grid, made from what the phone
+    /// holds, never fetched.
+    private lazy var thumbnails = ImageGalleryThumbnails(items: items) { [weak self] index in
+        self?.files[index]?.url
+    }
     /// Called once the viewer has closed (or was never shown).
     var onFinish: (() -> Void)?
 
-    init(items: [ImageGalleryItem], startingAt index: Int, placeholder: UIImage?) {
+    init(items: [ImageGalleryItem], startingAt index: Int, placeholder: UIImage?, opensOnGrid: Bool = false) {
         self.items = items
         self.index = min(max(index, 0), max(items.count - 1, 0))
         self.placeholder = placeholder
         self.placeholderIndex = self.index
+        self.opensOnGrid = opensOnGrid
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -240,9 +283,9 @@ final class ImageGalleryViewController: UIViewController {
 
     override func loadView() {
         let root = ImageGalleryRootView()
-        root.onEscape = { [weak self] in self?.close() }
+        root.onEscape = { [weak self] in self?.escape() }
         root.onPage = { [weak self] step in
-            guard let self, self.items.indices.contains(self.index + step) else { return false }
+            guard let self, self.grid == nil, self.items.indices.contains(self.index + step) else { return false }
             self.go(by: step)
             return true
         }
@@ -269,6 +312,7 @@ final class ImageGalleryViewController: UIViewController {
         pager.setViewControllers([page(at: index)], direction: .forward, animated: false)
 
         setUpTopBar()
+        if ImageGallery.showsStrip(count: items.count) { setUpStrip() }
 
         dismissPan.delegate = self
         // One finger: two are a pinch.
@@ -287,7 +331,16 @@ final class ImageGalleryViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
+        if hasStrip { strip.layoutIfNeeded() }
+        markInStrip(index, animated: false)
+        if opensOnGrid, !openedGrid {
+            openedGrid = true
+            showGrid(animated: false)
+        }
     }
+
+    /// The grid a "+N" opens on was shown once already.
+    private var openedGrid = false
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
@@ -297,6 +350,7 @@ final class ImageGalleryViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         topShade.frame = topBar.bounds
+        bottomShade.frame = bottomShadeView.bounds
     }
 
     /// Removes every copy fetched for the viewer. Safe to call twice.
@@ -305,6 +359,7 @@ final class ImageGalleryViewController: UIViewController {
         closed = true
         loads.values.forEach { $0.cancel() }
         loads.removeAll()
+        thumbnails.cancel()
         for file in files.values { MediaPreviewPresenter.removeDirectory(file.ownedDirectory) }
         files.removeAll()
         onFinish?()
@@ -333,6 +388,15 @@ final class ImageGalleryViewController: UIViewController {
         shareButton.accessibilityLabel = AppLocalization.string("Share")
         shareButton.addTarget(self, action: #selector(shareCurrent), for: .touchUpInside)
 
+        var gridConfiguration = UIButton.Configuration.plain()
+        gridConfiguration.image = UIImage(systemName: "square.grid.2x2")
+        gridConfiguration.baseForegroundColor = .white
+        gridButton.configuration = gridConfiguration
+        gridButton.accessibilityLabel = AppLocalization.string("Show all")
+        gridButton.accessibilityValue = AppLocalization.string("\(items.count) images", table: .chat)
+        gridButton.addTarget(self, action: #selector(gridTapped), for: .touchUpInside)
+        gridButton.isHidden = !ImageGallery.showsStrip(count: items.count)
+
         titleLabel.font = .preferredFont(forTextStyle: .subheadline).withWeight(.semibold)
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.textColor = .white
@@ -350,9 +414,11 @@ final class ImageGalleryViewController: UIViewController {
         titles.translatesAutoresizingMaskIntoConstraints = false
         doneButton.translatesAutoresizingMaskIntoConstraints = false
         shareButton.translatesAutoresizingMaskIntoConstraints = false
-        [doneButton, titles, shareButton].forEach(topBar.addSubview)
+        gridButton.translatesAutoresizingMaskIntoConstraints = false
+        [doneButton, titles, gridButton, shareButton].forEach(topBar.addSubview)
         doneButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         shareButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        gridButton.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let guide = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
@@ -367,6 +433,8 @@ final class ImageGalleryViewController: UIViewController {
             doneButton.centerYAnchor.constraint(equalTo: guide.topAnchor, constant: 26),
             shareButton.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -6),
             shareButton.centerYAnchor.constraint(equalTo: doneButton.centerYAnchor),
+            gridButton.trailingAnchor.constraint(equalTo: shareButton.leadingAnchor),
+            gridButton.centerYAnchor.constraint(equalTo: doneButton.centerYAnchor),
             titles.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
             {
                 let centred = titles.centerYAnchor.constraint(equalTo: doneButton.centerYAnchor)
@@ -374,9 +442,108 @@ final class ImageGalleryViewController: UIViewController {
                 return centred
             }(),
             titles.leadingAnchor.constraint(greaterThanOrEqualTo: doneButton.trailingAnchor, constant: 8),
-            titles.trailingAnchor.constraint(lessThanOrEqualTo: shareButton.leadingAnchor, constant: -8),
+            titles.trailingAnchor.constraint(lessThanOrEqualTo: gridButton.leadingAnchor, constant: -8),
         ])
     }
+
+    private func setUpStrip() {
+        bottomShade.colors = [UIColor.black.withAlphaComponent(0).cgColor, UIColor.black.withAlphaComponent(0.6).cgColor]
+        bottomShadeView.layer.addSublayer(bottomShade)
+        bottomShadeView.isUserInteractionEnabled = false
+        bottomShadeView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bottomShadeView)
+
+        strip.dataSource = self
+        strip.delegate = self
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(strip)
+        let guide = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            strip.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+            strip.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+            strip.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -8),
+            strip.heightAnchor.constraint(equalToConstant: ImageGalleryThumbnails.stripSide + 8),
+            bottomShadeView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottomShadeView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottomShadeView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            bottomShadeView.topAnchor.constraint(equalTo: strip.topAnchor, constant: -24),
+        ])
+    }
+
+    /// Rings the picture shown in the strip and brings it into view.
+    private func markInStrip(_ index: Int, animated: Bool) {
+        guard hasStrip, strip.superview != nil, items.indices.contains(index) else { return }
+        for cell in strip.visibleCells.compactMap({ $0 as? ImageGalleryThumbnailCell }) {
+            cell.isCurrent = cell.index == index
+        }
+        // Before its first layout the strip has nothing to scroll; viewDidAppear does it then.
+        guard strip.bounds.width > 0 else { return }
+        strip.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally,
+                           animated: animated && !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    /// Shows page `target` from the strip or the grid.
+    private func jump(to target: Int) {
+        guard items.indices.contains(target), target != index else { return }
+        currentPage?.resetZoom()
+        pager.setViewControllers([page(at: target)], direction: target > index ? .forward : .reverse, animated: false)
+        showing(target)
+        UIAccessibility.post(notification: .pageScrolled, argument: counterLabel.text)
+    }
+
+    // MARK: Grid
+
+    @objc private func gridTapped() {
+        showGrid(animated: true)
+    }
+
+    private func showGrid(animated: Bool) {
+        guard grid == nil, ImageGallery.showsStrip(count: items.count) else { return }
+        let controller = ImageGalleryGridController(items: items, current: index, thumbnails: thumbnails)
+        controller.onPick = { [weak self] picked in
+            guard let self else { return }
+            self.hideGrid()
+            self.jump(to: picked)
+            self.setChromeHidden(false)
+        }
+        controller.onClose = { [weak self] in self?.closeGrid() }
+        addChild(controller)
+        controller.view.frame = view.bounds
+        controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(controller.view)
+        controller.didMove(toParent: self)
+        grid = controller
+        let still = !animated || UIAccessibility.isReduceMotionEnabled
+        controller.view.alpha = still ? 1 : 0
+        if !still { UIView.animate(withDuration: 0.2) { controller.view.alpha = 1 } }
+        UIAccessibility.post(notification: .screenChanged, argument: controller.view)
+    }
+
+    private func hideGrid() {
+        guard let grid else { return }
+        self.grid = nil
+        grid.willMove(toParent: nil)
+        grid.view.removeFromSuperview()
+        grid.removeFromParent()
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
+
+    /// The grid's Done or Escape: back to the picture, or, opened on the
+    /// grid (a "+N"), the viewer closes.
+    private func closeGrid() {
+        if ImageGallery.closingGridClosesViewer(openedOnGrid: opensOnGrid) {
+            close()
+        } else {
+            hideGrid()
+        }
+    }
+
+    /// Escape and VoiceOver's escape: the grid first, then the viewer.
+    private func escape() {
+        if grid != nil { closeGrid() } else { close() }
+    }
+
+    @objc private func escapeKey() { escape() }
 
     @objc private func toggleChrome() {
         setChromeHidden(!chromeHidden)
@@ -387,8 +554,12 @@ final class ImageGalleryViewController: UIViewController {
         chromeHidden = hidden
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) {
             self.topBar.alpha = hidden ? 0 : 1
+            // A single picture's viewer has no strip: don't make one just to hide it.
+            if self.hasStrip { self.strip.alpha = hidden ? 0 : 1 }
+            self.bottomShadeView.alpha = hidden ? 0 : 1
             self.setNeedsStatusBarAppearanceUpdate()
         }
+        if hasStrip { strip.isUserInteractionEnabled = !hidden }
         setNeedsUpdateOfHomeIndicatorAutoHidden()
     }
 
@@ -411,6 +582,7 @@ final class ImageGalleryViewController: UIViewController {
         // Neighbours once this page's original is in, so a tap doesn't
         // start three large downloads at once.
         if loads[newIndex] == nil { startNeighbours(of: newIndex) }
+        markInStrip(newIndex, animated: true)
         // Copies fetched for pages paged well past go now, so a long list
         // of large photos doesn't fill the phone; one paged back to is
         // fetched again (its decode is kept under its id, so it shows at
@@ -487,6 +659,8 @@ final class ImageGalleryViewController: UIViewController {
             } else if let file = outcome.file {
                 self.files[index] = file
                 self.madePages(index).forEach { $0.show(file: file) }
+                // A picture the strip had no small copy of gets one from it.
+                self.thumbnails.originalArrived(index)
                 if index == self.index { self.shareButton.isEnabled = true }
             } else {
                 let tooLarge: Bool
@@ -552,10 +726,13 @@ final class ImageGalleryViewController: UIViewController {
     // MARK: Keys and VoiceOver
 
     override var keyCommands: [UIKeyCommand]? {
-        let commands = [
+        // Under the grid the arrows move its own focus, not the picture.
+        let paging = grid == nil ? [
             UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(previousKey)),
             UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(nextKey)),
-            UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(close)),
+        ] : []
+        let commands = paging + [
+            UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escapeKey)),
         ]
         commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
         return commands
@@ -614,6 +791,14 @@ extension ImageGalleryViewController: UIPageViewControllerDataSource, UIPageView
 }
 
 extension ImageGalleryViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // The strip and the grid take their own touches: a tap there never
+        // hides the bar, and a drag there never closes the viewer.
+        guard let touched = touch.view else { return true }
+        if let grid, touched.isDescendant(of: grid.view) { return false }
+        return !(hasStrip && strip.superview != nil && touched.isDescendant(of: strip))
+    }
+
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === dismissPan else {
             // A tap on the bar's buttons is theirs; one on its shade or
@@ -640,6 +825,24 @@ extension ImageGalleryViewController: UIGestureRecognizerDelegate {
         // A single tap shows or hides the bar only once it isn't a double tap.
         guard gestureRecognizer !== dismissPan, let tap = other as? UITapGestureRecognizer else { return false }
         return tap.numberOfTapsRequired == 2
+    }
+}
+
+extension ImageGalleryViewController: UICollectionViewDataSource, UICollectionViewDelegate {
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        items.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: ImageGalleryThumbnailCell.reuseID, for: indexPath)
+        if let cell = cell as? ImageGalleryThumbnailCell {
+            thumbnails.configure(cell, at: indexPath.item, current: indexPath.item == index)
+        }
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        jump(to: indexPath.item)
     }
 }
 
