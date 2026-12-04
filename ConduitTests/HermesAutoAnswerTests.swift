@@ -108,6 +108,13 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(HermesNativeCalls.hangUpNote(voiceStarted: false), "Hung up before the call's voice started")
     }
 
+    func testCallAudioRestartsTheToneOnlyWhileAnAnsweredCallOpens() {
+        XCTAssertTrue(HermesNativeCalls.audioRestartsConnectingTone(answered: true, voiceStarted: false),
+                      "Audio late or back while the call opens: the tone resumes")
+        XCTAssertFalse(HermesNativeCalls.audioRestartsConnectingTone(answered: true, voiceStarted: true), "Its voice runs")
+        XCTAssertFalse(HermesNativeCalls.audioRestartsConnectingTone(answered: false, voiceStarted: false), "Still ringing")
+    }
+
     func testTheCallTraceNamesTheVolumeAndMode() {
         XCTAssertEqual(HermesCallAudioRoute.percent(0), "0%")
         XCTAssertEqual(HermesCallAudioRoute.percent(0.4375), "44%")
