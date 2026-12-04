@@ -198,6 +198,20 @@ extension AppState {
     /// Reads the profile's approval mode back after a typed `/approvals`
     /// set it, and the chat takes it.
     func readApprovalModeAfterCommand(client: HermesClient, sessionID: String) async {
+        await readApprovalMode(client: client, sessionID: sessionID, after: "/approvals")
+    }
+
+    /// Reads the profile's approval mode (`config.get approvals.mode`) as a
+    /// chat on the Webapp's session authority resumes, and the chat takes
+    /// it: the authority never puts the mode in a chat's snapshot (the
+    /// dashboard's `session.info` does), so without this read the Model
+    /// sheet showed the YOLO switch and the chip no mark. A Hermes without
+    /// approval modes refuses the read and keeps the YOLO switch.
+    func readApprovalModeAfterResume(client: HermesClient, sessionID: String) async {
+        await readApprovalMode(client: client, sessionID: sessionID, after: "resume")
+    }
+
+    private func readApprovalMode(client: HermesClient, sessionID: String, after reason: String) async {
         let inForce: String?
         do {
             inForce = try await client.approvalMode(sessionID)
@@ -205,11 +219,12 @@ extension AppState {
             // Logged as a failed re-assert is (issue 3850): the chip keeps
             // the mode it showed until the next snapshot.
             sessionYoloLog.error(
-                "Failed to read the approval mode back after /approvals for \(sessionID, privacy: .private(mask: .hash)): \(LogRedaction.message(error), privacy: .public)"
+                "Failed to read the approval mode after \(reason, privacy: .public) for \(sessionID, privacy: .private(mask: .hash)): \(LogRedaction.message(error), privacy: .public)"
             )
             return
         }
-        guard let inForce, client === self.client, activeSessionId == sessionID else { return }
+        guard let inForce, ApprovalMode(rawValue: inForce) != nil,
+              client === self.client, activeSessionId == sessionID else { return }
         adoptApprovalMode(inForce)
     }
 
