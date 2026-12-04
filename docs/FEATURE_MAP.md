@@ -8923,7 +8923,7 @@ text: no Settings caption or doc describes it
 **Desktop app:** has it: Export Chat… in the Chats list's right-click and ⋯ menu, the open chat's header menu and a chat window's menu, saved where the person picks (`desktop/src/main/hostFiles.ts` chatExportPath, `desktop/src/renderer/src/components/ChatList.tsx` onExport, desktop#1072). Copy Session ID and Copy Session Reference in the Chats list's row menu only (`ChatList.tsx`, `sessionRef.ts`, desktop#1195); the header menu doesn't have them yet.
 
 **Code**
-- `Conduit/Services/AppState+ChatExport.swift` (ChatExport.path, ChatExport.filename, exportSession, SessionReference, sessionReference)
+- `Conduit/Services/AppState+ChatExport.swift` (ChatExport.path, ChatExport.filename, exportSession, ChatExport.sessionReference, sessionReference)
 - Menu: `Conduit/Views/SidebarView.swift` (SessionActionMenuItems exportButton, copyMenu)
 - Share sheet: `Conduit/Views/Components/MediaPreviewPresenter.swift` (presentShare(stagedFile:in:))
 - Tests: `ConduitTests/ChatExportTests.swift`
