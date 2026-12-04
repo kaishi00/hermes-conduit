@@ -7382,9 +7382,10 @@ enum MessageNormalizer {
     /// The same prompt as a stored history row's `content` shows it, where a
     /// typed `[image]` line is a picture's stand-in, the text after the last
     /// one is cut (`removingTurnContext(stored:)`, #3781) and trailing
-    /// stand-ins go to attachments (a row with a durable id).
-    static func storedUserText(_ source: String) -> String {
-        splitUserAttachmentReferences(source, messageId: "", rowId: 0, stored: true).content
+    /// stand-ins go to attachments on a row with a durable id. A row
+    /// without one keeps them as text (`durable: false`).
+    static func storedUserText(_ source: String, durable: Bool = true) -> String {
+        splitUserAttachmentReferences(source, messageId: "", rowId: durable ? 0 : nil, stored: true).content
     }
 
     /// A persisted user prompt as its bubble shows it: images (`@image:`

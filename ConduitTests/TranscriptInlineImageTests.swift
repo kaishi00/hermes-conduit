@@ -636,6 +636,11 @@ extension MessageNormalizerTests {
         ], imageScope: imageScope)
         XCTAssertEqual(MessageNormalizer.storedUserText("Look\n[image]\nkeep this"), stored[0].content)
         XCTAssertNotEqual(MessageNormalizer.visibleUserText("Look\n[image]\nkeep this"), stored[0].content)
+        // A row without a durable id keeps its trailing stand-in as text.
+        let undurable = MessageNormalizer.normalizeMessages([
+            .object(["role": .string("user"), "content": .string("Look\n[image]\nkeep this")])
+        ], imageScope: imageScope)
+        XCTAssertEqual(MessageNormalizer.storedUserText("Look\n[image]\nkeep this", durable: false), undurable[0].content)
         // The user's own words outside a stored row keep an [image] line.
         XCTAssertEqual(
             MessageNormalizer.visibleUserText("Explain this:\n[image]\nKeep this sentence."),

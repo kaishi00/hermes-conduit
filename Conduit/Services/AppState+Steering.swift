@@ -374,6 +374,8 @@ extension AppState {
         settleReasoningSegmentIntoTranscript()
         var started = row
         started.timestamp = Self.localTimestamp()
+        // A held row read back with its stored flags starts its turn too.
+        started.queuedTurnStarted = true
         messages.append(started)
         requestChatScrollToLatest()
         cacheMessagePresentation()
