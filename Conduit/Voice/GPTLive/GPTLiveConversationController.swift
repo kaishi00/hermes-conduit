@@ -519,7 +519,7 @@ final class GPTLiveConversationController: ObservableObject {
         webSearch: GeminiLiveWebSearching? = nil,
         memoryLookup: AutomaticMemoryLookup? = nil,
         memoryAllowed: @escaping @MainActor () -> Bool = { false },
-        memoryDebounceSeconds: TimeInterval = 0,
+        memoryDebounceSeconds: TimeInterval = GPTLiveMemoryCoordinator.defaultDebounceSeconds,
         requestPermission: @escaping @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
         now: @escaping () -> Date = Date.init,
         endConversationPhrases: @escaping @MainActor () -> [String] = { [] },

@@ -84,13 +84,18 @@ final class GPTLiveMemoryCoordinator {
     private(set) var lastOutcome: Outcome?
     var lookupInProgress: Bool { lookupTask != nil }
 
+    /// How long a finished turn's words settle before they're looked up, so a
+    /// continuation after a short pause replaces them instead of sending half
+    /// an utterance. The call's controller uses it too.
+    static let defaultDebounceSeconds: TimeInterval = 0.3
+
     init(
         lookup: @escaping Lookup,
         canUseMemory: @escaping Permission,
         deliver: @escaping Delivery,
         now: @escaping Now = { ProcessInfo.processInfo.systemUptime },
         sleep: @escaping Sleep = { seconds in try await Task.sleep(for: .seconds(seconds)) },
-        debounceSeconds: TimeInterval = 0.3,
+        debounceSeconds: TimeInterval = GPTLiveMemoryCoordinator.defaultDebounceSeconds,
         minimumIntervalSeconds: TimeInterval = 3,
         timeoutSeconds: TimeInterval = 1.5,
         maximumRequestsPerMinute: Int = 20,
@@ -306,7 +311,9 @@ final class GPTLiveMemoryCoordinator {
         timeoutTask = nil
         lookupTask = nil
         flight = nil
-        if case .failure = result {
+        // A send the eligibility gate stopped (consent turned off, the bridge
+        // replaced) says nothing about the provider's health: no backoff.
+        if case .failure(let error) = result, !(error is CancellationError) {
             cooldownUntil = max(cooldownUntil, now() + failureCooldownSeconds)
         }
         if !running.retired, expired, isCurrent(running.candidate) {

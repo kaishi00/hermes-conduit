@@ -61,6 +61,10 @@ private final class MemoryLookupProbe {
         answers.removeValue(forKey: number)?.resume(throwing: URLError(.timedOut))
     }
 
+    func cancel(_ number: Int) {
+        answers.removeValue(forKey: number)?.resume(throwing: CancellationError())
+    }
+
     func finish() {
         let remaining = Array(answers.values)
         answers = [:]
@@ -399,6 +403,18 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         await h.advance(20)
         XCTAssertEqual(h.backend.requests.count, 1)
         await h.ask("My current email?")
+        XCTAssertEqual(h.backend.requests.count, 2)
+    }
+
+    func testASendTheEligibilityGateStoppedLeavesNoFailureCooldown() async {
+        let h = MemoryCoordinatorHarness(minimumInterval: 0)
+        defer { h.close() }
+        h.coordinator.begin()
+        await h.ask("My email?")
+        // Consent turned off or the bridge replaced while the send waited: not the provider's failure.
+        h.backend.cancel(0)
+        await h.drain()
+        await h.ask("My current email?", utteranceID: UUID())
         XCTAssertEqual(h.backend.requests.count, 2)
     }
 
