@@ -852,12 +852,6 @@ extension AppState {
         return farBot(named: [open], in: dashboardID)?.name
     }
 
-    /// The profile the open conversation's agent identity draws from: the
-    /// owning bot's profile inside a Bot Chat, else the active workspace
-    /// profile. The working line's glow tint follows this, so a Bot Chat
-    /// breathes in the bot's color, not the workspace's.
-    /// Another combined dashboard's chat open in place: its own bot or
-    /// profile, read on its runtime.
     /// Whose window background the open chat and the sheets over it (Model,
     /// Context) show: its bot's, on its own dashboard for a far chat; nil, the
     /// Everywhere one, in a group room (desktop#1265).
@@ -866,6 +860,12 @@ extension AppState {
         return ConduitBackgroundOwner(dashboard: farChat?.dashboardID ?? activeDashboardID, profile: conversationIdentityProfile)
     }
 
+    /// The profile the open conversation's agent identity draws from: the
+    /// owning bot's profile inside a Bot Chat, else the active workspace
+    /// profile. The working line's glow tint follows this, so a Bot Chat
+    /// breathes in the bot's color, not the workspace's.
+    /// Another combined dashboard's chat open in place: its own bot or
+    /// profile, read on its runtime.
     var conversationIdentityProfile: String {
         guard chatOnScreenIsInScope else {
             let unreachable = farChat.flatMap { farBotChatProfile(in: $0.dashboardID) } ?? composerOwnerProfile

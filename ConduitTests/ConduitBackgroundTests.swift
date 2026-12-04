@@ -206,4 +206,20 @@ extension ProfileModelDefaultsTests {
         XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
     }
+
+    @MainActor
+    func testBackgroundSweepKeepsEveryCopyWhenThePicksCantBeRead() throws {
+        // A pick that won't decode (a newer build's, or a damaged one) may
+        // still name a copy, so nothing is swept until the picks read.
+        let folder = backgroundFolder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copy = folder.appendingPathComponent("picture-21.jpg")
+        try Data([1]).write(to: copy)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: copy.path)
+        let defaults = try backgroundDefaults()
+        defaults.set(Data("not json".utf8), forKey: ConduitBackgroundStore.botsKey)
+        let store = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertEqual(store.everywhere, .glow)
+    }
 }
