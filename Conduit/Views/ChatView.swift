@@ -2954,9 +2954,6 @@ struct SettledAssistantMessageContent: View, Equatable {
                 Text(identity.name)
                     .scaledFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-
-                MessageTimestampLabel(timestamp: message.timestamp)
-
             }
 
             if !message.content.isEmpty {
@@ -3387,6 +3384,13 @@ struct AssistantBubble: View {
                         .padding(.leading, 4)
                         .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenLabel(rate)))
                 }
+                // When it was sent, at the end of the reply where the reading
+                // ends rather than above it, as under your own message
+                // (issue 3855).
+                MessageTimestampLabel(timestamp: message.timestamp)
+                    .lineLimit(1)
+                    .padding(.leading, 4)
+                    .layoutPriority(1)
                 Spacer(minLength: 0)
                 if message.role == .assistant {
                     MessageReactButton(message: message, isPresented: $showsTapback)
@@ -3971,11 +3975,49 @@ enum MessageTimestampFormatter {
             // display-ready timestamp. Keep it visible instead of dropping it.
             return value
         }
-        if Calendar.current.isDateInToday(date) {
-            return date.formatted(date: .omitted, time: .shortened)
-        }
-        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        return displayString(for: date)
     }
+
+    /// When a message was sent (issue 3855): the time today; the day's
+    /// word and the time yesterday, and the day before where the language
+    /// has a word for it ("Anteontem 09:10"); before that the day and month
+    /// in the locale's order ("03/12, 14:32" in Brazil), with the year once
+    /// it isn't this one. The desktop says the same (`sentTime.ts`).
+    static func displayString(for date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        let days = calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: date),
+            to: calendar.startOfDay(for: now)
+        ).day ?? 0
+        if days == 0 { return time }
+        if days == 1 || days == 2, let word = dayWord(for: date) { return "\(word) \(time)" }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        let style = Date.FormatStyle.dateTime.day(.twoDigits).month(.twoDigits).hour().minute()
+        return date.formatted(sameYear ? style : style.year(.twoDigits))
+    }
+
+    /// "Yesterday", "Ontem", "Anteontem": the language's word for the day,
+    /// or nil when it has none (a relative formatter gives back the date).
+    private static func dayWord(for date: Date) -> String? {
+        let word = relativeDayFormatter.string(from: date)
+        return word == plainDayFormatter.string(from: date) ? nil : word
+    }
+
+    private static let relativeDayFormatter: DateFormatter = {
+        let formatter = plainDayFormatter.copy() as! DateFormatter
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
+
+    private static let plainDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        formatter.formattingContext = .beginningOfSentence
+        return formatter
+    }()
 
     /// Whether two rows' times can be the same message's: true when either
     /// doesn't say one, or they're within a couple of seconds (Hermes'
