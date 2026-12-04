@@ -11161,7 +11161,8 @@ keep its own background, or Everywhere, which every bot without one shows.
 **Siblings:** every backdrop (`ConduitBackdrop`: the tab roots, the open chat,
 Settings and its pages, sheets, the copy behind a bar's fade) · the open chat
 (its bot's own: chats, project chats, Bot Chat, a far dashboard's chat on that
-dashboard; a group room shows Everywhere) · a chat in a window of its own on an
+dashboard; a group room shows Everywhere) · the sheets over the open chat (Model,
+Context: the open chat's) · a chat in a window of its own on an
 iPad and the kept chat beside the open one (the chat's bot) · deleting a bot and removing a dashboard (their picks and pictures go) ·
 Profile glow color (a bot left on Glow keeps its glow) · Backdrop drift (a
 picture, solid or gradient doesn't drift) · Settings search (the card) ·
@@ -11172,7 +11173,7 @@ CarPlay (not applicable: their own looks)
 
 **Code**
 - `Conduit/Services/ConduitBackground.swift` (ConduitBackground, ConduitBackgroundReadability, ConduitBackgroundOwner, ConduitBackgroundStore, ConduitBackgroundFill), `Conduit/Views/WindowBackgroundSettings.swift` (the Settings section and its preview)
-- Drawn: `Conduit/Theme.swift` (ConduitBackdrop's `appliedBackground`), `Conduit/Views/V2/V2TopBar.swift` (V2Backdrop, the fade's copy), `Conduit/Views/V2/V2ConversationScreen.swift` (the chat's bot, Everywhere in a room), `Conduit/ConduitApp.swift` (the profile in use as the default owner), `Conduit/Views/V2/V2BesideChatPane.swift` (a chat beside or in its own window: its bot's), `Conduit/Views/TranscriptCellEnvironment.swift` (the owner copied into the rows)
+- Drawn: `Conduit/Theme.swift` (ConduitBackdrop's `appliedBackground`), `Conduit/Views/V2/V2TopBar.swift` (V2Backdrop, the fade's copy), `Conduit/Views/V2/V2ConversationScreen.swift` (the chat's bot, Everywhere in a room), `Conduit/ConduitApp.swift` (the profile in use as the default owner), `Conduit/Views/V2/V2BesideChatPane.swift` (a chat beside or in its own window: its bot's), `Conduit/Services/AppState+OpenChat.swift` (conversationBackgroundOwner) and `Conduit/Views/RootView.swift` (the Model and Context sheets), `Conduit/Views/TranscriptCellEnvironment.swift` (the owner copied into the rows)
 - Forgotten: `Conduit/Services/AppState+BotMode.swift` (deleteBot), `Conduit/Services/AppState+Dashboards.swift` (removeDashboardScopedPresentation)
 - Tests: `ConduitTests/ConduitBackgroundTests.swift`
 

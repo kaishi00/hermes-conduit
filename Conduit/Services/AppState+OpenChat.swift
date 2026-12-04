@@ -858,6 +858,14 @@ extension AppState {
     /// breathes in the bot's color, not the workspace's.
     /// Another combined dashboard's chat open in place: its own bot or
     /// profile, read on its runtime.
+    /// Whose window background the open chat and the sheets over it (Model,
+    /// Context) show: its bot's, on its own dashboard for a far chat; nil, the
+    /// Everywhere one, in a group room (desktop#1265).
+    var conversationBackgroundOwner: ConduitBackgroundOwner? {
+        guard activeRoomSurface == nil else { return nil }
+        return ConduitBackgroundOwner(dashboard: farChat?.dashboardID ?? activeDashboardID, profile: conversationIdentityProfile)
+    }
+
     var conversationIdentityProfile: String {
         guard chatOnScreenIsInScope else {
             let unreachable = farChat.flatMap { farBotChatProfile(in: $0.dashboardID) } ?? composerOwnerProfile

@@ -180,8 +180,29 @@ extension ProfileModelDefaultsTests {
         for url in [old, fresh, other] { try Data([1]).write(to: url) }
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: old.path)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: other.path)
-        _ = ConduitBackgroundStore(defaults: try backgroundDefaults(), folder: folder)
+        // A copy a pick names is kept, however old.
+        let named = folder.appendingPathComponent("picture-13.jpg")
+        try Data([1]).write(to: named)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: named.path)
+        let defaults = try backgroundDefaults()
+        let owner = try XCTUnwrap(ConduitBackgroundOwner(dashboard: UUID(), profile: "atlas"))
+        var everywhere = ConduitBackground()
+        everywhere.kind = .picture
+        everywhere.picture.v = 13
+        var own = ConduitBackground()
+        own.kind = .picture
+        own.picture.v = 14
+        let botCopy = folder.appendingPathComponent("picture-14.jpg")
+        try Data([1]).write(to: botCopy)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: botCopy.path)
+        // The picks are saved through a store over another folder, so its own launch sweep can't touch these.
+        let first = ConduitBackgroundStore(defaults: defaults, folder: backgroundFolder())
+        first.saveEverywhere(everywhere)
+        first.save(own, for: owner)
+        _ = ConduitBackgroundStore(defaults: defaults, folder: folder)
         XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: named.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: botCopy.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
     }

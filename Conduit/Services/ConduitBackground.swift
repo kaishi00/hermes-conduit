@@ -473,6 +473,8 @@ final class ConduitBackgroundStore: ObservableObject {
     @Published private(set) var bots: [String: [String: ConduitBackground]]
 
     private let defaults: UserDefaults
+    /// False when a stored pick couldn't be read at launch: then nothing is swept, since the copies it names would look unnamed.
+    private var picksRead = true
     private let folder: URL
     /// Decoded copies, by version; bounded, since a stored copy is up to 2560 px square (about 25 MB decoded).
     private let images: NSCache<NSNumber, UIImage> = {
@@ -486,9 +488,14 @@ final class ConduitBackgroundStore: ObservableObject {
         self.defaults = defaults
         self.folder = folder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("background", isDirectory: true)
         let decoder = JSONDecoder()
-        everywhere = defaults.data(forKey: Self.everywhereKey).flatMap { try? decoder.decode(ConduitBackground.self, from: $0) } ?? .glow
-        bots = defaults.data(forKey: Self.botsKey).flatMap { try? decoder.decode([String: [String: ConduitBackground]].self, from: $0) } ?? [:]
-        // Copies left by a removal that failed are swept at launch too, not only when Settings opens.
+        let storedEverywhere = defaults.data(forKey: Self.everywhereKey)
+        let storedBots = defaults.data(forKey: Self.botsKey)
+        let readEverywhere = storedEverywhere.flatMap { try? decoder.decode(ConduitBackground.self, from: $0) }
+        let readBots = storedBots.flatMap { try? decoder.decode([String: [String: ConduitBackground]].self, from: $0) }
+        everywhere = readEverywhere ?? .glow
+        bots = readBots ?? [:]
+        // Copies left by a removal that failed are swept at launch too, not only when Settings opens;
+        picksRead = (storedEverywhere == nil || readEverywhere != nil) && (storedBots == nil || readBots != nil)
         sweepPictures()
     }
 
@@ -648,6 +655,7 @@ final class ConduitBackgroundStore: ObservableObject {
     /// removed while its copy couldn't go) once they're a minute old, so a
     /// pick still being saved is left alone.
     private func sweepPictures(now: Date = Date()) {
+        guard picksRead else { return }
         let named = Set([everywhere.picture.v] + bots.values.flatMap { $0.values.map(\.picture.v) }).subtracting([0])
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
         for name in names where name.hasPrefix("picture-") && name.hasSuffix(".jpg") {

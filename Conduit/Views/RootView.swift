@@ -301,6 +301,7 @@ struct MainView: View {
         }
         .sheet(isPresented: $appState.showModelPicker) {
             ModelPickerView()
+                .environment(\.conduitBackgroundOwner, appState.conversationBackgroundOwner)
                 .foldAwareDetents([.medium, .large])
                 .presentationBackground(.clear)
                 .presentationDragIndicator(.visible)
@@ -308,6 +309,7 @@ struct MainView: View {
         }
         .sheet(isPresented: $appState.showContextSheet) {
             ContextSheet()
+                .environment(\.conduitBackgroundOwner, appState.conversationBackgroundOwner)
                 .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)

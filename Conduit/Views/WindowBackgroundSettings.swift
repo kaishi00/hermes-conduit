@@ -84,6 +84,7 @@ struct WindowBackgroundSettingsSection: View {
                     Text("\(botName) has its own background.")
                     Button(AppLocalization.string("Reset")) {
                         Haptics.selection()
+                        pictureRequest += 1
                         store.forget(editingBot)
                     }
                 }
@@ -112,6 +113,7 @@ struct WindowBackgroundSettingsSection: View {
                 Button {
                     Haptics.selection()
                     do {
+                        pictureRequest += 1
                         try store.giveOwn(owner)
                         problem = nil
                     } catch {
@@ -129,6 +131,8 @@ struct WindowBackgroundSettingsSection: View {
     }
 
     private func save(_ next: ConduitBackground) {
+        // A photo still loading loses to any edit made since it was picked.
+        pictureRequest += 1
         if let editingBot { store.save(next, for: editingBot) } else { store.saveEverywhere(next) }
     }
 
