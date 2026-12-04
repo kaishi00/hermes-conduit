@@ -15,6 +15,10 @@ import SwiftUI
 /// stands. One that ended, or that your agents left, can be deleted.
 struct RoomCopyRosterRow: View {
     let copy: RoomCopy
+    /// On Bots Home's list, whose reader keeps the copies' state fresh:
+    /// "Talking now" while its bots work. The drawer's rows read no such
+    /// state, so they never say it.
+    var showsTalking = false
     /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
@@ -23,7 +27,7 @@ struct RoomCopyRosterRow: View {
 
     private var canDelete: Bool { appState.canDelete(copy) }
     /// Its bots talking now, as its portrait says it.
-    private var talking: Bool { copy.state.working && !copy.isOver && appState.isConnected }
+    private var talking: Bool { showsTalking && copy.state.working && !copy.isOver && appState.isConnected }
 
     var body: some View {
         let line = RoomCopyText.line(for: copy)

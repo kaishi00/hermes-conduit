@@ -2320,18 +2320,18 @@ struct BotRosterView: View {
         let searching = BotSearch.isActive(botQuery)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(combinedRooms.before) { tile in
-                CombinedRoomRosterRow(tile: tile)
+                CombinedRoomRosterRow(tile: tile, showsTalking: true)
             }
             ForEach(homeRooms.filter { searching || appState.groupRoomCategory($0.roomID) == nil }) { room in
                 GroupRosterRow(room: room, actions: roomActions(room))
             }
             if hostedGroupsAvailable {
                 ForEach(appState.shownLinkedRoomCopyRows) { copy in
-                    RoomCopyRosterRow(copy: copy)
+                    RoomCopyRosterRow(copy: copy, showsTalking: true)
                 }
             }
             ForEach(combinedRooms.after) { tile in
-                CombinedRoomRosterRow(tile: tile)
+                CombinedRoomRosterRow(tile: tile, showsTalking: true)
             }
             ForEach(appState.shownDesktopGroupChats) { group in
                 DesktopGroupRosterRow(group: group, onRemove: desktopRemoval(group)) {

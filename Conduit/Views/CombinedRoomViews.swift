@@ -112,6 +112,9 @@ struct CombinedRoomPortrait: View {
 /// Another combined dashboard's group chat as a row of the list.
 struct CombinedRoomRosterRow: View {
     let tile: CombinedRoomTile
+    /// On Bots Home's list, whose reader keeps the rooms' talk fresh:
+    /// "Talking now" while its bots talk. The drawer's rows never say it.
+    var showsTalking = false
     /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
@@ -129,12 +132,12 @@ struct CombinedRoomRosterRow: View {
         .buttonStyle(.plain)
         .rosterListRow()
         .accessibilityLabel(Text(verbatim: tile.name))
-        .accessibilityValue(Text(verbatim: CombinedRoomText.value(tile, appState: appState, talking: true)))
+        .accessibilityValue(Text(verbatim: CombinedRoomText.value(tile, appState: appState, talking: showsTalking)))
         .accessibilityHint(Text(AppLocalization.string("Opens this group chat.")))
     }
 
     /// Its bots talking now, as its tile says it.
-    private var talking: Bool { appState.combinedRoomTalking(tile) }
+    private var talking: Bool { showsTalking && appState.combinedRoomTalking(tile) }
 }
 
 /// The room's group picture, else its members' faces, with its dashboard's
