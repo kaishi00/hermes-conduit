@@ -1260,6 +1260,8 @@ struct BotAvatarView: View {
     var playback: AnimatedAvatarPlayback? = nil
     /// The bot's starter face, drawn while it has no picture.
     var face: StarterFace? = nil
+    /// A person's picture stays round; a bot's is the squircle.
+    var round: Bool = false
 
     var body: some View {
         Group {
@@ -1284,7 +1286,7 @@ struct BotAvatarView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(BotFaceShape())
+        .clipShape(round ? AnyShape(Circle()) : AnyShape(BotFaceShape()))
         .accessibilityHidden(true)
     }
 

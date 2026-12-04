@@ -2589,10 +2589,14 @@ struct BotPortraitMotion: ViewModifier {
                 BotFaceShape().strokeBorder(color.opacity(0.35), lineWidth: 2)
                 BotFaceShape()
                     .strokeBorder(
-                        AngularGradient(gradient: Gradient(stops: cometStops), center: .center),
+                        AngularGradient(
+                            gradient: Gradient(stops: cometStops),
+                            center: .center,
+                            startAngle: .degrees(0) + lap,
+                            endAngle: .degrees(360) + lap
+                        ),
                         lineWidth: 3
                     )
-                    .rotationEffect(lap)
                     .shadow(color: color.opacity(0.8), radius: 4)
             }
         } else if isWorking {

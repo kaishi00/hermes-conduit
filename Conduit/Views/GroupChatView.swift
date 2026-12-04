@@ -1256,7 +1256,7 @@ struct GroupMemberOwnerChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            BotAvatarView(name: owner, label: owner, colorString: look?.color, image: look?.image, size: 14)
+            BotAvatarView(name: owner, label: owner, colorString: look?.color, image: look?.image, size: 14, round: true)
             Text(verbatim: owner)
                 .scaledFont(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -1929,7 +1929,7 @@ struct GroupRoomIcon: View {
                         )
                         .overlay {
                             if shown.count > 1 {
-                                Circle().strokeBorder(Color.conduitBackgroundColor, lineWidth: max(1, size * 0.03))
+                                BotFaceShape().strokeBorder(Color.conduitBackgroundColor, lineWidth: max(1, size * 0.03))
                             }
                         }
                         .offset(x: size * spot.x, y: size * spot.y)

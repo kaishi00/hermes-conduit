@@ -4077,8 +4077,10 @@ and preview (see Bots: create and edit) · Duplicate (the copy keeps the
 source's face with the rest of its look) · the ring, glow and room color (see
 Profile glow color) · rooms over Links (the face goes as the bot's picture;
 see Linked Rooms) · Hermes Desktop (not needed: it ignores `face` and draws
-its own initial, on the face's color for a bot made here) · Watch, CarPlay,
-widgets and notifications (not needed: they draw no bot faces) · a person,
+its own initial, on the face's color for a bot made here) · CarPlay and
+notifications (not needed: they draw no bot faces) · the widget and the Watch
+(not needed: they draw a bot's picture or initial in a circle, recorded in Open
+gaps) · a person,
 and another person's agent with no picture (keep the initial: not your bots)
 · the text that describes it (the editor's Face caption, README.md's Bots
 Home line) · the face's outline, a squircle, and the rings and strokes that
@@ -4089,7 +4091,7 @@ follow it (see Rulings; BotFaceShape)
 **Code**
 - `Conduit/Services/StarterFaces.swift` (StarterFace, StarterFaces.set, face(_:), assign, nextFree, storedFace, image(_:color:); StarterFaceView; BotFaceDirectory)
 - Roster: `Conduit/Services/BotModeModels.swift` (BotProfile.starterFace, faceLook, shownColor; BotRosterDecoder.decode assigns), `Conduit/Services/AppState+BotMode.swift` (performBotRosterRefresh and keptBotRoster assign; nextStarterFace; createBot and updateBot write `face`), `Conduit/Services/AppState.swift` (botFaceDirectoryUpdates, otherBotFaceDirectoryUpdates)
-- Drawn: `Conduit/Views/BotEditorSheet.swift` (BotFaceShape, BotAvatarView's face, the editor's faceSection and shownFace), `Conduit/Views/ProfilePickerSheet.swift` (ProfileAvatarView through BotFaceDirectory, its dashboardID), `Conduit/Views/V2/V2TopBar.swift`, `Conduit/Views/V2/V2SessionRow.swift` (V2ProfileBadge.dashboardID), `Conduit/Views/V2/V2ChatsView.swift`, `Conduit/Views/NeedsYouViews.swift` (another combined dashboard's profile), `Conduit/Services/AppStateSupportTypes.swift` (ConversationAgentIdentity's BotFace.starterFace and profile), `Conduit/Services/AppState+OpenChat.swift` (conversationAgentIdentity)
+- Drawn: `Conduit/Views/BotEditorSheet.swift` (BotFaceShape, BotAvatarView's face, the editor's faceSection and shownFace), `Conduit/Views/ChatView.swift` (ConduitAgentMark's ring), `Conduit/Views/GeneratePictureSheet.swift`, `Conduit/Views/BotWorkViews.swift`, `Conduit/Views/BotRosterView.swift`, `Conduit/Views/PeopleSettingsViews.swift` (the person's picture stays round), `Conduit/Views/V2/BotCategoryViews.swift`, `Conduit/Views/V2/V2BotsHome.swift`, `Conduit/Views/GroupChatView.swift`, `Conduit/Views/ProfilePickerSheet.swift` (ProfileAvatarView through BotFaceDirectory, its dashboardID), `Conduit/Views/V2/V2TopBar.swift`, `Conduit/Views/V2/V2SessionRow.swift` (V2ProfileBadge.dashboardID), `Conduit/Views/V2/V2ChatsView.swift`, `Conduit/Views/NeedsYouViews.swift` (another combined dashboard's profile), `Conduit/Services/AppStateSupportTypes.swift` (ConversationAgentIdentity's BotFace.starterFace and profile), `Conduit/Services/AppState+OpenChat.swift` (conversationAgentIdentity)
 - Color: `Conduit/Services/AppState+V2Shell.swift` (botColor, profileGlowTint through shownColor)
 - Rooms over Links: `Conduit/Services/RoomLooks.swift` (shareRoomLooksOnce)
 - Tests: `ConduitTests/StarterFacesTests.swift` (testTheFaceDirectoryLooksUpEachDashboardsBotsByName: each dashboard's looks, exact name first, one case variant folds), `ConduitTests/BotWorkstreamsTests.swift` (testABotsRingTakesItsGlowColorFirst), `ConduitTests/BotModeTests.swift` (the second bot's face color in its Bot Chat)
@@ -4101,7 +4103,7 @@ follow it (see Rulings; BotFaceShape)
 - New Bot writes the face its preview showed, taken when Create is tapped; on another combined dashboard that's the first face its visible bots leave free, as that's all this phone has of them.
 - Duplicate copies the look, its `face` included, as it copies the color and title: the copy looks like its source until a face is picked for it.
 - The twelve are handed out in order, colors far apart for the first few bots; past twelve the parts and colors keep varying (the hue steps by the golden angle).
-- A bot's face, with or without a picture, is a squircle, not a circle: corner radius 28.57% of the side (8 pt on 28 pt), the ratio of the app icon and Conduit for desktop's faces. Its selection or state ring follows the same shape and is drawn inside its frame (`strokeBorder` on `BotFaceShape`), so no clipping parent cuts it. Not a bot's face, so still round: status dots, buttons, a group room's own icon, the voice orb (the user's request, 2026-12-04).
+- A bot's face, with or without a picture, is a squircle, not a circle: corner radius 28.57% of the side (8 pt on 28 pt), the ratio of the app icon and Conduit for desktop's faces. Its selection or state ring follows the same shape and is drawn inside its frame (`strokeBorder` on `BotFaceShape`), so no clipping parent cuts it. Not a bot's face, so still round: status dots, buttons, a group room's own icon and its picture preview, a person's picture (Settings' You in rooms, an owner chip), the voice orb (the user's request, 2026-12-04). A person is not a bot: `BotAvatarView`'s `round` keeps it a circle.
 
 **Open gaps**
 - The widget and Watch still draw a bot's picture or initial in a circle; the map above calls them not needed, as they were not on the request that changed the faces.
