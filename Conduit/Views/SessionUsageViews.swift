@@ -27,18 +27,23 @@ struct SessionUsageSection: View {
                         .foregroundStyle(.secondary)
                 }
             case .loaded(let usage):
-                SettingsMetricRow(label: AppLocalization.string("Input"), value: tokens(usage.input))
-                SettingsMetricRow(label: AppLocalization.string("Output"), value: tokens(usage.output))
-                if usage.cacheRead > 0 {
-                    SettingsMetricRow(label: AppLocalization.string("Cache reads", table: .settings), value: tokens(usage.cacheRead))
+                // Tiles, the cost tinted so it's found at a glance, as the
+                // desktop's Context panel has them (desktop issue 1158).
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
+                    UsageTile(label: AppLocalization.string("Input"), value: tokens(usage.input))
+                    UsageTile(label: AppLocalization.string("Output"), value: tokens(usage.output))
+                    if usage.cacheRead > 0 {
+                        UsageTile(label: AppLocalization.string("Cache reads", table: .settings), value: tokens(usage.cacheRead))
+                    }
+                    UsageTile(
+                        label: usage.costStatus == .estimated
+                            ? AppLocalization.string("Estimated cost", table: .settings)
+                            : AppLocalization.string("Cost", table: .settings),
+                        value: cost(usage),
+                        tinted: true
+                    )
+                    UsageTile(label: AppLocalization.string("API calls", table: .settings), value: count(usage.apiCalls))
                 }
-                SettingsMetricRow(
-                    label: usage.costStatus == .estimated
-                        ? AppLocalization.string("Estimated cost", table: .settings)
-                        : AppLocalization.string("Cost", table: .settings),
-                    value: cost(usage)
-                )
-                SettingsMetricRow(label: AppLocalization.string("API calls", table: .settings), value: count(usage.apiCalls))
                 if usage.compressions > 0 || usage.subagentRuns > 0 {
                     caption(AppLocalization.string("Includes the chat's compressions and the agents it started."))
                 }
@@ -89,6 +94,35 @@ struct SessionUsageSection: View {
     static func money(_ value: Double) -> String {
         let digits = value > 0 && value < 1 ? 2...4 : 2...2
         return value.formatted(.currency(code: "USD").precision(.fractionLength(digits)).locale(AppLocalization.formattingLocale))
+    }
+}
+
+/// One of the chat's numbers as a tile: its name over its value.
+struct UsageTile: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let label: String
+    let value: String
+    var tinted = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: label)
+                .scaledFont(.caption)
+                .foregroundStyle(tinted ? Color.conduitAccent : Color.secondary)
+                .lineLimit(2)
+            Text(verbatim: value)
+                .scaledFont(.subheadline.monospacedDigit().weight(.semibold))
+                .foregroundStyle(tinted ? Color.conduitAccent : Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .topLeading)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(
+            tinted ? Color.conduitAccent.opacity(colorScheme == .dark ? 0.16 : 0.12) : Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
     }
 }
 
