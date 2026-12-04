@@ -8934,8 +8934,10 @@ text: no Settings caption or doc describes it
   Import. The file is named after the chat's title, the same way on both apps.
 - Copy Session Reference writes Hermes' own reference, the one Hermes
   Desktop's composer writes and `session_search` resolves:
-  `@session:`, the profile, a slash and the id, `default` for a row with no profile, the
-  row's own profile under All, and no host part, which Hermes' format can't
+  `@session:`, the profile, a slash and the id Hermes stores the chat under
+  (its stored id over a runtime one, as Copy Session ID copies too); the
+  row's own profile under All, the profile in use for a row naming none, and
+  `default` only for another combined dashboard's row naming none; and no host part, which Hermes' format can't
   hold. The phone puts both copies in a Copy submenu, to keep the long
   touch-and-hold menu short; the desktop lists them flat.
 - The phone offers it in the share sheet (anchored to the screen, so it

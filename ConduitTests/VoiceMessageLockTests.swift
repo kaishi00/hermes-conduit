@@ -100,6 +100,25 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
+    func testAStopQueuedForAnEarlierTakeLeavesTheNextRecordingAlone() async throws {
+        let rig = Rig()
+        await rig.recorder.start(sessionID: "chat-a")
+        rig.feed(seconds: 1)
+
+        // The microphone goes away; its stop is queued, then Cancel and a
+        // new recording come in before it runs.
+        AudioSessionInterruption.began.post()
+        await Task.yield()
+        rig.recorder.cancel()
+        await rig.recorder.start(sessionID: "chat-a")
+        rig.feed(seconds: 1)
+
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(rig.recorder.phase, .recording, "the earlier take's stop doesn't reach the new one")
+        XCTAssertNil(rig.recorder.recording)
+        rig.recorder.cancel()
+    }
+
     func testTheLengthCapCountsRecordedTimeNotPausedTime() async throws {
         let rig = Rig()
         await rig.recorder.start(sessionID: "chat-a")

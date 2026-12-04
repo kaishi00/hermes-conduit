@@ -27,10 +27,12 @@ final class ChatExportTests: XCTestCase {
 
     /// The reference names the row's own profile: the profile in use for a
     /// row on the dashboard on screen, and another combined dashboard's
-    /// row's own profile, `default` when that row names none.
+    /// row's own profile, `default` when that row names none; and the id
+    /// Hermes stores the chat under.
     @MainActor
     func testTheSessionReferenceNamesTheRowsOwnProfile() {
         let appState = AppState(loadSavedConnection: false)
+        appState.activeProfile = "atlas"
         var row = SessionSummary(
             id: "20261204_abc",
             alternateIds: [],
@@ -42,7 +44,12 @@ final class ChatExportTests: XCTestCase {
             isActive: false,
             isArchived: false
         )
-        XCTAssertEqual(appState.sessionReference(row), "@session:\(appState.activeProfile)/20261204_abc")
+        XCTAssertEqual(appState.sessionReference(row), "@session:atlas/20261204_abc", "the profile in use, not default")
+
+        row.storedSessionId = "20261204_stored"
+        XCTAssertEqual(appState.sessionReference(row), "@session:atlas/20261204_stored",
+                       "the id Hermes stores the chat under, not a runtime one")
+        row.storedSessionId = nil
 
         row.combinedDashboardID = UUID()
         row.profile = "writer"

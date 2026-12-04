@@ -47,7 +47,7 @@ extension AppState {
     /// dashboard's own profile.
     func sessionReference(_ session: SessionSummary) -> String {
         let profile = session.combinedDashboardID == nil ? rowProfile(session) : session.profile
-        return ChatExport.sessionReference(sessionID: session.id, profile: profile)
+        return ChatExport.sessionReference(sessionID: session.durableKey, profile: profile)
     }
 
     /// Reads the chat's export from its own dashboard and profile and offers

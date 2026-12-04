@@ -1591,7 +1591,7 @@ struct SessionActionMenuItems: View {
     private var copyMenu: some View {
         Menu {
             Button {
-                copy(session.id)
+                copy(session.durableKey)
             } label: {
                 Label(AppLocalization.string("Copy Session ID", table: .chat), systemImage: "number")
             }
