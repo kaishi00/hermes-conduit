@@ -267,18 +267,6 @@ enum BotCategoryPrompt: Identifiable {
     }
 }
 
-extension View {
-    /// A menu of just a bot's Category, where it has one.
-    @ViewBuilder
-    func botCategoryContextMenu(_ menu: BotCategoryMenu?) -> some View {
-        if let menu {
-            contextMenu { menu }
-        } else {
-            self
-        }
-    }
-}
-
 extension AppState {
     /// A Bots Home bot's status, as its portrait shows it: this
     /// dashboard's from its work and chats, another combined dashboard's

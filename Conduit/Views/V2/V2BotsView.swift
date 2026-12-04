@@ -2,8 +2,9 @@
 //  V2BotsView.swift
 //  Conduit
 //
-//  Bots, Conduit's first tab: the bots as portraits under a plain "Bots"
-//  title with a "+" for a new bot and the Pulse and Artifacts shortcuts
+//  Bots, Conduit's first tab: the bots as portraits or rows under a plain
+//  "Bots" title with the grid / list switch, search, a "+" for a new bot
+//  and the Pulse and Artifacts shortcuts
 //  (the profile picker steps aside here; V2BotsHome.swift). Tapping a bot
 //  opens its persistent chat in this tab; editing stays in BotEditorSheet.
 //
@@ -37,6 +38,8 @@ struct V2BotsView: View {
     @FocusState private var searchFocused: Bool
     /// The magnifier asked for the cursor: given once the field is up.
     @State private var searchFocusPending = false
+    /// The grid or the list (issue 3845), kept on this device.
+    @AppStorage(BotsHomeLayoutChoice.storageKey) private var layoutRaw = BotsHomeLayoutChoice.grid.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(appState: AppState) {
@@ -82,6 +85,13 @@ struct V2BotsView: View {
                         .scaledFont(.title2.weight(.bold))
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
+                    // Grid or list, once there's a bot to draw.
+                    if botCount > 0 {
+                        BotsHomeLayoutToggle(choice: Binding(
+                            get: { BotsHomeLayoutChoice.stored(layoutRaw) },
+                            set: { layoutRaw = $0.rawValue }
+                        ))
+                    }
                     if BotSearch.offered(bots: botCount), !showsSearch {
                         searchButton
                     }
