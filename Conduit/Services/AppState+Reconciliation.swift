@@ -2975,6 +2975,14 @@ extension AppState {
             } else {
                 runtime.yolo = false
             }
+            if client.speaksSessionAuthority {
+                // The session authority's create answers no approval mode,
+                // and the one kept may be a Bot Chat's profile's: the new
+                // chat takes its own profile's word, as a resume does.
+                Task { [weak self] in
+                    await self?.readApprovalModeAfterResume(client: client, sessionID: runtimeSessionID)
+                }
+            }
 
             let storedID = created.storedSessionId ?? runtimeSessionID
             // The create response's runtime/stored semantics are verified
