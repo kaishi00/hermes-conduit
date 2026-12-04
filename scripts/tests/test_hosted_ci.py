@@ -238,6 +238,7 @@ class HostedPreparationTests(unittest.TestCase):
                     self.assertIn("PINNED", fh.read())
 
 
+@unittest.skipUnless(os.name == "posix", "requires POSIX shell execution")
 class ConfirmBootTests(unittest.TestCase):
     """scripts/ci-confirm-boot.sh: a boot the preparation couldn't confirm
     gets a second wait, then a reboot, before the tests (2026-12-03 Nightly)."""

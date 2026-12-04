@@ -9,6 +9,16 @@ import XCTest
 /// legacy compression route shares with every other gateway command.
 @MainActor
 final class AppStateSessionCompressTests: XCTestCase {
+    func testHermesRefusingASecondCompressionReadsAsAlreadyRunning() {
+        XCTAssertTrue(AppState.isCompressionAlreadyRunning(
+            RpcError(code: 4009, message: "session busy — a /compress is running; run /compress when it finishes.")
+        ))
+        XCTAssertFalse(AppState.isCompressionAlreadyRunning(
+            RpcError(code: 4009, message: "session busy — /interrupt the current turn before /compress")
+        ))
+        XCTAssertFalse(AppState.isCompressionAlreadyRunning(RpcError(code: 4009, message: "session busy")))
+    }
+
 
     // MARK: - Routing
 
