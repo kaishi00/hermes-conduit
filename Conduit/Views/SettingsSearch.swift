@@ -65,7 +65,7 @@ enum SettingsSearch {
         let words = folded(query).split(whereSeparator: \.isWhitespace).map(String.init)
         guard let first = words.first else { return [] }
         let whole = words.joined(separator: " ")
-        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-–—/&·,.()"))
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-–—/&·,.()\"'“”‘’«»„「」"))
         var scored: [(result: Result, score: Int, order: Int)] = []
         for (order, result) in results.enumerated() {
             let label = folded(result.label)
