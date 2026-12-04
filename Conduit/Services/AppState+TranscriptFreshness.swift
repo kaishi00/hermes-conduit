@@ -486,7 +486,8 @@ extension AppState {
                 transcript: transcript,
                 newRows: newRows,
                 runtimeSessionID: probeRow.runtimeSessionId,
-                profile: profile
+                profile: profile,
+                historySessionID: historySessionID
             )
             adoptForegroundAuthoritativeIdle(
                 token: token,
@@ -656,7 +657,8 @@ extension AppState {
         transcript: PersistedSessionTranscript,
         newRows: [ChatMessage],
         runtimeSessionID: String,
-        profile: String
+        profile: String,
+        historySessionID: String? = nil
     ) {
         var knownIDs = Set(messages.map { $0.id })
         var fresh = newRows.filter { knownIDs.insert($0.id).inserted }
@@ -706,7 +708,10 @@ extension AppState {
                 requestedSessionID: requestedSessionID,
                 profile: profile,
                 pageSize: PersistedTranscriptPagination.pageSize,
-                resolvedSessionID: transcript.resolvedSessionId,
+                // A page that names no id was still read by the stored one:
+                // the window keeps it, so the next return reads by it too.
+                resolvedSessionID: transcript.resolvedSessionId
+                    ?? historySessionID.flatMap { $0 == requestedSessionID ? nil : $0 },
                 runtimeSessionID: runtimeSessionID,
                 nextOffset: page.rawReturned,
                 canLoadEarlier: page.mayHaveOlderRows(fetchedRowCount: page.rawReturned),

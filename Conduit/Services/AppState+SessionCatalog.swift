@@ -494,6 +494,8 @@ extension AppState {
                 if !isAuthoritative { noteEndNotConfirmed() }
                 break
             }
+            // The last page allowed, with more still to come.
+            if page == maximumPages - 1 { noteEndNotConfirmed() }
         }
 
         // A failed read keeps the call rows the list showed before, so the
