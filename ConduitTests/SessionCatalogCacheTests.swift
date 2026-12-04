@@ -271,10 +271,12 @@ final class SessionCatalogCacheTests: XCTestCase {
     /// read for after it while cron rows are on hand; any other read sends
     /// a due one, and a list with no cron rows always does.
     func testADueCronReadFollowsTheChatOnlyWithCronRowsOnHand() {
-        func plan(due: Bool, cached: Bool, chat: Bool) -> [Bool] {
-            let plan = SessionCatalogCache.cronReadPlan(due: due, cachedOnHand: cached, followsTheChat: chat)
+        func plan(due: Bool, cached: Bool, chat: Bool, rows: Int = 3) -> [Bool] {
+            let plan = SessionCatalogCache.cronReadPlan(due: due, cachedRows: cached ? rows : nil, followsTheChat: chat)
             return [plan.reusesCached, plan.deferred]
         }
+        XCTAssertEqual(plan(due: true, cached: true, chat: true, rows: 0), [false, false], "an empty cron cache: sent now")
+        XCTAssertEqual(plan(due: false, cached: true, chat: true, rows: 0), [true, false], "a fresh empty one is still reused")
         XCTAssertEqual(plan(due: true, cached: true, chat: true), [true, true], "left for after the chat")
         XCTAssertEqual(plan(due: true, cached: true, chat: false), [false, false], "sent beside the list")
         XCTAssertEqual(plan(due: false, cached: true, chat: true), [true, false], "not due: nothing owed after")

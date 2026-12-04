@@ -148,7 +148,7 @@ extension AppState {
                             forceRefresh: forceRefresh,
                             maxAge: SessionCatalogCache.cronRefreshInterval
                         ),
-                        cachedOnHand: sessionCatalogCache.cachedSessions(forKey: cronKey) != nil,
+                        cachedRows: sessionCatalogCache.cachedSessions(forKey: cronKey)?.count,
                         followsTheChat: cronFollowsTheChat && !forceRefresh
                     )
                     let reusesCachedCron = cronPlan.reusesCached

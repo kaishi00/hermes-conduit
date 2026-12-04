@@ -126,16 +126,20 @@ struct SessionCatalogCache {
     /// Whether a list read sends its own cron read. One not due reuses the
     /// cached rows. A due one a chat sync leaves for after its chat
     /// (`followsTheChat`) reuses them too and is `deferred`: the read that
-    /// follows the sync fetches them. With no cron rows on hand the read is
-    /// always sent, so a first list never goes without them.
+    /// follows the sync fetches them. With no cron rows cached (`cachedRows`
+    /// nil) the read is always sent, so a first list never goes without
+    /// them, and a due one isn't left for later over an empty cache either:
+    /// there is nothing to list meanwhile, and a read of few rows holds
+    /// nothing back.
     static func cronReadPlan(
         due: Bool,
-        cachedOnHand: Bool,
+        cachedRows: Int?,
         followsTheChat: Bool
     ) -> (reusesCached: Bool, deferred: Bool) {
-        guard cachedOnHand else { return (false, false) }
+        guard let cachedRows else { return (false, false) }
         guard due else { return (true, false) }
-        return (followsTheChat, followsTheChat)
+        let deferred = followsTheChat && cachedRows > 0
+        return (deferred, deferred)
     }
 
     /// Whether a read that started after `read` already committed `key`'s
