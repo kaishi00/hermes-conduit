@@ -254,6 +254,9 @@ extension BotModeTests {
         XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "W2", "kind": "workstream", "model": NSNull()])).model)
         XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "W3", "kind": "workstream"])).model,
                      "an older plugin names none")
+        XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "W4", "kind": "workstream",
+                                                     "model": ["reasoning_effort": "high"]])).model,
+                     "a level alone names no model of the bot's")
         XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "A1", "kind": "ask_out",
                                                      "model": ["model": "gpt-5.5"]])).model)
     }

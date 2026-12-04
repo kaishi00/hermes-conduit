@@ -837,7 +837,9 @@ struct BotEditorSheet: View {
                             // default; a new bot keeps Start From's unless one's picked.
                             reasoning: ModelChooserReasoning(
                                 effort: draft.reasoning,
-                                inheritTitle: isCreating ? AppLocalization.string("Same as Start From", table: .bots) : nil,
+                                // Until its level is read, a dash and no bar lit, never Off.
+                                inheritTitle: isCreating ? AppLocalization.string("Same as Start From", table: .bots)
+                                    : draft.reasoningBaseline == nil ? "—" : nil,
                                 disabled: !isCreating && draft.reasoningBaseline == nil,
                                 set: { draft.reasoning = $0 }
                             )
