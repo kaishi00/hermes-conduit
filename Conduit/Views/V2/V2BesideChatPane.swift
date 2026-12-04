@@ -90,7 +90,9 @@ private struct V2BesideChatPaneContent: View, Equatable {
     var body: some View {
         ZStack {
             // V2Backdrop's, still: a pane or window never drifts.
-            ConduitBackdrop(drifts: false, glowTint: inputs.glowTint)
+            // The chat's own bot's background, as its glow is (desktop#1265's ruling).
+            ConduitBackdrop(drifts: false, glowTint: inputs.glowTint,
+                            backgroundOwner: ConduitBackgroundOwner(dashboard: chat.dashboardID, profile: chat.profile))
             VStack(spacing: 0) {
                 V2BesideChatPaneHeader(
                     title: inputs.title,

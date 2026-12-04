@@ -227,7 +227,9 @@ struct ConduitBackground: Codable, Equatable, Sendable {
         }
     }
 
-    /// Whether the pick is drawn in `mode`: it reads, or "Apply anyway" kept it. Otherwise it's only previewed.
+    /// Whether the pick is drawn in `mode`. A solid or gradient is drawn when it
+    /// reads, or "Apply anyway" kept it, and is otherwise only previewed. A chosen
+    /// picture is always drawn, as on the desktop: Dim and the check guide it.
     func isApplied(_ mode: Mode) -> Bool {
         guard let read = readability(mode) else { return false }
         switch kind {
@@ -485,6 +487,8 @@ final class ConduitBackgroundStore: ObservableObject {
         let decoder = JSONDecoder()
         everywhere = defaults.data(forKey: Self.everywhereKey).flatMap { try? decoder.decode(ConduitBackground.self, from: $0) } ?? .glow
         bots = defaults.data(forKey: Self.botsKey).flatMap { try? decoder.decode([String: [String: ConduitBackground]].self, from: $0) } ?? [:]
+        // Copies left by a removal that failed are swept at launch too, not only when Settings opens.
+        sweepPictures()
     }
 
     /// The bot's own pick, or nil when it shows the Everywhere one.
