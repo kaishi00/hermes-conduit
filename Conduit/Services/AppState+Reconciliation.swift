@@ -2088,7 +2088,9 @@ extension AppState {
                     shownChat.reconciliationAwaitsTheList = true
                     return false
                 }
-                admissionCatalog += listed
+                // The lists as they stand after the wait, not as they stood
+                // before it: a chat that arrived meanwhile counts.
+                admissionCatalog = sessions + cronSessions + listed
             }
             var context = reconciliation
             switch ConversationIdentityGate.admit(
