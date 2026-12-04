@@ -15,6 +15,8 @@ struct VoiceJobLinkCard: View {
     /// The line's raw timestamp; nil where the transcript shows none.
     var timestamp: String? = nil
     let open: () -> Void
+    /// Redraws the time when the App Language changes, past the row's gate.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 

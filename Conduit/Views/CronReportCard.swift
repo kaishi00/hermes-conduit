@@ -128,6 +128,8 @@ struct CronReportCard: View {
     /// The row's key in `disclosure`, so a rebuilt row stays open.
     let disclosureID: String
     @Environment(\.chatRowDisclosure) private var disclosure
+    /// Redraws the time when the App Language changes, past the row's gate.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Settings > Chat > Scheduled job reports: every report opens in
     /// full until the reader folds it (issue desktop#785).

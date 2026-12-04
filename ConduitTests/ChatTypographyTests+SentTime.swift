@@ -2,47 +2,62 @@ import XCTest
 @testable import Conduit
 
 /// When a message was sent, as its row says it (issue 3855): the time
-/// today, the day's word yesterday, the day and month before that.
+/// today, the day's word yesterday, the day and month before that, in the
+/// locale passed (the App Language's in the app).
 extension ChatTypographyTests {
+    private var sentTimeCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        return calendar
+    }
+
+    private func sentTimeDate(_ day: Int, _ hour: Int = 14, _ minute: Int = 32, year: Int = 2026) -> Date {
+        sentTimeCalendar.date(from: DateComponents(year: year, month: 12, day: day, hour: hour, minute: minute))!
+    }
+
+    private func sentTime(_ date: Date, _ identifier: String) -> String {
+        MessageTimestampFormatter.displayString(
+            for: date,
+            now: sentTimeDate(4, 19, 30),
+            calendar: sentTimeCalendar,
+            locale: Locale(identifier: identifier)
+        )
+    }
+
     func testTodaysMessageShowsOnlyItsTime() {
-        let now = Date()
-        XCTAssertEqual(
-            MessageTimestampFormatter.displayString(for: now, now: now),
-            now.formatted(date: .omitted, time: .shortened)
-        )
+        XCTAssertEqual(sentTime(sentTimeDate(4), "pt_BR"), "14:32")
     }
 
-    func testYesterdaysMessageNamesTheDay() throws {
-        let calendar = Calendar.current
-        let now = Date()
-        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: now))
-        let shown = MessageTimestampFormatter.displayString(for: yesterday, now: now)
-        let time = yesterday.formatted(date: .omitted, time: .shortened)
-        XCTAssertTrue(shown.hasSuffix(" \(time)"), shown)
-        XCTAssertNotEqual(shown, time)
-        // A word, not a date: the day is named rather than numbered.
-        let word = shown.dropLast(time.count + 1)
-        XCTAssertFalse(word.contains { $0.isNumber }, shown)
+    func testAMessageFromJustPastMidnightOnAClockAheadShowsOnlyItsTime() {
+        // The hour's padding is the system's ("0:10" or "00:10"); no day
+        // word or date before it is the point.
+        let shown = sentTime(sentTimeDate(5, 0, 10), "pt_BR")
+        XCTAssertTrue(shown.hasSuffix(":10"), shown)
+        XCTAssertFalse(shown.contains(" ") || shown.contains("/"), shown)
     }
 
-    func testAnOlderMessageShowsItsDayAndMonth() throws {
-        let calendar = Calendar.current
-        let now = Date()
-        let older = try XCTUnwrap(calendar.date(byAdding: .day, value: -10, to: now))
-        let shown = MessageTimestampFormatter.displayString(for: older, now: now)
-        let dayMonth = older.formatted(.dateTime.day(.twoDigits).month(.twoDigits))
-        XCTAssertTrue(shown.contains(dayMonth) || calendar.component(.year, from: older) != calendar.component(.year, from: now), shown)
-        XCTAssertTrue(shown.contains(older.formatted(date: .omitted, time: .shortened)), shown)
+    func testYesterdayAndTheDayBeforeAreNamedInPortuguese() {
+        // The words are the system's; their case and spelling can move
+        // between releases, the day named before the time can't.
+        XCTAssertTrue(sentTime(sentTimeDate(3), "pt_BR").lowercased().hasPrefix("ontem "))
+        XCTAssertTrue(sentTime(sentTimeDate(2), "pt_BR").lowercased().hasPrefix("anteontem "))
+        XCTAssertTrue(sentTime(sentTimeDate(2), "pt_BR").hasSuffix(" 14:32"))
     }
 
-    func testAMessageFromAnotherYearShowsTheYear() throws {
-        let calendar = Calendar.current
-        let now = Date()
-        let lastYear = try XCTUnwrap(calendar.date(byAdding: .year, value: -1, to: now))
-        let shown = MessageTimestampFormatter.displayString(for: lastYear, now: now)
-        XCTAssertEqual(
-            shown,
-            lastYear.formatted(.dateTime.day(.twoDigits).month(.twoDigits).year(.twoDigits).hour().minute())
-        )
+    func testTheDayBeforeYesterdayIsNumberedWhereTheLanguageHasNoWord() {
+        XCTAssertTrue(sentTime(sentTimeDate(3), "en_US").lowercased().hasPrefix("yesterday "))
+        let shown = sentTime(sentTimeDate(2), "en_US")
+        XCTAssertTrue(shown.contains("12/02"), shown)
+    }
+
+    func testAnOlderMessageShowsItsDayAndMonthInTheLocalesOrder() {
+        let shown = sentTime(sentTimeDate(1), "pt_BR")
+        XCTAssertTrue(shown.contains("01/12"), shown)
+        XCTAssertTrue(shown.contains("14:32"), shown)
+    }
+
+    func testAMessageFromAnotherYearShowsTheYear() {
+        let shown = sentTime(sentTimeDate(1, year: 2025), "pt_BR")
+        XCTAssertTrue(shown.contains("01/12/25"), shown)
     }
 }

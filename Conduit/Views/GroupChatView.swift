@@ -1057,6 +1057,8 @@ private struct GroupMessageFiles: View {
 /// The user's message: the chat's accent bubble on the trailing side, its
 /// time and a Copy button under it. `footer` carries a pending send's state.
 struct GroupUserBubble<Footer: View>: View {
+    /// Its time is said in the App Language's locale: a switch redraws it.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
     let text: String
     let members: [GroupMember]
     let timestamp: Double?
@@ -1112,6 +1114,7 @@ struct GroupUserBubble<Footer: View>: View {
                         Text(GroupBubbleTime.text(timestamp))
                             .scaledFont(.caption2)
                             .foregroundStyle(.conduitTertiary)
+                            .lineLimit(1)
                     }
                     // Like a chat, Copy takes only what the user wrote.
                     if !ownText.isEmpty {
@@ -1127,6 +1130,8 @@ struct GroupUserBubble<Footer: View>: View {
 /// A member's message: its picture, name and time (once per run) over a
 /// soft bubble, and the Copy button under it.
 struct GroupMemberBubble: View {
+    /// Its time is said in the App Language's locale: a switch redraws it.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
     let member: GroupMember?
     let name: String
     let text: String
@@ -1200,6 +1205,8 @@ struct GroupMemberBubble: View {
                             Text(GroupBubbleTime.text(timestamp))
                                 .scaledFont(.caption2)
                                 .foregroundStyle(.conduitTertiary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                     }
                 }
