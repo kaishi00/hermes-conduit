@@ -122,6 +122,25 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertEqual(queries, ["What is my email?"])
     }
 
+    func testStreamedWordsPastTheCapAreNeverRecalledAndTheNextTurnStillIs() async throws {
+        var queries: [String] = []
+        let h = Harness { query, _, _ in queries.append(query); return "I am allergic to peanuts." }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        let piece = String(repeating: "peanut ", count: 50)
+        for _ in 0..<((GPTLiveMemoryCoordinator.maximumRawQueryScalars / piece.unicodeScalars.count) + 2) {
+            h.session.onEvent?(.inputTranscript(piece))
+        }
+        h.session.onEvent?(.turnDone(role: "user", transcript: ""))
+        await drain()
+        XCTAssertTrue(queries.isEmpty, "A turn past the cap is never searched, not even a prefix of it")
+        XCTAssertTrue(h.memory.isEmpty)
+        h.session.onEvent?(.turnDone(role: "user", transcript: "Am I allergic to peanuts?"))
+        try await settle { queries.count == 1 }
+        XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
+    }
+
     func testFinalOnlyUserTurnIsRecalledWithoutAssistantOrDelegation() async throws {
         var queries: [String] = []
         let h = Harness { query, _, _ in queries.append(query); return "我的邮箱是 owner@example.com。" }

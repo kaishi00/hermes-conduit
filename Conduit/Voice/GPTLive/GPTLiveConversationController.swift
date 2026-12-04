@@ -1674,8 +1674,10 @@ final class GPTLiveConversationController: ObservableObject {
         default:
             // A request waiting for the user's OK (#451): these words may
             // answer it, or send it ("send it to Hermes").
-            if let answer = bridge.userFinishedSpeaking(text) { deliver(answer) }
-            return false
+            // Words that answered it are not a memory question.
+            guard let answer = bridge.userFinishedSpeaking(text) else { return false }
+            deliver(answer)
+            return true
         }
     }
 
