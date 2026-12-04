@@ -55,8 +55,11 @@ extension AppState {
     }
 
     /// The chat on screen's provider's quota first, then the others.
+    /// Another provider is listed only with a line to draw (one with no
+    /// quota reported yet isn't), so the card never shows empty.
     var planLimitsOnScreen: (inUse: ProviderQuota?, others: [ProviderQuota]) {
-        ProviderQuota.planLimits(planLimitsQuotasOnScreen, provider: chatRuntimeState.provider)
+        let plan = ProviderQuota.planLimits(planLimitsQuotasOnScreen, provider: chatRuntimeState.provider)
+        return (plan.inUse, plan.others.filter { $0.summary != nil })
     }
 
     /// The ring's dot, with the line it stands for. ComposerInputs reads

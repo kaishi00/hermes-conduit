@@ -151,8 +151,7 @@ struct PlanLimitsSection: View {
             if let inUse {
                 ProviderQuotaDetail(quota: inUse, note: AppLocalization.string("In this chat", table: .settings))
             }
-            // A provider that reports no quota yet (an account not checked) has no line to draw.
-            ForEach(others.filter { $0.summary != nil }) { quota in
+            ForEach(others) { quota in
                 HStack(spacing: 8) {
                     ProviderLogoView(slug: quota.slug, title: quota.title)
                     Text(verbatim: quota.title)

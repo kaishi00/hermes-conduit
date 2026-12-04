@@ -73,6 +73,17 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertTrue(appState.planLimitsOnScreen.others.isEmpty)
     }
 
+    func testAnotherProviderWithNoQuotaLineIsntListed() {
+        let appState = makeAppState()
+        appState.updateChatRuntimeState { $0.provider = "openrouter" }
+        let unreported = ProviderQuota.list(from: ["providers": [
+            ["slug": "anthropic", "name": "Anthropic", "usage": ["windows": [] as [[String: Any]]]] as [String: Any],
+        ] as [[String: Any]]])
+        appState.planLimits = [PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile): PlanLimitsRead(quotas: unreported + quotas, askedAt: Date())]
+        XCTAssertNil(appState.planLimitsOnScreen.inUse)
+        XCTAssertFalse(appState.planLimitsOnScreen.others.contains { $0.summary == nil }, "the card never lists a provider with no line")
+    }
+
     func testTheSheetReadsSoonerThanTheRing() {
         XCTAssertLessThan(AppState.planLimitsSheetMaxAge, AppState.planLimitsRingMaxAge)
         XCTAssertEqual(AppState.planLimitsRingMaxAge, 300)
