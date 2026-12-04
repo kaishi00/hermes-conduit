@@ -2566,6 +2566,12 @@ extension AppState {
                     shownChat.chatErrorShown = nil
                 }
             }
+            if settled, client.speaksSessionAuthority, result.snapshot.approvalsMode == nil {
+                // The profile's approval mode, which the session authority's
+                // snapshot never carries; read before the re-assert below,
+                // which skips under Off.
+                await readApprovalModeAfterResume(client: client, sessionID: result.sessionId)
+            }
             if settled, reconcileExplicitYolo {
                 // Re-assert only after the ownership guard above (token,
                 // profile, client) re-validated this reconciliation and after

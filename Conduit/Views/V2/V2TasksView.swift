@@ -76,7 +76,7 @@ struct V2TasksView: View {
             // VoiceOver.
             ZStack {
                 page(.board, selected: selected) {
-                    KanbanView(columnsLayout: true)
+                    KanbanView(columnsLayout: true, isPageShown: selected == .board)
                         .padding(.horizontal, 14)
                 }
                 page(.scheduled, selected: selected) {

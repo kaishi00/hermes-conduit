@@ -381,9 +381,13 @@ struct KanbanView: View {
     /// V2's Tasks › Board: every lane as a column, side by side in a
     /// horizontal scroll, instead of one lane behind the chip selector.
     var columnsLayout = false
+    /// Whether Tasks shows the Board rather than Scheduled: switching away
+    /// folds the opened lanes, as leaving the tab does (foldOpenedLanes).
+    var isPageShown = true
 
-    init(columnsLayout: Bool = false) {
+    init(columnsLayout: Bool = false, isPageShown: Bool = true) {
         self.columnsLayout = columnsLayout
+        self.isPageShown = isPageShown
         _store = State(initialValue: KanbanStore())
     }
 
@@ -441,7 +445,9 @@ struct KanbanView: View {
     @State private var foldScrollToken = 0
     /// Empty lanes whose chip was tapped: drawn as columns although empty.
     /// The rest stay folded into the jump bar until a card lands in them
-    /// (KanbanCalmBoardPolicy.fold).
+    /// (KanbanCalmBoardPolicy.fold). An open empty lane's fold button puts
+    /// it back, and leaving the board folds them all (foldOpenedLanes), as
+    /// on the desktop.
     @State private var openedLanes: Set<String> = []
     /// Done shows its last week until Show all.
     @State private var showAllDone = false
@@ -678,6 +684,17 @@ struct KanbanView: View {
         tappedColumn = nil
         foldScrollToken += 1
         // Another board starts folded, Done at its last week.
+        openedLanes = []
+        showAllDone = false
+    }
+
+    /// Leaving the board (another tab, or Tasks switched to Scheduled) folds the
+    /// empty lanes opened from the jump bar and puts Done back at its last
+    /// week, so the board comes back calm, as the desktop's does.
+    private func foldOpenedLanes() {
+        // A chip's scroll still waiting (foldScrollToken) mustn't land on a
+        // lane this just folded.
+        foldScrollToken += 1
         openedLanes = []
         showAllDone = false
     }
@@ -1002,7 +1019,11 @@ struct KanbanView: View {
         // A task to show (a Pulse card's), once the board is up and showing.
         .onChange(of: appState.kanbanTaskOpenRequest, initial: true) { _, _ in openRequestedTask() }
         .onChange(of: store.loadedBoardSlug) { _, _ in openRequestedTask() }
+        .onChange(of: isPageShown) { _, shown in
+            if !shown { foldOpenedLanes() }
+        }
         .onChange(of: shell.isTabActive) { _, isActive in
+            if !isActive { foldOpenedLanes() }
             // Leaving Tasks before the task could open drops the request, so it never opens unasked later.
             if !isActive, let request = appState.kanbanTaskOpenRequest, openingRequest != request.id {
                 appState.kanbanTaskOpenRequest = nil
@@ -1499,6 +1520,31 @@ struct KanbanView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             .accessibilityLabel(presentation.displayName + ", " + AppLocalization.string("\(column.tasks.count) tasks", table: .tasks))
+            // An empty lane is only drawn once opened from the jump bar: its
+            // fold button puts it back under Empty (the desktop's lane head
+            // has the same button, back into its EMPTY strip).
+            .overlay(alignment: .trailing) {
+                if KanbanCalmBoardPolicy.canFold(column) {
+                    Button {
+                        foldScrollToken += 1
+                        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                            openedLanes = KanbanCalmBoardPolicy.folding(column.name, opened: openedLanes)
+                        }
+                    } label: {
+                        // 36 pt to tap, as the bulk bar's icon buttons; the
+                        // negative padding keeps the header its height.
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .scaledFont(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .padding(.vertical, -8)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(AppLocalization.string("Fold into Empty", table: .tasks) + ", " + presentation.displayName)
+                    .help(AppLocalization.string("Fold into Empty", table: .tasks))
+                }
+            }
 
             ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 9) {

@@ -82,6 +82,13 @@ final class KanbanColumnBoardTests: XCTestCase {
         XCTAssertEqual(folded.shown.map(\.name), ["blocked", "done"])
         XCTAssertEqual(folded.folded.map(\.name), ["triage", "todo", "scheduled", "ready", "running", "review"])
         XCTAssertEqual(KanbanCalmBoardPolicy.fold(columns, opened: ["ready"]).shown.map(\.name), ["ready", "blocked", "done"])
+        // An opened empty lane has a fold button that puts it back under
+        // Empty; a lane with cards has none.
+        let opened = KanbanCalmBoardPolicy.fold(columns, opened: ["ready", "triage"]).shown
+        XCTAssertEqual(opened.filter(KanbanCalmBoardPolicy.canFold).map(\.name), ["triage", "ready"])
+        let refolded = KanbanCalmBoardPolicy.folding("ready", opened: ["ready", "triage"])
+        XCTAssertEqual(refolded, ["triage"])
+        XCTAssertEqual(KanbanCalmBoardPolicy.fold(columns, opened: refolded).shown.map(\.name), ["triage", "blocked", "done"])
         // New Task on the column board picks from the lanes it draws, so a
         // task never lands in a folded lane; the chip board offers them all.
         let drawn = KanbanCalmBoardPolicy.newTaskLanes(columns, columnsLayout: true, opened: [])

@@ -85,7 +85,7 @@ extension SettingsSearch {
         Card(page: .pulse, title: .key("Pulse"), within: [], rows: []),
         Card(page: .pulse, title: .key("Set up Pulse", .pulse), within: [], rows: []),
         Card(page: .pulse, title: .key("When Pulse speaks up", .pulse), within: [], rows: [.key("How often", .pulse), .key("Look through your chats"), .key("Hide private reminders on the Lock Screen")]),
-        Card(page: .pulse, title: .key("Do it"), within: [], rows: [.key("Cards from no chat")]),
+        Card(page: .pulse, title: .key("Do it"), within: [], rows: [.key("Where \"Do it\" opens")]),
         Card(page: .pulse, title: .key("Quiet times", .pulse), within: [], rows: [.key("Vacation"), .key("Night")]),
         Card(page: .pulse, title: .key("What you want from Pulse", .pulse), within: [], rows: []),
         Card(page: .pulse, title: .key("What Pulse reads", .pulse), within: [], rows: [.key("Profiles"), .key("Memory"), .key("What Pulse remembers", .pulse), .key("Deadlines from Shortcuts"), .key("Look things up first"), .key("Where you are"), .key("Walking past")], choices: [.key("Profiles"): [.key("Every profile", .pulse)]]),
