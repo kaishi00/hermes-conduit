@@ -1061,6 +1061,62 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(state.composerPrefillDraftKey, ComposerBar.composerDraftKey(for: "work", profile: "default", dashboard: state.activeDashboardID))
     }
 
+    /// Issue 3827: a card whose chat is a messaging platform's or has gone
+    /// quiet gets a new chat, saying where it came from, and acted says so;
+    /// a long press can still pick its own chat. An older plugin opens it.
+    func testDoItGoesPastAMessagingOrQuietChatToANewOne() async throws {
+        let state = try appState()
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"home_chat_id": "pulse_chat", "cards": [
+          {"id": 2, "kind": "noticed", "topic": "intention", "level": "screen", "news": "Renew the passport",
+           "chat_id": "imsg", "chat_title": "iMessage with Sam", "do_it_elsewhere": "gateway"},
+          {"id": 3, "kind": "noticed", "topic": "fact", "level": "screen", "news": "The repo moved", "chat_id": "work"}
+        ]}
+        """)))
+        let older: Set<String> = [PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
+                                  PulseClient.foundActionsCapability, PulseClient.actedChatCapability]
+        state.setNotifierPluginStateForTesting(.reported(version: "0.226.5", capabilities: older))
+        state.applyPulseFeed(page)
+        let passport = page.cards[0], fact = page.cards[1]
+        XCTAssertEqual(passport.doItElsewhere, "gateway")
+        XCTAssertNil(fact.doItElsewhere)
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(passport), "an older plugin wouldn't follow it elsewhere")
+        XCTAssertEqual(state.pulseDoItMessage(passport), passport.actionMessage)
+        state.setNotifierPluginStateForTesting(.reported(version: "0.228.0",
+                                                         capabilities: older.union([PulseClient.doItElsewhereCapability])))
+        XCTAssertFalse(state.pulseDoItOpensOwnChat(passport))
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(passport, in: .ownChat), "a long press picks its own chat")
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(fact))
+        XCTAssertFalse(state.pulseDoItOpensOwnChat(fact, in: .newChat))
+        XCTAssertEqual(state.pulseDoItMessage(passport), passport.actionMessage + "\n\n"
+                       + AppLocalization.string("This came up in my chat “\(passport.chatTitle)” (session \(passport.chatID)). Look there if you need more of what was said.", table: .pulse))
+        XCTAssertTrue(passport.cameFromLine.contains("imsg"), "the session id, for Hermes' session search")
+        XCTAssertEqual(state.pulseDoItMessage(passport, in: .ownChat), passport.actionMessage)
+        state.isConnected = true
+        state.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                                    profile: "default")
+        var creates = 0
+        state.widgetSessionCreatorOverride = { _, _ in
+            creates += 1
+            return ("fresh", "fresh", "default")
+        }
+        let opened = await state.doPulseCard(passport)
+        XCTAssertEqual(creates, 1)
+        XCTAssertEqual(opened?.newChat, true, "acted says a new chat took the card's own chat's place")
+        XCTAssertNil(opened?.chat)
+        XCTAssertEqual(state.activeSessionId, "fresh")
+        XCTAssertEqual(state.composerPrefillText, state.pulseDoItMessage(passport))
+        var bodies: [[String: Any]] = []
+        let client = PulseClient { _, _, body in
+            bodies.append(body ?? [:])
+            return ["ok": true, "booked": true]
+        }
+        try await client.acted(card: 2, newChat: true)
+        try await client.acted(card: 3, chat: PulseActedChat(profile: "atlas", id: "tip"), newChat: true)
+        XCTAssertEqual(bodies[0]["new_chat"] as? Bool, true)
+        XCTAssertNil(bodies[1]["new_chat"], "a named chat says where it went")
+    }
+
     func testADueWithNoTimeIsDueByTheEndOfItsDay() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))

@@ -197,7 +197,7 @@ extension AppState {
         // a background connect the bot list may not have loaded yet, and
         // without it the card would go to a new chat. A list already read on
         // this connection that leaves the bot out isn't read again.
-        if !pulseCardHasChat(card), activeDashboardID.flatMap({ pulseDoItBots[$0.uuidString] }) != nil,
+        if !pulseDoItOpensOwnChat(card), activeDashboardID.flatMap({ pulseDoItBots[$0.uuidString] }) != nil,
            pulseDoItBot == nil, !pulseDoItBotRosterRead {
             await refreshBotRoster()
             guard activeDashboardID == dashboardID else { throw PulseWidgetDoItSkip.nothingToDo }
@@ -205,11 +205,11 @@ extension AppState {
             // new chat in its place.
             if pulseDoItBotUnconfirmed != nil { throw ShortcutSendError.chatUnconfirmed }
         }
-        let chat = try await sendPulseCardFromWidget(card, deadline: deadline)
+        let opened = try await sendPulseCardFromWidget(card, deadline: deadline)
         // Pulse reads the chat once Hermes has answered and marks the card
         // done itself, as after the screen's Do it.
         if canMarkPulseCardDone(card), notifierPlugin.reports(PulseClient.actedCapability) {
-            try? await client.acted(card: card.id, chat: chat)
+            try? await client.acted(card: card.id, chat: opened.chat, newChat: opened.newChat)
         }
     }
 
@@ -219,10 +219,13 @@ extension AppState {
     /// Settings > Pulse picked (`pulseDoItBot`), else a new chat in Pulse's
     /// profile, where Pulse reads what came of it, as the screen's Do it
     /// would open them. The widget has no composer, so it's sent as it is.
-    /// The Bot Chat it sent to, for acted to name.
-    private func sendPulseCardFromWidget(_ card: PulseCard, deadline: Date) async throws -> PulseActedChat? {
+    /// A card whose chat is a messaging platform's or has gone quiet goes
+    /// where a card from no chat goes (`pulseDoItOpensOwnChat`, issue 3827).
+    /// The Bot Chat it sent to, for acted to name, or that a new chat took
+    /// the place of the card's own.
+    private func sendPulseCardFromWidget(_ card: PulseCard, deadline: Date) async throws -> PulseDoItOpened {
         guard let dashboardID = activeDashboardID else { throw ShortcutSendError.notConnected }
-        var request = ShortcutSendRequest(text: card.actionMessage, chatName: nil, profile: pulseHomeProfile,
+        var request = ShortcutSendRequest(text: pulseDoItMessage(card), chatName: nil, profile: pulseHomeProfile,
                                           waitsForAnswer: false)
         // The card is this dashboard's: a switch while it waits stops it
         // before it makes a chat or sends on the other one.
@@ -254,7 +257,7 @@ extension AppState {
                 title: bot.displayLabel
             )
             acted = PulseActedChat(profile: bot.name, id: id)
-        } else if pulseCardHasChat(card) {
+        } else if pulseDoItOpensOwnChat(card) {
             let profile = card.profile.isEmpty ? pulseHomeProfile : card.profile
             request.chat = ShortcutPickedChat(
                 dashboardID: dashboardID,
@@ -266,8 +269,11 @@ extension AppState {
             request.newChatTitle = PulseWidgetFeed.plain(card.title.isEmpty ? card.news : card.title,
                                                          markdown: card.kind != "followup")
         }
+        // Decided before the send: another dashboard's Pulse opened while it
+        // waits would change the runtime these read.
+        let newChat = acted == nil && pulseCardHasChat(card) && !pulseDoItOpensOwnChat(card)
         _ = try await ShortcutSender(backend: backend).send(request, deadline: deadline)
-        return acted
+        return PulseDoItOpened(chat: acted, newChat: newChat)
     }
 
     /// A tap on the Pulse widget: the Pulse screen, at the card tapped, on
