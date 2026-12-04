@@ -211,13 +211,21 @@ extension AppState {
         await readApprovalMode(client: client, sessionID: sessionID, after: "resume")
     }
 
+    /// The shared read behind both: the chat takes the mode Hermes names,
+    /// if it's still the chat on screen on the same client.
     private func readApprovalMode(client: HermesClient, sessionID: String, after reason: String) async {
         let inForce: String?
         do {
-            inForce = try await client.approvalMode(sessionID)
+            if let read = chatResumeLifecycleOperations.readApprovalMode {
+                inForce = try await read(client, sessionID)
+            } else {
+                inForce = try await client.approvalMode(sessionID)
+            }
         } catch {
             // Logged as a failed re-assert is (issue 3850): the chip keeps
-            // the mode it showed until the next snapshot.
+            // the mode it showed until the next read (a typed `/approvals`,
+            // a pick in the sheet or the chat's next resume) or a dashboard
+            // snapshot that names it.
             sessionYoloLog.error(
                 "Failed to read the approval mode after \(reason, privacy: .public) for \(sessionID, privacy: .private(mask: .hash)): \(LogRedaction.message(error), privacy: .public)"
             )
