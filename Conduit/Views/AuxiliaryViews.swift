@@ -220,8 +220,6 @@ struct ContextHeadline: View {
                 .scaledFont(.system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .accessibilityLabel(Text("Window usage"))
-                .accessibilityValue(Text(verbatim: "\(percent)%"))
             VStack(alignment: .leading, spacing: 3) {
                 Text(AppLocalization.string("of the window is used", table: .settings))
                     .scaledFont(.subheadline.weight(.semibold))
@@ -257,8 +255,8 @@ struct ContextLegend: View {
                     Circle().fill(segment.color)
                 }
             }
-            if capacity > 0 {
-                row(label: AppLocalization.string("Free", table: .settings), tokens: max(capacity - filled, 0)) {
+            if capacity - filled > 0 {
+                row(label: AppLocalization.string("Free", table: .settings), tokens: capacity - filled) {
                     Circle().strokeBorder(Color.secondary, lineWidth: 1.5)
                 }
             }
