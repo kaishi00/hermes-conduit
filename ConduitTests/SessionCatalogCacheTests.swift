@@ -267,6 +267,22 @@ final class SessionCatalogCacheTests: XCTestCase {
         XCTAssertFalse(ends(rowsBefore: 0, offset: 0, total: 0), "an empty first page never replaces the cached list")
     }
 
+    /// A chat sync with a chat opening ahead of the list leaves a due cron
+    /// read for after it while cron rows are on hand; any other read sends
+    /// a due one, and a list with no cron rows always does.
+    func testADueCronReadFollowsTheChatOnlyWithCronRowsOnHand() {
+        func plan(due: Bool, cached: Bool, chat: Bool) -> [Bool] {
+            let plan = SessionCatalogCache.cronReadPlan(due: due, cachedOnHand: cached, followsTheChat: chat)
+            return [plan.reusesCached, plan.deferred]
+        }
+        XCTAssertEqual(plan(due: true, cached: true, chat: true), [true, true], "left for after the chat")
+        XCTAssertEqual(plan(due: true, cached: true, chat: false), [false, false], "sent beside the list")
+        XCTAssertEqual(plan(due: false, cached: true, chat: true), [true, false], "not due: nothing owed after")
+        XCTAssertEqual(plan(due: false, cached: true, chat: false), [true, false])
+        XCTAssertEqual(plan(due: true, cached: false, chat: true), [false, false], "no cron rows to list meanwhile")
+        XCTAssertEqual(plan(due: false, cached: false, chat: true), [false, false])
+    }
+
     func testFailedCronFetchDoesNotPoisonTheCronCache() {
         var cache = SessionCatalogCache()
         let live = session(id: "live-id", title: "Live")

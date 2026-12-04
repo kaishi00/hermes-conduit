@@ -123,6 +123,21 @@ struct SessionCatalogCache {
         fullHistoryDue && !deferringOlderPages ? maximumHistoryPages : 1
     }
 
+    /// Whether a list read sends its own cron read. One not due reuses the
+    /// cached rows. A due one a chat sync leaves for after its chat
+    /// (`followsTheChat`) reuses them too and is `deferred`: the read that
+    /// follows the sync fetches them. With no cron rows on hand the read is
+    /// always sent, so a first list never goes without them.
+    static func cronReadPlan(
+        due: Bool,
+        cachedOnHand: Bool,
+        followsTheChat: Bool
+    ) -> (reusesCached: Bool, deferred: Bool) {
+        guard cachedOnHand else { return (false, false) }
+        guard due else { return (true, false) }
+        return (followsTheChat, followsTheChat)
+    }
+
     /// Whether a read that started after `read` already committed `key`'s
     /// listing: its rows are newer than any this read could write. `read`
     /// counts as one that sent its own page and fetched cron (ReadOrder(_:)).

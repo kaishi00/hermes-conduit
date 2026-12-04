@@ -17,7 +17,7 @@ import WebKit
 extension AppState {
     // MARK: - Reading the session catalog
 
-    /// Reads the older pages a chat sync left out, after it. Quiet on
+    /// Reads the older pages, or the cron rows, a chat sync left out, after it. Quiet on
     /// failure: the drawer keeps the newest page, and the next list load
     /// tries the full read again.
     func loadDeferredCatalogPages(after client: HermesClient, profile: String, dashboardID: UUID?) {
@@ -53,7 +53,8 @@ extension AppState {
         forceRefresh: Bool = false,
         deferringOlderPages: Bool = false,
         yieldsToNewerReads: Bool = false,
-        joinsReadInFlight: Bool = false
+        joinsReadInFlight: Bool = false,
+        cronFollowsTheChat: Bool = false
     ) async throws -> ProfileCatalogLoad {
         let isFullRead = !forceRefresh && !deferringOlderPages
         let key = CatalogReadKey(
@@ -81,7 +82,8 @@ extension AppState {
                 forceRefresh: forceRefresh,
                 deferringOlderPages: deferringOlderPages,
                 yieldsToNewerReads: yieldsToNewerReads,
-                sharesNewestPage: joinsReadInFlight
+                sharesNewestPage: joinsReadInFlight,
+                cronFollowsTheChat: cronFollowsTheChat
             )
             finishCatalogRead(leader, with: .success(load))
             return load
@@ -102,7 +104,8 @@ extension AppState {
         forceRefresh: Bool,
         deferringOlderPages: Bool,
         yieldsToNewerReads: Bool,
-        sharesNewestPage: Bool
+        sharesNewestPage: Bool,
+        cronFollowsTheChat: Bool
     ) async throws -> ProfileCatalogLoad {
         catalogReadSequence &+= 1
         let readSequence = catalogReadSequence
@@ -131,11 +134,24 @@ extension AppState {
                     // independent, and every round trip counts on a slow link.
                     // The commit below still rejects the pair if the cache
                     // changed while either was in flight.
-                    let reusesCachedCron = !sessionCatalogCache.shouldLoadFullHistory(
-                        forKey: cronKey,
-                        forceRefresh: forceRefresh,
-                        maxAge: SessionCatalogCache.cronRefreshInterval
-                    ) && sessionCatalogCache.cachedSessions(forKey: cronKey) != nil
+                    //
+                    // A chat sync with a chat opening ahead of the list
+                    // (`cronFollowsTheChat`) leaves a due cron read for
+                    // after it, as it leaves the older pages, while cron
+                    // rows are on hand to list: sent beside the chat, the
+                    // 200 cron rows held its history back about a second
+                    // (1.35 to 1.48 s against 0.30 to 0.68 s, Gridania
+                    // 2026-12-04).
+                    let cronPlan = SessionCatalogCache.cronReadPlan(
+                        due: sessionCatalogCache.shouldLoadFullHistory(
+                            forKey: cronKey,
+                            forceRefresh: forceRefresh,
+                            maxAge: SessionCatalogCache.cronRefreshInterval
+                        ),
+                        cachedOnHand: sessionCatalogCache.cachedSessions(forKey: cronKey) != nil,
+                        followsTheChat: cronFollowsTheChat && !forceRefresh
+                    )
+                    let reusesCachedCron = cronPlan.reusesCached
                     async let cronFetch: [SessionSummary]? = reusesCachedCron
                         ? nil
                         : timedCronCatalogFetch(profile: profile, using: dashboardTicketBridge)
@@ -284,7 +300,8 @@ extension AppState {
                             // list is authoritative and already marked loaded.
                             olderPagesDeferred: olderPagesDeferred,
                             cronFromCache: true,
-                            fetchedCron: didFetchCronSessions
+                            fetchedCron: didFetchCronSessions,
+                            cronDeferred: cronPlan.deferred
                         )
                     }
                     break

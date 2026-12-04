@@ -8215,6 +8215,63 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertTrue(appState.sessions.contains { $0.id == "chat-1" })
     }
 
+    /// A chat sync with a chat opening ahead of the list lists the cron
+    /// rows it has and leaves a due cron read for the read that follows
+    /// it: sent beside the chat, the cron rows held its history back about
+    /// a second (Gridania, 2026-12-04).
+    func testAChatSyncWithAChatAheadLeavesADueCronReadForAfterIt() async throws {
+        let harness = makeHarness(configureDefaults: { $0.set("default", forKey: "conduit.activeProfile") })
+        let appState = harness.appState
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "t"), profile: "default")
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.releaseAll() }
+        appState.client = client
+        appState.dashboardTicketBridge = held.bridge
+        func cronReads() -> Int {
+            held.sent.filter { sent in
+                let query = sent.query ?? ""
+                return query.contains("source=cron") && !query.contains("exclude_sources=")
+            }.count
+        }
+        // Cron rows read ten minutes ago: due again.
+        XCTAssertTrue(appState.sessionCatalogCache.commit(
+            liveSessions: [],
+            liveKey: "default:exclude",
+            cronSessions: [session("cron-1")],
+            cronKey: "default:cron",
+            historyMarkers: ["default:cron": Date(timeIntervalSinceNow: -600)],
+            at: appState.sessionCatalogCache.mutationGeneration
+        ))
+        let rows: [String: Any] = ["sessions": [
+            ["id": "chat-1", "title": "Release prep", "message_count": 4, "profile": "default", "last_active": 2_000],
+        ], "total": 1]
+
+        let sync = Task { @MainActor in
+            try await appState.profileCatalog(
+                using: client, deferringOlderPages: true, joinsReadInFlight: true, cronFollowsTheChat: true
+            )
+        }
+        try await held.waitForRequests(2)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(cronReads(), 0, "the cron read waits for the chat")
+        try await held.answer(rows)
+        try await held.answer(rows)
+        let synced = try await sync.value
+        XCTAssertTrue(synced.cronDeferred)
+        XCTAssertFalse(synced.fetchedCron)
+        XCTAssertTrue(synced.sessions.contains { $0.id == "cron-1" }, "the cron rows on hand are listed meanwhile")
+        XCTAssertEqual(cronReads(), 0)
+
+        // The read that follows the sync sends it.
+        let following = Task { @MainActor in
+            try? await appState.profileCatalog(using: client, joinsReadInFlight: true)
+        }
+        for _ in 0..<500 where cronReads() == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(cronReads(), 1)
+        held.releaseAll()
+        _ = await following.value
+    }
+
     /// A newest page nobody waits for any more is stopped, and a read
     /// asked for before it ends sends its own rather than take its
     /// cancellation (#2753 review).
