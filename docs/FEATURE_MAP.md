@@ -11170,7 +11170,7 @@ CarPlay (not applicable: their own looks)
 
 **Code**
 - `Conduit/Services/ConduitBackground.swift` (ConduitBackground, ConduitBackgroundReadability, ConduitBackgroundOwner, ConduitBackgroundStore, ConduitBackgroundFill), `Conduit/Views/WindowBackgroundSettings.swift` (the Settings section and its preview)
-- Drawn: `Conduit/Theme.swift` (ConduitBackdrop's `appliedBackground`), `Conduit/Views/V2/V2TopBar.swift` (V2Backdrop, the fade's copy), `Conduit/Views/V2/V2ConversationScreen.swift` (the chat's bot, Everywhere in a room), `Conduit/ConduitApp.swift` (the profile in use as the default owner)
+- Drawn: `Conduit/Theme.swift` (ConduitBackdrop's `appliedBackground`), `Conduit/Views/V2/V2TopBar.swift` (V2Backdrop, the fade's copy), `Conduit/Views/V2/V2ConversationScreen.swift` (the chat's bot, Everywhere in a room), `Conduit/ConduitApp.swift` (the profile in use as the default owner), `Conduit/Views/TranscriptCellEnvironment.swift` (the owner copied into the rows)
 - Forgotten: `Conduit/Services/AppState+BotMode.swift` (deleteBot), `Conduit/Services/AppState+Dashboards.swift` (removeDashboardScopedPresentation)
 - Tests: `ConduitTests/ConduitBackgroundTests.swift`
 
