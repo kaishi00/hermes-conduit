@@ -1058,7 +1058,7 @@ private struct GroupMessageFiles: View {
 /// time and a Copy button under it. `footer` carries a pending send's state.
 struct GroupUserBubble<Footer: View>: View {
     /// Its time is said in the App Language's locale: a switch redraws it.
-    @ObservedObject private var appLanguage = AppLanguageStore.shared
+    @ObservedObject var appLanguage = AppLanguageStore.shared
     let text: String
     let members: [GroupMember]
     let timestamp: Double?
@@ -1131,7 +1131,7 @@ struct GroupUserBubble<Footer: View>: View {
 /// soft bubble, and the Copy button under it.
 struct GroupMemberBubble: View {
     /// Its time is said in the App Language's locale: a switch redraws it.
-    @ObservedObject private var appLanguage = AppLanguageStore.shared
+    @ObservedObject var appLanguage = AppLanguageStore.shared
     let member: GroupMember?
     let name: String
     let text: String
