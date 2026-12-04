@@ -43,6 +43,14 @@ final class SettingsSearchTests: XCTestCase {
         )
     }
 
+    func testQuoteMarksEndALabelWord() {
+        let results = [
+            result("Undo items"),
+            result("Where \"Do it\" opens"),
+        ]
+        XCTAssertEqual(SettingsSearch.search(results, query: "do").map(\.label), ["Where \"Do it\" opens", "Undo items"])
+    }
+
     func testTheSameRowIsListedOnce() {
         let row = result("Speed")
         XCTAssertEqual(SettingsSearch.search([row, row], query: "speed").count, 1)
