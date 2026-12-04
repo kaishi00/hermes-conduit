@@ -84,6 +84,22 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
+    func testTheMicrophoneGoingAwayWhilePausedKeepsTheRecordingReadyToSend() async throws {
+        let rig = Rig()
+        await rig.recorder.start(sessionID: "chat-a")
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 2)
+        rig.recorder.pause()
+
+        AudioSessionInterruption.began.post()
+        try await waitUntil { rig.recorder.phase == .recorded }
+        let recording = try XCTUnwrap(rig.recorder.recording)
+        XCTAssertEqual(recording.duration, 2, accuracy: 0.001, "what was recorded before the pause is kept")
+        XCTAssertFalse(rig.recorder.isLocked, "the preview takes over from the locked controls")
+        rig.recorder.cancel()
+    }
+
     func testTheLengthCapCountsRecordedTimeNotPausedTime() async throws {
         let rig = Rig()
         await rig.recorder.start(sessionID: "chat-a")

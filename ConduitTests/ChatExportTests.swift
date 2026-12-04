@@ -17,6 +17,14 @@ final class ChatExportTests: XCTestCase {
         XCTAssertEqual(ChatExport.filename(title: nil, sessionID: ""), "Chat export.json")
     }
 
+    /// Copy Session Reference (desktop#1195): Hermes Desktop's
+    /// `@session:<profile>/<id>`, with `default` for a row with no profile.
+    func testTheSessionReferenceIsHermesFormatInTheChatsProfile() {
+        XCTAssertEqual(SessionReference.string(sessionID: "20261204_abc", profile: "writer"), "@session:writer/20261204_abc")
+        XCTAssertEqual(SessionReference.string(sessionID: "20261204_abc", profile: nil), "@session:default/20261204_abc")
+        XCTAssertEqual(SessionReference.string(sessionID: "20261204_abc", profile: " "), "@session:default/20261204_abc")
+    }
+
     /// One change or export at a time: while another chat's change runs, an
     /// export is refused with the same notice as Rename's, leaves that
     /// change's hold alone, and every chat's actions show as unavailable.

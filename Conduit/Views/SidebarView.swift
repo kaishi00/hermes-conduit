@@ -1479,6 +1479,7 @@ struct SessionActionMenuItems: View {
             }
             archiveButton
             exportButton
+            copyMenu
             deleteButton
         } else {
             allItems
@@ -1580,7 +1581,34 @@ struct SessionActionMenuItems: View {
 
         exportButton
 
+        copyMenu
+
         deleteButton
+    }
+
+    /// Copy Session ID and Copy Session Reference (desktop#1195): the
+    /// chat's id, or the `@session:` reference Hermes resolves.
+    private var copyMenu: some View {
+        Menu {
+            Button {
+                copy(session.id)
+            } label: {
+                Label(AppLocalization.string("Copy Session ID", table: .chat), systemImage: "number")
+            }
+            Button {
+                copy(appState.sessionReference(session))
+            } label: {
+                Label(AppLocalization.string("Copy Session Reference", table: .chat), systemImage: "at")
+            }
+        } label: {
+            Label(AppLocalization.string("Copy"), systemImage: "doc.on.doc")
+        }
+    }
+
+    private func copy(_ text: String) {
+        UIPasteboard.general.string = text
+        Haptics.success()
+        UIAccessibility.post(notification: .announcement, argument: AppLocalization.string("Copied"))
     }
 
     /// Export Chat… (desktop issue 1069): Hermes' export of the chat, in the share sheet.
