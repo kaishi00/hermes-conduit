@@ -3921,13 +3921,14 @@ extension AppState {
             next.approvalsMode = approvalsMode
         }
         setRuntime(next)
-        if let reportedYolo = authoritativeYolo ?? snapshot.yolo {
-            lastReportedSessionYolo = reportedYolo
-        }
         let requestedSessionID = sessionID ?? activeSessionId
         let resolvedCanonicalSessionID = canonicalSessionID(for: requestedSessionID)
         let sessionIDsForOverride = [resolvedCanonicalSessionID, requestedSessionID]
             .compactMap { $0 }
+        if let reportedYolo = authoritativeYolo ?? snapshot.yolo {
+            lastReportedSessionYolo = reportedYolo
+            lastReportedSessionYoloSessionIDs = Set(sessionIDsForOverride)
+        }
         if let resolvedCanonicalSessionID,
            let requestedSessionID,
            resolvedCanonicalSessionID != requestedSessionID {

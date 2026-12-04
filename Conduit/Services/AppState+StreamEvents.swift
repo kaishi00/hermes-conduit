@@ -117,6 +117,10 @@ extension AppState {
             // alias of the conversation clears its server-side claim.
             clearServerCompactionClaim(sessionId: sessionId)
             applyCompactionCompleted(sessionId: sessionId)
+            // The ring shows the window the compaction left.
+            if composerSessionIDsAreEquivalent(sessionId, activeSessionId) {
+                Task { await refreshContextUsage() }
+            }
         case .other:
             break
         }

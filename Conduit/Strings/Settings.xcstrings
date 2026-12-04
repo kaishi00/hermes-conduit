@@ -22109,88 +22109,6 @@
         }
       }
     },
-    "Profile-wide default: manual asks every time; smart asks when risk warrants it; off is YOLO mode. When set to off, Hermes auto-approves everything and per-session YOLO toggles have no effect — that's a Hermes limitation, not a Conduit bug. To use per-session YOLO, set this to manual or smart." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profilweiter Standard: „Manuell“ fragt jedes Mal; „Smart“ fragt, wenn das Risiko es erfordert; „Aus“ ist der YOLO-Modus. Bei „Aus“ gibt Hermes alles automatisch frei, und YOLO-Schalter pro Sitzung haben keine Wirkung – das ist eine Einschränkung von Hermes, kein Fehler von Conduit. Um YOLO pro Sitzung zu nutzen, stelle dies auf „Manuell“ oder „Smart“."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valor predeterminado para todo el perfil: Manual pregunta siempre; Inteligente pregunta cuando el riesgo lo justifica; Desactivado es el modo YOLO. Si está desactivado, Hermes aprueba todo automáticamente y los interruptores YOLO por sesión no tienen efecto (es una limitación de Hermes, no un error de Conduit). Para usar YOLO por sesión, elige Manual o Inteligente."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valeur par défaut pour tout le profil : Manuel demande à chaque fois ; Intelligent demande quand le risque le justifie ; Désactivé correspond au mode YOLO. Une fois désactivé, Hermes approuve tout automatiquement et les bascules YOLO par session n'ont aucun effet : c'est une limite d'Hermes, pas un bug de Conduit. Pour utiliser YOLO par session, choisissez Manuel ou Intelligent."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default untuk seluruh profil: Manual selalu bertanya; Cerdas bertanya jika risikonya memerlukan; mode YOLO (off) tidak bertanya. Jika diatur ke mode YOLO, Hermes menyetujui semuanya secara otomatis dan sakelar YOLO per sesi tidak berpengaruh — itu batasan Hermes, bukan bug Conduit. Untuk menggunakan YOLO per sesi, atur ke Manual atau Cerdas."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valore predefinito per tutto il profilo: Manuale chiede ogni volta; Smart chiede quando il rischio lo giustifica; Disattivato è la modalità YOLO. Se è disattivato, Hermes approva automaticamente tutto e gli interruttori YOLO per sessione non hanno effetto: è un limite di Hermes, non un bug di Conduit. Per usare YOLO per sessione, imposta Manuale o Smart."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロファイル全体のデフォルトです。manualは毎回確認し、smartはリスクに応じて確認します。offはYOLOモードです。offに設定すると、Hermesがすべてを自動承認し、セッションごとのYOLO切り替えは無効になります。これはHermesの制限であり、Conduitの不具合ではありません。セッションごとのYOLOを使うには、manualまたはsmartに設定してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "프로필 전체 기본값이에요. ‘수동’은 매번 묻고, ‘스마트’는 위험할 때만 묻고, off는 ‘YOLO 모드’예요. off로 설정하면 Hermes가 모든 것을 자동 승인하고 세션별 YOLO 전환은 효과가 없어요. 이는 Conduit 버그가 아니라 Hermes의 제한이에요. 세션별 YOLO를 사용하려면 ‘수동’ 또는 ‘스마트’로 설정하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Domyślne ustawienie profilu: tryb ręczny pyta za każdym razem; inteligentny pyta, gdy wymaga tego ryzyko; wyłączony to tryb YOLO. Gdy jest wyłączony, Hermes automatycznie zatwierdza wszystko, a przełączniki YOLO dla poszczególnych sesji nie działają — to ograniczenie Hermesa, a nie błąd Conduit. Aby używać YOLO dla sesji, ustaw tryb ręczny lub inteligentny."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Padrão de todo o perfil: manual pergunta sempre; inteligente pergunta quando o risco justifica; desativado é o modo YOLO. Quando desativado, o Hermes aprova tudo automaticamente e as opções de YOLO por sessão não têm efeito — isso é uma limitação do Hermes, não um bug do Conduit. Para usar o YOLO por sessão, defina como manual ou inteligente."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Значение по умолчанию для профиля: «Вручную» спрашивает каждый раз; «Умный» спрашивает, когда этого требует риск; «Выкл.» — режим YOLO. Если выбрано «Выкл.», Hermes автоматически разрешает всё, и переключатели YOLO для отдельных сеансов не действуют — это ограничение Hermes, а не ошибка Conduit. Чтобы использовать YOLO для отдельных сеансов, выберите «Вручную» или «Умный»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil genelinde varsayılan: Elle her seferinde sorar; Akıllı, risk gerektirdiğinde sorar; Kapalı, YOLO modudur. Kapalı olarak ayarlandığında Hermes her şeyi otomatik onaylar ve oturum başına YOLO anahtarlarının etkisi olmaz — bu bir Conduit hatası değil, Hermes sınırlamasıdır. Oturum başına YOLO kullanmak için bunu Elle veya Akıllı olarak ayarlayın."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "档案级默认：手动模式每次询问；智能模式按风险询问；关闭即 YOLO 模式。设为关闭时 Hermes 会自动批准一切，且各会话的 YOLO 开关不再生效——这是 Hermes 的限制，并非 Conduit 的问题。要使用会话级 YOLO，请将此项设为手动或智能。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定檔層級的預設值：「手動」每次都會詢問；「智慧」會在有風險時才詢問；關閉（off）即「YOLO 模式」。設為關閉時，Hermes 會自動核准所有操作，個別工作階段的 YOLO 開關也不會生效：這是 Hermes 的限制，而非 Conduit 的錯誤。若要使用個別工作階段的 YOLO，請將此項設為「手動」或「智慧」。"
-          }
-        }
-      }
-    },
     "Protected recent messages" : {
       "localizations" : {
         "de" : {
@@ -46183,88 +46101,6 @@
         }
       }
     },
-    "Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Approvals & safety." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Freigabemodus des Profils ist aus, daher gibt Hermes diese Unterhaltung ohnehin automatisch frei. Dieser Schalter bleibt eingeschaltet, bis du den Profilmodus unter „Freigaben & Schutz“ änderst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El modo de aprobación del perfil está desactivado, así que Hermes aprueba automáticamente esta conversación de todos modos. Este interruptor queda activado hasta que cambies el modo del perfil en Aprobaciones y seguridad."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le mode d'approbation du profil est désactivé : Hermes approuve donc automatiquement cette conversation dans tous les cas. Ce bouton reste activé tant que vous ne modifiez pas le mode du profil dans Approbations et sécurité."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mode persetujuan profil nonaktif, jadi Hermes tetap menyetujui otomatis percakapan ini. Tombol ini terkunci aktif sampai Anda mengubah mode profil di Persetujuan & keamanan."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La modalità di approvazione del profilo è disattivata, quindi Hermes approva comunque automaticamente questa conversazione. Questo interruttore resta attivo finché non cambi la modalità del profilo in Approvazioni e sicurezza."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロファイルの承認モードがオフのため、Hermesはこのチャットを常に自動承認します。「承認と安全性」でプロファイルのモードを変更するまで、このスイッチはオンのまま固定されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "프로필 승인 모드가 꺼져 있어서 Hermes가 이 대화를 어차피 자동 승인해요. ‘승인 및 안전’에서 프로필 모드를 바꾸기 전까지 이 스위치는 켜진 상태로 잠겨 있어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tryb zatwierdzania w profilu jest wyłączony, więc Hermes i tak automatycznie zatwierdza tę rozmowę. Ten przełącznik pozostaje włączony, dopóki nie zmienisz trybu profilu w sekcji Zatwierdzenia i ochrona."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O modo de aprovação do perfil está desativado, então o Hermes aprova automaticamente esta conversa de qualquer forma. Este botão fica ativado até você alterar o modo do perfil em Aprovações e proteção."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Режим разрешений профиля выключен, поэтому Hermes в любом случае автоматически разрешает действия в этом чате. Переключатель остаётся включённым, пока вы не измените режим профиля в разделе «Подтверждения и защита»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil onay modu kapalı olduğundan Hermes bu konuşmayı her durumda otomatik olarak onaylar. Profil modunu Onaylar ve güvenlik bölümünde değiştirene kadar bu anahtar açık olarak kilitli kalır."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "档案的审批模式已关闭，因此 Hermes 无论如何都会自动批准此对话。在“审批与安全”中更改档案模式之前，此开关将保持开启并锁定。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定檔的核准模式已關閉，因此 Hermes 無論如何都會自動核准此對話。在「核准與安全性」中變更設定檔模式之前，此開關會鎖定為開啟。"
-          }
-        }
-      }
-    },
     "YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety." : {
       "localizations" : {
         "de" : {
@@ -46671,6 +46507,416 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「一律」讓步驟和工具詳細資料保持展開。「執行時」展開 Hermes 正在處理的步驟，回覆結束後收合。「僅在我展開時」讓步驟保持收合，直到你展開。"
+          }
+        }
+      }
+    },
+    "Asks before every action that needs approval. Applies to every chat in this profile." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fragt vor jeder Aktion, die eine Freigabe braucht. Gilt für jeden Chat in diesem Profil."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pregunta antes de cada acción que requiere aprobación. Se aplica a todos los chats de este perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande avant chaque action qui nécessite une approbation. S’applique à toutes les discussions de ce profil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bertanya sebelum setiap tindakan yang perlu persetujuan. Berlaku untuk setiap obrolan di profil ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiede prima di ogni azione che richiede approvazione. Vale per ogni chat di questo profilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認が必要な操作の前に毎回確認します。このプロファイルのすべてのチャットに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인이 필요한 모든 작업 전에 묻습니다. 이 프로필의 모든 채팅에 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pyta przed każdą czynnością wymagającą zgody. Dotyczy każdego czatu w tym profilu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pergunta antes de cada ação que precisa de aprovação. Vale para todos os chats deste perfil."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спрашивает перед каждым действием, которому нужно одобрение. Действует для всех чатов этого профиля."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onay gerektiren her işlemden önce sorar. Bu profildeki tüm sohbetlere uygulanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个需要批准的操作前都会询问。适用于此配置文件中的所有聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個需要核准的操作前都會詢問。適用於此設定檔中的所有聊天。"
+          }
+        }
+      }
+    },
+    "Hermes judges each action and asks when it's risky. Applies to every chat in this profile." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes bewertet jede Aktion und fragt, wenn sie riskant ist. Gilt für jeden Chat in diesem Profil."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes evalúa cada acción y pregunta cuando es arriesgada. Se aplica a todos los chats de este perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes évalue chaque action et demande quand elle est risquée. S’applique à toutes les discussions de ce profil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menilai setiap tindakan dan bertanya jika berisiko. Berlaku untuk setiap obrolan di profil ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes valuta ogni azione e chiede quando è rischiosa. Vale per ogni chat di questo profilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes が各操作を判断し、危険なときに確認します。このプロファイルのすべてのチャットに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 각 작업을 판단해 위험할 때 묻습니다. 이 프로필의 모든 채팅에 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ocenia każdą czynność i pyta, gdy jest ryzykowna. Dotyczy każdego czatu w tym profilu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes avalia cada ação e pergunta quando é arriscada. Vale para todos os chats deste perfil."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes оценивает каждое действие и спрашивает, если оно рискованное. Действует для всех чатов этого профиля."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes her işlemi değerlendirir ve riskliyse sorar. Bu profildeki tüm sohbetlere uygulanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 会判断每个操作，有风险时才询问。适用于此配置文件中的所有聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 會判斷每個操作，有風險時才詢問。適用於此設定檔中的所有聊天。"
+          }
+        }
+      }
+    },
+    "Runs without asking. Applies to every chat in this profile." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läuft, ohne zu fragen. Gilt für jeden Chat in diesem Profil."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ejecuta sin preguntar. Se aplica a todos los chats de este perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’exécute sans demander. S’applique à toutes les discussions de ce profil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berjalan tanpa bertanya. Berlaku untuk setiap obrolan di profil ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Procede senza chiedere. Vale per ogni chat di questo profilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認せずに実行します。このプロファイルのすべてのチャットに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "묻지 않고 실행합니다. 이 프로필의 모든 채팅에 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Działa bez pytania. Dotyczy każdego czatu w tym profilu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Executa sem perguntar. Vale para todos os chats deste perfil."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выполняет без вопросов. Действует для всех чатов этого профиля."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sormadan çalışır. Bu profildeki tüm sohbetlere uygulanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接运行，不询问。适用于此配置文件中的所有聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接執行，不詢問。適用於此設定檔中的所有聊天。"
+          }
+        }
+      }
+    },
+    "YOLO is on for this chat, so it runs without asking." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO ist für diesen Chat an, daher läuft er, ohne zu fragen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO está activado en este chat, así que se ejecuta sin preguntar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO est activé pour cette discussion : elle s’exécute sans demander."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO aktif untuk obrolan ini, jadi berjalan tanpa bertanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO è attivo per questa chat, quindi procede senza chiedere."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットでは YOLO がオンのため、確認せずに実行します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅은 YOLO가 켜져 있어 묻지 않고 실행합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YOLO jest włączone w tym czacie, więc działa bez pytania."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O YOLO está ativado neste chat, então ele executa sem perguntar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом чате включён YOLO, поэтому он выполняет без вопросов."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbette YOLO açık, bu yüzden sormadan çalışır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已开启 YOLO，因此会直接运行，不询问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天已開啟 YOLO，因此會直接執行，不詢問。"
+          }
+        }
+      }
+    },
+    "Manual asks before every action that needs approval, Smart lets Hermes judge each action and ask when it's risky, and Off runs without asking. It applies to every chat in this profile, and the Model sheet changes it too." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manuell fragt vor jeder Aktion, die eine Freigabe braucht, Smart lässt Hermes jede Aktion bewerten und fragen, wenn sie riskant ist, und Aus läuft, ohne zu fragen. Gilt für jeden Chat in diesem Profil und lässt sich auch im Modell-Blatt ändern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual pregunta antes de cada acción que requiere aprobación, Inteligente deja que Hermes evalúe cada acción y pregunte cuando es arriesgada, y Desactivado se ejecuta sin preguntar. Se aplica a todos los chats de este perfil y también se cambia desde la hoja de Modelo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manuel demande avant chaque action qui nécessite une approbation, Intelligent laisse Hermes évaluer chaque action et demander quand elle est risquée, et Désactivé s’exécute sans demander. S’applique à toutes les discussions de ce profil et se change aussi depuis la feuille Modèle."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual bertanya sebelum setiap tindakan yang perlu persetujuan, Cerdas membiarkan Hermes menilai setiap tindakan dan bertanya jika berisiko, dan Mati berjalan tanpa bertanya. Berlaku untuk setiap obrolan di profil ini, dan bisa diubah juga dari lembar Model."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manuale chiede prima di ogni azione che richiede approvazione, Smart lascia che Hermes valuti ogni azione e chieda quando è rischiosa, e Off procede senza chiedere. Vale per ogni chat di questo profilo e si cambia anche dal pannello Modello."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動は承認が必要な操作の前に毎回確認し、スマートは Hermes が各操作を判断して危険なときに確認し、オフは確認せずに実行します。このプロファイルのすべてのチャットに適用され、モデルシートからも変更できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수동은 승인이 필요한 모든 작업 전에 묻고, 스마트는 Hermes가 각 작업을 판단해 위험할 때 묻고, 끔은 묻지 않고 실행합니다. 이 프로필의 모든 채팅에 적용되며 모델 시트에서도 바꿀 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ręczny pyta przed każdą czynnością wymagającą zgody, Inteligentny pozwala Hermesowi ocenić każdą czynność i zapytać, gdy jest ryzykowna, a Wyłączony działa bez pytania. Dotyczy każdego czatu w tym profilu i można go też zmienić w arkuszu Model."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual pergunta antes de cada ação que precisa de aprovação, Inteligente deixa o Hermes avaliar cada ação e perguntar quando é arriscada, e Desativado executa sem perguntar. Vale para todos os chats deste perfil e também pode ser alterado na folha Modelo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вручную спрашивает перед каждым действием, которому нужно одобрение, Умный режим даёт Hermes оценить каждое действие и спросить, если оно рискованное, а Выкл. выполняет без вопросов. Действует для всех чатов этого профиля, его можно изменить и в окне модели."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manuel, onay gerektiren her işlemden önce sorar; Akıllı, Hermes'in her işlemi değerlendirip riskliyse sormasını sağlar; Kapalı ise sormadan çalışır. Bu profildeki tüm sohbetlere uygulanır ve Model sayfasından da değiştirilebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动会在每个需要批准的操作前询问，智能让 Hermes 判断每个操作并在有风险时询问，关闭则直接运行不询问。适用于此配置文件中的所有聊天，也可以在模型面板中更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動會在每個需要核准的操作前詢問，智慧讓 Hermes 判斷每個操作並在有風險時詢問，關閉則直接執行不詢問。適用於此設定檔中的所有聊天，也可以在模型面板中更改。"
           }
         }
       }

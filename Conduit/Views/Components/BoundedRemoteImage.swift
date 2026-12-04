@@ -46,6 +46,10 @@ enum BoundedRemoteImage {
         }
     }
 
+    /// The size a reply's web picture is decoded to in its row, so the
+    /// viewer's strip finds the row's decode under the same key.
+    static let replyMaxPixelSize: CGFloat = 2048
+
     /// A picture already loaded at this size: a row scrolled back into view
     /// shows it at once instead of downloading it again.
     static func cachedImage(_ url: URL, maxPixelSize: CGFloat) -> UIImage? {

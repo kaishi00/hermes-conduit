@@ -2669,6 +2669,7 @@ struct MarkdownPictureGrid: View {
                 .modifier(PictureGridMoreBadge(more: index == shown - 1 ? more : nil))
             }
         }
+        .pictureMosaicClip()
         .environment(\.imageGallery, runGallery)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -2682,8 +2683,9 @@ private struct RemoteMarkdownImage: View {
     /// A square tile of a picture grid, filling the size it is proposed,
     /// instead of the picture at its own shape (issue 1801).
     var isTile = false
-    /// The "+N" tile opens the viewer even when its own web picture won't
-    /// load here, since it is the way to the pictures without a tile.
+    /// The "+N" tile opens the viewer's grid of every picture (desktop
+    /// issue 1161), even when its own web picture won't load here, since it
+    /// is the way to the pictures without a tile.
     var opensViewerWhenUnavailable = false
     @Environment(\.openURL) private var openURL
     /// Scopes where a `MEDIA:` picture is kept on the phone; without one
@@ -2711,7 +2713,7 @@ private struct RemoteMarkdownImage: View {
 
     /// Shown at most 360 pt tall and a phone's width: twice that, at 3x,
     /// stays sharp.
-    private static let remoteMaxPixelSize: CGFloat = 2048
+    private static let remoteMaxPixelSize = BoundedRemoteImage.replyMaxPixelSize
     private static let maxHeight: CGFloat = 360
 
     private var isGatewayMedia: Bool { url.hasPrefix("MEDIA:") }
@@ -3032,7 +3034,7 @@ private struct RemoteMarkdownImage: View {
         guard let item = ImageGalleryItem.markdownImage(url: url, alt: alt, resolver: gatewayMediaFiles,
                                                         dataURL: gatewayMediaDataURL)
             ?? (opensViewerWhenUnavailable ? imageGallery?.items().first : nil) else { return }
-        ImageGallery.open(item, in: imageGallery, placeholder: image)
+        ImageGallery.open(item, in: imageGallery, placeholder: image, showsGrid: opensViewerWhenUnavailable)
     }
 
     /// Copies the original from the picture's long-press menu, fetched as

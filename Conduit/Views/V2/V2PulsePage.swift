@@ -206,6 +206,8 @@ struct V2PulsePage: View {
     @State private var newCards: Set<Int>?
     /// The last Done or Not now, for the Undo bar.
     @State private var undo: PulseUndo?
+    /// The + sheet: something for Pulse to bring up later (0.227.0).
+    @State private var showsAsk = false
     /// This visit to the page: an action's Undo shows only in the visit
     /// that started it (#2636's review, issue 2633).
     @State private var visit = UUID()
@@ -240,6 +242,16 @@ struct V2PulsePage: View {
     /// on (Smoke, #2020).
     @ToolbarContentBuilder
     private var pageToolbar: some ToolbarContent {
+        if appState.pulseTakesAsks {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showsAsk = true
+                } label: {
+                    Label(AppLocalization.string("Add to Pulse", table: .pulse), systemImage: "plus")
+                }
+                .accessibilityIdentifier("pulse.add")
+            }
+        }
         if offersQuietToday {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -438,6 +450,12 @@ struct V2PulsePage: View {
         .onChange(of: appState.pulseDashboardID) { _, shown in
             // Its board is the Pulse's it came from: another one shown closes it.
             if let open = farTask, open.dashboardID != shown { farTask = nil }
+        }
+        .sheet(isPresented: $showsAsk) {
+            PulseAskSheet(currentVisit: { visit }) { id, at, visit in
+                showUndo(.asked, card: id, back: at, visit: visit)
+            }
+            .environmentObject(appState)
         }
         .sheet(isPresented: $showsLeftOut) {
             PulseLeftOutSheet(currentVisit: { visit }) { card, visit in
@@ -1160,10 +1178,26 @@ struct V2PulsePage: View {
             Button(AppLocalization.string("Undo")) {
                 Haptics.selection()
                 withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { self.undo = nil }
-                if let card = page?.cards.first(where: { $0.id == undo.card }) {
+                if undo.action == .asked {
+                    // Added with +: its remembered item, not a card.
+                    let client = client
+                    let dashboard = appState.pulseDashboardID
+                    let visit = visit
+                    Task {
+                        do {
+                            _ = try await client.forget(id: undo.card)  // false: already gone
+                        } catch {
+                            guard appState.pulseDashboardID == dashboard else { return }
+                            showError(PulseRefusal.message(for: error))
+                            // Not taken back: the bar comes back so Undo can be tried again.
+                            if self.undo == nil, isOnScreen(in: visit) { self.undo = undo }
+                        }
+                    }
+                } else if let card = page?.cards.first(where: { $0.id == undo.card }) {
                     switch undo.action {
                     case .dismissed: dismiss(card, false)
                     case .done: markDone(card, false)
+                    case .asked: break
                     }
                 }
             }
@@ -1198,7 +1232,10 @@ struct V2PulsePage: View {
         // later, in this visit or the next.
         guard isOnScreen(in: visit) else { return }
         var message = AppLocalization.string("Marked done", table: .pulse)
-        if action == .dismissed {
+        if action == .asked, let back {
+            // Added with + (0.227.0): ``card`` is its remembered item, ``back`` when it comes up.
+            message = AppLocalization.string("Pulse will bring it up \(PulseAskSheet.whenText(back))", table: .pulse)
+        } else if action == .dismissed {
             message = AppLocalization.string("Moved to Done and cleared. Pulse learned nothing from it.", table: .pulse)
             // Put off until a time: the one the plugin set, as the cleared row says it.
             if let back { message = PulseRest.returning(back).undoMessage }
@@ -2401,7 +2438,8 @@ struct V2PulsePage: View {
 
 /// The Undo bar's last Done or Not now.
 struct PulseUndo: Equatable {
-    enum Action { case done, dismissed }
+    /// ``asked``: something added with + (its remembered item's id in ``card``).
+    enum Action { case done, dismissed, asked }
 
     let id = UUID()
     let card: Int
@@ -2671,6 +2709,110 @@ struct PulseLearnedSheet: View {
                 errorMessage = PulseRefusal.message(for: error)
             }
         }
+    }
+}
+
+/// The Pulse screen's +: something for Pulse to bring up later, as
+/// "@pulse bring this up Friday" does in a chat (0.227.0, notifier issue
+/// 1274). Pulse keeps it as one of its reminders and brings it up then,
+/// with its card and a notification.
+struct PulseAskSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    /// The Pulse page's visit, read at Add and handed back with the item.
+    let currentVisit: () -> UUID
+    /// Added: its remembered item's id and when it comes up.
+    let onAdded: (Int, Date, UUID) -> Void
+
+    @State private var what = ""
+    @State private var at = PulseAskSheet.tomorrowMorning()
+    @State private var adding = false
+    @State private var errorMessage: String?
+    @FocusState private var focused: Bool
+
+    /// The plugin's limit (pulse_asks.TEXT_LIMIT).
+    static let limit = 300
+
+    private var client: PulseClient { appState.shownPulseClient }
+    private var trimmed: String { what.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            SettingsDetailContainer {
+                SettingsCard {
+                    TextField(AppLocalization.string("What should Pulse bring up?", table: .pulse), text: $what, axis: .vertical)
+                        .lineLimit(1...4)
+                        .focused($focused)
+                        .accessibilityIdentifier("pulse.add.what")
+                    Divider()
+                    DatePicker(AppLocalization.string("When to bring it up", table: .pulse), selection: $at, in: Date()...,
+                               displayedComponents: [.date, .hourAndMinute])
+                        .accessibilityIdentifier("pulse.add.when")
+                }
+                Text("Pulse reminds you then, with a card and a notification, unless it's done by then. You can also say @pulse in any chat.")
+                    .settingsCaption()
+                    .padding(.horizontal, 4)
+                if let errorMessage {
+                    Text(verbatim: errorMessage)
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+            .navigationTitle(Text(AppLocalization.string("Add to Pulse", table: .pulse)))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    // Added once asked: Cancel waits for the answer, so nothing is added unseen.
+                    Button(AppLocalization.string("Cancel")) { dismiss() }
+                        .disabled(adding)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(AppLocalization.string("Add")) { add() }
+                        .disabled(trimmed.isEmpty || trimmed.unicodeScalars.count > Self.limit || adding)
+                        .accessibilityIdentifier("pulse.add.save")
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .foldAwareDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(adding)
+    }
+
+    private func add() {
+        let visit = currentVisit()
+        let text = trimmed
+        let when = at
+        // The Pulse it was asked of: another one shown meanwhile drops the answer.
+        let dashboard = appState.pulseDashboardID
+        let client = client
+        adding = true
+        errorMessage = nil
+        Task {
+            defer { adding = false }
+            do {
+                let id = try await client.ask(what: text, at: when)
+                guard appState.pulseDashboardID == dashboard else { return }
+                Haptics.success()
+                dismiss()
+                onAdded(id, when, visit)
+            } catch {
+                guard appState.pulseDashboardID == dashboard else { return }
+                errorMessage = PulseRefusal.message(for: error)
+            }
+        }
+    }
+
+    /// Tomorrow at 9:00, the time "@pulse" uses when none is said.
+    static func tomorrowMorning(now: Date = Date(), calendar: Calendar = .current) -> Date {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }
+
+    /// "Friday at 09:00" style, in the app's language.
+    static func whenText(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).hour().minute()
+            .locale(AppLocalization.formattingLocale))
     }
 }
 

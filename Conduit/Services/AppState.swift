@@ -1735,7 +1735,15 @@ final class AppState: ObservableObject {
     /// way (a widget's New Chat or Talk); MainView owns the sheet.
     @Published var settingsDismissRequest: UInt64 = 0
     @Published var errorMessage: String? {
-        didSet { errorMessageWrites &+= 1 }
+        didSet {
+            errorMessageWrites &+= 1
+            // In the connection timeline, so a return that put an error on
+            // screen says so beside the step that failed. Never its text:
+            // it can name a chat or quote the server.
+            if errorMessage != nil, errorMessage != oldValue {
+                noteConnectionStep(ConnectionTimeline.errorShownLabel)
+            }
+        }
     }
     /// Counts every write to `errorMessage`, the same text again included,
     /// so an open can tell whether it said why it failed (issue 2079).
@@ -2002,6 +2010,12 @@ final class AppState: ObservableObject {
     /// recording a step must not re-render every AppState observer in the
     /// middle of the very launch it measures. The sheet reads it when shown.
     var connectionTimeline: ConnectionTimeline?
+    /// The connections before this one, kept on the phone so a slow or
+    /// failed return can be read after the fact, and after a relaunch.
+    /// Read from its file the first time it's needed; tests keep no file.
+    lazy var connectionHistory: ConnectionTimelineHistory = connectionHistoryStore?.load() ?? ConnectionTimelineHistory()
+    var connectionHistoryStore: ConnectionTimelineHistoryStore? =
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? .shared : nil
     /// The chat socket's drops since launch, under the timeline in
     /// Diagnostics & logs. Not @Published, like the timeline.
     var connectionDrops = ConnectionDropHistory()
@@ -3515,6 +3529,9 @@ final class AppState: ObservableObject {
     /// from `runtime.yolo`, which also folds in the profile floor and the
     /// stored override.
     var lastReportedSessionYolo: Bool?
+    /// The chat ids that report came from, so a mode picked in another chat
+    /// before its own snapshot lands never resolves from this one's flag.
+    var lastReportedSessionYoloSessionIDs: Set<String> = []
 
     // MARK: - Saved chat list (AppState+ChatList.swift)
 
