@@ -2754,7 +2754,7 @@ struct V2ChatsView: View {
             isPinned: appState.isSessionPinned,
             matches: sessionMatches
         ), session: { $0 })
-        let unreadProjects = appState.projectsWithUnread()
+        let unreadProjects = appState.projectsWithUnread(in: shownProjects)
         return List {
             if barStacked == false {
                 searchField

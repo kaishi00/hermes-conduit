@@ -93,9 +93,11 @@ extension AppState {
     /// Which projects hold a conversation with a reply the user hasn't
     /// seen (issue 1496): the chats the project tree lists, as its running
     /// count reads them, each from its catalog copy when the catalog has one.
-    func projectsWithUnread() -> Set<String> {
+    /// `list` is the projects shown: under All, every listed profile's,
+    /// each row's previews from every profile that has it.
+    func projectsWithUnread(in list: [ProjectSummary]? = nil) -> Set<String> {
         var unread = Set<String>()
-        for project in projects {
+        for project in list ?? projects {
             let hasUnread = project.previewSessions.contains { preview in
                 isSessionUnread(catalogRow(answeringTo: preview) ?? preview)
             }

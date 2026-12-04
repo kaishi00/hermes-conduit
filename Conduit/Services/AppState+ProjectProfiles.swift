@@ -46,11 +46,11 @@ extension AppState {
 
     /// Projects under All: every profile All lists, one row a project, the
     /// profile in use's from its own read (`ProjectAcrossProfiles.listing`).
-    /// With fewer than two profiles listed, the profile in use's.
+    /// With only the profile in use listed, its own list.
     var allProfilesProjectListing: [ProjectSummary] {
         let included = allProfilesIncluded
-        guard included.count > 1 else { return projects }
         let inUse = activeProfile
+        guard included.count > 1 || !included.contains(where: { Self.profilesMatch($0, inUse) }) else { return projects }
         let reads = included.compactMap { profile -> ProjectAcrossProfiles.ProfileProjects? in
             if Self.profilesMatch(profile, inUse) {
                 return ProjectAcrossProfiles.ProfileProjects(profile: profile, projects: projects)

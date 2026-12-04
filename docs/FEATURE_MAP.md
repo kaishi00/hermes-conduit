@@ -8663,7 +8663,7 @@ README.md
 **Desktop app:** has it: the dot on a project's tile corner beside its Running line, and on the chats of its page (`desktop/src/renderer/src/components/ProjectsPane.tsx`, desktop#94), reading the marks the chat rows read (`desktop/src/renderer/src/components/ChatList.tsx`, desktop#20); Home leads the list with a house, its dot and its Running line by the same rule, and its page lists its chats with New chat and no Rename or Delete (desktop#155).
 
 **Code**
-- Which projects: `Conduit/Services/AppState+V2Shell.swift` (projectsWithUnread), `Conduit/Services/AppState+Projects.swift` (catalogRow: a chat's catalog copy, its own ids before the ids it shares, cached per catalog change)
+- Which projects: `Conduit/Services/AppState+V2Shell.swift` (projectsWithUnread, under All over the merged rows), `Conduit/Services/AppState+Projects.swift` (catalogRow: a chat's catalog copy, its own ids before the ids it shares, cached per catalog change)
 - Rows: `Conduit/Views/V2/V2ChatsView.swift` (projectsList, projectRow, V2ProjectRow), `Conduit/Views/SidebarView.swift` (the Projects section, ProjectRow)
 - Read state: `Conduit/Services/ChatReadState.swift` (isUnread), `Conduit/Services/AppState+ChatList.swift` (isSessionUnread), `Conduit/Services/AppState+FarChatMarks.swift` (isFarSessionUnread, setFarSessionsUnread: another combined dashboard's row reads and sets Hermes' flag on its own dashboard)
 - Docs: `README.md` (Features)
@@ -8673,12 +8673,12 @@ README.md
 - The dot means an unread reply, read as a chat row reads it (Hermes' shared flag, a mark, or messages past what this device saw), never only that a chat finished: a reply already read leaves no dot. It stays while any chat in the project is unread, so reading one leaves it for the others (issue 1496).
 - The dot sits on the tile's corner, as on a chat row's icon, apart from the Running line: a project can show both.
 - Home gets the dot too, for its chats in no project.
+- Under All, a row's dot reads its chats from every listed profile that has the project, as its count and Running line do (Projects under All, #3887).
 
 **Open gaps**
 - The dot reads the chats the project tree lists, as the Running line does, so an unread chat beyond the tree's preview of a big project doesn't light it. A chat the catalog also lists reads its copy there, which stays current between loads of the tree.
-- Projects belong to the profile in use; All profiles has no Projects list of its own.
 
-**Checked:** 2026-11-29, #3506 (a chat read on another device clears its dot, and so the project's, once Hermes' watermark covers its activity: Read state across devices); 2026-11-24, #3244 (a chat row's dot for another combined dashboard's chat reads Hermes' flag on its own dashboard, and Mark as read and unread set it there; projects are the profile in use's, so no project's dot changes; Desktop not needed: its dots are per host); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (the code it lists moved out of AppState.swift, issue 828); 2026-11-03, #1685 (the Projects list gained New Project controls; a new project's row takes the dot like any other); 2026-10-29, #1499.
+**Checked:** 2026-12-04, #3887 (under All the dot reads a merged row's chats from every listed profile; the gap that All had no Projects list closed); 2026-11-29, #3506 (a chat read on another device clears its dot, and so the project's, once Hermes' watermark covers its activity: Read state across devices); 2026-11-24, #3244 (a chat row's dot for another combined dashboard's chat reads Hermes' flag on its own dashboard, and Mark as read and unread set it there; projects are the profile in use's, so no project's dot changes; Desktop not needed: its dots are per host); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (the code it lists moved out of AppState.swift, issue 828); 2026-11-03, #1685 (the Projects list gained New Project controls; a new project's row takes the dot like any other); 2026-10-29, #1499.
 
 ## Whose project page
 
