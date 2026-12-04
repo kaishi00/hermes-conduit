@@ -79,6 +79,18 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(tone.isPlaying)
         XCTAssertEqual(stops, 1, "Stopped once")
 
+        // Once the call's voice is opening, audio coming back doesn't
+        // restart it, until the next answered call.
+        tone.start()
+        tone.voiceOpening()
+        tone.start()
+        XCTAssertFalse(tone.isPlaying, "No tone into a voice that's opening")
+        XCTAssertEqual(plays, 2)
+        tone.beginCall()
+        tone.start()
+        XCTAssertTrue(tone.isPlaying, "The next call's tone plays")
+        tone.stop("call ended")
+
         let silent = HermesCallConnectingTone(player: { nil })
         silent.start()
         XCTAssertFalse(silent.isPlaying, "A tone that couldn't play isn't playing")
