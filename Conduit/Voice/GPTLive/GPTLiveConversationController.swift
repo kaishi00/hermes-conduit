@@ -94,7 +94,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// The rejoin note when the phone kept what the user said while the
     /// call was down (issue 3874).
     static func rejoinNote(saidMeanwhile words: String) -> String {
-        "[The call's connection to you broke and this is a new session for the same call; the conversation so far is in your history. Say in a few words that you're back, then go on.] " + LiveCallGap.note(words)
+        "[The call's connection to you broke and this is a new session for the same call; the conversation so far, or as much of it as fits, is in your history. Say in a few words that you're back, then go on.] " + LiveCallGap.note(words)
     }
 
     /// Read-backs (#451): the phone's delegation bridge answers "Read back:"
