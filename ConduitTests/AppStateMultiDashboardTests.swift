@@ -2705,7 +2705,10 @@ extension AppStateMultiDashboardTests {
     /// it is (desktop#1114).
     func testSavingOpenToolCardsKeepsTheNewChoice() async throws {
         let (appState, held, _) = heldSwitchFixture()
-        for (raw, expand, openRunning) in [("never", false, false), ("always", true, false), ("running", false, true)] {
+        for (raw, expand, openRunning) in [
+            // Always keeps the other key as it was, from either side.
+            ("running", false, true), ("always", true, true), ("never", false, false), ("always", true, false),
+        ] {
             let save = Task { await appState.setProfileSetting(ToolCardsOpenMode.settingKey, value: .text(raw)) }
             try await held.answer(["display": [String: Any]()])   // the config read
             try await held.answer()                                  // the write

@@ -452,6 +452,9 @@ extension ChatTypographyTests {
         ToolCardsOpenMode.always.write(into: &display)
         XCTAssertEqual(display["expand_tools"] as? Bool, true)
         XCTAssertEqual(display["conduit_open_running_steps"] as? Bool, false)
+        var fromRunning: [String: Any] = ["conduit_open_running_steps": true]
+        ToolCardsOpenMode.always.write(into: &fromRunning)
+        XCTAssertEqual(fromRunning["conduit_open_running_steps"] as? Bool, true, "Always keeps a true key too")
         ToolCardsOpenMode.running.write(into: &display)
         XCTAssertEqual(display["expand_tools"] as? Bool, false)
         XCTAssertEqual(display["conduit_open_running_steps"] as? Bool, true)

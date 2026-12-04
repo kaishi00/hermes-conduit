@@ -1206,6 +1206,95 @@ final class SessionPresentationCacheTests: XCTestCase {
         XCTAssertEqual(merged.last?.tool?.status, .running)
     }
 
+    /// A provider that numbers its calls per turn gives the running turn's
+    /// call an earlier turn's id: the earlier turn's completion doesn't
+    /// resolve the running card (issue 3765). One from before the cache's
+    /// last prompt still does.
+    func testMergeKeepsTheRunningTurnsToolWhenAnEarlierTurnUsedItsID() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids"
+        let sessionID = "per-turn-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        let earlier = ChatMessage(
+            id: "tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let reply = ChatMessage(id: "a1", role: .assistant, content: "Found it.", timestamp: "3")
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        let running = ChatMessage(
+            id: "tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "web_search", input: "second", output: nil, status: .running)
+        )
+        cache.save([first, earlier, reply, second, running], profile: profile, sessionIDs: [sessionID])
+
+        let merged = cache.merge(
+            [first, earlier, reply, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertEqual(merged.map(\.id), ["u1", "tool-1", "a1", "u2", "tool-2"])
+        XCTAssertEqual(merged.last?.tool?.status, .running)
+    }
+
+    func testMergeStillDropsARunningCardFromBeforeTheLastPromptThatHistoryCompleted() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-stale"
+        let sessionID = "per-turn-stale-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        let staleRunning = ChatMessage(
+            id: "cached-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: nil, status: .running)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        cache.save([first, staleRunning, second], profile: profile, sessionIDs: [sessionID])
+
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertFalse(merged.contains { $0.tool?.status == .running })
+    }
+
+    /// The gateway moved on past the cache's last turn: that turn's
+    /// completion, now before the gateway's latest prompt, still resolves
+    /// the cache's running card from that turn.
+    func testMergeDropsTheCachedTurnsRunningCardOnceTheGatewayMovedOn() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-moved-on"
+        let sessionID = "per-turn-moved-on-" + UUID().uuidString
+        let first = ChatMessage(id: "u1", role: .user, content: "Read it", timestamp: "1")
+        let running = ChatMessage(
+            id: "cached-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: nil, name: "read_file", input: "a.txt", output: nil, status: .running)
+        )
+        cache.save([first, running], profile: profile, sessionIDs: [sessionID])
+
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: "call_1", name: "read_file", input: "a.txt", output: "text", status: .complete)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "Now the next one", timestamp: "3")
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertFalse(merged.contains { $0.tool?.status == .running })
+    }
+
     func testMergeKeepsPendingOnlyCacheWhenGatewayHasHistoricalSameNameCompletion() throws {
         let (cache, _, _, _) = try makeIsolatedCache()
         let profile = "pending-tool-only"

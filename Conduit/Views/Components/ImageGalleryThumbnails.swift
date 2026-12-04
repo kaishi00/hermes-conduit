@@ -16,7 +16,7 @@ import SwiftUI
 import UIKit
 
 /// The pixels a small copy is decoded to: sharp in a grid tile.
-private let imageGalleryThumbnailPixels: CGFloat = 360
+let imageGalleryThumbnailPixels: CGFloat = 360
 
 @MainActor
 final class ImageGalleryThumbnails {
@@ -89,20 +89,42 @@ final class ImageGalleryThumbnails {
             }
             guard let self, !Task.isCancelled else { return }
             self.tasks[index] = nil
-            guard let image else {
+            switch Self.next(made: image != nil, hadOriginal: file != nil, hasOriginalNow: self.original(index) != nil) {
+            case .show:
+                break
+            case .makeAgain:
                 // The original arrived while this one was being made: make it from that.
-                if file == nil, self.original(index) != nil {
-                    self.make(index)
-                } else {
-                    self.missing.insert(index)
-                }
+                self.make(index)
+                return
+            case .waitForOriginal:
+                self.missing.insert(index)
                 return
             }
+            guard let image else { return }
             self.made.setObject(image, forKey: item.id as NSString, cost: TranscriptPictureMemory.bitmapCost(of: image))
             for cell in self.cells.allObjects where cell.index == index {
                 cell.show(index: index, title: item.title, image: image)
             }
         }
+    }
+
+    /// What a page's small copy does once its try ends.
+    enum Next: Equatable {
+        /// It was made: the strip and the grid show it.
+        case show
+        /// None, but the viewer's original came in during the try: made
+        /// again, from that.
+        case makeAgain
+        /// None, and no original yet: a symbol until the original arrives
+        /// (`originalArrived`), never a fetch of its own.
+        case waitForOriginal
+    }
+
+    /// Where a try that made `made` (or not) goes, having started with the
+    /// original or without it, and with it there now or not (issue 3862).
+    nonisolated static func next(made: Bool, hadOriginal: Bool, hasOriginalNow: Bool) -> Next {
+        if made { return .show }
+        return !hadOriginal && hasOriginalNow ? .makeAgain : .waitForOriginal
     }
 
     // MARK: Small copies from what the phone holds

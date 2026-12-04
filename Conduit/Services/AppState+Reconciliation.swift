@@ -2959,6 +2959,7 @@ extension AppState {
             // inherit the previous session's effective indicator until the
             // first snapshot arrives.
             lastReportedSessionYolo = nil
+            lastReportedSessionYoloSessionIDs = []
             if runtime.approvalsMode != nil {
                 applyEffectiveYolo(
                     sessionIDsForOverride: [runtimeSessionID],

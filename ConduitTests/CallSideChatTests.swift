@@ -103,4 +103,110 @@ final class CallSideChatTests: XCTestCase {
         let decoded = data.flatMap { try? JSONDecoder().decode(VoiceTranscriptSaveRequest.self, from: $0) }
         XCTAssertEqual(decoded?.sideChatID, "st-side")
     }
+
+    func testTurnsPutBackReachOnlyTheHomeTheyCameFrom() {
+        let (supervisor, _) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-home", storedSessionID: nil, title: "Trip")
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        supervisor.noteSideChatContext("User: hi")
+        let taken = supervisor.sideChatContext
+        _ = supervisor.takeSideChatContextForTurn()
+        supervisor.putBackSideChatContext(taken, from: home)
+        XCTAssertEqual(supervisor.sideChatContext, "User: hi", "the same home gets them back")
+
+        // A newer call from another long chat never gets a late put-back.
+        _ = supervisor.takeSideChatContextForTurn()
+        let other = VoiceThreadTarget(runtimeSessionID: "rt-other", storedSessionID: nil, title: "Work")
+        supervisor.pendingSideChat = other
+        supervisor.attachLiveThread(nil)
+        supervisor.putBackSideChatContext(taken, from: home)
+        XCTAssertNil(supervisor.sideChatContext)
+        supervisor.putBackSideChatContext(taken, from: nil)
+        XCTAssertNil(supervisor.sideChatContext)
+    }
+
+    func testAScreenshotBeforeTheFirstRequestSendsTheUserToTheChat() {
+        let (supervisor, _) = makeSupervisor()
+        supervisor.pendingSideChat = VoiceThreadTarget(runtimeSessionID: "rt-home", storedSessionID: nil, title: "Trip")
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        // A photo waits on the call's chat, which a side chat call doesn't have yet.
+        supervisor.notePhotoShared(attachmentURI: "file:///photo.jpg", seenByModel: false)
+        XCTAssertEqual(supervisor.pendingChatContext, [])
+        supervisor.noteScreenshotInAnotherChat(attachmentURI: "file:///shot.png")
+        XCTAssertEqual(supervisor.pendingChatContext, [VoiceBackgroundJobSupervisor.screenshotInAnotherChatPrompt])
+        // Removed before the call heard of it: the note goes, with nothing to take back.
+        supervisor.retractScreenshotNote(attachmentURI: "file:///shot.png", inInstructions: true)
+        XCTAssertEqual(supervisor.pendingChatContext, [])
+
+        // A call with neither a chat nor a home hears nothing.
+        supervisor.detachLiveThread()
+        supervisor.attachLiveThread(nil)
+        supervisor.noteScreenshotInAnotherChat(attachmentURI: "file:///other.png")
+        XCTAssertEqual(supervisor.pendingChatContext, [])
+    }
+
+    // MARK: - Where a new call attaches (issue 3808)
+
+    private func makeAppState(capable: Bool = true, contextUsed: Int = 0) -> AppState {
+        let appState = AppState(defaults: makeScratchDefaults("CallSideChatTests"), loadSavedConnection: false)
+        appState.notifierPlugin.state = .reported(version: "9.0.0", capabilities: capable ? [CallSideChat.capability] : [])
+        appState.activeSessionId = "rt-home"
+        appState.updateChatRuntimeState {
+            $0.contextMax = 200_000
+            $0.contextUsed = contextUsed
+        }
+        return appState
+    }
+
+    private let home = VoiceThreadTarget(runtimeSessionID: "rt-home", storedSessionID: "st-home", title: "Trip")
+
+    func testALongChatOnScreenSendsTheCallToASideChat() async {
+        let appState = makeAppState(contextUsed: 60_000)
+        let attached = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertNil(attached, "the call attaches to no chat")
+        XCTAssertEqual(appState.voiceBackgroundJobSupervisor.pendingSideChat, home, "the chat is its home")
+    }
+
+    func testAHostThatCantRecapKeepsTheCallInTheChat() async {
+        let appState = makeAppState(capable: false, contextUsed: 60_000)
+        let attached = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertEqual(attached, home)
+        XCTAssertNil(appState.voiceBackgroundJobSupervisor.pendingSideChat)
+    }
+
+    func testACallFromHermesOrAChatOffScreenJoinsIt() async {
+        let appState = makeAppState(contextUsed: 60_000)
+        let answered = await appState.liveCallAttachment(from: home, source: .hermesCall)
+        XCTAssertEqual(answered, home)
+        XCTAssertNil(appState.voiceBackgroundJobSupervisor.pendingSideChat)
+
+        appState.activeSessionId = "rt-other"
+        let offScreen = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertEqual(offScreen, home, "only the chat on screen's ring is read")
+        XCTAssertNil(appState.voiceBackgroundJobSupervisor.pendingSideChat)
+    }
+
+    func testAPictureWaitingKeepsTheCallInTheChat() async throws {
+        let appState = makeAppState(contextUsed: 60_000)
+        let url = try AttachmentStaging.destination(for: "Screenshot.png")
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        let shot = Attachment(id: UUID().uuidString, name: "Screenshot.png", uri: url.absoluteString, mimeType: "image/png", kind: .image)
+        appState.setPendingScreenshot(shot, forSession: "rt-home")
+        appState.voiceBackgroundJobSupervisor.pendingSideChat = home
+
+        let attached = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertEqual(attached, home, "the picture goes with the call's first request")
+        XCTAssertNil(appState.voiceBackgroundJobSupervisor.pendingSideChat, "an earlier home is let go")
+    }
+
+    func testAShortChatWithNoUsageReadJoinsIt() async {
+        // Not connected: the usage read answers nil at once, so no compressions.
+        let appState = makeAppState(contextUsed: 1_000)
+        let attached = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertEqual(attached, home)
+        XCTAssertNil(appState.voiceBackgroundJobSupervisor.pendingSideChat)
+    }
 }

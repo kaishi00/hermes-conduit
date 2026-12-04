@@ -1250,7 +1250,8 @@ struct ModelPickerView: View {
                     Task { @MainActor in await applyYolo(false) }
                 }
                 .scaledFont(.footnote.weight(.semibold))
-                .disabled(writingYolo != nil || switchingRow != nil)
+                // Every write waits for the others, as the model rows do (issue 3850).
+                .disabled(writingYolo != nil || switchingRow != nil || writingApprovalMode != nil)
             }
             .accessibilityElement(children: .combine)
         }
@@ -1275,7 +1276,7 @@ struct ModelPickerView: View {
             set: { enabled in Task { @MainActor in await applyYolo(enabled) } }
         ))
         .tint(.conduitAccent)
-        .disabled(writingYolo != nil || switchingRow != nil)
+        .disabled(writingYolo != nil || switchingRow != nil || writingApprovalMode != nil)
         Text(AppLocalization.string("YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.", table: .settings))
             .scaledFont(.footnote)
             .foregroundStyle(.secondary)
@@ -1418,7 +1419,8 @@ struct ModelPickerView: View {
     ) async {
         // A switch waits for the other writes and they wait for it; the
         // Ultrafast fallback reads the speed the switch lands on.
-        guard switchingRow == nil, !isApplyingReasoning, writingSpeed == nil, writingYolo == nil else { return }
+        guard switchingRow == nil, !isApplyingReasoning, writingSpeed == nil, writingYolo == nil,
+              writingApprovalMode == nil else { return }
         // A confirmed retry always re-sends: the runtime may have moved while
         // the alert was up, and the confirmation must reach Hermes.
         guard confirmed || modelPickerShouldSwitch(
@@ -1526,7 +1528,7 @@ struct ModelPickerView: View {
 
     /// Picking an approval mode writes it at once, for the chat's profile.
     private func applyApprovalMode(_ mode: ApprovalMode) async {
-        guard writingApprovalMode == nil, mode != profileMode else { return }
+        guard writingApprovalMode == nil, switchingRow == nil, mode != profileMode else { return }
         Haptics.selectionChanged(true)
         runSettingsError = nil
         writingApprovalMode = mode

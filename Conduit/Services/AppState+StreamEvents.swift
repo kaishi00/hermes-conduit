@@ -501,13 +501,11 @@ extension AppState {
         if let stableToolID {
             // Only this turn's cards: a provider that numbers its calls per
             // turn (`functions.web_search:0`) gives a later turn's call an
-            // earlier one's id, and that call is new, not a replay. A steer
-            // or a redirect's correction sits inside the running turn, so
-            // it doesn't start one. A queued prompt does count: it keeps its
-            // flag once its own turn runs, and that turn's calls are new.
-            let turnStart = messages.lastIndex(where: {
-                $0.role == .user && !$0.isSteer && !$0.id.hasPrefix(Self.localCorrectionIDPrefix)
-            }).map { $0 + 1 } ?? messages.startIndex
+            // earlier one's id, and that call is new, not a replay. A steer,
+            // a redirect's correction or a queued prompt still waiting sits
+            // inside the running turn, so it doesn't start one; a queued
+            // prompt whose turn started does (ChatMessage.startsATurn).
+            let turnStart = ChatMessage.lastTurnStart(in: messages)
             if let known = messages[turnStart...].firstIndex(where: { $0.tool?.id == stableToolID }) {
                 // The rows that brought this tool brought the words before
                 // it: the same words replayed after a resync aren't a live

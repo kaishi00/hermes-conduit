@@ -198,8 +198,18 @@ extension AppState {
     /// Reads the profile's approval mode back after a typed `/approvals`
     /// set it, and the chat takes it.
     func readApprovalModeAfterCommand(client: HermesClient, sessionID: String) async {
-        guard let inForce = try? await client.approvalMode(sessionID),
-              client === self.client, activeSessionId == sessionID else { return }
+        let inForce: String?
+        do {
+            inForce = try await client.approvalMode(sessionID)
+        } catch {
+            // Logged as a failed re-assert is (issue 3850): the chip keeps
+            // the mode it showed until the next snapshot.
+            sessionYoloLog.error(
+                "Failed to read the approval mode back after /approvals for \(sessionID, privacy: .private(mask: .hash)): \(LogRedaction.message(error), privacy: .public)"
+            )
+            return
+        }
+        guard let inForce, client === self.client, activeSessionId == sessionID else { return }
         adoptApprovalMode(inForce)
     }
 

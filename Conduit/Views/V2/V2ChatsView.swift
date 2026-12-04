@@ -2829,8 +2829,10 @@ struct V2ChatsView: View {
         // Scrolling the list puts the keyboard away; the search stays.
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
-        // Pinned chats glide when their order changes, as in Chats.
-        .reorderMotion(pinned.map(\.id), reduceMotion: reduceMotion, holds: listMoving || isSearching)
+        // Pinned chats glide when their order changes, as in Chats, under
+        // the ids their rows draw with (profile-scoped under All, issue 3894).
+        .reorderMotion(pinned.map { V2ChatsListItem.leaf($0, scope: rowScope($0)).id },
+                       reduceMotion: reduceMotion, holds: listMoving || isSearching)
         .v2HoldsUpdatesWhileScrolling(updates)
         .modifier(V2SectionListRecovery(moving: $listMoving, generation: $listGeneration))
         .id(listGeneration)

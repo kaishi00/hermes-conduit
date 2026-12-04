@@ -156,6 +156,9 @@ final class SessionPresentationCache {
         var attachments: [Attachment]?
         var clarify: ClarifyActivity?
         var approval: ApprovalActivity?
+        /// A user row's ChatMessage.startsATurn (a steer or a queued prompt
+        /// still waiting doesn't); nil in rows kept before it, read as true.
+        var startsATurn: Bool?
 
         init(_ message: ChatMessage) {
             let tool = message.tool
@@ -179,6 +182,7 @@ final class SessionPresentationCache {
             attachments = message.attachments
             clarify = message.clarify
             approval = message.approval
+            startsATurn = message.role == .user ? message.startsATurn : nil
         }
     }
 
@@ -458,6 +462,7 @@ final class SessionPresentationCache {
                     ? removingPendingDecisionPresentation(from: session.messages)
                     : session.messages
             }
+        let cachedSessionCount = cached.count
         var cachedIDs = Set(cached.map(\.id))
         cached.append(contentsOf: pendingToolRecords(profile: profile, sessionIDs: sessionIDs)
             .filter { cachedIDs.insert($0.id).inserted })
@@ -536,13 +541,35 @@ final class SessionPresentationCache {
                 }
             )
 
+            // A tool id means one call only within a turn: a provider that
+            // numbers its calls per turn (`functions.web_search:0`) gives the
+            // running turn's call an earlier turn's id (issue 3765, the
+            // boundary applyToolStart uses since #3758). A history row from
+            // an earlier turn resolves a card only when the card itself is
+            // from before the cache's last prompt, as it always did.
+            let currentTurn = Array(messages[ChatMessage.lastTurnStart(in: messages)...])
+            let lastCachedPrompt = cached[..<cachedSessionCount].lastIndex(where: {
+                $0.role == .user && $0.startsATurn != false && !$0.id.hasPrefix(ChatMessage.localCorrectionIDPrefix)
+            })
+            // The cache's last turn as the gateway has it: from that prompt
+            // to the next, when the gateway has moved on to another turn.
+            let cachedTurn: [ChatMessage] = {
+                guard let prompt = lastCachedPrompt,
+                      let start = messages.firstIndex(where: { $0.id == cached[prompt].id }) else { return currentTurn }
+                let end = messages[(start + 1)...].firstIndex(where: \.startsATurn) ?? messages.endIndex
+                return Array(messages[start..<end])
+            }()
             for index in remaining.sorted() {
                 let presentation = cached[index]
+                // Side records (index past the snapshots) were written as the
+                // tool started and folded at the next save: the running turn's.
+                let fromTheLastTurn = index >= cachedSessionCount || (lastCachedPrompt.map { index > $0 } ?? true)
                 guard presentation.role == .tool,
                       presentation.toolStatus == .running,
                       !containsResolvedTool(
                           for: presentation,
-                          gatewayMessages: messages,
+                          gatewayMessages: index >= cachedSessionCount ? currentTurn : fromTheLastTurn ? cachedTurn : messages,
+                          allGatewayMessages: messages,
                           uniqueIDLessRunningNames: uniqueIDLessRunningNames
                       ) else {
                     continue
@@ -639,11 +666,18 @@ final class SessionPresentationCache {
         return merged
     }
 
+    /// Whether the gateway's rows already hold the cached running card: the
+    /// same row id anywhere in `allGatewayMessages`, or the same tool (by id,
+    /// or by name for an id-less card) among `gatewayMessages`.
     private func containsResolvedTool(
         for cached: CachedMessage,
         gatewayMessages: [ChatMessage],
+        allGatewayMessages: [ChatMessage]? = nil,
         uniqueIDLessRunningNames: Set<String> = []
     ) -> Bool {
+        if (allGatewayMessages ?? gatewayMessages).contains(where: { $0.role == .tool && $0.tool != nil && $0.id == cached.id }) {
+            return true
+        }
         let cachedToolID = stableToolID(cached.toolID)
         let cachedNormalizedName = normalizedToolName(name: cached.toolName, displayName: cached.toolDisplayName)
         return gatewayMessages.contains { message in
@@ -651,7 +685,6 @@ final class SessionPresentationCache {
                   let tool = message.tool else {
                 return false
             }
-            if message.id == cached.id { return true }
             let gatewayToolID = stableToolID(tool.id)
             if let cachedToolID, let gatewayToolID {
                 return cachedToolID == gatewayToolID

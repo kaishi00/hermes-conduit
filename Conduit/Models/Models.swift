@@ -896,6 +896,10 @@ struct ChatMessage: Identifiable, Equatable {
     /// stands between that turn's prompt and its reply
     /// (`display_metadata._queued_prompt`, issue 2764).
     var isQueuedPrompt = false
+    /// A queued prompt whose own turn has started (its `message.start`
+    /// arrived while the row was in the transcript). Until then the row
+    /// waits inside the running turn and doesn't start one (issue 3769).
+    var queuedTurnStarted = false
 
     // Non-codable because it contains closures in some uses; serialization
     // is handled by the gateway, not by us. We construct these from RPC results.
@@ -963,6 +967,7 @@ struct ChatMessage: Identifiable, Equatable {
         copy.connection = connection
         copy.delegationReport = delegationReport
         copy.isQueuedPrompt = isQueuedPrompt
+        copy.queuedTurnStarted = queuedTurnStarted
         return copy
     }
 
@@ -973,6 +978,29 @@ struct ChatMessage: Identifiable, Equatable {
     /// A user message delivered into a running turn with Steer.
     var isSteer: Bool {
         role == .user && displayKind == Self.steerDisplayKind
+    }
+
+    /// A redirect's correction row: inside the running turn, not a new one.
+    static let localCorrectionIDPrefix = "local-correction-"
+
+    /// Whether this row starts a turn: the user's prompt, not a steer or a
+    /// redirect's correction (they sit inside the running turn), nor a
+    /// queued prompt still waiting behind it (issue 3769). A queued prompt
+    /// whose turn started does: it keeps its flag, and its turn's calls are
+    /// new.
+    var startsATurn: Bool {
+        role == .user
+            && !isSteer
+            && !id.hasPrefix(Self.localCorrectionIDPrefix)
+            && (!isQueuedPrompt || queuedTurnStarted)
+    }
+
+    /// Where the last turn's rows begin: just after its starting row, or
+    /// the first row when none starts one. A provider that numbers its calls
+    /// per turn (`functions.web_search:0`) reuses ids across turns, so a
+    /// tool id means one call only within a turn (#3758, issue 3765).
+    static func lastTurnStart(in rows: [ChatMessage]) -> Int {
+        rows.lastIndex(where: \.startsATurn).map { $0 + 1 } ?? rows.startIndex
     }
 
     /// Hermes' `display_kind` for the user's message of a turn the model's

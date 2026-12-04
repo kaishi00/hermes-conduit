@@ -207,8 +207,10 @@ extension AppState {
         }
         let opened = try await sendPulseCardFromWidget(card, deadline: deadline)
         // Pulse reads the chat once Hermes has answered and marks the card
-        // done itself, as after the screen's Do it.
-        if canMarkPulseCardDone(card), notifierPlugin.reports(PulseClient.actedCapability) {
+        // done itself, as after the screen's Do it. Read again after the
+        // send's wait: another dashboard's Pulse opened in place meanwhile
+        // would have acted read that plugin's word (issue 3888).
+        if widgetDoItStillOn(dashboardID), canMarkPulseCardDone(card), notifierPlugin.reports(PulseClient.actedCapability) {
             try? await client.acted(card: card.id, chat: opened.chat, newChat: opened.newChat)
         }
     }

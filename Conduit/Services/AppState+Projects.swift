@@ -344,7 +344,7 @@ extension AppState {
         [session.id, session.storedSessionId].compactMap { $0 }.filter { !$0.isEmpty }
     }
 
-    private static func sharedIDs(_ session: SessionSummary) -> [String] {
+    static func sharedIDs(_ session: SessionSummary) -> [String] {
         ([session.lineageRootId].compactMap { $0 } + session.alternateIds).filter { !$0.isEmpty }
     }
 

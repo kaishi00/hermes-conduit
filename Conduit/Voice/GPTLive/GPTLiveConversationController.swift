@@ -21,6 +21,7 @@
 import AVFAudio
 import Combine
 import Foundation
+import UIKit
 
 // MARK: - Seams
 
@@ -347,6 +348,11 @@ final class GPTLiveConversationController: ObservableObject {
     private var gapCall = 0
     /// The capture a drop records with. Replaceable for tests.
     var makeGapInput: @MainActor () -> GeminiLiveAudioInput = { CaptureServiceGeminiLiveInput(capture: AVAudioCaptureService()) }
+    /// Where the cues that an interruption let go come from (its end, the
+    /// app coming back). Replaceable for tests.
+    var notificationCenter: NotificationCenter = .default
+    /// Watching for those cues while an interruption stopped the gap's capture.
+    private var gapReturnObservers: [NSObjectProtocol] = []
     /// Turns the gap into words. Replaceable for tests.
     lazy var gapTranscriber: LiveCallGapTranscribing = LiveCallGapOnDeviceTranscriber()
     /// The soft cue when the connection drops. Replaceable for tests.
@@ -651,6 +657,7 @@ final class GPTLiveConversationController: ObservableObject {
             guard let self, !self.isMicrophoneMuted, !self.audioPaused else { return }
             self.gap.append(chunk)
         }
+        input.onInterrupted = { [weak self] in self?.gapCaptureInterrupted() }
         do {
             try input.start()
             gapInput = input
@@ -662,9 +669,54 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private func stopGapCapture() {
+        stopWatchingForGapAudioReturn()
         gapInput?.onChunk = nil
+        gapInput?.onInterrupted = nil
         gapInput?.stop()
         gapInput = nil
+    }
+
+    /// An alarm or a phone call took the audio while the call reconnects:
+    /// the gap's capture stopped. It starts again once the other sound lets
+    /// go (its interruption's end, or the app coming back), so what's said
+    /// from then until the new session is ready is kept, as the Gemini
+    /// family's input restarts after a pause (issue 3896). The audio kept
+    /// before the interruption stays.
+    private func gapCaptureInterrupted() {
+        guard let input = gapInput else { return }
+        input.onChunk = nil
+        input.onInterrupted = nil
+        input.stop()
+        gapInput = nil
+        trace("Recording while reconnecting paused by an audio interruption")
+        guard gapReturnObservers.isEmpty else { return }
+        gapReturnObservers = [
+            notificationCenter.addObserver(forName: .audioSessionInterruption, object: nil, queue: nil) { [weak self] note in
+                guard case .ended = AudioSessionInterruption(note) else { return }
+                Task { @MainActor [weak self] in self?.gapAudioReturned() }
+            },
+            notificationCenter.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.gapAudioReturned() }
+            },
+        ]
+    }
+
+    private func gapAudioReturned() {
+        // Still reconnecting, with the gap recording and nothing capturing.
+        guard phase == .reconnecting, endRequestedAt == nil, gap.isRecording, gapInput == nil else {
+            stopWatchingForGapAudioReturn()
+            return
+        }
+        trace("Recording while reconnecting again after the interruption")
+        startGapCapture()
+        // A start that failed (the audio session not settled yet) keeps
+        // watching, so the next cue tries again.
+        if gapInput != nil { stopWatchingForGapAudioReturn() }
+    }
+
+    private func stopWatchingForGapAudioReturn() {
+        gapReturnObservers.forEach(notificationCenter.removeObserver)
+        gapReturnObservers = []
     }
 
     private func cancelGap() {

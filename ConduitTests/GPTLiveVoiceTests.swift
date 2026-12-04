@@ -1137,6 +1137,51 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(made.count, 5)
     }
 
+    /// An alarm or a phone call stopping the gap's capture mid-reconnect:
+    /// it records again once the other sound lets go, if the new session
+    /// still isn't ready, and stops for good once it is (issue 3896).
+    func testGPTLiveGapRecordsAgainAfterAnInterruptionMidReconnect() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        var inputs: [FakeGeminiLiveInput] = []
+        let center = NotificationCenter()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.notificationCenter = center
+        controller.makeGapInput = { let input = FakeGeminiLiveInput(); inputs.append(input); return input }
+        await controller.start()
+        first.becomeReady()
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        XCTAssertEqual(inputs.count, 1)
+        XCTAssertTrue(inputs[0].running)
+
+        inputs[0].onInterrupted?()
+        XCTAssertFalse(inputs[0].running, "the interruption stopped it")
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle(until: { inputs.count == 2 })
+        guard inputs.count == 2 else { return XCTFail("recording didn't start again: \(inputs.count) inputs") }
+        XCTAssertTrue(inputs[1].running, "recording again until the new session is ready")
+
+        second.becomeReady()
+        XCTAssertFalse(inputs[1].running, "the microphone went back to the call")
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle(until: { false }, limit: .milliseconds(100))
+        XCTAssertEqual(inputs.count, 2, "no recording once the call is back")
+        controller.stop()
+    }
+
     /// An API-key call's time limit runs on from the call's start across a
     /// reconnect, rather than starting over with the new session.
     func testGPTLiveReconnectKeepsTheAPIKeyCallsTimeLimit() async {

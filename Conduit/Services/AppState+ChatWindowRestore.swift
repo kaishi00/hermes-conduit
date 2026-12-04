@@ -198,7 +198,9 @@ extension AppState {
         windowChatOwners[key] = FarChatOwner(dashboardID: saved.dashboardID, profile: saved.profile)
         backgroundChats = BackgroundChat.adding(chat, to: currentBackgroundChats(), keeping: keptChatIDs)
         besideChatLive.moved(keeping: backgroundChats)
-        return windowChat(key) != nil
+        let reopened = windowChat(key) != nil
+        if reopened { await rereadFollowedTurn(resumed, seeded: state, on: runtime, profile: saved.profile) }
+        return reopened
     }
 
     /// The window waiting to reopen as `key` closed: the reopen stops. As

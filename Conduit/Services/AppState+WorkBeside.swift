@@ -158,6 +158,7 @@ extension AppState {
         workBeside = shown
         backgroundChats = BackgroundChat.adding(chat, to: currentBackgroundChats(), keeping: keptChatIDs)
         besideChatLive.moved(keeping: backgroundChats)
+        await rereadFollowedTurn(resumed, seeded: state, on: runtime, profile: profile)
     }
 
     /// Back to the Work list: its chat is let go unless a reply still runs
@@ -234,6 +235,32 @@ extension AppState {
                 snapshot: compact.snapshot
             )
         }
+    }
+
+    /// A copy seeded running from its resume reads its turn again once it's
+    /// followed: an end (`messageComplete`, `sessionBusy(false)`) that came
+    /// while it resumed, or while the compact fallback read its history,
+    /// found no followed chat and was dropped, which left it Working until
+    /// it was opened again (issue 3811). A Hermes that can't say keeps the
+    /// seeded state, as before.
+    func rereadFollowedTurn(
+        _ resumed: SessionResumeResult,
+        seeded state: ChatState,
+        on runtime: DashboardRuntime,
+        profile: String
+    ) async {
+        guard state.turnState.isRunning else { return }
+        let scope = profile == "default" ? nil : profile
+        let running: Bool? = try? await actAcrossAwaits(onRuntime: runtime) { () async throws -> Bool? in
+            guard let client else { return nil }
+            return try await client.sessionRunning(resumed.sessionId, profile: scope)
+        }
+        guard running == false, state.turnState.isRunning else { return }
+        let ended = StreamEvent.sessionInfo(
+            sessionId: resumed.sessionId,
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )
+        act(onRuntime: runtime) { _ = applyBackgroundChatEvent(ended) }
     }
 
     /// A followed copy's own state from its resume: its rows, its turn, and

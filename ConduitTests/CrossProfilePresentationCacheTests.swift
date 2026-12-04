@@ -3807,6 +3807,35 @@ extension CrossProfilePresentationCacheTests {
         appState.groupChatPhase = .idle
     }
 
+    /// A dropped dashboard keeps its last copies on Bots Home, but one last
+    /// read working no longer says Talking now, as its hosted rooms don't
+    /// (issue 3873).
+    func testADroppedDashboardsWorkingCopyStopsTalking() async throws {
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.mintTicket = { _ in "fresh-ticket" }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        appState.keptDashboardRoomsReader = { _ in [] }
+        let zoo: [String: Any] = [
+            "room_id": "zoo", "name": "Zoo", "link": "lk-zoo", "from": "Sam", "status": "started",
+            "members": [["member_id": "sam-bot", "handle": "sam-bot"]], "yours": [[String: Any]](),
+            "state": ["working": true] as [String: Any], "last_seq": 1, "updated_at": 1.0,
+        ]
+        appState.keptDashboardJSONReader = { _, path in
+            if path == NotifierPluginStatus.path { return ["ok": true, "capabilities": [RoomCopiesClient.capability]] }
+            if path == RoomCopiesClient.path { return ["ok": true, "copies": [zoo]] }
+            throw URLError(.badURL)
+        }
+        await appState.readOtherCombinedDashboardsRooms()
+        let tile = try XCTUnwrap(appState.otherCombinedDashboardsRoomTiles.first { $0.roomID == "zoo" })
+        XCTAssertTrue(appState.combinedRoomTalking(tile))
+
+        appState.dropKeptDashboardRuntime(mac.id, keepingLists: true)
+        let kept = try XCTUnwrap(appState.otherCombinedDashboardsRoomTiles.first { $0.roomID == "zoo" },
+                                 "its last copies stay listed")
+        XCTAssertFalse(appState.combinedRoomTalking(kept), "offline, it isn't talking now")
+    }
+
     /// Another combined dashboard's group chat opens in place on that
     /// dashboard's own runtime (no-switch stage 2): no switch, its reads and
     /// sends through its kept connection, its lists on its own runtime, a

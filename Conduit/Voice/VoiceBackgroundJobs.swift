@@ -1791,12 +1791,13 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // (notifier issue 1247), after the request so its mark leads.
             // Put back when it never went, so the next request carries it.
             let homeContext = sideChatContext
+            let contextHome = sideChatHome
             let prompt = Self.jobPrompt(for: request + takeSideChatContext(for: job.id))
             let dropTurnSurface = await backend.reportTurnSurface(runtimeID, prompt, fromWatch)
             // A cancel or reset while the report went: nothing is sent.
             guard startIsCurrent(job.id, generation: generation) else {
                 dropTurnSurface(VoiceJobNotSentError())
-                putBackSideChatContext(homeContext)
+                putBackSideChatContext(homeContext, from: contextHome)
                 return await abandonStart(job, sessionID: runtimeID, generation: generation)
             }
             notePromptSent(prompt, for: job.id)
@@ -1804,7 +1805,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 try await backend.submit(runtimeID, prompt)
             } catch {
                 dropTurnSurface(error)
-                putBackSideChatContext(homeContext)
+                putBackSideChatContext(homeContext, from: contextHome)
                 throw error
             }
             if generation == self.generation { update(job.id) { $0.requestTaken = true } }
@@ -2464,9 +2465,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     }
 
     /// The home's turns a request took and didn't send, back for the next
-    /// one, while the call keeps that home and nothing newer replaced them.
-    func putBackSideChatContext(_ context: String?) {
-        guard let context, sideChatHome != nil, sideChatContext == nil else { return }
+    /// one, while the call keeps the home they came from and nothing newer
+    /// replaced them: a call moved to another home meanwhile never gets them.
+    func putBackSideChatContext(_ context: String?, from home: VoiceThreadTarget?) {
+        guard let context, let home, sideChatHome == home, sideChatContext == nil else { return }
         sideChatContext = context
     }
 
@@ -3527,8 +3529,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// The screenshot went to the chat on screen, not the one the call is
     /// attached to (a Bot Chat, or a chat that couldn't open): the call's
     /// requests can't carry it, so the model sends the user there.
+    /// A side chat call before its first request has no chat yet, only its
+    /// home: the screenshot waits there, where its requests won't run.
     func noteScreenshotInAnotherChat(attachmentURI: String) {
-        queueScreenshotNote(Self.screenshotInAnotherChatPrompt, attachmentURI: attachmentURI)
+        queueScreenshotNote(Self.screenshotInAnotherChatPrompt, attachmentURI: attachmentURI, orHome: true)
     }
 
     /// The user took a photo with the call screen's Camera, and it waits on
@@ -3553,8 +3557,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         queueChatNote(ChatNote(text: Self.photoMissedPrompt, screenshotURI: attachmentURI))
     }
 
-    private func queueScreenshotNote(_ note: String, attachmentURI: String) {
-        guard liveThread != nil else { return }
+    private func queueScreenshotNote(_ note: String, attachmentURI: String, orHome: Bool = false) {
+        guard liveThread != nil || (orHome && sideChatHome != nil) else { return }
         // A call that already heard of it stays answerable if it goes.
         screenshotNotesHeard[attachmentURI] = screenshotNotesHeard[attachmentURI] ?? false
         queueChatNote(ChatNote(text: note, screenshotURI: attachmentURI))
@@ -3581,11 +3585,14 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// the call's chat, so the instructions named it if the call started
     /// with it.
     func retractScreenshotNote(attachmentURI: String, inInstructions: Bool, kind: SharedPictureKind = .screenshot) {
-        guard liveThread != nil else { return }
+        // A side chat call before its first request has only its home's
+        // note to take back: its instructions never named the picture.
+        let homeOnly = liveThread == nil
+        guard !homeOnly || sideChatHome != nil else { return }
         chatNotes.removeAll { $0.screenshotURI == attachmentURI }
         // With a note, only one it heard (not one waiting, or dropped by
         // the cap) needs answering.
-        guard screenshotNotesHeard.removeValue(forKey: attachmentURI) ?? inInstructions else { return }
+        guard screenshotNotesHeard.removeValue(forKey: attachmentURI) ?? (inInstructions && !homeOnly) else { return }
         queueChatNote(ChatNote(text: kind == .photo ? Self.photoRemovedPrompt : Self.screenshotRemovedPrompt))
     }
 
@@ -3593,9 +3600,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// the older one still waiting gives way to the newer one's, and a call
     /// that knew of the older one hears if the newer one is removed.
     func replaceScreenshotNote(_ replacedURI: String, with attachmentURI: String, inInstructions: Bool) {
-        guard liveThread != nil else { return }
+        let homeOnly = liveThread == nil
+        guard !homeOnly || sideChatHome != nil else { return }
         chatNotes.removeAll { $0.screenshotURI == replacedURI }
-        if screenshotNotesHeard.removeValue(forKey: replacedURI) ?? inInstructions {
+        if screenshotNotesHeard.removeValue(forKey: replacedURI) ?? (inInstructions && !homeOnly) {
             screenshotNotesHeard[attachmentURI] = true
         }
     }
