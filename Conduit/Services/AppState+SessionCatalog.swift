@@ -483,10 +483,23 @@ extension AppState {
                 )
             }
             if batch.isEmpty {
-                // An empty page after a non-empty prefix is not proof that
-                // the full catalog was read. Preserve older rows and retry a
-                // complete load later instead of evicting the cached suffix.
-                noteEndNotConfirmed()
+                // An empty page is the end only when it's a listing that
+                // follows this walk's own rows and whose total, if it names
+                // one, falls inside the page it left empty: the dashboard
+                // counts rows its list then leaves out, so a list of 400
+                // says 402 and its third page has none. Anything else is
+                // not proof that the full catalog was read: preserve older
+                // rows and retry a complete load later instead of evicting
+                // the cached suffix.
+                isAuthoritative = Self.emptyPageEndsTheChatList(
+                    isListing: response["sessions"] is [Any],
+                    rowsBefore: sessions.count,
+                    offset: offset,
+                    hasMore: explicitHasMore,
+                    nextOffset: nextOffset,
+                    total: total
+                )
+                if !isAuthoritative { noteEndNotConfirmed() }
                 break
             }
             if !hasMore {
@@ -530,6 +543,29 @@ extension AppState {
             sessions: V2FilterSelection.mergedByRecency(sessions, calls),
             isAuthoritative: isAuthoritative
         )
+    }
+
+    /// Whether a page with no rows, at `offset` in a walk that listed
+    /// `rowsBefore` rows ahead of it, is the chat list's end. The dashboard's
+    /// `total` counts rows its list leaves out, so a walk can reach a page
+    /// the total promised rows on and find none: with the total inside that
+    /// page (or none named) and nothing saying more follows, the list ended
+    /// on the page before. Until this, such a list was never read whole in
+    /// the cache's eyes, and every return walked all of it again.
+    nonisolated static func emptyPageEndsTheChatList(
+        isListing: Bool,
+        rowsBefore: Int,
+        offset: Int,
+        hasMore: Bool?,
+        nextOffset: Int?,
+        total: Int?,
+        pageSize: Int = 200
+    ) -> Bool {
+        guard isListing, offset > 0, rowsBefore > 0, hasMore != true else { return false }
+        if hasMore == false { return true }
+        if let nextOffset, nextOffset > offset { return false }
+        if let total, total >= offset + pageSize { return false }
+        return true
     }
 
     /// What a saved call row ends with: the plugin ends the rows it writes.
