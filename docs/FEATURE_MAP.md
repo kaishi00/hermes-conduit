@@ -8926,7 +8926,9 @@ widgets and the chat pickers (they pick a chat from every chat), the notifier
 **Desktop app:** has it: the chat list draws the same headings, folds them
 with the day sections, files a chat from its right-click menu's Category ›,
 renames, moves and deletes from a heading's right-click menu, synced as
-`chats.categories` (desktop#989)
+`chats.categories` (desktop#989); the open chat's header menu has the same
+Category › in the main window and in a chat's own window
+(`desktop/src/renderer/src/state/chatMenu.ts` categoryStep, desktop#DESKPR)
 
 **Code**
 - Model: `Conduit/Models/ChatCategories.swift` (filing, name(of:profile:), names, sections, moving, refiling, forgetting; the synced value)
@@ -8974,7 +8976,7 @@ capability, tool, CHANGELOG and README (done, notifier PR) · the drawer
 shell's sidebar (not needed: V1 has no filters, like Stars) · Bots Home, the
 Watch, CarPlay and widgets (not needed: no chat list rows) · README (done)
 
-**Desktop app:** has it: Mark as Done in the row menu, the dimmed row with a check, and In progress and Done in the Filter menu, combined with status, source and Starred as on the phone (`desktop/src/renderer/src/state/chatDone.ts`, `desktop/src/renderer/src/components/ChatList.tsx`, desktop#269). The main window's open chat has the row's menu in its header too, Mark as Done in it; a chat in a window of its own has only Rename and Delete there (the "…" button and a right-click on the title, `desktop/src/renderer/src/state/chatMenu.ts`, desktop#499).
+**Desktop app:** has it: Mark as Done in the row menu, the dimmed row with a check, and In progress and Done in the Filter menu, combined with status, source and Starred as on the phone (`desktop/src/renderer/src/state/chatDone.ts`, `desktop/src/renderer/src/components/ChatList.tsx`, desktop#269). The open chat's header menu has the row's lines too, Mark as Done in it, in the main window and in a chat's own window (the "…" button and a right-click on the title, `desktop/src/renderer/src/state/chatMenu.ts`, desktop#499, desktop#DESKPR).
 
 **Code**
 - Marks: `Conduit/Models/ChatDoneMarks.swift` (ids(for:), the lineage root first; marks(from:), setting, replacing), `Conduit/Services/AppState+ChatDone.swift` (chatDoneAvailable, chatDoneMarksKey per dashboard and profile, setSessionDone and its pending writes, refreshChatDoneMarks and its 15 s throttle, a read from before a write dropped; readChatDoneMarks reads any dashboard's through its bridge), `Conduit/Services/AppState+FarChatMarks.swift` (chatMarksHome, farChatDoneMarks: another combined dashboard's marks, refreshFarChatMarks called by `Conduit/Services/AppState+CombinedChats.swift`'s list read; chatDoneFilterAvailable: the list's In progress and Done filters also show when a combined dashboard whose rows it lists keeps marks)
@@ -9066,7 +9068,7 @@ combined dashboard's chat (read on its own runtime) · the iPhone, iPad and
 Mac share sheet · Conduit for desktop's row, header and chat window menus ·
 text: no Settings caption or doc describes it
 
-**Desktop app:** has it: Export Chat… in the Chats list's right-click and ⋯ menu, the open chat's header menu and a chat window's menu, saved where the person picks (`desktop/src/main/hostFiles.ts` chatExportPath, `desktop/src/renderer/src/components/ChatList.tsx` onExport, desktop#1072). Copy Session ID and Copy Session Reference in the Chats list's row menu only (`ChatList.tsx`, `sessionRef.ts`, desktop#1195); the header menu doesn't have them yet.
+**Desktop app:** has it: Export Chat… in the Chats list's right-click and ⋯ menu, the open chat's header menu and a chat window's menu, saved where the person picks (`desktop/src/main/hostFiles.ts` chatExportPath, `desktop/src/renderer/src/components/ChatList.tsx` onExport, desktop#1072). Copy Session ID and Copy Session Reference in the Chats list's row menu (`ChatList.tsx`, `sessionRef.ts`, desktop#1195) and in the open chat's header menu, in the main window and in a chat's own window, which says Copied or Couldn't copy in the menu (`desktop/src/renderer/src/state/chatMenu.ts`, `desktop/src/renderer/src/components/HeaderMenu.tsx`, desktop#DESKPR).
 
 **Code**
 - `Conduit/Services/AppState+ChatExport.swift` (ChatExport.path, ChatExport.filename, exportSession, ChatExport.sessionReference, sessionReference)
