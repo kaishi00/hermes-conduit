@@ -7676,7 +7676,7 @@ Classic (no live connection: not needed) · desktop's calls
 
 **Open gaps**
 - The Watch's own live calls (WatchDirectCallModel) don't keep the words said while they rejoin, or play the drop cue: Eric's choice named the phone and the computer.
-- Grok and Local Live's new sessions on the phone get no recap of the call (only Gemini's fresh session does).
+- Grok and Local Live's new sessions on the phone get no recap of the call (GPT-Live's and Gemini's fresh sessions do).
 
 **Checked:** 2026-12-04, #STAGE2 (issue 3874: the words said while a call reconnects and the drop cue in every live mode, phone and desktop#STAGE2D; CarPlay and a call from Hermes run the same controllers; the Watch's own calls left as a gap; before that #3881: GPT-Live reconnects as a new session, desktop in desktop#1218).
 
