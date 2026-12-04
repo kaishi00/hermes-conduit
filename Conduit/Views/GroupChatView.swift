@@ -1989,17 +1989,11 @@ struct GroupMessageCopyButton: View {
 
 /// Only view bodies format, so the shared formatter stays on the main actor.
 @MainActor
+/// A room message's time, said as a chat's are: with its day once it isn't
+/// today (issue 3855).
 enum GroupBubbleTime {
-    // A fresh DateFormatter per bubble per render is brutally expensive
-    // across a 200-event LazyVStack.
-    private static let formatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
     static func text(_ value: Double) -> String {
-        formatter.string(from: Date(timeIntervalSince1970: value))
+        MessageTimestampFormatter.displayString(for: Date(timeIntervalSince1970: value))
     }
 }
 
