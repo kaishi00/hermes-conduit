@@ -49,6 +49,8 @@ struct V2ProjectPage: View {
 
     init(project: ProjectSummary, appState: AppState) {
         self.project = project
+        // Under All, a project only another profile has opens in that one.
+        _owner = State(initialValue: project.listedProfile)
         _updates = StateObject(wrappedValue: V2ShownUpdates(appState))
     }
 

@@ -614,7 +614,7 @@ extension AppState {
             // out on the bots on hand or kept from this dashboard's last
             // read, and the list's own pick waits for these (a slow host
             // answers the profile list in over a second).
-            let botEvidence = Task { @MainActor [weak self] in
+            let botEvidence = ConnectionBotsRead { [weak self] in
                 guard let self else { return }
                 async let profilesLoad: Void = self.loadChatResumeProfiles()
                 async let rosterLoad: Void = self.loadChatResumeBotRoster()
@@ -627,14 +627,14 @@ extension AppState {
                     automaticReconnectOperationID: transportOperationID,
                     client: client,
                     profile: profile,
-                    botEvidence: { await botEvidence.value }
+                    botEvidence: botEvidence
                 )
             } onCancel: {
-                botEvidence.cancel()
+                Task { @MainActor in botEvidence.cancel() }
             }
             // A sync that stopped early still leaves the loads to finish
             // before the reads below.
-            await botEvidence.value
+            await botEvidence.value()
             guard let continuation = synced else { return }
             if self.client === client, dashboardSwitchGeneration == visitSwitchGeneration {
                 chatSyncSettledDashboardID = activeDashboardID
@@ -1657,7 +1657,7 @@ extension AppState {
             // waits for the bots. Before, every return to the app after the
             // socket had gone waited a round trip for the bots, then another
             // for the list.
-            let botEvidence = Task { @MainActor [weak self] in
+            let botEvidence = ConnectionBotsRead { [weak self] in
                 guard let self else { return }
                 async let profilesLoad: Void = self.loadChatResumeProfiles()
                 async let rosterLoad: Void = self.loadChatResumeBotRoster()
@@ -1670,14 +1670,14 @@ extension AppState {
                     automaticReconnectOperationID: automaticOperationID,
                     client: client,
                     profile: profile,
-                    botEvidence: { await botEvidence.value }
+                    botEvidence: botEvidence
                 )
             } onCancel: {
-                botEvidence.cancel()
+                Task { @MainActor in botEvidence.cancel() }
             }
             // A sync that stopped early still leaves the loads to finish
             // before the reads below.
-            await botEvidence.value
+            await botEvidence.value()
             guard let continuation = synced else { return }
             continuationPurpose = continuation.purpose
             continuationAutomaticWorkToken = continuation.automaticWorkToken

@@ -1316,6 +1316,11 @@ struct ProjectSummary: Identifiable, Equatable, Codable {
     var isAuto: Bool = false
     var sessionCount: Int
     var previewSessions: [SessionSummary]
+    /// Under All, the profile whose project a tap opens (the one in use's
+    /// when it has it), and every listed profile with the same project, in
+    /// All's order. Nil outside All (`ProjectAcrossProfiles.listing`).
+    var listedProfile: String? = nil
+    var listedProfiles: [String]? = nil
 }
 
 struct ProjectSessionLane: Identifiable, Equatable {
