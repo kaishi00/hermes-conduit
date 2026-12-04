@@ -4,7 +4,9 @@
 //
 //  The composer while a voice message is recorded, then previewed: throw
 //  it away, stop, listen back and send. Shown in place of the message
-//  field; the typed draft waits underneath.
+//  field; the typed draft waits underneath. A recording locked from the
+//  chat's big button (slide up while held) shows a lock and Cancel here,
+//  with Pause/Resume above the button, which becomes its Send.
 //
 
 import SwiftUI
@@ -20,17 +22,24 @@ struct VoiceMessageBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                discardButton
                 switch recorder.phase {
                 case .recorded:
+                    discardButton
                     if let recording = recorder.recording {
                         preview(recording)
                         sendButton
                     }
                 default:
-                    VoiceMessageRecordingRow(meter: recorder.meter, phase: recorder.phase, isHeld: recorder.isHeld)
-                    if !recorder.isHeld {
-                        stopButton
+                    if recorder.isLocked {
+                        lockGlyph
+                        VoiceMessageRecordingRow(meter: recorder.meter, phase: recorder.phase, isHeld: false, showsLevels: false)
+                        lockedCancelButton
+                    } else {
+                        discardButton
+                        VoiceMessageRecordingRow(meter: recorder.meter, phase: recorder.phase, isHeld: recorder.isHeld)
+                        if !recorder.isHeld {
+                            stopButton
+                        }
                     }
                 }
             }
@@ -68,6 +77,35 @@ struct VoiceMessageBar: View {
         .buttonStyle(.plain)
         .disabled(recorder.isSending)
         .accessibilityLabel(AppLocalization.string("Delete voice message", table: .voice))
+    }
+
+    /// Where the trash sits: the recording is locked, hands-free.
+    private var lockGlyph: some View {
+        Image(systemName: "lock")
+            .scaledFont(.body.weight(.semibold))
+            .conduitFixedGlyph()
+            .foregroundStyle(.secondary)
+            .frame(width: Self.controlSize, height: Self.controlSize)
+            .accessibilityHidden(true)
+    }
+
+    /// A locked recording's Cancel: thrown away, nothing sent.
+    private var lockedCancelButton: some View {
+        Button {
+            Haptics.light()
+            recorder.cancel()
+        } label: {
+            Text(AppLocalization.string("Cancel"))
+                .scaledFont(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.conduitAccent)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(minHeight: Self.controlSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(recorder.isSending)
+        .accessibilityIdentifier("voiceMessage.cancel")
     }
 
     private var stopButton: some View {
@@ -140,6 +178,9 @@ private struct VoiceMessageRecordingRow: View {
     @ObservedObject var meter: VoiceMessageRecorder.Meter
     let phase: VoiceMessageRecorder.Phase
     let isHeld: Bool
+    /// The moving bars; a locked recording's row leaves them out for its
+    /// Cancel, as the issue's mock draws it.
+    var showsLevels = true
 
     var body: some View {
         HStack(spacing: 8) {
@@ -149,7 +190,13 @@ private struct VoiceMessageRecordingRow: View {
                 .opacity(phase == .recording ? 1 : 0.4)
             Text(verbatim: VoiceMessage.durationLabel(meter.elapsed))
                 .scaledFont(.subheadline.monospacedDigit().weight(.semibold))
-            if isHeld {
+                // The time never gives way to what's beside it.
+                .fixedSize()
+            if phase == .paused {
+                Text(AppLocalization.string("Paused"))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+            } else if isHeld {
                 Text(AppLocalization.string("Release to send, slide away to cancel", table: .voice))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
@@ -159,14 +206,16 @@ private struct VoiceMessageRecordingRow: View {
                 Text(AppLocalization.string("Starting…"))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
-            } else {
+            } else if showsLevels {
                 levelBars
             }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, minHeight: 36)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(AppLocalization.string("Recording voice message, \(VoiceMessage.durationLabel(meter.elapsed))", table: .voice))
+        .accessibilityLabel(phase == .paused
+            ? AppLocalization.string("Voice message paused, \(VoiceMessage.durationLabel(meter.elapsed))", table: .voice)
+            : AppLocalization.string("Recording voice message, \(VoiceMessage.durationLabel(meter.elapsed))", table: .voice))
     }
 
     private var levelBars: some View {
@@ -185,5 +234,89 @@ private struct VoiceMessageRecordingRow: View {
     private var paddedLevels: [Float] {
         let missing = VoiceMessageRecorder.levelCount - meter.levels.count
         return Array(repeating: 0, count: max(0, missing)) + meter.levels
+    }
+}
+
+/// Above the chat's big button while it records a voice message: the lock
+/// to slide up to while it's held (filling as the finger nears it), then,
+/// once locked, Pause or Resume. The button itself is the locked
+/// recording's Send.
+struct V2VoiceMessageLockAccessory: View {
+    @ObservedObject var recorder: VoiceMessageRecorder
+    /// How far toward the lock the held finger has slid, 0...1.
+    let lockProgress: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let width: CGFloat = 44
+    private static let pillHeight: CGFloat = 76
+    /// The gap between the accessory and the top of the button.
+    private static let gap: CGFloat = 14
+
+    private var showsLock: Bool {
+        recorder.isHeld && (recorder.phase == .starting || recorder.phase == .recording)
+    }
+
+    private var showsPause: Bool {
+        recorder.isLocked && !recorder.isSendRequested
+            && (recorder.phase == .recording || recorder.phase == .paused)
+    }
+
+    var body: some View {
+        Group {
+            if showsLock {
+                lockPill
+            } else if showsPause {
+                pauseButton
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsLock)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsPause)
+    }
+
+    private var lockPill: some View {
+        VStack(spacing: 10) {
+            Image(systemName: lockProgress >= 1 ? "lock.fill" : "lock")
+                .scaledFont(.body.weight(.semibold))
+                .conduitFixedGlyph()
+            Image(systemName: "chevron.up")
+                .scaledFont(.footnote.weight(.bold))
+                .conduitFixedGlyph()
+                .opacity(1 - Double(lockProgress) * 0.6)
+        }
+        .foregroundStyle(Color.conduitAccent)
+        .frame(width: Self.width, height: Self.pillHeight)
+        .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+        // Above the button, rising a little toward the finger as it slides.
+        .offset(y: -(Self.pillHeight + Self.gap) - (reduceMotion ? 0 : 10 * lockProgress))
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AppLocalization.string("Slide up to lock", table: .voice))
+        .accessibilityIdentifier("voiceMessage.lock")
+    }
+
+    private var pauseButton: some View {
+        let paused = recorder.phase == .paused
+        return Button {
+            Haptics.light()
+            if paused { recorder.resume() } else { recorder.pause() }
+        } label: {
+            Image(systemName: paused ? "mic.fill" : "pause.fill")
+                .scaledFont(.body.weight(.bold))
+                .conduitFixedGlyph()
+                .foregroundStyle(Color.black.opacity(0.82))
+                .frame(width: Self.width, height: Self.width)
+                .background(Color.conduitAccent, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(recorder.isSending)
+        .offset(y: -(Self.width + Self.gap))
+        .transition(.opacity.combined(with: .scale(scale: 0.6)))
+        .accessibilityLabel(paused
+            ? AppLocalization.string("Resume recording", table: .voice)
+            : AppLocalization.string("Pause recording", table: .voice))
+        .accessibilityIdentifier("voiceMessage.pause")
     }
 }

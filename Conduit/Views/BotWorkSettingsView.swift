@@ -156,21 +156,21 @@ struct BotWorkSettingsView: View {
                         provider: providerBinding, model: modelBinding, allowsInherit: true,
                         inheritTitle: AppLocalization.string("Same as Bot Chat", table: .bots),
                         // Shown from the start, so the first pick keeps the
-                        // page open for its reasoning; it waits for a model.
+                        // page open for its reasoning; on Same as Bot Chat a
+                        // level runs the Bot Chat's model at it.
                         reasoning: ModelChooserReasoning(
                             effort: effortBinding.wrappedValue ?? "",
                             inheritTitle: AppLocalization.string("Default"),
-                            disabled: settings.workstreamModel == nil,
                             set: { effortBinding.wrappedValue = $0.isEmpty ? nil : $0 }
                         )
                     )
                 } label: {
                     // The model and provider as the catalog names them.
                     let lines = ModelChooserLinkRow.lines(
-                        pick: settings.workstreamModel.map { ModelChooserPick(provider: $0.provider, model: $0.model) },
+                        pick: settings.workstreamModel.flatMap { $0.followsBotChat ? nil : ModelChooserPick(provider: $0.provider, model: $0.model) },
                         providers: appState.keptModelProviders(),
                         defaultTitle: AppLocalization.string("Same as Bot Chat", table: .bots),
-                        reasoning: settings.workstreamModel == nil ? nil : effortBinding.wrappedValue.flatMap { $0.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: $0) }
+                        reasoning: effortBinding.wrappedValue.flatMap { $0.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: $0) }
                     )
                     ModelChooserLinkRow(title: AppLocalization.string("Model"), value: lines.value, detail: lines.detail)
                 }
@@ -288,9 +288,12 @@ struct BotWorkSettingsView: View {
         Binding(
             get: { settings?.workstreamModel.flatMap { $0.reasoningEffort.isEmpty ? nil : $0.reasoningEffort } },
             set: { effort in
-                guard let old = settings, old.workstreamModel != nil, !isSaving else { return }
+                guard let old = settings, !isSaving else { return }
                 var new = old
-                new.workstreamModel?.reasoningEffort = effort ?? ""
+                var picked = old.workstreamModel ?? BotWorkSettings.Model(model: "")
+                picked.reasoningEffort = effort ?? ""
+                // Same as Bot Chat with no level of its own is the bot's own.
+                new.workstreamModel = picked.followsBotChat && picked.reasoningEffort.isEmpty ? nil : picked
                 guard new.workstreamModel != old.workstreamModel else { return }
                 Haptics.light()
                 settings = new
@@ -316,9 +319,11 @@ struct BotWorkSettingsView: View {
                 let provider = pickedProvider
                 pickedProvider = ""
                 guard let old = settings, !isSaving else { return }
-                // A new model keeps the reasoning picked for the last one.
-                let picked = model.isEmpty ? nil : BotWorkSettings.Model(
-                    model: model, provider: provider, reasoningEffort: old.workstreamModel?.reasoningEffort ?? "")
+                // A new model, or Same as Bot Chat, keeps the reasoning
+                // picked for the last one.
+                let effort = old.workstreamModel?.reasoningEffort ?? ""
+                let picked = model.isEmpty && effort.isEmpty ? nil : BotWorkSettings.Model(
+                    model: model, provider: model.isEmpty ? "" : provider, reasoningEffort: effort)
                 guard picked != old.workstreamModel else { return }
                 var new = old
                 new.workstreamModel = picked

@@ -1755,6 +1755,11 @@ final class AppState: ObservableObject {
     var botChatLatestMark: String?
     @Published var showModelPicker = false
     @Published var showContextSheet = false
+    /// The provider quota the context ring and the Context sheet's Plan
+    /// limits draw (issue 3847), by the dashboard and profile each was read
+    /// for, so a read for one never takes another's place
+    /// (AppState+PlanLimits.swift).
+    @Published var planLimits: [PlanLimitsOwner: PlanLimitsRead] = [:]
     /// The listed chat whose Usage Details sheet is open (issue 2699),
     /// from any chat list's long-press menu.
     @Published var sessionUsageTarget: SessionSummary?
@@ -2285,16 +2290,24 @@ final class AppState: ObservableObject {
         // Memory and persona come from the same host routes Gemini Live reads.
         let hostContext = geminiLiveTokenClient
         let controller = GPTLiveConversationController(
-            makeSession: { [weak self] in
+            makeSession: { [weak self] recap in
+                // A reconnect after a drop (issue 3874) gives the new
+                // session the call so far, after the chat it was seeded with.
+                let seed = self?.liveVoiceResumeContext
+                let history = recap.map { VoiceResumeContext.reconnecting(seed: seed, call: $0).gptLiveHistory }
                 let session = GPTLiveSession(
                     client: client,
-                    history: self?.liveVoiceResumeContext?.gptLiveHistory ?? [],
+                    history: history ?? seed?.gptLiveHistory ?? [],
                     voice: self?.gptLiveCallVoice,
                     briefing: self?.gptLiveBriefing() ?? GPTLiveConversationController.briefing(),
                     // A call Hermes made opens with its brief instead (#449),
                     // spoken first rather than waiting for the user (#544).
-                    greeting: self?.liveHermesCall == nil ? self?.liveCallStyle.greeting : nil,
-                    callOpening: self?.liveHermesCall != nil
+                    // A reconnect's session opens with the rejoin note alone.
+                    greeting: recap == nil && self?.liveHermesCall == nil ? self?.liveCallStyle.greeting : nil,
+                    callOpening: recap == nil && self?.liveHermesCall != nil,
+                    // A reconnect's audio waits while the controller keeps
+                    // what the user says until it's ready (issue 3874).
+                    holdsAudio: recap != nil
                 )
                 // The session's own setup steps in the call trace (#1611).
                 session.onTrace = { LiveCallTrace.shared.note($0) }

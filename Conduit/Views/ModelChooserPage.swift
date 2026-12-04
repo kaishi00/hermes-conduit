@@ -60,6 +60,8 @@ struct ModelChooserReasoning {
     var inheritTitle: String? = nil
     var levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases
     var disabled = false
+    /// The level isn't read yet: the bars show a dash and no bar lit.
+    var unread = false
     /// An effort word, or empty for `inheritTitle`.
     let set: (String) -> Void
 }
@@ -290,10 +292,10 @@ struct ModelChooserPage: View {
                     effort: reasoning.effort,
                     disabled: reasoning.disabled,
                     levels: reasoning.levels,
-                    unsetTitle: reasoning.inheritTitle,
+                    unsetTitle: reasoning.unread ? "—" : reasoning.inheritTitle,
                     onCommit: { reasoning.set($0.rawValue) }
                 )
-                if let inheritTitle = reasoning.inheritTitle {
+                if !reasoning.unread, let inheritTitle = reasoning.inheritTitle {
                     inheritReasoningButton(inheritTitle, reasoning: reasoning)
                 }
             }

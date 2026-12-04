@@ -215,6 +215,9 @@ extension AppState {
     func isProjectEditable(_ project: ProjectSummary) -> Bool {
         guard let client, supportsProjects, isConnected,
               client !== projectEditingUnsupportedClient else { return false }
+        // Under All, Rename and Delete reach the profile in use's project
+        // only: a row only another profile has is changed from there.
+        if let owner = project.listedProfile, !Self.profilesMatch(owner, activeProfile) { return false }
         return !project.isHome && !project.isAuto
     }
 

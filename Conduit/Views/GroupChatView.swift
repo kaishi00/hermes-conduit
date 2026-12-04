@@ -1020,10 +1020,12 @@ private struct GroupMessageFiles: View {
             let more = PictureGrid.moreCount(total: pictures.count)
             PictureGridLayout {
                 ForEach(Array(pictures.prefix(shown).enumerated()), id: \.element.id) { index, picture in
-                    UserImageAttachmentPreview(attachment: picture, gatewayResolver: pictureFiles, isTile: true, onAccent: onAccent)
+                    UserImageAttachmentPreview(attachment: picture, gatewayResolver: pictureFiles, isTile: true, onAccent: onAccent,
+                                               opensGrid: more != nil && index == shown - 1)
                         .modifier(PictureGridMoreBadge(more: index == shown - 1 ? more : nil))
                 }
             }
+            .pictureMosaicClip()
         } else if let picture = pictures.first {
             UserImageAttachmentPreview(attachment: picture, gatewayResolver: pictureFiles, onAccent: onAccent, namesUnavailable: true)
         }

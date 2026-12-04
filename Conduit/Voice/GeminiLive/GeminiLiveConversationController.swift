@@ -2,7 +2,7 @@
 //  GeminiLiveConversationController.swift
 //  Conduit
 //
-//  Gemini Live voice mode: microphone audio streams to gemini-3.8-live and
+//  Gemini Live voice mode: microphone audio streams to gemini-4-live and
 //  its speech streams back, with Hermes background jobs as its tools. It is
 //  a separate mode next to the classic Voice conversation (which it never
 //  touches); AppState guarantees the two never run at once, and both share
@@ -354,6 +354,29 @@ final class GeminiLiveConversationController: ObservableObject {
     private var lastModelTranscriptAt: Date?
     private var inputRunning = false
     private var modelTurnActive = false
+    /// Gemini 4 Live with a thinking level: the model finished speaking but
+    /// still works in the background (`.replyPaused`) until its turn ends,
+    /// so nothing queued interrupts it.
+    private var modelWorking = false {
+        didSet {
+            guard modelWorking != oldValue else { return }
+            workingCapTask?.cancel()
+            workingCapTask = nil
+            guard modelWorking else { return }
+            let cap = Self.workingCap
+            workingCapTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(cap))
+                guard let self, !Task.isCancelled, self.modelWorking else { return }
+                // A session that said it was working and went silent (the
+                // known Live freeze) doesn't hold the call's news forever.
+                self.workEnded()
+            }
+        }
+    }
+    private var workingCapTask: Task<Void, Never>?
+    /// How long the model's work may hold queued updates and a goodbye, as
+    /// the Watch's stall prompt waits at most this long for it.
+    static let workingCap: TimeInterval = 45
     private var lastUserSpeechAt: Date?
     private var lastModelTurnEndedAt: Date?
     /// An audio interruption took the microphone; the call waits for the
@@ -382,6 +405,16 @@ final class GeminiLiveConversationController: ObservableObject {
     /// sound ended: the session can still be settling right after it.
     static let audioResumeDelays: [Duration] = [.zero, .milliseconds(500), .seconds(1), .seconds(2)]
     private var pendingTextTurns: [String] = []
+    /// What the user says while the connection is down, given to the model
+    /// once it's back (issue 3874).
+    private let gap = LiveCallGapRecorder()
+    private var gapTask: Task<Void, Never>?
+    /// Which delivery `gapTask` is: the last one clears it when it's done.
+    private var gapDelivery = 0
+    /// Turns a reconnect's gap into words. Replaceable for tests.
+    lazy var gapTranscriber: LiveCallGapTranscribing = LiveCallGapOnDeviceTranscriber()
+    /// The soft cue when the connection drops. Replaceable for tests.
+    var playDropCue: @MainActor () -> Void = { LiveCallDropCue.shared.play() }
     /// A finished job's answer on its open call, held until the
     /// conversation is quiet: sent while the model answered something
     /// else, Gemini could take it without ever saying it.
@@ -543,6 +576,10 @@ final class GeminiLiveConversationController: ObservableObject {
         // late availability or permission answer is told apart by epoch.
         let epoch = callEpoch
         modelTurnActive = false
+        modelWorking = false
+        // A parked check belongs to a result already sent: it counts as said.
+        for check in deferredRespeaks { tools.outcomeSent(jobID: check.jobID) }
+        deferredRespeaks = []
         suppressingModelTurn = false
         lastUserSpeechAt = nil
         lastModelTurnEndedAt = nil
@@ -601,6 +638,9 @@ final class GeminiLiveConversationController: ObservableObject {
         session.onStateChange = { [weak self] in self?.sessionStateChanged($0) }
         session.onConnectionReplaced = { [weak self] in
             guard let self else { return }
+            // The session starts the new connection idle: work a paused
+            // reply waited on isn't heard from again.
+            self.workEnded()
             // Ending: outcomes stay pending for Hermes to report, so a
             // GoAway handoff during the goodbye must not clear that.
             if self.endRequestedAt == nil {
@@ -630,6 +670,7 @@ final class GeminiLiveConversationController: ObservableObject {
 
     func stop() {
         initialWidgetCaptureAuthorization = nil
+        cancelGap()
         idleFlushTask?.cancel()
         idleFlushTask = nil
         endTask?.cancel()
@@ -647,6 +688,10 @@ final class GeminiLiveConversationController: ObservableObject {
         input.onChunk = nil
         output.stop()
         modelTurnActive = false
+        modelWorking = false
+        // A parked check belongs to a result already sent: it counts as said.
+        for check in deferredRespeaks { tools.outcomeSent(jobID: check.jobID) }
+        deferredRespeaks = []
         suppressingModelTurn = false
         lastPlaybackAt = nil
         lastModelAudioAt = nil
@@ -680,10 +725,11 @@ final class GeminiLiveConversationController: ObservableObject {
             // Unmuting while paused is a nudge to try the microphone again;
             // it never fails the call while the other sound still plays.
             scheduleAudioResume(delays: Self.audioResumeDelays, audioReturned: false)
-        } else if session?.isReady == true {
+        } else if session?.isReady == true || gap.isRecording {
             // Muted through an alarm, the interruption never reached a
             // running microphone: if the other sound still holds the audio,
-            // the call pauses instead of failing.
+            // the call pauses instead of failing. Unmuted while reconnecting,
+            // the microphone starts too, so the gap keeps what's said.
             startInput(pausingOnFailure: true)
         }
     }
@@ -825,7 +871,7 @@ final class GeminiLiveConversationController: ObservableObject {
     /// finish playing before closing. While the model answers, turnComplete
     /// checks it instead.
     func endIfUnansweredGoodbye() {
-        guard isActive, endRequestedAt == nil, !modelTurnActive,
+        guard isActive, endRequestedAt == nil, !modelTurnActive, !modelWorking,
               let exchangeUserEntry, let entry = transcript.first(where: { $0.id == exchangeUserEntry }),
               session?.transcribesWholeUtterances == true || Self.endsAnUtterance(entry.text),
               VoiceSpokenCommands.asksToEndCall(entry.text, endPhrases: activeEndPhrases) else { return }
@@ -987,6 +1033,9 @@ final class GeminiLiveConversationController: ObservableObject {
         // Job outcomes that settled during the pause go out now.
         dispatch(tools.pendingUpdates(), holdingOutcomes: true)
         scheduleIdleFlush()
+        // A reconnect that became ready during the pause: its gap ends now,
+        // so the microphone's chunks go to the model again.
+        if session?.isReady == true { deliverGap() }
         return true
     }
 
@@ -1051,6 +1100,9 @@ final class GeminiLiveConversationController: ObservableObject {
     private func sessionStateChanged(_ state: GeminiLiveSession.State) {
         switch state {
         case .ready:
+            // The model the host names decides, not the setting alone: a
+            // Thinking level asked of an older model connects without one.
+            if let thinks = session?.connectionThinks { tools.holdsJobCalls = !thinks }
             if audioPaused, !restartAudioAfterPause(audioReturned: false) {
                 // Still paused: the microphone stays off until the other
                 // sound ends, and nothing is sent the user can't hear.
@@ -1076,11 +1128,21 @@ final class GeminiLiveConversationController: ObservableObject {
             // answer back up.
             if endRequestedAt == nil { dispatch(tools.pendingUpdates(), holdingOutcomes: true) }
             scheduleIdleFlush()
+            deliverGap()
         case .reconnecting:
-            if endRequestedAt == nil { phase = .reconnecting }
+            if endRequestedAt == nil {
+                phase = .reconnecting
+                // Once per drop: a retry within it keeps recording.
+                if !gap.isRecording {
+                    playDropCue()
+                    gap.begin()
+                }
+            }
             output.interrupt()
             modelTurnActive = false
+            workEnded()
         case .failed(let message):
+            cancelGap()
             clearAudioPause()
             stopInput()
             output.stop()
@@ -1146,12 +1208,26 @@ final class GeminiLiveConversationController: ObservableObject {
             if endRequestedAt == nil { phase = restingPhase }
             // No turnComplete checks the utterance this turn answered.
             scheduleLateEndPhraseCheck()
+        case .replyPaused:
+            // Thinking: what the model said so far is done, but it keeps
+            // working (a tool call, background reasoning), so the turn's
+            // goodbye check and queued updates wait for its turnComplete.
+            output.endReply()
+            suppressingModelTurn = false
+            modelTurnActive = false
+            modelWorking = true
+            lastModelTurnEndedAt = now()
+            publishFinished(openAssistantEntry)
+            openAssistantEntry = nil
+            if endRequestedAt == nil { phase = restingPhase }
         case .turnComplete:
             // The reply's audio ended: an odd byte left of it would shift
             // every sample of the next reply.
             output.endReply()
             suppressingModelTurn = false
             modelTurnActive = false
+            modelWorking = false
+            runDeferredRespeaks()
             lastModelTurnEndedAt = now()
             if let exchangeUserEntry { endIfUserSaidGoodbye(exchangeUserEntry) }
             exchangeUserEntry = nil
@@ -1209,13 +1285,28 @@ final class GeminiLiveConversationController: ObservableObject {
             releaseHeldOutcomes(withdrawn: ids)
             // Only calls still being handled: their task clears the mark.
             withdrawnCallIDs.formUnion(inFlightCallIDs.intersection(ids))
+        case .interactionIdle(let idle):
+            // Thinking: queued updates wait while the model works, from a
+            // silent start on; IDLE lets them through.
+            if idle {
+                workEnded()
+                scheduleIdleFlush()
+            } else {
+                modelWorking = true
+            }
         case .setupComplete, .goAway, .resumptionUpdate:
             break
         }
     }
 
     private func microphoneChunk(_ chunk: Data) {
-        guard !isMicrophoneMuted, !audioPaused, let session, session.isReady else { return }
+        guard !isMicrophoneMuted, !audioPaused else { return }
+        // Reconnecting: kept for the model, which can't hear it now.
+        if gap.isRecording {
+            gap.append(chunk)
+            return
+        }
+        guard let session, session.isReady else { return }
         guard !isMicrophoneGatedForSpeaker else { return }
         session.send(.audio(chunk))
     }
@@ -1257,6 +1348,51 @@ final class GeminiLiveConversationController: ObservableObject {
         flushPendingTextIfIdle()
     }
 
+    // MARK: Words said while reconnecting
+
+    /// The call is back: what the user said while it was down is
+    /// transcribed on the device and given to the model, and shown as their
+    /// line (issue 3874). Nothing goes while the call is saying goodbye.
+    private func deliverGap() {
+        guard let audio = gap.finish(), endRequestedAt == nil else { return }
+        let epoch = callEpoch
+        let transcriber = gapTranscriber
+        // An earlier drop's words still transcribing go first, never dropped;
+        // one transcription at a time, as the recognizer is shared.
+        let earlier = gapTask
+        gapDelivery += 1
+        let mine = gapDelivery
+        gapTask = Task { [weak self] in
+            await earlier?.value
+            let words = await LiveCallGap.words(from: audio, with: transcriber)
+            guard let self, !Task.isCancelled, self.callEpoch == epoch, self.isActive, self.endRequestedAt == nil else { return }
+            if self.gapDelivery == mine { self.gapTask = nil }
+            guard let words else {
+                // The user spoke, but the words couldn't be had: the model
+                // hears they were lost, as on GPT-Live.
+                self.trace("Words said while reconnecting not transcribed")
+                self.pendingTextTurns.append(LiveCallGap.lostNote)
+                self.scheduleIdleFlush()
+                return
+            }
+            self.trace("Words said while reconnecting sent: \(words.unicodeScalars.count) characters")
+            self.publishFinished(self.openUserEntry)
+            self.publishFinished(self.openAssistantEntry)
+            self.closeOpenEntries()
+            let entry = VoiceConversationTranscriptEntry(speaker: .user, text: words)
+            self.transcript.append(entry)
+            self.finishedTurn = FinishedTurn(speaker: .user, text: words)
+            self.pendingTextTurns.append(LiveCallGap.note(words))
+            self.scheduleIdleFlush()
+        }
+    }
+
+    private func cancelGap() {
+        gap.cancel()
+        gapTask?.cancel()
+        gapTask = nil
+    }
+
     /// Google wouldn't resume the conversation, so a new server session
     /// took over without it: the model is told what was said so far (the
     /// Watch's rejoin wording) before anything else goes out.
@@ -1268,6 +1404,7 @@ final class GeminiLiveConversationController: ObservableObject {
         output.interrupt()
         suppressingModelTurn = false
         modelTurnActive = false
+        modelWorking = false
         lastModelTurnEndedAt = now()
         publishFinished(openUserEntry)
         publishFinished(openAssistantEntry)
@@ -1446,7 +1583,7 @@ final class GeminiLiveConversationController: ObservableObject {
     /// the model silent (and done playing), and the user quiet.
     var isConversationIdle: Bool {
         // Paused or silenced: an update the user can't hear waits for the audio.
-        guard session?.isReady == true, !audioPaused, !isSpeakerMuted, !modelTurnActive, !output.isPlaying else { return false }
+        guard session?.isReady == true, !audioPaused, !isSpeakerMuted, !modelTurnActive, !modelWorking, !output.isPlaying else { return false }
         let current = now()
         if let lastUserSpeechAt, current.timeIntervalSince(lastUserSpeechAt) < Self.userQuietInterval { return false }
         if let lastModelTurnEndedAt, current.timeIntervalSince(lastModelTurnEndedAt) < Self.modelQuietInterval { return false }
@@ -1601,6 +1738,11 @@ final class GeminiLiveConversationController: ObservableObject {
             tools.outcomeSent(jobID: jobID)
             return
         }
+        // Thinking: the answer may still come once the model's work ends.
+        if modelWorking {
+            deferredRespeaks.append((jobID, sentAt))
+            return
+        }
         // No answer came, so no turn is running for it.
         modelTurnActive = false
         // Said again once: a model that lets it pass twice won't take it a
@@ -1611,6 +1753,27 @@ final class GeminiLiveConversationController: ObservableObject {
         }
         if let jobID { respokenJobIDs.insert(jobID) }
         reissueAsTextUpdates([jobID])
+    }
+
+    /// Silence checks that came due while the model worked: they run
+    /// once it's idle, so an answer it was still thinking over counts.
+    private var deferredRespeaks: [(jobID: UUID?, sentAt: Date)] = []
+
+    /// The model's work ended without a turnComplete (IDLE, a replaced
+    /// connection, the cap): what it held goes ahead.
+    private func workEnded() {
+        modelWorking = false
+        // After the events in hand: a paused reply's turnComplete follows
+        // its IDLE, and a resend must start after it, not before.
+        Task { @MainActor [weak self] in self?.runDeferredRespeaks() }
+        // A goodbye the work held is checked again now.
+        if exchangeUserEntry != nil { scheduleLateEndPhraseCheck() }
+    }
+
+    private func runDeferredRespeaks() {
+        let due = deferredRespeaks
+        deferredRespeaks = []
+        for check in due { respeakOutcomeIfSilent(jobID: check.jobID, since: check.sentAt) }
     }
 
     /// Jobs whose news the model let pass once and was sent again.

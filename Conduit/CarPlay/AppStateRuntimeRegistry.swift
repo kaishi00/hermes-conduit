@@ -28,6 +28,8 @@ final class AppStateRuntimeRegistry {
 #if DEBUG
         if let fixture = WidgetLaunchUITestFixture.createAppStateIfEnabled() {
             created = fixture
+        } else if let fixture = VoiceMessageUITestFixture.createAppStateIfEnabled() {
+            created = fixture
         } else {
             created = AppState()
         }

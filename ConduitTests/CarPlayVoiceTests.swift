@@ -671,6 +671,13 @@ extension CarPlayVoiceTemplateFactoryTests {
         XCTAssertNoThrow(try AVAudioPlayer(data: data))
     }
 
+    func testASynthesizedRestIsSilentAndTimed() {
+        let data = SynthesizedTone.wav(notes: [(0, 0.5)])
+        let samples = data.dropFirst(44)
+        XCTAssertEqual(samples.count, Int(SynthesizedTone.sampleRate * 0.5) * 2, "16-bit mono, half a second")
+        XCTAssertTrue(samples.allSatisfy { $0 == 0 }, "A rest plays nothing")
+    }
+
     func testShortcutsAreTrimmedCappedAndSaved() throws {
         let defaults = makeScratchDefaults("CarPlayShortcutTests")
         let preferences = CarPlayPreferences(defaults: defaults)
@@ -2873,7 +2880,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
             let client = FakeGPTLiveClient()
             _ = harness.appState.gptLiveController
             harness.appState.gptLiveController = GPTLiveConversationController(
-                makeSession: { session },
+                makeSession: { _ in session },
                 availability: { try await client.availability() },
                 briefing: { "[rules]" },
                 supervisor: harness.appState.voiceBackgroundJobSupervisor,
@@ -4199,7 +4206,7 @@ extension CarPlayVoiceCoordinatorTests {
         let client = FakeGPTLiveClient()
         client.availabilityResult = .failure(URLError(.timedOut))
         harness.appState.gptLiveController = GPTLiveConversationController(
-            makeSession: { FakeGPTLiveSessionControl() },
+            makeSession: { _ in FakeGPTLiveSessionControl() },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             supervisor: harness.appState.voiceBackgroundJobSupervisor,
@@ -4228,7 +4235,7 @@ extension CarPlayVoiceCoordinatorTests {
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         harness.appState.gptLiveController = GPTLiveConversationController(
-            makeSession: { FakeGPTLiveSessionControl() },
+            makeSession: { _ in FakeGPTLiveSessionControl() },
             availability: { try await FakeGPTLiveClient().availability() },
             briefing: { "[rules]" },
             supervisor: harness.appState.voiceBackgroundJobSupervisor,

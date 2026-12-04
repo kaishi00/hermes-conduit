@@ -72,6 +72,11 @@ extension AppState {
                 invocationGeneration: invocationGeneration,
                 context: outcome.context
             )
+            // The ring shows the window the compression left: no reply
+            // has ticked it yet, and the session's info may not carry it.
+            if !outcome.result.isPending, !outcome.result.lockHeld {
+                Task { await refreshContextUsage() }
+            }
             if disposition == .adopted {
                 // Fence: a reconcile whose transcript fetch resolved before
                 // the server-side compression committed would otherwise
@@ -111,6 +116,14 @@ extension AppState {
                     aliasArgument: focusTopic,
                     client: client,
                     sessionID: activeClaimID,
+                    context: reportingContext
+                )
+            } else if Self.isCompressionAlreadyRunning(errorForReporting) {
+                // Hermes refused it because a compression already runs for
+                // the chat (another device, an automatic one): said as the
+                // lock answer is, not as a failure.
+                appendSlashOutput(
+                    AppLocalization.string("Compression is already in progress for this conversation."),
                     context: reportingContext
                 )
             } else {
@@ -371,6 +384,14 @@ extension AppState {
             )
         } catch {
             if error is CancellationError, !isCurrentComposerSubmission(context) { return }
+            // The legacy route's busy refusal reads as the dedicated one's.
+            if Self.isCompressionAlreadyRunning(error) {
+                appendSlashOutput(
+                    AppLocalization.string("Compression is already in progress for this conversation."),
+                    context: context
+                )
+                return
+            }
             appendSlashOutput(
                 AppLocalization.string(
                     "⚠️ Compression failed: \(UserFacingError.message(for: error))"
@@ -469,6 +490,17 @@ extension AppState {
         adoptCompressedTranscript(result.messages, sessionID: sessionID)
         appendSlashOutput(record, context: context)
         return .adopted
+    }
+
+    /// Hermes' busy refusal when a compression already holds the chat
+    /// ("session busy — a /compress is running; …"), told apart from the
+    /// refusal of a compression during a running turn.
+    static func isCompressionAlreadyRunning(_ error: Error) -> Bool {
+        let words = (error as? RpcError)?.message ?? error.localizedDescription
+        let lowered = words.lowercased()
+        return lowered.contains("/compress is running")
+            || lowered.contains("compression is already in progress")
+            || lowered.contains("compression lock")
     }
 
     /// The note a compression that ended after its chat left the screen

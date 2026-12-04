@@ -552,7 +552,8 @@ final class WatchDirectBroker {
                     voice: plan.voice,
                     openingPrompt: plan.openingPrompt,
                     toolGrant: grant,
-                    endPhrases: plan.endPhrases
+                    endPhrases: plan.endPhrases,
+                    thinking: plan.thinking
                 )
                 if !tools.isEmpty, !Self.fitsWatchMessage(.directSession(callID: id, session: built)) { continue }
                 chosen = (built, attempt)

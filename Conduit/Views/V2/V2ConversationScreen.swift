@@ -125,10 +125,12 @@ struct V2ConversationScreen: View {
     @AppStorage(V2ChatListPreference.key) private var chatListBeside = V2ChatListPreference.defaultValue
     @AppStorage(ChatVoiceButtonAction.key) private var appChatVoiceButton = ChatVoiceButtonAction.defaultValue.rawValue
     /// A voice message recorded while the big button is held keeps the
-    /// button under the finger, though the composer opens beside it.
+    /// button under the finger, though the composer opens beside it; a
+    /// locked one keeps it as its Send.
     @ObservedObject private var voiceMessages = VoiceMessageRecorder.shared
 
-    private var hidesVoiceButton: Bool { composerExpanded && !voiceMessages.isHeld }
+    /// Held, or locked (it is then the message's Send), it stays.
+    private var hidesVoiceButton: Bool { composerExpanded && !voiceMessages.isHeld && !voiceMessages.isLocked }
     /// What the round button beside the composer does here.
     private var chatVoiceButtonAction: ChatVoiceButtonAction {
         ChatVoiceButtonAction.resolved(profile: appState.chatVoiceButtonOverride, app: appChatVoiceButton)
@@ -300,7 +302,42 @@ struct V2ConversationScreen: View {
         return roomCopyPendingDelete != nil || choosesRoomPicture != nil
     }
 
+    // The screen's view is built in steps, each its own property, so the
+    // type checker reads one short chain at a time: as one body it was the
+    // slowest function in the app to type-check (about 28 s per
+    // architecture, 2026-12-04). The steps apply the same modifiers in the
+    // same order as the single body did.
     var body: some View {
+        sheetsLaidOver
+        .modifier(ChatFolderPicker(
+            changesFolder: $changesFolder,
+            folderPickerChat: $folderPickerChat,
+            folderMoveFailure: $folderMoveFailure,
+            pendingFolderMoveFailure: $pendingFolderMoveFailure
+        ))
+        .alert(AppLocalization.string("Edit Bot"), isPresented: Binding(
+            get: { editBotWarning != nil }, set: { if !$0 { editBotWarning = nil } }
+        )) {
+            Button(AppLocalization.string("OK"), role: .cancel) { editBotWarning = nil }
+        } message: {
+            Text(verbatim: editBotWarning ?? "")
+        }
+        .modifier(ConversationDialogs(
+            chatTitlePendingRename: $chatTitlePendingRename,
+            chatTitlePendingDeletion: $chatTitlePendingDeletion,
+            confirmsRoomDisband: $confirmsRoomDisband,
+            roomCopyPendingDelete: $roomCopyPendingDelete,
+            choosesRoomPicture: $choosesRoomPicture,
+            showsRoomSettings: $showsRoomSettings,
+            showsRoomInfo: $showsRoomInfo
+        ))
+        // Group Settings asked for from a room's tile on Bots Home: once
+        // that room is open here and Hermes has read its settings.
+        .onChange(of: roomSettingsKey, initial: true) { _, _ in showRequestedRoomSettings() }
+    }
+
+    /// The chat beside its Artifacts or Work panel.
+    private var columns: some View {
         HStack(spacing: 0) {
             chatColumn
             if showsSidePanel {
@@ -351,6 +388,11 @@ struct V2ConversationScreen: View {
                 .transition(.move(edge: .trailing))
             }
         }
+    }
+
+    /// The columns' animations, the fold preference and the width tracking.
+    private var columnsLaidOut: some View {
+        columns
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsSidePanel)
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsWorkPanel)
         // The half a panel wants from the shell while a Duo is half open
@@ -393,6 +435,12 @@ struct V2ConversationScreen: View {
                     .onChange(of: appState.chatBotChatProfile) { _, _ in reopenWorkPanelIfReturning() }
             }
         }
+    }
+
+    /// What the screen follows while it's open: a revealed file, the chat
+    /// drawn, the composer's preferences.
+    private var followsChat: some View {
+        columnsLaidOut
         // A file path tapped in a reply: the Folder tab beside the chat, or
         // in the chat's Artifacts sheet on a phone. The tab takes the path.
         .onChange(of: appState.workspaceReveal?.id) { _, id in
@@ -440,6 +488,12 @@ struct V2ConversationScreen: View {
         .onPreferenceChange(V2RestingComposerHeightKey.self) { height in
             if height > 0 { restingComposerHeight = height }
         }
+    }
+
+    /// The navigation bar, the toolbar and the cover the sheets put on the
+    /// chat's notifications.
+    private var navigates: some View {
+        followsChat
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         // A workstream's chat goes back to the Bot Chat that started it,
@@ -477,6 +531,11 @@ struct V2ConversationScreen: View {
             if !covered { appState.clearShownChatNotifications() }
         }
         .onDisappear { appState.chatCoveredBySheet = false }
+    }
+
+    /// The overview, a bot's screen, Artifacts and Edit Bot sheets.
+    private var sheetsLaidOver: some View {
+        navigates
         .sheet(isPresented: Binding(
             // The chat open before's Work closes under a Bot Chat on its way.
             get: { workPanelOpen && !fitsSidePanel && workProfile != nil && appState.botChatComingOverAnother == nil },
@@ -523,31 +582,6 @@ struct V2ConversationScreen: View {
             BotEditorSheet(mode: mode) { _, warning, _ in pendingEditBotWarning = warning }
                 .environmentObject(appState)
         }
-        .modifier(ChatFolderPicker(
-            changesFolder: $changesFolder,
-            folderPickerChat: $folderPickerChat,
-            folderMoveFailure: $folderMoveFailure,
-            pendingFolderMoveFailure: $pendingFolderMoveFailure
-        ))
-        .alert(AppLocalization.string("Edit Bot"), isPresented: Binding(
-            get: { editBotWarning != nil }, set: { if !$0 { editBotWarning = nil } }
-        )) {
-            Button(AppLocalization.string("OK"), role: .cancel) { editBotWarning = nil }
-        } message: {
-            Text(verbatim: editBotWarning ?? "")
-        }
-        .modifier(ConversationDialogs(
-            chatTitlePendingRename: $chatTitlePendingRename,
-            chatTitlePendingDeletion: $chatTitlePendingDeletion,
-            confirmsRoomDisband: $confirmsRoomDisband,
-            roomCopyPendingDelete: $roomCopyPendingDelete,
-            choosesRoomPicture: $choosesRoomPicture,
-            showsRoomSettings: $showsRoomSettings,
-            showsRoomInfo: $showsRoomInfo
-        ))
-        // Group Settings asked for from a room's tile on Bots Home: once
-        // that room is open here and Hermes has read its settings.
-        .onChange(of: roomSettingsKey, initial: true) { _, _ in showRequestedRoomSettings() }
     }
 
     private var roomSettingsKey: String {

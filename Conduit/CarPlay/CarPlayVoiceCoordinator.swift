@@ -2342,7 +2342,7 @@ final class CarPlayVoiceCoordinator {
             return Self.canTakeNotice(appState.qwenLiveController.phase)
         case .gptLive:
             switch appState.gptLiveController.phase {
-            case .connecting, .listening, .speaking, .paused: return true
+            case .connecting, .reconnecting, .listening, .speaking, .paused: return true
             case .idle, .failed, .ending: return false
             }
         case .grokLive:

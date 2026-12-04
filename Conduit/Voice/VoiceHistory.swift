@@ -914,6 +914,17 @@ struct VoiceResumeContext: Equatable {
         }
     }
 
+    /// A reconnect's history (issue 3874): the turns the call was seeded
+    /// with, then the call's own, within a resume's word-for-word budget,
+    /// newest kept. The seed's summary stays in the briefing, as before.
+    static func reconnecting(seed: VoiceResumeContext?, call: [VoiceResumeTurn]) -> VoiceResumeContext {
+        let said = (seed?.recent ?? []) + call.map { VoiceResumeTurn(speaker: $0.speaker, text: ConduitAppLink.removingLinks(from: $0.text)) }
+        switch VoiceResumePlan.plan(turns: said, stored: nil) {
+        case .verbatim(let recent), .summarized(_, let recent), .needsSummary(_, _, let recent):
+            return VoiceResumeContext(summary: nil, recent: recent)
+        }
+    }
+
     /// A chat call's seed (issue 1983): the open chat's latest user and
     /// assistant text, within the same budget as a resume's word-for-word
     /// turns. Tool steps, cards and notes stay out; links to jobs go and a

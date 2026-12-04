@@ -30,6 +30,8 @@ extension AppState {
         let functions: [GeminiLiveProtocol.FunctionDeclaration]
         let googleSearch: Bool
         let voice: String?
+        /// Gemini's thinking level; nil for fast mode and for Qwen.
+        var thinking: GeminiLiveProtocol.ThinkingLevel? = nil
         let openingPrompt: String?
         let token: GeminiLiveToken
         /// The connection the setup, token and tools came from.
@@ -140,6 +142,7 @@ extension AppState {
             ),
             googleSearch: search == .google,
             voice: qwen ? preferences.qwenLiveVoice : preferences.geminiLiveVoice,
+            thinking: qwen ? nil : (preferences.geminiLiveThinking ?? .standard).level,
             openingPrompt: hermesCall?.watchOpeningTurn(canAnswer: waiting != nil) ?? style.openingPrompt,
             token: token,
             connection: connection,

@@ -257,7 +257,7 @@ struct V2ProfileStrip: View {
     @Namespace private var selection
 
     /// A chip's Overview, from its menu (issue 3524): the overview Bots
-    /// Home's ⓘ opens, a profile and its bot being one in Hermes.
+    /// Home's Info opens, a profile and its bot being one in Hermes.
     @State private var overview: ProfileChipOverview?
     /// Edit Bot from that overview, opened once it has closed.
     @State private var editAfterOverview: BotProfile?
@@ -531,7 +531,7 @@ struct V2ProfileStrip: View {
             return
         }
         // Through its kept connection, else after a switch there, as Bots
-        // Home's ⓘ on another dashboard's bot.
+        // Home's Info on another dashboard's bot.
         appState.openCombinedBotOverview(bot, in: dashboardID) { shown, far in
             overview = ProfileChipOverview(bot: shown, dashboardID: far)
         }
