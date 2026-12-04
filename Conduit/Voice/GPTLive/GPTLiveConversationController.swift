@@ -895,7 +895,9 @@ final class GPTLiveConversationController: ObservableObject {
             }
             if rejoined {
                 // The opening was the call's first session's; the model is
-                // told it's back instead.
+                // told it's back instead, and an opening the first never
+                // got to send isn't sent later.
+                hasSentOpening = true
                 rejoin()
             } else {
                 sendOpeningIfNeeded()
