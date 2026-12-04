@@ -1263,6 +1263,36 @@ extension BotModeTests {
         XCTAssertEqual(own.change(from: picked).count, 1)
     }
 
+    /// Same as Bot Chat with a reasoning level of its own (Eric
+    /// 2026-12-04): read and sent without a model, the provider dropped.
+    func testAWorkstreamModelOfOnlyALevelIsReadAndSent() throws {
+        let read = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "strict", "max_running": 2,
+            "workstream_model": ["reasoning_effort": "high"],
+        ]))
+        let level = try XCTUnwrap(read.workstreamModel)
+        XCTAssertTrue(level.followsBotChat)
+        XCTAssertEqual(level.reasoningEffort, "high")
+        var picked = BotWorkSettings()
+        picked.workstreamModel = BotWorkSettings.Model(model: "", provider: "anthropic", reasoningEffort: "low")
+        let sent = try XCTUnwrap(picked.change(from: BotWorkSettings())["workstream_model"] as? [String: String])
+        XCTAssertEqual(sent, ["reasoning_effort": "low"])
+        XCTAssertNil(BotWorkSettings.Model(["provider": "anthropic"]))
+    }
+
+    /// A bot's reasoning is written only when picked for a new bot or
+    /// changed on an edited one.
+    func testABotsReasoningIsWrittenOnlyWhenPickedOrChanged() {
+        var draft = BotEditorDraft()
+        XCTAssertNil(draft.reasoningToSave)
+        draft.reasoning = "high"
+        XCTAssertEqual(draft.reasoningToSave, "high")
+        draft.reasoningBaseline = "high"
+        XCTAssertNil(draft.reasoningToSave)
+        draft.reasoning = "none"
+        XCTAssertEqual(draft.reasoningToSave, "none")
+    }
+
     func testTheApprovalsCaptionSaysWhenHermesWontAsk() {
         var settings = BotWorkSettings(approvals: .ask, chatApprovals: "manual")
         let asks = BotWorkSettingsView.approvalsCaption(settings, botName: "Furina")

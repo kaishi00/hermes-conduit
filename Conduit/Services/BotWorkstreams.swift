@@ -150,7 +150,8 @@ struct BotWorkItem: Identifiable, Equatable {
         screenUsedAt = used > 0 ? Date(timeIntervalSince1970: used) : nil
         screenAsk = (row["screen_ask"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         awaitedAgentCount = kind == .workstream ? max(0, (row["agents"] as? NSNumber)?.intValue ?? 0) : 0
-        model = kind == .workstream ? BotWorkSettings.Model(row["model"]) : nil
+        // A level alone names no model of the bot's: the card stays quiet.
+        model = kind == .workstream ? BotWorkSettings.Model(row["model"]).flatMap { $0.followsBotChat ? nil : $0 } : nil
         room = kind == .workstream ? (row["room"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
         actions = (row["actions"] as? [String] ?? []).compactMap(Action.init(rawValue:))
         manage = (row["manage"] as? [String] ?? []).compactMap(Action.init(rawValue:))
@@ -839,7 +840,9 @@ struct BotWorkSettings: Equatable {
     /// Why workstreams can't run on this Hermes, as the plugin says it.
     var unavailable: String?
 
-    /// A model Hermes' `session.create` takes, as the plugin keeps it.
+    /// A model Hermes' `session.create` takes, as the plugin keeps it. An
+    /// empty model with a reasoning level runs the Bot Chat's model at that
+    /// level (Same as Bot Chat with a level of its own).
     struct Model: Equatable {
         var model: String
         var provider: String = ""
@@ -852,16 +855,21 @@ struct BotWorkSettings: Equatable {
         }
 
         init?(_ object: Any?) {
-            guard let object = object as? [String: Any],
-                  let model = (object["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !model.isEmpty else { return nil }
-            self.init(model: model, provider: object["provider"] as? String ?? "",
-                      reasoningEffort: object["reasoning_effort"] as? String ?? "")
+            guard let object = object as? [String: Any] else { return nil }
+            let model = (object["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let effort = (object["reasoning_effort"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !model.isEmpty || !effort.isEmpty else { return nil }
+            self.init(model: model, provider: model.isEmpty ? "" : object["provider"] as? String ?? "",
+                      reasoningEffort: effort)
         }
 
+        /// No model of its own: the Bot Chat's, at `reasoningEffort`.
+        var followsBotChat: Bool { model.isEmpty }
+
         var body: [String: Any] {
-            var body: [String: Any] = ["model": model]
-            if !provider.isEmpty { body["provider"] = provider }
+            var body: [String: Any] = [:]
+            if !model.isEmpty { body["model"] = model }
+            if !model.isEmpty, !provider.isEmpty { body["provider"] = provider }
             if !reasoningEffort.isEmpty { body["reasoning_effort"] = reasoningEffort }
             return body
         }
