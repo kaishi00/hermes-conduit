@@ -528,6 +528,8 @@ struct ConduitBackdrop: View {
     /// (Glow chosen, or a pick that's only previewed until it reads).
     private var appliedBackground: ConduitBackground? {
         let pick = backgrounds.shown(for: owner)
+        // A picture whose copy can't be read (restored without it, or damaged) leaves the glow, not a flat ground.
+        if pick.kind == .picture, backgrounds.image(pick.picture.v) == nil { return nil }
         return pick.kind != .glow && pick.isApplied(colorScheme == .dark ? .dark : .light) ? pick : nil
     }
 

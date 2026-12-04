@@ -271,8 +271,9 @@ struct WindowBackgroundSettingsSection: View {
             if picture.v > 0 {
                 Button("Remove", role: .destructive) {
                     Haptics.selection()
-                    store.removePicture(picture.v)
+                    // The pick lets go of the copy first, so a quit in between leaves only a copy the sweep removes.
                     update { $0.picture = ConduitBackground.PicturePick() }
+                    store.removePicture(picture.v)
                 }
                 .buttonStyle(.borderless)
             }

@@ -11184,7 +11184,8 @@ CarPlay (not applicable: their own looks)
 - Each pick's picture is a copy of its own (Give a bot its own background copies the Everywhere one), so Reset, a new picture or deleting the bot removes only that pick's copy.
 
 **Open gaps**
-- None known.
+- Sync across devices (issue 3792 asked for it): picks stay on each device on both apps for now; pictures would need a copy of their own on each device.
+- Gradient angle: the phone draws it in unit space, so on a tall window a 45° gradient leans steeper than the desktop's CSS one.
 
 **Checked:** 2026-12-04, #3929 (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
 ## Profile names
