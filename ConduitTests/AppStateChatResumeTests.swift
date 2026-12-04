@@ -7215,6 +7215,39 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(harness.appState.activeSessionId, visible.id, "the chat stays on screen")
     }
 
+    /// Nor by the fallback for a chat the fresh list omits: that resume
+    /// already failed beside the list in this sync.
+    func testAnOpenChatsFailedEarlyResumeIsNotAskedAgainWhenTheListOmitsIt() async {
+        let catalogGate = ControlledSuspension()
+        let visible = session("stored-visible")
+        var attempts = 0
+        var operations = savedChatFirstOperations(
+            catalog: [session("other")],
+            gate: catalogGate,
+            catalogLoads: {},
+            opened: { _ in }
+        )
+        operations.mintTicket = { _ in "refreshed-ticket" }
+        operations.openSession = { _, sessionID, compact in
+            if compact, sessionID == visible.id { attempts += 1 }
+            throw ControlledLifecycleError.failed
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        harness.appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "saved-ticket")
+        harness.appState.sessions = [visible]
+        harness.appState.activeSessionId = visible.id
+        let reconnecting = Task { @MainActor in
+            await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
+        }
+        await catalogGate.waitUntilSuspended()
+        for _ in 0..<500 where attempts == 0 { await Task.yield() }
+        XCTAssertEqual(attempts, 1)
+        catalogGate.resume()
+        await reconnecting.value
+
+        XCTAssertEqual(attempts, 1, "the list omitting it doesn't ask again")
+    }
+
     /// An answer the fresh list has to judge (a runtime id the open chat
     /// didn't answer to, no stored id named) isn't taken beside the list:
     /// the list's own resume asks again and decides with its rows.
@@ -7229,8 +7262,8 @@ final class AppStateChatResumeTests: XCTestCase {
             opened: { _ in }
         )
         operations.mintTicket = { _ in "refreshed-ticket" }
-        operations.openSession = { _, _, _ in
-            asked += 1
+        operations.openSession = { _, _, compact in
+            if compact { asked += 1 }
             return SessionResumeResult(
                 sessionId: "runtime-new",
                 messages: [ChatMessage(id: "m1", role: .assistant, content: "Hi", timestamp: "1")],
@@ -7252,7 +7285,7 @@ final class AppStateChatResumeTests: XCTestCase {
         catalogGate.resume()
         await reconnecting.value
 
-        XCTAssertGreaterThanOrEqual(asked, 2, "asked again with the list in hand")
+        XCTAssertEqual(asked, 2, "asked again, once, with the list in hand")
     }
 
     /// An open chat this run already found gone from Hermes isn't asked
