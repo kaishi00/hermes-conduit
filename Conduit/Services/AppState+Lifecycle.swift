@@ -261,6 +261,9 @@ extension AppState {
         var cronFromCache = false
         /// This read fetched the cron rows itself and committed them.
         var fetchedCron = false
+        /// A cron read was due but left for after the chat this sync opens
+        /// ahead of the list; the cached cron rows are listed meanwhile.
+        var cronDeferred = false
     }
 
     /// Which catalog a full read reads: the same profile, dashboard and

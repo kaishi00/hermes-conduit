@@ -221,7 +221,15 @@ extension AppState {
             // wait for its answer too.
             if savedChat == nil, !readsNewestFirst { botEvidence?.start() }
             let catalogReadFailed = CatalogReadFailure()
-            async let catalogRead = profileCatalogNotingFailure(using: client, failure: catalogReadFailed)
+            // With a chat going out ahead of the list, a due cron read
+            // follows the sync too (below), so the chat's history isn't
+            // read beside 200 cron rows. The newest chats' short read may
+            // still pick one, so it counts: when it picks none, the cron
+            // read still follows the sync.
+            let chatGoesAhead = savedChat != nil || readsNewestFirst
+            async let catalogRead = profileCatalogNotingFailure(
+                using: client, failure: catalogReadFailed, cronFollowsTheChat: chatGoesAhead
+            )
             // The list read goes out first; one that has already failed
             // leaves the chat to the connection's retry, as before.
             // Until the read has started, not just one turn: a single
@@ -320,7 +328,7 @@ extension AppState {
             // the sync that replaced it.
             var publishedCatalog = false
             defer {
-                if catalogLoad.olderPagesDeferred, publishedCatalog {
+                if catalogLoad.olderPagesDeferred || catalogLoad.cronDeferred, publishedCatalog {
                     loadDeferredCatalogPages(after: client, profile: profile, dashboardID: dashboardID)
                 }
             }
@@ -1520,7 +1528,8 @@ extension AppState {
     /// that failed at once keeps the old order (no resume ahead of it).
     func profileCatalogNotingFailure(
         using client: HermesClient,
-        failure: CatalogReadFailure
+        failure: CatalogReadFailure,
+        cronFollowsTheChat: Bool = false
     ) async throws -> ProfileCatalogLoad {
         failure.began = true
         defer {
@@ -1531,7 +1540,10 @@ extension AppState {
         do {
             // The newest page another read sent moments ago serves the
             // sync's pick as well as its own would (issue 2604).
-            let load = try await profileCatalog(using: client, deferringOlderPages: true, joinsReadInFlight: true)
+            let load = try await profileCatalog(
+                using: client, deferringOlderPages: true, joinsReadInFlight: true,
+                cronFollowsTheChat: cronFollowsTheChat
+            )
             failure.rows = load.sessions
             return load
         } catch {
