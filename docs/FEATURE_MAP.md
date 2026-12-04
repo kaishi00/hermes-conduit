@@ -3183,7 +3183,7 @@ README.md
 **Open gaps**
 - Not tried on a device: the read with Conduit not running, a token that expires, the medium size with long window names.
 
-**Checked:** 2026-11-20, #2928 (issue 2902: a retry failing with a 502 or 404 keeps the last read, tested; renewed twice with nothing read yet is recorded; the Pulse widget's retry); 2026-11-20, #2898 (a renewed sign-in read once more; #2892 added the entry: issue 2796)
+**Checked:** 2026-12-04, #3860 (the shared quota helpers gain ProviderQuota.planLimits and the summary's alert, and loadProviderQuotas tells Plan limits beside the chat its answer; the widget's read and drawing unchanged); 2026-11-20, #2928 (issue 2902: a retry failing with a 502 or 404 keeps the last read, tested; renewed twice with nothing read yet is recorded; the Pulse widget's retry); 2026-11-20, #2898 (a renewed sign-in read once more; #2892 added the entry: issue 2796)
 
 ## Artifacts
 
@@ -5108,7 +5108,8 @@ the Watch and CarPlay (not needed: no context ring or chat list menu) ·
 README's "context meter" (done) · the composer's "Compressing…" line, a
 second `/compress` answered, and the ring read again after a compression
 (done, phone and desktop#1200) · the notifier (not needed: Hermes' own
-call, status edges and breakdown carry it)
+call, status edges and breakdown carry it) · Plan limits beside the chat (done: its
+section sits under Compress Now, see that entry)
 
 **Desktop app:** has it: the Context panel with tokens, cost and Compress Now (`desktop/src/renderer/src/components/ContextPanel.tsx`, desktop#20); Compress Now, `/compress`, `/compact` and a Bot Chat's `/new` go to Hermes' compression route as the phone's do, a `compress` mutation on the Webapp, which refuses them through `slash.exec`, and `session.compress` on the older gateway (`desktop/src/renderer/src/state/compress.ts`, desktop#873, desktop#875); the composer says Compressing… while it runs (its call, then a `pending` answer or Hermes' `compacting` status until `compacted`), another `/compress` meanwhile is answered rather than sent, Compress Now waits, and the ring reads the breakdown again after, and moves with `session.info`'s usage (`desktop/src/renderer/src/state/compress.ts`, `desktop/src/renderer/src/components/Composer.tsx`, desktop#1200).
 
@@ -5133,7 +5134,51 @@ call, status edges and breakdown carry it)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-03, #3869 (#3846's review leftovers: the legacy route's busy refusal reads as already running, an end-to-end test, Code and Tests list the compression paths); 2026-12-03, #3846 (Eric's desktop report: Desktop's Compressing… line, second `/compress` answered and ring read again, desktop#1200; the phone words Hermes' busy refusal as already running and reads the ring again after a compression; notifier, rooms, voice, Watch and CarPlay not needed); 2026-11-22, #3075 (a chat opened in place from another combined dashboard shows and reads its own context use and its tokens-and-cost card on its runtime, and Compress Now runs there); 2026-11-18, #2757 (#2751 review: a shared id's card says why instead of "Couldn't load", the Bot Chat's id trimmed through canonicalSessionID); 2026-11-18, #2751 (issues 2739 and 2740: the open chat's card asks for its stored id, a read's failure fenced like its answer, Usage Details taken down with the chat it covered; the notifier route needed no change, it reads by the stored id); 2026-11-18, #2704 (added in #2703: issue 2699).
+**Checked:** 2026-12-03, #3860 (Plan limits added to the Context sheet, an entry of its own); 2026-12-03, #3869 (#3846's review leftovers: the legacy route's busy refusal reads as already running, an end-to-end test, Code and Tests list the compression paths); 2026-12-03, #3846 (Eric's desktop report: Desktop's Compressing… line, second `/compress` answered and ring read again, desktop#1200; the phone words Hermes' busy refusal as already running and reads the ring again after a compression; notifier, rooms, voice, Watch and CarPlay not needed); 2026-11-22, #3075 (a chat opened in place from another combined dashboard shows and reads its own context use and its tokens-and-cost card on its runtime, and Compress Now runs there); 2026-11-18, #2757 (#2751 review: a shared id's card says why instead of "Couldn't load", the Bot Chat's id trimmed through canonicalSessionID); 2026-11-18, #2751 (issues 2739 and 2740: the open chat's card asks for its stored id, a read's failure fenced like its answer, Usage Details taken down with the chat it covered; the notifier route needed no change, it reads by the stored id); 2026-11-18, #2704 (added in #2703: issue 2699).
+
+## Plan limits beside the chat
+
+The Context sheet the composer's context ring opens shows Plan limits: the
+chat's provider with each of its quota windows (a 5-hour session, a weekly
+cap) and when each resets, then every other provider that reports a quota on
+one line, and All usage, which opens Settings > Usage. The ring carries a dot
+when the chat's provider is under a fifth left (orange) or limited (red)
+(issue 3847, desktop issue 456: see the allowance during a chat without going
+to Settings).
+
+**Siblings:** the phone's Context sheet and ring (done) · the desktop's
+Context panel and ring (done, desktop#1207) · Settings > Usage's Provider
+quota (done: the same view draws a provider whole, and a read there updates
+the ring and the sheet) · the Plan limits widget (done: the same
+`model.options` read, kept in the same place, and a read here reloads the
+widget) · provider rows' quota line (done: the other providers' lines are the
+same ProviderQuotaLine) · Chat usage and Compress Now (done: the same sheet,
+which keeps its order above) · a Bot Chat and a project chat (done: the same
+composer, the profile on screen's quota) · another combined dashboard's chat
+opened in place (done: read on its own runtime, from its own dashboard and
+profile; All usage, the dashboard on screen's page, isn't offered there) ·
+group rooms, voice modes, the
+Watch and CarPlay (not needed: no context ring) · the notifier (not needed:
+Hermes serves `model.options`) · README.md's context meter line (done)
+
+**Desktop app:** has it (a chat there is always the dashboard on screen's, so it has no far-chat case): Plan limits in the Context panel, the ring's dot and its tooltip, All usage to Settings > Usage, reading the same kept `model.options` answer as Settings > Usage (desktop#1207; `desktop/src/renderer/src/components/ContextPanel.tsx`, `desktop/src/renderer/src/components/Composer.tsx`).
+
+**Code**
+- State: `Conduit/Services/AppState+PlanLimits.swift` (PlanLimitsOwner and PlanLimitsRead, a read kept per dashboard and profile, planLimitsOnScreen and the chat's owner it's fenced to, planAlertOnScreen, refreshPlanLimits on the chat's own runtime and its two paces, notePlanLimitsAnswer, PlanLimitsReadKey), `Conduit/Services/AppState.swift` (planLimits), `Conduit/Services/AppState+Usage.swift` (loadProviderQuotas hands its answer on)
+- Quota: `Shared/Usage/ProviderQuota.swift` (ProviderQuota.planLimits, ProviderQuotaSummary.alert)
+- Views: `Conduit/Views/PlanLimitsViews.swift` (ProviderQuotaDetail, which Settings > Usage draws too, and PlanLimitsSection), `Conduit/Views/AuxiliaryViews.swift` (ContextSheet's section and its read), `Conduit/Views/Components/ComposerBar.swift` (ContextRingView's dot, the ring's accessibility value, the PlanLimitsReadKey task), `Conduit/Views/Components/ComposerUpdates.swift` (ComposerInputs.planAlert, so a read landing redraws the ring), `Conduit/Views/Components/ProviderLogoView.swift` (ProviderQuotaSummary.Alert.tint, the line's and the dot's colour), `Conduit/Views/UsageSettingsViews.swift` (quotaSection)
+- Tests: `ConduitTests/HermesClientTests+Usage.swift` (testPlanLimitsPutTheChatsProviderFirstAndDotTheRingWhenItRunsLow), `ConduitTests/PlanLimitsStateTests.swift` (the read fenced to the chat's dashboard and profile, a far chat's own kept beside the one on screen, the composer redrawing on the dot)
+
+**Rulings**
+- In the sheet the ring opens, with a dot on the ring, never a new chip or icon in the composer or the reply row (Eric, 2026-12-03, picked over a card alone and an always-on chip).
+- Hermes' numbers only, the same rows and summary as Settings > Usage and the provider rows: the chat's provider matched by its slug; a provider that reports none isn't listed, and when the chat's provider reports none the others are listed alone and the ring has no dot.
+- The dot follows the provider row's line: orange under a fifth left of its tightest window, red when limited; none otherwise.
+- Read on the chat's open, a change of the chat's provider or its connection, and a reply's start and end, at most every five minutes, since a provider's quota check can be rate-limited on the host; the sheet's open reads one older than half a minute. A failed read keeps what was shown; another dashboard's or profile's read never shows.
+
+**Open gaps**
+- Not tried on a device: the dot's size beside the ring's percent, and the sheet with a pool's accounts.
+
+**Checked:** 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
 
 ## Context ring before the first message
 
@@ -5172,7 +5217,7 @@ Watch and CarPlay (not needed: no context ring)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-30, #3576 (a late baseline for another model yields), #3568 (added, with desktop#877 and notifier#1181).
+**Checked:** 2026-12-03, #3860 (ContextRingView gains Plan limits' dot, see that entry; the ring itself unchanged); 2026-11-30, #3576 (a late baseline for another model yields), #3568 (added, with desktop#877 and notifier#1181).
 
 ## Reply speed
 
@@ -7134,7 +7179,7 @@ Models & providers line)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-21, #2951 (the Model page's top card keeps a cube for a model on no listed provider, as the sheet's does; siblings say which card changed how); 2026-11-21, #2949 (logos on the first screen too: the model card, Quick picks and search matches, and the Model page's top card); 2026-11-20, #2892 (ProviderQuota moved to Shared/Usage for the Plan limits widget, which reads the same rows; no behavior change here); 2026-11-10, #2161 (entry added; from its review, the lists Edit filters keep each row's quota, Edit's list shows logos, a host's word wins over a model maker's, and the sheet's card shows the display name; Edit's search matches the name it shows)
+**Checked:** 2026-12-03, #3860 (ProviderQuotaLine's colour now comes from ProviderQuotaSummary.Alert, which the context ring's dot shares; no change on the rows); 2026-11-21, #2951 (the Model page's top card keeps a cube for a model on no listed provider, as the sheet's does; siblings say which card changed how); 2026-11-21, #2949 (logos on the first screen too: the model card, Quick picks and search matches, and the Model page's top card); 2026-11-20, #2892 (ProviderQuota moved to Shared/Usage for the Plan limits widget, which reads the same rows; no behavior change here); 2026-11-10, #2161 (entry added; from its review, the lists Edit filters keep each row's quota, Edit's list shows logos, a host's word wins over a model maker's, and the sheet's card shows the display name; Edit's search matches the name it shows)
 
 ## Pinned and recent models
 

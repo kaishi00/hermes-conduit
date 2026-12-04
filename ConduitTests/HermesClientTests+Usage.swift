@@ -153,6 +153,37 @@ extension HermesClientTests {
     /// A provider's row in the Model lists reads its quota from the same
     /// `model.options` row, in one line: the tightest account-wide window,
     /// a pool's account with the most left, or a limit.
+    /// Issue 3847: the Context sheet's Plan limits put the chat's provider
+    /// first, list only providers that report a quota, and dot the ring
+    /// under a fifth left (orange) or limited (red).
+    func testPlanLimitsPutTheChatsProviderFirstAndDotTheRingWhenItRunsLow() throws {
+        let quotas = ProviderQuota.list(from: ["providers": [
+            ["slug": "openai-codex", "name": "OpenAI Codex", "usage": ["windows": [["label": "Session", "used_percent": 28] as [String: Any]]]] as [String: Any],
+            ["slug": "anthropic", "name": "Anthropic", "usage": ["windows": [
+                ["label": "Session", "used_percent": 84] as [String: Any],
+                ["label": "Weekly", "used_percent": 41] as [String: Any],
+            ]]] as [String: Any],
+            ["slug": "openrouter", "name": "OpenRouter", "models": ["x"]] as [String: Any],
+        ] as [[String: Any]]])
+
+        let plan = ProviderQuota.planLimits(quotas, provider: "Anthropic")
+        XCTAssertEqual(plan.inUse?.slug, "anthropic")
+        XCTAssertEqual(plan.inUse?.windows.map(\.label), ["Session", "Weekly"])
+        XCTAssertEqual(plan.others.map(\.slug), ["openai-codex"])
+
+        // A provider that reports none: nothing in use, every other listed.
+        let unreported = ProviderQuota.planLimits(quotas, provider: "openrouter")
+        XCTAssertNil(unreported.inUse)
+        XCTAssertEqual(unreported.others.map(\.slug), ["openai-codex", "anthropic"])
+        XCTAssertNil(ProviderQuota.planLimits(quotas, provider: "").inUse)
+
+        XCTAssertEqual(plan.inUse?.summary?.alert, .low)
+        XCTAssertNil(plan.others.first?.summary?.alert)
+        XCTAssertEqual(ProviderQuotaSummary(left: nil, resetsAt: nil).alert, .out)
+        XCTAssertEqual(ProviderQuotaSummary(left: 0, resetsAt: nil).alert, .out)
+        XCTAssertNil(ProviderQuotaSummary(left: 0.2, resetsAt: nil).alert)
+    }
+
     func testAProviderRowCarriesItsQuotaSummary() throws {
         let reset = "2026-10-22T03:00:00+00:00"
         let row: [String: Any] = [

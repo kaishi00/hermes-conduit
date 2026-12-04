@@ -90,6 +90,12 @@ struct ContextSheet: View {
 
                 compressCard
 
+                // The chat's provider's quota and the others' (issue 3847).
+                let plan = appState.planLimitsOnScreen
+                if plan.inUse != nil || !plan.others.isEmpty {
+                    PlanLimitsSection(inUse: plan.inUse, others: plan.others, showsAllUsage: appState.farChat == nil)
+                }
+
                 if breakdown != nil {
                     ConduitSettingsSection(title: AppLocalization.string("Breakdown", table: .settings), symbol: "chart.pie", tint: .conduitAccent) {
                         ForEach(segments) { category in
@@ -119,6 +125,8 @@ struct ContextSheet: View {
         .environment(\.settingsGlowTint, appState.profileGlowTint(appState.conversationIdentityProfile))
         .task { await loadBreakdown() }
         .task { usage = await appState.loadOpenChatUsage() ?? .failed }
+        // Opened to look: a quota older than half a minute is read again.
+        .task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsSheetMaxAge) }
     }
 
     /// Compress Now: the chat's `/compress`, from where its fullness shows.

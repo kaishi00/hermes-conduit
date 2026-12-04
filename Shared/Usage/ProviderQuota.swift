@@ -59,6 +59,17 @@ struct ProviderQuotaSummary: Equatable {
     let resetsAt: Date?
 
     var isLimited: Bool { left == nil || left == 0 }
+
+    /// The context ring's dot for the chat's provider (issue 3847): under a
+    /// fifth left, or limited, as its row's quota line colours it.
+    enum Alert: Equatable {
+        case low, out
+    }
+
+    var alert: Alert? {
+        guard !isLimited, let left else { return .out }
+        return left < 0.2 ? .low : nil
+    }
 }
 
 struct ProviderQuota: Equatable, Identifiable {
@@ -81,6 +92,15 @@ struct ProviderQuota: Equatable, Identifiable {
             guard let quota = ProviderQuota(row: row), seen.insert(quota.slug).inserted else { return nil }
             return quota
         }
+    }
+
+    /// The chat's provider's quota first (nil when it reports none), then
+    /// every other provider's in the catalog's order: the Context sheet's
+    /// Plan limits (issue 3847). Matched by slug, as the chat names it.
+    static func planLimits(_ quotas: [ProviderQuota], provider: String) -> (inUse: ProviderQuota?, others: [ProviderQuota]) {
+        let wanted = provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let inUse = wanted.isEmpty ? nil : quotas.first { $0.slug.lowercased() == wanted }
+        return (inUse, quotas.filter { $0.slug != inUse?.slug })
     }
 
     /// What a provider's row in a Model list says of its quota: how much

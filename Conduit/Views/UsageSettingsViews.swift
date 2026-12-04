@@ -280,103 +280,11 @@ struct UsageSettingsDetail: View {
     private func quotaSection(_ quotas: [ProviderQuota]) -> some View {
         ConduitSettingsSection(title: AppLocalization.string("Provider quota", table: .settings), symbol: "gauge.with.dots.needle.50percent", tint: .conduitAura) {
             ForEach(quotas) { quota in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        ProviderLogoView(slug: quota.slug, title: quota.title)
-                        Text(verbatim: quota.title)
-                            .scaledFont(.subheadline.weight(.semibold))
-                    }
-                    if let limit = quota.limit {
-                        limitView(limit)
-                    }
-                    ForEach(quota.windows) { window in
-                        windowView(window)
-                    }
-                    ForEach(Array(quota.accounts.enumerated()), id: \.element.id) { index, account in
-                        accountView(account, number: index + 1)
-                    }
-                }
+                ProviderQuotaDetail(quota: quota)
             }
             Text("Shown for providers that report a quota, such as subscription sign-ins. Hermes checks it in the background, so refresh if one is missing.")
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    private func windowView(_ window: QuotaWindow) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(verbatim: window.label)
-                    .scaledFont(.footnote)
-                Spacer(minLength: 8)
-                Text(AppLocalization.string("\(percent(window.usedPercent / 100)) used"))
-                    .scaledFont(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            ProgressView(value: window.fraction)
-                .tint(window.fraction >= 1 ? .red : (window.fraction >= 0.8 ? .orange : .conduitAccent))
-            if let resetsAt = window.resetsAt {
-                Text(AppLocalization.string("Resets \(relative(resetsAt))", table: .settings))
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func accountView(_ account: QuotaAccount, number: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(verbatim: account.label.isEmpty ? AppLocalization.string("Account \(String(number))", table: .settings) : account.label)
-                    .scaledFont(.footnote.weight(.medium))
-                Spacer(minLength: 8)
-                if let state = accountState(account) {
-                    Text(state)
-                        .scaledFont(.caption)
-                        .foregroundStyle(account.state == .limited ? Color.orange : Color.secondary)
-                }
-            }
-            ForEach(account.windows) { window in
-                windowView(window)
-            }
-        }
-        .padding(.leading, 8)
-    }
-
-    private func accountState(_ account: QuotaAccount) -> String? {
-        switch account.state {
-        case .ready:
-            return nil
-        case .limited:
-            guard let resetsAt = account.resetsAt else { return AppLocalization.string("Limited") }
-            return AppLocalization.string("Limited until \(absolute(resetsAt))", table: .settings)
-        case .unknown:
-            return account.windows.isEmpty ? AppLocalization.string("Not reported yet", table: .settings) : nil
-        case .unavailable:
-            return AppLocalization.string("Signed out", table: .settings)
-        }
-    }
-
-    @ViewBuilder
-    private func limitView(_ limit: ProviderRateLimit) -> some View {
-        switch limit {
-        case .account(let resetsAt):
-            Label(
-                resetsAt.map { AppLocalization.string("Rate limited until \(absolute($0))", table: .settings) } ?? AppLocalization.string("Rate limited", table: .settings),
-                systemImage: "exclamationmark.triangle"
-            )
-            .scaledFont(.footnote)
-            .foregroundStyle(.orange)
-        case .models(let models):
-            ForEach(models) { model in
-                Label(
-                    model.resetsAt.map { AppLocalization.string("\(model.model) limited until \(absolute($0))", table: .settings) }
-                        ?? AppLocalization.string("\(model.model) limited", table: .settings),
-                    systemImage: "exclamationmark.triangle"
-                )
-                .scaledFont(.footnote)
-                .foregroundStyle(.orange)
-            }
         }
     }
 
@@ -412,19 +320,5 @@ struct UsageSettingsDetail: View {
         // Cents hide most of a light month's spend; small sums keep more.
         let digits = value > 0 && value < 1 ? 2...4 : 2...2
         return value.formatted(.currency(code: "USD").precision(.fractionLength(digits)).locale(AppLocalization.formattingLocale))
-    }
-
-    private func percent(_ fraction: Double) -> String {
-        // A window barely touched reads 0.4%, not 0%.
-        let digits = fraction > 0 && fraction < 0.1 ? 0...1 : 0...0
-        return fraction.formatted(.percent.precision(.fractionLength(digits)).locale(AppLocalization.formattingLocale))
-    }
-
-    private func relative(_ date: Date) -> String {
-        date.formatted(.relative(presentation: .named).locale(AppLocalization.formattingLocale))
-    }
-
-    private func absolute(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(AppLocalization.formattingLocale))
     }
 }
