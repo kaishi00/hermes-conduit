@@ -123,6 +123,6 @@ enum ProjectAcrossProfiles {
 
 extension ProjectSummary {
     /// A Projects row's id: under All two profiles' folderless projects are
-    /// separate rows.
-    var listID: String { (listedProfile ?? "") + "\u{1F}" + id }
+    /// separate rows. A row of one profile's own list keeps its id.
+    var listID: String { listedProfile.map { $0 + "\u{1F}" + id } ?? id }
 }

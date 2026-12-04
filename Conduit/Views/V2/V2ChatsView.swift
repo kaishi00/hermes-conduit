@@ -2814,7 +2814,7 @@ struct V2ChatsView: View {
             } else if !displayedProjects.isEmpty {
                 Section {
                     ForEach(displayedProjects, id: \.listID) { project in
-                        projectRow(project, isUnread: unreadProjects.contains(project.id))
+                        projectRow(project, isUnread: unreadProjects.contains(project.listID))
                     }
                 } header: {
                     projectsHeader
