@@ -692,6 +692,9 @@ struct KanbanView: View {
     /// empty lanes opened from the jump bar and puts Done back at its last
     /// week, so the board comes back calm, as the desktop's does.
     private func foldOpenedLanes() {
+        // A chip's scroll still waiting (foldScrollToken) mustn't land on a
+        // lane this just folded.
+        foldScrollToken += 1
         openedLanes = []
         showAllDone = false
     }
@@ -1523,16 +1526,20 @@ struct KanbanView: View {
             .overlay(alignment: .trailing) {
                 if KanbanCalmBoardPolicy.canFold(column) {
                     Button {
+                        foldScrollToken += 1
                         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
                             openedLanes = KanbanCalmBoardPolicy.folding(column.name, opened: openedLanes)
                         }
                     } label: {
+                        // 36 pt to tap, as the bulk bar's icon buttons; the
+                        // negative padding keeps the header its height.
                         Image(systemName: "arrow.down.right.and.arrow.up.left")
                             .scaledFont(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                            .frame(width: 30, height: 26)
+                            .frame(width: 36, height: 36)
                             .contentShape(Rectangle())
                     }
+                    .padding(.vertical, -8)
                     .buttonStyle(.plain)
                     .accessibilityLabel(AppLocalization.string("Fold into Empty", table: .tasks) + ", " + presentation.displayName)
                     .help(AppLocalization.string("Fold into Empty", table: .tasks))

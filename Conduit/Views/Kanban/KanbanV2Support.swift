@@ -796,8 +796,9 @@ enum KanbanCalmBoardPolicy {
         return (shown, folded)
     }
 
-    /// Whether a drawn lane offers its fold button: only an empty one (drawn
-    /// because its chip opened it), since a lane with cards can't fold.
+    /// Whether a drawn lane offers its fold button: an empty one, however it
+    /// came to be drawn (its chip opened it, or a filter emptied a lane that
+    /// was open), since a lane with cards can't fold.
     static func canFold(_ column: KanbanColumn) -> Bool {
         column.tasks.isEmpty
     }
