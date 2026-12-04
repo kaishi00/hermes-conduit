@@ -186,7 +186,7 @@ enum StarterFaces {
 }
 
 /// A starter face, drawn at any size in a 100-point square scaled to fit,
-/// clipped to a circle by its caller.
+/// clipped to a BotFaceShape by its caller.
 struct StarterFaceView: View {
     let face: StarterFace
     /// The bot's own color when one was picked for it; else the face's.

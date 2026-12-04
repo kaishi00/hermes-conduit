@@ -740,7 +740,7 @@ struct V2ProfileStrip: View {
                 picture(profile, name: name)
                     .opacity(isSelected ? 1 : 0.62)
                     .overlay {
-                        Circle()
+                        BotFaceShape()
                             .strokeBorder(Color.conduitAccent, lineWidth: 1.5)
                             .opacity(isSelected ? 1 : 0)
                     }

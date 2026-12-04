@@ -665,7 +665,7 @@ struct ProfileAvatarView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay { Circle().strokeBorder(Color.conduitAccent.opacity(0.28), lineWidth: 1) }
+        .clipShape(BotFaceShape())
+        .overlay { BotFaceShape().strokeBorder(Color.conduitAccent.opacity(0.28), lineWidth: 1) }
     }
 }

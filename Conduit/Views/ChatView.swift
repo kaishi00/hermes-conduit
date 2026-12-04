@@ -5953,7 +5953,7 @@ struct ConduitAgentMark: View {
     private var mark: some View {
         face
             .overlay {
-                Circle()
+                BotFaceShape()
                     .strokeBorder((glow ?? .conduitAccent).opacity(isActive ? 0.52 : 0.22), lineWidth: 1)
             }
     }

@@ -647,7 +647,7 @@ struct NewRoomPortrait: View {
                 )
                 .overlay {
                     if shown.count > 1 {
-                        Circle().strokeBorder(Color.conduitBackgroundColor, lineWidth: max(1, size * 0.03))
+                        BotFaceShape().strokeBorder(Color.conduitBackgroundColor, lineWidth: max(1, size * 0.03))
                     }
                 }
                 .offset(x: size * spot.x, y: size * spot.y)
@@ -1759,7 +1759,7 @@ struct BotPortraitCell<MenuContent: View>: View {
                    let other = status.otherBot(in: appState.shownBotRoster) {
                     BotMonogramView(bot: other, size: 24)
                         .dynamicTypeSize(.large)
-                        .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
+                        .overlay(BotFaceShape().strokeBorder(Color(.systemBackground), lineWidth: 2))
                         .offset(x: 2, y: -2)
                         .accessibilityHidden(true)
                 }
@@ -2134,7 +2134,7 @@ struct BotOverviewSheet: View {
                         size: 52,
                         animates: true
                     )
-                    .clipShape(Circle())
+                    .clipShape(BotFaceShape())
                 }
             }
             .accessibilityHidden(true)
@@ -2581,13 +2581,13 @@ struct BotPortraitMotion: ViewModifier {
     @ViewBuilder
     private func ring(lap: Angle) -> some View {
         if highlighted {
-            Circle().strokeBorder(Color.conduitAccent, lineWidth: 3)
+            BotFaceShape().strokeBorder(Color.conduitAccent, lineWidth: 3)
         } else if isNeedsYou {
-            Circle().strokeBorder(Color.orange, lineWidth: 2.5)
+            BotFaceShape().strokeBorder(Color.orange, lineWidth: 2.5)
         } else if isWorking && animates {
             ZStack {
-                Circle().strokeBorder(color.opacity(0.35), lineWidth: 2)
-                Circle()
+                BotFaceShape().strokeBorder(color.opacity(0.35), lineWidth: 2)
+                BotFaceShape()
                     .strokeBorder(
                         AngularGradient(gradient: Gradient(stops: cometStops), center: .center),
                         lineWidth: 3
@@ -2596,16 +2596,16 @@ struct BotPortraitMotion: ViewModifier {
                     .shadow(color: color.opacity(0.8), radius: 4)
             }
         } else if isWorking {
-            Circle().strokeBorder(color, lineWidth: 2.5)
+            BotFaceShape().strokeBorder(color, lineWidth: 2.5)
         } else if isWaiting {
             // Slow dashes: it waits on another bot, whose face is on the
             // badge. They creep round while Bots Home shows.
-            Circle()
+            BotFaceShape()
                 .inset(by: 1)
                 .stroke(color.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 6],
                                                                 dashPhase: animates ? -CGFloat(lap.degrees / 360) * 44 : 0))
         } else {
-            Circle().strokeBorder(color.opacity(0.45), lineWidth: 2)
+            BotFaceShape().strokeBorder(color.opacity(0.45), lineWidth: 2)
         }
     }
 
@@ -2625,7 +2625,7 @@ struct BotPortraitMotion: ViewModifier {
     private func ripple(now: Date) -> some View {
         if animates, let finishedAt {
             let progress = CGFloat(min(max(now.timeIntervalSince(finishedAt) / Self.ripple, 0), 1))
-            Circle()
+            BotFaceShape()
                 .stroke(Color.green, lineWidth: 2)
                 .scaleEffect(1 + 0.9 * progress)
                 .opacity(0.9 * (1 - progress))

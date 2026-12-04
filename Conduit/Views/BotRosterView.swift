@@ -1715,7 +1715,7 @@ struct BotRosterView: View {
                             toggleNewRoom(bot)
                         } label: {
                             BotMonogramView(bot: bot, size: 30)
-                                .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
+                                .overlay(BotFaceShape().strokeBorder(Color(.systemBackground), lineWidth: 2))
                                 // A 44 pt target; the next face's sits on top
                                 // where they overlap, as the faces do.
                                 .frame(width: 44, height: 44)
@@ -1739,7 +1739,7 @@ struct BotRosterView: View {
                                 size: 30,
                                 face: farBot.bot.faceLook
                             )
-                            .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
+                            .overlay(BotFaceShape().strokeBorder(Color(.systemBackground), lineWidth: 2))
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                         }

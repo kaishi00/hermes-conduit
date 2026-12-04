@@ -113,10 +113,10 @@ struct BotCategoryHeading: View {
     private var faces: some View {
         HStack(spacing: -6) {
             ForEach(section.items.prefix(4)) { item in
-                Circle()
+                BotFaceShape()
                     .fill(color(item))
                     .frame(width: 18, height: 18)
-                    .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
+                    .overlay(BotFaceShape().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
             }
         }
         .accessibilityHidden(true)

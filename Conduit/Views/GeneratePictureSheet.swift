@@ -108,9 +108,9 @@ struct GeneratePictureSheet: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: 88, height: 88)
-                .clipShape(Circle())
+                .clipShape(BotFaceShape())
                 .overlay {
-                    Circle()
+                    BotFaceShape()
                         .strokeBorder(isSelected ? Color.conduitAccent : Color.clear, lineWidth: 3)
                 }
         }
