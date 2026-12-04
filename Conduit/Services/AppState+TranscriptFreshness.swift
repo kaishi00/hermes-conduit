@@ -401,12 +401,23 @@ extension AppState {
         let locallyOwnedTurn = locallyOwnedFreshnessTurnEvidence(
             forRequested: requestedSessionID
         )
+        // The page is asked for as the chat's history was read when it
+        // opened: by its stored id, in the profile that read used. The open
+        // chat's own id is the runtime one once Hermes answers a resume
+        // with it, and Hermes has no history under that id: every return
+        // over a socket that held then read "no history" and opened the
+        // chat again in full (Gridania 2026-12-03, 5 of 5 returns).
+        let openedHistory = persistedTranscriptWindow.flatMap {
+            $0.trustedSessionIDs.contains(requestedSessionID) ? $0 : nil
+        }
+        let historySessionID = openedHistory.map { $0.resolvedSessionID ?? $0.requestedSessionID }
+            ?? requestedSessionID
         // A bot chat's persisted tail lives in the BOT's store; the scope
         // must follow the active conversation, not the dashboard default.
-        let profile = persistedTailProfile(for: requestedSessionID)
+        let profile = openedHistory?.profile ?? persistedTailProfile(for: requestedSessionID)
         let tailReadStartedAt = Date()
         let outcome = await foregroundPersistedTailOutcome(
-            sessionId: requestedSessionID,
+            sessionId: historySessionID,
             profile: profile,
             using: bridge
         )
@@ -445,7 +456,7 @@ extension AppState {
             localFrontier: localFrontier,
             localMessageIDs: localMessageIDs,
             lastLocalMessageID: lastLocalMessageID,
-            requestedSessionID: requestedSessionID,
+            requestedSessionID: historySessionID,
             runtimeSessionID: probeRow.runtimeSessionId,
             livenessIsRunning: livenessIsRunning,
             locallyOwnedTurn: locallyOwnedTurn
