@@ -98,12 +98,37 @@ extension AppState {
     /// `listID`, since rows of different profiles can share an id.
     func projectsWithUnread(in list: [ProjectSummary]? = nil) -> Set<String> {
         var unread = Set<String>()
+        // All's combined read holds the other profiles' chats, current
+        // between loads of their trees, as the catalog is for the profile
+        // in use's. Built only when a row lists another profile's chat.
+        var othersByKey: [String: SessionSummary]?
+        // Profiles match as profilesMatch reads them.
+        func key(_ profile: String) -> String {
+            profile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() + "\u{1F}"
+        }
+        func otherCopy(of preview: SessionSummary, profile: String) -> SessionSummary? {
+            if othersByKey == nil {
+                var built: [String: SessionSummary] = [:]
+                if isAllProfilesChatsOn && allProfilesCatalog.dashboardID == activeDashboardID {
+                    for row in allProfilesCatalog.sessions where row.combinedDashboardID == nil {
+                        guard let owner = row.profile else { continue }
+                        for id in Self.ownIDs(row) where built[key(owner) + id] == nil {
+                            built[key(owner) + id] = row
+                        }
+                    }
+                }
+                othersByKey = built
+            }
+            return Self.ownIDs(preview).lazy.compactMap { othersByKey?[key(profile) + $0] }.first
+        }
         for project in list ?? projects {
             let hasUnread = project.previewSessions.contains { preview in
                 // The catalog holds the profile in use's chats only, so
-                // another profile's preview reads its own state.
-                let inUse = preview.profile.map { Self.profilesMatch($0, activeProfile) } ?? true
-                return isSessionUnread((inUse ? catalogRow(answeringTo: preview) : nil) ?? preview)
+                // another profile's preview reads All's copy, or its own.
+                if let owner = preview.profile, !Self.profilesMatch(owner, activeProfile) {
+                    return isSessionUnread(otherCopy(of: preview, profile: owner) ?? preview)
+                }
+                return isSessionUnread(catalogRow(answeringTo: preview) ?? preview)
             }
             if hasUnread { unread.insert(project.listID) }
         }

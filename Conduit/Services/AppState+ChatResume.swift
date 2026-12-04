@@ -726,6 +726,12 @@ extension AppState {
         projects = []
         shownBot.otherProfilesProjects = [:]
         shownBot.otherProfilesProjectsClient = nil
+        // A refresh still reading the old server writes nothing back.
+        shownBot.otherProfilesProjectsGeneration &+= 1
+        shownBot.otherProfilesProjectsReads.forEach { $0.cancel() }
+        shownBot.otherProfilesProjectsReads = []
+        shownBot.otherProfilesProjectsReading = false
+        shownBot.otherProfilesProjectsFailed = []
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false

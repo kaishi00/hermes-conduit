@@ -103,6 +103,13 @@ final class BotState: ObservableObject {
     @Published var otherProfilesProjects: [String: [ProjectSummary]] = [:]
     var otherProfilesProjectsClient: ObjectIdentifier?
     var otherProfilesProjectsGeneration: UInt64 = 0
+    /// The newest refresh's reads of the other listed profiles, cancelled
+    /// when a newer one starts.
+    var otherProfilesProjectsReads: [Task<[ProjectSummary]?, Never>] = []
+    /// Whether the newest refresh is still reading another profile.
+    @Published var otherProfilesProjectsReading = false
+    /// The other profiles whose newest read failed with no rows kept.
+    @Published var otherProfilesProjectsFailed: Set<String> = []
     @Published var projectsLoading = false
     /// The last projects load failed for a reason other than the host not
     /// having projects (a dropped or timed-out request), so an empty list

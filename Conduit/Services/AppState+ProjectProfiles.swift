@@ -65,7 +65,7 @@ extension AppState {
     /// Reads Projects under All: the profile in use's list as usual, and
     /// the other listed profiles' at the same time. One that fails keeps
     /// what it listed; a new connection starts them afresh. Only the newest
-    /// read writes.
+    /// read writes, and a newer one cancels an older one's reads.
     func refreshAllProfilesProjects() async {
         guard let client else { return }
         let inUse = activeProfile
@@ -76,21 +76,45 @@ extension AppState {
             shownBot.otherProfilesProjects = [:]
             shownBot.otherProfilesProjectsClient = ObjectIdentifier(client)
         }
+        shownBot.otherProfilesProjectsReads.forEach { $0.cancel() }
         let reads = others.map { profile in
             Task { @MainActor () -> [ProjectSummary]? in
                 try? await client.projects(inProfile: profile)
             }
         }
+        shownBot.otherProfilesProjectsReads = reads
+        shownBot.otherProfilesProjectsReading = !others.isEmpty
         await loadProjects(using: client, profile: inUse)
         var answers: [[ProjectSummary]?] = []
         for read in reads { answers.append(await read.value) }
         // A newer read's answers stand: an older one landing after it
         // writes nothing.
-        guard self.client === client, Self.profilesMatch(activeProfile, inUse),
-              generation == shownBot.otherProfilesProjectsGeneration else { return }
+        guard generation == shownBot.otherProfilesProjectsGeneration else { return }
+        shownBot.otherProfilesProjectsReads = []
+        shownBot.otherProfilesProjectsReading = false
+        guard self.client === client, Self.profilesMatch(activeProfile, inUse) else { return }
+        var failed = Set<String>()
         for (profile, answer) in zip(others, answers) {
-            if let answer { shownBot.otherProfilesProjects[profile] = answer }
+            if let answer {
+                shownBot.otherProfilesProjects[profile] = answer
+            } else if shownBot.otherProfilesProjects[profile] == nil {
+                failed.insert(profile)
+            }
         }
+        shownBot.otherProfilesProjectsFailed = failed
+    }
+
+    /// Projects under All is loading until every listed profile's read
+    /// settles, so an empty profile in use doesn't show "No Projects"
+    /// while the others are still on their way.
+    var allProfilesProjectsLoading: Bool {
+        projectsLoading || shownBot.otherProfilesProjectsReading
+    }
+
+    /// Projects under All failed when the profile in use's read did, or
+    /// another listed profile's did with no rows kept.
+    var allProfilesProjectsLoadFailed: Bool {
+        projectsLoadFailed || !shownBot.otherProfilesProjectsFailed.isEmpty
     }
 
     /// A project's chats in `owner`, the profile the page opened in, which
