@@ -626,6 +626,8 @@ final class GPTLiveConversationController: ObservableObject {
         bridge.connectionReplaced()
         modelTurnActive = false
         closeOpenEntries()
+        // The greeting is once per call: its fallback ended with this session.
+        clearOpeningHold()
         phase = .reconnecting
         trace("Reconnecting as a new GPT-Live session")
         playDropCue()
