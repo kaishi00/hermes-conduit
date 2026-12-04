@@ -77,11 +77,14 @@ final class PlanLimitsStateTests: XCTestCase {
         let appState = makeAppState()
         appState.updateChatRuntimeState { $0.provider = "openrouter" }
         let unreported = ProviderQuota.list(from: ["providers": [
-            ["slug": "anthropic", "name": "Anthropic", "usage": ["windows": [] as [[String: Any]]]] as [String: Any],
+            // Signed out of its only account: a quota, but no line to draw.
+            ["slug": "gemini", "name": "Gemini", "usage": ["accounts": [["id": "a", "state": "unavailable"] as [String: Any]]]] as [String: Any],
         ] as [[String: Any]]])
+        XCTAssertEqual(unreported.count, 1)
+        XCTAssertNil(unreported.first?.summary)
         appState.planLimits = [PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile): PlanLimitsRead(quotas: unreported + quotas, askedAt: Date())]
         XCTAssertNil(appState.planLimitsOnScreen.inUse)
-        XCTAssertFalse(appState.planLimitsOnScreen.others.contains { $0.summary == nil }, "the card never lists a provider with no line")
+        XCTAssertEqual(appState.planLimitsOnScreen.others.map(\.slug), ["openai-codex", "anthropic"], "the card never lists a provider with no line")
     }
 
     func testTheSheetReadsSoonerThanTheRing() {
