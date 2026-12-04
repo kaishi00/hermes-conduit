@@ -549,7 +549,7 @@ struct RoomPersonPictureSection: View {
     var body: some View {
         ConduitSettingsSection(title: AppLocalization.string("You in rooms", table: .rooms), symbol: "person.crop.circle", tint: .conduitAccent) {
             HStack(spacing: 14) {
-                BotAvatarView(name: "you", label: AppLocalization.string("You"), colorString: nil, image: image, size: 52)
+                BotAvatarView(name: "you", label: AppLocalization.string("You"), colorString: nil, image: image, size: 52, round: true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(AppLocalization.string("Your picture", table: .rooms))
                         .scaledFont(.subheadline.weight(.semibold))

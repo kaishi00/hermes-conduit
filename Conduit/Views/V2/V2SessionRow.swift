@@ -216,7 +216,7 @@ struct V2SessionRow: View {
                                 size: 18,
                                 dashboardID: profileBadge.dashboardID
                             )
-                            .overlay { Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: 1) }
+                            .overlay { BotFaceShape().strokeBorder(Color.black.opacity(0.35), lineWidth: 1) }
                             // Another combined dashboard's profile: its
                             // dashboard's mark on the picture's corner.
                             .overlay(alignment: .bottomTrailing) {

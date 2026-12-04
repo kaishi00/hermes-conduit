@@ -548,8 +548,8 @@ struct BotWorkPanel: View {
                         ?? appState.profileAvatarURL(for: profile),
                     size: 36
                 )
-                .background(Circle().fill(Color.conduitAccent.opacity(0.14)))
-                .clipShape(Circle())
+                .background(BotFaceShape().fill(Color.conduitAccent.opacity(0.14)))
+                .clipShape(BotFaceShape())
                 .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 1) {

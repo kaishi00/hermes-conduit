@@ -562,9 +562,9 @@ struct BotEditorSheet: View {
         } label: {
             StarterFaceView(face: face)
                 .frame(width: 36, height: 36)
-                .clipShape(Circle())
+                .clipShape(BotFaceShape())
                 .overlay {
-                    Circle()
+                    BotFaceShape()
                         .strokeBorder(Color.primary.opacity(isSelected ? 0.9 : 0), lineWidth: 2)
                         .padding(-4)
                 }
@@ -1224,6 +1224,27 @@ struct BotEditorSheet: View {
     }
 }
 
+/// The outline of a bot's face: a squircle whose corner radius is 28.57% of the
+/// side (8 pt on 28 pt), the ratio of the app icon and Conduit for desktop's
+/// default faces. An InsettableShape so a ring is drawn with `strokeBorder`,
+/// inside its frame, where no clipping parent cuts it.
+struct BotFaceShape: InsettableShape {
+    static let cornerRatio: CGFloat = 0.2857
+    var insetAmount: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let inner = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        return RoundedRectangle(cornerRadius: min(inner.width, inner.height) * Self.cornerRatio, style: .continuous)
+            .path(in: inner)
+    }
+
+    func inset(by amount: CGFloat) -> BotFaceShape {
+        var shape = self
+        shape.insetAmount += amount
+        return shape
+    }
+}
+
 /// A bot's face: its picture when it has one, else its starter face
 /// (StarterFaces) on its color, else, for what isn't one of your bots (a
 /// person, another person's agent), the initial on its color (the explicit
@@ -1239,6 +1260,8 @@ struct BotAvatarView: View {
     var playback: AnimatedAvatarPlayback? = nil
     /// The bot's starter face, drawn while it has no picture.
     var face: StarterFace? = nil
+    /// A person's picture stays round; a bot's is the squircle.
+    var round: Bool = false
 
     var body: some View {
         Group {
@@ -1263,7 +1286,7 @@ struct BotAvatarView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(Circle())
+        .clipShape(round ? AnyShape(Circle()) : AnyShape(BotFaceShape()))
         .accessibilityHidden(true)
     }
 

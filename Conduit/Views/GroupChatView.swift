@@ -1263,7 +1263,7 @@ struct GroupMemberOwnerChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            BotAvatarView(name: owner, label: owner, colorString: look?.color, image: look?.image, size: 14)
+            BotAvatarView(name: owner, label: owner, colorString: look?.color, image: look?.image, size: 14, round: true)
             Text(verbatim: owner)
                 .scaledFont(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -1731,7 +1731,8 @@ private func groupMemberAvatarFace(
         }
         return groupMemberAvatarFace(
             appState: appState, bot: bot, image: image, fetchID: bot.map { "\($0.name)|\($0.hasAvatar)|far" } ?? "",
-            name: name, size: size, look: look ?? roomLooks.member(member), readsOpenRoom: readsOpenRoom,
+            name: name, size: size, look: look ?? roomLooks.member(member),
+            isPerson: member == nil && look != nil, readsOpenRoom: readsOpenRoom,
             tileDashboardID: tileDashboardID
         )
     }
@@ -1741,7 +1742,8 @@ private func groupMemberAvatarFace(
     return groupMemberAvatarFace(
         appState: appState, bot: bot, image: bot.flatMap { bot in reading { appState.botAvatarImage(for: bot) } },
         fetchID: bot.map { "\($0.name)|\($0.hasAvatar)|\(reading { appState.botAvatarGeneration })|\(reading { appState.isConnected })" } ?? "",
-        name: name, size: size, look: look ?? roomLooks.member(member), readsOpenRoom: readsOpenRoom,
+        name: name, size: size, look: look ?? roomLooks.member(member),
+        isPerson: member == nil && look != nil, readsOpenRoom: readsOpenRoom,
         tileDashboardID: tileDashboardID
     )
 }
@@ -1751,7 +1753,7 @@ private func groupMemberAvatarFace(
 @MainActor @ViewBuilder
 private func groupMemberAvatarFace(
     appState: AppState, bot: BotProfile?, image: UIImage?, fetchID: String, name: String, size: CGFloat,
-    look: RoomLook?, readsOpenRoom: Bool, tileDashboardID: UUID?
+    look: RoomLook?, isPerson: Bool = false, readsOpenRoom: Bool, tileDashboardID: UUID?
 ) -> some View {
     if let bot {
         BotAvatarView(
@@ -1778,8 +1780,9 @@ private func groupMemberAvatarFace(
         }
         .accessibilityHidden(true)
     } else {
-        // Another person's agent, or a person: as their own Conduit draws them.
-        BotAvatarView(name: name, label: name, colorString: look?.color, image: look?.image, size: size)
+        // Another person's agent (a squircle), or a person (round, their
+        // bubble comes with their look): as their own Conduit draws them.
+        BotAvatarView(name: name, label: name, colorString: look?.color, image: look?.image, size: size, round: isPerson)
             .accessibilityHidden(true)
     }
 }
@@ -1936,7 +1939,7 @@ struct GroupRoomIcon: View {
                         )
                         .overlay {
                             if shown.count > 1 {
-                                Circle().strokeBorder(Color.conduitBackgroundColor, lineWidth: max(1, size * 0.03))
+                                BotFaceShape().strokeBorder(Color.conduitBackgroundColor, lineWidth: max(1, size * 0.03))
                             }
                         }
                         .offset(x: size * spot.x, y: size * spot.y)
