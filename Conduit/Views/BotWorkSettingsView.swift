@@ -316,9 +316,10 @@ struct BotWorkSettingsView: View {
         Binding(
             get: { settings?.workstreamModel?.model ?? "" },
             set: { model in
+                // A pick during a save is dropped, and its staged provider stays for the next.
+                guard let old = settings, !isSaving else { return }
                 let provider = pickedProvider
                 pickedProvider = ""
-                guard let old = settings, !isSaving else { return }
                 // A new model, or Same as Bot Chat, keeps the reasoning
                 // picked for the last one.
                 let effort = old.workstreamModel?.reasoningEffort ?? ""
