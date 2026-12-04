@@ -131,7 +131,7 @@ struct PictureTilePlaceholder: View {
     }
 }
 
-/// A loaded picture filling its square tile, cropped, never stretched.
+/// A loaded picture filling its mosaic tile, cropped, never stretched.
 struct PictureTileImage: View {
     let image: UIImage
     var onAccent = false

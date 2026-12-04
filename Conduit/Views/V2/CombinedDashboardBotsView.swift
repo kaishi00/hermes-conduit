@@ -9,8 +9,8 @@
 //  dashboard, the portrait staying put) and moves by drag;
 //  held over another's face, or another held over its, it starts a room
 //  that brings it from its own Hermes. The bot's menu is its own
-//  dashboard's, on its own Bots Home; here it has only Category, which
-//  files it on its own Hermes (BotCategories).
+//  dashboard's, on its own Bots Home; here it has only Info and Category,
+//  which files it on its own Hermes (BotCategories).
 //
 
 import SwiftUI
@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 
 /// Another combined dashboard's bot in Bots Home's mixed grid: its picture
 /// (the one saved on this phone, else its starter face) with the dashboard's
-/// badge, its name with an ⓘ and its status pill, drawn like this
+/// badge, its whole name and its status pill, drawn like this
 /// dashboard's portraits: the same size, its ring in its own dashboard's
 /// color, and a moving picture plays as theirs do. It
 /// moves among them by drag like they do (the group's order), and a hold
@@ -40,7 +40,7 @@ struct CombinedDashboardBotPortrait: View {
     let room: BotPortraitRoom
     /// A tap while a room is being started: in or out of it.
     let onToggleRoom: () -> Void
-    /// The ⓘ, and a pill other than Needs you: the bot's overview, in
+    /// Info in its menu, and a pill other than Needs you: the bot's overview, in
     /// place when its dashboard is kept connected, else after the switch
     /// there.
     let onOverview: () -> Void
@@ -155,7 +155,7 @@ struct CombinedDashboardBotPortrait: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableButtonStyle())
-            .botCategoryContextMenu(categoryMenu)
+            .contextMenu { menu }
             // Its pill on the face's lower edge, as this dashboard's.
             .overlay(alignment: .bottom) {
                 if !typeSize.isAccessibilitySize { statusLine(status, onFace: true) }
@@ -169,9 +169,7 @@ struct CombinedDashboardBotPortrait: View {
                 .filter { !$0.isEmpty }.joined(separator: ", ")))
             // While a room is being started, its tap puts it in or takes it
             // out, as this dashboard's portraits say.
-            .accessibilityHint(room.hint ?? (appState.farBotChatRuntime(in: section.dashboardID) != nil
-                ? AppLocalization.string("Opens the chat, without switching", table: .chat)
-                : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)))
+            .accessibilityHint(room.hint ?? Self.openHint(appState, dashboardID: section.dashboardID))
             .accessibilityAction(named: Text(BotStatusPill.overviewTitle)) { onOverview() }
             .accessibilityActions {
                 if case .needsYou = status, let wait = appState.combinedBotChatWaitThePillOpens(bot, in: section.dashboardID) {
@@ -184,30 +182,18 @@ struct CombinedDashboardBotPortrait: View {
                     Button(AppLocalization.string("Move Later"), action: onMoveLater)
                 }
             }
-            // The name and its ⓘ, as this dashboard's portraits have them;
-            // at accessibility sizes the ⓘ goes to the status line (Eric,
-            // 2026-11-16: the far bots had no ⓘ or status).
-            HStack(spacing: 0) {
-                Button(action: open) {
-                    Text(bot.displayLabel)
-                        .scaledFont(gridPortraitSize > 100 ? ScaledFont.title3.weight(.bold) : ScaledFont.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(minHeight: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableButtonStyle())
-                // The portrait says it, name and all.
-                .accessibilityHidden(true)
-                if !typeSize.isAccessibilitySize { infoButton }
+            // Its whole name, as this dashboard's portraits have it (issue
+            // 3845); Info is in its menu.
+            Button(action: open) {
+                BotPortraitName(text: bot.displayLabel, large: gridPortraitSize > 100)
             }
+            .buttonStyle(PressableButtonStyle())
+            .contextMenu { menu }
+            // The portrait says it, name and all.
+            .accessibilityHidden(true)
             .frame(maxWidth: .infinity)
             if typeSize.isAccessibilitySize {
-                HStack(spacing: 0) {
-                    statusLine(status, onFace: false)
-                    infoButton
-                }
+                statusLine(status, onFace: false)
             }
         }
         .coordinateSpace(name: BotPortraitCellSpace.name)
@@ -233,6 +219,14 @@ struct CombinedDashboardBotPortrait: View {
             guard shell.isTabActive else { return }
             await appState.refreshCombinedDashboardBotWork(section.dashboardID, profile: bot.name)
         }
+    }
+
+    /// What its tap does, for VoiceOver, here and on its list row: in
+    /// place through its kept connection, else through a switch.
+    static func openHint(_ appState: AppState, dashboardID: UUID) -> String {
+        appState.farBotChatRuntime(in: dashboardID) != nil
+            ? AppLocalization.string("Opens the chat, without switching", table: .chat)
+            : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
     }
 
     private func open() {
@@ -293,23 +287,17 @@ struct CombinedDashboardBotPortrait: View {
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { mergeReady = false }
     }
 
-    /// The ⓘ: the bot's overview, on its own dashboard.
-    private var infoButton: some View {
+    /// Its touch and hold menu: Info (its overview, on its own dashboard),
+    /// then Category, filing it on its own Hermes (issue 3845: Info took
+    /// the ⓘ's place).
+    @ViewBuilder
+    private var menu: some View {
         Button {
-            Haptics.light()
             onOverview()
         } label: {
-            Image(systemName: "info.circle")
-                .scaledFont(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            Label(BotStatusPill.overviewTitle, systemImage: "info.circle")
         }
-        .buttonStyle(PressableButtonStyle())
-        .fixedSize()
-        .padding(.horizontal, -7)
-        .help(BotStatusPill.overviewTitle)
-        .accessibilityLabel(Text(BotStatusPill.overviewLabel(bot)))
+        if let categoryMenu { categoryMenu }
     }
 
     /// Its pill, as this dashboard's: nothing when idle, on the face or in

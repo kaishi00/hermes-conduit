@@ -31,6 +31,10 @@ final class HermesCallConnectingTone {
     private let player: Player
     private var stopPlaying: (@MainActor () -> Void)?
     private var startedAt: Date?
+    /// The answered call's voice began opening: the tone is done for this
+    /// call, whatever the audio does after (a live microphone would carry
+    /// it to the model).
+    private var voiceOpened = false
 
     init(player: @escaping Player = HermesCallConnectingTone.systemPlayer) {
         self.player = player
@@ -38,9 +42,14 @@ final class HermesCallConnectingTone {
 
     var isPlaying: Bool { startedAt != nil }
 
+    /// A call was answered: its tone may play until its voice opens.
+    func beginCall() {
+        voiceOpened = false
+    }
+
     /// The call's audio is on and its voice hasn't opened yet.
     func start() {
-        guard startedAt == nil else { return }
+        guard startedAt == nil, !voiceOpened else { return }
         guard let stop = player() else {
             HermesCallTrace.shared.note("Connecting tone not played")
             return
@@ -57,6 +66,13 @@ final class HermesCallConnectingTone {
         stopPlaying = nil
         self.startedAt = nil
         HermesCallTrace.shared.note("Connecting tone off: \(reason)", since: startedAt)
+    }
+
+    /// A voice is opening: the tone stops and doesn't start again until
+    /// the next answered call.
+    func voiceOpening() {
+        voiceOpened = true
+        stop("voice opening")
     }
 
     /// Plays on the session CallKit activated (the call's policy), looped.
