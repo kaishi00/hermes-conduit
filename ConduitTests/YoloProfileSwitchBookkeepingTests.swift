@@ -175,8 +175,8 @@ final class YoloProfileSwitchBookkeepingTests: XCTestCase {
         await appState.switchProfile(to: "work")
 
         XCTAssertEqual(appState.activeProfile, "work")
-        XCTAssertFalse(appState.lastReportedSessionYoloSessionIDs.contains("runtime-a"))
-        XCTAssertFalse(appState.lastReportedSessionYoloSessionIDs.contains("persisted-a"))
+        XCTAssertNil(appState.lastReportedSessionYolo)
+        XCTAssertTrue(appState.lastReportedSessionYoloSessionIDs.isEmpty)
     }
 
     /// A switch that fails puts the reported value back with its own
