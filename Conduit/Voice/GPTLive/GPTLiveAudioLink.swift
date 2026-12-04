@@ -49,6 +49,10 @@ final class GPTLiveAudioLink {
     private var observers: [NSObjectProtocol] = []
     private(set) var isRunning = false
     private(set) var isInterrupted = false
+    /// WebRTC's audio waits for `releaseHold()`: a reconnect's session
+    /// leaves the microphone to the capture keeping what the user says
+    /// while the call is down (issue 3874) until it's ready.
+    private(set) var isHeld = false
     private var resumeTask: Task<Void, Never>?
 
     init(audio: GPTLiveAudioSessionControlling, center: NotificationCenter = .default) {
@@ -56,12 +60,13 @@ final class GPTLiveAudioLink {
         self.center = center
     }
 
-    func start() throws {
+    func start(held: Bool = false) throws {
         guard !isRunning else { return }
         try audio.acquire()
         isRunning = true
         isInterrupted = false
-        audio.enableWebRTCAudio()
+        isHeld = held
+        enableWebRTCAudio()
         // Session notifications can arrive on any thread.
         observers = [
             center.addObserver(forName: .audioSessionInterruption, object: nil, queue: nil) { [weak self] note in
@@ -103,8 +108,23 @@ final class GPTLiveAudioLink {
         guard isRunning else { return }
         isRunning = false
         isInterrupted = false
+        isHeld = false
         audio.disableWebRTCAudio()
         audio.release()
+    }
+
+    /// Lets WebRTC's audio start, unless the call is paused (its resume
+    /// starts it then).
+    func releaseHold() {
+        guard isHeld else { return }
+        isHeld = false
+        guard isRunning, !isInterrupted else { return }
+        audio.enableWebRTCAudio()
+    }
+
+    private func enableWebRTCAudio() {
+        guard !isHeld else { return }
+        audio.enableWebRTCAudio()
     }
 
     func interruptionBegan() {
@@ -148,7 +168,7 @@ final class GPTLiveAudioLink {
             return
         }
         audio.disableWebRTCAudio()
-        audio.enableWebRTCAudio()
+        enableWebRTCAudio()
         HermesCallTrace.shared.note("GPT-Live audio restarted on the call's audio")
     }
 
@@ -198,7 +218,7 @@ final class GPTLiveAudioLink {
         resumeTask?.cancel()
         resumeTask = nil
         isInterrupted = false
-        audio.enableWebRTCAudio()
+        enableWebRTCAudio()
         HermesCallTrace.shared.note("GPT-Live audio back")
         onPausedChanged?(false)
         return true

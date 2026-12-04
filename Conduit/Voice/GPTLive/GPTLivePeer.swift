@@ -48,10 +48,17 @@ protocol GPTLivePeer: AnyObject {
     /// Speaker mute (#487) is the model's incoming track disabled: WebRTC
     /// plays silence while the call carries on.
     func setSpeakerEnabled(_ enabled: Bool)
+    /// Before the offer: the peer's audio waits for `resumeAudio()`, so
+    /// another capture can keep the microphone meanwhile (issue 3874).
+    func holdAudio()
+    func resumeAudio()
     func close()
 }
 
 extension GPTLivePeer {
+    /// Test doubles have no audio to hold.
+    func holdAudio() {}
+    func resumeAudio() {}
     /// A peer that doesn't report its connection (test doubles) traces none.
     var onConnected: (@MainActor () -> Void)? {
         get { nil }
@@ -96,6 +103,7 @@ final class WebRTCGPTLivePeer: NSObject, GPTLivePeer {
     private var isMicrophoneEnabled = true
     private var isSpeakerEnabled = true
     private var isClosed = false
+    private var holdsAudio = false
 
     /// Optional rather than defaulted: default arguments are evaluated
     /// outside the main actor.
@@ -108,8 +116,16 @@ final class WebRTCGPTLivePeer: NSObject, GPTLivePeer {
         }
     }
 
+    func holdAudio() { holdsAudio = true }
+
+    func resumeAudio() {
+        guard !isClosed else { return }
+        holdsAudio = false
+        audio.releaseHold()
+    }
+
     func makeOffer() async throws -> String {
-        try audio.start()
+        try audio.start(held: holdsAudio)
         let configuration = RTCConfiguration()
         configuration.sdpSemantics = .unifiedPlan
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)

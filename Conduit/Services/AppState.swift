@@ -2240,7 +2240,10 @@ final class AppState: ObservableObject {
                     // spoken first rather than waiting for the user (#544).
                     // A reconnect's session opens with the rejoin note alone.
                     greeting: recap == nil && self?.liveHermesCall == nil ? self?.liveCallStyle.greeting : nil,
-                    callOpening: recap == nil && self?.liveHermesCall != nil
+                    callOpening: recap == nil && self?.liveHermesCall != nil,
+                    // A reconnect's audio waits while the controller keeps
+                    // what the user says until it's ready (issue 3874).
+                    holdsAudio: recap != nil
                 )
                 // The session's own setup steps in the call trace (#1611).
                 session.onTrace = { LiveCallTrace.shared.note($0) }

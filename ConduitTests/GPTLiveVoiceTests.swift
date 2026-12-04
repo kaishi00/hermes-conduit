@@ -103,6 +103,7 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     private(set) var microphoneEnabled: Bool?
     private(set) var microphoneEnabledAtStart: Bool?
     private(set) var speakerEnabled: Bool?
+    private(set) var audioResumed = 0
 
     func start() { started += 1; microphoneEnabledAtStart = microphoneEnabled }
     func stop() { stopped += 1; isReady = false }
@@ -115,6 +116,7 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
 
     func setMicrophoneEnabled(_ enabled: Bool) { microphoneEnabled = enabled }
     func setSpeakerEnabled(_ enabled: Bool) { speakerEnabled = enabled }
+    func resumeAudio() { audioResumed += 1 }
 
     func becomeReady() {
         isReady = true
@@ -1069,6 +1071,8 @@ extension VoiceConversationControllerTests {
             headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
             reconnectDelay: { _ in }
         )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
         await controller.start()
         first.becomeReady()
         first.onEvent?(.turnDone(role: "user", transcript: "Find a coffee place on my way."))
@@ -1111,6 +1115,8 @@ extension VoiceConversationControllerTests {
             headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
             reconnectDelay: { waits.append($0) }
         )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
         await controller.start()
         made[0].becomeReady()
         made[0].onStateChange?(.dropped)
@@ -1150,6 +1156,8 @@ extension VoiceConversationControllerTests {
             headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
             reconnectDelay: { _ in }
         )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
         controller.apiCallLimit = { .seconds(10) }
         await controller.start()
         first.billing = .api
@@ -1170,6 +1178,7 @@ extension VoiceConversationControllerTests {
         let (controller, session, _, _) = makeGPTController(clock: Date.init)
         var closed = 0
         controller.onEndConversation = { closed += 1 }
+        controller.playDropCue = { XCTFail("no cue for a call that was ending") }
         await controller.start()
         session.becomeReady()
         controller.requestEnd()
