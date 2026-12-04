@@ -48,6 +48,7 @@ final class FakeGPTLivePeer: GPTLivePeer {
     var onMessage: (@MainActor (String) -> Void)?
     var onDisconnected: (@MainActor () -> Void)?
     var onConnectionInterrupted: (@MainActor (Bool) -> Void)?
+    var onConnected: (@MainActor () -> Void)?
     var onAudioPaused: (@MainActor (Bool) -> Void)?
     var offerError: Error?
     var channelOpen = true
@@ -607,6 +608,19 @@ extension HermesVoiceGatewayTimeoutTests {
 
         session.stop()
         XCTAssertEqual(steps.filter { $0.hasPrefix("Ended") }.count, 1, "A stopped call isn't traced again")
+    }
+
+    func testGPTLiveSessionTracesWebRTCConnectedOnceEvenAfterTheSessionStarted() async {
+        let (session, peer) = makeGPTSession(client: FakeGPTLiveClient())
+        var steps: [String] = []
+        session.onTrace = { steps.append($0) }
+        session.start()
+        await settle()
+        peer.deliver(["type": "session.started"])
+        peer.onConnected?()
+        peer.onConnected?()
+        XCTAssertEqual(steps.filter { $0 == "WebRTC connected" }.count, 1, "Traced once, though session.started came first")
+        session.stop()
     }
 
     func testGPTLiveSessionTracesARefusedRequest() async {

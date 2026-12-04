@@ -593,6 +593,7 @@ final class HermesNativeCalls: NSObject {
         HermesCallTrace.shared.note("Answered")
         calls[action.callUUID]?.answered = true
         calls[action.callUUID]?.answeredAt = Date()
+        HermesCallConnectingTone.shared.beginCall()
         // Taken here: a stop for its ring that comes later leaves no missed call.
         noticed(calls[action.callUUID]?.ring?.id)
         calls[action.callUUID]?.unanswered?.cancel()
@@ -1640,6 +1641,7 @@ extension HermesNativeCalls: CXProviderDelegate {
     nonisolated func providerDidReset(_ provider: CXProvider) {
         MainActor.assumeIsolated {
             HermesCallTrace.shared.note("CallKit reset")
+            HermesCallConnectingTone.shared.stop("CallKit reset")
             let answered = self.calls.values.filter(\.answered).map(\.target)
             for call in self.calls.values {
                 call.unanswered?.cancel()
@@ -1721,6 +1723,12 @@ extension HermesNativeCalls: CXProviderDelegate {
                 }
             }
             self.audioActive = true
+            // Audio that came on late (after connect's wait) or came back
+            // while the call still opens: the tone resumes until its voice
+            // opens. Once the voice is opening, it never starts again.
+            if self.calls.values.contains(where: { $0.answered && !$0.voiceStarted && $0.work != nil }) {
+                HermesCallConnectingTone.shared.start()
+            }
             self.observeRoute()
             self.resumeAudioWaiters()
             NotificationCenter.default.post(name: .hermesCallAudioActivated, object: nil)
