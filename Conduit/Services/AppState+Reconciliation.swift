@@ -46,7 +46,7 @@ extension AppState {
         automaticWorkToken existingAutomaticWorkToken: ChatResumeAutomaticWorkToken?,
         requiredViewportTransitionGeneration: UInt64? = nil,
         historySourceUnavailable: Bool = false,
-        botEvidence: (@MainActor () async -> Void)? = nil,
+        botEvidence: ConnectionBotsRead? = nil,
         onCatalogPublished: () -> Void = {}
     ) async -> ChatResumeSyncExecutionOutcome {
         // The chat on screen is another combined dashboard's, opened in
@@ -157,7 +157,7 @@ extension AppState {
                 let onHand = shownBotRoster
                 if onHand.isEmpty {
                     let waitedAt = Date()
-                    await botEvidence()
+                    await botEvidence.value()
                     botEvidenceLanded = true
                     noteConnectionStep("Chat sync waited for the bots: none on hand", since: waitedAt)
                 } else {
@@ -207,6 +207,12 @@ extension AppState {
                 savedChat = (shownID, preservedIdentity)
                 resumesShownChat = true
             }
+            // The bots' read goes out now unless a chat is about to: that
+            // chat's resume and history go first, and the bots follow once
+            // it has opened. Sent together, the chat's history came back
+            // behind the bots' (1.4 to 2 s for a 0.1 s read on 4 of 6
+            // returns, Gridania 2026-12-03).
+            if savedChat == nil { botEvidence?.start() }
             let catalogReadFailed = CatalogReadFailure()
             async let catalogRead = profileCatalogNotingFailure(using: client, failure: catalogReadFailed)
             // The list read goes out first; one that has already failed
@@ -297,7 +303,7 @@ extension AppState {
                     }
                 }
             }
-            if let botEvidence, !botEvidenceLanded { await botEvidence() }
+            if let botEvidence, !botEvidenceLanded { await botEvidence.value() }
             let catalogLoad = try await catalogRead
             pendingCatalogReadTicket = nil
             // The rest of a due full read runs once this sync is over, so
