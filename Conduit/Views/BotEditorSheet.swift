@@ -842,6 +842,8 @@ struct BotEditorSheet: View {
                                 set: { draft.reasoning = $0 }
                             )
                         )
+                        // A read that failed with the details is asked again here.
+                        .task { await readReasoningIfMissing() }
                     } label: {
                         let model = showsKeptDetails ? keptDetails?.model ?? "" : draft.model
                         let provider = showsKeptDetails ? keptDetails?.provider ?? "" : draft.provider
@@ -1127,12 +1129,17 @@ struct BotEditorSheet: View {
         draft.model = loaded.model
         draft.capabilities = loaded.capabilities
         detailsState = .loaded
-        // Its reasoning is in its config, not `profiles.describe`: the bars
-        // wait for it, and a level picked meanwhile stays.
-        if let effort = await appState.botReasoningEffort(bot.name) {
-            if draft.reasoning.isEmpty { draft.reasoning = effort }
-            draft.reasoningBaseline = effort
-        }
+        await readReasoningIfMissing()
+    }
+
+    /// Its reasoning is in its config, not `profiles.describe`: the bars
+    /// wait for it, and a level picked meanwhile stays. Read again when the
+    /// Model page opens if the first read failed.
+    private func readReasoningIfMissing() async {
+        guard let bot = editedBot, draft.reasoningBaseline == nil,
+              let effort = await appState.botReasoningEffort(bot.name) else { return }
+        if draft.reasoning.isEmpty { draft.reasoning = effort }
+        draft.reasoningBaseline = effort
     }
 
     private func save() {

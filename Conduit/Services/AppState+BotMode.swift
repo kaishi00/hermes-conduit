@@ -1742,8 +1742,15 @@ extension AppState {
         }
         // The reasoning lives in the bot's config, beside its model: Hermes'
         // `profiles.configure` takes no level.
-        if let reasoning = draft.reasoningToSave, !(await setBotReasoningEffort(bot.name, to: reasoning)) {
-            problems.append(AppLocalization.string("The reasoning was not saved."))
+        if let reasoning = draft.reasoningToSave {
+            if !(await setBotReasoningEffort(bot.name, to: reasoning)) {
+                problems.append(AppLocalization.string("The reasoning was not saved."))
+            }
+            // The model must not land on a same-named bot on a Hermes switched to meanwhile.
+            guard botOpenFenceIsCurrent(epoch: epoch, client: client) else {
+                if modelChanged { problems.append(AppLocalization.string("The model was not saved.")) }
+                return .saved(warning: problems.isEmpty ? nil : problems.joined(separator: " "))
+            }
         }
         // The model goes last and on its own: a pick the gateway wants
         // confirmed must not hold back the rest of the save.

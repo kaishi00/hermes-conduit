@@ -670,12 +670,14 @@ struct BotEditorDraft: Equatable {
     }
 
     /// The draft made on another dashboard than the one its model list,
-    /// Start From and skills were read on: those go back to that
-    /// dashboard's defaults, the rest stays.
+    /// Start From and skills were read on: those, and the reasoning picked
+    /// beside the model, go back to that dashboard's defaults; the rest stays.
     var readOnAnotherDashboard: BotEditorDraft {
         var draft = self
         draft.provider = ""
         draft.model = ""
+        draft.reasoning = ""
+        draft.reasoningBaseline = nil
         draft.cloneFrom = BotCreateRequest.mainProfile
         draft.capabilities = nil
         draft.capabilitiesBaseline = nil
