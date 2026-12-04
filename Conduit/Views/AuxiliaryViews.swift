@@ -22,29 +22,38 @@ import UIKit
 /// (hermes-agent#161103): live with its time left and when it goes cold, or
 /// cold. Nothing while Hermes doesn't know the window, as on a host older
 /// than the feature. Judged on this phone's clock, so it turns cold on time.
-struct PromptCacheRow: View {
+/// The prompt cache's state as a pill under the window's numbers in the
+/// Context sheet (desktop issue 1158, from its layout B): live with the time
+/// left and when it goes cold, or cold; nothing while it's unknown.
+struct PromptCachePill: View {
     let warmUntil: Double?
 
     var body: some View {
         if let warmUntil {
             TimelineView(.periodic(from: .now, by: 15)) { context in
                 let live = PromptCacheState.isLive(warmUntil, now: context.date) ?? false
-                VStack(alignment: .leading, spacing: 4) {
-                    SettingsMetricRow(
-                        label: AppLocalization.string("Prompt cache", table: .settings),
-                        value: live
-                            ? AppLocalization.string("Live, \(PromptCacheState.timeLeft(warmUntil, now: context.date)) left (until \(PromptCacheState.clock(warmUntil)))", table: .settings)
-                            : AppLocalization.string("Cold", table: .settings),
-                        valueColor: live ? .green : .orange,
-                        statusDot: live ? .green : .orange
-                    )
-                    Text(live
-                         ? AppLocalization.string("Your next message reuses the cached prompt, so it costs less and starts faster.", table: .settings)
-                         : AppLocalization.string("Your next message processes the whole prompt again.", table: .settings))
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(.foreground)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    Text(verbatim: live
+                         ? AppLocalization.string("Prompt cache live · \(PromptCacheState.timeLeft(warmUntil, now: context.date)) left (until \(PromptCacheState.clock(warmUntil)))", table: .settings)
+                         : AppLocalization.string("Prompt cache cold", table: .settings))
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .scaledFont(.caption.weight(.semibold))
+                .foregroundStyle(live ? Color.conduitAccent : Color.secondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    live ? Color.conduitAccent.opacity(0.16) : Color.primary.opacity(0.06),
+                    in: Capsule()
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(Text(live
+                    ? AppLocalization.string("Your next message reuses the cached prompt, so it costs less and starts faster.", table: .settings)
+                    : AppLocalization.string("Your next message processes the whole prompt again.", table: .settings)))
             }
         }
     }
@@ -62,30 +71,29 @@ struct ContextSheet: View {
             // V2: laid out as a settings page, its cards on the profile's
             // glow and fading under the bar; compact to fit the half sheet.
             SettingsDetailContainer(compact: true) {
+                // Desktop issue 1158 (layout A, with B's cache pill): how full
+                // the window is says itself first, then the bar with its
+                // legend under it, Free last.
                 ConduitSettingsSection(title: AppLocalization.string("Context"), symbol: "circle.dotted.circle", tint: .conduitAura) {
-                    SettingsMetricRow(label: AppLocalization.string("Used", table: .settings), value: AppLocalization.string("\(Int(appState.chatRuntimeState.contextUsed)) tokens", table: .settings))
-                    SettingsMetricRow(label: AppLocalization.string("Capacity", table: .settings), value: AppLocalization.string("\(Int(appState.chatRuntimeState.contextMax)) tokens", table: .settings))
-                    // Not on a saved copy of another chat: the cache is the live chat's.
-                    PromptCacheRow(warmUntil: appState.promptCacheWarmUntilOnScreen)
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
-                            Text("Window usage")
-                                .scaledFont(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(String(Int(appState.chatRuntimeState.contextPercent.rounded())))%")
-                                .scaledFont(.caption.monospacedDigit().weight(.semibold))
-                        }
-                        ContextWindowBar(
-                            segments: segments,
-                            capacity: Double(max(Int(appState.chatRuntimeState.contextMax), breakdown?.contextMax ?? 0)),
-                            fallbackFraction: appState.chatRuntimeState.contextPercent / 100
-                        )
-                        .accessibilityElement()
-                        .accessibilityLabel(Text("Window usage"))
-                        .accessibilityValue(Text("\(String(Int(appState.chatRuntimeState.contextPercent.rounded())))%"))
+                    ContextHeadline(
+                        percent: Int(appState.chatRuntimeState.contextPercent.rounded()),
+                        used: Int(appState.chatRuntimeState.contextUsed),
+                        capacity: capacity,
+                        // Not on a saved copy of another chat: the cache is the live chat's.
+                        warmUntil: appState.promptCacheWarmUntilOnScreen
+                    )
+                    ContextWindowBar(
+                        segments: segments,
+                        capacity: Double(capacity),
+                        fallbackFraction: appState.chatRuntimeState.contextPercent / 100
+                    )
+                    .accessibilityElement()
+                    .accessibilityLabel(Text("Window usage"))
+                    .accessibilityValue(Text("\(String(Int(appState.chatRuntimeState.contextPercent.rounded())))%"))
+                    .padding(.top, 2)
+                    if !segments.isEmpty {
+                        ContextLegend(segments: segments, capacity: capacity, used: Int(appState.chatRuntimeState.contextUsed))
                     }
-                    .padding(.top, 4)
                 }
 
                 compressCard
@@ -94,24 +102,6 @@ struct ContextSheet: View {
                 let plan = appState.planLimitsOnScreen
                 if plan.inUse != nil || !plan.others.isEmpty {
                     PlanLimitsSection(inUse: plan.inUse, others: plan.others, showsAllUsage: appState.farChat == nil)
-                }
-
-                if breakdown != nil {
-                    ConduitSettingsSection(title: AppLocalization.string("Breakdown", table: .settings), symbol: "chart.pie", tint: .conduitAccent) {
-                        ForEach(segments) { category in
-                            HStack(spacing: 10) {
-                                Circle()
-                                    .fill(category.color)
-                                    .frame(width: 9, height: 9)
-                                Text(category.label)
-                                Spacer()
-                                Text("\(category.tokens)")
-                                    .scaledFont(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.vertical, 3)
-                        }
-                    }
                 }
 
                 // The open chat's tokens and cost (issue 2699).
@@ -127,6 +117,13 @@ struct ContextSheet: View {
         .task { usage = await appState.loadOpenChatUsage() ?? .failed }
         // Opened to look: a quota older than half a minute is read again.
         .task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsSheetMaxAge) }
+    }
+
+    /// The window's size: the live tick's, which the percent beside it
+    /// comes from too, or the breakdown's before the first tick.
+    private var capacity: Int {
+        let live = Int(appState.chatRuntimeState.contextMax)
+        return live > 0 ? live : breakdown?.contextMax ?? 0
     }
 
     /// Compress Now: the chat's `/compress`, from where its fullness shows.
@@ -206,6 +203,83 @@ struct ContextSheet: View {
         case "amber", "yellow": return .yellow
         default: return nil
         }
+    }
+}
+
+/// The Context sheet's first line: the window's percent as the biggest
+/// thing in the sheet, its tokens beside it, and the prompt cache's pill.
+struct ContextHeadline: View {
+    let percent: Int
+    let used: Int
+    let capacity: Int
+    let warmUntil: Double?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Text(verbatim: "\(percent)%")
+                .scaledFont(.system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(AppLocalization.string("of the window is used", table: .settings))
+                    .scaledFont(.subheadline.weight(.semibold))
+                Text(verbatim: capacity > 0
+                     ? AppLocalization.string("\(Self.number(used)) of \(Self.number(capacity)) tokens", table: .settings)
+                     : AppLocalization.string("\(Int(used)) tokens", table: .settings))
+                    .scaledFont(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                PromptCachePill(warmUntil: warmUntil)
+                    .padding(.top, 2)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    static func number(_ value: Int) -> String {
+        value.formatted(.number.locale(AppLocalization.formattingLocale))
+    }
+}
+
+/// The bar's legend in two columns: each part's colour, name and tokens,
+/// and Free, the bar's quiet end, last.
+struct ContextLegend: View {
+    let segments: [ContextWindowBar.Segment]
+    let capacity: Int
+    /// The headline's live tokens: the breakdown is read once, so Free never
+    /// claims more room than the live count leaves.
+    var used: Int = 0
+
+    var body: some View {
+        let shown = segments.filter { $0.tokens > 0 }
+        let filled = max(shown.reduce(0) { $0 + $1.tokens }, used)
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], alignment: .leading, spacing: 7) {
+            ForEach(shown) { segment in
+                row(label: segment.label, tokens: segment.tokens) {
+                    Circle().fill(segment.color)
+                }
+            }
+            if capacity - filled > 0 {
+                row(label: AppLocalization.string("Free", table: .settings), tokens: capacity - filled) {
+                    Circle().strokeBorder(Color.secondary, lineWidth: 1.5)
+                }
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func row<Dot: View>(label: String, tokens: Int, @ViewBuilder dot: () -> Dot) -> some View {
+        HStack(spacing: 8) {
+            dot()
+                .frame(width: 9, height: 9)
+                .accessibilityHidden(true)
+            Text(verbatim: label)
+                .scaledFont(.footnote)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(verbatim: ContextHeadline.number(tokens))
+                .scaledFont(.footnote.monospacedDigit().weight(.semibold))
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

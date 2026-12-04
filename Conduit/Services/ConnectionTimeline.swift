@@ -43,6 +43,23 @@ struct ConnectionTimeline: Equatable, Codable {
         date.timeIntervalSince(startedAt) <= Self.recordingWindow
     }
 
+    /// A request has a step of its own only when it was slow or failed:
+    /// each return sends dozens, and the timeline holds 60 steps. The
+    /// resume has its step already ("Chat resume"), the keepalive's ping
+    /// its own report, and a request cancelled here never ran to an answer.
+    /// Any other step keeps its line beside its requests': a step may be
+    /// several requests (the bot roster) or carry no time of its own
+    /// (running chats, whose request other reads send too), and the
+    /// request's line says which was slow.
+    static let slowRequest: TimeInterval = 0.3
+    static let requestsWithTheirOwnStep: Set<String> = ["session.resume", "ping"]
+
+    static func listsRequest(_ method: String, took: TimeInterval, error: Error?) -> Bool {
+        if requestsWithTheirOwnStep.contains(method) { return false }
+        if error is CancellationError { return false }
+        return error != nil || took >= slowRequest
+    }
+
     /// Records a step. With `since`, the label gains the step's own duration;
     /// with `error`, it reads as a failure after that long.
     mutating func record(

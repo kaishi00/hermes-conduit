@@ -1757,6 +1757,7 @@ struct UserBubble: View {
                 HStack(spacing: 2) {
                     Spacer(minLength: 0)
                     MessageTimestampLabel(timestamp: message.timestamp)
+                        .lineLimit(1)
                     UserMessageCopyButton(message: message)
                     UserMessageMoreMenu(message: message)
                 }
@@ -2954,9 +2955,6 @@ struct SettledAssistantMessageContent: View, Equatable {
                 Text(identity.name)
                     .scaledFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-
-                MessageTimestampLabel(timestamp: message.timestamp)
-
             }
 
             if !message.content.isEmpty {
@@ -3387,6 +3385,13 @@ struct AssistantBubble: View {
                         .padding(.leading, 4)
                         .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenLabel(rate)))
                 }
+                // When it was sent, at the end of the reply where the reading
+                // ends rather than above it, as under your own message
+                // (issue 3855).
+                MessageTimestampLabel(timestamp: message.timestamp)
+                    .lineLimit(1)
+                    .padding(.leading, 4)
+                    .layoutPriority(1)
                 Spacer(minLength: 0)
                 if message.role == .assistant {
                     MessageReactButton(message: message, isPresented: $showsTapback)
@@ -3703,6 +3708,8 @@ private struct VoiceCallMarkerCard: View {
     let link: VoiceCallChatLink
     let origin: Bool
     let open: () -> Void
+    /// Redraws the time when the App Language changes, past the row's gate.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
 
     private static let durationFormatter: DateComponentsFormatter = {
         let formatter = DateComponentsFormatter()
@@ -3903,6 +3910,9 @@ enum MessageTimestampTone {
 struct MessageTimestampLabel: View {
     let timestamp: String
     var tone: MessageTimestampTone = .subtle
+    /// Said in the App Language's locale: a switch redraws it, even in a
+    /// row its own equality keeps.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
 
     var body: some View {
         if let label = MessageTimestampFormatter.displayString(for: timestamp) {
@@ -3971,11 +3981,62 @@ enum MessageTimestampFormatter {
             // display-ready timestamp. Keep it visible instead of dropping it.
             return value
         }
-        if Calendar.current.isDateInToday(date) {
-            return date.formatted(date: .omitted, time: .shortened)
-        }
-        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        return displayString(for: date)
     }
+
+    /// When a message was sent (issue 3855): the time today; the day's
+    /// word and the time yesterday, and the day before where the language
+    /// has a word for it ("Anteontem 09:10"); before that the day and month
+    /// in the locale's order ("03/12, 14:32" in Brazil), with the year once
+    /// it isn't this one. A time ahead of today (a host clock a little
+    /// ahead past midnight) reads as today. Said in the App Language's
+    /// locale, as what Conduit formats itself is. The desktop says the
+    /// same (`sentTime.ts`).
+    static func displayString(
+        for date: Date,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        locale: Locale = AppLocalization.formattingLocale
+    ) -> String {
+        var calendar = calendar
+        calendar.locale = locale
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+        let days = calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: date),
+            to: calendar.startOfDay(for: now)
+        ).day ?? 0
+        if days <= 0 { return time }
+        if days == 1 || days == 2, let word = dayWord(daysAgo: days, calendar: calendar, locale: locale) {
+            return "\(word) \(time)"
+        }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            .day(.twoDigits).month(.twoDigits).hour().minute()
+        return date.formatted(sameYear ? style : style.year(.twoDigits))
+    }
+
+    /// "Yesterday", "Ontem", "Anteontem": the language's word for the day,
+    /// or nil when it has none ("2 days ago").
+    private static func dayWord(daysAgo: Int, calendar: Calendar, locale: Locale) -> String? {
+        let key = "\(locale.identifier)|\(calendar.identifier)" as NSString
+        let formatter = dayWordFormatters.object(forKey: key) ?? {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.locale = locale
+            formatter.calendar = calendar
+            formatter.dateTimeStyle = .named
+            formatter.unitsStyle = .full
+            formatter.formattingContext = .beginningOfSentence
+            dayWordFormatters.setObject(formatter, forKey: key)
+            return formatter
+        }()
+        let word = formatter.localizedString(from: DateComponents(day: -daysAgo))
+        return word.contains(where: \.isNumber) ? nil : word
+    }
+
+    /// One per locale: making a formatter costs far more than using one,
+    /// and this runs for every mounted row.
+    private static let dayWordFormatters = NSCache<NSString, RelativeDateTimeFormatter>()
 
     /// Whether two rows' times can be the same message's: true when either
     /// doesn't say one, or they're within a couple of seconds (Hermes'

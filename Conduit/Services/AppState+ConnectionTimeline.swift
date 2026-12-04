@@ -53,6 +53,17 @@ extension AppState {
         connectionStepLogger.notice("Connection step: \(label, privacy: .public)\(took, privacy: .public)\(failed, privacy: .public)")
     }
 
+    /// A slow or failed request on the connection on screen, by its method
+    /// name alone, while the timeline records: a return whose resume or
+    /// history came back late shows what else the gateway was answering
+    /// (Gridania 2026-12-04: a resume took 1.2 to 2.5 s beside a request
+    /// the timeline didn't name).
+    func noteRequestInTimeline(_ method: String, sentAt: Date, error: Error?) {
+        guard connectionTimeline?.isRecording() == true,
+              ConnectionTimeline.listsRequest(method, took: Date().timeIntervalSince(sentAt), error: error) else { return }
+        noteConnectionStep("Request \(method)", since: sentAt, error: error)
+    }
+
     /// `readsFor` names the profile the connection will open on, when it
     /// isn't the active one yet (a profile switch), so the early reads are
     /// its own.

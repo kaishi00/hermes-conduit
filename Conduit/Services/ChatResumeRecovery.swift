@@ -181,6 +181,11 @@ struct ChatResumeLifecycleOperations {
     var titleBotChat: (@MainActor (HermesClient, String, String, String) async throws -> Void)?
     /// Test seam: the WebSocket transport for clients built by makeClient; nil = URLSession.
     var makeTransport: (@MainActor () -> any HermesWebSocketTransport)?
+    /// Test seam for the approval mode a resume on the session authority
+    /// reads (`config.get approvals.mode`): client and session id in, the
+    /// mode Hermes names out. Not an init parameter: tests set it on the
+    /// value.
+    var readApprovalMode: (@MainActor (HermesClient, String) async throws -> String?)?
     /// Test seam for the `session.create` of the automatic resume's fresh
     /// chat (`createAndReconcileSession` without a widget lease): client and
     /// cwd in, the created ids out. Not an init parameter: tests set it on
