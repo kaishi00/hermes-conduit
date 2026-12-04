@@ -105,6 +105,7 @@ enum BotsHomeListTime {
         }
         let formatter = DateFormatter()
         formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
         formatter.locale = locale
         if seconds < 6 * 86_400 {
             formatter.setLocalizedDateFormatFromTemplate("EEE")

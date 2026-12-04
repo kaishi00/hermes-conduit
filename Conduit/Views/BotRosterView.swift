@@ -2538,10 +2538,20 @@ struct GroupRosterRow: View {
             appState.dismissSidebarDrawer()
             Task { await appState.openGroupRoom(room) }
         } label: {
-            RosterIconRow(title: room.name, subtitle: subtitleText) { size in
+            RosterIconRow(
+                title: room.name,
+                subtitle: talking ? BotRoomTalkingText.now : subtitleText,
+                subtitleTint: talking ? Color.conduitAccent : nil
+            ) { size in
                 GroupRoomIcon(picture: appState.groupRoomPicture(roomID: room.roomID), members: room.members, size: size)
                     .environment(\.groupRoomLooks, appState.homeRoomLooks(roomID: room.roomID))
                     .modifier(RoomTileBadge(systemImage: RoomTileBadge.linked, shown: room.isLinked))
+                    // Ringed in gold while its bots talk, as its tile is.
+                    .overlay {
+                        if talking {
+                            Circle().strokeBorder(Color.conduitAccent.opacity(0.85), lineWidth: 2).padding(-3)
+                        }
+                    }
             }
         }
         .buttonStyle(.plain)
@@ -2557,11 +2567,20 @@ struct GroupRosterRow: View {
         }
         .rosterListRow(selection: .room(room.roomID, beside: openBeside))
         .accessibilityLabel(Text(room.name))
-        .accessibilityValue(Text(room.isLinked
-            ? [AppLocalization.string("With linked people"), subtitleText].joined(separator: ", ")
-            : subtitleText))
+        .accessibilityValue(Text(accessibilityValue))
         .accessibilityHint(Text(AppLocalization.string("Opens this group chat.")))
         .v2SelectedTrait(.room(room.roomID, beside: openBeside))
+    }
+
+    /// On Bots Home's list, whose rooms read their talk as the tiles do
+    /// (`BotsTalkingRoomsReader`): "Talking now" while its bots talk.
+    private var talking: Bool { actions != nil && appState.talkingRoomIDs.contains(room.roomID) }
+
+    private var accessibilityValue: String {
+        var parts = [subtitleText]
+        if room.isLinked { parts.insert(AppLocalization.string("With linked people"), at: 0) }
+        if talking { parts.insert(BotRoomTalkingText.now, at: 0) }
+        return parts.joined(separator: ", ")
     }
 
     private var subtitleText: String {
@@ -3087,6 +3106,8 @@ private struct BotModeNoticeRow: View {
 struct RosterIconRow<Icon: View>: View {
     let title: String
     var subtitle: String? = nil
+    /// The subtitle's color when it says something live ("Talking now").
+    var subtitleTint: Color? = nil
     /// A create action: the title in gold.
     var isAction = false
     /// A marker after the text (Desktop's computer on its mirrored groups).
@@ -3107,8 +3128,8 @@ struct RosterIconRow<Icon: View>: View {
                     .lineLimit(1)
                 if let subtitle {
                     Text(subtitle)
-                        .scaledFont(.subheadline)
-                        .foregroundStyle(Color.primary.opacity(0.58))
+                        .scaledFont(subtitleTint == nil ? .subheadline : .subheadline.weight(.medium))
+                        .foregroundStyle(subtitleTint ?? Color.primary.opacity(0.58))
                         .lineLimit(1)
                 }
             }
