@@ -217,6 +217,23 @@ extension ConnectionFailureTests {
         XCTAssertFalse(timeline.isRecording(at: start.addingTimeInterval(ConnectionTimeline.recordingWindow + 1)))
     }
 
+    func testOnlySlowOrFailedRequestsGetAStep() {
+        let slow = ConnectionTimeline.slowRequest
+        XCTAssertFalse(ConnectionTimeline.listsRequest("session.context_breakdown", took: slow - 0.01, error: nil))
+        XCTAssertTrue(ConnectionTimeline.listsRequest("session.context_breakdown", took: slow, error: nil))
+        XCTAssertTrue(
+            ConnectionTimeline.listsRequest("commands.catalog", took: 0.01, error: HermesError.timeout("commands.catalog")),
+            "A failed request is listed however quickly it failed"
+        )
+        XCTAssertFalse(
+            ConnectionTimeline.listsRequest("commands.catalog", took: 5, error: CancellationError()),
+            "A request Conduit cancelled never ran to an answer"
+        )
+        // The resume has its own step, and the keepalive its own report.
+        XCTAssertFalse(ConnectionTimeline.listsRequest("session.resume", took: 5, error: nil))
+        XCTAssertFalse(ConnectionTimeline.listsRequest("ping", took: 5, error: HermesError.timeout("ping")))
+    }
+
     func testTimelineCapsItsEvents() {
         let start = Date(timeIntervalSinceReferenceDate: 1_000)
         var timeline = ConnectionTimeline(trigger: "reconnect", startedAt: start)
