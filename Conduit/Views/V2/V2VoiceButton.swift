@@ -656,18 +656,35 @@ struct V2VoiceButtonContent: View, Equatable {
             // A new chat in the project's folder, then voice in it. Without a
             // folder (the page offers no New conversation either) it's a call
             // of its own rather than a chat outside the project.
+            // Under All, a project only another profile has talks in that
+            // profile, after the switch to it, as its page's New
+            // conversation does; a switch a call or a newer navigation stops
+            // starts nothing.
+            let owner = project.listedProfile ?? appState.activeProfile
+            let seen = appState.chatViewportTransitionGeneration
+            let joinsOwner: @MainActor () async -> Bool = {
+                guard !AppState.profilesMatch(owner, appState.activeProfile) else { return true }
+                return await appState.switchProfile(
+                    to: owner,
+                    reusing: nil,
+                    refusingCallsWith: AppLocalization.string("End the call to open a chat in another profile."),
+                    navigationSeenAt: seen
+                )
+            }
             guard let path = V2VoiceButton.folder(of: project) else {
                 Task { @MainActor in
                     defer { isStarting = false }
+                    guard await joinsOwner() else { return }
                     await startVoice(
                         PendingVoiceIntent(profile: appState.activeProfile, startsFreshConversation: true, source: .newCall)
                     )
                 }
                 return
             }
-            let previous = appState.activeSessionId
             Task { @MainActor in
                 defer { isStarting = false }
+                guard await joinsOwner() else { return }
+                let previous = appState.activeSessionId
                 await appState.createNewSession(cwd: path)
                 guard appState.activeSessionId != previous else {
                     reportCouldNotOpen()

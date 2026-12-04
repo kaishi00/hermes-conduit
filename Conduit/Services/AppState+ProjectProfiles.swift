@@ -64,11 +64,14 @@ extension AppState {
 
     /// Reads Projects under All: the profile in use's list as usual, and
     /// the other listed profiles' at the same time. One that fails keeps
-    /// what it listed; a new connection starts them afresh.
+    /// what it listed; a new connection starts them afresh. Only the newest
+    /// read writes.
     func refreshAllProfilesProjects() async {
         guard let client else { return }
         let inUse = activeProfile
         let others = allProfilesIncluded.filter { !Self.profilesMatch($0, inUse) }
+        shownBot.otherProfilesProjectsGeneration &+= 1
+        let generation = shownBot.otherProfilesProjectsGeneration
         if shownBot.otherProfilesProjectsClient != ObjectIdentifier(client) {
             shownBot.otherProfilesProjects = [:]
             shownBot.otherProfilesProjectsClient = ObjectIdentifier(client)
@@ -81,7 +84,10 @@ extension AppState {
         await loadProjects(using: client, profile: inUse)
         var answers: [[ProjectSummary]?] = []
         for read in reads { answers.append(await read.value) }
-        guard self.client === client, Self.profilesMatch(activeProfile, inUse) else { return }
+        // A newer read's answers stand: an older one landing after it
+        // writes nothing.
+        guard self.client === client, Self.profilesMatch(activeProfile, inUse),
+              generation == shownBot.otherProfilesProjectsGeneration else { return }
         for (profile, answer) in zip(others, answers) {
             if let answer { shownBot.otherProfilesProjects[profile] = answer }
         }
