@@ -150,6 +150,7 @@ private struct GPTLiveBarContent: View {
         switch controller.phase {
         case .idle: return AppLocalization.string("Not connected")
         case .connecting: return AppLocalization.string("Connecting…")
+        case .reconnecting: return AppLocalization.string("Reconnecting…")
         case .listening: return controller.isMicrophoneMuted ? AppLocalization.string("Microphone muted", table: .voice) : AppLocalization.string("Listening")
         case .speaking: return AppLocalization.string("Speaking")
         case .paused: return AppLocalization.string("Paused")
@@ -162,7 +163,7 @@ private struct GPTLiveBarContent: View {
     private var callPhase: LiveVoiceCallPhase {
         switch controller.phase {
         case .idle, .paused: return .idle
-        case .connecting: return .connecting
+        case .connecting, .reconnecting: return .connecting
         case .listening: return controller.isMicrophoneMuted ? .muted : .listening
         case .speaking: return .speaking
         case .ending: return .ending
@@ -172,7 +173,7 @@ private struct GPTLiveBarContent: View {
 
     private var symbol: String {
         switch controller.phase {
-        case .idle, .connecting: return "antenna.radiowaves.left.and.right"
+        case .idle, .connecting, .reconnecting: return "antenna.radiowaves.left.and.right"
         case .listening: return controller.isMicrophoneMuted ? "mic.slash" : "waveform"
         case .speaking: return "speaker.wave.3.fill"
         case .paused: return "pause.circle"

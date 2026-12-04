@@ -5,9 +5,11 @@
 //  One GPT-Live call: the WebRTC offer goes to the Hermes host, which
 //  starts the call on the path the profile chose (the ChatGPT subscription
 //  or the host's API key) and returns GPT-Live's answer; the session is
-//  ready once GPT-Live reports `session.started` on the data channel. A
-//  call that drops is not resumed (a new call is a new conversation): the
-//  session fails and the user can start again.
+//  ready once GPT-Live reports `session.started` on the data channel.
+//  GPT-Live can't take a new offer on a call it already answered, so a
+//  ready call whose connection is lost ends `.dropped`, and the controller
+//  opens a new session for the same call with the conversation so far as
+//  its history (issue 3874), as Grok Live reconnects as a new xAI session.
 //
 
 import Foundation
@@ -21,6 +23,10 @@ final class GPTLiveSession {
         case idle
         case connecting
         case ready
+        /// A ready call's connection was lost (WebRTC failed, or stayed
+        /// interrupted past `reconnectGrace`): the peer is closed, and the
+        /// call is the controller's to reconnect.
+        case dropped
         case failed(String)
         case stopped
     }
@@ -28,7 +34,10 @@ final class GPTLiveSession {
     /// How long GPT-Live has, after the answer, to start the session.
     nonisolated static let startTimeout: Duration = .seconds(15)
     /// How long a call may stay in WebRTC's temporary `.disconnected`
-    /// state (a network handoff) before it counts as lost.
+    /// state before it counts as lost and is reconnected as a new session.
+    /// A network handoff that changed the phone's address (a cell handoff
+    /// in a car) never comes back on its own, since GPT-Live takes no ICE
+    /// restart, so a longer wait only lengthens the gap (issue 3874).
     nonisolated static let reconnectGrace: Duration = .seconds(6)
 
     private(set) var state: State = .idle {
@@ -123,7 +132,7 @@ final class GPTLiveSession {
     }
 
     func start(initialCaptureAuthorization: WidgetInitialCaptureAuthorization?) {
-        guard state == .idle || state == .stopped || isFailed else { return }
+        guard state == .idle || state == .stopped || state == .dropped || isFailed else { return }
         self.initialCaptureAuthorization = initialCaptureAuthorization
         sessionID = nil
         billing = .subscription
@@ -442,6 +451,12 @@ final class GPTLiveSession {
         guard state == .ready || state == .connecting else { return }
         gptLiveLogger.notice("GPT-Live connection lost")
         onTrace?("Connection lost")
+        // A call that was running is reconnected by the controller.
+        if state == .ready {
+            tearDown()
+            state = .dropped
+            return
+        }
         // A call that never started is the same failure as the start watchdog's.
         // Before the answer the billing is only the default: no voice is named.
         fail(state == .connecting && answered

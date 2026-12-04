@@ -80,7 +80,7 @@ extension VoiceConversationControllerTests {
         let session = FakeGPTLiveSessionControl()
         let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
         let controller = GPTLiveConversationController(
-            makeSession: { session },
+            makeSession: { _ in session },
             availability: { try await client.availability() },
             missingConsent: { missing },
             briefing: { "[rules]" },
