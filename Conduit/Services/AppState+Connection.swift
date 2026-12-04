@@ -1668,7 +1668,7 @@ extension AppState {
                 await self.loadChatResumeBotRoster()
             }
             let synced = await withTaskCancellationHandler {
-                await synchronizeTransportContinuation(
+                let synced = await synchronizeTransportContinuation(
                     purpose: continuationPurpose,
                     automaticWorkToken: continuationAutomaticWorkToken,
                     automaticReconnectOperationID: automaticOperationID,
@@ -1676,14 +1676,15 @@ extension AppState {
                     profile: profile,
                     botEvidence: { await botEvidence.value }
                 )
+                // A sync that stopped early still leaves the loads to finish
+                // before the reads below, and a cancel still reaches them.
+                await profilesLoad.value
+                await botEvidence.value
+                return synced
             } onCancel: {
                 profilesLoad.cancel()
                 botEvidence.cancel()
             }
-            // A sync that stopped early still leaves the loads to finish
-            // before the reads below.
-            await profilesLoad.value
-            await botEvidence.value
             guard let continuation = synced else { return }
             continuationPurpose = continuation.purpose
             continuationAutomaticWorkToken = continuation.automaticWorkToken
