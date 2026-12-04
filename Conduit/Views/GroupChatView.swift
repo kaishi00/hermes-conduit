@@ -1200,6 +1200,7 @@ struct GroupMemberBubble: View {
                             Text(GroupBubbleTime.text(timestamp))
                                 .scaledFont(.caption2)
                                 .foregroundStyle(.conduitTertiary)
+                                .lineLimit(1)
                         }
                     }
                 }
