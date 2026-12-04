@@ -112,6 +112,9 @@ struct CombinedRoomPortrait: View {
 /// Another combined dashboard's group chat as a row of the list.
 struct CombinedRoomRosterRow: View {
     let tile: CombinedRoomTile
+    /// On Bots Home's list, whose reader keeps the rooms' talk fresh:
+    /// "Talking now" while its bots talk. The drawer's rows never say it.
+    var showsTalking = false
     /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
@@ -122,16 +125,19 @@ struct CombinedRoomRosterRow: View {
             Haptics.light()
             Task { await appState.openCombinedRoom(tile) }
         } label: {
-            RosterIconRow(title: tile.name, subtitle: CombinedRoomText.line(tile)) { size in
+            RosterIconRow(title: tile.name, subtitle: CombinedRoomText.line(tile), talking: talking) { size in
                 CombinedRoomIcon(tile: tile, size: size)
             }
         }
         .buttonStyle(.plain)
         .rosterListRow()
         .accessibilityLabel(Text(verbatim: tile.name))
-        .accessibilityValue(Text(verbatim: CombinedRoomText.value(tile, appState: appState)))
+        .accessibilityValue(Text(verbatim: CombinedRoomText.value(tile, appState: appState, talking: showsTalking)))
         .accessibilityHint(Text(AppLocalization.string("Opens this group chat.")))
     }
+
+    /// Its bots talking now, as its tile says it.
+    private var talking: Bool { showsTalking && appState.combinedRoomTalking(tile) }
 }
 
 /// The room's group picture, else its members' faces, with its dashboard's
@@ -169,9 +175,9 @@ enum CombinedRoomText {
         }
     }
 
-    /// VoiceOver's value, as this dashboard's rooms say it: on a tile,
-    /// which draws its talking ring, whether it's talking (a row draws
-    /// none); with linked people; its dashboard's name, then the line.
+    /// VoiceOver's value, as this dashboard's rooms say it: whether it's
+    /// talking (`talking`: drawn so, as a tile's ring and a row's line);
+    /// with linked people; its dashboard's name, then the line.
     @MainActor
     static func value(_ tile: CombinedRoomTile, appState: AppState, talking: Bool = false) -> String {
         let linked: Bool
