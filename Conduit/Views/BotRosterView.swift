@@ -2538,20 +2538,10 @@ struct GroupRosterRow: View {
             appState.dismissSidebarDrawer()
             Task { await appState.openGroupRoom(room) }
         } label: {
-            RosterIconRow(
-                title: room.name,
-                subtitle: talking ? BotRoomTalkingText.now : subtitleText,
-                subtitleTint: talking ? Color.conduitAccent : nil
-            ) { size in
+            RosterIconRow(title: room.name, subtitle: subtitleText, talking: talking) { size in
                 GroupRoomIcon(picture: appState.groupRoomPicture(roomID: room.roomID), members: room.members, size: size)
                     .environment(\.groupRoomLooks, appState.homeRoomLooks(roomID: room.roomID))
                     .modifier(RoomTileBadge(systemImage: RoomTileBadge.linked, shown: room.isLinked))
-                    // Ringed in gold while its bots talk, as its tile is.
-                    .overlay {
-                        if talking {
-                            Circle().strokeBorder(Color.conduitAccent.opacity(0.85), lineWidth: 2).padding(-3)
-                        }
-                    }
             }
         }
         .buttonStyle(.plain)
@@ -3106,8 +3096,9 @@ private struct BotModeNoticeRow: View {
 struct RosterIconRow<Icon: View>: View {
     let title: String
     var subtitle: String? = nil
-    /// The subtitle's color when it says something live ("Talking now").
-    var subtitleTint: Color? = nil
+    /// A group chat whose bots talk now: "Talking now" in gold for the
+    /// subtitle and a gold ring on the icon, as its tile on Bots Home.
+    var talking = false
     /// A create action: the title in gold.
     var isAction = false
     /// A marker after the text (Desktop's computer on its mirrored groups).
@@ -3120,16 +3111,26 @@ struct RosterIconRow<Icon: View>: View {
         HStack(spacing: 12) {
             icon(iconSize)
                 .frame(width: iconSize, height: iconSize)
+                .overlay {
+                    if talking {
+                        Circle().strokeBorder(Color.conduitAccent.opacity(0.85), lineWidth: 2).padding(-3)
+                    }
+                }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .scaledFont(.callout.weight(.semibold))
                     .foregroundStyle(isAction ? Color.conduitAccent : Color.primary)
                     .lineLimit(1)
-                if let subtitle {
+                if talking {
+                    Text(BotRoomTalkingText.now)
+                        .scaledFont(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.conduitAccent)
+                        .lineLimit(1)
+                } else if let subtitle {
                     Text(subtitle)
-                        .scaledFont(subtitleTint == nil ? .subheadline : .subheadline.weight(.medium))
-                        .foregroundStyle(subtitleTint ?? Color.primary.opacity(0.58))
+                        .scaledFont(.subheadline)
+                        .foregroundStyle(Color.primary.opacity(0.58))
                         .lineLimit(1)
                 }
             }
