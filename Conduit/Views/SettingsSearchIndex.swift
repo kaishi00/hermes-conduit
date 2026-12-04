@@ -116,6 +116,7 @@ extension SettingsSearch {
         Card(page: .appearance, title: .key("Chat voice button"), within: [], rows: [.key("Tap")]),
         Card(page: .appearance, title: .key("Project chats"), within: [], rows: [.key("Project chats")], choices: [.key("Project chats"): [.key("Off"), .key("Recent"), .key("All")]]),
         Card(page: .appearance, title: .key("Layout", .settings), within: [], rows: [.key("Chat list"), .key("Reopen Chat Windows")], choices: [.key("Chat list"): [.key("Beside chat"), .key("Hidden")]]),
+        Card(page: .appearance, title: .key("Window background", .settings), within: [], rows: [.key("Applies to"), .key("Window background", .settings), .key("Colors for")], choices: [.key("Applies to"): [.key("Everywhere")], .key("Window background", .settings): [.key("Glow"), .key("Picture"), .key("Solid"), .key("Gradient")], .key("Colors for"): [.key("Dark mode"), .key("Light mode")]]),
         Card(page: .notifications, title: .key("This iPhone", .settings), within: [], rows: []),
         Card(page: .notifications, title: .key("Lock Screen", .settings), within: [], rows: []),
         Card(page: .notifications, title: .key("Badge", .settings), within: [], rows: [.key("App icon badge", .settings)]),

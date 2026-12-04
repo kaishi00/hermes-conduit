@@ -211,6 +211,8 @@ extension AppState {
         forgetPulseHome(of: id)
         forgetPulseFoldedBriefs(of: id)
         forgetDashboardLists(dashboardID: id)
+        // Its bots' own window backgrounds and pictures (desktop#1265).
+        ConduitBackgroundStore.shared.forgetDashboard(id)
     }
 
     // MARK: Relay gateways each dashboard's host reported

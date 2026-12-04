@@ -3940,6 +3940,7 @@ private struct AppearanceSettingsDetail: View {
                     .foregroundStyle(.secondary)
                 AccentColorPicker(selection: $accentChoice)
             }
+            WindowBackgroundSettingsSection()
             ConduitSettingsSection(title: AppLocalization.string("Moving background"), symbol: "wind", tint: .conduitAccent) {
                 Toggle("Moving background", isOn: $backdropDrift)
                     .tint(.conduitAccent)

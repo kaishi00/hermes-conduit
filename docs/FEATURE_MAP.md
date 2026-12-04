@@ -11142,6 +11142,47 @@ describes it)
 
 **Checked:** 2026-11-25, #3325 (Moving background switch, off by default on a Mac); 2026-11-21, #2960 (the UI tests', screenshots' and demo videos' launches also keep Passwords AutoFill off, #2958; the drift itself unchanged); 2026-11-08, #1994 (added; the glows move with the timeline, issue 1980; the Tasks root drifts like Chats and Bots, Settings and the iPad chat placeholder hold still; UI tests and screenshots hold it still; on the iPad simulator the drift ran its full cycle and held its phase through an idle pause and resume).
 
+
+## Window background
+
+Settings > Appearance > Window background: what's behind Conduit's screens on
+this device. Glow (the profile's glow color, the look Conduit has always had),
+a picture (with Dim and Blur), a solid or a gradient, each solid and gradient
+with its own pick for dark and for light mode, and a readability check of the
+text on it (Easy to read, Harder to read, Too hard to read, with Use a safer
+shade, Apply anyway, or Dim to a percent that reads). Applies to picks what's
+edited: the bot picked at the top of Settings (the profile in use), which can
+keep its own background, or Everywhere, which every bot without one shows.
+
+**Siblings:** every backdrop (`ConduitBackdrop`: the tab roots, the open chat,
+Settings and its pages, sheets, the copy behind a bar's fade) · the open chat
+(its bot's own: chats, project chats, Bot Chat, a far dashboard's chat on that
+dashboard; a group room shows Everywhere) · a chat in a window of its own on an
+iPad · deleting a bot and removing a dashboard (their picks and pictures go) ·
+Profile glow color (a bot left on Glow keeps its glow) · Backdrop drift (a
+picture, solid or gradient doesn't drift) · Settings search (the card) ·
+Settings captions · model-facing text (none describes it) · the Apple Watch and
+CarPlay (not applicable: their own looks)
+
+**Desktop app:** has it: Settings › Appearance › Window background with Applies to, per bot on each dashboard with Everywhere as the fallback (desktop#1053, desktop#1278, `desktop/src/renderer/src/state/background.ts`).
+
+**Code**
+- `Conduit/Services/ConduitBackground.swift` (ConduitBackground, ConduitBackgroundReadability, ConduitBackgroundOwner, ConduitBackgroundStore, ConduitBackgroundFill), `Conduit/Views/WindowBackgroundSettings.swift` (the Settings section and its preview)
+- Drawn: `Conduit/Theme.swift` (ConduitBackdrop's `appliedBackground`), `Conduit/Views/V2/V2TopBar.swift` (V2Backdrop, the fade's copy), `Conduit/Views/V2/V2ConversationScreen.swift` (the chat's bot, Everywhere in a room), `Conduit/ConduitApp.swift` (the profile in use as the default owner)
+- Forgotten: `Conduit/Services/AppState+BotMode.swift` (deleteBot), `Conduit/Services/AppState+Dashboards.swift` (removeDashboardScopedPresentation)
+- Tests: `ConduitTests/ConduitBackgroundTests.swift`
+
+**Rulings**
+- Built on both apps from XRGC-Digital's desktop request (desktop#1265) and the phone's (issue 3792), so the two work the same way: the same choices, fields, ranges, presets and safe shades (Eric, 2026-12-04).
+- A bot's own background follows the glow's bot: the open chat's, else the profile in use. Bot Chats and chats in their own windows show their bot's; a room has no one bot, so it shows Everywhere (2026-12-04, desktop#1265).
+- Kept on this device, not synced: a picture would have to travel (2026-12-04). Issue 3792 asked for sync; it stays local, as the desktop's always has.
+- A solid or gradient that fails the check is only previewed until the person applies it anyway or picks a safer shade; the pick itself is never changed for them. Text needs 4.5:1; secondary text 3:1, since the system's secondary label reaches only about 3.3:1 on Conduit's own light backdrop (2026-12-04).
+- Each pick's picture is a copy of its own (Give a bot its own background copies the Everywhere one), so Reset, a new picture or deleting the bot removes only that pick's copy.
+
+**Open gaps**
+- None known.
+
+**Checked:** 2026-12-04, #PRNUM (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
 ## Profile names
 
 What Conduit calls a profile, and where it is renamed. A bot is a Hermes

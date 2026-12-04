@@ -183,7 +183,7 @@ struct V2LegacyEdgeBar<Bar: View>: ViewModifier {
             // backdrop goes behind it: the fade shows it, not the window.
             .backgroundPreferenceValue(ConduitBackdropBehindFade.self) { request in
                 if let request {
-                    ConduitBackdrop(drifts: request.drifts, glowTint: request.glowTint)
+                    ConduitBackdrop(drifts: request.drifts, glowTint: request.glowTint, backgroundOwner: request.backgroundOwner, everywhere: request.everywhere)
                 }
             }
     }
@@ -1122,15 +1122,23 @@ struct V2Backdrop: View {
     /// or page is pushed over the root, which draws its own.
     var isTabRoot = false
     /// The profile whose color the glow takes instead of the active one: the
-    /// open chat's, so a Bot Chat glows in its bot's color.
+    /// open chat's, so a Bot Chat glows in its bot's color. Its window
+    /// background follows it (desktop#1265).
     var glowProfile: String?
+    /// The dashboard `glowProfile` is on, when it isn't the active one (a far chat).
+    var glowDashboard: UUID?
+    /// Shows the Everywhere window background: a room has no one bot.
+    var everywhere = false
 
     var body: some View {
         // A capsule tab hidden behind the selected one holds still.
         let covered = isTabRoot && shell.isRootCovered
+        let profile = glowProfile ?? appState.activeProfile
         ConduitBackdrop(
             drifts: drifts && shell.isTabActive && !covered,
-            glowTint: appState.profileGlowTint(glowProfile ?? appState.activeProfile)
+            glowTint: appState.profileGlowTint(profile),
+            backgroundOwner: ConduitBackgroundOwner(dashboard: glowDashboard ?? appState.activeDashboardID, profile: profile),
+            everywhere: everywhere
         )
     }
 }

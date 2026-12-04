@@ -1976,6 +1976,10 @@ extension AppState {
             offlineChatCache.removeKeptAnswers(dashboardID: dashboardID, profile: bot.name)
             forgetBotChatCopy(dashboardID: dashboardID, bot: bot.name)
         }
+        // Its own window background and its picture go too (desktop#1265).
+        if let owner = ConduitBackgroundOwner(dashboard: dashboardID, profile: bot.name) {
+            ConduitBackgroundStore.shared.forget(owner)
+        }
         // And it leaves the roster kept there, its bridge rebuilt or not.
         forgetKeptBot(bot.name, on: rosterOwner)
         // Its chats leave their categories on the dashboard it was deleted on.

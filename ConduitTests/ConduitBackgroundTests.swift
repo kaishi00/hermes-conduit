@@ -1,0 +1,159 @@
+//
+//  ConduitBackgroundTests.swift
+//  Conduit
+//
+//  Settings > Appearance > Window background (issue 3792, desktop#1265):
+//  the readability check, what's kept and how a bad value is read back, and
+//  a bot's own pick falling back to the Everywhere one.
+//
+
+import UIKit
+import XCTest
+@testable import Conduit
+
+/// An extension of an existing class, so the CI test plan gains no class.
+extension ProfileModelDefaultsTests {
+    private func backgroundDefaults() -> UserDefaults {
+        let name = "ConduitBackgroundTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    private func backgroundFolder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("background-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    // MARK: Readability
+
+    func testBackgroundPresetsAndSafeShadesAllRead() {
+        for preset in ConduitBackgroundReadability.presets {
+            XCTAssertTrue(ConduitBackgroundReadability.gradient(preset.dark.0, preset.dark.1, .dark).reads, preset.id)
+            XCTAssertTrue(ConduitBackgroundReadability.gradient(preset.light.0, preset.light.1, .light).reads, preset.id)
+        }
+        for mode in ConduitBackground.Mode.allCases {
+            for shade in ConduitBackgroundReadability.safeShades[mode] ?? [] {
+                XCTAssertTrue(ConduitBackgroundReadability.solid(shade, mode).reads, shade)
+            }
+        }
+        // The defaults read too, so nothing is only previewed until it's changed.
+        XCTAssertTrue(ConduitBackground().readability(.dark)?.reads ?? true)
+    }
+
+    func testBackgroundLevelsAndSaferShade() {
+        // White behind white text is unreadable; a light grey is between.
+        XCTAssertEqual(ConduitBackgroundReadability.solid("#FFFFFF", .dark).level, .red)
+        XCTAssertEqual(ConduitBackgroundReadability.solid("#000000", .dark).level, .ok)
+        let safer = ConduitBackgroundReadability.saferShade("#8899FF", .dark)
+        XCTAssertTrue(ConduitBackgroundReadability.solid(safer, .dark).reads)
+        let pair = ConduitBackgroundReadability.saferGradient("#FFFFFF", "#CCCCCC", .dark)
+        XCTAssertTrue(ConduitBackgroundReadability.gradient(pair.from, pair.to, .dark).reads)
+        XCTAssertEqual(ConduitBackgroundReadability.show(4.46), "4.4")
+    }
+
+    func testBackgroundUnreadablePickIsOnlyPreviewedUntilAppliedAnyway() {
+        var background = ConduitBackground()
+        background.kind = .solid
+        background.setSolid(.dark, "#F0F0F0")
+        XCTAssertFalse(background.isApplied(.dark))
+        background.applyAnyway(.dark)
+        XCTAssertTrue(background.isApplied(.dark))
+        // A change to the color clears it.
+        background.setSolid(.dark, "#EEEEEE")
+        XCTAssertFalse(background.isApplied(.dark))
+        background.applySaferShade(.dark)
+        XCTAssertTrue(background.isApplied(.dark))
+    }
+
+    func testBackgroundPictureDimsUntilItReads() {
+        var picture = ConduitBackground.PicturePick()
+        picture.v = 1
+        picture.bright = "#FFFFFF"
+        picture.dark = "#000000"
+        XCTAssertFalse(ConduitBackgroundReadability.picture(picture, dim: 30, .dark).reads)
+        let dim = ConduitBackgroundReadability.dimToRead(picture, .dark, from: 30)
+        XCTAssertNotNil(dim)
+        XCTAssertTrue(ConduitBackgroundReadability.picture(picture, dim: dim ?? 90, .dark).reads)
+    }
+
+    // MARK: Kept
+
+    func testBackgroundReadsTheDesktopShapeAndHoldsBadValuesToTheirDefaults() throws {
+        let json = """
+        {"kind":"gradient","solid":{"dark":{"color":"nope"}},"gradient":{"light":{"from":"#d7e6ff","to":"#FFE3EC","angle":900,"acceptedLowContrast":true}},"picture":{"dim":5,"blur":100,"v":-3}}
+        """
+        let background = try JSONDecoder().decode(ConduitBackground.self, from: Data(json.utf8))
+        XCTAssertEqual(background.kind, .gradient)
+        XCTAssertEqual(background.solidPick(.dark).color, "#1D2540")
+        XCTAssertEqual(background.gradientPick(.light).from, "#D7E6FF")
+        XCTAssertEqual(background.gradientPick(.light).angle, 360)
+        // It reads, so "Apply anyway" isn't kept.
+        XCTAssertFalse(background.gradientPick(.light).acceptedLowContrast)
+        XCTAssertEqual(background.picture.dim, 30)
+        XCTAssertEqual(background.picture.blur, 40)
+        XCTAssertEqual(background.picture.v, 0)
+        let again = try JSONDecoder().decode(ConduitBackground.self, from: JSONEncoder().encode(background))
+        XCTAssertEqual(again, background)
+    }
+
+    @MainActor
+    func testBackgroundBotFallsBackToEverywhereAndForgetsItsOwn() throws {
+        let defaults = backgroundDefaults()
+        let folder = backgroundFolder()
+        let store = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        let dashboard = UUID()
+        let atlas = try XCTUnwrap(ConduitBackgroundOwner(dashboard: dashboard, profile: "atlas"))
+        let orion = try XCTUnwrap(ConduitBackgroundOwner(dashboard: dashboard, profile: "orion"))
+        var everywhere = ConduitBackground()
+        everywhere.kind = .solid
+        store.saveEverywhere(everywhere)
+        XCTAssertEqual(store.shown(for: atlas).kind, .solid)
+        try store.giveOwn(atlas)
+        var own = try XCTUnwrap(store.own(atlas))
+        own.kind = .gradient
+        store.save(own, for: atlas)
+        XCTAssertEqual(store.shown(for: atlas).kind, .gradient)
+        XCTAssertEqual(store.shown(for: orion).kind, .solid)
+        XCTAssertEqual(store.shown(for: nil).kind, .solid)
+        // The same profile on another dashboard is another bot.
+        XCTAssertEqual(store.shown(for: ConduitBackgroundOwner(dashboard: UUID(), profile: "atlas")).kind, .solid)
+        XCTAssertEqual(store.owners(on: dashboard), ["atlas"])
+        // Read back as kept.
+        let reread = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        XCTAssertEqual(reread.shown(for: atlas).kind, .gradient)
+        store.forget(atlas)
+        XCTAssertNil(store.own(atlas))
+        XCTAssertNil(defaults.data(forKey: ConduitBackgroundStore.botsKey))
+    }
+
+    @MainActor
+    func testBackgroundPictureIsCopiedForABotAndRemovedWithIt() throws {
+        let store = ConduitBackgroundStore(defaults: backgroundDefaults(), folder: backgroundFolder())
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 20, height: 20))
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 20, y: 0, width: 20, height: 20))
+        }
+        let picture = try store.keepPicture(try XCTUnwrap(image.pngData()), name: "Photo")
+        XCTAssertTrue(store.hasPicture(picture.v))
+        XCTAssertEqual(ConduitBackgroundReadability.rgb(picture.bright).red, 1, accuracy: 0.05)
+        XCTAssertEqual(ConduitBackgroundReadability.rgb(picture.dark).red, 0, accuracy: 0.05)
+        var everywhere = ConduitBackground()
+        everywhere.kind = .picture
+        everywhere.picture = picture
+        store.saveEverywhere(everywhere)
+        let atlas = try XCTUnwrap(ConduitBackgroundOwner(dashboard: UUID(), profile: "atlas"))
+        try store.giveOwn(atlas)
+        let copy = try XCTUnwrap(store.own(atlas)).picture.v
+        XCTAssertNotEqual(copy, picture.v)
+        XCTAssertTrue(store.hasPicture(copy))
+        store.forget(atlas)
+        XCTAssertFalse(store.hasPicture(copy))
+        XCTAssertTrue(store.hasPicture(picture.v))
+        // A copy that's gone drops the picture: glow again.
+        store.removePicture(picture.v)
+        store.dropMissingPictures()
+        XCTAssertEqual(store.everywhere.kind, .glow)
+    }
+}

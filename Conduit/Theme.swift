@@ -498,17 +498,37 @@ struct ConduitBackdrop: View {
     @ObservedObject private var interactionIdle = InteractionIdleState.shared
     @State private var motionClock = ConduitBackdropMotionClock()
     @AppStorage(ConduitBackdropMotionPolicy.preferenceKey) private var driftAllowed = ConduitBackdropMotionPolicy.preferenceDefault
+    /// Window background (issue 3792, desktop#1265): a picture, solid or
+    /// gradient in place of the glow, the Everywhere one or a bot's own.
+    @ObservedObject private var backgrounds = ConduitBackgroundStore.shared
+    @Environment(\.conduitBackgroundOwner) private var environmentOwner
     private let drifts: Bool
     /// The warm glow's color. V2 tints it with the active profile's color;
     /// nil keeps the gold accent.
     private let glowTint: Color?
+    /// The bot whose window background this shows, when it isn't the one
+    /// the environment names (the open chat's).
+    private let backgroundOwner: ConduitBackgroundOwner?
+    /// Shows the Everywhere background whoever the environment names (a room).
+    private let everywhere: Bool
 
     /// Pass `drifts: true` only for the app's main surfaces (chat, persistent
     /// sidebar column, sign-in). Sheets and pushed screens keep the still
     /// composition.
-    init(drifts: Bool = false, glowTint: Color? = nil) {
+    init(drifts: Bool = false, glowTint: Color? = nil, backgroundOwner: ConduitBackgroundOwner? = nil, everywhere: Bool = false) {
         self.drifts = drifts
         self.glowTint = glowTint
+        self.backgroundOwner = backgroundOwner
+        self.everywhere = everywhere
+    }
+
+    private var owner: ConduitBackgroundOwner? { everywhere ? nil : backgroundOwner ?? environmentOwner }
+
+    /// The pick drawn in this mode in place of the glow; nil keeps the glow
+    /// (Glow chosen, or a pick that's only previewed until it reads).
+    private var appliedBackground: ConduitBackground? {
+        let pick = backgrounds.shown(for: owner)
+        return pick.kind != .glow && pick.isApplied(colorScheme == .dark ? .dark : .light) ? pick : nil
     }
 
     private var shouldAnimate: Bool {
@@ -528,12 +548,38 @@ struct ConduitBackdrop: View {
             // that content, so the fade shows the backdrop rather than
             // cutting through it (`V2LegacyEdgeBar`).
             .preference(key: ConduitBackdropBehindFade.self,
-                        value: ConduitBackdropBehindFade.Request(drifts: drifts, glowTint: glowTint))
+                        value: ConduitBackdropBehindFade.Request(drifts: drifts, glowTint: glowTint, backgroundOwner: owner, everywhere: owner == nil))
     }
 
     private var backdrop: some View {
         // Only the two drifting circles live inside the timeline; the base
         // colour and bottom shade never change between ticks.
+        ZStack {
+            if let picked = appliedBackground {
+                ConduitBackgroundFill(background: picked, mode: colorScheme == .dark ? .dark : .light, image: backgrounds.image(picked.picture.v))
+            } else {
+                glowBackdrop
+            }
+        }
+        // Flattened into one opaque image, drawn again only when the glow
+        // moves (10 fps at most) or changes color, so nothing scrolling over
+        // it redraws it.
+        .drawingGroup(opaque: true)
+        .animation(.easeInOut(duration: 0.6), value: glowTint)
+        .onChange(of: shouldAnimate && appliedBackground == nil, initial: true) { _, isAnimating in
+            motionClock.setAnimating(isAnimating, at: ProcessInfo.processInfo.systemUptime)
+        }
+        .ignoresSafeArea()
+        // The glows reach well past the backdrop's frame, and clipping only
+        // hides them: still hit-testable, the chat column's took touches
+        // (and accessibility's hit tests) meant for the list beside it on an
+        // iPad. Nothing on a backdrop takes a tap.
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The look Conduit has always had: the base, the profile's drifting glow and the bottom shade.
+    @ViewBuilder private var glowBackdrop: some View {
         ZStack {
             base
             // Light mode: a faint wash of the glow color over the whole
@@ -569,21 +615,6 @@ struct ConduitBackdrop: View {
                 endPoint: .center
             )
         }
-        // Flattened into one opaque image, drawn again only when the glow
-        // moves (10 fps at most) or changes color, so nothing scrolling over
-        // it redraws it.
-        .drawingGroup(opaque: true)
-        .animation(.easeInOut(duration: 0.6), value: glowTint)
-        .onChange(of: shouldAnimate, initial: true) { _, isAnimating in
-            motionClock.setAnimating(isAnimating, at: ProcessInfo.processInfo.systemUptime)
-        }
-        .ignoresSafeArea()
-        // The glows reach well past the backdrop's frame, and clipping only
-        // hides them: still hit-testable, the chat column's took touches
-        // (and accessibility's hit tests) meant for the list beside it on an
-        // iPad. Nothing on a backdrop takes a tap.
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     private var glowColor: Color { glowTint ?? Color.conduitAccent }
@@ -643,6 +674,9 @@ struct ConduitBackdropBehindFade: PreferenceKey {
     struct Request: Equatable {
         let drifts: Bool
         let glowTint: Color?
+        /// The window background the copy draws, so it matches (desktop#1265).
+        let backgroundOwner: ConduitBackgroundOwner?
+        let everywhere: Bool
     }
 
     static var defaultValue: Request? = nil
