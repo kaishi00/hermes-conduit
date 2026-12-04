@@ -680,13 +680,19 @@ final class HermesNativeCalls: NSObject {
         // the reply the call is about: one ping first, and one that doesn't
         // answer closes it, and the chat opens the usual way once the
         // connection is back.
+        // The off-screen check a voice request makes: it waits for the
+        // closed socket to drop, so the wait below is for the reconnect.
         var socketAnswered = true
-        if connected, appState.hermesCallChatIsOpen(target), let client = appState.client,
-           await appState.quietTransportLiveness(client) == false {
-            socketAnswered = false
-            HermesCallTrace.shared.note("Quiet connection didn't answer: reconnecting", since: connectionWait)
-            connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
+        if connected, appState.hermesCallChatIsOpen(target) {
+            await appState.checkQuietTransportOffScreen()
             guard calls[id] != nil, !Task.isCancelled else { return }
+            if !appState.isConnected {
+                socketAnswered = false
+                HermesCallTrace.shared.note("Quiet connection didn't answer", since: connectionWait)
+                connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
+                HermesCallTrace.shared.note(connected ? "Reconnected" : "Not reconnected in time", since: connectionWait)
+                guard calls[id] != nil, !Task.isCancelled else { return }
+            }
         }
         if connected, socketAnswered, appState.hermesCallChatIsOpen(target) {
             HermesCallTrace.shared.note("Call's chat already open: no reopen", since: connectionWait)
