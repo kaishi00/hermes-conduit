@@ -2718,6 +2718,147 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         box.client.disconnect()
     }
 
+    /// Hermes answered the open with a runtime id, which is the open chat's
+    /// id from then on, and it keeps no history under that id: the return's
+    /// newest-rows read asks by the stored id the chat's history was read
+    /// with when it opened, so a chat with nothing new stays as it is and
+    /// isn't opened again.
+    func testForegroundFreshnessReadsTheTailByTheStoredIDTheHistoryOpenedWith() async {
+        let active = session("stored-a")
+        var resumeCount = 0
+        var transcriptReadIDs: [String] = []
+        let page: [String: Any] = [
+            "session_id": "stored-a",
+            "messages": [
+                ["id": "100", "role": "user", "content": "Earlier question", "timestamp": "1"],
+                ["id": "101", "role": "assistant", "content": "Earlier answer", "timestamp": "2"]
+            ],
+            "pagination": ["limit": 120, "offset": 0, "order": "latest", "returned": 2]
+        ]
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                loadCatalog: { _, _ in [active] },
+                openSession: { _, _, _ in
+                    resumeCount += 1
+                    return SessionResumeResult(
+                        sessionId: "runtime-a",
+                        messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                    )
+                },
+                persistedTranscript: { sessionID, _, _ in
+                    transcriptReadIDs.append(sessionID)
+                    guard sessionID == "stored-a" else {
+                        return .failed(DashboardTicketBridgeError.http(status: 404, detail: "no such session"))
+                    }
+                    return .payload(page)
+                },
+                refreshContext: { _, _ in },
+                verifyTransportHealth: { _ in },
+                probeActiveSessions: { _ in
+                    [LiveSessionStatus(
+                        runtimeSessionId: "runtime-a",
+                        storedSessionId: "stored-a",
+                        status: "idle"
+                    )]
+                }
+            )
+        )
+        let box = await installConnectedClient(into: harness)
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        let opened = await harness.appState.openSession(active.id)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(harness.appState.activeSessionId, "runtime-a")
+        let resumesBeforeForeground = resumeCount
+        let readsBeforeForeground = transcriptReadIDs.count
+
+        harness.appState.handleScenePhase(.background)
+        await runSceneActivation(harness)
+
+        XCTAssertEqual(
+            Array(transcriptReadIDs.dropFirst(readsBeforeForeground)), ["stored-a"],
+            "one newest-rows read, by the stored id"
+        )
+        XCTAssertEqual(resumeCount, resumesBeforeForeground, "nothing new: the chat isn't opened again")
+        XCTAssertEqual(harness.appState.messages.map(\.id), ["100", "101"])
+        XCTAssertEqual(harness.appState.turnState, .idle)
+        box.client.disconnect()
+    }
+
+    /// A newest page that names no chat id was still read by the stored id.
+    /// The rows it adds leave the window holding that id, so the return
+    /// after it reads by the stored id too instead of by the runtime one,
+    /// which has no history.
+    func testForegroundFreshnessKeepsTheStoredIDAfterAPageThatNamesNoneAddsRows() async {
+        let active = session("stored-a")
+        var resumeCount = 0
+        var transcriptReadIDs: [String] = []
+        var rows: [[String: Any]] = [
+            ["id": "100", "role": "user", "content": "Earlier question", "timestamp": "1"],
+            ["id": "101", "role": "assistant", "content": "Earlier answer", "timestamp": "2"]
+        ]
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                loadCatalog: { _, _ in [active] },
+                openSession: { _, _, _ in
+                    resumeCount += 1
+                    return SessionResumeResult(
+                        sessionId: "runtime-a",
+                        messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                    )
+                },
+                persistedTranscript: { sessionID, _, _ in
+                    transcriptReadIDs.append(sessionID)
+                    guard sessionID == "stored-a" else {
+                        return .failed(DashboardTicketBridgeError.http(status: 404, detail: "no such session"))
+                    }
+                    return .payload([
+                        "messages": rows,
+                        "pagination": ["limit": 120, "offset": 0, "order": "latest", "returned": rows.count]
+                    ])
+                },
+                refreshContext: { _, _ in },
+                verifyTransportHealth: { _ in },
+                probeActiveSessions: { _ in
+                    [LiveSessionStatus(
+                        runtimeSessionId: "runtime-a",
+                        storedSessionId: "stored-a",
+                        status: "idle"
+                    )]
+                }
+            )
+        )
+        let box = await installConnectedClient(into: harness)
+        harness.appState.sessions = [active]
+        harness.appState.activeSessionId = active.id
+        let opened = await harness.appState.openSession(active.id)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(harness.appState.activeSessionId, "runtime-a")
+        let resumesBeforeForeground = resumeCount
+
+        rows += [
+            ["id": "102", "role": "user", "content": "Asked elsewhere", "timestamp": "3"],
+            ["id": "103", "role": "assistant", "content": "Answered elsewhere", "timestamp": "4"]
+        ]
+        harness.appState.handleScenePhase(.background)
+        await runSceneActivation(harness)
+        XCTAssertEqual(harness.appState.messages.map(\.id), ["100", "101", "102", "103"])
+        let readsBeforeSecondReturn = transcriptReadIDs.count
+
+        harness.appState.handleScenePhase(.background)
+        await runSceneActivation(harness)
+
+        XCTAssertEqual(
+            Array(transcriptReadIDs.dropFirst(readsBeforeSecondReturn)), ["stored-a"],
+            "the return after the added rows still reads by the stored id"
+        )
+        XCTAssertEqual(resumeCount, resumesBeforeForeground, "the chat isn't opened again")
+        XCTAssertEqual(harness.appState.messages.map(\.id), ["100", "101", "102", "103"])
+        box.client.disconnect()
+    }
+
     /// A transiently failed bounded tail read must not claim currency, must
     /// not escalate to a full-transcript read, and must not loop: the
     /// authoritative liveness adopts while the stale marker is RETAINED so

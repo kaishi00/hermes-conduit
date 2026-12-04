@@ -1063,15 +1063,6 @@ extension AppState {
         }
         do {
             let rows = try read.rows.get()
-            // In the timeline: a chat Hermes no longer runs is opened
-            // again, one it still runs is only checked.
-            defer {
-                let acceptedIDs = acceptedIdentitySessionIDs(forRequested: requestedSessionID)
-                let row = rows.first {
-                    acceptedIDs.contains($0.runtimeSessionId) || acceptedIDs.contains($0.storedSessionId)
-                }
-                noteConnectionStep("Running chats, \(rows.count) rows: this chat \(row?.status ?? "not among them")")
-            }
             // Currency fence: rows observed before a SERVER change must not
             // repopulate the index scope that change cleared. The fence is
             // the committed server identity — the exact boundary
@@ -1080,15 +1071,18 @@ extension AppState {
             // while a real server switch discards its in-flight rows.
             guard read.profile == activeProfile,
                   defaults.string(forKey: Self.chatResumeServerIdentityKey) == read.serverIdentity else {
+                noteConnectionStep("Running chats set aside: the connection changed meanwhile")
                 return .unavailable("Probe superseded by connection change")
             }
             recordActiveListEvidence(rows, profile: read.profile)
             let acceptedIDs = acceptedIdentitySessionIDs(forRequested: requestedSessionID)
-            if let row = rows.first(where: {
+            // In the timeline: a chat Hermes no longer runs is opened
+            // again, one it still runs is only checked.
+            let row = rows.first {
                 acceptedIDs.contains($0.runtimeSessionId) || acceptedIDs.contains($0.storedSessionId)
-            }) {
-                return .live(row)
             }
+            noteConnectionStep("Running chats, \(rows.count) rows: this chat \(row?.status ?? "not among them")")
+            if let row { return .live(row) }
             return .absent
         } catch {
             noteConnectionStep("Running chats", error: error)

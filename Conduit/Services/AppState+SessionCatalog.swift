@@ -234,6 +234,7 @@ extension AppState {
                     // 2293). It answers with those newer rows instead (a
                     // chat sync still picks its chat from them).
                     if sessionCatalogCache.hasNewerCommit(than: commitOrder, forKey: cacheKey) {
+                        noteConnectionStep("Chat list: a newer read's rows stand")
                         return ProfileCatalogLoad(
                             sessions: sessionCatalogCache.sessions(forKey: cacheKey).filter {
                                 sessionBelongsToProfile($0, profile: profile)
@@ -466,16 +467,35 @@ extension AppState {
                     || (total.map { offset + batch.count < $0 } ?? false)
                     || batch.count == 200
             )
+            // In the timeline: a whole read that can't say it reached the
+            // end is read whole again on the next return, so what the last
+            // page said is kept with it.
+            func noteEndNotConfirmed() {
+                guard maximumPages > 1 else { return }
+                let said = [
+                    total.map { "total \($0)" },
+                    explicitHasMore.map { "has_more \($0)" },
+                    nextOffset.map { "next_offset \($0)" }
+                ].compactMap { $0 }.joined(separator: ", ")
+                noteConnectionStep(
+                    "Chat list's end not confirmed: page \(page + 1) had \(batch.count) rows at \(offset)"
+                        + (said.isEmpty ? ", and named no end" : " (\(said))")
+                )
+            }
             if batch.isEmpty {
                 // An empty page after a non-empty prefix is not proof that
                 // the full catalog was read. Preserve older rows and retry a
                 // complete load later instead of evicting the cached suffix.
+                noteEndNotConfirmed()
                 break
             }
             if !hasMore {
                 isAuthoritative = hasExplicitTerminalSignal && !normalizedBatch.isEmpty
+                if !isAuthoritative { noteEndNotConfirmed() }
                 break
             }
+            // The last page allowed, with more still to come.
+            if page == maximumPages - 1 { noteEndNotConfirmed() }
         }
 
         // A failed read keeps the call rows the list showed before, so the
