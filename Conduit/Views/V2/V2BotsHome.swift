@@ -2366,7 +2366,7 @@ struct BotZoomSource: ViewModifier {
                             source.clipShape(RoundedRectangle(
                                 cornerRadius: min(proxy.size.width, proxy.size.height)
                                     * (round ? 0.5 : BotFaceShape.cornerRatio),
-                                style: .continuous))
+                                style: round ? .circular : .continuous))
                         }
                 }
             }
