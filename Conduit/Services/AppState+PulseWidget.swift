@@ -183,11 +183,11 @@ extension AppState {
         if pulseShownDashboardID != nil { pulseShownDashboardID = nil }
         // Which cards take Do it depends on what the plugin serves.
         if notifierPlugin.state == .unknown { await refreshNotifierPluginStatus() }
-        guard showsPulseScreen, activeDashboardID == dashboardID else { throw PulseWidgetDoItSkip.nothingToDo }
+        guard showsPulseScreen, widgetDoItStillOn(dashboardID) else { throw PulseWidgetDoItSkip.nothingToDo }
         let client = pulseClient
         let page = try await client.feed(proposals: notifierPlugin.reports(PulseClient.proposalsCapability),
                                         looks: notifierPlugin.reports(PulseClient.looksCapability))
-        guard activeDashboardID == dashboardID else { throw PulseWidgetDoItSkip.nothingToDo }
+        guard widgetDoItStillOn(dashboardID) else { throw PulseWidgetDoItSkip.nothingToDo }
         // Pulse's chat and profile as the host names them now, which a card
         // from no chat goes to.
         applyPulseFeed(page)
@@ -200,7 +200,7 @@ extension AppState {
         if !pulseDoItOpensOwnChat(card), activeDashboardID.flatMap({ pulseDoItBots[$0.uuidString] }) != nil,
            pulseDoItBot == nil, !pulseDoItBotRosterRead {
             await refreshBotRoster()
-            guard activeDashboardID == dashboardID else { throw PulseWidgetDoItSkip.nothingToDo }
+            guard widgetDoItStillOn(dashboardID) else { throw PulseWidgetDoItSkip.nothingToDo }
             // A list that couldn't be read can't say the bot is gone: never a
             // new chat in its place.
             if pulseDoItBotUnconfirmed != nil { throw ShortcutSendError.chatUnconfirmed }
@@ -211,6 +211,14 @@ extension AppState {
         if canMarkPulseCardDone(card), notifierPlugin.reports(PulseClient.actedCapability) {
             try? await client.acted(card: card.id, chat: opened.chat, newChat: opened.newChat)
         }
+    }
+
+    /// Still the dashboard the widget's card is from, with its own Pulse
+    /// shown: another dashboard's Pulse opened in place while Do it waits
+    /// would have the routing (Pulse's chat, the card's chat) read that
+    /// dashboard's runtime, so the step stops instead.
+    private func widgetDoItStillOn(_ dashboardID: UUID) -> Bool {
+        activeDashboardID == dashboardID && pulseRuntime == nil
     }
 
     /// Do it from the widget: the card's message goes to the chat it came
