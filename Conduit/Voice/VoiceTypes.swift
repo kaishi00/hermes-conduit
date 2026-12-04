@@ -137,6 +137,9 @@ struct VoiceProfilePreferences: Codable, Equatable {
     /// Gemini Live's prebuilt voice ("Kore", "Puck"…). Nil is Gemini's
     /// default voice.
     var geminiLiveVoice: String? = nil
+    /// How much Gemini 4 Live thinks before it answers. Nil is the
+    /// default (`GeminiLiveThinking.standard`).
+    var geminiLiveThinking: GeminiLiveThinking? = nil
     /// Whether Gemini Live gets the Hermes host's memory. Nil is off.
     var geminiLiveMemory: Bool? = nil
     /// Whether Gemini Live speaks as the profile's SOUL.md persona. Nil is off.
@@ -280,6 +283,7 @@ struct VoiceProfilePreferences: Codable, Equatable {
         // than failing the whole blob.
         geminiLiveSearch = (try? container.decodeIfPresent(GeminiLiveSearchMode.self, forKey: .geminiLiveSearch)) ?? nil
         geminiLiveVoice = (try? container.decodeIfPresent(String.self, forKey: .geminiLiveVoice)) ?? nil
+        geminiLiveThinking = (try? container.decodeIfPresent(GeminiLiveThinking.self, forKey: .geminiLiveThinking)) ?? nil
         geminiLiveMemory = (try? container.decodeIfPresent(Bool.self, forKey: .geminiLiveMemory)) ?? nil
         geminiLivePersonality = (try? container.decodeIfPresent(Bool.self, forKey: .geminiLivePersonality)) ?? nil
         qwenLiveEnabled = try container.decodeIfPresent(Bool.self, forKey: .qwenLiveEnabled) ?? false
@@ -960,4 +964,25 @@ protocol VoiceGatewayService: AnyObject {
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
         onEncodedAudio: @escaping @MainActor (Data) throws -> Void
     ) async throws -> VoiceSpeechStream
+}
+
+/// Gemini Live's Thinking setting. Without thinking Gemini 4 Live answers
+/// most requests itself instead of handing them to Hermes (notifier issue
+/// 1292: 25% of turns delegated against GPT-Live's 42%), so calls think
+/// at High by default, the level Google's tool-use score comes from (Eric,
+/// 2026-12-03). Off is its fast mode.
+enum GeminiLiveThinking: String, Codable, CaseIterable, Sendable {
+    case off, low, medium, high
+
+    static let standard: GeminiLiveThinking = .high
+
+    /// What the call's setup asks for; nil is no thinking level.
+    var level: GeminiLiveProtocol.ThinkingLevel? {
+        switch self {
+        case .off: return nil
+        case .low: return .low
+        case .medium: return .medium
+        case .high: return .high
+        }
+    }
 }

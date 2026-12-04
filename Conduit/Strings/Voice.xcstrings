@@ -52526,6 +52526,88 @@
           }
         }
       }
+    },
+    "Lets Gemini think before it answers, so it hands more of your requests to Hermes and does better at tasks with several steps. Higher levels think longer, so replies take a little longer to start. Off answers fastest. Applies to the next conversation." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lässt Gemini vor der Antwort nachdenken, sodass es mehr deiner Anfragen an Hermes weitergibt und Aufgaben mit mehreren Schritten besser löst. Höhere Stufen denken länger, daher beginnen Antworten etwas später. Aus antwortet am schnellsten. Gilt ab dem nächsten Gespräch."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deja que Gemini piense antes de responder, para que pase más de tus peticiones a Hermes y resuelva mejor las tareas de varios pasos. Los niveles más altos piensan más tiempo, así que las respuestas tardan un poco más en empezar. Desactivado responde más rápido. Se aplica a la próxima conversación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laisse Gemini réfléchir avant de répondre : il confie davantage de vos demandes à Hermes et gère mieux les tâches en plusieurs étapes. Les niveaux plus élevés réfléchissent plus longtemps, donc les réponses commencent un peu plus tard. Désactivé répond le plus vite. S’applique à la prochaine conversation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membiarkan Gemini berpikir sebelum menjawab, sehingga lebih banyak permintaan Anda diteruskan ke Hermes dan tugas dengan beberapa langkah ditangani lebih baik. Tingkat yang lebih tinggi berpikir lebih lama, jadi balasan sedikit lebih lambat dimulai. Mati menjawab paling cepat. Berlaku untuk percakapan berikutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lascia che Gemini rifletta prima di rispondere, così passa a Hermes più richieste e gestisce meglio le attività in più passaggi. I livelli più alti riflettono più a lungo, quindi le risposte iniziano un po’ più tardi. Disattivato risponde più in fretta. Si applica alla prossima conversazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答の前に Gemini に考えさせます。より多くのリクエストを Hermes に任せ、複数の手順がある作業をうまくこなせるようになります。レベルが高いほど長く考えるため、返答が始まるまで少し時間がかかります。オフが最も速く応答します。次の会話から適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답하기 전에 Gemini가 생각하게 해서 더 많은 요청을 Hermes에 넘기고 여러 단계가 있는 작업을 더 잘 처리합니다. 수준이 높을수록 더 오래 생각하므로 답변이 조금 늦게 시작됩니다. 끔이 가장 빠르게 답합니다. 다음 대화부터 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozwala Gemini pomyśleć przed odpowiedzią, dzięki czemu przekazuje więcej Twoich próśb do Hermesa i lepiej radzi sobie z zadaniami wieloetapowymi. Wyższe poziomy myślą dłużej, więc odpowiedzi zaczynają się nieco później. Wyłączone odpowiada najszybciej. Obowiązuje od następnej rozmowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deixa o Gemini pensar antes de responder, para que ele passe mais pedidos ao Hermes e lide melhor com tarefas de várias etapas. Níveis mais altos pensam por mais tempo, então as respostas demoram um pouco mais para começar. Desativado responde mais rápido. Vale para a próxima conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позволяет Gemini подумать перед ответом: так он передаёт Hermes больше ваших запросов и лучше справляется с задачами из нескольких шагов. На высоких уровнях он думает дольше, поэтому ответ начинается чуть позже. «Выкл.» отвечает быстрее всего. Действует со следующего разговора."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini’nin yanıt vermeden önce düşünmesini sağlar; böylece isteklerinizin daha fazlasını Hermes’e iletir ve birden çok adımlı görevlerde daha iyi olur. Yüksek seviyeler daha uzun düşünür, bu yüzden yanıtlar biraz daha geç başlar. Kapalı en hızlı yanıt verir. Sonraki konuşmadan itibaren geçerlidir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让 Gemini 在回答前先思考，从而把更多请求交给 Hermes，并更好地完成多步骤任务。级别越高思考越久，回复开始得会稍慢一些。关闭时回答最快。从下一次对话开始生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓 Gemini 在回答前先思考，從而把更多請求交給 Hermes，並更好地完成多步驟任務。級別越高思考越久，回覆開始得會稍慢一些。關閉時回答最快。從下一次對話開始生效。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

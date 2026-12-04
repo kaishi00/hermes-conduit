@@ -2330,6 +2330,47 @@ cards, read from the bot's profile, see Pictures in messages)
 
 **Checked:** 2026-11-18, #2730 (a file card's long-press: Open and Save to Files, issue 1809; a call's on-screen sheet draws the same card, so it has it too; the Watch and CarPlay draw no file cards; README); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #1991 (a seeded chat turn clipped to 1,200 characters names its files after the cut); 2026-11-08, #1989 (the chat's turns a chat call is seeded with name their files, issue 1983); 2026-11-07, #1914 (a group room's bot messages draw their tags as files too, read from the bot's profile; voices unchanged, rooms have none); 2026-11-06, #1884 (a Markdown file card opens the Markdown reader, as Artifacts does since #1879); 2026-11-01, #1631 (an answer to a question this socket never saw passes the call's chat and profile, for the gateway's own listener; see Two Hermes servers); 2026-10-30, #1524 (Hermes Desktop's directives are read alongside, with their own entry, Cards made for Hermes Desktop); 2026-10-28, #1434, carried in #1449.
 
+## Gemini Live's model
+
+Which Google model a Gemini Live call runs on, from the phone, the Watch,
+CarPlay or the computer (the notifier names it in every token it mints),
+and how much it thinks before it answers (Settings' Thinking).
+
+**Siblings:** the notifier's Gemini Live token and status routes (the model
+they name; done) · phone calls and CarPlay (the token's model and the
+Thinking setting, done) · Watch direct calls (the token's model, and the
+phone's Thinking through the Watch wire, done) · Conduit for desktop (done)
+· Qwen direct voice (not needed: its own model, no thinking level) · the
+settings Hermes reads and changes (`voice.gemini.thinking`, done) ·
+Settings search (Thinking's row on the desktop, done; the phone's index
+reads it from the card) · text: the notifier's README and changelog, the
+Thinking caption, the Settings status line naming the model ("Available
+(model)"), docs/VOICE_SETTINGS.md (done)
+
+**Desktop app:** has it: the host's model, else Gemini 4 Live, and Settings > Voice > Gemini Live's Thinking (`desktop/src/renderer/src/state/geminiLive.ts`: DEFAULT_MODEL, geminiThinkingChoice, withoutScheduling; `desktop/src/renderer/src/components/GeminiLiveCall.tsx`: thinks, working; `desktop/src/renderer/src/components/VoiceModeSettings.tsx`).
+
+**Code**
+- Notifier: `notifier/dashboard/api/gemini_qwen_live.py` (DEFAULT_MODEL, MODEL_ENV_VAR, resolve_model, token_request_body); tests: `notifier/tests/test_gemini_live.py`
+- Setup and events: `Shared/GeminiLive/GeminiLiveProtocol.swift` (model, ThinkingLevel, setupMessage, ServerEvent.replyPaused and interactionIdle, decode)
+- Session: `Shared/GeminiLive/GeminiLiveSession.swift` (thinking, connectionThinks, withoutSchedulingIfThinking, handle: a turnComplete while IN_PROGRESS becomes replyPaused, IDLE ends the turn)
+- Phone and CarPlay: `Conduit/Voice/VoiceTypes.swift` (GeminiLiveThinking, standard), `Conduit/Services/AppState+GeminiQwenLive.swift` (geminiLiveThinking, setGeminiLiveThinking, makeDirectLiveController: thinking and bridge.holdsJobCalls), `Conduit/Voice/GeminiLive/GeminiLiveConversationController.swift` (modelWorking, replyPaused, isConversationIdle), `Conduit/Voice/GeminiLive/GeminiLiveToolBridge.swift` (holdsJobCalls)
+- Settings: `Conduit/Views/GeminiLiveViews.swift` (GeminiLiveSettingsModel.thinking, the Thinking picker), `Conduit/Views/AuxiliaryViews.swift`; what Hermes reads: `Conduit/Services/AppState+AgentSettings.swift` (voice.gemini.thinking)
+- Watch: `Conduit/Services/AppState+WatchCalls.swift` (WatchDirectPlan.thinking), `Conduit/Watch/WatchDirectBroker.swift`, `Shared/WatchVoice/WatchVoiceWire.swift` (DirectSession.thinking), `ConduitWatch/WatchDirectCallModel.swift` (modelWorking, isQuiet); token fallback in `Shared/WatchVoice/WatchDirectWire.swift`
+- Tests: `ConduitTests/GeminiLiveVoiceTests.swift` (testGeminiLiveThinkingSetupAsksForTheLevelAndMakesEveryCallNonBlocking, testGeminiLiveThinkingSessionPausesTheReplyUntilTheModelIsIdle, testGeminiThinkingPausedReplyHoldsUpdatesUntilTheTurnEnds)
+
+**Rulings**
+- Gemini 4 Live (`gemini-4-live`) by default: Google made it the successor to Gemini 3.8 Live and 3.8 Live Extended Thinking (2026-12-02), at the same price and over three times faster to first audio. A host's CONDUIT_GEMINI_LIVE_MODEL still wins (notifier issue 1292, Dr-Amp).
+- The host picks the model and the token locks it (fieldMask `model`); the apps' own constant is only for a token that names none.
+- Thinking is High by default, with Off, Low and Medium in Settings: without thinking Gemini 4 Live answers most requests itself instead of handing them to Hermes (the issue's calls: 25% of turns to Hermes against GPT-Live's 42%), and a default should be the one most likely to work, even a little slower (Eric, 2026-12-03, decision card and "people complain more when stuff doesn't work like it should"). The default is stored as no choice, so a later default reaches everyone who didn't pick.
+- Thinking goes only to a model that takes it (Gemini 4 Live and later): a host that names an older model with `CONDUIT_GEMINI_LIVE_MODEL` gets its fast mode. While the model works, queued updates, a goodbye and the Watch's stall prompt wait for it, at most 45 s, so a session that froze mid-work doesn't hold the call.
+- With a thinking level every function is NON_BLOCKING and tool answers go without scheduling, as Google requires. A turnComplete while interactionStatus is IN_PROGRESS (a "let me check" filler) closes what the model said but not its turn: job news and other queued updates wait for IDLE, so nothing cuts its background work off; a new connection starts idle. On the phone start_job is then answered once the job runs, its outcome following as an update (as on Grok and the Watch), since a held call would keep the model working and its held outcome would wait for an idle that never comes.
+
+**Open gaps**
+- Not device-tested on gemini-4-live yet: a call with jobs, thinking's fillers and IDLE, the Watch, a resumed session, and how much later a High reply starts.
+- Thinking on the desktop is per computer (localStorage), the phone's per profile; neither syncs to the other.
+
+**Checked:** 2026-12-03, #3835 (added: Gemini 4 Live by default, and Thinking, High by default, on the phone, Watch, CarPlay and desktop; notifier issue 1292).
+
 ## Qwen direct voice
 
 A live call on Alibaba Cloud's Qwen realtime model, from the phone or the

@@ -82,6 +82,22 @@ extension AppState {
             write: { self.setGeminiLiveVoice($0 == "default" ? nil : $0) }
         ))
         catalog.append(choiceDescriptor(
+            key: "voice.gemini.thinking", section: "Gemini Live", title: "Gemini Live thinking",
+            description: "How much Gemini Live thinks before it answers: off (fastest), low, medium or high (the default). Thinking makes it hand more requests to Hermes and handle multi-step tasks better; higher levels start each reply later.",
+            tier: .small, displayTitle: { AppLocalization.string("Gemini Live thinking") },
+            choices: [(value: "off", title: "Off"), (value: "low", title: "Low"), (value: "medium", title: "Medium"), (value: "high", title: "High")],
+            display: { value in
+                switch value {
+                case "low": return AppLocalization.string("Low")
+                case "medium": return AppLocalization.string("Medium")
+                case "high": return AppLocalization.string("High")
+                default: return AppLocalization.string("Off")
+                }
+            },
+            read: { self.geminiLiveThinking.rawValue },
+            write: { self.setGeminiLiveThinking(GeminiLiveThinking(rawValue: $0) ?? .standard) }
+        ))
+        catalog.append(choiceDescriptor(
             key: "voice.gemini.search", section: "Gemini Live", title: "Gemini Live lookups",
             description: "Where Gemini Live searches for quick facts: automatic (Hermes' web search when the host has one, else Google), hermes, google, or off.",
             tier: .ask, displayTitle: { AppLocalization.string("Gemini Live lookups") },
