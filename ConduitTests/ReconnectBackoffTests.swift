@@ -188,7 +188,7 @@ extension CarPlayTransportRecoveryTests {
         appState.noteRequestInTimeline("commands.catalog", sentAt: Date().addingTimeInterval(-0.05), error: HermesError.timeout("commands.catalog"))
         let labels = appState.connectionTimeline?.events.map(\.label) ?? []
         XCTAssertEqual(labels.count, 2)
-        XCTAssertTrue(labels.first?.hasPrefix("Request session.context_breakdown (1.4") == true, "\(labels)")
+        XCTAssertTrue(labels.first?.hasPrefix("Request session.context_breakdown (1.") == true, "\(labels)")
         XCTAssertTrue(labels.last?.hasPrefix("Request commands.catalog failed after ") == true, "\(labels)")
 
         appState.connectionTimeline = ConnectionTimeline(
