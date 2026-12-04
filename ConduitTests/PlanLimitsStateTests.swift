@@ -22,7 +22,7 @@ final class PlanLimitsStateTests: XCTestCase {
     func testTheRingAndTheSheetShowOnlyTheReadForTheChatsDashboardAndProfile() {
         let appState = makeAppState()
         appState.updateChatRuntimeState { $0.provider = "anthropic" }
-        appState.planLimits = PlanLimitsRead(dashboardID: appState.activeDashboardID, profile: appState.activeProfile, quotas: quotas, askedAt: Date())
+        appState.planLimits = [PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile): PlanLimitsRead(quotas: quotas, askedAt: Date())]
 
         XCTAssertEqual(appState.planLimitsOnScreen.inUse?.slug, "anthropic")
         XCTAssertEqual(appState.planLimitsOnScreen.others.map(\.slug), ["openai-codex"])
@@ -31,13 +31,13 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertEqual(ComposerInputs(appState).planAlert, appState.planAlertOnScreen, "the composer redraws when the dot changes")
 
         // Another profile's read never shows under this one.
-        appState.planLimits = PlanLimitsRead(dashboardID: appState.activeDashboardID, profile: appState.activeProfile + "-other", quotas: quotas, askedAt: Date())
+        appState.planLimits = [PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile + "-other"): PlanLimitsRead(quotas: quotas, askedAt: Date())]
         XCTAssertNil(appState.planLimitsOnScreen.inUse)
         XCTAssertTrue(appState.planLimitsOnScreen.others.isEmpty)
         XCTAssertNil(appState.planAlertOnScreen)
 
         // Nor another dashboard's.
-        appState.planLimits = PlanLimitsRead(dashboardID: UUID(), profile: appState.activeProfile, quotas: quotas, askedAt: Date())
+        appState.planLimits = [PlanLimitsOwner(dashboardID: UUID(), profile: appState.activeProfile): PlanLimitsRead(quotas: quotas, askedAt: Date())]
         XCTAssertNil(appState.planAlertOnScreen)
     }
 
@@ -49,6 +49,28 @@ final class PlanLimitsStateTests: XCTestCase {
 
         appState.notePlanLimitsAnswer([], dashboardID: appState.activeDashboardID, profile: appState.activeProfile + "-other")
         XCTAssertEqual(appState.planLimitsOnScreen.inUse?.slug, "anthropic", "a read that lands after a profile switch is dropped")
+    }
+
+    func testAChatOpenedInPlaceShowsItsOwnDashboardsReadAndKeepsItBesideTheOneOnScreen() {
+        let appState = makeAppState()
+        let onScreen = PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)
+        let far = PlanLimitsOwner(dashboardID: UUID(), profile: "work")
+        appState.planLimits = [onScreen: PlanLimitsRead(quotas: quotas, askedAt: Date())]
+        appState.farChat = FarChatOwner(dashboardID: far.dashboardID!, profile: far.profile)
+
+        XCTAssertEqual(appState.planLimitsOwnerOnScreen, far)
+        XCTAssertTrue(appState.planLimitsOnScreen.others.isEmpty, "the dashboard on screen's quota never shows over the far chat's")
+
+        appState.planLimits[far] = PlanLimitsRead(quotas: Array(quotas.prefix(1)), askedAt: Date())
+        XCTAssertEqual(appState.planLimitsOnScreen.others.map(\.slug), ["openai-codex"])
+
+        // A Settings > Usage read on screen lands beside it, not over it.
+        appState.notePlanLimitsAnswer([], dashboardID: onScreen.dashboardID, profile: onScreen.profile)
+        XCTAssertEqual(appState.planLimitsOnScreen.others.map(\.slug), ["openai-codex"])
+
+        appState.farChat = nil
+        XCTAssertEqual(appState.planLimitsOwnerOnScreen, onScreen)
+        XCTAssertTrue(appState.planLimitsOnScreen.others.isEmpty)
     }
 
     func testTheSheetReadsSoonerThanTheRing() {

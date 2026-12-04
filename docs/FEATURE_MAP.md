@@ -3181,7 +3181,7 @@ README.md
 **Open gaps**
 - Not tried on a device: the read with Conduit not running, a token that expires, the medium size with long window names.
 
-**Checked:** 2026-11-20, #2928 (issue 2902: a retry failing with a 502 or 404 keeps the last read, tested; renewed twice with nothing read yet is recorded; the Pulse widget's retry); 2026-11-20, #2898 (a renewed sign-in read once more; #2892 added the entry: issue 2796)
+**Checked:** 2026-12-04, #3860 (the shared quota helpers gain ProviderQuota.planLimits and the summary's alert, and loadProviderQuotas tells Plan limits beside the chat its answer; the widget's read and drawing unchanged); 2026-11-20, #2928 (issue 2902: a retry failing with a 502 or 404 keeps the last read, tested; renewed twice with nothing read yet is recorded; the Pulse widget's retry); 2026-11-20, #2898 (a renewed sign-in read once more; #2892 added the entry: issue 2796)
 
 ## Artifacts
 
@@ -5146,10 +5146,10 @@ Hermes serves `model.options`) · README.md's context meter line (done)
 **Desktop app:** has it (a chat there is always the dashboard on screen's, so it has no far-chat case): Plan limits in the Context panel, the ring's dot and its tooltip, All usage to Settings > Usage, reading the same kept `model.options` answer as Settings > Usage (desktop#1207; `desktop/src/renderer/src/components/ContextPanel.tsx`, `desktop/src/renderer/src/components/Composer.tsx`).
 
 **Code**
-- State: `Conduit/Services/AppState+PlanLimits.swift` (PlanLimitsRead, planLimitsOnScreen and the chat's owner it's fenced to, planAlertOnScreen, refreshPlanLimits on the chat's own runtime and its two paces, notePlanLimitsAnswer, PlanLimitsReadKey), `Conduit/Services/AppState.swift` (planLimits), `Conduit/Services/AppState+Usage.swift` (loadProviderQuotas hands its answer on)
+- State: `Conduit/Services/AppState+PlanLimits.swift` (PlanLimitsOwner and PlanLimitsRead, a read kept per dashboard and profile, planLimitsOnScreen and the chat's owner it's fenced to, planAlertOnScreen, refreshPlanLimits on the chat's own runtime and its two paces, notePlanLimitsAnswer, PlanLimitsReadKey), `Conduit/Services/AppState.swift` (planLimits), `Conduit/Services/AppState+Usage.swift` (loadProviderQuotas hands its answer on)
 - Quota: `Shared/Usage/ProviderQuota.swift` (ProviderQuota.planLimits, ProviderQuotaSummary.alert)
 - Views: `Conduit/Views/PlanLimitsViews.swift` (ProviderQuotaDetail, which Settings > Usage draws too, and PlanLimitsSection), `Conduit/Views/AuxiliaryViews.swift` (ContextSheet's section and its read), `Conduit/Views/Components/ComposerBar.swift` (ContextRingView's dot, the ring's accessibility value, the PlanLimitsReadKey task), `Conduit/Views/Components/ComposerUpdates.swift` (ComposerInputs.planAlert, so a read landing redraws the ring), `Conduit/Views/Components/ProviderLogoView.swift` (ProviderQuotaSummary.Alert.tint, the line's and the dot's colour), `Conduit/Views/UsageSettingsViews.swift` (quotaSection)
-- Tests: `ConduitTests/HermesClientTests+Usage.swift` (testPlanLimitsPutTheChatsProviderFirstAndDotTheRingWhenItRunsLow), `ConduitTests/PlanLimitsStateTests.swift` (the read fenced to the chat's dashboard and profile, the composer redrawing on the dot)
+- Tests: `ConduitTests/HermesClientTests+Usage.swift` (testPlanLimitsPutTheChatsProviderFirstAndDotTheRingWhenItRunsLow), `ConduitTests/PlanLimitsStateTests.swift` (the read fenced to the chat's dashboard and profile, a far chat's own kept beside the one on screen, the composer redrawing on the dot)
 
 **Rulings**
 - In the sheet the ring opens, with a dot on the ring, never a new chip or icon in the composer or the reply row (Eric, 2026-12-03, picked over a card alone and an always-on chip).
@@ -5160,7 +5160,7 @@ Hermes serves `model.options`) · README.md's context meter line (done)
 **Open gaps**
 - Not tried on a device: the dot's size beside the ring's percent, and the sheet with a pool's accounts.
 
-**Checked:** 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
+**Checked:** 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
 
 ## Context ring before the first message
 

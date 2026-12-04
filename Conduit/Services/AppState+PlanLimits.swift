@@ -13,11 +13,15 @@
 
 import Foundation
 
-/// The quota as last read, with the dashboard and profile it was read for:
-/// another one's never shows under this one.
-struct PlanLimitsRead: Equatable {
+/// The dashboard and profile a quota is read for: another one's never
+/// shows under this one.
+struct PlanLimitsOwner: Hashable {
     let dashboardID: UUID?
     let profile: String
+}
+
+/// The quota as last read for one dashboard and profile.
+struct PlanLimitsRead: Equatable {
     /// Nil until an answer is in (only the kept one may be).
     let quotas: [ProviderQuota]?
     /// When it was last asked for, answered or not: the reads' pace.
@@ -25,7 +29,7 @@ struct PlanLimitsRead: Equatable {
 }
 
 extension AppState {
-    /// The ring's reads: on the chat's open, a model change and a reply's
+    /// The ring's reads: on the chat's open, a provider change and a reply's
     /// start and end, no more often than this, since a provider's quota check
     /// can be rate-limited on the host.
     static let planLimitsRingMaxAge: TimeInterval = 5 * 60
@@ -34,16 +38,20 @@ extension AppState {
 
     /// The dashboard and profile the chat on screen runs on: another
     /// combined dashboard's for a chat opened in place there.
-    private var planLimitsOwnerOnScreen: (dashboardID: UUID?, profile: String) {
-        if let farChat { return (farChat.dashboardID, farChat.profile) }
-        return (activeDashboardID, activeProfile)
+    var planLimitsOwnerOnScreen: PlanLimitsOwner {
+        if let farChat { return PlanLimitsOwner(dashboardID: farChat.dashboardID, profile: farChat.profile) }
+        return PlanLimitsOwner(dashboardID: activeDashboardID, profile: activeProfile)
+    }
+
+    /// The dashboard and profile in scope: the one on screen, or a far
+    /// chat's own inside its runtime's scope.
+    private var planLimitsOwnerInScope: PlanLimitsOwner {
+        PlanLimitsOwner(dashboardID: activeDashboardID, profile: activeProfile)
     }
 
     /// The quota for the chat on screen's dashboard and profile, or none.
     private var planLimitsQuotasOnScreen: [ProviderQuota] {
-        let owner = planLimitsOwnerOnScreen
-        guard let read = planLimits, read.dashboardID == owner.dashboardID, read.profile == owner.profile else { return [] }
-        return read.quotas ?? []
+        planLimits[planLimitsOwnerOnScreen]?.quotas ?? []
     }
 
     /// The chat on screen's provider's quota first, then the others.
@@ -78,20 +86,22 @@ extension AppState {
     /// For the dashboard and profile in scope: the one on screen, or a far
     /// chat's own.
     private func refreshPlanLimitsInScope(maxAge: TimeInterval) async {
-        let dashboardID = activeDashboardID
-        let profile = activeProfile
-        let current = planLimits.flatMap { $0.dashboardID == dashboardID && $0.profile == profile ? $0 : nil }
+        let owner = planLimitsOwnerInScope
+        let current = planLimits[owner]
         if let current, Date().timeIntervalSince(current.askedAt) < maxAge { return }
         // Asked for now, so the ring and the sheet opening together ask once.
-        planLimits = PlanLimitsRead(dashboardID: dashboardID, profile: profile, quotas: current?.quotas ?? keptProviderQuotas(), askedAt: Date())
+        planLimits[owner] = PlanLimitsRead(quotas: current?.quotas ?? keptProviderQuotas(), askedAt: Date())
         _ = await loadProviderQuotas()
     }
 
-    /// An answer `loadProviderQuotas` read for the dashboard and profile
-    /// still in scope; another one's never replaces the chat on screen's.
+    /// An answer `loadProviderQuotas` read, kept for the dashboard and
+    /// profile it was read for when they're still in scope (a read that
+    /// lands after a switch is dropped); it never replaces another's, so a
+    /// Settings > Usage read on screen leaves a far chat's ring as it was.
     func notePlanLimitsAnswer(_ quotas: [ProviderQuota], dashboardID: UUID?, profile: String) {
-        guard dashboardID == activeDashboardID, profile == activeProfile else { return }
-        planLimits = PlanLimitsRead(dashboardID: dashboardID, profile: profile, quotas: quotas, askedAt: Date())
+        let owner = PlanLimitsOwner(dashboardID: dashboardID, profile: profile)
+        guard owner == planLimitsOwnerInScope else { return }
+        planLimits[owner] = PlanLimitsRead(quotas: quotas, askedAt: Date())
     }
 }
 

@@ -1713,9 +1713,10 @@ final class AppState: ObservableObject {
     @Published var showModelPicker = false
     @Published var showContextSheet = false
     /// The provider quota the context ring and the Context sheet's Plan
-    /// limits draw (issue 3847), for the dashboard and profile it was read
-    /// for (AppState+PlanLimits.swift).
-    @Published var planLimits: PlanLimitsRead?
+    /// limits draw (issue 3847), by the dashboard and profile each was read
+    /// for, so a read for one never takes another's place
+    /// (AppState+PlanLimits.swift).
+    @Published var planLimits: [PlanLimitsOwner: PlanLimitsRead] = [:]
     /// The listed chat whose Usage Details sheet is open (issue 2699),
     /// from any chat list's long-press menu.
     @Published var sessionUsageTarget: SessionSummary?
