@@ -3388,6 +3388,7 @@ struct AssistantBubble: View {
                 // ends rather than above it, as under your own message
                 // (issue 3855).
                 MessageTimestampLabel(timestamp: message.timestamp)
+                    .equatable()
                     .lineLimit(1)
                     .padding(.leading, 4)
                     .layoutPriority(1)
@@ -3904,7 +3905,9 @@ enum MessageTimestampTone {
     case supporting
 }
 
-struct MessageTimestampLabel: View {
+/// Equatable, so a row's body pass redraws it only for a new time: its
+/// parse and format aren't free.
+struct MessageTimestampLabel: View, Equatable {
     let timestamp: String
     var tone: MessageTimestampTone = .subtle
 
