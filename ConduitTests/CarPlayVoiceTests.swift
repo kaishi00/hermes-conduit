@@ -2880,7 +2880,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
             let client = FakeGPTLiveClient()
             _ = harness.appState.gptLiveController
             harness.appState.gptLiveController = GPTLiveConversationController(
-                makeSession: { session },
+                makeSession: { _ in session },
                 availability: { try await client.availability() },
                 briefing: { "[rules]" },
                 supervisor: harness.appState.voiceBackgroundJobSupervisor,
@@ -4206,7 +4206,7 @@ extension CarPlayVoiceCoordinatorTests {
         let client = FakeGPTLiveClient()
         client.availabilityResult = .failure(URLError(.timedOut))
         harness.appState.gptLiveController = GPTLiveConversationController(
-            makeSession: { FakeGPTLiveSessionControl() },
+            makeSession: { _ in FakeGPTLiveSessionControl() },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             supervisor: harness.appState.voiceBackgroundJobSupervisor,
@@ -4235,7 +4235,7 @@ extension CarPlayVoiceCoordinatorTests {
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         harness.appState.gptLiveController = GPTLiveConversationController(
-            makeSession: { FakeGPTLiveSessionControl() },
+            makeSession: { _ in FakeGPTLiveSessionControl() },
             availability: { try await FakeGPTLiveClient().availability() },
             briefing: { "[rules]" },
             supervisor: harness.appState.voiceBackgroundJobSupervisor,

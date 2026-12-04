@@ -7557,6 +7557,37 @@ Classic's transcription streams · Watch calls (Gemini, Qwen, Grok, Local Live; 
 
 **Checked:** 2026-11-12, #2268 (frames encoded and decoded off the main actor on network sockets, phone and Watch, issue 1959); 2026-10-28, #1424 (only audio the writer took counts toward the call trace's levels); 2026-10-25, Qwen in the siblings, at #1182, carried in #1235; #1231, for the text cap; 2026-10-24, #1223.
 
+## A live call's dropped connection
+
+What a live call does when its connection to the provider is lost mid-call
+(a cell handoff in a car, Wi-Fi to cellular): it opens a new connection for
+the same call instead of ending, shows Reconnecting, and the model picks up
+where the call left off.
+
+**Siblings:** Gemini Live (resumes with its handle, or starts fresh with the call's recap) · Qwen Live · Grok Live ·
+Local Live (each opens a new session, without resumption) · GPT-Live (a new session with the call so far as its history) ·
+where a call runs: the call screen, the minimised call bar, CarPlay, a call from Hermes (all drive the same controllers) ·
+the Watch (its own rejoin: WatchDirectCallModel, and GPT-Live's bridge to the host) · the model's rejoin note ·
+Classic (no live connection: not needed) · desktop's calls
+
+**Desktop app:** partly: Gemini, Qwen, Grok and Local Live reconnect (`desktop/src/shared/liveReconnect.ts`, desktop#181, desktop#182); GPT-Live ends the call once WebRTC fails (`desktop/src/renderer/src/components/GptLiveCall.tsx`), gap: a new session with the call so far, as on the phone.
+
+**Code**
+- GPT-Live: `Conduit/Voice/GPTLive/GPTLiveSession.swift` (State.dropped, reconnectGrace, connectionLost), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (connectionDropped, reconnect, recapTurns, rejoinNote, maximumReconnectAttempts, Phase.reconnecting), the recap's budget: `Conduit/Voice/VoiceHistory.swift` (VoiceResumeContext.reconnecting), the session factory: `Conduit/Services/AppState.swift` (gptLiveController's makeSession)
+- Gemini, Qwen: `Shared/GeminiLive/GeminiLiveSession.swift` (reconnecting, resumptionHandle, onFreshSession), `Conduit/Voice/GeminiLive/GeminiLiveConversationController.swift` (freshSessionStarted); Grok: `Shared/GrokLive/GrokLiveSession.swift` (onConnectionReplaced); Local Live: `Shared/LocalLive/LocalLiveSession.swift`
+- The state shown: `Conduit/Views/GPTLiveViews.swift` (statusText, callPhase), `Conduit/Views/MinimisedLiveVoiceBar.swift`, `Conduit/CarPlay/CarPlayVoiceStateMapping.swift`, `Conduit/CarPlay/CarPlayVoiceCoordinator.swift` (hasOpenConversation)
+- The rejoin wording: `Shared/WatchVoice/WatchDirectWire.swift` (WatchRejoin)
+
+**Rulings**
+- Every live mode reconnects a call whose connection drops; none ends it on the first drop. Retries after a failed new connection wait 1, 2 and 4 seconds, three at most, then the call fails with the last reason (2026-12-04, #PRNUM, issue 3874).
+- GPT-Live can't take an ICE restart: OpenAI's call endpoint takes one offer per call and no renegotiation. WebRTC's temporary `.disconnected` is kept for 6 s (a blip comes back by itself; a changed network address never does), then the call, or one WebRTC failed, opens a new session through the host with the turns so far (the chat it was seeded with, then the call's own, within a resume's word-for-word budget) as its history. The new session gets the briefing again, never the greeting, and a speakable note that it's back and that words said during the drop weren't heard. Job notices and replies on their way go back and are delivered once it's ready; a held request (asking first) is dropped, as on the other modes' new sessions. An API-key call's time limit keeps counting from the call's start. A drop while saying goodbye ends the call (2026-12-04, #PRNUM, issue 3874).
+
+**Open gaps**
+- What the user says while a call reconnects is lost. Eric chose (2026-12-04, issue 3874) to transcribe the microphone on the device while any live call reconnects and give those words to the model once it's back, with a soft cue on the drop, in every live mode on the phone and the computer; not built yet.
+- Grok and Local Live's new sessions on the phone get no recap of the call (only Gemini's fresh session does).
+
+**Checked:** 2026-12-04, #PRNUM (issue 3874: GPT-Live reconnects as a new session; Gemini, Qwen, Grok and Local Live already did; the call screen, bar and CarPlay show Reconnecting; a call from Hermes runs the same controller; the Watch's GPT-Live goes through the host, whose bridge it rejoins, not needed; desktop follow-up desktop GptLiveCall).
+
 ## Live call trace
 
 The steps of the last Grok Live, Qwen Live, Local Live or GPT-Live call that

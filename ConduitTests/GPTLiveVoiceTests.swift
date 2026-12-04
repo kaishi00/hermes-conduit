@@ -361,7 +361,7 @@ extension HermesVoiceGatewayTimeoutTests {
         }
     }
 
-    func testGPTLiveKeepsTheCallThroughABriefNetworkDropButNotALongOne() async throws {
+    func testGPTLiveKeepsTheCallThroughABriefNetworkDropAndHandsBackALongOne() async throws {
         let (session, peer) = makeGPTSession(client: FakeGPTLiveClient(), reconnectGrace: .milliseconds(80))
         session.start()
         await settle()
@@ -376,12 +376,13 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(session.state, .ready, "Recovered in time: the call goes on")
         XCTAssertFalse(peer.closed)
 
-        // One that doesn't come back ends the call.
+        // One that doesn't come back hands the call to the controller to
+        // reconnect (issue 3874).
         peer.onConnectionInterrupted?(true)
         for _ in 0..<50 where session.state == .ready {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(session.state, .failed(AppLocalization.string("The GPT-Live connection was lost.", table: .voice)))
+        XCTAssertEqual(session.state, .dropped)
         XCTAssertTrue(peer.closed)
     }
 
@@ -841,15 +842,19 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(peer.closed)
     }
 
-    func testGPTLiveSessionFailsWhenTheConnectionDropsOrNeverStarts() async throws {
+    func testGPTLiveSessionDropsARunningCallAndFailsOneThatNeverStarts() async throws {
         let client = FakeGPTLiveClient()
         let (session, peer) = makeGPTSession(client: client)
         session.start()
         await settle()
         peer.deliver(["type": "session.started"])
         peer.onDisconnected?()
-        guard case .failed = session.state else { return XCTFail("Expected failed, got \(session.state)") }
+        XCTAssertEqual(session.state, .dropped, "a running call is the controller's to reconnect")
         XCTAssertTrue(peer.closed)
+        // A dropped session can start again, with a new peer.
+        session.start()
+        XCTAssertEqual(session.state, .connecting)
+        session.stop()
 
         let (silent, silentPeer) = makeGPTSession(client: FakeGPTLiveClient(), startTimeout: .milliseconds(10))
         silent.start()
@@ -1031,7 +1036,7 @@ extension VoiceConversationControllerTests {
         let fake = FakeVoiceJobBackend()
         let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
         let controller = GPTLiveConversationController(
-            makeSession: { session },
+            makeSession: { _ in session },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             openingPrompt: { openingPrompt },
@@ -1042,6 +1047,97 @@ extension VoiceConversationControllerTests {
             headsetMute: headsetMute ?? HeadsetMicrophoneMute(system: FakeSystemInputMute())
         )
         return (controller, session, supervisor, fake)
+    }
+
+    /// Issue 3874: a call whose connection is lost mid-call opens a new
+    /// session for the same call with the turns so far, says it's back, and
+    /// doesn't greet again.
+    func testGPTLiveReconnectsADroppedCallAsANewSessionWithTheCallSoFar() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        var recaps: [[VoiceResumeTurn]?] = []
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { recap in recaps.append(recap); return sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            openingPrompt: { "[greet]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        await controller.start()
+        first.becomeReady()
+        first.onEvent?(.turnDone(role: "user", transcript: "Find a coffee place on my way."))
+        first.onEvent?(.turnDone(role: "assistant", transcript: "Sure, which way are you headed?"))
+        XCTAssertEqual(first.speakable.map(\.text), ["[greet]"])
+
+        first.onStateChange?(.dropped)
+        XCTAssertEqual(controller.phase, .reconnecting)
+        XCTAssertTrue(controller.isActive)
+        XCTAssertEqual(first.stopped, 1)
+        await settle(until: { second.started == 1 })
+        XCTAssertEqual(recaps.count, 2)
+        XCTAssertNil(recaps[0], "a new call has no recap")
+        XCTAssertEqual(recaps[1]?.map(\.text), ["Find a coffee place on my way.", "Sure, which way are you headed?"])
+        XCTAssertEqual(recaps[1]?.map(\.speaker), [.user, .assistant])
+
+        // Its own connecting doesn't read as a new call's.
+        second.onStateChange?(.connecting)
+        XCTAssertEqual(controller.phase, .reconnecting)
+        second.becomeReady()
+        XCTAssertEqual(controller.phase, .listening)
+        XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote], "told it's back, never greeted again")
+        XCTAssertEqual(controller.transcript.map(\.text), ["Find a coffee place on my way.", "Sure, which way are you headed?"])
+        controller.stop()
+    }
+
+    /// A reconnect's new session that won't start is tried three more
+    /// times, then the call fails with the last reason.
+    func testGPTLiveReconnectRetriesThreeTimesThenFails() async {
+        var made: [FakeGPTLiveSessionControl] = []
+        var waits: [Int] = []
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in let session = FakeGPTLiveSessionControl(); made.append(session); return session },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { waits.append($0) }
+        )
+        await controller.start()
+        made[0].becomeReady()
+        made[0].onStateChange?(.dropped)
+        for attempt in 1...3 {
+            await settle(until: { made.count == attempt + 1 })
+            made[attempt].onStateChange?(.failed("No network."))
+            XCTAssertEqual(controller.phase, .reconnecting)
+        }
+        await settle(until: { made.count == 5 })
+        made[4].onStateChange?(.failed("No network."))
+        XCTAssertEqual(controller.phase, .failed("No network."))
+        XCTAssertEqual(waits, [0, 1, 2, 3])
+        XCTAssertEqual(made.count, 5)
+    }
+
+    /// A drop while saying goodbye just ends the call.
+    func testGPTLiveDropWhileEndingFinishesTheEnd() async {
+        let (controller, session, _, _) = makeGPTController(clock: Date.init)
+        var closed = 0
+        controller.onEndConversation = { closed += 1 }
+        await controller.start()
+        session.becomeReady()
+        controller.requestEnd()
+        session.onStateChange?(.dropped)
+        XCTAssertEqual(controller.phase, .idle)
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(session.started, 1, "no new session for a call that was ending")
     }
 
     func testGPTLiveTracesALateBriefingTheOpeningAndWhoSpokeFirst() async {
@@ -2530,7 +2626,7 @@ extension AppStateVoiceCapabilityTests {
         let session = FakeGPTLiveSessionControl()
         let client = FakeGPTLiveClient()
         let controller = GPTLiveConversationController(
-            makeSession: { session },
+            makeSession: { _ in session },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             supervisor: appState.voiceBackgroundJobSupervisor,
@@ -3250,6 +3346,7 @@ extension VoiceConversationControllerTests {
     func testCarPlayShowsTheGPTLivePhase() {
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .idle), .ready)
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .connecting), .processing)
+        XCTAssertEqual(CarPlayVoiceState.map(gptLive: .reconnecting), .processing, "a dropped call reconnecting (issue 3874)")
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .listening), .listening)
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .speaking), .responding)
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .ending), .processing)
@@ -3344,7 +3441,7 @@ extension AppStateVoiceCapabilityTests {
         let gate = Gate()
         let session = FakeGPTLiveSessionControl()
         let controller = GPTLiveConversationController(
-            makeSession: { session },
+            makeSession: { _ in session },
             availability: {
                 while !gate.isOpen { await Task.yield() }
                 return .available(model: "gpt-live-1-codex", voice: "cove")
@@ -4824,7 +4921,7 @@ extension VoiceConversationControllerTests {
         let fake = FakeVoiceJobBackend()
         let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
         let controller = GPTLiveConversationController(
-            makeSession: { sessions.removeFirst() },
+            makeSession: { _ in sessions.removeFirst() },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             supervisor: supervisor,
@@ -5184,7 +5281,7 @@ extension VoiceConversationControllerTests {
         var sessionsMade = 0
         let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
         let controller = GPTLiveConversationController(
-            makeSession: { sessionsMade += 1; return session },
+            makeSession: { _ in sessionsMade += 1; return session },
             availability: { try await held.next() },
             briefing: { "[rules]" },
             openingPrompt: { nil },

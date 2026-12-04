@@ -1024,7 +1024,7 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         let client = FakeGPTLiveClient()
         _ = appState.gptLiveController
         appState.gptLiveController = GPTLiveConversationController(
-            makeSession: { session },
+            makeSession: { _ in session },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             supervisor: appState.voiceBackgroundJobSupervisor,

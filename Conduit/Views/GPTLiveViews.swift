@@ -430,7 +430,7 @@ struct GPTLiveVoiceSheet: View {
     static func callPhase(_ phase: GPTLiveConversationController.Phase, microphoneMuted: Bool) -> LiveVoiceCallPhase {
         switch phase {
         case .idle: return .idle
-        case .connecting: return .connecting
+        case .connecting, .reconnecting: return .connecting
         case .listening: return microphoneMuted ? .muted : .listening
         case .speaking: return .speaking
         case .paused: return .muted
@@ -443,6 +443,7 @@ struct GPTLiveVoiceSheet: View {
         switch controller.phase {
         case .idle: return AppLocalization.string("Not connected")
         case .connecting: return AppLocalization.string("Connecting to GPT-Live…", table: .voice)
+        case .reconnecting: return AppLocalization.string("Reconnecting…")
         case .listening: return controller.isMicrophoneMuted ? AppLocalization.string("Microphone muted", table: .voice) : AppLocalization.string("Listening")
         case .speaking: return controller.isSpeakerMuted ? AppLocalization.string("Speaking, silenced", table: .voice) : AppLocalization.string("Speaking")
         case .paused: return AppLocalization.string("Paused while another sound plays", table: .voice)

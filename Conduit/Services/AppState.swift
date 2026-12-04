@@ -2221,10 +2221,14 @@ final class AppState: ObservableObject {
         // Memory and persona come from the same host routes Gemini Live reads.
         let hostContext = geminiLiveTokenClient
         let controller = GPTLiveConversationController(
-            makeSession: { [weak self] in
+            makeSession: { [weak self] recap in
+                // A reconnect after a drop (issue 3874) gives the new
+                // session the call so far, after the chat it was seeded with.
+                let seed = self?.liveVoiceResumeContext
+                let history = recap.map { VoiceResumeContext.reconnecting(seed: seed, call: $0).gptLiveHistory }
                 let session = GPTLiveSession(
                     client: client,
-                    history: self?.liveVoiceResumeContext?.gptLiveHistory ?? [],
+                    history: history ?? seed?.gptLiveHistory ?? [],
                     voice: self?.gptLiveCallVoice,
                     briefing: self?.gptLiveBriefing() ?? GPTLiveConversationController.briefing(),
                     // A call Hermes made opens with its brief instead (#449),

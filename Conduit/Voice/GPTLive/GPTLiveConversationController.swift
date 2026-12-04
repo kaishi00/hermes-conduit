@@ -71,11 +71,22 @@ final class GPTLiveConversationController: ObservableObject {
         /// Another sound took the audio (an alarm, a phone call, Siri):
         /// the call stays connected and picks up again once it ends.
         case paused
+        /// The connection was lost mid-call: a new GPT-Live session for the
+        /// same call is opening, with the conversation so far (issue 3874).
+        case reconnecting
         /// Saying goodbye: the microphone is closed and the call ends once
         /// GPT-Live goes quiet.
         case ending
         case failed(String)
     }
+
+    /// New sessions tried after a call's connection is lost, before it
+    /// fails (so at most 1 + 3 in a row), as the other live modes retry.
+    static let maximumReconnectAttempts = 3
+
+    /// Told to the new session once it's ready, after a drop: the turns so
+    /// far are its history. Written for the model, so not localized.
+    static let rejoinNote = "[The call's connection to you broke and this is a new session for the same call; the conversation so far is in your history. \(WatchRejoin.unheard) Say in a few words that you're back. If your last answer was cut off, or the user's last question got no answer, give it now.]"
 
     /// Read-backs (#451): the phone's delegation bridge answers "Read back:"
     /// itself, so a Watch call (whose delegations go to the relay) leaves
@@ -297,11 +308,20 @@ final class GPTLiveConversationController: ObservableObject {
     var isActive: Bool {
         switch phase {
         case .idle, .failed: return false
-        case .connecting, .listening, .speaking, .paused, .ending: return true
+        case .connecting, .reconnecting, .listening, .speaking, .paused, .ending: return true
         }
     }
 
     var isEnding: Bool { endRequestedAt != nil }
+
+    /// The reconnect under way after a drop: which retry it is (0 for the
+    /// first new session), and the wait before it.
+    private var reconnectAttempt = 0
+    private var reconnectTask: Task<Void, Never>?
+    private let reconnectDelay: @MainActor (Int) async throws -> Void
+    /// When an API-key call's time limit began: a reconnect keeps counting
+    /// from the call's start, not the new session's.
+    private var callLimitStartedAt: Date?
 
     /// The call's audio is paused for another sound (#376).
     private var audioPaused = false
@@ -311,7 +331,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// Where the call settles when nobody is speaking.
     private var restingPhase: Phase { audioPaused ? .paused : .listening }
 
-    private let makeSession: @MainActor () -> GPTLiveSessionControlling
+    /// Builds a call's session. A reconnect passes the call's turns so far,
+    /// for the new session's history; a new call passes nil.
+    private let makeSession: @MainActor (_ recap: [VoiceResumeTurn]?) -> GPTLiveSessionControlling
     private let availability: @MainActor () async throws -> GPTLiveAvailability
     /// Conduit's rules plus the persona and memory the user allowed, read
     /// when the call starts.
@@ -421,7 +443,7 @@ final class GPTLiveConversationController: ObservableObject {
     private var conduitSentAt: Date?
 
     init(
-        makeSession: @escaping @MainActor () -> GPTLiveSessionControlling,
+        makeSession: @escaping @MainActor (_ recap: [VoiceResumeTurn]?) -> GPTLiveSessionControlling,
         availability: @escaping @MainActor () async throws -> GPTLiveAvailability,
         missingConsent: @escaping @MainActor () -> LiveVoiceModeName? = { nil },
         briefing: @escaping @MainActor () -> String = { GPTLiveConversationController.briefing() },
@@ -431,9 +453,15 @@ final class GPTLiveConversationController: ObservableObject {
         requestPermission: @escaping @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
         now: @escaping () -> Date = Date.init,
         endConversationPhrases: @escaping @MainActor () -> [String] = { [] },
-        headsetMute: HeadsetMicrophoneMute? = nil
+        headsetMute: HeadsetMicrophoneMute? = nil,
+        reconnectDelay: @escaping @MainActor (Int) async throws -> Void = { attempt in
+            // The first new session goes at once; retries wait 1, 2, 4 s.
+            guard attempt > 0 else { return }
+            try await Task.sleep(for: .seconds(1 << (attempt - 1)))
+        }
     ) {
         self.makeSession = makeSession
+        self.reconnectDelay = reconnectDelay
         self.availability = availability
         self.missingConsent = missingConsent
         self.briefing = briefing
@@ -504,6 +532,10 @@ final class GPTLiveConversationController: ObservableObject {
         closeOpenEntries()
         activeEndPhrases = endConversationPhrases()
         hostIssue = nil
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
+        callLimitStartedAt = nil
         // Nothing reaches OpenAI, the call's credential included, until the
         // user has allowed it to hear them (#827).
         if let mode = missingConsent() {
@@ -536,15 +568,66 @@ final class GPTLiveConversationController: ObservableObject {
             return
         }
         bridge.connectionReplaced()
+        openSession(recap: nil, initialCaptureAuthorization: widgetAuthorization)
+    }
+
+    /// Replaces the session with a new one: a call's first, or a
+    /// reconnect's with the turns so far.
+    private func openSession(recap: [VoiceResumeTurn]?, initialCaptureAuthorization: WidgetInitialCaptureAuthorization?) {
         retireSession()
-        let session = makeSession()
+        let session = makeSession(recap)
         session.onEvent = { [weak self] in self?.handle($0) }
         session.onStateChange = { [weak self] in self?.sessionStateChanged($0) }
         session.onAudioPaused = { [weak self] in self?.audioPauseChanged($0) }
         audioPaused = false
         self.session = session
         if isMicrophoneMuted { session.setMicrophoneEnabled(false) }
-        session.start(initialCaptureAuthorization: widgetAuthorization)
+        session.start(initialCaptureAuthorization: initialCaptureAuthorization)
+    }
+
+    // MARK: Reconnecting
+
+    /// The call's connection was lost mid-call (issue 3874): GPT-Live takes
+    /// no new offer on an answered call, so a new session opens for the
+    /// same call, given the conversation so far, as Grok Live's does.
+    private func connectionDropped() {
+        retireSession()
+        guard endRequestedAt == nil else {
+            // Saying goodbye: nothing is left to reconnect for.
+            finishEnd()
+            return
+        }
+        // What waited to go out goes back, and is delivered again once the
+        // new session is ready; replies on their way to the old one too.
+        idleFlushTask?.cancel()
+        idleFlushTask = nil
+        returnPendingSends()
+        bridge.connectionReplaced()
+        modelTurnActive = false
+        closeOpenEntries()
+        phase = .reconnecting
+        trace("Reconnecting as a new GPT-Live session")
+        reconnect(attempt: 0)
+    }
+
+    private func reconnect(attempt: Int) {
+        reconnectTask?.cancel()
+        reconnectAttempt = attempt
+        let delay = reconnectDelay
+        reconnectTask = Task { [weak self] in
+            do { try await delay(attempt) } catch { return }
+            guard let self, !Task.isCancelled, self.phase == .reconnecting else { return }
+            self.reconnectTask = nil
+            self.openSession(recap: self.recapTurns(), initialCaptureAuthorization: nil)
+        }
+    }
+
+    /// The call's finished turns, oldest first, for a new session's history.
+    private func recapTurns() -> [VoiceResumeTurn] {
+        transcript.compactMap { entry in
+            let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : VoiceResumeTurn(speaker: entry.speaker, text: text)
+        }
     }
 
     /// The start numbered `attempt` is still the one under way: nobody
@@ -558,6 +641,10 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     func stop() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
+        callLimitStartedAt = nil
         idleFlushTask?.cancel()
         idleFlushTask = nil
         sendClaimTask?.cancel()
@@ -628,8 +715,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// goodbye and ends, like a spoken "goodbye".
     private func startCallLimitIfNeeded() {
         guard billing == .api, callLimitTask == nil, let limit = apiCallLimit?(), let call = session else { return }
+        // A reconnected call's limit runs on from the call's start.
+        let startedAt = callLimitStartedAt ?? now()
+        callLimitStartedAt = startedAt
+        let left = max(.zero, limit - .seconds(now().timeIntervalSince(startedAt)))
         callLimitTask = Task { [weak self, weak call] in
-            do { try await Task.sleep(for: limit) } catch { return }
+            do { try await Task.sleep(for: left) } catch { return }
             // Only the call it was set for: a newer call has its own limit.
             guard !Task.isCancelled, let self, let call, self.session === call, self.isActive, !self.isEnding else { return }
             self.callLimitTask = nil
@@ -691,6 +782,11 @@ final class GPTLiveConversationController: ObservableObject {
     private func sessionStateChanged(_ state: GPTLiveSession.State) {
         switch state {
         case .ready:
+            let rejoined = phase == .reconnecting
+            if rejoined {
+                reconnectAttempt = 0
+                trace("Reconnected")
+            }
             voiceNote = session?.voiceNote
             billing = session?.billing
             startCallLimitIfNeeded()
@@ -708,12 +804,31 @@ final class GPTLiveConversationController: ObservableObject {
                     ? "Briefing sent after the start: \(text.unicodeScalars.count) characters"
                     : "Briefing not sent after the start")
             }
-            sendOpeningIfNeeded()
+            if rejoined {
+                // The opening was the call's first session's; the model is
+                // told it's back instead.
+                let told = session?.appendContext(Self.rejoinNote, channel: .speakable, delegationID: nil) == true
+                trace(told ? "Rejoin note sent" : "Rejoin note not sent")
+            } else {
+                sendOpeningIfNeeded()
+            }
             phase = endRequestedAt != nil ? .ending : audioPaused ? .paused : modelTurnActive ? .speaking : .listening
             if endRequestedAt == nil { deliverPendingJobUpdates() }
             scheduleIdleFlush()
+        case .dropped:
+            connectionDropped()
         case .failed(let message):
             retireSession()
+            if phase == .reconnecting, endRequestedAt == nil {
+                // A new session that didn't start: try again, then give up
+                // with its reason.
+                if reconnectAttempt < Self.maximumReconnectAttempts {
+                    trace("Reconnect attempt \(reconnectAttempt + 1) failed")
+                    reconnect(attempt: reconnectAttempt + 1)
+                    return
+                }
+                trace("Reconnect gave up")
+            }
             if endRequestedAt == nil {
                 // Nothing queued can go out on a failed call.
                 idleFlushTask?.cancel()
@@ -738,7 +853,8 @@ final class GPTLiveConversationController: ObservableObject {
                 phase = .failed(AppLocalization.string("GPT-Live ended the conversation.", table: .voice))
             }
         case .connecting:
-            if endRequestedAt == nil { phase = .connecting }
+            // A reconnect's session shows the call reconnecting.
+            if endRequestedAt == nil, phase != .reconnecting { phase = .connecting }
         case .idle:
             break
         }
