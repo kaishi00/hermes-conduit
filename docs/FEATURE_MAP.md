@@ -6613,7 +6613,8 @@ prompt), finished on the next foreground: done, its bots are asked by its sync
 too · a reconnect: done, its bots are asked by its sync too (#3849, #3889),
 and its tail reads busy mode and the display settings · a sync beside
 another combined dashboard's chat (opened in place): done, its bots go out
-beside the list, no chat opens on that socket (#3893)
+beside the list, no chat opens on that socket; on another dashboard's
+runtime with its own chat on screen they follow that chat (#3893)
 
 **Desktop app:** has it: the connection's first reads (`desktop/src/main/connection.ts`).
 

@@ -58,9 +58,11 @@ extension AppState {
             requiredViewportTransitionGeneration
         ) else { return .superseded }
         if !chatOnScreenIsInScope || !actingOnRuntimeOnScreen {
-            // No chat opens on this socket here, so the bots go out beside
-            // the list, as they did when the callers started them.
-            botEvidence?.start()
+            // The bots go out beside the list, as at the sync's other start
+            // points, unless this is another dashboard's runtime with its
+            // own chat on screen: that chat resumes on this socket, so the
+            // bots follow it, when the caller asks for them.
+            if actingOnRuntimeOnScreen || !chatOnScreenIsInScope { botEvidence?.start() }
             return await syncBesideFarChat(
                 using: existingReconciliationToken,
                 onCatalogPublished: onCatalogPublished
