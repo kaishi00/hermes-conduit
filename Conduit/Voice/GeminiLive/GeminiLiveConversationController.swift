@@ -409,6 +409,8 @@ final class GeminiLiveConversationController: ObservableObject {
     /// once it's back (issue 3874).
     private let gap = LiveCallGapRecorder()
     private var gapTask: Task<Void, Never>?
+    /// Which delivery `gapTask` is: the last one clears it when it's done.
+    private var gapDelivery = 0
     /// Turns a reconnect's gap into words. Replaceable for tests.
     lazy var gapTranscriber: LiveCallGapTranscribing = LiveCallGapOnDeviceTranscriber()
     /// The soft cue when the connection drops. Replaceable for tests.
@@ -1358,10 +1360,13 @@ final class GeminiLiveConversationController: ObservableObject {
         // An earlier drop's words still transcribing go first, never dropped;
         // one transcription at a time, as the recognizer is shared.
         let earlier = gapTask
+        gapDelivery += 1
+        let mine = gapDelivery
         gapTask = Task { [weak self] in
             await earlier?.value
             let words = await LiveCallGap.words(from: audio, with: transcriber)
             guard let self, !Task.isCancelled, self.callEpoch == epoch, self.isActive, self.endRequestedAt == nil else { return }
+            if self.gapDelivery == mine { self.gapTask = nil }
             guard let words else {
                 // The user spoke, but the words couldn't be had: the model
                 // hears they were lost, as on GPT-Live.

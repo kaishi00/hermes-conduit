@@ -702,13 +702,12 @@ final class GPTLiveConversationController: ObservableObject {
             if self.gapRejoin == mine { self.gapTask = nil }
             if let said {
                 self.trace("Words said while reconnecting: \(said.unicodeScalars.count) characters")
-                self.transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: said))
-                self.finishedTurn = FinishedTurn(speaker: .user, text: said)
             } else if audio != nil {
                 self.trace("Words said while reconnecting not transcribed")
             }
             guard self.session === call else {
-                // Dropped again first: the words go with the next rejoin.
+                // Dropped again first: the words go with the next rejoin, and
+                // only then in the transcript, so no session gets them twice.
                 self.carriedGapWords = LiveCallGap.joined(self.carriedGapWords, said)
                 return
             }
@@ -717,10 +716,14 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     /// The rejoin note, quoting what was said meanwhile, with words carried
-    /// from an earlier drop first.
+    /// from an earlier drop first; the words go in the transcript as the user's.
     private func sendRejoin(saying said: String?) {
         let words = LiveCallGap.joined(carriedGapWords, said)
         carriedGapWords = nil
+        if let words {
+            transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
+            finishedTurn = FinishedTurn(speaker: .user, text: words)
+        }
         sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
     }
 
