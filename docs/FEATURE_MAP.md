@@ -8316,12 +8316,14 @@ docs/VOICE_SETTINGS.md "Record a voice message" (done)
 - Hold and let go sends, slide away cancels, slide up 60 pt (more up than sideways) locks; a locked recording isn't stopped or sent by lifting the finger (issue 3512, maintainer's direction).
 - Locked: the big button is Send, Pause/Resume sits above it, Cancel in the bar. Pause stops capture, not just the animation; Resume records into the same file and transcript (issue 3512).
 - A send belongs to the recording it was asked for (its take) and the chat it was made in: it goes once, from recording or paused; a cancel, a late release or a start that answers after its cancel never sends or brings a recording back (issue 3512).
+- A stop the recorder starts on its own (the microphone gone, recording or paused; the length cap; a Resume that can't get the microphone back) belongs to its take too: a Cancel and a new recording before it runs leave the new one alone. A recording stopped that way is kept, ready to send.
+- A second Send tap while the message is on its way does nothing, and doesn't buzz.
 
 **Open gaps**
 - Tried on one iPhone with its real microphone (an ad-hoc build of this branch): it works. Haptics weren't checked on their own, and an iPad or Mac wasn't tried on hardware.
 - A second tap after the message has gone finds the button back at Record and starts a new recording.
 
-**Checked:** 2026-12-03, #3857, carrying #3843 by richardkyeung (new entry, issue 3512; tried on an iPhone with its real microphone).
+**Checked:** 2026-12-04, #3878 (#3857's reviews: the recorder's own stops keep to their take, a microphone lost while paused is tested, no buzz on a repeat Send; the desktop has no pause, not needed); 2026-12-03, #3857, carrying #3843 by richardkyeung (new entry, issue 3512; tried on an iPhone with its real microphone).
 
 ## Send while dictating
 
@@ -8996,7 +8998,9 @@ sheet alongside desktop#410).
 Export Chat… saves Hermes' own export of a conversation: its row and every
 message, compacted ones included, as JSON (`GET /api/sessions/{id}/export`).
 It's the file Hermes Desktop's Export session saves and the dashboard's
-Import reads back (desktop issue 1069).
+Import reads back (desktop issue 1069). Beside it, Copy Session ID and Copy
+Session Reference put the chat's id, or its `@session:` reference (its
+profile, a slash, then its id), on the clipboard (desktop#1195).
 
 **Siblings:** the Chats row's touch-and-hold menu · the open chat's title
 menu (same items) · All profiles in Chats (each row's own profile) · another
@@ -9004,11 +9008,11 @@ combined dashboard's chat (read on its own runtime) · the iPhone, iPad and
 Mac share sheet · Conduit for desktop's row, header and chat window menus ·
 text: no Settings caption or doc describes it
 
-**Desktop app:** has it: Export Chat… in the Chats list's right-click and ⋯ menu, the open chat's header menu and a chat window's menu, saved where the person picks (`desktop/src/main/hostFiles.ts` chatExportPath, `desktop/src/renderer/src/components/ChatList.tsx` onExport, desktop#1072).
+**Desktop app:** has it: Export Chat… in the Chats list's right-click and ⋯ menu, the open chat's header menu and a chat window's menu, saved where the person picks (`desktop/src/main/hostFiles.ts` chatExportPath, `desktop/src/renderer/src/components/ChatList.tsx` onExport, desktop#1072). Copy Session ID and Copy Session Reference in the Chats list's row menu only (`ChatList.tsx`, `sessionRef.ts`, desktop#1195); the header menu doesn't have them yet.
 
 **Code**
-- `Conduit/Services/AppState+ChatExport.swift` (ChatExport.path, ChatExport.filename, exportSession)
-- Menu: `Conduit/Views/SidebarView.swift` (SessionActionMenuItems exportButton)
+- `Conduit/Services/AppState+ChatExport.swift` (ChatExport.path, ChatExport.filename, exportSession, ChatExport.sessionReference, sessionReference)
+- Menu: `Conduit/Views/SidebarView.swift` (SessionActionMenuItems exportButton, copyMenu)
 - Share sheet: `Conduit/Views/Components/MediaPreviewPresenter.swift` (presentShare(stagedFile:in:))
 - Tests: `ConduitTests/ChatExportTests.swift`
 
@@ -9016,6 +9020,14 @@ text: no Settings caption or doc describes it
 - The export is Hermes' own JSON, read from the chat's own dashboard and
   profile, not a format of Conduit's, so it round-trips through Hermes'
   Import. The file is named after the chat's title, the same way on both apps.
+- Copy Session Reference writes Hermes' own reference, the one Hermes
+  Desktop's composer writes and `session_search` resolves:
+  `@session:`, the profile, a slash and the id Hermes stores the chat under
+  (its stored id over a runtime one, as Copy Session ID copies too); the
+  row's own profile under All, the profile in use for a row naming none, and
+  `default` only for another combined dashboard's row naming none; and no host part, which Hermes' format can't
+  hold. The phone puts both copies in a Copy submenu, to keep the long
+  touch-and-hold menu short; the desktop lists them flat.
 - The phone offers it in the share sheet (anchored to the screen, so it
   shows on iPad after the menu closes, issue 2701); the desktop streams it
   to a file the person picks.
@@ -9037,7 +9049,7 @@ text: no Settings caption or doc describes it
 - No readable Markdown or HTML export: Hermes' dashboard serves JSON only.
 - The drawer shell (V2 shell off) doesn't draw the chat-change notice, so a refused or failed Export, Rename, Archive, Delete or Move there shows nothing; Move used to show under an open chat's composer, and now matches the others (#3749). Drawing the notice in the drawer shell is the fix for all of them.
 
-**Checked:** 2026-12-02, #3754 (#3749's reviews: the drawer shell's missing notice recorded as a gap; Desktop draws its own, not needed); 2026-12-02, #3749 (issue 3748: Move to Project's refusals and failures show over the Chats list, tested; the ruling names the Folder move and Restore; the desktop already tells a failed move, not needed); 2026-12-02, #3746 (#3744's reviews: every chat's actions wait for any change or export, `isSessionMutationInFlight`, and the refusal is tested; the desktop runs no shared change guard, not needed); 2026-12-02, #3744 (one export at a time, its staged copy listed under Files prepared for preview); 2026-12-02, #3737 (added, with desktop#1072).
+**Checked:** 2026-12-04, #3878 (Copy Session ID and Copy Session Reference in a Copy submenu, desktop#1195's phone match, tested); 2026-12-02, #3754 (#3749's reviews: the drawer shell's missing notice recorded as a gap; Desktop draws its own, not needed); 2026-12-02, #3749 (issue 3748: Move to Project's refusals and failures show over the Chats list, tested; the ruling names the Folder move and Restore; the desktop already tells a failed move, not needed); 2026-12-02, #3746 (#3744's reviews: every chat's actions wait for any change or export, `isSessionMutationInFlight`, and the refusal is tested; the desktop runs no shared change guard, not needed); 2026-12-02, #3744 (one export at a time, its staged copy listed under Files prepared for preview); 2026-12-02, #3737 (added, with desktop#1072).
 
 ## Deleting from a list row
 

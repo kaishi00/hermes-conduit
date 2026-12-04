@@ -260,16 +260,10 @@ final class VoiceMessageRecorder: ObservableObject {
     /// away mid-recording.
     func resume() {
         guard phase == .paused, !isSendRequested else { return }
-        let take = generation
         do {
             try source?.resume()
         } catch {
-            // Only this take: a Cancel and a new start before the task runs
-            // leave the new recording alone.
-            Task { [weak self] in
-                guard let self, self.generation == take else { return }
-                await self.stop()
-            }
+            stopSoon(take: generation)
             return
         }
         sink.setPaused(false)
@@ -433,7 +427,16 @@ final class VoiceMessageRecorder: ObservableObject {
     /// recording or paused: keep what was recorded, ready to send.
     private func audioWasLost(generation: UInt64) {
         guard generation == self.generation, phase == .recording || phase == .paused else { return }
-        Task { await stop() }
+        stopSoon(take: generation)
+    }
+
+    /// Stops the recording `take` from a task: a Cancel and a new start
+    /// before it runs leave the new recording alone.
+    private func stopSoon(take: UInt64) {
+        Task { [weak self] in
+            guard let self, self.generation == take else { return }
+            await self.stop()
+        }
     }
 
     private func tick(generation: UInt64) {
@@ -450,7 +453,7 @@ final class VoiceMessageRecorder: ObservableObject {
                 if levels.count > Self.levelCount { levels.removeFirst(levels.count - Self.levelCount) }
                 self.meter.levels = levels
                 if elapsed >= Self.maximumDuration {
-                    Task { await self.stop() }
+                    self.stopSoon(take: generation)
                     return
                 }
             }

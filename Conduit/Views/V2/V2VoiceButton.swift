@@ -516,13 +516,16 @@ struct V2VoiceButtonContent: View, Equatable {
             return
         }
         if recordsMessage {
-            Haptics.medium()
             if voiceMessages.isLocked {
-                // Recording or paused: stops, and goes once.
+                // Recording or paused: stops, and goes once. A second tap
+                // while it's on its way does nothing, so it doesn't buzz.
+                guard !voiceMessages.isSendRequested else { return }
+                Haptics.medium()
                 let take = voiceMessages.take
                 Task { await appState.sendVoiceMessageWhenStopped(take: take) }
                 return
             }
+            Haptics.medium()
             Task { await appState.startVoiceMessage() }
             return
         }
