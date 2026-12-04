@@ -265,9 +265,11 @@ final class LiveCallGapTests: XCTestCase {
         gapInput.onChunk?(chunk(level: 8_000))
         await settle(until: { third.started == 1 })
         third.becomeReady()
+        await settle(until: { false }, limit: .milliseconds(50))
+        XCTAssertEqual(transcriber.waiting, 1, "one transcription at a time: the recognizer is shared")
+        transcriber.answer(0, "take the next exit")
         await settle(until: { transcriber.waiting == 2 })
         transcriber.answer(1, "then left")
-        transcriber.answer(0, "take the next exit")
 
         await settle(until: { !third.speakable.isEmpty })
         XCTAssertTrue(second.speakable.isEmpty)

@@ -342,6 +342,9 @@ final class GPTLiveConversationController: ObservableObject {
     private var carriedGapWords: String?
     /// Which rejoin `gapTask` is: the last one clears it when it's done.
     private var gapRejoin = 0
+    /// Moves on when a call's gaps are dropped (it ended or failed), so an
+    /// earlier rejoin still transcribing never writes into the next call.
+    private var gapCall = 0
     /// The capture a drop records with. Replaceable for tests.
     var makeGapInput: @MainActor () -> GeminiLiveAudioInput = { CaptureServiceGeminiLiveInput(capture: AVAudioCaptureService()) }
     /// Turns the gap into words. Replaceable for tests.
@@ -670,6 +673,7 @@ final class GPTLiveConversationController: ObservableObject {
         gapTask?.cancel()
         gapTask = nil
         carriedGapWords = nil
+        gapCall += 1
     }
 
     /// The new session is ready: the microphone goes back to it, and the
@@ -688,11 +692,13 @@ final class GPTLiveConversationController: ObservableObject {
         let transcriber = gapTranscriber
         gapRejoin += 1
         let mine = gapRejoin
+        let thisCall = gapCall
         gapTask = Task { [weak self] in
-            let said = await LiveCallGap.words(from: audio, with: transcriber)
-            // An earlier drop still transcribing carries its words first.
+            // An earlier drop still transcribing goes first and carries its
+            // words; one transcription at a time, as the recognizer is shared.
             await earlier?.value
-            guard let self, !Task.isCancelled, let call, self.isActive, self.endRequestedAt == nil else { return }
+            let said = await LiveCallGap.words(from: audio, with: transcriber)
+            guard let self, !Task.isCancelled, let call, self.gapCall == thisCall, self.isActive, self.endRequestedAt == nil else { return }
             if self.gapRejoin == mine { self.gapTask = nil }
             if let said {
                 self.trace("Words said while reconnecting: \(said.unicodeScalars.count) characters")

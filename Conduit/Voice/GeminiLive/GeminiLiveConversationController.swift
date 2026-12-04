@@ -723,10 +723,11 @@ final class GeminiLiveConversationController: ObservableObject {
             // Unmuting while paused is a nudge to try the microphone again;
             // it never fails the call while the other sound still plays.
             scheduleAudioResume(delays: Self.audioResumeDelays, audioReturned: false)
-        } else if session?.isReady == true {
+        } else if session?.isReady == true || gap.isRecording {
             // Muted through an alarm, the interruption never reached a
             // running microphone: if the other sound still holds the audio,
-            // the call pauses instead of failing.
+            // the call pauses instead of failing. Unmuted while reconnecting,
+            // the microphone starts too, so the gap keeps what's said.
             startInput(pausingOnFailure: true)
         }
     }
@@ -1354,11 +1355,12 @@ final class GeminiLiveConversationController: ObservableObject {
         guard let audio = gap.finish(), endRequestedAt == nil else { return }
         let epoch = callEpoch
         let transcriber = gapTranscriber
-        // An earlier drop's words still transcribing go first, never dropped.
+        // An earlier drop's words still transcribing go first, never dropped;
+        // one transcription at a time, as the recognizer is shared.
         let earlier = gapTask
         gapTask = Task { [weak self] in
-            let words = await LiveCallGap.words(from: audio, with: transcriber)
             await earlier?.value
+            let words = await LiveCallGap.words(from: audio, with: transcriber)
             guard let self, !Task.isCancelled, self.callEpoch == epoch, self.isActive, self.endRequestedAt == nil else { return }
             guard let words else {
                 // The user spoke, but the words couldn't be had: the model
