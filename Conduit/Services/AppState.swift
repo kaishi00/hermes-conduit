@@ -3546,6 +3546,10 @@ final class AppState: ObservableObject {
     /// The chat ids that report came from, so a mode picked in another chat
     /// before its own snapshot lands never resolves from this one's flag.
     var lastReportedSessionYoloSessionIDs: Set<String> = []
+    /// Counts the approval modes the chat took (a write's answer, Settings'
+    /// save, a read), so a read that answers after a newer one landed
+    /// never puts the older mode back (AppState+YoloAndReasoning.swift).
+    var approvalModeAdoptions = 0
 
     // MARK: - Saved chat list (AppState+ChatList.swift)
 

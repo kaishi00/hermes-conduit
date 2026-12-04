@@ -148,6 +148,7 @@ extension AppState {
     /// snapshot landed), the new mode decides (runtime.yolo may be the old
     /// Off's forced value, not the session flag).
     func adoptApprovalMode(_ mode: String) {
+        approvalModeAdoptions += 1
         runtime.approvalsMode = mode
         let requestedSessionID = activeSessionId
         let resolvedCanonicalSessionID = canonicalSessionID(for: requestedSessionID)
@@ -212,8 +213,11 @@ extension AppState {
     }
 
     /// The shared read behind both: the chat takes the mode Hermes names,
-    /// if it's still the chat on screen on the same client.
+    /// if it's still the chat on screen on the same client and no newer
+    /// mode landed while it was out (a pick's answer arrives by request id,
+    /// not send order, so it can beat this read back).
     private func readApprovalMode(client: HermesClient, sessionID: String, after reason: String) async {
+        let adoptionsAtSend = approvalModeAdoptions
         let inForce: String?
         do {
             if let read = chatResumeLifecycleOperations.readApprovalMode {
@@ -232,7 +236,8 @@ extension AppState {
             return
         }
         guard let inForce, ApprovalMode(rawValue: inForce) != nil,
-              client === self.client, activeSessionId == sessionID else { return }
+              client === self.client, activeSessionId == sessionID,
+              approvalModeAdoptions == adoptionsAtSend else { return }
         adoptApprovalMode(inForce)
     }
 

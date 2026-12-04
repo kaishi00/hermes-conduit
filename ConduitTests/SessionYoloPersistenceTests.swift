@@ -716,6 +716,43 @@ final class SessionYoloPersistenceTests: XCTestCase {
         XCTAssertFalse(appState.runtime.yolo)
     }
 
+    func testAuthorityResumeReadNeverPutsBackAnOlderModeThanAPickThatLandedFirst() async {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var operations = ChatResumeLifecycleOperations(
+            loadCatalog: { _, _ in [self.session("session-a")] },
+            openSession: { _, sessionID, _ in
+                SessionResumeResult(
+                    sessionId: sessionID,
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false), "yolo": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in }
+        )
+        // The read went out before the pick, whose answer lands first.
+        let pick = ApprovalModePickLandingFirst()
+        operations.readApprovalMode = { _, _ in
+            pick.appState?.adoptApprovalMode("off")
+            return "manual"
+        }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        let appState = makeAppState(defaults: defaults, store: store, lifecycleOperations: operations)
+        pick.appState = appState
+        appState.sessions = [session("session-a")]
+        appState.activeSessionId = "session-a"
+        let client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        client.setSessionAuthorityForTesting(true)
+        appState.client = client
+
+        await appState.syncSession()
+
+        XCTAssertEqual(appState.runtime.approvalsMode, "off", "the pick that landed first stands")
+    }
+
     func testDashboardResumeTakesTheSnapshotsModeWithoutAnotherRead() async {
         let (suite, defaults) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1539,6 +1576,13 @@ private final class SessionYoloResumeGate {
         suspension?.resume()
         suspension = nil
     }
+}
+
+/// Lands a pick's answer while a read is out, on the AppState made after
+/// the operations that hold it.
+@MainActor
+private final class ApprovalModePickLandingFirst {
+    weak var appState: AppState?
 }
 
 private final class ApprovalModeReadRecorder {
