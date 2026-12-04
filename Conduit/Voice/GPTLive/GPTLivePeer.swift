@@ -30,6 +30,8 @@ protocol GPTLivePeer: AnyObject {
     /// `true` when it drops, `false` once it is connected again. It often
     /// recovers on its own; the session decides how long to wait.
     var onConnectionInterrupted: (@MainActor (Bool) -> Void)? { get set }
+    /// The connection came up (ICE and DTLS connected), for the call trace.
+    var onConnected: (@MainActor () -> Void)? { get set }
     /// The call's audio paused for another sound (an alarm, a phone call)
     /// (`true`) or came back (`false`). The connection stays up meanwhile.
     var onAudioPaused: (@MainActor (Bool) -> Void)? { get set }
@@ -49,6 +51,14 @@ protocol GPTLivePeer: AnyObject {
     func close()
 }
 
+extension GPTLivePeer {
+    /// A peer that doesn't report its connection (test doubles) traces none.
+    var onConnected: (@MainActor () -> Void)? {
+        get { nil }
+        set {}
+    }
+}
+
 enum GPTLivePeerError: LocalizedError {
     case offerFailed
     case answerRejected
@@ -66,6 +76,7 @@ final class WebRTCGPTLivePeer: NSObject, GPTLivePeer {
     var onMessage: (@MainActor (String) -> Void)?
     var onDisconnected: (@MainActor () -> Void)?
     var onConnectionInterrupted: (@MainActor (Bool) -> Void)?
+    var onConnected: (@MainActor () -> Void)?
     var onAudioPaused: (@MainActor (Bool) -> Void)?
     private var isInterrupted = false
 
@@ -217,6 +228,7 @@ final class WebRTCGPTLivePeer: NSObject, GPTLivePeer {
             isInterrupted = true
             onConnectionInterrupted?(true)
         case .connected:
+            onConnected?()
             guard isInterrupted else { return }
             gptLivePeerLogger.notice("GPT-Live peer connection restored")
             isInterrupted = false
