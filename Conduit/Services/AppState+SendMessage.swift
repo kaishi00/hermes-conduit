@@ -1132,12 +1132,15 @@ extension AppState {
 
         // Compared as the persisted row shows it: a prompt typed with a
         // leading `@file:` line or an `@image:` token is projected the same
-        // way on both sides.
-        let wanted = MessageNormalizer.visibleUserText(submittedText)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // way on both sides. A stored row also cuts what follows a typed
+        // `[image]` line (#3781), so that projection matches too (issue 3783).
+        let wanted = Set([
+            MessageNormalizer.visibleUserText(submittedText),
+            MessageNormalizer.storedUserText(submittedText),
+        ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
         let contentMatches: (ChatMessage) -> Bool = { message in
             message.role == .user
-                && message.content.trimmingCharacters(in: .whitespacesAndNewlines) == wanted
+                && wanted.contains(message.content.trimmingCharacters(in: .whitespacesAndNewlines))
         }
 
         if idsAreDurable {

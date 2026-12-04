@@ -93,6 +93,31 @@ extension ChatScrollStateTests {
         XCTAssertFalse(disclosure.showsThinking(in: "r"), "another conversation starts hidden")
     }
 
+    /// Open tool cards opens a run as drawsRow keeps its rows, live and
+    /// settled, in each mode: the row body reads the same runIsOpen.
+    @MainActor
+    func testARunsBodyAndItsRowsAgreeOnOpenToolCards() {
+        let disclosure = ChatRowDisclosure()
+        let current = conversation("a")
+        disclosure.currentConversation = { current }
+        func step(_ id: String) -> ChatMessage {
+            ChatMessage(id: id, role: .tool, content: "", timestamp: "now",
+                        tool: ToolActivity(id: id, name: "web_search", input: nil, output: nil, status: .complete))
+        }
+        let group = ChatStepGroup(members: [ChatStepGroupMember(step("t1")), ChatStepGroupMember(step("t2"))], isTrailing: true)
+        let second = ChatStepPlacement(group: group, index: 1)
+        let modes: [(ToolCardsOpenMode, live: Bool, settled: Bool)] = [(.never, false, false), (.running, true, false), (.always, true, true)]
+        for (mode, live, settled) in modes {
+            var display: [String: Any] = [:]
+            mode.write(into: &display)
+            let preferences = ProfileDisplayPreferences(display: display)
+            for (isBusy, open) in [(true, live), (false, settled)] {
+                XCTAssertEqual(second.runIsOpen(preferences: preferences, isBusy: isBusy, disclosure: disclosure), open, "\(mode) busy \(isBusy)")
+                XCTAssertEqual(second.drawsRow(messageID: "t2", preferences: preferences, isBusy: isBusy, disclosure: disclosure), open, "\(mode) busy \(isBusy)")
+            }
+        }
+    }
+
     /// A revealed run counts the steps Settings shows, or its thoughts when
     /// Settings shows none of them, never "0 steps".
     @MainActor

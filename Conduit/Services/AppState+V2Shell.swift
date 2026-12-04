@@ -110,16 +110,22 @@ extension AppState {
             if othersByKey == nil {
                 var built: [String: SessionSummary] = [:]
                 if isAllProfilesChatsOn && allProfilesCatalog.dashboardID == activeDashboardID {
-                    for row in allProfilesCatalog.sessions where row.combinedDashboardID == nil {
-                        guard let owner = row.profile else { continue }
-                        for id in Self.ownIDs(row) where built[key(owner) + id] == nil {
-                            built[key(owner) + id] = row
+                    let rows = allProfilesCatalog.sessions.filter { $0.combinedDashboardID == nil && $0.profile != nil }
+                    // Own ids first, then shared ones (lineage root, alternate
+                    // ids), as catalogRow reads them: a chat compacted after
+                    // the tree read still finds its copy (issue 3894).
+                    for ids in [Self.ownIDs, Self.sharedIDs] {
+                        for row in rows {
+                            let owner = row.profile ?? ""
+                            for id in ids(row) where built[key(owner) + id] == nil {
+                                built[key(owner) + id] = row
+                            }
                         }
                     }
                 }
                 othersByKey = built
             }
-            return Self.ownIDs(preview).lazy.compactMap { othersByKey?[key(profile) + $0] }.first
+            return (Self.ownIDs(preview) + Self.sharedIDs(preview)).lazy.compactMap { othersByKey?[key(profile) + $0] }.first
         }
         for project in list ?? projects {
             let hasUnread = project.previewSessions.contains { preview in

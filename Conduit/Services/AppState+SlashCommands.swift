@@ -1429,6 +1429,13 @@ extension AppState {
                         sessionID: sessionID,
                         context: context
                     )
+                    // An alias of `/approvals <mode>` wrote the mode as the
+                    // typed command does: read it back too (issue 3850).
+                    let targetName = target.trimmingCharacters(in: .whitespaces)
+                        .drop(while: { $0 == "/" }).split(separator: " ").first.map { $0.lowercased() }
+                    if targetName == "approvals", !aliasArgument.isEmpty {
+                        await readApprovalModeAfterCommand(client: client, sessionID: sessionID)
+                    }
                 } catch {
                     if error is CancellationError, !isCurrentComposerSubmission(context) { return }
                     appendSlashOutput(

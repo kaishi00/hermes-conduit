@@ -614,8 +614,16 @@ struct ChatStepPlacement: Equatable {
         let visible = group.visibleMembers(showReasoning: showReasoning, showTools: preferences.showToolProgress)
         guard let position = visible.firstIndex(where: { $0.messageID == messageID }) else { return false }
         guard visible.count >= 2, position > 0 else { return true }
-        let live = group.isTrailing && isBusy
-        return disclosure.isGroupExpanded(group.id, default: preferences.opensStepRun(live: live))
+        return runIsOpen(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
+    }
+
+    /// Whether this run of two or more steps is open: the reader's pick,
+    /// else Settings > Chat's Open tool cards for a run live or done. The
+    /// row body (ChatStepRowBody) and drawsRow both read it, so a run the
+    /// transcript keeps rows for is the run the body opens.
+    @MainActor
+    func runIsOpen(preferences: ProfileDisplayPreferences, isBusy: Bool, disclosure: ChatRowDisclosure) -> Bool {
+        disclosure.isGroupExpanded(group.id, default: preferences.opensStepRun(live: group.isTrailing && isBusy))
     }
 }
 
@@ -824,7 +832,7 @@ private struct ChatStepRowBody: View {
                 let live = group.isTrailing && isBusy
                 // Not over a step still marked running, hidden ones included.
                 let offersExplain = !live && !group.members.contains(where: \.running)
-                let expanded = disclosure.isGroupExpanded(group.id, default: preferences.opensStepRun(live: live))
+                let expanded = placement.runIsOpen(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
                 let isFirst = position == 0
                 let isLast = position == visible.count - 1
                 if expanded {

@@ -621,11 +621,21 @@ extension MessageNormalizerTests {
         )
         // Words typed after a stand-in, with punctuation, stay as typed.
         XCTAssertEqual(MessageNormalizer.removingTurnContext("[image]: a diagram", stored: true), "[image]: a diagram")
+        for typed in ["[image]'s colors", "[image](see above)", "[image]—a sketch", "[image]… again", "[image]\"quoted\""] {
+            XCTAssertEqual(MessageNormalizer.removingTurnContext(typed, stored: true), typed, typed)
+        }
         // A marker quoted inside recalled memory doesn't move the cut.
         XCTAssertEqual(
             MessageNormalizer.removingTurnContext("Hi\n[image]\n<memory-context>\n[image]\n</memory-context>\nA plugin note.", stored: true),
             "Hi\n[image]"
         )
+        // The send check compares a typed [image] line as the stored row
+        // keeps it (issue 3783).
+        let stored = MessageNormalizer.normalizeMessages([
+            .object(["id": .number(64), "role": .string("user"), "content": .string("Look\n[image]\nkeep this")])
+        ], imageScope: imageScope)
+        XCTAssertEqual(MessageNormalizer.storedUserText("Look\n[image]\nkeep this"), stored[0].content)
+        XCTAssertNotEqual(MessageNormalizer.visibleUserText("Look\n[image]\nkeep this"), stored[0].content)
         // The user's own words outside a stored row keep an [image] line.
         XCTAssertEqual(
             MessageNormalizer.visibleUserText("Explain this:\n[image]\nKeep this sentence."),

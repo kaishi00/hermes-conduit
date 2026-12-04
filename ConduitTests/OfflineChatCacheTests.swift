@@ -4900,6 +4900,34 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNotNil(state.workBeside)
     }
 
+    /// A chat window (or the pane) whose copy the Work panel adopted closes:
+    /// the copy stays followed for the panel, which never sits on its
+    /// opening spinner; Back then lets it go (Yelan audit, issue 3815).
+    func testClosingAWindowKeepsTheCopyTheWorkPanelAdopted() throws {
+        let (state, _, dashboard) = makeAppState()
+        state.isConnected = true
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        let copy = BackgroundChat(sessionIDs: ["w1", "rt-w1"], durableSessionID: "w1", title: "Fix it",
+                                  dashboardID: dashboard, profile: state.runtimeOnScreen.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        state.windowChatIDs = [copy.sessionIDs]
+        state.workBeside = WorkBesideChat(ids: copy.sessionIDs, owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.backgroundChats = BackgroundChat.adding(copy, to: [], keeping: state.keptChatIDs)
+
+        state.closeChatWindow("w1")
+        XCTAssertTrue(state.windowChatIDs.isEmpty)
+        XCTAssertNotNil(state.workBeside)
+        XCTAssertNotNil(state.workBesideChat, "The panel still draws the copy, not an opening spinner")
+
+        state.besideChatIDs = copy.sessionIDs
+        state.closeBesideChat()
+        XCTAssertNotNil(state.workBesideChat, "The pane closing doesn't take it either")
+
+        state.closeWorkBeside()
+        XCTAssertTrue(state.backgroundChats.isEmpty, "Back lets the idle copy go")
+    }
+
     /// Where its bot isn't the profile on screen here, a workstream tapped
     /// in the Work panel opens as before, in the chat's own column.
     func testAWorkstreamOffTheProfileOnScreenOpensInTheChatsColumn() throws {

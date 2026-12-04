@@ -534,6 +534,22 @@ final class ChatReadStateTests: XCTestCase {
 
         XCTAssertEqual(unread, [theirs.listID], "only atlas's row dots")
         XCTAssertNotEqual(mine.listID, theirs.listID)
+
+        // With All on, atlas's row reads All's newer copy, also for a chat
+        // compacted after the tree read: its copy has a new id and names
+        // the old one as its lineage root (issue 3894).
+        appState.profiles = ["default", "atlas"]
+        appState.setAllProfilesChatsOn(true)
+        XCTAssertTrue(appState.isAllProfilesChatsOn)
+        var compacted = chat("shared-2", profile: "atlas", unread: false)
+        compacted.lineageRootId = "shared"
+        appState.allProfilesCatalog = AllProfilesCatalog(dashboardID: appState.activeDashboardID,
+                                                         sessions: [compacted], isLoaded: true)
+        XCTAssertTrue(appState.projectsWithUnread(in: [mine, theirs]).isEmpty, "read on All's copy")
+        appState.allProfilesCatalog = AllProfilesCatalog(dashboardID: appState.activeDashboardID,
+                                                         sessions: [chat("shared", profile: "atlas", unread: false)], isLoaded: true)
+        XCTAssertTrue(appState.projectsWithUnread(in: [mine, theirs]).isEmpty, "read on All's copy by its own id")
+        appState.setAllProfilesChatsOn(false)
     }
 
     // MARK: Read shared across devices (issue 3492)

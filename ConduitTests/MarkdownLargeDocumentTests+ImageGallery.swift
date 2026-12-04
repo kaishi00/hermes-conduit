@@ -26,6 +26,39 @@ extension MarkdownLargeDocumentTests {
         ChatMessage(id: id, role: role, content: content, timestamp: "", tool: tool, attachments: attachments)
     }
 
+    /// A strip's small copy comes only from what the phone holds, never a
+    /// fetch: the row's decode or kept copy, the photo on this device, else
+    /// the viewer's original once it has it (issue 3862).
+    @MainActor
+    func testGalleryThumbnailSourcesNeverFetch() async throws {
+        XCTAssertEqual(ImageGalleryThumbnails.next(made: true, hadOriginal: false, hasOriginalNow: false), .show)
+        XCTAssertEqual(ImageGalleryThumbnails.next(made: false, hadOriginal: false, hasOriginalNow: true), .makeAgain,
+                       "the original came in while it was being made")
+        XCTAssertEqual(ImageGalleryThumbnails.next(made: false, hadOriginal: false, hasOriginalNow: false), .waitForOriginal)
+        XCTAssertEqual(ImageGalleryThumbnails.next(made: false, hadOriginal: true, hasOriginalNow: true), .waitForOriginal,
+                       "an original that didn't decode isn't tried again")
+
+        let nothing = await ImageGalleryThumbnails.kept(nil)
+        XCTAssertNil(nothing)
+        let keptNowhere = await ImageGalleryThumbnails.kept("never-kept-\(UUID().uuidString)")
+        XCTAssertNil(keptNowhere, "a picture the phone doesn't hold isn't fetched")
+        let noPhoto = await ImageGalleryThumbnails.local(nil)
+        XCTAssertNil(noPhoto)
+        let gone = await ImageGalleryThumbnails.local(FileManager.default.temporaryDirectory.appendingPathComponent("gone-\(UUID().uuidString).png"))
+        XCTAssertNil(gone, "a photo no longer on the device")
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("strip-\(UUID().uuidString).png")
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 800)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1200, height: 800))
+        }
+        try picture.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let small = try XCTUnwrap(ImageGalleryThumbnails.downsample(file))
+        XCTAssertLessThanOrEqual(max(small.size.width, small.size.height) * small.scale, CGFloat(imageGalleryThumbnailPixels),
+                                 "decoded small, not at full size")
+    }
+
     @MainActor
     func testGalleryListsAChatsPicturesInOrder() throws {
         let appState = try galleryAppState()

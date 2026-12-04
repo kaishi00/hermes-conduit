@@ -7379,6 +7379,14 @@ enum MessageNormalizer {
         splitUserAttachmentReferences(source, messageId: "").content
     }
 
+    /// The same prompt as a stored history row's `content` shows it, where a
+    /// typed `[image]` line is a picture's stand-in, the text after the last
+    /// one is cut (`removingTurnContext(stored:)`, #3781) and trailing
+    /// stand-ins go to attachments (a row with a durable id).
+    static func storedUserText(_ source: String) -> String {
+        splitUserAttachmentReferences(source, messageId: "", rowId: 0, stored: true).content
+    }
+
     /// A persisted user prompt as its bubble shows it: images (`@image:`
     /// tokens) and staged files (leading `@file:` lines, how Conduit and
     /// Desktop send them) become attachments, and the context Hermes
@@ -7440,9 +7448,11 @@ enum MessageNormalizer {
     /// picture instead (`tui_gateway/session_history.py`), and joins the
     /// part after a picture straight onto it, with no line break.
     /// Punctuation right after it reads as the person's own words
-    /// (`[image]: a diagram`), so that stays joined.
+    /// (`[image]: a diagram`, `[image]'s`, `[image](…)`, `[image]—`,
+    /// `[image]…`), so that stays joined (issue 3783). A bracket doesn't:
+    /// a plugin's note (`[Conduit: …]`) is what Hermes glues on.
     private static let gluedPicture = try? NSRegularExpression(
-        pattern: #"^([ \t]*\[image\])(?=[^\s:;,.!?)])"#,
+        pattern: #"^([ \t]*\[image\])(?=[^\s:;,.!?()…'’"”—–])"#,
         options: [.anchorsMatchLines]
     )
 

@@ -353,6 +353,12 @@ extension AppState {
         guard let row = takeQueuedSendRow(admissionID: admissionID) else {
             if eventBelongsToActiveSession(sessionID) {
                 shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
+                // A stored queued row (another client's Queue send, or one
+                // read back while it waited) now starts its turn. Hermes
+                // runs the queue in order, so it's the first still waiting.
+                if let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
+                    messages[waiting].queuedTurnStarted = true
+                }
             }
             return
         }
@@ -407,7 +413,7 @@ extension AppState {
     }
 
     /// A redirect's correction row: inside the running turn, not a new one.
-    static let localCorrectionIDPrefix = "local-correction-"
+    static let localCorrectionIDPrefix = ChatMessage.localCorrectionIDPrefix
 
     func isUnsupportedRedirect(_ error: RpcError) -> Bool {
         Self.isUnsupportedRedirect(code: error.code, message: error.message)
