@@ -71,7 +71,8 @@ struct NeedsYouItem: Identifiable, Equatable {
     /// The workstream the wait is in (its ref, notifier 0.230.0): its row
     /// opens the workstream's chat, whose bar holds its card.
     var work: String? = nil
-    /// Why a workstream waits on its own; nil for an approval or a question.
+    /// Why a workstream waits on its own; nil for an approval or a question,
+    /// and for a reason a newer plugin names that this Conduit doesn't know.
     var workWait: WorkWait? = nil
 
     /// Whether its chat holds a card to scroll to: not a question asked
@@ -117,7 +118,8 @@ struct NeedsYouItem: Identifiable, Equatable {
               let kind = (host["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
         let work = (host["work"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         let workWait = (host["reason"] as? String).flatMap(WorkWait.init(rawValue:))
-        guard kind != .workstream || (work != nil && workWait != nil) else { return nil }
+        // A reason this Conduit doesn't know yet still lists the row, as "Needs you": the portrait counts it.
+        guard kind != .workstream || work != nil else { return nil }
         let ids = (host["session_ids"] as? [String] ?? [])
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }

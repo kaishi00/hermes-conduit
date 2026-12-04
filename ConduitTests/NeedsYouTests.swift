@@ -63,13 +63,21 @@ extension ChatOnScreenTests {
         XCTAssertEqual(row.sessionIDs, ["w-2"])
         XCTAssertEqual(row.summaryLine, "Hermes restarted")
         XCTAssertFalse(row.revealsCard, "its bar shows it, there's no card to scroll to")
+        XCTAssertEqual(row.kindLine, AppLocalization.string("Cut off before it finished"))
         var screen = cut
         screen["reason"] = "screen"
-        XCTAssertEqual(try XCTUnwrap(NeedsYouItem(host: screen, profile: "atlas")).workWait, .screen)
-        // A reason Conduit doesn't know, or a workstream row naming no work, isn't one.
+        let looks = try XCTUnwrap(NeedsYouItem(host: screen, profile: "atlas"))
+        XCTAssertEqual(looks.workWait, .screen)
+        XCTAssertEqual(looks.kindLine, AppLocalization.string("Needs you on its screen"))
+        var waits = cut
+        waits["reason"] = "needs_you"
+        XCTAssertEqual(try XCTUnwrap(NeedsYouItem(host: waits, profile: "atlas")).kindLine, AppLocalization.string("Needs you"))
+        // A reason a newer plugin names still lists the row, as the portrait counts it; one naming no work isn't one.
         var unknown = cut
         unknown["reason"] = "later"
-        XCTAssertNil(NeedsYouItem(host: unknown, profile: "atlas"))
+        let later = try XCTUnwrap(NeedsYouItem(host: unknown, profile: "atlas"))
+        XCTAssertNil(later.workWait)
+        XCTAssertEqual(later.kindLine, AppLocalization.string("Needs you"))
         var unnamed = cut
         unnamed.removeValue(forKey: "work")
         XCTAssertNil(NeedsYouItem(host: unnamed, profile: "atlas"))
