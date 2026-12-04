@@ -1490,6 +1490,14 @@ final class HermesNativeCalls: NSObject {
         voiceStarted ? "Hung up" : "Hung up before the call's voice started"
     }
 
+    /// Whether call audio coming on (late, or back) restarts the connecting
+    /// tone for a call: answered, its voice not started. An answered call
+    /// always has its work running until it ends and leaves `calls`; the
+    /// tone itself stays off once the voice is opening (`voiceOpening`).
+    nonisolated static func audioRestartsConnectingTone(answered: Bool, voiceStarted: Bool) -> Bool {
+        answered && !voiceStarted
+    }
+
     /// The user declined or hung up in CallKit.
     private func end(_ action: CXEndCallAction) {
         if let call = outgoing.removeValue(forKey: action.callUUID) {
@@ -1758,7 +1766,7 @@ extension HermesNativeCalls: CXProviderDelegate {
             // Audio that came on late (after connect's wait) or came back
             // while the call still opens: the tone resumes until its voice
             // opens. Once the voice is opening, it never starts again.
-            if self.calls.values.contains(where: { $0.answered && !$0.voiceStarted && $0.work != nil }) {
+            if self.calls.values.contains(where: { Self.audioRestartsConnectingTone(answered: $0.answered, voiceStarted: $0.voiceStarted) }) {
                 HermesCallConnectingTone.shared.start()
             }
             self.observeRoute()
