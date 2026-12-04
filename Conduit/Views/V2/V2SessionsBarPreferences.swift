@@ -88,11 +88,11 @@ struct V2SessionsBarControls: Equatable {
     }
 
     /// Pulse remains inside the profile's own capability gate. Hidden
-    /// Projects, or All profiles' chats-only list, resolves even an old value
-    /// or another window's write to Sessions without writing during a render.
+    /// Projects resolves even an old value or another window's write to
+    /// Sessions without writing during a render. All lists every profile's
+    /// projects there (desktop issue 1165), so it no longer does.
     static func resolve(defaults: UserDefaults = .standard,
-                        pulseAvailable: Bool,
-                        allProfilesChatsOn: Bool) -> V2SessionsBarControls {
+                        pulseAvailable: Bool) -> V2SessionsBarControls {
         let profiles = defaults.string(forKey: V2SessionsBarPreferences.Profiles.key)
             .flatMap(V2SessionsBarPreferences.Profiles.init(rawValue:))
             ?? V2SessionsBarPreferences.Profiles.defaultValue
@@ -102,7 +102,7 @@ struct V2SessionsBarControls: Equatable {
             ?? V2SessionsBarPreferences.showsPulseDefault
         let artifacts = defaults.object(forKey: V2SessionsBarPreferences.showsArtifactsKey) as? Bool
             ?? V2SessionsBarPreferences.showsArtifactsDefault
-        let showsProjectsPage = projects && !allProfilesChatsOn
+        let showsProjectsPage = projects
             && defaults.string(forKey: V2ChatsView.presentationKey) == "projects"
         return V2SessionsBarControls(
             profiles: profiles,

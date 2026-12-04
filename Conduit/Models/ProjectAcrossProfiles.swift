@@ -36,6 +36,55 @@ enum ProjectAcrossProfiles {
         return folder.isEmpty ? nil : folder
     }
 
+    /// One profile's projects, as Projects lists them under All.
+    struct ProfileProjects: Equatable {
+        let profile: String
+        var projects: [ProjectSummary]
+    }
+
+    /// Projects under All: every listed profile's projects, one row a
+    /// project as a page gathers it (Home is Home, any other the same main
+    /// folder; a folderless one stays its profile's own), each naming the
+    /// profiles that have it. A row opens the profile in use's project when
+    /// it has one, else the first profile's in `reads`' order (All's). Its
+    /// count and previews add every profile's up. Ordered as one profile's
+    /// list: Home, then the most chats, then by name.
+    static func listing(_ reads: [ProfileProjects], inUse: String) -> [ProjectSummary] {
+        let order = reads.map(\.profile)
+        let ownFirst = reads.filter { AppState.profilesMatch($0.profile, inUse) }
+            + reads.filter { !AppState.profilesMatch($0.profile, inUse) }
+        var rows: [ProjectSummary] = []
+        var indexByKey: [String: Int] = [:]
+        for read in ownFirst {
+            for project in read.projects {
+                let key = project.isHome ? "\u{1F}home" : folderKey(project.primaryPath)
+                if let key, let index = indexByKey[key] {
+                    rows[index].listedProfiles?.append(read.profile)
+                    rows[index].sessionCount += project.sessionCount
+                    rows[index].previewSessions += project.previewSessions
+                    continue
+                }
+                var row = project
+                row.listedProfile = read.profile
+                row.listedProfiles = [read.profile]
+                if let key { indexByKey[key] = rows.count }
+                rows.append(row)
+            }
+        }
+        return rows.map { row in
+            var row = row
+            let listed = row.listedProfiles ?? []
+            row.listedProfiles = order.filter { profile in listed.contains { AppState.profilesMatch($0, profile) } }
+            if listed.count > 1 { row.previewSessions = AllProfilesChats.newestFirst(row.previewSessions) }
+            return row
+        }
+        .sorted {
+            if $0.isHome != $1.isHome { return $0.isHome }
+            if $0.sessionCount != $1.sessionCount { return $0.sessionCount > $1.sessionCount }
+            return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+    }
+
     /// The profiles that have chats here, in the order given.
     static func profilesWithChats(_ parts: [ProjectProfileLanes]) -> [String] {
         parts.filter { $0.sessionCount > 0 }.map(\.profile)
@@ -70,4 +119,10 @@ enum ProjectAcrossProfiles {
         }
         .filter { !$0.sessions.isEmpty }
     }
+}
+
+extension ProjectSummary {
+    /// A Projects row's id: under All two profiles' folderless projects are
+    /// separate rows.
+    var listID: String { (listedProfile ?? "") + "\u{1F}" + id }
 }

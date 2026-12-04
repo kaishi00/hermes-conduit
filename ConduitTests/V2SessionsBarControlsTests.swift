@@ -63,14 +63,6 @@ extension SidebarLayoutTests {
         }
     }
 
-    func testSessionsBarAllProfilesAlwaysShowsSessions() {
-        withSessionsBarDefaults { defaults in
-            defaults.set("projects", forKey: V2ChatsView.presentationKey)
-            defaults.set(true, forKey: V2SessionsBarPreferences.showsProjectsKey)
-            XCTAssertEqual(resolveSessionsBar(defaults, allProfilesChatsOn: true).presentation, .sessions)
-        }
-    }
-
     func testSessionsBarUnknownPresentationFallsBackToSessions() {
         withSessionsBarDefaults { defaults in
             defaults.set("future", forKey: V2ChatsView.presentationKey)
@@ -206,13 +198,11 @@ extension SidebarLayoutTests {
 
     private func resolveSessionsBar(
         _ defaults: UserDefaults,
-        pulseAvailable: Bool = true,
-        allProfilesChatsOn: Bool = false
+        pulseAvailable: Bool = true
     ) -> V2SessionsBarControls {
         V2SessionsBarControls.resolve(
             defaults: defaults,
-            pulseAvailable: pulseAvailable,
-            allProfilesChatsOn: allProfilesChatsOn
+            pulseAvailable: pulseAvailable
         )
     }
 }
