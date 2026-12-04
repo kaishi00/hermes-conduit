@@ -485,7 +485,7 @@ extension AppState {
             if batch.isEmpty {
                 // An empty page is the end only when it's a listing that
                 // follows this walk's own rows and whose total, if it names
-                // one, falls inside the page it left empty: the dashboard
+                // one, stops short of the page after it: the dashboard
                 // counts rows its list then leaves out, so a list of 400
                 // says 402 and its third page has none. Anything else is
                 // not proof that the full catalog was read: preserve older
@@ -562,8 +562,8 @@ extension AppState {
         pageSize: Int = 200
     ) -> Bool {
         guard isListing, offset > 0, rowsBefore > 0, hasMore != true else { return false }
-        if hasMore == false { return true }
         if let nextOffset, nextOffset > offset { return false }
+        if hasMore == false { return true }
         if let total, total >= offset + pageSize { return false }
         return true
     }

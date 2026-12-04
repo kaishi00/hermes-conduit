@@ -260,6 +260,8 @@ final class SessionCatalogCacheTests: XCTestCase {
         XCTAssertFalse(ends(total: 600), "a whole page more is promised")
         XCTAssertFalse(ends(hasMore: true), "the dashboard says more follows")
         XCTAssertFalse(ends(nextOffset: 600), "a next page is named")
+        XCTAssertFalse(ends(hasMore: false, nextOffset: 600), "a next page named outranks has_more false")
+        XCTAssertTrue(ends(total: 350), "a total the walk already passed ends it too")
         XCTAssertFalse(ends(isListing: false), "an answer with no sessions list isn't a page")
         XCTAssertFalse(ends(rowsBefore: 0), "nothing listed ahead of it")
         XCTAssertFalse(ends(rowsBefore: 0, offset: 0, total: 0), "an empty first page never replaces the cached list")
