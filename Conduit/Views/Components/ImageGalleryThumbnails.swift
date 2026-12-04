@@ -90,7 +90,12 @@ final class ImageGalleryThumbnails {
             guard let self, !Task.isCancelled else { return }
             self.tasks[index] = nil
             guard let image else {
-                self.missing.insert(index)
+                // The original arrived while this one was being made: make it from that.
+                if file == nil, self.original(index) != nil {
+                    self.make(index)
+                } else {
+                    self.missing.insert(index)
+                }
                 return
             }
             self.made.setObject(image, forKey: item.id as NSString, cost: TranscriptPictureMemory.bitmapCost(of: image))
@@ -271,11 +276,17 @@ final class ImageGalleryGridController: UIViewController, UICollectionViewDataSo
             title.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
             title.centerYAnchor.constraint(equalTo: doneButton.centerYAnchor),
             title.trailingAnchor.constraint(lessThanOrEqualTo: doneButton.leadingAnchor, constant: -8),
-            collection.topAnchor.constraint(equalTo: guide.topAnchor, constant: 52),
+            collection.topAnchor.constraint(greaterThanOrEqualTo: guide.topAnchor, constant: 52),
+            // A large text size's taller title pushes the grid down rather than over it.
+            collection.topAnchor.constraint(greaterThanOrEqualTo: title.bottomAnchor, constant: 8),
+            collection.topAnchor.constraint(greaterThanOrEqualTo: doneButton.bottomAnchor, constant: 4),
             collection.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
             collection.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
             collection.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+        let snug = collection.topAnchor.constraint(equalTo: guide.topAnchor, constant: 52)
+        snug.priority = .defaultHigh
+        snug.isActive = true
     }
 
     override func viewDidAppear(_ animated: Bool) {

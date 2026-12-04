@@ -2629,9 +2629,9 @@ struct GuardedSourceCard: View {
     }
 }
 
-/// Two or more pictures in a row in a reply, as one grid of square tiles
-/// (issue 1801): as many to a row as the reply's width takes, the last one
-/// shown saying how many more there are.
+/// Two or more pictures in a row in a reply, as one mosaic (issue 1801,
+/// desktop issue 1161): two side by side, three one wide over two, four or
+/// more 2 x 2, the fourth saying how many more there are.
 struct MarkdownPictureGrid: View {
     let blocks: [MarkdownBlock]
     let gatewayMediaDataURL: ((String) async -> String?)?
