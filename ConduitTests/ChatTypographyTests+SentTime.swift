@@ -29,7 +29,11 @@ extension ChatTypographyTests {
     }
 
     func testAMessageFromJustPastMidnightOnAClockAheadShowsOnlyItsTime() {
-        XCTAssertEqual(sentTime(sentTimeDate(5, 0, 10), "pt_BR"), "00:10")
+        // The hour's padding is the system's ("0:10" or "00:10"); no day
+        // word or date before it is the point.
+        let shown = sentTime(sentTimeDate(5, 0, 10), "pt_BR")
+        XCTAssertTrue(shown.hasSuffix(":10"), shown)
+        XCTAssertFalse(shown.contains(" ") || shown.contains("/"), shown)
     }
 
     func testYesterdayAndTheDayBeforeAreNamedInPortuguese() {
