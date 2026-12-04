@@ -33,12 +33,15 @@ extension ChatTypographyTests {
     }
 
     func testYesterdayAndTheDayBeforeAreNamedInPortuguese() {
-        XCTAssertEqual(sentTime(sentTimeDate(3), "pt_BR"), "Ontem 14:32")
-        XCTAssertEqual(sentTime(sentTimeDate(2), "pt_BR"), "Anteontem 14:32")
+        // The words are the system's; their case and spelling can move
+        // between releases, the day named before the time can't.
+        XCTAssertTrue(sentTime(sentTimeDate(3), "pt_BR").lowercased().hasPrefix("ontem "))
+        XCTAssertTrue(sentTime(sentTimeDate(2), "pt_BR").lowercased().hasPrefix("anteontem "))
+        XCTAssertTrue(sentTime(sentTimeDate(2), "pt_BR").hasSuffix(" 14:32"))
     }
 
     func testTheDayBeforeYesterdayIsNumberedWhereTheLanguageHasNoWord() {
-        XCTAssertTrue(sentTime(sentTimeDate(3), "en_US").hasPrefix("Yesterday "))
+        XCTAssertTrue(sentTime(sentTimeDate(3), "en_US").lowercased().hasPrefix("yesterday "))
         let shown = sentTime(sentTimeDate(2), "en_US")
         XCTAssertTrue(shown.contains("12/02"), shown)
     }
