@@ -1260,7 +1260,7 @@ final class GPTLiveConversationController: ObservableObject {
                     return userFinished(finished)
                 } ?? false
                 let query = recallText ?? ""
-                updateAutomaticMemory(handledLocally || Self.isReadBack(query) ? "" : query,
+                updateAutomaticMemory(handledLocally || staysLocal(query) ? "" : query,
                                       utteranceID: utteranceID)
             case "assistant":
                 traceFirstSpeech(of: .assistant, text)
@@ -1994,6 +1994,18 @@ final class GPTLiveConversationController: ObservableObject {
         }
         text += fragment
         memoryTranscript = text
+    }
+
+    /// Words Conduit answers itself never reach memory recall, even when the
+    /// turn's text came only from its fragments: hanging up, a read-back,
+    /// and background job status or cancel.
+    private func staysLocal(_ text: String) -> Bool {
+        if Self.isReadBack(text) { return true }
+        if VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) { return true }
+        switch VoiceBackgroundJobCommands.parse(text) {
+        case .status?, .cancelAll?: return true
+        default: return false
+        }
     }
 
     private func updateAutomaticMemory(_ text: String, utteranceID: UUID) {

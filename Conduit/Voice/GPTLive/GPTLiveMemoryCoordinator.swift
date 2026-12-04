@@ -207,9 +207,9 @@ final class GPTLiveMemoryCoordinator {
         if var running = flight {
             running.retired = true
             flight = running
-            cooldownUntil = max(cooldownUntil, now() + failureCooldownSeconds)
-            // Its timeout still retires an uncooperative operation, but
-            // neither cancellation nor timeout frees the occupied slot.
+            // Retiring it says nothing about the provider's health, so no
+            // backoff. Its timeout still retires an uncooperative operation,
+            // but neither cancellation nor timeout frees the occupied slot.
         }
     }
 

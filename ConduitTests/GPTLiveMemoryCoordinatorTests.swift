@@ -358,6 +358,20 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         XCTAssertEqual(h.permission.attempted, [GPTLiveMemoryCoordinator.referencePrefix + "The currently authorized source"])
     }
 
+    func testARevokedLookupKeepsItsSlotButLeavesNoFailureCooldown() async {
+        let h = MemoryCoordinatorHarness(minimumInterval: 0)
+        defer { h.close() }
+        h.coordinator.begin()
+        await h.ask("A source in the old profile")
+        h.coordinator.invalidate()
+        await h.ask("A source in the new profile")
+        XCTAssertEqual(h.backend.requests.count, 1, "The retired read still holds its slot")
+        h.backend.answer(0, "PRIVATE_OTHER_PROFILE_CANARY")
+        await h.drain()
+        XCTAssertEqual(h.backend.requests.count, 2, "Sharing turned off is not the provider failing")
+        XCTAssertEqual(h.backend.maximumActive, 1)
+    }
+
     func testTimeoutNeverFreesAnIgnoredCancellationSlotOrSendsItsLateResult() async {
         let h = MemoryCoordinatorHarness(minimumInterval: 0)
         defer { h.close() }
