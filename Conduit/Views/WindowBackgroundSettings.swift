@@ -22,6 +22,8 @@ struct WindowBackgroundSettingsSection: View {
     @State private var editing: ConduitBackground.Mode = .dark
     @State private var pickedPicture: PhotosPickerItem?
     @State private var problem: String?
+    /// The newest photo pick: an older one that finishes later is dropped.
+    @State private var pictureRequest = 0
 
     enum Scope: Hashable { case bot, everywhere }
 
@@ -67,7 +69,9 @@ struct WindowBackgroundSettingsSection: View {
         .onChange(of: pickedPicture) { _, item in
             guard let item else { return }
             pickedPicture = nil
-            Task { await keepPicture(item) }
+            pictureRequest += 1
+            let request = pictureRequest
+            Task { await keepPicture(item, request: request) }
         }
     }
 
@@ -304,15 +308,15 @@ struct WindowBackgroundSettingsSection: View {
         )
     }
 
-    private func keepPicture(_ item: PhotosPickerItem) async {
-        let ownCopy = editingBot != nil
+    private func keepPicture(_ item: PhotosPickerItem, request: Int) async {
+        let target = editingBot
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else { throw ConduitBackgroundStore.PictureRefusal.decode }
+            guard request == pictureRequest else { return }
             let kept = try store.keepPicture(data, name: AppLocalization.string("Photo", table: .settings))
-            // The scope may have changed while the photo loaded: the copy goes to what's edited now.
-            guard ownCopy == (editingBot != nil), let current = background else { store.removePicture(kept.v); return }
-            // Every pick has a copy of its own (Give … Its Own Background copies it), so the one it replaces goes.
-            store.removePicture(current.picture.v)
+            // A newer pick, or another bot or scope on screen now: this copy goes, and what's shown stays.
+            guard request == pictureRequest, target == editingBot, let current = background else { store.removePicture(kept.v); return }
+            let replaced = current.picture.v
             var next = current
             var picture = kept
             picture.dim = current.picture.dim
@@ -320,10 +324,14 @@ struct WindowBackgroundSettingsSection: View {
             next.picture = picture
             next.kind = .picture
             save(next)
+            // Every pick has a copy of its own (Give … Its Own Background copies it), so the one it replaced goes, once the new one is saved.
+            store.removePicture(replaced)
             problem = nil
         } catch ConduitBackgroundStore.PictureRefusal.size {
+            guard request == pictureRequest else { return }
             problem = AppLocalization.string("That picture is over 20 MB.", table: .settings)
         } catch {
+            guard request == pictureRequest else { return }
             problem = AppLocalization.string("Conduit couldn’t use that picture.", table: .settings)
         }
     }
@@ -362,7 +370,7 @@ struct WindowBackgroundSettingsSection: View {
                         update { $0.applySaferShade(mode) }
                     } label: {
                         HStack(spacing: 6) {
-                            ForEach(safer.colors, id: \.self) { color in
+                            ForEach(Array(safer.colors.enumerated()), id: \.offset) { _, color in
                                 Circle().fill(Color(rgb: ConduitBackgroundReadability.rgb(color))).frame(width: 14, height: 14)
                             }
                             Text("Use a safer shade")

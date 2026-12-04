@@ -22,6 +22,7 @@
 
 import Combine
 import Foundation
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -179,7 +180,7 @@ struct ConduitBackground: Codable, Equatable, Sendable {
 
     /// "#RRGGBB" upper-cased, or nil for anything else.
     static func hex(_ value: String) -> String? {
-        guard value.count == 7, value.hasPrefix("#"), UInt32(value.dropFirst(), radix: 16) != nil else { return nil }
+        guard value.count == 7, value.hasPrefix("#"), value.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
         return value.uppercased()
     }
 
@@ -470,7 +471,12 @@ final class ConduitBackgroundStore: ObservableObject {
 
     private let defaults: UserDefaults
     private let folder: URL
-    private var images: [Int: UIImage] = [:]
+    /// Decoded copies, by version; bounded, since a stored copy is up to 2560 px square (about 25 MB decoded).
+    private let images: NSCache<NSNumber, UIImage> = {
+        let cache = NSCache<NSNumber, UIImage>()
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
 
     /// `defaults` and `folder` are test seams.
     init(defaults: UserDefaults = .standard, folder: URL? = nil) {
@@ -555,14 +561,22 @@ final class ConduitBackgroundStore: ObservableObject {
     /// Keeps a decoded copy of a picked picture (scaled down, re-encoded as JPEG) and gives its facts.
     func keepPicture(_ data: Data, name: String) throws -> ConduitBackground.PicturePick {
         guard data.count <= Self.maxPictureBytes else { throw PictureRefusal.size }
-        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { throw PictureRefusal.decode }
-        let whole = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
-        let scale = min(1, Self.longSide / max(whole.width, whole.height))
-        let size = CGSize(width: max(1, (whole.width * scale).rounded()), height: max(1, (whole.height * scale).rounded()))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        // Decoded straight to the stored size (ImageIO, turned upright), so a large photo never decodes whole.
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let pixelWidth = (facts[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let pixelHeight = (facts[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              pixelWidth > 0, pixelHeight > 0 else { throw PictureRefusal.decode }
+        let turned = [5, 6, 7, 8].contains((facts[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1)
+        let whole = turned ? CGSize(width: pixelHeight, height: pixelWidth) : CGSize(width: pixelWidth, height: pixelHeight)
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: min(Self.longSide, max(whole.width, whole.height))
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { throw PictureRefusal.decode }
+        let drawn = UIImage(cgImage: thumbnail)
         guard let jpeg = drawn.jpegData(compressionQuality: 0.9) else { throw PictureRefusal.decode }
         let v = freshVersion()
         do {
@@ -571,7 +585,7 @@ final class ConduitBackgroundStore: ObservableObject {
         } catch {
             throw PictureRefusal.write
         }
-        images[v] = drawn
+        remember(drawn, v)
         let areas = Self.areas(of: drawn)
         var pick = ConduitBackground.PicturePick()
         pick.v = v
@@ -585,18 +599,23 @@ final class ConduitBackgroundStore: ObservableObject {
 
     func removePicture(_ v: Int) {
         guard v > 0 else { return }
-        images[v] = nil
+        images.removeObject(forKey: NSNumber(value: v))
         try? FileManager.default.removeItem(at: pictureURL(v))
     }
 
     func hasPicture(_ v: Int) -> Bool { v > 0 && FileManager.default.fileExists(atPath: pictureURL(v).path) }
 
-    /// The stored copy, read once and kept.
+    private func remember(_ image: UIImage, _ v: Int) {
+        let pixels = image.size.width * image.scale * image.size.height * image.scale
+        images.setObject(image, forKey: NSNumber(value: v), cost: Int(pixels) * 4)
+    }
+
+    /// The stored copy, read once and kept while memory allows.
     func image(_ v: Int) -> UIImage? {
         guard v > 0 else { return nil }
-        if let image = images[v] { return image }
+        if let image = images.object(forKey: NSNumber(value: v)) { return image }
         guard let image = UIImage(contentsOfFile: pictureURL(v).path) else { return nil }
-        images[v] = image
+        remember(image, v)
         return image
     }
 

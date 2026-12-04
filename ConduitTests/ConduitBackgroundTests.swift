@@ -13,9 +13,9 @@ import XCTest
 
 /// An extension of an existing class, so the CI test plan gains no class.
 extension ProfileModelDefaultsTests {
-    private func backgroundDefaults() -> UserDefaults {
+    private func backgroundDefaults() throws -> UserDefaults {
         let name = "ConduitBackgroundTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defaults.removePersistentDomain(forName: name)
         return defaults
     }
@@ -37,7 +37,15 @@ extension ProfileModelDefaultsTests {
             }
         }
         // The defaults read too, so nothing is only previewed until it's changed.
-        XCTAssertTrue(ConduitBackground().readability(.dark)?.reads ?? true)
+        for kind in [ConduitBackground.Kind.solid, .gradient] {
+            var background = ConduitBackground()
+            background.kind = kind
+            for mode in ConduitBackground.Mode.allCases {
+                XCTAssertEqual(background.readability(mode)?.reads, true, "\(kind) \(mode)")
+            }
+        }
+        XCTAssertNil(ConduitBackground.hex("#+ABCDE"))
+        XCTAssertEqual(ConduitBackground.hex("#abcdef"), "#ABCDEF")
     }
 
     func testBackgroundLevelsAndSaferShade() {
@@ -98,7 +106,7 @@ extension ProfileModelDefaultsTests {
 
     @MainActor
     func testBackgroundBotFallsBackToEverywhereAndForgetsItsOwn() throws {
-        let defaults = backgroundDefaults()
+        let defaults = try backgroundDefaults()
         let folder = backgroundFolder()
         let store = ConduitBackgroundStore(defaults: defaults, folder: folder)
         let dashboard = UUID()
@@ -128,7 +136,7 @@ extension ProfileModelDefaultsTests {
 
     @MainActor
     func testBackgroundPictureIsCopiedForABotAndRemovedWithIt() throws {
-        let store = ConduitBackgroundStore(defaults: backgroundDefaults(), folder: backgroundFolder())
+        let store = ConduitBackgroundStore(defaults: try backgroundDefaults(), folder: backgroundFolder())
         let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).image { context in
             UIColor.white.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 20, height: 20))

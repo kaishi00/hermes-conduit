@@ -205652,7 +205652,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Metin okunması zor veya imkânsız olabilir."
+            "value" : "Metnin okunması zor veya imkânsız olabilir."
           }
         },
         "zh-Hans" : {
@@ -208036,7 +208036,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "头像"
+            "value" : "图片"
           }
         },
         "zh-Hant" : {
