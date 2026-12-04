@@ -1101,6 +1101,26 @@ extension AppState {
         case indeterminate
     }
 
+    /// Whether a stored user row is the submitted prompt, compared as the
+    /// persisted row shows it: a prompt typed with a leading `@file:` line or
+    /// an `@image:` token is projected the same way on both sides. A stored
+    /// row also cuts what follows a typed `[image]` line (#3781), so that
+    /// projection matches too (issue 3783). On a row with a durable id that
+    /// cut is shorter than the typed words, and the trailing stand-ins went to
+    /// its pictures, so it counts only on a row that holds them: another
+    /// prompt that is just the words before `[image]` isn't this one.
+    static func rowShowsSubmittedText(_ message: ChatMessage, submittedText: String) -> Bool {
+        guard message.role == .user else { return false }
+        func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let content = trimmed(message.content)
+        let visible = trimmed(MessageNormalizer.visibleUserText(submittedText))
+        if content == visible { return true }
+        // A row without a durable id keeps its stand-ins as text.
+        if content == trimmed(MessageNormalizer.storedUserText(submittedText, durable: false)) { return true }
+        let holdsPictures = message.attachments?.contains { $0.kind == .image } ?? false
+        return holdsPictures && content == trimmed(MessageNormalizer.storedUserText(submittedText))
+    }
+
     /// Bounded tail read (the PR #118 `order=latest` page via the existing
     /// persisted-transcript source) to decide whether an ambiguously
     /// acknowledged prompt actually landed. `profile` comes from the owning
@@ -1130,19 +1150,8 @@ extension AppState {
             return .indeterminate
         }
 
-        // Compared as the persisted row shows it: a prompt typed with a
-        // leading `@file:` line or an `@image:` token is projected the same
-        // way on both sides. A stored row also cuts what follows a typed
-        // `[image]` line (#3781), so that projection matches too, with or
-        // without a durable row id (issue 3783).
-        let wanted = Set([
-            MessageNormalizer.visibleUserText(submittedText),
-            MessageNormalizer.storedUserText(submittedText),
-            MessageNormalizer.storedUserText(submittedText, durable: false),
-        ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
         let contentMatches: (ChatMessage) -> Bool = { message in
-            message.role == .user
-                && wanted.contains(message.content.trimmingCharacters(in: .whitespacesAndNewlines))
+            Self.rowShowsSubmittedText(message, submittedText: submittedText)
         }
 
         if idsAreDurable {

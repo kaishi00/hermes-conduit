@@ -648,6 +648,25 @@ extension MessageNormalizerTests {
         )
     }
 
+    /// The send check takes a stored row's cut of a typed `[image]` line
+    /// only on a row that holds its pictures (issue 3783): another prompt
+    /// that is just the words before it isn't the one sent.
+    @MainActor
+    func testSendCheckTakesTheStoredCutOnlyOnARowWithItsPictures() {
+        let typed = "Look\n[image]\nkeep this"
+        let durable = MessageNormalizer.normalizeMessages([
+            .object(["id": .number(64), "role": .string("user"), "content": .string(typed)])
+        ], imageScope: imageScope)
+        let undurable = MessageNormalizer.normalizeMessages([
+            .object(["role": .string("user"), "content": .string(typed)])
+        ], imageScope: imageScope)
+        let other = ChatMessage(id: "65", role: .user, content: "Look", rawContent: nil, timestamp: "", author: nil)
+        XCTAssertTrue(AppState.rowShowsSubmittedText(durable[0], submittedText: typed))
+        XCTAssertTrue(AppState.rowShowsSubmittedText(undurable[0], submittedText: typed))
+        XCTAssertFalse(AppState.rowShowsSubmittedText(other, submittedText: typed))
+        XCTAssertTrue(AppState.rowShowsSubmittedText(other, submittedText: "Look"))
+    }
+
     func testChatListPreviewShowsNoRecalledMemory() {
         let preview = MessageNormalizer.sessionListPreview(in: [
             "title": .string("Plugin check"),
