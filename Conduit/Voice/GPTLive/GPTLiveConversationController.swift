@@ -337,6 +337,11 @@ final class GPTLiveConversationController: ObservableObject {
     private let gap = LiveCallGapRecorder()
     private var gapInput: GeminiLiveAudioInput?
     private var gapTask: Task<Void, Never>?
+    /// Words from a drop whose session was replaced before they came back:
+    /// they go with the next rejoin's note.
+    private var carriedGapWords: String?
+    /// Which rejoin `gapTask` is: the last one clears it when it's done.
+    private var gapRejoin = 0
     /// The capture a drop records with. Replaceable for tests.
     var makeGapInput: @MainActor () -> GeminiLiveAudioInput = { CaptureServiceGeminiLiveInput(capture: AVAudioCaptureService()) }
     /// Turns the gap into words. Replaceable for tests.
@@ -664,6 +669,7 @@ final class GPTLiveConversationController: ObservableObject {
         gap.cancel()
         gapTask?.cancel()
         gapTask = nil
+        carriedGapWords = nil
     }
 
     /// The new session is ready: the microphone goes back to it, and the
@@ -672,27 +678,44 @@ final class GPTLiveConversationController: ObservableObject {
     private func rejoin() {
         stopGapCapture()
         session?.resumeAudio()
-        guard let audio = gap.finish() else {
-            sendRejoinNote(Self.rejoinNote)
+        let audio = gap.finish()
+        let earlier = gapTask
+        guard audio != nil || earlier != nil else {
+            sendRejoin(saying: nil)
             return
         }
         let call = session
         let transcriber = gapTranscriber
-        gapTask?.cancel()
+        gapRejoin += 1
+        let mine = gapRejoin
         gapTask = Task { [weak self] in
-            let words = await LiveCallGap.words(from: audio, with: transcriber)
-            guard let self, !Task.isCancelled, let call, self.session === call, self.endRequestedAt == nil else { return }
-            self.gapTask = nil
-            guard let words else {
+            let said = await LiveCallGap.words(from: audio, with: transcriber)
+            // An earlier drop still transcribing carries its words first.
+            await earlier?.value
+            guard let self, !Task.isCancelled, let call, self.isActive, self.endRequestedAt == nil else { return }
+            if self.gapRejoin == mine { self.gapTask = nil }
+            if let said {
+                self.trace("Words said while reconnecting: \(said.unicodeScalars.count) characters")
+                self.transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: said))
+                self.finishedTurn = FinishedTurn(speaker: .user, text: said)
+            } else if audio != nil {
                 self.trace("Words said while reconnecting not transcribed")
-                self.sendRejoinNote(Self.rejoinNote)
+            }
+            guard self.session === call else {
+                // Dropped again first: the words go with the next rejoin.
+                self.carriedGapWords = LiveCallGap.joined(self.carriedGapWords, said)
                 return
             }
-            self.trace("Words said while reconnecting: \(words.unicodeScalars.count) characters")
-            self.transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
-            self.finishedTurn = FinishedTurn(speaker: .user, text: words)
-            self.sendRejoinNote(Self.rejoinNote(saidMeanwhile: words))
+            self.sendRejoin(saying: said)
         }
+    }
+
+    /// The rejoin note, quoting what was said meanwhile, with words carried
+    /// from an earlier drop first.
+    private func sendRejoin(saying said: String?) {
+        let words = LiveCallGap.joined(carriedGapWords, said)
+        carriedGapWords = nil
+        sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
     }
 
     private func sendRejoinNote(_ note: String) {

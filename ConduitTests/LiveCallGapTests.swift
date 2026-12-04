@@ -19,6 +19,20 @@ final class FakeLiveCallGapTranscriber: LiveCallGapTranscribing {
     }
 }
 
+/// A transcriber whose answers the test gives, in any order.
+@MainActor
+final class GatedLiveCallGapTranscriber: LiveCallGapTranscribing {
+    private var pending: [CheckedContinuation<String?, Never>?] = []
+    var waiting: Int { pending.count }
+    func transcribe(_ audio: VoiceCapturedAudio) async -> String? {
+        await withCheckedContinuation { pending.append($0) }
+    }
+    func answer(_ index: Int, _ words: String?) {
+        pending[index]?.resume(returning: words)
+        pending[index] = nil
+    }
+}
+
 @MainActor
 private func settle(until done: () -> Bool, limit: Duration = .seconds(5)) async {
     let deadline = ContinuousClock.now.advanced(by: limit)
@@ -72,7 +86,7 @@ final class LiveCallGapTests: XCTestCase {
 
     // MARK: Gemini, Qwen, Grok and Local Live
 
-    private func makeLiveController() -> (GeminiLiveConversationController, FakeGeminiLiveSessionControl, FakeGeminiLiveInput, FakeLiveCallGapTranscriber) {
+    private func makeLiveController(notificationCenter: NotificationCenter = NotificationCenter()) -> (GeminiLiveConversationController, FakeGeminiLiveSessionControl, FakeGeminiLiveInput, FakeLiveCallGapTranscriber) {
         let session = FakeGeminiLiveSessionControl()
         let input = FakeGeminiLiveInput()
         let tokens = FakeGeminiLiveTokens()
@@ -85,7 +99,7 @@ final class LiveCallGapTests: XCTestCase {
             output: FakeGeminiLiveOutput(),
             routePolicy: { .fullDuplex },
             headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
-            notificationCenter: NotificationCenter()
+            notificationCenter: notificationCenter
         )
         let transcriber = FakeLiveCallGapTranscriber()
         controller.gapTranscriber = transcriber
@@ -137,9 +151,41 @@ final class LiveCallGapTests: XCTestCase {
         session.onStateChange?(.reconnecting)
         input.onChunk?(chunk(level: 8_000))
         session.becomeReady()
-        await settle(until: { transcriber.heard.count == 1 })
-        await settle(until: { false }, limit: .milliseconds(50))
-        XCTAssertEqual(controller.pendingTextTurnCountForTesting, 0, "no words, no note")
+        await settle(until: { controller.pendingTextTurnCountForTesting > 0 })
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(transcriber.heard.count, 1)
+        XCTAssertEqual(session.textTurns.last, LiveCallGap.lostNote, "speech with no words: the model hears they were lost")
+        controller.stop()
+    }
+
+    func testALiveCallFinishesItsGapWhenAPauseThatOutlastedTheReconnectEnds() async {
+        struct CallInProgress: Error {}
+        let center = NotificationCenter()
+        let (controller, session, input, transcriber) = makeLiveController(notificationCenter: center)
+        controller.playDropCue = {}
+        transcriber.words = "take the next exit"
+        await controller.start()
+        session.becomeReady()
+
+        session.isReady = false
+        session.onStateChange?(.reconnecting)
+        input.onChunk?(chunk(level: 8_000))
+        // A phone call takes the audio before the call is back.
+        input.startError = CallInProgress()
+        input.stop()
+        input.onInterrupted?()
+        session.becomeReady()
+        XCTAssertEqual(controller.phase, .paused)
+        XCTAssertTrue(transcriber.heard.isEmpty)
+
+        input.startError = nil
+        AudioSessionInterruption.ended(shouldResume: true).post(on: center)
+        await settle(until: { controller.pendingTextTurnCountForTesting > 0 })
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.last, LiveCallGap.note("take the next exit"))
+        let before = session.sent.count
+        input.onChunk?(chunk(level: 8_000))
+        XCTAssertGreaterThan(session.sent.count, before, "the microphone reaches the model again")
         controller.stop()
     }
 
@@ -182,6 +228,50 @@ final class LiveCallGapTests: XCTestCase {
         await settle(until: { !second.speakable.isEmpty })
         XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote(saidMeanwhile: "take the next exit")])
         XCTAssertEqual(controller.transcript.last?.text, "take the next exit")
+        controller.stop()
+    }
+
+    func testGPTLiveKeepsTheWordsOfADropWhoseSessionDroppedBeforeThemCameBack() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        let third = FakeGPTLiveSessionControl()
+        var sessions = [first, second, third]
+        let gapInput = FakeGeminiLiveInput()
+        let transcriber = GatedLiveCallGapTranscriber()
+        let client = FakeGPTLiveClient()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.makeGapInput = { gapInput }
+        controller.gapTranscriber = transcriber
+        await controller.start()
+        first.becomeReady()
+
+        first.onStateChange?(.dropped)
+        gapInput.onChunk?(chunk(level: 8_000))
+        await settle(until: { second.started == 1 })
+        second.becomeReady()
+        await settle(until: { transcriber.waiting == 1 })
+        // Dropped again while the first drop's words are still being transcribed.
+        second.onStateChange?(.dropped)
+        gapInput.onChunk?(chunk(level: 8_000))
+        await settle(until: { third.started == 1 })
+        third.becomeReady()
+        await settle(until: { transcriber.waiting == 2 })
+        transcriber.answer(1, "then left")
+        transcriber.answer(0, "take the next exit")
+
+        await settle(until: { !third.speakable.isEmpty })
+        XCTAssertTrue(second.speakable.isEmpty)
+        XCTAssertEqual(third.speakable.map(\.text), [GPTLiveConversationController.rejoinNote(saidMeanwhile: "take the next exit then left")])
         controller.stop()
     }
 

@@ -68,7 +68,8 @@ final class LiveCallGapRecorder {
 
     nonisolated static func peak(of pcm: Data) -> Int16 {
         var peak: Int16 = 0
-        pcm.withUnsafeBytes { raw in
+        // Whole samples only: an odd trailing byte isn't half a sample.
+        pcm.prefix(pcm.count & ~1).withUnsafeBytes { raw in
             for sample in raw.bindMemory(to: Int16.self) {
                 let magnitude = sample == .min ? Int16.max : abs(Int16(littleEndian: sample))
                 if magnitude > peak { peak = magnitude }
@@ -105,7 +106,9 @@ final class LiveCallGapRecorder {
 /// Turns a gap's audio into words on the device.
 @MainActor
 protocol LiveCallGapTranscribing: AnyObject {
-    /// The words, or nil when there were none or none could be had.
+    /// The words, or nil when there were none or none could be had. Must
+    /// return promptly once its task is cancelled: the call waits at most
+    /// `LiveCallGap.transcriptionWait`.
     func transcribe(_ audio: VoiceCapturedAudio) async -> String?
 }
 
@@ -142,6 +145,16 @@ enum LiveCallGap {
             // Square brackets would close the note early.
             .replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
         return "[While the connection was down, the user said this, as transcribed (it may have small mistakes): \"\(quoted)\". You didn't hear it before. If it needs an answer, answer it now; don't repeat it back.]"
+    }
+
+    /// Tells the model the user spoke while the call was down and the words
+    /// couldn't be had. Written for the model, so not localized.
+    static let lostNote = "[The call's connection to you dropped for a moment. \(WatchRejoin.unheard) If the user seems to be waiting on you, ask what they said.]"
+
+    /// Words a later gap's words follow, when the two belong to one rejoin.
+    static func joined(_ earlier: String?, _ later: String?) -> String? {
+        let words = [earlier, later].compactMap { $0 }.joined(separator: " ")
+        return words.isEmpty ? nil : words
     }
 
     /// Transcribes `audio`, waiting at most `transcriptionWait`.

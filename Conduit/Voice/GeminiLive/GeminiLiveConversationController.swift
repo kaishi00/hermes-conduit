@@ -1030,6 +1030,9 @@ final class GeminiLiveConversationController: ObservableObject {
         // Job outcomes that settled during the pause go out now.
         dispatch(tools.pendingUpdates(), holdingOutcomes: true)
         scheduleIdleFlush()
+        // A reconnect that became ready during the pause: its gap ends now,
+        // so the microphone's chunks go to the model again.
+        if session?.isReady == true { deliverGap() }
         return true
     }
 
@@ -1351,13 +1354,18 @@ final class GeminiLiveConversationController: ObservableObject {
         guard let audio = gap.finish(), endRequestedAt == nil else { return }
         let epoch = callEpoch
         let transcriber = gapTranscriber
-        gapTask?.cancel()
+        // An earlier drop's words still transcribing go first, never dropped.
+        let earlier = gapTask
         gapTask = Task { [weak self] in
             let words = await LiveCallGap.words(from: audio, with: transcriber)
+            await earlier?.value
             guard let self, !Task.isCancelled, self.callEpoch == epoch, self.isActive, self.endRequestedAt == nil else { return }
-            self.gapTask = nil
             guard let words else {
+                // The user spoke, but the words couldn't be had: the model
+                // hears they were lost, as on GPT-Live.
                 self.trace("Words said while reconnecting not transcribed")
+                self.pendingTextTurns.append(LiveCallGap.lostNote)
+                self.scheduleIdleFlush()
                 return
             }
             self.trace("Words said while reconnecting sent: \(words.unicodeScalars.count) characters")
