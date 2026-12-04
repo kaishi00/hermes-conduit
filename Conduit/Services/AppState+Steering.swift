@@ -345,12 +345,12 @@ extension AppState {
     /// reply. Another client's queued message shows as other turns do.
     func noteQueuedTurnStarted(sessionID: String, admissionID: String) {
         shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
-        if shownChat.startedAdmissionIDs.count >= 64 {
+        // A read can report the start before its `message.start` comes.
+        let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)
+        if !repeatedStart, shownChat.startedAdmissionIDs.count >= 64 {
             shownChat.startedAdmissionIDs.removeAll()
             shownChat.startedAdmissionAnchors.removeAll()
         }
-        // A read can report the start before its `message.start` comes.
-        let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)
         shownChat.startedAdmissionIDs.insert(admissionID)
         guard let row = takeQueuedSendRow(admissionID: admissionID) else {
             if eventBelongsToActiveSession(sessionID) {
