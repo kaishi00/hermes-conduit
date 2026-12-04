@@ -1116,7 +1116,12 @@ extension VoiceConversationControllerTests {
         made[0].onStateChange?(.dropped)
         for attempt in 1...3 {
             await settle(until: { made.count == attempt + 1 })
-            made[attempt].onStateChange?(.failed("No network."))
+            // A session that closes before it starts is one more failed try.
+            if attempt == 2 {
+                made[attempt].onStateChange?(.stopped)
+            } else {
+                made[attempt].onStateChange?(.failed("No network."))
+            }
             XCTAssertEqual(controller.phase, .reconnecting)
         }
         await settle(until: { made.count == 5 })
@@ -1124,6 +1129,40 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(controller.phase, .failed("No network."))
         XCTAssertEqual(waits, [0, 1, 2, 3])
         XCTAssertEqual(made.count, 5)
+    }
+
+    /// An API-key call's time limit runs on from the call's start across a
+    /// reconnect, rather than starting over with the new session.
+    func testGPTLiveReconnectKeepsTheAPIKeyCallsTimeLimit() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            now: { clock },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.apiCallLimit = { .seconds(10) }
+        await controller.start()
+        first.billing = .api
+        first.becomeReady()
+        clock = clock.addingTimeInterval(9.95)
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        second.billing = .api
+        second.becomeReady()
+        await settle(until: { controller.phase == .ending })
+        XCTAssertEqual(controller.phase, .ending, "the limit ended where the call's own would")
+        XCTAssertTrue(second.speakable.contains { $0.text == GPTLiveConversationController.timeLimitGoodbye })
+        controller.stop()
     }
 
     /// A drop while saying goodbye just ends the call.

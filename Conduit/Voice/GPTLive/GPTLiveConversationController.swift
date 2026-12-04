@@ -86,7 +86,7 @@ final class GPTLiveConversationController: ObservableObject {
 
     /// Told to the new session once it's ready, after a drop: the turns so
     /// far are its history. Written for the model, so not localized.
-    static let rejoinNote = "[The call's connection to you broke and this is a new session for the same call; the conversation so far is in your history. \(WatchRejoin.unheard) Say in a few words that you're back. If your last answer was cut off, or the user's last question got no answer, give it now.]"
+    static let rejoinNote = "[The call's connection to you broke and this is a new session for the same call; the conversation so far, or as much of it as fits, is in your history. \(WatchRejoin.unheard) Say in a few words that you're back. If your last answer was cut off, or the user's last question got no answer, give it now.]"
 
     /// Read-backs (#451): the phone's delegation bridge answers "Read back:"
     /// itself, so a Watch call (whose delegations go to the relay) leaves
@@ -842,6 +842,13 @@ final class GPTLiveConversationController: ObservableObject {
         case .stopped:
             // GPT-Live ended the call itself.
             guard session != nil else { return }
+            let ended = AppLocalization.string("GPT-Live ended the conversation.", table: .voice)
+            // A reconnect's session closed before it started: on the same
+            // poor network, that's one more failed attempt.
+            if phase == .reconnecting, endRequestedAt == nil {
+                sessionStateChanged(.failed(ended))
+                return
+            }
             if endRequestedAt != nil {
                 finishEnd()
             } else {
@@ -850,7 +857,7 @@ final class GPTLiveConversationController: ObservableObject {
                 idleFlushTask = nil
                 returnPendingSends()
                 bridge.connectionReplaced()
-                phase = .failed(AppLocalization.string("GPT-Live ended the conversation.", table: .voice))
+                phase = .failed(ended)
             }
         case .connecting:
             // A reconnect's session shows the call reconnecting.

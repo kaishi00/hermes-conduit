@@ -2233,8 +2233,9 @@ final class AppState: ObservableObject {
                     briefing: self?.gptLiveBriefing() ?? GPTLiveConversationController.briefing(),
                     // A call Hermes made opens with its brief instead (#449),
                     // spoken first rather than waiting for the user (#544).
-                    greeting: self?.liveHermesCall == nil ? self?.liveCallStyle.greeting : nil,
-                    callOpening: self?.liveHermesCall != nil
+                    // A reconnect's session opens with the rejoin note alone.
+                    greeting: recap == nil && self?.liveHermesCall == nil ? self?.liveCallStyle.greeting : nil,
+                    callOpening: recap == nil && self?.liveHermesCall != nil
                 )
                 // The session's own setup steps in the call trace (#1611).
                 session.onTrace = { LiveCallTrace.shared.note($0) }
