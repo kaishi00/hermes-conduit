@@ -839,6 +839,8 @@ struct BotEditorSheet: View {
                                 effort: draft.reasoning,
                                 inheritTitle: isCreating ? AppLocalization.string("Same as Start From", table: .bots) : nil,
                                 disabled: !isCreating && draft.reasoningBaseline == nil,
+                                // Until its level is read, a dash and no bar lit, never Off.
+                                unread: !isCreating && draft.reasoningBaseline == nil,
                                 set: { draft.reasoning = $0 }
                             )
                         )

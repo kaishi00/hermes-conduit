@@ -110,7 +110,8 @@ struct BotWorkItem: Identifiable, Equatable {
     /// still run (plugin 0.162.1+): it stays Working, waiting for them.
     let awaitedAgentCount: Int
     /// The model the bot named for it at its start, as the user's words
-    /// asked (issue 2788); nil when it runs on the Workstream Model.
+    /// asked (issue 2788); nil when it runs on the Workstream Model, or
+    /// when the row names only a reasoning level.
     let model: BotWorkSettings.Model?
 
     var id: String { ref }
