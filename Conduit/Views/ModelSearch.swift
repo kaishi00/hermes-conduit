@@ -91,10 +91,13 @@ struct ModelSearchResultText: View {
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
+                // Cut in the middle, so ids that share a long prefix keep
+                // the end that tells them apart.
                 Text(verbatim: title)
                     .scaledFont(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                 Text(verbatim: provider)
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)

@@ -119,9 +119,11 @@ struct ContextSheet: View {
         .task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsSheetMaxAge) }
     }
 
-    /// The window's size: the live tick's, or the breakdown's when it's larger.
+    /// The window's size: the live tick's, which the percent beside it
+    /// comes from too, or the breakdown's before the first tick.
     private var capacity: Int {
-        max(Int(appState.chatRuntimeState.contextMax), breakdown?.contextMax ?? 0)
+        let live = Int(appState.chatRuntimeState.contextMax)
+        return live > 0 ? live : breakdown?.contextMax ?? 0
     }
 
     /// Compress Now: the chat's `/compress`, from where its fullness shows.
@@ -225,7 +227,7 @@ struct ContextHeadline: View {
                     .scaledFont(.subheadline.weight(.semibold))
                 Text(verbatim: capacity > 0
                      ? AppLocalization.string("\(Self.number(used)) of \(Self.number(capacity)) tokens", table: .settings)
-                     : AppLocalization.string("\(Self.number(used)) tokens", table: .settings))
+                     : AppLocalization.string("\(Int(used)) tokens", table: .settings))
                     .scaledFont(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)
                 PromptCachePill(warmUntil: warmUntil)

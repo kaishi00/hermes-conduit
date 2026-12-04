@@ -1751,7 +1751,7 @@
         }
       }
     },
-    "%@ tokens" : {
+    "%lld tokens" : {
       "localizations" : {
         "de" : {
           "variations" : {
@@ -1759,13 +1759,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ Token"
+                  "value" : "%lld Token"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ Token"
+                  "value" : "%lld Token"
                 }
               }
             }
@@ -1777,13 +1777,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ token"
+                  "value" : "%lld token"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ tokens"
+                  "value" : "%lld tokens"
                 }
               }
             }
@@ -1795,19 +1795,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ token"
+                  "value" : "%lld token"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ de tokens"
+                  "value" : "%lld de tokens"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ tokens"
+                  "value" : "%lld tokens"
                 }
               }
             }
@@ -1819,19 +1819,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ jeton"
+                  "value" : "%lld jeton"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ de jetons"
+                  "value" : "%lld de jetons"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ jetons"
+                  "value" : "%lld jetons"
                 }
               }
             }
@@ -1843,7 +1843,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ token"
+                  "value" : "%lld token"
                 }
               }
             }
@@ -1855,19 +1855,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ token"
+                  "value" : "%lld token"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ di token"
+                  "value" : "%lld di token"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ token"
+                  "value" : "%lld token"
                 }
               }
             }
@@ -1876,7 +1876,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@トークン"
+            "value" : "%lldトークン"
           }
         },
         "ko" : {
@@ -1885,7 +1885,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ 토큰"
+                  "value" : "%lld 토큰"
                 }
               }
             }
@@ -1897,25 +1897,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ token"
+                  "value" : "%lld token"
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ tokeny"
+                  "value" : "%lld tokeny"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ tokenów"
+                  "value" : "%lld tokenów"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ tokena"
+                  "value" : "%lld tokena"
                 }
               }
             }
@@ -1927,19 +1927,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ token"
+                  "value" : "%lld token"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ de tokens"
+                  "value" : "%lld de tokens"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ tokens"
+                  "value" : "%lld tokens"
                 }
               }
             }
@@ -1951,25 +1951,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ токен"
+                  "value" : "%lld токен"
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ токена"
+                  "value" : "%lld токена"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ токенов"
+                  "value" : "%lld токенов"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ токена"
+                  "value" : "%lld токена"
                 }
               }
             }
@@ -1981,13 +1981,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ token"
+                  "value" : "%lld token"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ token"
+                  "value" : "%lld token"
                 }
               }
             }
@@ -1996,7 +1996,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 个令牌"
+            "value" : "%lld 个令牌"
           }
         },
         "zh-Hant" : {
@@ -2005,7 +2005,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%@ 個 token"
+                  "value" : "%lld 個 token"
                 }
               }
             }
