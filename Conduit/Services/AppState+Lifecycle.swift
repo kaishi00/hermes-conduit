@@ -676,7 +676,7 @@ extension AppState {
         // Beside the sync, as the connect path reads them: the early resume
         // goes out on the bots on hand or kept from this dashboard's last
         // read, and the list's own pick waits for these.
-        let botEvidence = Task { @MainActor [weak self] in
+        let botEvidence = ConnectionBotsRead { [weak self] in
             guard let self else { return }
             async let profilesLoad: Void = self.loadChatResumeProfiles()
             async let rosterLoad: Void = self.loadChatResumeBotRoster()
@@ -690,14 +690,14 @@ extension AppState {
                 purpose: owed.purpose,
                 using: token,
                 automaticWorkToken: ownedAutomaticWorkToken,
-                botEvidence: { await botEvidence.value },
+                botEvidence: botEvidence,
                 onCatalogPublished: { publishedCatalog = true }
             )
         } onCancel: {
-            botEvidence.cancel()
+            Task { @MainActor in botEvidence.cancel() }
         }
         // A sync that stopped early still leaves the loads to finish.
-        await botEvidence.value
+        await botEvidence.value()
         // Same rule as the connect path: retired once the catalog was
         // published; otherwise still owed (a failed catalog load retries on
         // the next healthy foreground), as `.preserveCurrent` if the user

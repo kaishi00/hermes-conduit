@@ -399,7 +399,7 @@ extension AppState {
         automaticReconnectOperationID: UUID?,
         client: HermesClient,
         profile: String,
-        botEvidence: (@MainActor () async -> Void)? = nil
+        botEvidence: ConnectionBotsRead? = nil
     ) async -> ChatResumeTransportContinuation? {
         guard transportContinuation(
                 purpose: purpose,
@@ -442,7 +442,7 @@ extension AppState {
         }
 
         var preservedPublishedCatalog = false
-        await botEvidence?()
+        await botEvidence?.value()
         _ = await performSyncSession(
             purpose: .preserveCurrent,
             using: nil,
@@ -824,5 +824,39 @@ extension AppState {
             composerDraftStore.removeUnsavedServerDrafts()
         }
         return true
+    }
+}
+
+/// A connection's bots (the profile list and the bot roster), read once.
+/// The sync starts the read: at once when no chat goes out ahead of the
+/// chat list, else after that chat has opened, so the chat's own requests
+/// aren't answered behind the bots'. Whoever needs the bots waits on
+/// `value()`, which starts the read if nothing has yet.
+@MainActor
+final class ConnectionBotsRead {
+    private let read: @MainActor () async -> Void
+    private var task: Task<Void, Never>?
+    private var cancelled = false
+
+    init(_ read: @escaping @MainActor () async -> Void) {
+        self.read = read
+    }
+
+    func start() {
+        guard task == nil else { return }
+        let read = read
+        let task = Task { @MainActor in await read() }
+        if cancelled { task.cancel() }
+        self.task = task
+    }
+
+    func value() async {
+        start()
+        await task?.value
+    }
+
+    func cancel() {
+        cancelled = true
+        task?.cancel()
     }
 }
