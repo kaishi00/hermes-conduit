@@ -124,7 +124,7 @@ struct WindowBackgroundSettingsSection: View {
             }
             Spacer(minLength: 0)
             // What the bot really shows: an Everywhere pick that's only previewed leaves the glow.
-            WindowBackgroundPreview(background: store.everywhere.isApplied(windowMode) ? store.everywhere : .glow, mode: windowMode, image: store.image(store.everywhere.picture.v), small: true)
+            WindowBackgroundPreview(background: store.everywhere.isApplied(windowMode) ? store.everywhere : .glow, mode: windowMode, image: store.everywhere.isApplied(windowMode) ? store.image(store.everywhere.picture.v) : nil, small: true)
         }
     }
 

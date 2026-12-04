@@ -169,4 +169,20 @@ extension ProfileModelDefaultsTests {
         XCTAssertEqual(store.everywhere.kind, .glow)
         XCTAssertNil(store.own(atlas))
     }
+
+    @MainActor
+    func testBackgroundOrphanCopiesAreSweptAtLaunchOnceAMinuteOld() throws {
+        let folder = backgroundFolder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let old = folder.appendingPathComponent("picture-11.jpg")
+        let fresh = folder.appendingPathComponent("picture-12.jpg")
+        let other = folder.appendingPathComponent("notes.txt")
+        for url in [old, fresh, other] { try Data([1]).write(to: url) }
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: old.path)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: other.path)
+        _ = ConduitBackgroundStore(defaults: try backgroundDefaults(), folder: folder)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
 }
