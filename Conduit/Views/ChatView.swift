@@ -3708,6 +3708,8 @@ private struct VoiceCallMarkerCard: View {
     let link: VoiceCallChatLink
     let origin: Bool
     let open: () -> Void
+    /// Redraws the time when the App Language changes, past the row's gate.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
 
     private static let durationFormatter: DateComponentsFormatter = {
         let formatter = DateComponentsFormatter()
