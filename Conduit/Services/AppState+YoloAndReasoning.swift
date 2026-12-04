@@ -147,7 +147,13 @@ extension AppState {
     /// it isn't, or it came from another chat (one opened before its own
     /// snapshot landed), the new mode decides (runtime.yolo may be the old
     /// Off's forced value, not the session flag).
-    func adoptApprovalMode(_ mode: String) {
+    func adoptApprovalMode(_ mode: String, order: Int? = nil) {
+        if let order {
+            approvalModeShownOrder = order
+        } else {
+            approvalModeOrder += 1
+            approvalModeShownOrder = approvalModeOrder
+        }
         runtime.approvalsMode = mode
         let requestedSessionID = activeSessionId
         let resolvedCanonicalSessionID = canonicalSessionID(for: requestedSessionID)
@@ -211,9 +217,20 @@ extension AppState {
         await readApprovalMode(client: client, sessionID: sessionID, after: "resume")
     }
 
-    /// The shared read behind both: the chat takes the mode Hermes names,
-    /// if it's still the chat on screen on the same client.
+    /// Reads it for a chat just created on the authority, whose create
+    /// answers no mode either; the kept one may be another profile's.
+    func readApprovalModeAfterCreate(client: HermesClient, sessionID: String) async {
+        await readApprovalMode(client: client, sessionID: sessionID, after: "create")
+    }
+
+    /// The shared read behind all three: the chat takes the mode Hermes names,
+    /// if it's still the chat on screen on the same client and nothing
+    /// newer landed while it was out: a pick's answer, or a read sent after
+    /// it (answers arrive by request id, not send order). A read sent
+    /// earlier that lands first never stops this one.
     private func readApprovalMode(client: HermesClient, sessionID: String, after reason: String) async {
+        approvalModeOrder += 1
+        let order = approvalModeOrder
         let inForce: String?
         do {
             if let read = chatResumeLifecycleOperations.readApprovalMode {
@@ -233,7 +250,13 @@ extension AppState {
         }
         guard let inForce, ApprovalMode(rawValue: inForce) != nil,
               client === self.client, activeSessionId == sessionID else { return }
-        adoptApprovalMode(inForce)
+        guard order > approvalModeShownOrder else {
+            sessionYoloLog.info(
+                "Dropped the approval mode read after \(reason, privacy: .public) for \(sessionID, privacy: .private(mask: .hash)): a newer mode landed first"
+            )
+            return
+        }
+        adoptApprovalMode(inForce, order: order)
     }
 
     /// Re-assert a persisted per-session YOLO override after a resume.
