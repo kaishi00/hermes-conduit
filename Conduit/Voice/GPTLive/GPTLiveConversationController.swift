@@ -702,11 +702,16 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private func gapAudioReturned() {
-        stopWatchingForGapAudioReturn()
         // Still reconnecting, with the gap recording and nothing capturing.
-        guard phase == .reconnecting, endRequestedAt == nil, gap.isRecording, gapInput == nil else { return }
+        guard phase == .reconnecting, endRequestedAt == nil, gap.isRecording, gapInput == nil else {
+            stopWatchingForGapAudioReturn()
+            return
+        }
         trace("Recording while reconnecting again after the interruption")
         startGapCapture()
+        // A start that failed (the audio session not settled yet) keeps
+        // watching, so the next cue tries again.
+        if gapInput != nil { stopWatchingForGapAudioReturn() }
     }
 
     private func stopWatchingForGapAudioReturn() {

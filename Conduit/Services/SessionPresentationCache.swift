@@ -156,6 +156,9 @@ final class SessionPresentationCache {
         var attachments: [Attachment]?
         var clarify: ClarifyActivity?
         var approval: ApprovalActivity?
+        /// A user row's ChatMessage.startsATurn (a steer or a queued prompt
+        /// still waiting doesn't); nil in rows kept before it, read as true.
+        var startsATurn: Bool?
 
         init(_ message: ChatMessage) {
             let tool = message.tool
@@ -179,6 +182,7 @@ final class SessionPresentationCache {
             attachments = message.attachments
             clarify = message.clarify
             approval = message.approval
+            startsATurn = message.role == .user ? message.startsATurn : nil
         }
     }
 
@@ -545,8 +549,16 @@ final class SessionPresentationCache {
             // from before the cache's last prompt, as it always did.
             let currentTurn = Array(messages[ChatMessage.lastTurnStart(in: messages)...])
             let lastCachedPrompt = cached[..<cachedSessionCount].lastIndex(where: {
-                $0.role == .user && !$0.id.hasPrefix(ChatMessage.localCorrectionIDPrefix)
+                $0.role == .user && $0.startsATurn != false && !$0.id.hasPrefix(ChatMessage.localCorrectionIDPrefix)
             })
+            // The cache's last turn as the gateway has it: from that prompt
+            // to the next, when the gateway has moved on to another turn.
+            let cachedTurn: [ChatMessage] = {
+                guard let prompt = lastCachedPrompt,
+                      let start = messages.firstIndex(where: { $0.id == cached[prompt].id }) else { return currentTurn }
+                let end = messages[(start + 1)...].firstIndex(where: \.startsATurn) ?? messages.endIndex
+                return Array(messages[start..<end])
+            }()
             for index in remaining.sorted() {
                 let presentation = cached[index]
                 // Side records (index past the snapshots) were written as the
@@ -556,7 +568,7 @@ final class SessionPresentationCache {
                       presentation.toolStatus == .running,
                       !containsResolvedTool(
                           for: presentation,
-                          gatewayMessages: fromTheLastTurn ? currentTurn : messages,
+                          gatewayMessages: fromTheLastTurn ? cachedTurn : messages,
                           allGatewayMessages: messages,
                           uniqueIDLessRunningNames: uniqueIDLessRunningNames
                       ) else {

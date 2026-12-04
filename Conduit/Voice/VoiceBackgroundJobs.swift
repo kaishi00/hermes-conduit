@@ -3585,11 +3585,14 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// the call's chat, so the instructions named it if the call started
     /// with it.
     func retractScreenshotNote(attachmentURI: String, inInstructions: Bool, kind: SharedPictureKind = .screenshot) {
-        guard liveThread != nil else { return }
+        // A side chat call before its first request has only its home's
+        // note to take back: its instructions never named the picture.
+        let homeOnly = liveThread == nil
+        guard !homeOnly || sideChatHome != nil else { return }
         chatNotes.removeAll { $0.screenshotURI == attachmentURI }
         // With a note, only one it heard (not one waiting, or dropped by
         // the cap) needs answering.
-        guard screenshotNotesHeard.removeValue(forKey: attachmentURI) ?? inInstructions else { return }
+        guard screenshotNotesHeard.removeValue(forKey: attachmentURI) ?? (inInstructions && !homeOnly) else { return }
         queueChatNote(ChatNote(text: kind == .photo ? Self.photoRemovedPrompt : Self.screenshotRemovedPrompt))
     }
 
@@ -3597,9 +3600,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// the older one still waiting gives way to the newer one's, and a call
     /// that knew of the older one hears if the newer one is removed.
     func replaceScreenshotNote(_ replacedURI: String, with attachmentURI: String, inInstructions: Bool) {
-        guard liveThread != nil else { return }
+        let homeOnly = liveThread == nil
+        guard !homeOnly || sideChatHome != nil else { return }
         chatNotes.removeAll { $0.screenshotURI == replacedURI }
-        if screenshotNotesHeard.removeValue(forKey: replacedURI) ?? inInstructions {
+        if screenshotNotesHeard.removeValue(forKey: replacedURI) ?? (inInstructions && !homeOnly) {
             screenshotNotesHeard[attachmentURI] = true
         }
     }

@@ -1171,7 +1171,7 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(inputs[0].running, "the interruption stopped it")
         center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         await settle(until: { inputs.count == 2 })
-        XCTAssertEqual(inputs.count, 2)
+        guard inputs.count == 2 else { return XCTFail("recording didn't start again: \(inputs.count) inputs") }
         XCTAssertTrue(inputs[1].running, "recording again until the new session is ready")
 
         second.becomeReady()

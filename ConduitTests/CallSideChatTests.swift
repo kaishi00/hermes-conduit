@@ -136,6 +136,9 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(supervisor.pendingChatContext, [])
         supervisor.noteScreenshotInAnotherChat(attachmentURI: "file:///shot.png")
         XCTAssertEqual(supervisor.pendingChatContext, [VoiceBackgroundJobSupervisor.screenshotInAnotherChatPrompt])
+        // Removed before the call heard of it: the note goes, with nothing to take back.
+        supervisor.retractScreenshotNote(attachmentURI: "file:///shot.png", inInstructions: true)
+        XCTAssertEqual(supervisor.pendingChatContext, [])
 
         // A call with neither a chat nor a home hears nothing.
         supervisor.detachLiveThread()

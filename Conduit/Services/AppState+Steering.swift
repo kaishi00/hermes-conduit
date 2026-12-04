@@ -356,8 +356,13 @@ extension AppState {
                 // A stored queued row (another client's Queue send, or one
                 // read back while it waited) now starts its turn. Hermes
                 // runs the queue in order, so it's the first still waiting.
+                // It moves below the turn it waited in, as a docked one
+                // does, so that turn's rows stay that turn's.
                 if let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
-                    messages[waiting].queuedTurnStarted = true
+                    var started = messages.remove(at: waiting)
+                    started.queuedTurnStarted = true
+                    messages.append(started)
+                    cacheMessagePresentation()
                 }
             }
             return

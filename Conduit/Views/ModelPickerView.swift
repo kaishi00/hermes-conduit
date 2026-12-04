@@ -1276,7 +1276,7 @@ struct ModelPickerView: View {
             set: { enabled in Task { @MainActor in await applyYolo(enabled) } }
         ))
         .tint(.conduitAccent)
-        .disabled(writingYolo != nil || switchingRow != nil)
+        .disabled(writingYolo != nil || switchingRow != nil || writingApprovalMode != nil)
         Text(AppLocalization.string("YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.", table: .settings))
             .scaledFont(.footnote)
             .foregroundStyle(.secondary)

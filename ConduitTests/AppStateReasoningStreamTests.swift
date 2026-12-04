@@ -981,6 +981,25 @@ final class AppStateReasoningStreamTests: XCTestCase {
         XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
     }
 
+    /// A queued prompt that arrived before the running turn's steps moves
+    /// below them once its turn starts, so those steps stay that turn's.
+    func testAStartedQueuedPromptMovesBelowTheTurnItWaitedIn() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "functions.web_search:0"
+        var queued = ChatMessage(id: "q1", role: .user, content: "Then the weather", timestamp: "2")
+        queued.isQueuedPrompt = true
+        state.messages.append(queued)
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "first", toolID: id))
+        state.noteQueuedTurnStarted(sessionID: "stored-a", admissionID: "adm-q1")
+        XCTAssertEqual(state.messages.last?.id, "q1")
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "second", toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
+    }
+
     /// Two turns calling `conduit_maps` under one reused id each open their
     /// own Go confirmation; a replayed result of the finished card doesn't
     /// again (#3758's leftovers, issue 3769).
