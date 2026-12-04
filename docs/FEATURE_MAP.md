@@ -7579,14 +7579,14 @@ Classic (no live connection: not needed) · desktop's calls
 - The rejoin wording: `Shared/WatchVoice/WatchDirectWire.swift` (WatchRejoin)
 
 **Rulings**
-- Every live mode reconnects a call whose connection drops; none ends it on the first drop. Retries after a failed new connection wait 1, 2 and 4 seconds, three at most, then the call fails with the last reason (2026-12-04, #PRNUM, issue 3874).
-- GPT-Live can't take an ICE restart: OpenAI's call endpoint takes one offer per call and no renegotiation. WebRTC's temporary `.disconnected` is kept for 6 s (a blip comes back by itself; a changed network address never does), then the call, or one WebRTC failed, opens a new session through the host with the turns so far (the chat it was seeded with, then the call's own, within a resume's word-for-word budget) as its history. The new session gets the briefing again, never the greeting, and a speakable note that it's back and that words said during the drop weren't heard. Job notices and replies on their way go back and are delivered once it's ready; a held request (asking first) is dropped, as on the other modes' new sessions. An API-key call's time limit keeps counting from the call's start. A drop while saying goodbye ends the call (2026-12-04, #PRNUM, issue 3874).
+- Every live mode reconnects a call whose connection drops; none ends it on the first drop. Retries after a failed new connection wait 1, 2 and 4 seconds, three at most, then the call fails with the last reason (2026-12-04, #3881, issue 3874).
+- GPT-Live can't take an ICE restart: OpenAI's call endpoint takes one offer per call and no renegotiation. WebRTC's temporary `.disconnected` is kept for 6 s (a blip comes back by itself; a changed network address never does), then the call, or one WebRTC failed, opens a new session through the host with the turns so far (the chat it was seeded with, then the call's own, within a resume's word-for-word budget) as its history. The new session gets the briefing again, never the greeting, and a speakable note that it's back and that words said during the drop weren't heard. Job notices and replies on their way go back and are delivered once it's ready; a held request (asking first) is dropped, as on the other modes' new sessions. An API-key call's time limit keeps counting from the call's start. A drop while saying goodbye ends the call (2026-12-04, #3881, issue 3874).
 
 **Open gaps**
 - What the user says while a call reconnects is lost. Eric chose (2026-12-04, issue 3874) to transcribe the microphone on the device while any live call reconnects and give those words to the model once it's back, with a soft cue on the drop, in every live mode on the phone and the computer; not built yet.
 - Grok and Local Live's new sessions on the phone get no recap of the call (only Gemini's fresh session does).
 
-**Checked:** 2026-12-04, #PRNUM (issue 3874: GPT-Live reconnects as a new session; Gemini, Qwen, Grok and Local Live already did; the call screen, bar and CarPlay show Reconnecting; a call from Hermes runs the same controller; the Watch's GPT-Live goes through the host, whose bridge it rejoins, not needed; desktop follow-up desktop GptLiveCall).
+**Checked:** 2026-12-04, #3881 (issue 3874: GPT-Live reconnects as a new session; Gemini, Qwen, Grok and Local Live already did; the call screen, bar and CarPlay show Reconnecting; a call from Hermes runs the same controller; the Watch's GPT-Live goes through the host, whose bridge it rejoins, not needed; desktop follow-up desktop GptLiveCall).
 
 ## Live call trace
 
