@@ -1657,18 +1657,14 @@ extension AppState {
             // waits for the bots. Before, every return to the app after the
             // socket had gone waited a round trip for the bots, then another
             // for the list.
-            // The list's pick waits for the roster alone: the profile list
-            // is read beside it and decides nothing about which chat opens.
-            let profilesLoad = Task { @MainActor [weak self] in
-                guard let self else { return }
-                await self.loadChatResumeProfiles()
-            }
             let botEvidence = Task { @MainActor [weak self] in
                 guard let self else { return }
-                await self.loadChatResumeBotRoster()
+                async let profilesLoad: Void = self.loadChatResumeProfiles()
+                async let rosterLoad: Void = self.loadChatResumeBotRoster()
+                _ = await (profilesLoad, rosterLoad)
             }
             let synced = await withTaskCancellationHandler {
-                let synced = await synchronizeTransportContinuation(
+                await synchronizeTransportContinuation(
                     purpose: continuationPurpose,
                     automaticWorkToken: continuationAutomaticWorkToken,
                     automaticReconnectOperationID: automaticOperationID,
@@ -1676,15 +1672,12 @@ extension AppState {
                     profile: profile,
                     botEvidence: { await botEvidence.value }
                 )
-                // A sync that stopped early still leaves the loads to finish
-                // before the reads below, and a cancel still reaches them.
-                await profilesLoad.value
-                await botEvidence.value
-                return synced
             } onCancel: {
-                profilesLoad.cancel()
                 botEvidence.cancel()
             }
+            // A sync that stopped early still leaves the loads to finish
+            // before the reads below.
+            await botEvidence.value
             guard let continuation = synced else { return }
             continuationPurpose = continuation.purpose
             continuationAutomaticWorkToken = continuation.automaticWorkToken
