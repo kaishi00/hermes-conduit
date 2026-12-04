@@ -319,7 +319,7 @@ struct PulseSettingsPage: View {
                     appState.setPulseDoItBot(picked.isEmpty ? nil : picked)
                 }
             ) {
-                Text("Cards from no chat").foregroundStyle(.secondary)
+                Text("Where \"Do it\" opens").foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("settings.pulse.do-it-bot")
             // With a plugin that sends Do it past a messaging app's chat or a
