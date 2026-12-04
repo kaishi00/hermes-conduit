@@ -349,6 +349,8 @@ extension AppState {
             shownChat.startedAdmissionIDs.removeAll()
             shownChat.startedAdmissionAnchors.removeAll()
         }
+        // A read can report the start before its `message.start` comes.
+        let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)
         shownChat.startedAdmissionIDs.insert(admissionID)
         guard let row = takeQueuedSendRow(admissionID: admissionID) else {
             if eventBelongsToActiveSession(sessionID) {
@@ -358,7 +360,7 @@ extension AppState {
                 // runs the queue in order, so it's the first still waiting.
                 // It moves below the turn it waited in, as a docked one
                 // does, so that turn's rows stay that turn's.
-                if let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
+                if !repeatedStart, let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
                     var started = messages.remove(at: waiting)
                     started.queuedTurnStarted = true
                     messages.append(started)

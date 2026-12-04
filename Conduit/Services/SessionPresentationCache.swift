@@ -568,7 +568,7 @@ final class SessionPresentationCache {
                       presentation.toolStatus == .running,
                       !containsResolvedTool(
                           for: presentation,
-                          gatewayMessages: fromTheLastTurn ? cachedTurn : messages,
+                          gatewayMessages: index >= cachedSessionCount ? currentTurn : fromTheLastTurn ? cachedTurn : messages,
                           allGatewayMessages: messages,
                           uniqueIDLessRunningNames: uniqueIDLessRunningNames
                       ) else {
