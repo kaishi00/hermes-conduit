@@ -9741,7 +9741,7 @@ room mention links · Bot Chat mention routing · Local Live's spoken and shown
 split · Read Aloud and live read-back · chat list previews and quotes · a Bot
 Chat reply's work links and named refs (Bot workstreams)
 
-**Desktop app:** has it: code fences (`desktop/src/renderer/src/components/Markdown.tsx`); a fenced `svg` block in a reply draws as a picture, with Show Source and Image to swap, and stays code where it is over 200 KB, not well-formed, not one complete `<svg>`, expands past 10,000 instances through `<use>`, or won't draw (desktop#1201, issue 1169, `desktop/src/renderer/src/components/Markdown.tsx` CodeOrSvg). Gap: a `mermaid` block stays code, since the desktop has no Mermaid renderer.
+**Desktop app:** has it: code fences (`desktop/src/renderer/src/components/Markdown.tsx`); a fenced `svg` block in a reply draws as a picture, with Show Source and Image to swap, and stays code where it is over 200 KB, not well-formed, not one complete `<svg>`, expands past 10,000 instances through `<use>` (references trimmed as Chromium trims them), or won't draw (desktop#1201, issue 1169, `desktop/src/renderer/src/components/Markdown.tsx` CodeOrSvg). A `mermaid` block draws as its diagram (desktop#1215, see Cards drawn in web pages).
 
 **Code**
 - The rule: `Conduit/Views/Components/MarkdownText.swift` (MarkdownFence, MarkdownParser)
