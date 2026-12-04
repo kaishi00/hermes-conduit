@@ -2766,7 +2766,7 @@ struct V2ChatsView: View {
             if !pinned.isEmpty {
                 Section {
                     if !isCollapsed(.pinned) {
-                        listRows(pinned.map(V2ChatsListItem.leaf), movesPinned: dragsPinned)
+                        listRows(pinned.map { V2ChatsListItem.leaf($0, scope: rowScope($0)) }, movesPinned: dragsPinned)
                     }
                 } header: {
                     pinnedHeader(pinned, rows: pinned.count)
@@ -2775,12 +2775,15 @@ struct V2ChatsView: View {
 
             // Before the gateway connects the list hasn't loaded yet, which
             // isn't "no projects".
-            if (appState.projectsLoading || !appState.isConnected) && displayedProjects.isEmpty && !isSearching {
+            // Under All, until every listed profile's read settles.
+            let loading = appState.isAllProfilesChatsOn ? appState.allProfilesProjectsLoading : appState.projectsLoading
+            let loadFailed = appState.isAllProfilesChatsOn ? appState.allProfilesProjectsLoadFailed : appState.projectsLoadFailed
+            if (loading || !appState.isConnected) && displayedProjects.isEmpty && !isSearching {
                 ProgressView(AppLocalization.string("Loading projects…"))
                     .frame(maxWidth: .infinity, minHeight: 140)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-            } else if displayedProjects.isEmpty && !isSearching && appState.projectsLoadFailed {
+            } else if displayedProjects.isEmpty && !isSearching && loadFailed {
                 ContentUnavailableView {
                     Label(AppLocalization.string("Couldn’t Load Projects", table: .chat), systemImage: "exclamationmark.triangle")
                 } description: {
@@ -2964,8 +2967,10 @@ struct V2ChatsListItem: Identifiable, Equatable {
     let kind: Kind
 
     /// A row with nothing nested under it (the pinned chats over Projects).
-    static func leaf(_ session: SessionSummary) -> V2ChatsListItem {
-        V2ChatsListItem(id: session.id, kind: .session(SessionNesting.Node(session: session, children: [])))
+    /// `scope` leads its id, as `items` does, since under All two profiles
+    /// can each hold a chat with the same id.
+    static func leaf(_ session: SessionSummary, scope: String = "") -> V2ChatsListItem {
+        V2ChatsListItem(id: scope + session.id, kind: .session(SessionNesting.Node(session: session, children: [])))
     }
 
     /// The rows of `nodes` in list order: each node, its "3 jobs" line

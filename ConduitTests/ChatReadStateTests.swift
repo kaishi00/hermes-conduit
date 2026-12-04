@@ -490,6 +490,44 @@ final class ChatReadStateTests: XCTestCase {
         XCTAssertEqual(appState.projectsWithUnread(), ["tree-only", "home"])
     }
 
+    /// Projects under All: each row dots by its own previews, keyed by its
+    /// list id, and another profile's chat never borrows the read state of
+    /// the profile in use's chat with the same id (#3887).
+    func testProjectDotsUnderAllKeepEachProfilesRowApart() {
+        func chat(_ id: String, profile: String, unread: Bool?) -> SessionSummary {
+            var session = SessionSummary(
+                id: id,
+                alternateIds: [],
+                title: id,
+                model: "Hermes",
+                updatedLabel: "",
+                profile: profile,
+                source: .chat,
+                isActive: false,
+                isArchived: false
+            )
+            session.isUnread = unread
+            return session
+        }
+        func row(_ id: String, listedIn profile: String, _ previews: [SessionSummary]) -> ProjectSummary {
+            var project = ProjectSummary(id: id, title: id, isHome: false, sessionCount: previews.count, previewSessions: previews)
+            project.listedProfile = profile
+            project.listedProfiles = [profile]
+            return project
+        }
+        appState.setActiveProfileForTesting("default")
+        // The catalog, newer than the trees, has the profile in use's
+        // "shared" read.
+        appState.sessions = [chat("shared", profile: "default", unread: false)]
+        let mine = row("notes", listedIn: "default", [chat("shared", profile: "default", unread: true)])
+        let theirs = row("notes", listedIn: "atlas", [chat("shared", profile: "atlas", unread: true)])
+
+        let unread = appState.projectsWithUnread(in: [mine, theirs])
+
+        XCTAssertEqual(unread, [theirs.listID], "only atlas's row dots")
+        XCTAssertNotEqual(mine.listID, theirs.listID)
+    }
+
     // MARK: Read shared across devices (issue 3492)
 
     func testReadingAnUntrackedChatSharesItOncePerActivity() {

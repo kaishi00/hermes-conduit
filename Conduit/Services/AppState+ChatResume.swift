@@ -726,6 +726,10 @@ extension AppState {
         projects = []
         shownBot.otherProfilesProjects = [:]
         shownBot.otherProfilesProjectsClient = nil
+        shownBot.otherProfilesProjectsReads.forEach { $0.cancel() }
+        shownBot.otherProfilesProjectsReads = []
+        shownBot.otherProfilesProjectsReading = false
+        shownBot.otherProfilesProjectsFailed = []
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false
