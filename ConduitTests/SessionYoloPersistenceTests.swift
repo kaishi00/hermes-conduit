@@ -639,6 +639,121 @@ final class SessionYoloPersistenceTests: XCTestCase {
         XCTAssertTrue(recorder.invocations.isEmpty)
     }
 
+    func testAuthorityResumeReadsTheApprovalModeItsSnapshotOmitsBeforeTheReassert() async {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let recorder = YoloSetCallRecorder()
+        let reads = ApprovalModeReadRecorder()
+        var operations = ChatResumeLifecycleOperations(
+            loadCatalog: { _, _ in [self.session("session-a")] },
+            openSession: { _, sessionID, _ in
+                // The Webapp's session authority: yolo, never approvals_mode.
+                SessionResumeResult(
+                    sessionId: sessionID,
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: [
+                        "running": .bool(false),
+                        "yolo": .bool(false)
+                    ])
+                )
+            },
+            refreshContext: { _, _ in },
+            setSessionYolo: { _, sessionID, enabled in recorder.record(sessionID, enabled) }
+        )
+        operations.readApprovalMode = { _, sessionID in
+            reads.sessionIDs.append(sessionID)
+            return "off"
+        }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        store.setOverride(true, for: "default", sessionID: "session-a")
+        let appState = makeAppState(defaults: defaults, store: store, lifecycleOperations: operations)
+        appState.sessions = [session("session-a")]
+        appState.activeSessionId = "session-a"
+        let client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        client.setSessionAuthorityForTesting(true)
+        appState.client = client
+
+        await appState.syncSession()
+
+        XCTAssertEqual(reads.sessionIDs, ["session-a"])
+        XCTAssertEqual(appState.runtime.approvalsMode, "off", "the sheet shows the picker, not the YOLO switch")
+        XCTAssertTrue(appState.runtime.yolo)
+        XCTAssertTrue(recorder.invocations.isEmpty, "read before the re-assert, which Off makes moot")
+    }
+
+    func testAuthorityResumeKeepsNoModeWhenTheReadIsRefused() async {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var operations = ChatResumeLifecycleOperations(
+            loadCatalog: { _, _ in [self.session("session-a")] },
+            openSession: { _, sessionID, _ in
+                SessionResumeResult(
+                    sessionId: sessionID,
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false), "yolo": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in }
+        )
+        operations.readApprovalMode = { _, _ in throw URLError(.badServerResponse) }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        let appState = makeAppState(defaults: defaults, store: store, lifecycleOperations: operations)
+        appState.sessions = [session("session-a")]
+        appState.activeSessionId = "session-a"
+        let client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        client.setSessionAuthorityForTesting(true)
+        appState.client = client
+
+        await appState.syncSession()
+
+        XCTAssertNil(appState.runtime.approvalsMode, "a Hermes without modes keeps the YOLO switch")
+        XCTAssertFalse(appState.runtime.yolo)
+    }
+
+    func testDashboardResumeTakesTheSnapshotsModeWithoutAnotherRead() async {
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let reads = ApprovalModeReadRecorder()
+        var operations = ChatResumeLifecycleOperations(
+            loadCatalog: { _, _ in [self.session("session-a")] },
+            openSession: { _, sessionID, _ in
+                SessionResumeResult(
+                    sessionId: sessionID,
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: [
+                        "running": .bool(false),
+                        "yolo": .bool(false),
+                        "approval_mode": .string("smart")
+                    ])
+                )
+            },
+            refreshContext: { _, _ in }
+        )
+        operations.readApprovalMode = { _, sessionID in
+            reads.sessionIDs.append(sessionID)
+            return "off"
+        }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        let appState = makeAppState(defaults: defaults, store: store, lifecycleOperations: operations)
+        appState.sessions = [session("session-a")]
+        appState.activeSessionId = "session-a"
+        appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+
+        await appState.syncSession()
+
+        XCTAssertEqual(reads.sessionIDs, [])
+        XCTAssertEqual(appState.runtime.approvalsMode, "smart")
+    }
+
     func testResumeReassertFailureIsNonFatal() async {
         let (suite, defaults) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1424,6 +1539,10 @@ private final class SessionYoloResumeGate {
         suspension?.resume()
         suspension = nil
     }
+}
+
+private final class ApprovalModeReadRecorder {
+    var sessionIDs: [String] = []
 }
 
 private final class YoloSetCallRecorder {
