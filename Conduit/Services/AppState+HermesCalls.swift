@@ -397,12 +397,14 @@ extension AppState {
 
     /// Whether a call's chat is the chat open now, settled: its rows are
     /// up (not a cold launch's restored id with an empty transcript), no
-    /// open, resume or turn is under way, on the dashboard in use
-    /// (`openChatIsSettled`). An answered call then opens its voice there
+    /// open, resume or turn is under way, on the dashboard and profile in
+    /// use (`openChatIsSettled`). An answered call then opens its voice there
     /// without opening the chat again.
     func hermesCallChatIsOpen(_ target: ConduitNotificationTarget) -> Bool {
         guard farChatDashboardID == nil, !target.hasMalformedDashboardID,
-              target.dashboardID == nil || target.dashboardID == activeDashboardID else { return false }
+              target.dashboardID == nil || target.dashboardID == activeDashboardID,
+              // A call from another profile opens there, as a tap would.
+              target.profile.map({ $0.isEmpty || profilesMatch($0, activeProfile) }) ?? true else { return false }
         return Self.callChatIDs(sessionId: target.sessionId, durableSessionID: target.durableSessionID,
                                 callSessionIDs: target.call?.sessionIDs ?? [])
             .contains { openChatIsSettled(as: $0) }

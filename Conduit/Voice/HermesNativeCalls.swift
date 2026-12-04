@@ -658,7 +658,7 @@ final class HermesNativeCalls: NSObject {
         HermesCallTrace.shared.note("Conduit in the background: opening from the call")
         let connectionWait = Date()
         let wasConnected = appState.isConnected
-        let connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
+        var connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
         HermesCallTrace.shared.note(
             connected ? (wasConnected ? "Already connected" : "Connected") : "Not connected in time",
             since: connectionWait
@@ -675,8 +675,20 @@ final class HermesNativeCalls: NSObject {
         // (the user was in it, and the return to the app resumed it; never a
         // cold launch's restored id with no transcript yet): its voice opens
         // now. Opening it again read its history first, 7 s on a busy host
-        // with the call silent all along (2026-12-03).
-        if connected, appState.hermesCallChatIsOpen(target) {
+        // with the call silent all along (2026-12-03). A socket quiet since
+        // iOS held Conduit suspended may have died unseen, its rows missing
+        // the reply the call is about: one ping first, and one that doesn't
+        // answer closes it, and the chat opens the usual way once the
+        // connection is back.
+        var socketAnswered = true
+        if connected, appState.hermesCallChatIsOpen(target), let client = appState.client,
+           await appState.quietTransportLiveness(client) == false {
+            socketAnswered = false
+            HermesCallTrace.shared.note("Quiet connection didn't answer: reconnecting", since: connectionWait)
+            connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
+            guard calls[id] != nil, !Task.isCancelled else { return }
+        }
+        if connected, socketAnswered, appState.hermesCallChatIsOpen(target) {
             HermesCallTrace.shared.note("Call's chat already open: no reopen", since: connectionWait)
             guard appState.answerHermesCall(request) else {
                 finish(id, reason: .failed, notice: .talk)
