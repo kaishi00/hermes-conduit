@@ -1443,6 +1443,13 @@ extension AppState {
             // plugin as it was made, so the save says where to turn it on.
             pluginWarning = BotPlugin.leftAsMadeWarning(startsFresh: startsFresh)
         }
+        // The reasoning picked on its Model page, in its config: Hermes'
+        // `profiles.create` takes no level. Unpicked, it keeps Start From's.
+        var reasoningSaved = true
+        if let reasoning = draft.reasoningToSave {
+            reasoningSaved = botOpenFenceIsCurrent(epoch: epoch, client: client)
+                ? await setBotReasoningEffort(slug, to: reasoning) : false
+        }
         // The introduction is a real model turn: a bot whose profile has no
         // usable model skips it and says so, instead of a failed first turn.
         let needsModel = BotRuntimeCheck.needsModel(await client.botRuntimeCheck(profile: slug))
@@ -1459,6 +1466,9 @@ extension AppState {
         }
         if !capabilitiesSaved {
             warnings.append(AppLocalization.string("The skills, tools or MCP choices were not saved."))
+        }
+        if !reasoningSaved {
+            warnings.append(AppLocalization.string("The reasoning was not saved."))
         }
         if let pluginWarning { warnings.append(pluginWarning) }
         if needsModel {
@@ -1585,6 +1595,7 @@ extension AppState {
                 skipped.append(AppLocalization.string("The skills, tools or MCP choices were not saved."))
             }
             if modelChanged { skipped.append(AppLocalization.string("The model was not saved.")) }
+            if draft.reasoningToSave != nil { skipped.append(AppLocalization.string("The reasoning was not saved.")) }
             return skipped
         }
 
@@ -1723,10 +1734,16 @@ extension AppState {
                 problems.append(AppLocalization.string("The skills, tools or MCP choices were not saved."))
             }
         }
-        // And again for the model, after the capabilities await.
+        // And again for the reasoning and the model, after the capabilities await.
         guard botOpenFenceIsCurrent(epoch: epoch, client: client) else {
             if modelChanged { problems.append(AppLocalization.string("The model was not saved.")) }
+            if draft.reasoningToSave != nil { problems.append(AppLocalization.string("The reasoning was not saved.")) }
             return .saved(warning: problems.isEmpty ? nil : problems.joined(separator: " "))
+        }
+        // The reasoning lives in the bot's config, beside its model: Hermes'
+        // `profiles.configure` takes no level.
+        if let reasoning = draft.reasoningToSave, !(await setBotReasoningEffort(bot.name, to: reasoning)) {
+            problems.append(AppLocalization.string("The reasoning was not saved."))
         }
         // The model goes last and on its own: a pick the gateway wants
         // confirmed must not hold back the rest of the save.

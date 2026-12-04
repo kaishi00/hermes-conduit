@@ -643,6 +643,12 @@ struct BotEditorDraft: Equatable {
     /// profile's model, an edited bot keeps its own.
     var provider: String = ""
     var model: String = ""
+    /// The bot's reasoning (`agent.reasoning_effort`), set on its Model
+    /// page. Empty: a new bot keeps its Start From profile's; an edited bot
+    /// shows its own once read (`reasoningBaseline`), and only a change is
+    /// written.
+    var reasoning: String = ""
+    var reasoningBaseline: String?
     /// Share (not copy) the main profile's keys and accounts, so a token
     /// refresh in one never signs the other out.
     var shareAuth = true
@@ -653,6 +659,15 @@ struct BotEditorDraft: Equatable {
     /// loaded; only changed sections are written.
     var capabilities: BotCapabilities?
     var capabilitiesBaseline: BotCapabilities?
+
+    /// The reasoning to write: a level picked for a new bot, or one changed
+    /// from what an edited bot's profile holds. Nil writes nothing.
+    var reasoningToSave: String? {
+        let picked = reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !picked.isEmpty else { return nil }
+        guard let reasoningBaseline else { return picked }
+        return picked == reasoningBaseline ? nil : picked
+    }
 
     /// The draft made on another dashboard than the one its model list,
     /// Start From and skills were read on: those go back to that

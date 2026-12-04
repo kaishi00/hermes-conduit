@@ -3,7 +3,8 @@ import SwiftUI
 /// A bot's Model page: the gateway's `model.options` inventory on the Model
 /// page every model setting opens (ModelChooserPage). A new bot can also
 /// keep the main profile's model; an edited bot always has a pick of its
-/// own. Edit Bot > Work's Workstream Model opens it too, with reasoning.
+/// own, and its reasoning. Edit Bot > Work's Workstream Model opens it
+/// too, with its own reasoning.
 struct BotModelPicker: View {
     @Binding var provider: String
     @Binding var model: String
@@ -12,7 +13,7 @@ struct BotModelPicker: View {
     /// What that choice is called where it inherits something else (Edit
     /// Bot > Work's Workstream Model: the Bot Chat's).
     var inheritTitle: String? = nil
-    /// The pick's reasoning, where the setting has one (Workstream Model).
+    /// The pick's reasoning: the bot's, or the Workstream Model's.
     var reasoning: ModelChooserReasoning? = nil
 
     @EnvironmentObject private var appState: AppState
