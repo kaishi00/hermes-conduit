@@ -3908,6 +3908,9 @@ enum MessageTimestampTone {
 struct MessageTimestampLabel: View {
     let timestamp: String
     var tone: MessageTimestampTone = .subtle
+    /// Said in the App Language's locale: a switch redraws it, even in a
+    /// row its own equality keeps.
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
 
     var body: some View {
         if let label = MessageTimestampFormatter.displayString(for: timestamp) {
