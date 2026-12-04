@@ -565,8 +565,8 @@ extension AppState {
     /// Whether a page with no rows, at `offset` in a walk that listed
     /// `rowsBefore` rows ahead of it, is the chat list's end. The dashboard's
     /// `total` counts rows its list leaves out, so a walk can reach a page
-    /// the total promised rows on and find none: with the total inside that
-    /// page (or none named) and nothing saying more follows, the list ended
+    /// the total promised rows on and find none: with the total short of the
+    /// page after it (or none named) and no next page named, the list ended
     /// on the page before. Until this, such a list was never read whole in
     /// the cache's eyes, and every return walked all of it again.
     nonisolated static func emptyPageEndsTheChatList(
