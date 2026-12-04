@@ -150,7 +150,8 @@ struct BotWorkItem: Identifiable, Equatable {
         screenUsedAt = used > 0 ? Date(timeIntervalSince1970: used) : nil
         screenAsk = (row["screen_ask"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         awaitedAgentCount = kind == .workstream ? max(0, (row["agents"] as? NSNumber)?.intValue ?? 0) : 0
-        model = kind == .workstream ? BotWorkSettings.Model(row["model"]) : nil
+        // A level alone names no model of the bot's: the card stays quiet.
+        model = kind == .workstream ? BotWorkSettings.Model(row["model"]).flatMap { $0.followsBotChat ? nil : $0 } : nil
         room = kind == .workstream ? (row["room"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
         actions = (row["actions"] as? [String] ?? []).compactMap(Action.init(rawValue:))
         manage = (row["manage"] as? [String] ?? []).compactMap(Action.init(rawValue:))
