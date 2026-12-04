@@ -674,7 +674,8 @@ instructions as sent) · Settings captions · docs/VOICE_SETTINGS.md
 "Use Hermes memory" in each live mode: what the profile's Hermes remembers,
 put in the call's instructions at the start, and recalled during the call.
 Phone GPT-Live also schedules optional read-only lookups from stable user
-transcripts while memory sharing and the call's provider allow it.
+transcripts after the user's turn ends, while memory sharing and the call's
+provider allow it. Local read-back requests stay in Conduit.
 
 **Siblings:** Gemini Live · Qwen Live · Grok Live · GPT-Live (phone/iPad startup facts plus transcript-driven automatic recall,
 no function tool) · the Apple Watch's calls (the phone reads the memory when it
@@ -689,6 +690,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 **Code**
 - The routes: `notifier/dashboard/api/memory.py` (memory_context, _provider_voice_context, _complete_memory_lines, run_memory_recall)
 - The client: `Conduit/Voice/GeminiLive/GeminiLiveTokenClient.swift` (memoryContext, memoryContextPath, bounded recallMemory overload)
+- The authenticated send: `Conduit/Services/DashboardTicketBridge.swift`, `Conduit/Services/DashboardBackgroundRequests.swift` and `Conduit/Services/NativeOAuth.swift` (read-only lookup and call eligibility check after transport setup)
 - Phone automatic recall: `Conduit/Voice/GPTLive/GPTLiveMemoryCoordinator.swift` (debounce, revisions, limits and whole byte-bounded reference), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (transcripts, session lifecycle and quiet single-append delivery), `Conduit/Services/AppState.swift` (GPTLiveAutomaticMemoryBinding: actual dashboard, initiating profile consent, called bot profile and captured bridge)
 - Reading it at the start: `Conduit/Services/AppState+GeminiQwenLive.swift` (Gemini, Qwen), `Conduit/Services/AppState.swift` (GPT-Live, Grok), `Conduit/Services/AppState+WatchCalls.swift` (the Watch's calls)
 - The Watch's recall: `Shared/WatchVoice/WatchToolRelay.swift` (through the relay, memoryRecallLimit), `Conduit/Watch/WatchToolGrantClient.swift`, `ConduitWatch/WatchDirectCallModel.swift` (whenIdleTools)
@@ -709,7 +711,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 - Native Apple build/XCTest, real phone audio and model utilization for the proposed automatic path still need validation.
 - Local Live's agent mode has no memory switch: its fast model gets no Hermes memory.
 
-**Checked:** 2026-12-04, #3853 (phone automatic recall with whole utterances, revision checks at dispatch, same-host sign-in recovery and single-append delivery, with notifier #1300 and Nyx #47); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
+**Checked:** 2026-12-04, #3853 (phone automatic recall after completed turns, read-back exclusion and eligibility checks before the authenticated send, with notifier #1300 and Nyx #47); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
 
 ## What a GPT-Live call is told
 

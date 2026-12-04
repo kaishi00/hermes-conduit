@@ -2339,8 +2339,11 @@ final class AppState: ObservableObject {
                 let status = try await self.availabilityAsCallSpeaker({ $0.isAvailable }) {
                     try await client.availability()
                 }
-                guard status.isAvailable, self.gptLiveMemorySetup == setup,
-                      let binding = GPTLiveAutomaticMemoryBinding(self) else { return status }
+                guard status.isAvailable else { return status }
+                guard self.gptLiveMemorySetup == setup,
+                      let binding = GPTLiveAutomaticMemoryBinding(self) else {
+                    throw DashboardTicketBridgeError.answeredAfterSwitch
+                }
                 // Capture after the bot/workspace availability fallback. Both
                 // reads overlap, but neither can change its source mid-flight.
                 let wantsMemory = self.callVoicePreferences.gptLiveMemory == true
@@ -2351,9 +2354,11 @@ final class AppState: ObservableObject {
                 async let lookUps = wantsLookUps ? binding.client.webSearchAvailable() : false
                 let (readMemory, readPersona, readsLookUps) = await (memory, persona, lookUps)
                 guard self.applyGPTLiveHostContext(memory: readMemory, personality: readPersona,
-                                                   binding: binding) else { return status }
+                                                   binding: binding) else {
+                    throw DashboardTicketBridgeError.answeredAfterSwitch
+                }
                 await self.prepareVoiceHostTools(for: .gptLive)
-                guard binding.matchesCall(self) else { return status }
+                guard binding.matchesCall(self) else { throw DashboardTicketBridgeError.answeredAfterSwitch }
                 self.gptLiveWebLookUps = readsLookUps
                 return status
             },
@@ -2363,17 +2368,26 @@ final class AppState: ObservableObject {
             openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt },
             supervisor: self.voiceBackgroundJobSupervisor,
             webSearch: hostContext,
-            memoryLookup: { [weak self] query, maxUTF8Bytes in
-                guard let self, let binding = self.gptLiveAutomaticMemoryBinding,
-                      let bridge = binding.recallBridge(self) else {
-                    throw GeminiLiveMemoryError(reason: "Memory is not available on this call")
+            memoryLookup: { [weak self] query, maxUTF8Bytes, maySend in
+                guard let state = self, let binding = state.gptLiveAutomaticMemoryBinding,
+                      let bridge = binding.recallBridge(state) else { return "" }
+                let allowed: GPTLiveMemoryCoordinator.Permission = { [weak self, weak bridge] in
+                    guard let self, let bridge else { return false }
+                    return maySend() && self.gptLiveAutomaticMemoryBinding === binding
+                        && binding.recallBridge(self) === bridge
                 }
-                let client = GeminiLiveTokenClient(bridge: bridge, profile: { binding.speakerProfile })
-                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes)
-                guard self.gptLiveAutomaticMemoryBinding === binding, binding.recallBridge(self) === bridge else {
+                let client = GeminiLiveTokenClient(profile: { binding.speakerProfile }) { path, method, body, timeout in
+                    try await bridge.requestJSON(path: path, method: method, body: body,
+                                                 timeoutMilliseconds: timeout, readsOnly: true) {
+                        guard allowed() else { throw CancellationError() }
+                    }
+                }
+                do {
+                    let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes)
+                    return allowed() ? text : ""
+                } catch is CancellationError {
                     return ""
                 }
-                return text
             },
             memoryAllowed: { [weak self] in
                 guard let self, let binding = self.gptLiveAutomaticMemoryBinding else { return false }

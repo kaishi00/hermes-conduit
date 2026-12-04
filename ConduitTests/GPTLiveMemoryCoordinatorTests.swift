@@ -8,11 +8,13 @@ import XCTest
 private final class MemoryTestClock {
     var time: TimeInterval = 0
     private var sleepers: [(TimeInterval, CheckedContinuation<Void, Error>)] = []
+    private(set) var registrations = 0
 
     func sleep(_ seconds: TimeInterval) async throws {
         guard seconds > 0 else { await Task.yield(); return }
         try await withCheckedThrowingContinuation { continuation in
             sleepers.append((time + seconds, continuation))
+            registrations += 1
         }
     }
 
@@ -88,7 +90,7 @@ private final class MemoryCoordinatorHarness {
         self.backend = backend
         self.permission = permission
         coordinator = GPTLiveMemoryCoordinator(
-            lookup: { query, bytes in try await backend.lookup(query, bytes) },
+            lookup: { query, bytes, _ in try await backend.lookup(query, bytes) },
             canUseMemory: { permission.allowed },
             deliver: { text in
                 permission.attempted.append(text)
@@ -117,9 +119,18 @@ private final class MemoryCoordinatorHarness {
     }
 
     func ask(_ text: String, utteranceID: UUID = UUID()) async {
-        coordinator.updateTranscript(text, utteranceID: utteranceID)
-        await drain()
+        await stage(text, utteranceID: utteranceID)
         await advance(0.31)
+    }
+
+    func stage(_ text: String, utteranceID: UUID) async {
+        let before = clock.registrations
+        coordinator.updateTranscript(text, utteranceID: utteranceID)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while clock.registrations == before, coordinator.lastOutcome == nil, ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        XCTAssertTrue(clock.registrations > before || coordinator.lastOutcome != nil, "Wait for the debounce timer to register")
     }
 }
 
@@ -140,11 +151,9 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         defer { h.close() }
         let turn = UUID()
         h.coordinator.begin()
-        h.coordinator.updateTranscript("Am I allergic", utteranceID: turn)
-        await h.drain()
+        await h.stage("Am I allergic", utteranceID: turn)
         await h.advance(0.2)
-        h.coordinator.updateTranscript("Am I allergic to peanuts?", utteranceID: turn)
-        await h.drain()
+        await h.stage("Am I allergic to peanuts?", utteranceID: turn)
         await h.advance(0.2)
         XCTAssertTrue(h.backend.requests.isEmpty)
         // An identical delta does not restart the stability timer.
@@ -186,7 +195,7 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         var queries: [String] = []
         var readyToRevise: (() -> Void)?
         let coordinator = GPTLiveMemoryCoordinator(
-            lookup: { query, _ in queries.append(query); return "" },
+            lookup: { query, _, _ in queries.append(query); return "" },
             canUseMemory: { true },
             deliver: { _ in false },
             now: {
@@ -268,12 +277,52 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         let h = MemoryCoordinatorHarness()
         defer { h.close() }
         h.coordinator.begin()
-        h.coordinator.updateTranscript("My allergy?", utteranceID: UUID())
-        await h.drain()
+        await h.stage("My allergy?", utteranceID: UUID())
         h.permission.allowed = false
         await h.advance(0.31)
         XCTAssertTrue(h.backend.requests.isEmpty)
         XCTAssertEqual(h.coordinator.lastOutcome, .unavailable)
+    }
+
+    func testWaitingTransportRechecksConsentRevisionAndDeadline() async throws {
+        let clock = MemoryTestClock()
+        let permission = MemoryPermissionProbe()
+        let started = expectation(description: "Transport saved its send check")
+        var maySend: GPTLiveMemoryCoordinator.Permission?
+        var reply: CheckedContinuation<String, Error>?
+        let coordinator = GPTLiveMemoryCoordinator(
+            lookup: { _, _, authorize in
+                maySend = authorize
+                return try await withCheckedThrowingContinuation {
+                    reply = $0
+                    started.fulfill()
+                }
+            },
+            canUseMemory: { permission.allowed },
+            deliver: { _ in XCTFail("A superseded lookup must never append evidence"); return false },
+            now: { clock.time },
+            sleep: { try await clock.sleep($0) },
+            debounceSeconds: 0
+        )
+        defer {
+            coordinator.end()
+            clock.finish()
+            reply?.resume(throwing: CancellationError())
+        }
+        coordinator.begin()
+        let id = UUID()
+        coordinator.updateTranscript("Private question", utteranceID: id)
+        await fulfillment(of: [started], timeout: 2)
+        let check = try XCTUnwrap(maySend)
+        XCTAssertTrue(check())
+        permission.allowed = false
+        XCTAssertFalse(check())
+        permission.allowed = true
+        clock.time = 2
+        XCTAssertFalse(check())
+        clock.time = 0
+        coordinator.updateTranscript("Corrected question", utteranceID: id)
+        XCTAssertFalse(check())
     }
 
     func testConsentIsCheckedAgainBeforeDelivery() async {
@@ -360,8 +409,7 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         await h.ask("My email?")
         h.backend.fail(0)
         await h.drain()
-        h.coordinator.updateTranscript("My current email?", utteranceID: UUID())
-        await h.drain()
+        await h.stage("My current email?", utteranceID: UUID())
         await h.advance(9.9)
         XCTAssertEqual(h.backend.requests.count, 1)
         await h.advance(0.11)

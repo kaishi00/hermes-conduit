@@ -59,7 +59,7 @@ The app works with any Hermes dashboard on its own. The free [Hermes Conduit Not
 
 - Live voice calls with Gemini Live, Qwen Live, GPT-Live (ChatGPT subscription or API key), Grok Live, or Local Live on your own speech server, with echo cancellation and talking over Hermes
 - Start, check and cancel Hermes jobs by voice; results come back into the call
-- Phone GPT-Live can read relevant Hermes memory automatically from stable transcripts when memory sharing is on, using bounded quiet context; see [automatic memory and its limits](docs/VOICE_SETTINGS.md#automatic-hermes-memory-in-gpt-live)
+- Phone GPT-Live can read relevant Hermes memory automatically after a user turn when memory sharing is on. See [automatic memory and its limits](docs/VOICE_SETTINGS.md#automatic-hermes-memory-in-gpt-live).
 - Show a call what you're looking at: take a photo mid-call and it joins the call's chat for Hermes; Gemini Live and Qwen Live see it themselves, and the other modes pass your questions about it to Hermes
 - Calls stay with their chat, keep going with the screen locked, shrink to a bar while you read, and are saved as chats you can resume
 - Hermes calls you: a CallKit call when a job is done, Hermes needs you, or a check you scheduled is due, on the phone or the Watch, with a ringtone you pick for every bot or for each one, an Answer automatically option per bot for hands-free calls, and a Start on the speaker switch; you can call a bot too, by saying "Call Furina in Conduit" to Siri (locked as well) or from the Phone app's Recents

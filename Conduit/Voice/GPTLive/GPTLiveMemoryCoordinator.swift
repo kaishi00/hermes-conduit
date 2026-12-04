@@ -11,8 +11,8 @@ import Foundation
 
 @MainActor
 final class GPTLiveMemoryCoordinator {
-    typealias Lookup = @MainActor (String, Int) async throws -> String
-    typealias Permission = @MainActor () -> Bool
+    typealias Permission = @MainActor @Sendable () -> Bool
+    typealias Lookup = @MainActor (String, Int, @escaping Permission) async throws -> String
     typealias Delivery = @MainActor (String) -> Bool
     typealias Now = @MainActor () -> TimeInterval
     typealias Sleep = @MainActor (TimeInterval) async throws -> Void
@@ -82,6 +82,7 @@ final class GPTLiveMemoryCoordinator {
     private var attemptTimes: [TimeInterval] = []
     private var cooldownUntil: TimeInterval = 0
     private(set) var lastOutcome: Outcome?
+    var lookupInProgress: Bool { lookupTask != nil }
 
     init(
         lookup: @escaping Lookup,
@@ -228,8 +229,9 @@ final class GPTLiveMemoryCoordinator {
         if eligible > time {
             wakeTask?.cancel()
             let sleep = self.sleep
+            let now = self.now
             wakeTask = Task { @MainActor [weak self] in
-                do { try await sleep(eligible - time) } catch { return }
+                do { try await sleep(max(0, eligible - now())) } catch { return }
                 guard !Task.isCancelled, let self, self.isCurrent(candidate) else { return }
                 self.wakeTask = nil
                 self.pump()
@@ -242,12 +244,20 @@ final class GPTLiveMemoryCoordinator {
         lookupTask = Task { @MainActor [weak self] in
             guard let id = self?.dispatch(candidate) else { return }
             do {
-                let text = try await lookup(candidate.query, payloadLimit)
+                let text = try await lookup(candidate.query, payloadLimit) { [weak self] in
+                    self?.maySend(id: id) == true
+                }
                 self?.completed(id: id, result: .success(text))
             } catch {
                 self?.completed(id: id, result: .failure(error))
             }
         }
+    }
+
+    private func maySend(id: UUID) -> Bool {
+        guard let running = flight, running.id == id else { return false }
+        return !Task.isCancelled && !running.retired && !running.timedOut
+            && now() < running.deadline && isCurrent(running.candidate) && canUseMemory()
     }
 
     /// Scheduling a task yields the actor. A newer transcript or a stop can

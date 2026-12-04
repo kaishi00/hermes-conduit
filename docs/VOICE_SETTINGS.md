@@ -223,7 +223,7 @@ The two are kept apart so nobody pays for the one they didn't pick:
 ### Automatic Hermes memory in GPT-Live
 
 With **Use Hermes memory** on and a memory provider available, phone and iPad
-GPT-Live calls can look up relevant memory from stable user transcripts without
+GPT-Live calls can look up relevant memory from completed user turns without
 waiting for a model delegation. The same controller covers CarPlay and calls
 Hermes places to this phone. It reads the called bot's profile when the call
 speaks as a bot; the initiating profile's sharing choice still controls it.
@@ -232,10 +232,11 @@ signs in again during the same call, new reads use the renewed connection and
 old replies are dropped.
 
 Reads are optional context and never hold the voice conversation. Conduit
-keeps the user's fragments together when the assistant speaks mid-turn,
-debounces revisions, keeps one lookup in flight, and limits automatic
-requests below the host's shared quota, and discards results for an older
-utterance, session, source or withdrawn sharing choice. No generic lookup runs
+keeps the user's fragments together when the assistant speaks mid-turn. Local
+commands such as asking to read the last reply stay in Conduit. Recall keeps
+one lookup in flight and limits requests below the host's shared quota. It checks
+sharing and the current turn just before sending and discards replies from an
+older utterance, session or source. No generic lookup runs
 when a call starts, and this path does not write memory. Existing saved-call
 archival is unchanged.
 

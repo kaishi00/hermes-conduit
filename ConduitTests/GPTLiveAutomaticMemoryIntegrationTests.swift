@@ -29,10 +29,15 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         }
     }
 
-    private func settle(until done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+    private enum TestWaitError: Error { case expired }
+
+    private func settle(until done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while !done(), ContinuousClock.now < deadline { await Task.yield() }
-        XCTAssertTrue(done(), "The scripted asynchronous operation did not settle", file: file, line: line)
+        guard done() else {
+            XCTFail("The scripted asynchronous operation did not settle", file: file, line: line)
+            throw TestWaitError.expired
+        }
     }
 
     private func drain() async {
@@ -46,7 +51,7 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         ]
         for wire in events {
             var queries: [String] = []
-            let h = Harness { query, budget in
+            let h = Harness { query, budget, _ in
                 queries.append(query)
                 XCTAssertLessThan(budget, GPTLiveProtocol.contextAppendMaxBytes)
                 return "I am allergic to peanuts, but peanut oil is unassessed."
@@ -59,7 +64,8 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             let data = try JSONSerialization.data(withJSONObject: wire)
             let event = try XCTUnwrap(GPTLiveProtocol.decode(String(decoding: data, as: UTF8.self)))
             h.session.onEvent?(event)
-            await settle { queries.count == 1 && h.memory.count == 1 }
+            h.session.onEvent?(.turnDone(role: "user", transcript: ""))
+            try await settle { queries.count == 1 && h.memory.count == 1 }
             XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
             let memory = try XCTUnwrap(h.memory.first)
             XCTAssertTrue(memory.contains("peanut oil is unassessed"))
@@ -72,67 +78,89 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         }
     }
 
-    func testInterleavedAssistantSpeechDoesNotSplitTheUserRecallQuery() async {
+    func testInterleavedAssistantSpeechDoesNotSplitTheUserRecallQuery() async throws {
         var queries: [String] = []
-        let h = Harness { query, _ in queries.append(query); return "I am allergic to peanuts." }
+        let h = Harness { query, _, _ in queries.append(query); return "I am allergic to peanuts." }
         await h.controller.start()
         defer { h.controller.stop() }
         h.session.becomeReady()
         h.session.onEvent?(.inputTranscript("Am I aller"))
         h.session.onEvent?(.outputTranscript("Let me check."))
         h.session.onEvent?(.inputTranscript("gic to peanuts?"))
-        await settle { queries.count == 1 }
+        h.session.onEvent?(.turnDone(role: "user", transcript: ""))
+        try await settle { queries.count == 1 }
         XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
     }
 
-    func testFinalTranscriptReplacesTheAccumulatedFragments() async {
+    func testFinalTranscriptReplacesTheAccumulatedFragments() async throws {
         var queries: [String] = []
-        let h = Harness { query, _ in queries.append(query); return "I am allergic to peanuts." }
+        let h = Harness { query, _, _ in queries.append(query); return "I am allergic to peanuts." }
         await h.controller.start()
         defer { h.controller.stop() }
         h.session.becomeReady()
         h.session.onEvent?(.inputTranscript("Am I allergic to pears?"))
         h.session.onEvent?(.turnDone(role: "user", transcript: "Am I allergic to peanuts?"))
-        await settle { queries.count == 1 }
+        try await settle { queries.count == 1 }
         XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
     }
 
-    func testFinalOnlyUserTurnIsRecalledWithoutAssistantOrDelegation() async {
+    func testReadBackWaitsForClassificationAndStaysOutOfMemoryRecall() async throws {
         var queries: [String] = []
-        let h = Harness { query, _ in queries.append(query); return "我的邮箱是 owner@example.com。" }
+        let h = Harness { query, _, _ in queries.append(query); return "" }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        h.session.onEvent?(.inputTranscript("Could you read"))
+        await drain()
+        XCTAssertTrue(queries.isEmpty, "An incomplete read-back stays local")
+        h.session.onEvent?(.inputTranscript(" the last reply?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: "Could you read the last reply?"))
+        await drain()
+        XCTAssertTrue(queries.isEmpty, "A recognized read-back stays local")
+        h.session.onEvent?(.turnDone(role: "user", transcript: "What is my email?"))
+        try await settle { queries.count == 1 }
+        XCTAssertEqual(queries, ["What is my email?"])
+    }
+
+    func testFinalOnlyUserTurnIsRecalledWithoutAssistantOrDelegation() async throws {
+        var queries: [String] = []
+        let h = Harness { query, _, _ in queries.append(query); return "我的邮箱是 owner@example.com。" }
         await h.controller.start()
         h.session.becomeReady()
         h.session.onEvent?(.turnDone(role: "user", transcript: "我的邮箱是什么？"))
-        await settle { queries.count == 1 && h.memory.count == 1 }
+        try await settle { queries.count == 1 && h.memory.count == 1 }
         XCTAssertEqual(queries, ["我的邮箱是什么？"])
         h.controller.stop()
     }
 
-    func testMemoryDisabledNeverCallsBackendAndWithdrawalDropsPendingResult() async {
+    func testMemoryDisabledNeverCallsBackendAndWithdrawalDropsPendingResult() async throws {
         var allowed = false
         var requests = 0
         var answer: CheckedContinuation<String, Error>?
-        let h = Harness(allowed: { allowed }) { _, _ in
+        let h = Harness(allowed: { allowed }) { _, _, _ in
             requests += 1
             return try await withCheckedThrowingContinuation { answer = $0 }
         }
         await h.controller.start()
+        defer {
+            h.controller.stop()
+            answer?.resume(throwing: CancellationError())
+        }
         h.session.becomeReady()
-        h.session.onEvent?(.inputTranscript("What do you remember?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: "What do you remember?"))
         await drain()
         XCTAssertEqual(requests, 0)
         allowed = true
         h.session.onEvent?(.turnDone(role: "user", transcript: "What is my email?"))
-        await settle { answer != nil }
+        try await settle { answer != nil }
         allowed = false
         answer?.resume(returning: "PRIVATE_PENDING_EMAIL")
         answer = nil
-        await drain()
+        try await settle { !h.controller.automaticMemoryLookupInProgressForTesting }
         XCTAssertTrue(h.memory.isEmpty)
-        h.controller.stop()
     }
 
-    func testHangupAndReplacedSessionNeverReceiveAnOldLookup() async {
+    func testHangupAndReplacedSessionNeverReceiveAnOldLookup() async throws {
         var answer: CheckedContinuation<String, Error>?
         var sessions: [FakeGPTLiveSessionControl] = []
         let backend = FakeVoiceJobBackend()
@@ -141,44 +169,52 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             makeSession: { _ in let session = FakeGPTLiveSessionControl(); sessions.append(session); return session },
             availability: { .available(model: "gpt-live-1-codex", voice: "cove") },
             briefing: { "[rules]" }, supervisor: supervisor,
-            memoryLookup: { _, _ in try await withCheckedThrowingContinuation { answer = $0 } },
+            memoryLookup: { _, _, _ in try await withCheckedThrowingContinuation { answer = $0 } },
             memoryAllowed: { true }, memoryDebounceSeconds: 0,
             requestPermission: { true }, headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
         )
         await controller.start()
-        sessions[0].becomeReady()
-        sessions[0].onEvent?(.inputTranscript("What is my email?"))
-        await settle { answer != nil }
+        defer {
+            controller.stop()
+            answer?.resume(throwing: CancellationError())
+        }
+        let first = try XCTUnwrap(sessions.first)
+        first.becomeReady()
+        first.onEvent?(.turnDone(role: "user", transcript: "What is my email?"))
+        try await settle { answer != nil }
         controller.stop()
         await controller.start()
-        sessions[1].becomeReady()
+        let replacement = try XCTUnwrap(sessions.dropFirst().first)
+        replacement.becomeReady()
         answer?.resume(returning: "PRIVATE_OLD_CALL_EMAIL")
         answer = nil
-        await drain()
+        try await settle { !controller.automaticMemoryLookupInProgressForTesting }
         XCTAssertFalse(sessions.flatMap(\.appended).contains { $0.text.contains("PRIVATE_OLD_CALL_EMAIL") })
-        controller.stop()
     }
 
-    func testControllerConnectingTransitionRetiresItsOldMemoryGeneration() async {
+    func testControllerConnectingTransitionRetiresItsOldMemoryGeneration() async throws {
         var answer: CheckedContinuation<String, Error>?
         var requests = 0
-        let h = Harness { _, _ in
+        let h = Harness { _, _, _ in
             requests += 1
             return try await withCheckedThrowingContinuation { answer = $0 }
         }
         await h.controller.start()
+        defer {
+            h.controller.stop()
+            answer?.resume(throwing: CancellationError())
+        }
         h.session.becomeReady()
-        h.session.onEvent?(.inputTranscript("What is my email?"))
-        await settle { answer != nil }
+        h.session.onEvent?(.turnDone(role: "user", transcript: "What is my email?"))
+        try await settle { answer != nil }
         h.session.isReady = false
         h.session.onStateChange?(.connecting)
         h.session.becomeReady()
         answer?.resume(returning: "PRIVATE_PRE_RECONNECT_EMAIL")
         answer = nil
-        await drain()
+        try await settle { !h.controller.automaticMemoryLookupInProgressForTesting }
         XCTAssertEqual(requests, 1, "A reconnect is not a new generic recall")
         XCTAssertTrue(h.memory.isEmpty)
-        h.controller.stop()
     }
 
     func testMemoryRecallClientPinsProfileAndPreservesTheEntireBoundedResult() async throws {
@@ -214,7 +250,7 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertEqual(reads[1].timeout, GeminiLiveTokenClient.memoryRecallTimeoutMilliseconds)
     }
 
-    func testHealthyEmptyRecallDoesNotDelayTheNextMeaningfulLookup() async {
+    func testHealthyEmptyRecallDoesNotDelayTheNextMeaningfulLookup() async throws {
         var requests: [String] = []
         let client = GeminiLiveTokenClient { _, _, body, _ in
             requests.append(body?["query"] as? String ?? "")
@@ -226,7 +262,7 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         var time: TimeInterval = 0
         var delivered: [String] = []
         let coordinator = GPTLiveMemoryCoordinator(
-            lookup: { query, budget in try await client.recallMemory(query: query, maxUTF8Bytes: budget) },
+            lookup: { query, budget, _ in try await client.recallMemory(query: query, maxUTF8Bytes: budget) },
             canUseMemory: { true },
             deliver: { delivered.append($0); return true },
             now: { time }, debounceSeconds: 0
@@ -234,19 +270,19 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         defer { coordinator.end() }
         coordinator.begin()
         coordinator.updateTranscript("Hello", utteranceID: UUID())
-        await settle { coordinator.lastOutcome != nil }
+        try await settle { coordinator.lastOutcome != nil }
         XCTAssertEqual(coordinator.lastOutcome, .empty)
         XCTAssertTrue(delivered.isEmpty)
         // The ordinary three-second interval has elapsed; a ten-second
         // failure cooldown would incorrectly suppress this second query.
         time = 3
         coordinator.updateTranscript("What am I allergic to?", utteranceID: UUID())
-        await settle { requests.count == 2 && delivered.count == 1 }
+        try await settle { requests.count == 2 && delivered.count == 1 }
         XCTAssertEqual(requests, ["Hello", "What am I allergic to?"])
         XCTAssertEqual(coordinator.lastOutcome, .queued)
     }
 
-    func testBoundedRecallStillRejectsMalformedResponsesAndTransportErrors() async {
+    func testBoundedRecallStillRejectsMalformedResponsesAndTransportErrors() async throws {
         let malformed: [[String: Any]] = [
             ["ok": true, "available": false, "results": "Unexpected private text"],
             ["ok": true, "results": ""],
@@ -291,7 +327,13 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         var readPersonality = false
         let client = GeminiLiveTokenClient { path, _, _, _ in
             if path.hasPrefix(GeminiLiveTokenClient.memoryContextPath) {
-                return try await withCheckedThrowingContinuation { memoryReply = $0 }
+                return try await withCheckedThrowingContinuation { continuation in
+                    if Task.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else {
+                        memoryReply = continuation
+                    }
+                }
             }
             XCTAssertTrue(path.hasPrefix(GeminiLiveTokenClient.personalityPath))
             readPersonality = true
@@ -305,7 +347,11 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             // closure, after real client parsing has completed.
             return app.applyGPTLiveHostContext(memory: readMemory, personality: readPersona, binding: binding)
         }
-        await settle { memoryReply != nil && readPersonality }
+        defer {
+            hostReads.cancel()
+            memoryReply?.resume(throwing: CancellationError())
+        }
+        try await settle { memoryReply != nil && readPersonality }
         XCTAssertTrue(binding.matchesCall(app))
         app.stopGPTLiveConversation()
         XCTAssertTrue(app.callIsConnected, "The dashboard remains connected after this voice hangup")
