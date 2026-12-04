@@ -2320,10 +2320,12 @@ struct UserAttachmentPreviews: View {
                 let more = PictureGrid.moreCount(total: pictures.count)
                 PictureGridLayout {
                     ForEach(Array(pictures.prefix(shown).enumerated()), id: \.element.id) { index, picture in
-                        UserImageAttachmentPreview(attachment: picture, gatewayResolver: gatewayResolver, isTile: true, onAccent: onAccent)
+                        UserImageAttachmentPreview(attachment: picture, gatewayResolver: gatewayResolver, isTile: true, onAccent: onAccent,
+                                                   opensGrid: more != nil && index == shown - 1)
                             .modifier(PictureGridMoreBadge(more: index == shown - 1 ? more : nil))
                     }
                 }
+                .pictureMosaicClip()
             }
             ForEach(attachments) { attachment in
                 if attachment.kind == .image {
@@ -2372,6 +2374,9 @@ struct UserImageAttachmentPreview: View {
     var isTile = false
     /// On the user's accent bubble; a room member's plain bubble isn't.
     var onAccent = true
+    /// The mosaic's "+N" tile: a tap opens the viewer's grid of every
+    /// picture there, not only the picture (desktop issue 1161).
+    var opensGrid = false
     /// A picture that won't load shows its file name, not only "Image
     /// unavailable": a room's message has no other place naming it.
     var namesUnavailable = false
@@ -2719,7 +2724,7 @@ struct UserImageAttachmentPreview: View {
     /// bytes, so an image-heavy transcript doesn't pin them all in memory.
     private func openPreview(showing image: UIImage?) {
         guard let item = ImageGalleryItem.attachment(attachment, resolver: gatewayResolver) else { return }
-        ImageGallery.open(item, in: imageGallery, placeholder: image)
+        ImageGallery.open(item, in: imageGallery, placeholder: image, showsGrid: opensGrid)
     }
 
     /// Copies the original from its long-press menu, else the row's copy.

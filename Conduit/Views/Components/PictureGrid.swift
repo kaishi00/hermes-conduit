@@ -1,61 +1,76 @@
 import SwiftUI
 
-/// Two or more pictures in one message, as square tiles side by side
-/// instead of a stack of full pictures (issue 1801). As many go on a row as
-/// the message's width takes, the rows kept even, so a wide chat on an iPad
-/// or a Mac lays them out across and a phone two to a row. Past
-/// `maxShown`, the last tile says how many more there are; a tap on any
-/// tile opens the picture viewer, which pages through the rest.
+/// Two or more pictures in one message, as one mosaic of a fixed shape
+/// whatever the pictures' own (issue 1801; the mosaic since desktop issue
+/// 1161, Eric chose it 2026-12-03): two side by side, three as one wide over
+/// two, four as 2 × 2, and past four the fourth tile says "+N" for itself and
+/// the rest and opens the viewer's grid of every picture. A tap on any other
+/// tile opens the picture viewer there.
 enum PictureGrid {
     /// Space between tiles.
-    static let spacing: CGFloat = 6
+    static let spacing: CGFloat = 2
     /// Tiles shown at most; the last one shown carries the "+N".
-    static let maxShown = 6
-    /// The smallest a tile gets before the row takes one fewer.
-    static let minTile: CGFloat = 104
-    /// The largest a tile gets on a wide chat.
-    static let maxTile: CGFloat = 180
-    static let cornerRadius: CGFloat = 12
+    static let maxShown = 4
+    /// The widest a mosaic gets, however wide the chat.
+    static let maxWidth: CGFloat = 300
+    /// The mosaic's outer corners (`pictureMosaicClip`).
+    static let cornerRadius: CGFloat = 14
+    /// Each tile's own corners, inside the mosaic.
+    static let tileCornerRadius: CGFloat = 3
 
-    /// How the tiles are laid out for a width.
+    /// Where each tile goes for a width.
     struct Plan: Equatable {
-        let columns: Int
-        let rows: Int
-        let tile: CGFloat
-
-        var size: CGSize {
-            CGSize(
-                width: CGFloat(columns) * tile + CGFloat(max(columns - 1, 0)) * PictureGrid.spacing,
-                height: CGFloat(rows) * tile + CGFloat(max(rows - 1, 0)) * PictureGrid.spacing
-            )
-        }
+        let size: CGSize
+        let frames: [CGRect]
     }
 
-    /// The layout of `count` tiles in `width`. At least two to a row, as
-    /// many as fit at `minTile`, then the rows evened out: six in a 640 pt
-    /// column are two rows of three, not five and one. Without a width (a
-    /// view asking for its ideal size) it is the width a row of every tile
-    /// takes at `maxTile`, so a bubble that hugs its ideal width, as a
-    /// group room's does, still offers the grid all the room it has.
+    /// The mosaic of `count` pictures (the first `maxShown` of them) in
+    /// `width`, at most `maxWidth` wide. Without a width (a view asking for
+    /// its ideal size) it is `maxWidth`, so a bubble that hugs its ideal
+    /// width, as a group room's does, still gives it its full size.
     static func plan(count: Int, width: CGFloat?) -> Plan {
-        guard count > 0 else { return Plan(columns: 0, rows: 0, tile: 0) }
-        guard let width, width.isFinite else {
-            return plan(count: count, width: CGFloat(count) * maxTile + CGFloat(count - 1) * spacing)
+        let shown = shownCount(count)
+        guard shown > 0 else { return Plan(size: .zero, frames: []) }
+        let offered = width.flatMap { $0.isFinite ? max($0, 0) : nil } ?? maxWidth
+        let w = max(1, min(maxWidth, offered).rounded(.down))
+        let half = ((w - spacing) / 2).rounded(.down)
+        let right = w - half - spacing
+        switch shown {
+        case 1:
+            let h = (w * 3 / 4).rounded()
+            return Plan(size: CGSize(width: w, height: h), frames: [CGRect(x: 0, y: 0, width: w, height: h)])
+        case 2:
+            let h = (w * 3 / 5).rounded()
+            return Plan(size: CGSize(width: w, height: h), frames: [
+                CGRect(x: 0, y: 0, width: half, height: h),
+                CGRect(x: half + spacing, y: 0, width: right, height: h),
+            ])
+        case 3:
+            let h = (w * 3 / 4).rounded()
+            let top = ((h - spacing) * 3 / 5).rounded()
+            let bottom = h - spacing - top
+            return Plan(size: CGSize(width: w, height: h), frames: [
+                CGRect(x: 0, y: 0, width: w, height: top),
+                CGRect(x: 0, y: top + spacing, width: half, height: bottom),
+                CGRect(x: half + spacing, y: top + spacing, width: right, height: bottom),
+            ])
+        default:
+            let below = half + spacing
+            return Plan(size: CGSize(width: w, height: w), frames: [
+                CGRect(x: 0, y: 0, width: half, height: half),
+                CGRect(x: half + spacing, y: 0, width: right, height: half),
+                CGRect(x: 0, y: below, width: half, height: w - below),
+                CGRect(x: half + spacing, y: below, width: right, height: w - below),
+            ])
         }
-        let fitting = max(2, Int((max(width, 0) + spacing) / (minTile + spacing)))
-        let rows = (count + fitting - 1) / fitting
-        let columns = (count + rows - 1) / rows
-        let fill = (width - CGFloat(columns - 1) * spacing) / CGFloat(columns)
-        let tile = max(1, min(maxTile, fill.rounded(.down)))
-        return Plan(columns: columns, rows: rows, tile: tile)
     }
 
     /// How many of `count` pictures get a tile.
-    static func shownCount(_ count: Int) -> Int { min(count, maxShown) }
+    static func shownCount(_ count: Int) -> Int { min(max(count, 0), maxShown) }
 
     /// The "+N" on the last tile shown: the pictures without a tile, and
-    /// the one under the badge, which the badge covers. Nil when every
-    /// picture has a tile of its own.
+    /// the one under the badge, which the badge covers (seven say "+4", as
+    /// on the desktop). Nil when every picture has a tile of its own.
     static func moreCount(total: Int) -> Int? {
         total > maxShown ? total - maxShown + 1 : nil
     }
@@ -69,19 +84,26 @@ struct PictureGridLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let plan = PictureGrid.plan(count: subviews.count, width: proposal.width ?? bounds.width)
-        guard plan.columns > 0 else { return }
-        let tileProposal = ProposedViewSize(width: plan.tile, height: plan.tile)
         for (index, subview) in subviews.enumerated() {
-            let column = index % plan.columns
-            let row = index / plan.columns
+            guard plan.frames.indices.contains(index) else {
+                // Past the tiles shown: nothing to draw.
+                subview.place(at: bounds.origin, proposal: .zero)
+                continue
+            }
+            let frame = plan.frames[index]
             subview.place(
-                at: CGPoint(
-                    x: bounds.minX + CGFloat(column) * (plan.tile + PictureGrid.spacing),
-                    y: bounds.minY + CGFloat(row) * (plan.tile + PictureGrid.spacing)
-                ),
-                proposal: tileProposal
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
             )
         }
+    }
+}
+
+extension View {
+    /// Rounds a picture mosaic's outer corners, its tiles meeting square
+    /// inside it.
+    func pictureMosaicClip() -> some View {
+        clipShape(RoundedRectangle(cornerRadius: PictureGrid.cornerRadius, style: .continuous))
     }
 }
 
@@ -94,7 +116,7 @@ struct PictureTilePlaceholder: View {
     var onAccent = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: PictureGrid.cornerRadius, style: .continuous)
+        RoundedRectangle(cornerRadius: PictureGrid.tileCornerRadius, style: .continuous)
             .fill(onAccent ? Color.white.opacity(0.13) : Color.primary.opacity(0.05))
             .overlay {
                 switch state {
@@ -109,7 +131,7 @@ struct PictureTilePlaceholder: View {
     }
 }
 
-/// A loaded picture filling its square tile, cropped, never stretched.
+/// A loaded picture filling its mosaic tile, cropped, never stretched.
 struct PictureTileImage: View {
     let image: UIImage
     var onAccent = false
@@ -121,10 +143,10 @@ struct PictureTileImage: View {
                     .resizable()
                     .scaledToFill()
             }
-            .clipShape(RoundedRectangle(cornerRadius: PictureGrid.cornerRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: PictureGrid.tileCornerRadius, style: .continuous))
             .overlay {
                 if onAccent {
-                    RoundedRectangle(cornerRadius: PictureGrid.cornerRadius, style: .continuous)
+                    RoundedRectangle(cornerRadius: PictureGrid.tileCornerRadius, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
                 }
             }
@@ -132,7 +154,8 @@ struct PictureTileImage: View {
 }
 
 /// The "+N" over the last tile shown when a message has more pictures
-/// than tiles. Taps go through to the tile, which opens the viewer there.
+/// than tiles. Taps go through to the tile, which opens the viewer's grid
+/// of every picture.
 struct PictureGridMoreBadge: ViewModifier {
     let more: Int?
 
@@ -140,7 +163,7 @@ struct PictureGridMoreBadge: ViewModifier {
         if let moreCount = more {
             content
                 .overlay {
-                    RoundedRectangle(cornerRadius: PictureGrid.cornerRadius, style: .continuous)
+                    RoundedRectangle(cornerRadius: PictureGrid.tileCornerRadius, style: .continuous)
                         .fill(Color.black.opacity(0.5))
                         .overlay {
                             Text(verbatim: "+\(moreCount)")

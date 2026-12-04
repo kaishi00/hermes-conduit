@@ -1504,6 +1504,9 @@ extension AppState {
     /// Pulse left out shows (0.84.0).
     var pulseExplainsLearning: Bool { pulsePlugin.reports(PulseClient.explainsCapability) }
 
+    /// The Pulse screen's + adds something for Pulse to bring up later (0.227.0).
+    var pulseTakesAsks: Bool { pulsePlugin.reports(PulseClient.asksCapability) }
+
     /// Pulse's turns look things up before they write (0.96.0): Settings >
     /// Pulse's switch, and Why? says what a card's turn looked at.
     var pulseLooksFirst: Bool { pulsePlugin.reports(PulseClient.lookCapability) }
@@ -1806,6 +1809,9 @@ extension PulseClient {
     /// Not now asks until when: later today, tomorrow or next week, and the
     /// card comes back as new then (0.78.3).
     static let restCapability = "pulse_rest"
+    /// The Pulse screen's + adds something for Pulse to bring up later, as
+    /// "@pulse" does in a chat (0.227.0, notifier issue 1274).
+    static let asksCapability = "pulse_asks"
     /// A report card's why is its reason (why now, where it came from),
     /// for Why? on the card (0.80.1).
     static let cardWhyCapability = "pulse_card_why"

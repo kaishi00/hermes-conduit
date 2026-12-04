@@ -233,9 +233,11 @@ final class MediaPreviewPresenter {
     /// is fetched as its page comes near. `placeholder` shows on the first
     /// page until its original is in.
     @discardableResult
-    func presentGallery(_ items: [ImageGalleryItem], startingAt index: Int, placeholder: UIImage? = nil) -> Bool {
+    func presentGallery(_ items: [ImageGalleryItem], startingAt index: Int, placeholder: UIImage? = nil,
+                        showsGrid: Bool = false) -> Bool {
         guard !items.isEmpty, let presenter = Self.topViewController() else { return false }
-        let controller = ImageGalleryViewController(items: items, startingAt: index, placeholder: placeholder)
+        let controller = ImageGalleryViewController(items: items, startingAt: index, placeholder: placeholder,
+                                                    opensOnGrid: showsGrid && ImageGallery.showsStrip(count: items.count))
         let key = ObjectIdentifier(controller)
         controller.onFinish = { [weak self] in self?.galleries[key] = nil }
         galleries[key] = controller

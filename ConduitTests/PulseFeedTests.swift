@@ -476,6 +476,32 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(calls[2].body?["card"] as? Int, 9)
     }
 
+    /// The Pulse screen's + (0.227.0, notifier issue 1274): what and the
+    /// moment go to /pulse/asks, and the item's id comes back for Undo.
+    func testAddToPulsePostsWhatAndTheMoment() async throws {
+        var calls: [(path: String, body: [String: Any]?)] = []
+        let client = PulseClient { path, _, body in
+            calls.append((path, body))
+            return ["ok": true, "item": ["id": 12, "text": "Call Sam", "at": 1_800_000_000]]
+        }
+        let at = Date(timeIntervalSince1970: 1_800_000_000.4)
+        let id = try await client.ask(what: "Call Sam", at: at)
+        XCTAssertEqual(id, 12)
+        XCTAssertEqual(calls.first?.path, "\(PulseClient.path)/asks")
+        XCTAssertEqual(calls.first?.body?["what"] as? String, "Call Sam")
+        XCTAssertEqual(calls.first?.body?["at"] as? Double, 1_800_000_000)
+        XCTAssertEqual(PulseRefusal(code: "reminders_off").message,
+                       AppLocalization.string("Turn on Pulse's memory and follow-ups first.", table: .pulse))
+    }
+
+    func testAddToPulseDefaultsToTomorrowMorning() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = Date(timeIntervalSince1970: 1_796_310_000)  // 2026-12-03 15:00 UTC
+        let morning = PulseAskSheet.tomorrowMorning(now: now, calendar: calendar)
+        XCTAssertEqual(morning, Date(timeIntervalSince1970: 1_796_374_800))  // 2026-12-04 09:00 UTC
+    }
+
     func testActedNamesTheBotChatDoItUsed() async throws {
         var bodies: [[String: Any]] = []
         let client = PulseClient { _, _, body in

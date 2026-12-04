@@ -1141,6 +1141,7 @@ struct ModelPickerView: View {
     /// another write.
     private var modelRowsLocked: Bool {
         !catalog.answered || switchingRow != nil || isApplyingReasoning || writingSpeed != nil || writingYolo != nil
+            || writingApprovalMode != nil
     }
 
     /// A tapped row, or the search match Return picked.
@@ -1232,12 +1233,14 @@ struct ModelPickerView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .disabled(writingApprovalMode != nil)
+            .disabled(writingApprovalMode != nil || writingYolo != nil || switchingRow != nil)
             Text(approvalModeHelp(shown))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
         }
-        if shown != .off, appState.chatRuntimeState.yolo {
+        // Hermes' own word, not the pick still being written: the line stays
+        // until an Off pick lands.
+        if reported != .off, appState.chatRuntimeState.yolo {
             HStack(alignment: .firstTextBaseline) {
                 Text(AppLocalization.string("YOLO is on for this chat, so it runs without asking.", table: .settings))
                     .scaledFont(.footnote)
