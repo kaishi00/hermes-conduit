@@ -4018,7 +4018,7 @@ private struct AppearanceSettingsDetail: View {
             ConduitSettingsSection(title: AppLocalization.string("Moving background"), symbol: "wind", tint: .conduitAccent) {
                 Toggle("Moving background", isOn: $backdropDrift)
                     .tint(.conduitAccent)
-                Text("The soft glows behind your chats drift slowly. Turn this off to keep them still, which can help a Mac or an older device stay smooth. Reduce Motion and Low Power Mode keep them still too.")
+                Text("The soft glows behind your chats drift slowly. Turn this off to keep them still, which can help a Mac or an older device stay smooth. Reduce Motion and Low Power Mode keep them still too. Only the Glow window background moves.")
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
             }

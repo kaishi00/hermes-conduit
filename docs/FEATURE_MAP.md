@@ -11160,7 +11160,7 @@ describes it)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-04, #3929 (a Window background picture, solid or gradient replaces the moving glows, and the clock pauses while it shows); 2026-11-25, #3325 (Moving background switch, off by default on a Mac); 2026-11-21, #2960 (the UI tests', screenshots' and demo videos' launches also keep Passwords AutoFill off, #2958; the drift itself unchanged); 2026-11-08, #1994 (added; the glows move with the timeline, issue 1980; the Tasks root drifts like Chats and Bots, Settings and the iPad chat placeholder hold still; UI tests and screenshots hold it still; on the iPad simulator the drift ran its full cycle and held its phase through an idle pause and resume).
+**Checked:** 2026-12-04, #3940 (the caption says only the Glow window background moves); 2026-12-04, #3929 (a Window background picture, solid or gradient replaces the moving glows, and the clock pauses while it shows); 2026-11-25, #3325 (Moving background switch, off by default on a Mac); 2026-11-21, #2960 (the UI tests', screenshots' and demo videos' launches also keep Passwords AutoFill off, #2958; the drift itself unchanged); 2026-11-08, #1994 (added; the glows move with the timeline, issue 1980; the Tasks root drifts like Chats and Bots, Settings and the iPad chat placeholder hold still; UI tests and screenshots hold it still; on the iPad simulator the drift ran its full cycle and held its phase through an idle pause and resume).
 
 
 ## Window background
