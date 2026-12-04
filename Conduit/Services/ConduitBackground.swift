@@ -241,9 +241,10 @@ struct ConduitBackground: Codable, Equatable, Sendable {
     }
 
     mutating func applyAnyway(_ mode: Mode) {
+        let unreadable = !(readability(mode)?.reads ?? true)
         switch kind {
-        case .solid: solid[mode]?.acceptedLowContrast = !(readability(mode)?.reads ?? true)
-        case .gradient: gradient[mode]?.acceptedLowContrast = !(readability(mode)?.reads ?? true)
+        case .solid: solid[mode]?.acceptedLowContrast = unreadable
+        case .gradient: gradient[mode]?.acceptedLowContrast = unreadable
         default: break
         }
     }
