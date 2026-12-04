@@ -38,6 +38,9 @@ struct GeminiLiveSettingsModel {
     /// Prebuilt voice name; nil is Gemini's default voice.
     var voice: String? = nil
     var setVoice: (String?) -> Void = { _ in }
+    /// How much Gemini thinks before it answers. Gemini only.
+    var thinking: GeminiLiveThinking = .standard
+    var setThinking: (GeminiLiveThinking) -> Void = { _ in }
     var memory: Bool = false
     var setMemory: (Bool) -> Void = { _ in }
     var personality: Bool = false
@@ -63,6 +66,7 @@ struct GeminiLiveSettingsSection: View {
     @State private var search: GeminiLiveSearchMode
     /// Empty is Gemini's default voice (a Picker tag can't be nil).
     @State private var voice: String
+    @State private var thinking: GeminiLiveThinking
     @State private var memory: Bool
     @State private var personality: Bool
     @State private var saveCalls: Bool
@@ -79,6 +83,7 @@ struct GeminiLiveSettingsSection: View {
         _enabled = State(initialValue: model.enabled || !showsModeToggle)
         _search = State(initialValue: model.search)
         _voice = State(initialValue: model.voice ?? "")
+        _thinking = State(initialValue: model.thinking)
         _memory = State(initialValue: model.memory)
         _personality = State(initialValue: model.personality)
         _saveCalls = State(initialValue: model.saveCalls)
@@ -172,6 +177,26 @@ struct GeminiLiveSettingsSection: View {
                 Text(model.provider == .qwenLive ? AppLocalization.string("The voice Qwen speaks with. Applies to the next conversation.", table: .voice) : AppLocalization.string("The voice Gemini speaks with. Applies to the next conversation.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
+                if model.provider == .geminiLive {
+                    ConduitMenuPicker(
+                        value: thinking,
+                        choices: [
+                            (id: GeminiLiveThinking.off, title: AppLocalization.string("Off")),
+                            (id: GeminiLiveThinking.low, title: AppLocalization.string("Low")),
+                            (id: GeminiLiveThinking.medium, title: AppLocalization.string("Medium")),
+                            (id: GeminiLiveThinking.high, title: AppLocalization.string("High")),
+                        ],
+                        onSelect: { chosen in
+                            thinking = chosen
+                            model.setThinking(chosen)
+                        }
+                    ) {
+                        Text("Thinking").foregroundStyle(.secondary)
+                    }
+                    Text(AppLocalization.string("Lets Gemini think before it answers, so it hands more of your requests to Hermes and does better at tasks with several steps. Higher levels think longer, so replies take a little longer to start. Off answers fastest. Applies to the next conversation.", table: .voice))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle("Use Hermes memory", isOn: Binding(
                     get: { memory },
                     set: { requested in
@@ -223,6 +248,7 @@ struct GeminiLiveSettingsSection: View {
         .onChange(of: model.personality) { _, newValue in personality = newValue }
         .onChange(of: model.saveCalls) { _, newValue in saveCalls = newValue }
         .onChange(of: model.speakerBargeIn) { _, newValue in speakerBargeIn = newValue }
+        .onChange(of: model.thinking) { _, newValue in thinking = newValue }
     }
 
     private func check() async {

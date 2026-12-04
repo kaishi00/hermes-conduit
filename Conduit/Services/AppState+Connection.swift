@@ -1646,33 +1646,50 @@ extension AppState {
             lastConnectionFailure = nil
             reconnectAttempts = 0
             connectedAt = Date()
-            // Bot Mode evidence before the sync: a reconnect re-runs the same
-            botRosterVerifiedForCurrentConnection = false
+            // Bot Mode evidence for the sync: a reconnect re-runs the same
             // resume decision as a cold launch, and a server-identity boundary
             // clears the roster. Without the reload, a canonical chat whose
             // title no longer reads "Bot Chat" would be eligible as this
             // workspace's conversation again.
-            await loadChatResumeBotRoster()
-            guard refreshTransportContinuation() else { return }
-            guard let continuation = await synchronizeTransportContinuation(
-                purpose: continuationPurpose,
-                automaticWorkToken: continuationAutomaticWorkToken,
-                automaticReconnectOperationID: automaticOperationID,
-                client: client,
-                profile: profile
-            ) else { return }
+            botRosterVerifiedForCurrentConnection = false
+            // Read beside the sync, as a connect reads it, not ahead of it:
+            // the chat list's read goes out at once, and the list's own pick
+            // waits for the bots. Before, every return to the app after the
+            // socket had gone waited a round trip for the bots, then another
+            // for the list.
+            let botEvidence = Task { @MainActor [weak self] in
+                guard let self else { return }
+                async let profilesLoad: Void = self.loadChatResumeProfiles()
+                async let rosterLoad: Void = self.loadChatResumeBotRoster()
+                _ = await (profilesLoad, rosterLoad)
+            }
+            let synced = await withTaskCancellationHandler {
+                await synchronizeTransportContinuation(
+                    purpose: continuationPurpose,
+                    automaticWorkToken: continuationAutomaticWorkToken,
+                    automaticReconnectOperationID: automaticOperationID,
+                    client: client,
+                    profile: profile,
+                    botEvidence: { await botEvidence.value }
+                )
+            } onCancel: {
+                botEvidence.cancel()
+            }
+            // A sync that stopped early still leaves the loads to finish
+            // before the reads below.
+            await botEvidence.value
+            guard let continuation = synced else { return }
             continuationPurpose = continuation.purpose
             continuationAutomaticWorkToken = continuation.automaticWorkToken
             handedOffAutomaticIntent = handedOffAutomaticIntent
                 || continuation.handedOffAutomaticIntent
-            // Three independent reads, each guarding its own answer against a
+            // Two independent reads, each guarding its own answer against a
             // switch while it was out: sent together, so the reconnect tail
-            // waits one round trip for them, not three (issue 1727). The
+            // waits one round trip for them, not two (issue 1727). The
             // check that follows is the connection's own.
             async let busyInputModeRead: Void = loadChatResumeBusyInputMode(using: client)
-            async let profilesRead: Void = loadChatResumeProfiles()
             async let displayPreferencesRead: Void = loadChatResumeProfileDisplayPreferences()
-            _ = await (busyInputModeRead, profilesRead, displayPreferencesRead)
+            _ = await (busyInputModeRead, displayPreferencesRead)
             guard refreshTransportContinuation(),
                   let activeClient = self.client, activeClient === client else { return }
             Task { await loadChatResumeSlashCommands() }

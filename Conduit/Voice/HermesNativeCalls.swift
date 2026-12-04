@@ -593,6 +593,7 @@ final class HermesNativeCalls: NSObject {
         HermesCallTrace.shared.note("Answered")
         calls[action.callUUID]?.answered = true
         calls[action.callUUID]?.answeredAt = Date()
+        HermesCallConnectingTone.shared.beginCall()
         // Taken here: a stop for its ring that comes later leaves no missed call.
         noticed(calls[action.callUUID]?.ring?.id)
         calls[action.callUUID]?.unanswered?.cancel()
@@ -658,7 +659,7 @@ final class HermesNativeCalls: NSObject {
         HermesCallTrace.shared.note("Conduit in the background: opening from the call")
         let connectionWait = Date()
         let wasConnected = appState.isConnected
-        let connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
+        var connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
         HermesCallTrace.shared.note(
             connected ? (wasConnected ? "Already connected" : "Connected") : "Not connected in time",
             since: connectionWait
@@ -669,6 +670,38 @@ final class HermesNativeCalls: NSObject {
         if PhoneScenePresence.isInForeground {
             HermesCallTrace.shared.note("Conduit came on screen: opening like the Talk button")
             await openThroughRoute(id, target: target, appState: appState)
+            return
+        }
+        // The call's chat is already the one open and settled, its rows up
+        // (the user was in it, and the return to the app resumed it; never a
+        // cold launch's restored id with no transcript yet): its voice opens
+        // now. Opening it again read its history first, 7 s on a busy host
+        // with the call silent all along (2026-12-03). A socket quiet since
+        // iOS held Conduit suspended may have died unseen, its rows missing
+        // the reply the call is about: one ping first, and one that doesn't
+        // answer closes it, and the chat opens the usual way once the
+        // connection is back. The ping decides, never `isConnected` alone:
+        // the close reaches it a moment later, so the wait for the drop
+        // comes before the wait for the reconnect.
+        var socketAnswered = true
+        if connected, appState.hermesCallChatIsOpen(target), let client = appState.client {
+            socketAnswered = await appState.quietTransportLiveness(client) != false
+            guard calls[id] != nil, !Task.isCancelled else { return }
+            if !socketAnswered {
+                HermesCallTrace.shared.note("Quiet connection didn't answer", since: connectionWait)
+                await appState.awaitConnectionDropped(timeout: .seconds(2))
+                connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: Self.connectionTimeout)
+                HermesCallTrace.shared.note(connected ? "Reconnected" : "Not reconnected in time", since: connectionWait)
+                guard calls[id] != nil, !Task.isCancelled else { return }
+            }
+        }
+        if connected, socketAnswered, appState.hermesCallChatIsOpen(target) {
+            HermesCallTrace.shared.note("Call's chat already open: no reopen", since: connectionWait)
+            guard appState.answerHermesCall(request) else {
+                finish(id, reason: .failed, notice: .talk)
+                return
+            }
+            await keepCallWhileVoiceRuns(id, appState: appState, startTimeout: Self.voiceStartTimeout)
             return
         }
         let chatWait = Date()
@@ -1457,6 +1490,14 @@ final class HermesNativeCalls: NSObject {
         voiceStarted ? "Hung up" : "Hung up before the call's voice started"
     }
 
+    /// Whether call audio coming on (late, or back) restarts the connecting
+    /// tone for a call: answered, its voice not started. An answered call
+    /// always has its work running until it ends and leaves `calls`; the
+    /// tone itself stays off once the voice is opening (`voiceOpening`).
+    nonisolated static func audioRestartsConnectingTone(answered: Bool, voiceStarted: Bool) -> Bool {
+        answered && !voiceStarted
+    }
+
     /// The user declined or hung up in CallKit.
     private func end(_ action: CXEndCallAction) {
         if let call = outgoing.removeValue(forKey: action.callUUID) {
@@ -1640,6 +1681,7 @@ extension HermesNativeCalls: CXProviderDelegate {
     nonisolated func providerDidReset(_ provider: CXProvider) {
         MainActor.assumeIsolated {
             HermesCallTrace.shared.note("CallKit reset")
+            HermesCallConnectingTone.shared.stop("CallKit reset")
             let answered = self.calls.values.filter(\.answered).map(\.target)
             for call in self.calls.values {
                 call.unanswered?.cancel()
@@ -1721,6 +1763,12 @@ extension HermesNativeCalls: CXProviderDelegate {
                 }
             }
             self.audioActive = true
+            // Audio that came on late (after connect's wait) or came back
+            // while the call still opens: the tone resumes until its voice
+            // opens. Once the voice is opening, it never starts again.
+            if self.calls.values.contains(where: { Self.audioRestartsConnectingTone(answered: $0.answered, voiceStarted: $0.voiceStarted) }) {
+                HermesCallConnectingTone.shared.start()
+            }
             self.observeRoute()
             self.resumeAudioWaiters()
             NotificationCenter.default.post(name: .hermesCallAudioActivated, object: nil)

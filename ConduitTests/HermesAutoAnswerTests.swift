@@ -61,6 +61,12 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(HermesNativeCalls.speakerMoveNote(answeredItself: true, startsOnSpeaker: true), "Answered by itself: on the speaker", "Answering by itself names the move")
     }
 
+    func testACallNamesItsChatByEveryIdItCarries() {
+        XCTAssertEqual(AppState.callChatIDs(sessionId: "rt_1", durableSessionID: "stored_1", callSessionIDs: ["rt_1", "rt_0", ""]),
+                       ["rt_1", "stored_1", "rt_0"], "The push's id, its durable one and the call's, once each")
+        XCTAssertEqual(AppState.callChatIDs(sessionId: "", durableSessionID: nil, callSessionIDs: []), [], "An empty id names no chat")
+    }
+
     func testAnAnsweredCallPlaysItsConnectingToneUntilItsVoiceOpens() {
         var plays = 0
         var stops = 0
@@ -79,6 +85,18 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(tone.isPlaying)
         XCTAssertEqual(stops, 1, "Stopped once")
 
+        // Once the call's voice is opening, audio coming back doesn't
+        // restart it, until the next answered call.
+        tone.start()
+        tone.voiceOpening()
+        tone.start()
+        XCTAssertFalse(tone.isPlaying, "No tone into a voice that's opening")
+        XCTAssertEqual(plays, 2)
+        tone.beginCall()
+        tone.start()
+        XCTAssertTrue(tone.isPlaying, "The next call's tone plays")
+        tone.stop("call ended")
+
         let silent = HermesCallConnectingTone(player: { nil })
         silent.start()
         XCTAssertFalse(silent.isPlaying, "A tone that couldn't play isn't playing")
@@ -94,6 +112,13 @@ extension VoiceConversationControllerTests {
     func testAHangUpSaysWhetherTheCallsVoiceHadStarted() {
         XCTAssertEqual(HermesNativeCalls.hangUpNote(voiceStarted: true), "Hung up")
         XCTAssertEqual(HermesNativeCalls.hangUpNote(voiceStarted: false), "Hung up before the call's voice started")
+    }
+
+    func testCallAudioRestartsTheToneOnlyWhileAnAnsweredCallOpens() {
+        XCTAssertTrue(HermesNativeCalls.audioRestartsConnectingTone(answered: true, voiceStarted: false),
+                      "Audio late or back while the call opens: the tone resumes")
+        XCTAssertFalse(HermesNativeCalls.audioRestartsConnectingTone(answered: true, voiceStarted: true), "Its voice runs")
+        XCTAssertFalse(HermesNativeCalls.audioRestartsConnectingTone(answered: false, voiceStarted: false), "Still ringing")
     }
 
     func testTheCallTraceNamesTheVolumeAndMode() {

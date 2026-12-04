@@ -550,8 +550,9 @@ final class GeminiLiveToolBridge {
     private let memory: GeminiLiveMemoryRecalling?
     /// Whether a start_job call stays open until its job settles (Gemini's
     /// NON_BLOCKING calls). Without it the call is answered once the job
-    /// runs, and the outcome goes out as a text update.
-    private let holdsJobCalls: Bool
+    /// runs, and the outcome goes out as a text update. Set before each
+    /// call: Gemini with a thinking level doesn't hold them.
+    var holdsJobCalls: Bool
     /// Whether open_chat is offered: a Watch call's search answers never
     /// suggest opening a chat.
     private let opensChats: Bool

@@ -404,11 +404,20 @@ extension AppState {
         // A bot chat's persisted tail lives in the BOT's store; the scope
         // must follow the active conversation, not the dashboard default.
         let profile = persistedTailProfile(for: requestedSessionID)
+        let tailReadStartedAt = Date()
         let outcome = await foregroundPersistedTailOutcome(
             sessionId: requestedSessionID,
             profile: profile,
             using: bridge
         )
+        // In the timeline: this read decides whether a return over the
+        // socket that held leaves the chat as it is or opens it again.
+        switch outcome {
+        case .hydrated: noteConnectionStep("Newest rows check", since: tailReadStartedAt)
+        case .unsupportedTailContract: noteConnectionStep("Newest rows check: no newest page from this Hermes", since: tailReadStartedAt)
+        case .unavailable: noteConnectionStep("Newest rows check: no history for this chat", since: tailReadStartedAt)
+        case .failed(let error): noteConnectionStep("Newest rows check", since: tailReadStartedAt, error: error)
+        }
         guard foregroundRefreshOwnsReconciliation(token),
               automaticChatResumeWorkIsCurrent(automaticWorkToken) else {
             settleReconciliation(token)

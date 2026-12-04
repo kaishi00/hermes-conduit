@@ -15,6 +15,10 @@ import SwiftUI
 /// stands. One that ended, or that your agents left, can be deleted.
 struct RoomCopyRosterRow: View {
     let copy: RoomCopy
+    /// On Bots Home's list, whose reader keeps the copies' state fresh:
+    /// "Talking now" while its bots work. The drawer's rows read no such
+    /// state, so they never say it.
+    var showsTalking = false
     /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
@@ -22,6 +26,8 @@ struct RoomCopyRosterRow: View {
     @State private var confirmingDelete = false
 
     private var canDelete: Bool { appState.canDelete(copy) }
+    /// Its bots talking now, as its portrait says it.
+    private var talking: Bool { showsTalking && copy.state.working && !copy.isOver && appState.isConnected }
 
     var body: some View {
         let line = RoomCopyText.line(for: copy)
@@ -30,14 +36,15 @@ struct RoomCopyRosterRow: View {
             appState.dismissSidebarDrawer()
             Task { await appState.openRoomCopy(copy) }
         } label: {
-            RosterIconRow(title: copy.name, subtitle: line) { size in
+            RosterIconRow(title: copy.name, subtitle: line, talking: talking) { size in
                 RoomCopyIcon(copy: copy, size: size)
             }
         }
         .buttonStyle(.plain)
         .rosterListRow()
         .accessibilityLabel(Text(verbatim: copy.name))
-        .accessibilityValue(Text(verbatim: [AppLocalization.string("With linked people"), line].joined(separator: ", ")))
+        .accessibilityValue(Text(verbatim: ((talking ? [BotRoomTalkingText.now] : [])
+            + [AppLocalization.string("With linked people"), line]).joined(separator: ", ")))
         .accessibilityHint(Text(AppLocalization.string("Opens this group chat.")))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if canDelete {

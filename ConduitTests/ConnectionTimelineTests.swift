@@ -138,7 +138,9 @@ extension ConnectionFailureTests {
 
         var stuck = ConnectionTimeline(trigger: "reconnect", startedAt: start)
         stuck.record("Reconnecting", at: start)
-        XCTAssertTrue(stuck.summaryLine(timeZone: utc).hasSuffix("reconnect: chat not ready"))
+        stuck.record("Socket open", since: start, error: URLError(.timedOut), at: start.addingTimeInterval(3))
+        XCTAssertFalse(stuck.openedSocket, "A socket that failed to open is no new socket")
+        XCTAssertTrue(stuck.summaryLine(timeZone: utc).hasSuffix("reconnect: chat not ready, 1 step failed"))
     }
 
     func testHistoryKeepsTheLastTimelinesAndOneCopyOfEach() {

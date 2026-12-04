@@ -2320,18 +2320,18 @@ struct BotRosterView: View {
         let searching = BotSearch.isActive(botQuery)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(combinedRooms.before) { tile in
-                CombinedRoomRosterRow(tile: tile)
+                CombinedRoomRosterRow(tile: tile, showsTalking: true)
             }
             ForEach(homeRooms.filter { searching || appState.groupRoomCategory($0.roomID) == nil }) { room in
                 GroupRosterRow(room: room, actions: roomActions(room))
             }
             if hostedGroupsAvailable {
                 ForEach(appState.shownLinkedRoomCopyRows) { copy in
-                    RoomCopyRosterRow(copy: copy)
+                    RoomCopyRosterRow(copy: copy, showsTalking: true)
                 }
             }
             ForEach(combinedRooms.after) { tile in
-                CombinedRoomRosterRow(tile: tile)
+                CombinedRoomRosterRow(tile: tile, showsTalking: true)
             }
             ForEach(appState.shownDesktopGroupChats) { group in
                 DesktopGroupRosterRow(group: group, onRemove: desktopRemoval(group)) {
@@ -2538,7 +2538,7 @@ struct GroupRosterRow: View {
             appState.dismissSidebarDrawer()
             Task { await appState.openGroupRoom(room) }
         } label: {
-            RosterIconRow(title: room.name, subtitle: subtitleText) { size in
+            RosterIconRow(title: room.name, subtitle: subtitleText, talking: talking) { size in
                 GroupRoomIcon(picture: appState.groupRoomPicture(roomID: room.roomID), members: room.members, size: size)
                     .environment(\.groupRoomLooks, appState.homeRoomLooks(roomID: room.roomID))
                     .modifier(RoomTileBadge(systemImage: RoomTileBadge.linked, shown: room.isLinked))
@@ -2557,11 +2557,20 @@ struct GroupRosterRow: View {
         }
         .rosterListRow(selection: .room(room.roomID, beside: openBeside))
         .accessibilityLabel(Text(room.name))
-        .accessibilityValue(Text(room.isLinked
-            ? [AppLocalization.string("With linked people"), subtitleText].joined(separator: ", ")
-            : subtitleText))
+        .accessibilityValue(Text(accessibilityValue))
         .accessibilityHint(Text(AppLocalization.string("Opens this group chat.")))
         .v2SelectedTrait(.room(room.roomID, beside: openBeside))
+    }
+
+    /// On Bots Home's list, whose rooms read their talk as the tiles do
+    /// (`BotsTalkingRoomsReader`): "Talking now" while its bots talk.
+    private var talking: Bool { actions != nil && appState.talkingRoomIDs.contains(room.roomID) }
+
+    private var accessibilityValue: String {
+        var parts = [subtitleText]
+        if room.isLinked { parts.insert(AppLocalization.string("With linked people"), at: 0) }
+        if talking { parts.insert(BotRoomTalkingText.now, at: 0) }
+        return parts.joined(separator: ", ")
     }
 
     private var subtitleText: String {
@@ -3087,6 +3096,9 @@ private struct BotModeNoticeRow: View {
 struct RosterIconRow<Icon: View>: View {
     let title: String
     var subtitle: String? = nil
+    /// A group chat whose bots talk now: "Talking now" in gold for the
+    /// subtitle and a gold ring on the icon, as its tile on Bots Home.
+    var talking = false
     /// A create action: the title in gold.
     var isAction = false
     /// A marker after the text (Desktop's computer on its mirrored groups).
@@ -3099,13 +3111,23 @@ struct RosterIconRow<Icon: View>: View {
         HStack(spacing: 12) {
             icon(iconSize)
                 .frame(width: iconSize, height: iconSize)
+                .overlay {
+                    if talking {
+                        Circle().strokeBorder(Color.conduitAccent.opacity(0.85), lineWidth: 2).padding(-3)
+                    }
+                }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .scaledFont(.callout.weight(.semibold))
                     .foregroundStyle(isAction ? Color.conduitAccent : Color.primary)
                     .lineLimit(1)
-                if let subtitle {
+                if talking {
+                    Text(BotRoomTalkingText.now)
+                        .scaledFont(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.conduitAccent)
+                        .lineLimit(1)
+                } else if let subtitle {
                     Text(subtitle)
                         .scaledFont(.subheadline)
                         .foregroundStyle(Color.primary.opacity(0.58))

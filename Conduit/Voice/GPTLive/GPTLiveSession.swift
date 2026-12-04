@@ -149,7 +149,9 @@ final class GPTLiveSession {
             self.connectionInterrupted(interrupted, peer: peer)
         }
         peer.onConnected = { [weak self, weak peer] in
-            guard let self, let peer, self.peer === peer, self.state == .connecting, !self.peerConnected else { return }
+            // Not gated on `.connecting`: session.started can land first,
+            // as both cross to the main actor in their own tasks.
+            guard let self, let peer, self.peer === peer, !self.peerConnected else { return }
             self.peerConnected = true
             self.onTrace?("WebRTC connected")
         }
