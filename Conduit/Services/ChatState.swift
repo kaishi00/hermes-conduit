@@ -196,7 +196,7 @@ final class ChatState {
     /// contradiction. Main-actor state, valid for the current reconcile only.
     var reconciliationWasIdentityRejected = false
     /// The open chat's resume beside the chat list got an answer only the
-    /// fresh list can judge: the list's own resume asks again.
+    /// fresh list can judge, and the list read failed: nothing was taken.
     var reconciliationAwaitsTheList = false
     /// Set only when the currently owned resume RPC definitively reports
     /// that its requested session no longer exists. Callers use this to

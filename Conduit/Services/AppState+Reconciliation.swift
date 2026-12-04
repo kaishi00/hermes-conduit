@@ -2074,10 +2074,16 @@ extension AppState {
                       chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration),
                       token == shownChat.reconciliationToken,
                       profile == activeProfile,
-                      self.client === client,
-                      let listed = listForUnprovenIdentity.rows else {
-                    // The list failed or the sync was replaced meanwhile:
-                    // nothing is taken, and the sync ends as it would have.
+                      self.client === client else {
+                    // Another open or sync took the screen during the wait:
+                    // its chat's state is its own, so nothing is written.
+                    settleReconciliation(token, automaticSyncOperationID: automaticSyncOperationID)
+                    chatResumeCoordinator.abandonPendingAutomaticSync(ownedBy: automaticSyncOperationID)
+                    return false
+                }
+                guard let listed = listForUnprovenIdentity.rows else {
+                    // The list read failed: nothing is taken, and the sync
+                    // ends on that failure as it would have.
                     shownChat.durablePersistedRowIDs = savedDurablePersistedRowIDs
                     shownChat.reconciliationAwaitsTheList = true
                     return false
