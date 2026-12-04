@@ -315,7 +315,7 @@ final class GeminiLiveSession {
     private let thinking: GeminiLiveProtocol.ThinkingLevel?
     /// Whether the current connection runs with a thinking level: its tool
     /// answers go without scheduling, and its turn ends on IDLE.
-    private var connectionThinks = false
+    private(set) var thinkingConnection = false
     /// Thinking: the model is still working (IN_PROGRESS), and a
     /// turnComplete that came meanwhile was reported as `.replyPaused`.
     private var modelWorking = false
@@ -595,14 +595,14 @@ final class GeminiLiveSession {
 
     /// Thinking refuses function response scheduling.
     private func withoutSchedulingIfThinking(_ message: LiveVoiceClientMessage) -> LiveVoiceClientMessage {
-        guard connectionThinks, case .toolResponse(let id, let name, let result, .some(_)) = message else { return message }
+        guard thinkingConnection, case .toolResponse(let id, let name, let result, .some(_)) = message else { return message }
         return .toolResponse(id: id, name: name, result: result, scheduling: nil)
     }
 
     private func handle(_ event: GeminiLiveProtocol.ServerEvent, connection id: UUID) {
         switch event {
         case .interactionIdle(let idle):
-            guard connectionThinks, id == connectionID else { return }
+            guard thinkingConnection, id == connectionID else { return }
             modelWorking = !idle
             // Consumers hold stall prompts and queued updates while it works,
             // including a silent thinking start before any output.
@@ -613,7 +613,7 @@ final class GeminiLiveSession {
                 onEvent?(.turnComplete)
             }
             return
-        case .turnComplete where connectionThinks && modelWorking && id == connectionID:
+        case .turnComplete where thinkingConnection && modelWorking && id == connectionID:
             pausedReply = true
             onEvent?(.replyPaused)
             return
@@ -636,7 +636,7 @@ final class GeminiLiveSession {
             isHandingOff = false
             // A new connection starts idle; one that resumed a session hears
             // its status again.
-            connectionThinks = setupThinks
+            thinkingConnection = setupThinks
             modelWorking = false
             pausedReply = false
             let replaced = hasConnectedOnce

@@ -53,11 +53,6 @@ enum GeminiLiveProtocol {
         case silent = "SILENT"
     }
 
-    /// Gemini 4 Live's thinking level. nil (the default) is its fast mode:
-    /// 3.8 Live's turnComplete lifecycle, BLOCKING calls and scheduling. A
-    /// level runs background reasoning for multi-step tool use and needs
-    /// every function NON_BLOCKING, no response scheduling, and the turn's
-    /// end read from `interactionStatus` (Google's Gemini 4 Live model page).
     /// Whether a model takes a thinking level: Gemini 4 Live and later.
     /// A host that names an older one (`CONDUIT_GEMINI_LIVE_MODEL`) gets
     /// its fast mode, since a thinking setup would be refused there.
@@ -66,6 +61,11 @@ enum GeminiLiveProtocol {
         return !["gemini-2", "gemini-3", "gemini-live-2", "gemini-live-3"].contains { name.contains($0) }
     }
 
+    /// Gemini 4 Live's thinking level. nil (the default) is its fast mode:
+    /// 3.8 Live's turnComplete lifecycle, BLOCKING calls and scheduling. A
+    /// level runs background reasoning for multi-step tool use and needs
+    /// every function NON_BLOCKING, no response scheduling, and the turn's
+    /// end read from `interactionStatus` (Google's Gemini 4 Live model page).
     enum ThinkingLevel: String, CaseIterable, Codable, Sendable {
         case low = "LOW"
         case medium = "MEDIUM"
