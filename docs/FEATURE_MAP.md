@@ -6610,10 +6610,10 @@ once the chat opened ahead of the list has opened, see Rulings) · the Profiles 
 switch (they say Connecting… until the socket is up, and the sheet closes
 then) · a connect the scene's going inactive interrupted (a Face ID
 prompt), finished on the next foreground: done, its bots are asked by its sync
-too · a reconnect: done, its bots are asked by its sync too (#3849, #3889) ·
-a sync beside another combined dashboard's chat (opened in place): done,
-its bots go out beside the list, no chat opens on that socket (#3893) ·
-and its tail reads busy mode and the display settings
+too · a reconnect: done, its bots are asked by its sync too (#3849, #3889),
+and its tail reads busy mode and the display settings · a sync beside
+another combined dashboard's chat (opened in place): done, its bots go out
+beside the list, no chat opens on that socket (#3893)
 
 **Desktop app:** has it: the connection's first reads (`desktop/src/main/connection.ts`).
 
