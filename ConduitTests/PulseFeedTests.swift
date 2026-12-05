@@ -203,6 +203,26 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(found[1].detail, AppLocalization.string("Quieter", table: .pulse))
     }
 
+    func testAKindsHabitsListWhenItsPushesWaitAndResetLikeTheRest() throws {
+        // Stage 7 of the proactive-agents picks (plugin 0.237.0): habits time pushes, never cards.
+        let learned = try XCTUnwrap(PulseLearned(json: json("""
+        {"ok": true, "levels": {}, "lessons": [{"id": 4, "kind": "habit", "what": "reset", "value": "date", "cause": "reset"}],
+         "preferences": [{"scope": "habit", "value": "followup", "quiet": ["morning", "night"], "acts_in": ["evening"],
+                          "parts": {"morning": {"acted": 0, "pushes": 5}, "evening": {"acted": 5, "pushes": 5}}},
+                         {"scope": "habit", "value": "date", "quiet": [], "acts_in": []}]}
+        """)))
+        let found = learned.preferences
+        XCTAssertEqual(found.map(\.id), ["habit|followup"])  // nothing quiet: nothing to list
+        XCTAssertTrue(found[0].canReset)
+        XCTAssertEqual(found[0].quietParts, ["morning"])
+        XCTAssertEqual(found[0].subject, AppLocalization.string(
+            "When “\(PulseCardKind.name("followup"))” cards notify you", table: .pulse))
+        XCTAssertEqual(found[0].detail, AppLocalization.string("No notifications in the morning", table: .pulse) + " · "
+            + AppLocalization.string("You act on them in the evening", table: .pulse))
+        XCTAssertEqual(learned.lessons.first?.text, AppLocalization.string(
+            "Reset: \(PulsePreference.subject(scope: "habit", value: "date", chatTitle: ""))", table: .pulse))
+    }
+
     func testLearnedListsWhatLearningHoldsAndResetsSayWhatTheyForgot() throws {
         let learned = try XCTUnwrap(PulseLearned(json: json("""
         {"ok": true, "levels": {},

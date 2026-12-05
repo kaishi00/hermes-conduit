@@ -937,8 +937,9 @@ struct PulsePreference: Equatable, Identifiable {
     /// "all" (Pulse's cards in general), "kind", "place" (a chat, an area
     /// of life or where Pulse found it), "timely" ("yes": overdue or due
     /// within a day), "loud" (a kind's loudness from pushes acted on
-    /// within the hour) or "quiet" (a kind its ignored pushes made quieter,
-    /// plugin 0.233.0).
+    /// within the hour), "quiet" (a kind its ignored pushes made quieter,
+    /// plugin 0.233.0) or "habit" (the parts of the day a kind's pushes
+    /// wait past, since the user rarely acts on them then, plugin 0.237.0).
     let scope: String
     /// The kind, the place ("chat:<profile>:<chat id>", "area:work",
     /// "source:calendar"), or "yes" or "no"; "" for "all".
@@ -953,6 +954,10 @@ struct PulsePreference: Equatable, Identifiable {
     let pushCount: Int
     /// A chat's title, for a chat; "" when Pulse doesn't know it.
     let chatTitle: String
+    /// "habit": the parts of the day ("morning", "midday", "evening") the
+    /// kind's pushes wait past, and the ones the user acts on them in.
+    let quietParts: [String]
+    let actsIn: [String]
 
     var id: String { scope + "|" + value }
 
@@ -960,7 +965,8 @@ struct PulsePreference: Equatable, Identifiable {
     /// item's), when the plugin didn't name one.
     init?(json: Any?, chatPlace: String = "", chatTitle: String = "") {
         guard let object = json as? [String: Any], let scope = object["scope"] as? String,
-              Self.scopes.contains(scope), let effect = PulseJSON.double(object["effect"]) else { return nil }
+              Self.scopes.contains(scope),
+              let effect = PulseJSON.double(object["effect"]) ?? (scope == "habit" ? 0 : nil) else { return nil }
         self.scope = scope
         value = object["value"] as? String ?? ""
         self.effect = effect
@@ -969,9 +975,14 @@ struct PulsePreference: Equatable, Identifiable {
         pushCount = max(0, PulseJSON.int(object["pushes"]) ?? 0)
         let named = object["chat_title"] as? String ?? ""
         self.chatTitle = named.isEmpty && !chatPlace.isEmpty && value == chatPlace ? chatTitle : named
+        quietParts = (object["quiet"] as? [Any] ?? []).compactMap { $0 as? String }.filter(Self.parts.contains)
+        actsIn = (object["acts_in"] as? [Any] ?? []).compactMap { $0 as? String }.filter(Self.parts.contains)
+        if scope == "habit" && quietParts.isEmpty { return nil }
     }
 
-    private static let scopes: Set<String> = ["all", "kind", "place", "timely", "loud", "quiet"]
+    private static let scopes: Set<String> = ["all", "kind", "place", "timely", "loud", "quiet", "habit"]
+    /// The parts of the day habits time (the night never: it's held anyway).
+    private static let parts = ["morning", "midday", "evening"]
 
     /// A chat's place, as learning names it (pulse_prefs.place).
     static func chatPlace(_ profile: String, _ chatID: String) -> String {
@@ -993,6 +1004,8 @@ struct PulsePreference: Equatable, Identifiable {
             return AppLocalization.string("“\(PulseCardKind.name(value))” cards", table: .pulse)
         case "loud", "quiet":
             return AppLocalization.string("How loudly “\(PulseCardKind.name(value))” cards come up", table: .pulse)
+        case "habit":
+            return AppLocalization.string("When “\(PulseCardKind.name(value))” cards notify you", table: .pulse)
         case "timely":
             return value == "yes" ? AppLocalization.string("What's overdue or due within a day", table: .pulse)
                 : AppLocalization.string("What isn't due within a day", table: .pulse)
@@ -1017,6 +1030,9 @@ struct PulsePreference: Equatable, Identifiable {
                 ? louder + " · " + AppLocalization.string("After \(pushCount) notifications you acted on within the hour", table: .pulse)
                 : louder
         }
+        if scope == "habit" {
+            return (quietParts.map(Self.heldIn) + actsIn.map(Self.actedIn)).joined(separator: " · ")
+        }
         if scope == "quiet" {
             let quieter = AppLocalization.string("Quieter", table: .pulse)
             return pushCount > 0
@@ -1028,6 +1044,22 @@ struct PulsePreference: Equatable, Identifiable {
             parts.append(AppLocalization.string("Useful \(Self.number(useful)) out of \(Self.number(votes)) lately", table: .pulse))
         }
         return parts.joined(separator: " · ")
+    }
+
+    private static func heldIn(_ part: String) -> String {
+        switch part {
+        case "morning": AppLocalization.string("No notifications in the morning", table: .pulse)
+        case "midday": AppLocalization.string("No notifications in the middle of the day", table: .pulse)
+        default: AppLocalization.string("No notifications in the evening", table: .pulse)
+        }
+    }
+
+    private static func actedIn(_ part: String) -> String {
+        switch part {
+        case "morning": AppLocalization.string("You act on them in the morning", table: .pulse)
+        case "midday": AppLocalization.string("You act on them in the middle of the day", table: .pulse)
+        default: AppLocalization.string("You act on them in the evening", table: .pulse)
+        }
     }
 
     /// How strongly it moves things, as the notifier's `pulse learned` words it.
