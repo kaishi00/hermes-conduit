@@ -1583,14 +1583,17 @@ extension AppState {
     /// The chat list a notification's open reads first, when the list on
     /// hand lacks its chat: the newest page, where a chat just started or
     /// just written in sits, and the whole list only when that page doesn't
-    /// have it either. The whole list was read every time: 4303 rows in
+    /// have it either or its read failed. A failed newest page says nothing
+    /// in the composer: the whole list's read after it reports, if it fails
+    /// too. The whole list was read every time: 4303 rows in
     /// 42 to 75 s on one host, 200 to a page, so a call from a chat started
     /// moments before sat on "Opening conversation" past a minute and its
     /// voice never came (a support report's retest, 2026-12-05). The open
     /// reads the rest after it, as a list on hand's does.
     func notificationOpenListRead(
         _ target: ConduitNotificationTarget,
-        transitionGeneration: UInt64
+        transitionGeneration: UInt64,
+        attemptIsCurrent: () -> Bool = { true }
     ) async -> NotificationOpenListRead {
         let isWorkstream = isWorkstreamSession(target.sessionId)
         func needsRead() -> Bool {
@@ -1601,14 +1604,21 @@ extension AppState {
             )
         }
         guard needsRead() else { return .onHand }
-        if await loadSessions(
+        var olderPagesDeferred = false
+        let newestListed = await loadSessions(
             forceRefresh: true,
             requiredViewportTransitionGeneration: transitionGeneration,
-            deferringOlderPages: true
-        ), !needsRead() {
-            return .newestPage
+            reportsFailure: false,
+            deferringOlderPages: true,
+            listedNewestPageOnly: { olderPagesDeferred = $0 }
+        )
+        // A newer open took over meanwhile: it reads its own list.
+        guard attemptIsCurrent(), chatViewportTransitionIsCurrent(generation: transitionGeneration) else { return .failed }
+        if newestListed {
+            // The whole list fit on that page: nothing more to read.
+            guard olderPagesDeferred else { return .fullList }
+            if !needsRead() { return .newestPage }
         }
-        guard chatViewportTransitionIsCurrent(generation: transitionGeneration) else { return .failed }
         return await loadSessions(
             forceRefresh: true,
             requiredViewportTransitionGeneration: transitionGeneration
@@ -2019,7 +2029,9 @@ extension AppState {
                 }
             }
         }
-        switch await notificationOpenListRead(target, transitionGeneration: transitionGeneration) {
+        switch await notificationOpenListRead(target, transitionGeneration: transitionGeneration, attemptIsCurrent: {
+            notificationOpenAttemptIsCurrent(id: notificationAttemptID, transitionGeneration: transitionGeneration)
+        }) {
         case .onHand:
             traceStage = "session list (on hand)"
             openedFromListOnHand = true

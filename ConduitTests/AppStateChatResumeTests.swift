@@ -8258,13 +8258,18 @@ final class AppStateChatResumeTests: XCTestCase {
         /// from `livePage` by its offset, archived calls and cron rows empty.
         func read(
             _ id: String,
+            failingFirstLivePage: Bool = false,
             livePage: @escaping (Int) -> (rows: [[String: Any]], total: Int)
         ) async throws -> AppState.NotificationOpenListRead {
             let generation = appState.chatViewportTransitionGeneration
             let server = Task { @MainActor in
+                var failsNext = failingFirstLivePage
                 while !Task.isCancelled {
                     if let query = held.waitingQueries.first {
-                        if isLivePage(query) {
+                        if isLivePage(query), failsNext {
+                            failsNext = false
+                            try await held.answer(["error": "busy"], status: 500)
+                        } else if isLivePage(query) {
                             let page = livePage(offset(query))
                             try await held.answer(["sessions": page.rows, "total": page.total])
                         } else {
@@ -8299,6 +8304,18 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(oldChat, .fullList)
         XCTAssertEqual(Array(livePagesSent.dropFirst(pagesBefore)), [0, 0, 200], "the newest page, then the whole list")
         XCTAssertTrue(appState.sessions.contains { $0.id == "much-older" })
+
+        // The newest page's read fails: the whole list is read, and the
+        // failure it recovered from says nothing in the composer.
+        appState.errorMessage = nil
+        let failedBefore = livePagesSent.count
+        let afterFailure = try await read("oldest", failingFirstLivePage: true) { offset in
+            offset == 0 ? (olderRows, 201) : ([row("oldest")], 201)
+        }
+        XCTAssertEqual(afterFailure, .fullList)
+        XCTAssertEqual(livePagesSent.dropFirst(failedBefore).last, 200, "the whole list after the failed newest page")
+        XCTAssertTrue(appState.sessions.contains { $0.id == "oldest" })
+        XCTAssertNil(appState.errorMessage, "the open's list read recovered: no failure shows")
     }
 
     /// A chat sync with a chat opening ahead of the list lists the cron
