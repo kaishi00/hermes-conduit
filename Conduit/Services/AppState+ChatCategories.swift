@@ -84,9 +84,13 @@ extension AppState {
               isSessionPinned(session),
               sessionBelongsToProfile(session, profile: rowProfile(session)) else { return }
         toggleSessionPinned(session)
-        // A row the saved list keeps only because it was pinned can still
-        // read as pinned: say nothing rather than claim a move.
-        guard !isSessionPinned(session) else { return }
+        // Another profile's row reads Hermes' flag, which the toggle just
+        // cleared on the catalog's copy; this one still carries the old
+        // value. A row the saved list keeps only because it was pinned can
+        // still read as pinned: say nothing rather than claim a move.
+        var after = session
+        if rowProfile(session) != activeProfile { after.isPinned = false }
+        guard !isSessionPinned(after) else { return }
         let title = session.title.isEmpty ? session.id : session.title
         showNotice(
             AppLocalization.string("“\(title)” moved from Pinned to \(category).", table: .chat),
