@@ -8938,7 +8938,7 @@ devices · Unread dot on projects and the Running line (they ride on the rows)
 - Filter ▸ Projects and Move to Project still list projects in Hermes' order.
 - The desktop reads and writes the main profile's synced copy, while the phone writes the profile in use's, as chats.categories does; the two meet when the phone's profile in use is the main one.
 
-**Checked:** 2026-12-05, #PRNUM (new entry; desktop#1362).
+**Checked:** 2026-12-05, #4021 (new entry; desktop#1362).
 
 ## Pinned chats order
 
