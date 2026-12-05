@@ -61,6 +61,15 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "one and three", choices: environmentQuestion(multiSelect: true).choices, multiSelect: true), [0, 2])
     }
 
+    func testGPTLiveQuestionAnswerRequiresOneClearChoice() {
+        let question = environmentQuestion()
+        XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "the staging environment", question: question), "staging (Recommended)")
+        XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "option two", question: question), "prod")
+        XCTAssertNil(HermesCallWaiting.gptLiveAnswerValue(for: "maybe staging or prod", question: question))
+        XCTAssertNil(HermesCallWaiting.gptLiveAnswerValue(for: "whatever you recommend", question: question), "Recommendation language is not a pick unless it names the marked choice")
+        XCTAssertNil(HermesCallWaiting.gptLiveAnswerValue(for: "seven", question: question))
+    }
+
     func testSkipLeavesBlankOnlyAQuestionThatMayGoBlank() {
         // Any question Hermes named by its id may go blank, as its card's
         // Skip leaves it (#3080); a legacy card's, whose id is made up here,

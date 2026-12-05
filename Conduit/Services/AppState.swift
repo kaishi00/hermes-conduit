@@ -3037,6 +3037,12 @@ final class AppState: ObservableObject {
             }
         ))
         supervisor.callbacks = self.makeHermesCallbackBackend()
+        supervisor.respondToCallChatQuestion = { [weak self] clarify, questionID, answer, sessionID, profile in
+            guard let self else { throw HermesError.notConnected }
+            return try await self.respondToClarifyByVoice(
+                clarify, questionID: questionID, answer: answer, sessionID: sessionID, profile: profile, requireReceipt: true
+            )
+        }
         supervisor.callDecisions = VoiceCallDecisions(
             waitsOn: { [weak self] in self?.hermesCallWaitsOn },
             approve: { [weak self] choice in await self?.answerHermesCallApproval(choice: choice) ?? .failed },

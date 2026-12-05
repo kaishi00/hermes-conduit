@@ -598,6 +598,11 @@ final class GPTLiveConversationController: ObservableObject {
         sendClaimTask = nil
         sendClaim = nil
         conduitSentAt = nil
+        cardSpeechTarget = nil
+        sawUserTranscript = false
+        cardSpeechConsumed = false
+        lastConsumedCardSpeech = nil
+        deferredCardDelegations = []
         settledEntries = []
         delegationWords = [:]
         userEntryNumbers = [:]
@@ -1219,9 +1224,23 @@ final class GPTLiveConversationController: ObservableObject {
         bridge.returnUnsent(jobIDs: unsent.filter { $0.delegationID == nil && $0.resendSettle == nil }.map(\.jobID))
     }
 
+    private var cardSpeechTarget: VoiceBackgroundJobSupervisor.CallChatSpeechTarget?
+    private var sawUserTranscript = false
+    private var cardSpeechConsumed = false
+    private var lastConsumedCardSpeech: String?
+    private var deferredCardDelegations: [(id: String, text: String)] = []
+
+    private func captureCardSpeechTarget() {
+        guard !sawUserTranscript else { return }
+        sawUserTranscript = true
+        cardSpeechConsumed = false
+        cardSpeechTarget = (supervisor as? VoiceBackgroundJobSupervisor)?.captureCallChatQuestionAtSpeechStart()
+    }
+
     private func handle(_ event: GPTLiveProtocol.ServerEvent) {
         switch event {
         case .inputTranscript(let text):
+            captureCardSpeechTarget()
             traceFirstSpeech(of: .user, text)
             lastUserSpeechAt = now()
             // Someone is talking: the opening is under way or not wanted.
@@ -1244,6 +1263,16 @@ final class GPTLiveConversationController: ObservableObject {
         case .turnDone(let role, let text):
             switch role {
             case "user":
+                // An identical final without new speech can be a replay;
+                // don't let it pick the next card's identically named choice.
+                if !sawUserTranscript, cardSpeechConsumed, lastConsumedCardSpeech == text { return }
+                captureCardSpeechTarget()
+                let target = cardSpeechTarget
+                cardSpeechTarget = nil
+                sawUserTranscript = false
+                let deferred = deferredCardDelegations
+                deferredCardDelegations = []
+                defer { for item in deferred { takeDelegation(id: item.id, text: item.text) } }
                 // A turn can arrive whole, with no pieces before it.
                 traceFirstSpeech(of: .user, text)
                 lastUserSpeechAt = now()
@@ -1259,6 +1288,22 @@ final class GPTLiveConversationController: ObservableObject {
                 userTurnEntries = []
                 let handledLocally = finished.map { finished in
                     finishedTurn = FinishedTurn(speaker: .user, text: finished)
+                    if let target, let jobs = supervisor as? VoiceBackgroundJobSupervisor,
+                       !isLocalVoiceCommand(finished),
+                       HermesCallWaiting.gptLiveAnswerValue(for: finished, question: target.question) != nil {
+                        cardSpeechConsumed = true
+                        lastConsumedCardSpeech = text
+                        settleLatestUserTurn()
+                        let call = session
+                        Task { [weak self] in
+                            guard let self, self.session === call, self.endRequestedAt == nil else { return }
+                            let outcome = await jobs.answerCallChatQuestion(finished, target: target.id, expected: target.question)
+                            guard self.session === call, self.endRequestedAt == nil else { return }
+                            _ = self.appendContext(GPTLiveDelegationBridge.relay(outcome.modelMessage), channel: .speakable, delegationID: nil)
+                        }
+                        // A card's choice is no question for memory to recall.
+                        return true
+                    }
                     return userFinished(finished)
                 } ?? false
                 let query = recallText ?? ""
@@ -1294,9 +1339,32 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
+    private func isLocalVoiceCommand(_ words: String) -> Bool {
+        VoiceSpokenCommands.asksToEndCall(words, endPhrases: activeEndPhrases)
+            || VoiceThreadRouting.wantsLastReply(words) || VoiceThreadRouting.endsWithLastReplyRequest(words)
+            || VoiceBackgroundJobCommands.parse(words) != nil
+    }
+
     /// Runs a delegation: the model's, or Conduit's own when the model said
     /// it was sending but made none (#945).
     private func takeDelegation(id: String, text: String) {
+        if cardSpeechTarget != nil {
+            // A model delegation may arrive before the final transcript.
+            // Wait to tell a clear card choice apart from ordinary work.
+            if !deferredCardDelegations.contains(where: { $0.id == id }) {
+                deferredCardDelegations.append((id, text))
+            }
+            return
+        }
+        if cardSpeechConsumed {
+            _ = appendContext("Do not send or announce a question answer yourself. Conduit handles the user's finalized answer and will report the result.", channel: .commentary, delegationID: id)
+            return
+        }
+        if (supervisor as? VoiceBackgroundJobSupervisor)?.hasCallChatQuestion == true,
+           case .answer? = GPTLiveDelegationBridge.decisionMarker(in: text) {
+            _ = appendContext("Not answered. Ask the user to name one choice or its number.", channel: .commentary, delegationID: id)
+            return
+        }
         if delegationUserEntries[id] == nil {
             delegationUserEntries[id] = Set(transcript.filter { $0.speaker == .user }.map(\.id))
         }

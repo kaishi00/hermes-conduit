@@ -775,6 +775,7 @@ extension AppState {
             // authoritative state as the resume copy.
             if let pendingClarify = snapshot.pendingClarify {
                 applyClarifyActivity(pendingClarify, source: .authoritativeSnapshot)
+                noteGPTLiveClarifyActivity(pendingClarify, sessionID: sessionID)
             }
             // Empty from current Hermes (open requests ride session.resume
             // only); applied for parity should a gateway include them.
@@ -854,6 +855,7 @@ extension AppState {
         case .clarify(_, let activity):
             applyClarifyActivity(activity, source: .streamEvent)
             setRunning(true)
+            noteGPTLiveClarifyActivity(activity, sessionID: streamSessionId)
             noteHermesCallChatWaiting(sessionID: streamSessionId)
             noteClarifyForClassicVoice(activity, sessionID: streamSessionId)
 

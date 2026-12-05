@@ -109,6 +109,17 @@ separate work); on the Watch it goes to `answer_call` first and starts
 work only when the host takes no answer (an approval, or every question
 answered: `WatchCallAnswer.tookAnswer`).
 
+In an iPhone GPT-Live call attached to a chat, a clear spoken choice for
+the chat's open question card is bound to that card when the user starts
+speaking and sent through the card's own reply, without waiting for the
+model to delegate (`GPTLiveConversationController`'s cardSpeechTarget,
+`VoiceBackgroundJobSupervisor.answerCallChatQuestion`,
+`HermesCallWaiting.gptLiveAnswerValue`). The call says it took only when
+Hermes accepts. Voice commands (Job status, end the call, read the last
+reply) and free-response questions keep their own paths, and a repeated
+final or a late model delegation never answers the next card that offers
+the same choice; a card reply is never sent as a chat turn.
+
 Several questions with at least one to type in are a form (`isForm`): the
 chat card shows a field for each, a text box or a menu of its choices
 (with Something else… and Leave blank), and one Send. A field left blank

@@ -161,9 +161,10 @@ extension AppState {
         questionID: String?,
         answer: String?,
         sessionID: String? = nil,
-        profile: String? = nil
+        profile: String? = nil,
+        requireReceipt: Bool = false
     ) async throws -> ClarifyActivity? {
-        if callDashboardOffScreen == nil, messages.contains(where: { $0.clarify?.requestId == clarify.requestId }) {
+        if !requireReceipt, callDashboardOffScreen == nil, messages.contains(where: { $0.clarify?.requestId == clarify.requestId }) {
             await respondToClarify(requestId: clarify.requestId, questionId: questionID, answer: answer)
             guard let after = messages.first(where: { $0.clarify?.requestId == clarify.requestId })?.clarify,
                   !after.isExpired else { return nil }
@@ -173,10 +174,20 @@ extension AppState {
             if target?.status == .error { throw HermesError.notConnected }
             return after
         }
+        let callID = voiceBackgroundJobSupervisor.liveCallID
+        let callDashboard = liveCallDashboardID
+        let thread = voiceBackgroundJobSupervisor.liveThread
+        let opening = liveHermesCall
         let client = try await clientForVoiceRequest(about: sessionID.map { VoiceRequestChat.session($0) } ?? .shown)
+        if requireReceipt {
+            guard callID != nil, callID == voiceBackgroundJobSupervisor.liveCallID,
+                  callDashboard == liveCallDashboardID,
+                  thread == voiceBackgroundJobSupervisor.liveThread else { return nil }
+        }
         guard let index = questionID.flatMap({ id in clarify.questions.firstIndex { $0.id == id } })
                 ?? clarify.questions.firstIndex(where: { $0.status == .pending || $0.status == .error }) else { return nil }
         let question = clarify.questions[index]
+        guard !requireReceipt || !question.isSyntheticID else { return nil }
         // As the card sends it: a multi-select answer is always a list, and
         // a blank is empty, which Hermes reads as skipped.
         let answer = answer ?? ""
@@ -190,8 +201,17 @@ extension AppState {
             // On the session authority, a question this socket never saw
             // asked (one from before a relaunch) is read from its chat.
             sessionId: sessionID,
-            profile: profile
+            profile: profile,
+            requireReceipt: requireReceipt
         )
+        if requireReceipt, callID == voiceBackgroundJobSupervisor.liveCallID,
+           callDashboard == liveCallDashboardID, callDashboard == activeDashboardID,
+           thread == voiceBackgroundJobSupervisor.liveThread,
+           (thread.map { isOpenChat($0) } ?? (activeSessionId.map { opening?.sessionIDs.contains($0) == true } ?? false)),
+           let shown = messages.first(where: { $0.clarify?.requestId == clarify.requestId })?.clarify,
+           shown.questions.first(where: { $0.id == question.id }) == question {
+            applyClarifyResponseOutcome(outcome, requestId: clarify.requestId, questionId: question.id, answer: wire)
+        }
         guard case .accepted(let remaining) = outcome else { return nil }
         var after = clarify
         after.questions[index].status = .answered
