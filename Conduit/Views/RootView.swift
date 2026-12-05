@@ -220,6 +220,8 @@ struct MainView: View {
     @AppStorage(VoiceScreenAwake.preferenceKey) private var keepScreenAwake = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var availableWindowWidth: CGFloat = 0
+    /// A banner is over the main screen's top (TipQueue).
+    @State private var bannerOverMainScreen = false
     /// The window's side safe area, read here outside every navigation
     /// stack: the drawer shell's screens take it in place of what UIKit
     /// hands their stack (`windowSideContent`, #1900). V2 reads its own.
@@ -289,6 +291,16 @@ struct MainView: View {
                     PhoneChangeOverlay(engine: appState.phoneSync)
                 }
             }
+            // Each banner takes no room while it has nothing to say: any
+            // height means one is over the main screen, and tips wait
+            // (TipQueue).
+            .onGeometryChange(for: Bool.self) { $0.size.height > 0.5 } action: { shown in
+                bannerOverMainScreen = shown
+            }
+        }
+        // Tips wait under a banner or a call's screen (TipQueue).
+        .onChange(of: bannerOverMainScreen || appState.isVoiceCallScreenPresented, initial: true) { _, covered in
+            TipQueue.shared.mainScreenCovered = covered
         }
         // Every profile's waiting chats, read while Conduit is on screen.
         .task { await appState.runNeedsYouPoll() }

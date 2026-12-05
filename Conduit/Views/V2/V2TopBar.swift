@@ -86,6 +86,7 @@ struct V2TopBar<Trailing: View, LowerLeading: View>: View {
                     }))
                     .cornerClearingHorizontalPadding(16)
                     .padding(.bottom, 8)
+                    .queuedTip(avatarShapeTip)
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)

@@ -1976,6 +1976,7 @@ struct BotRosterView: View {
                     TipView(gesturesTip)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
+                        .queuedTip(gesturesTip)
                 }
                 homeGroupSection
             }
