@@ -17,7 +17,7 @@ per account, waiting for a runner had become the main cost.
 | Workflow | When | What runs | Gates a merge? |
 |---|---|---|---|
 | `.github/workflows/ci.yml` | every PR and every push to `main`, `linked-rooms` or `all-live` (each of those branches runs its own copy) | the Linux validation and CI-tooling self-test, and **one macOS job** (`Smoke`, left out of a docs-only PR or one-commit docs-only push) that builds the app and its test targets once, with no simulator and no tests ([Tests every 3 hours](#tests-every-3-hours)) | yes, through the single `CI Gate` check |
-| `.github/workflows/ci.yml`, scheduled | every 3 hours on `main` (at :41), skipped when `main` hasn't moved since the last scheduled run that passed, and on demand (Actions > CI > Run workflow, any branch) | the same build, then on a booted simulator the pinned unit smoke tests, the unit classes the merges since that run touched, and the pinned UI smoke tests | no; whoever merged a break fixes `main` forward |
+| `.github/workflows/ci.yml`, scheduled | every 3 hours on `main` (at :41), skipped when `main` hasn't moved since the last scheduled or dispatched run that passed, and on demand (Actions > CI > Run workflow, any branch) | the same build, then on a booted simulator the pinned unit smoke tests, the unit classes the merges since that run touched, and the pinned UI smoke tests | no; whoever merged a break fixes `main` forward |
 | `.github/workflows/nightly.yml` | nightly on `main` at 3:17 AM ET, dispatched by a timer on the Hermes host ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron as a backup that skips when that run happened, and on demand (Actions > Nightly > Run workflow) | **every unit class** except the timing families in `unit_shards` balanced jobs, the timing/performance/dormancy families repeated 3 times, and the **complete UI suite** in `nightly_ui_shards` jobs, no job retrying its own tests (`nightly-rerun.yml` reruns only a nightly run's jobs that never got a runner; an invocation whose simulator runtime was lost before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) | no; a failed nightly run emails the owner |
 | `.github/workflows/nightly-rerun.yml` | a nightly Nightly run that failed: the cron's or the timer's "Nightly (overnight)" (never another dispatched one, so a release candidate's run keeps its result) | reruns the run's failed jobs when every one of them was cancelled without ever getting a runner (macOS capacity), at most twice; a run with a job that ran and failed is left alone | no |
 | `.github/workflows/pr-desktop.yml` | a PR opened, pushed to, reopened, marked ready, or its description edited | fails when the description's Desktop section doesn't say what Conduit for desktop needs: Done with the desktop PR, Not needed with a reason, or Follow-up with more than a placeholder; it can't tell whether a reason holds or a follow-up is really tracked, which reviewers check (`scripts/check-pr-desktop.py`; the notifier runs the same check) | no: not a required check in branch protection (only `CI Gate` is), so a red run blocks a merge only by the merge rules (hosted CI green), until the owner adds `Desktop section` to the required checks |
@@ -224,8 +224,9 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   that is built, since they `@testable import Conduit`.
 - **A PR builds only the tests it selects.** Every test file recompiled on
   about three in four PR runs (27 runs, 2026-12-02), though Smoke then ran a
-  handful of classes (since #3956 a PR runs none; it compiles its changed
-  classes' files and the pinned ones). So a PR's Smoke generates its project from an overlay
+  handful of classes (since #3956 a PR runs none; it compiles the pinned classes' files and
+  its selected changed classes', up to `changed_max_classes`; a changed
+  nightly-only class compiles first at night). So a PR's Smoke generates its project from an overlay
   (`ci-smoke-project.yml`, written by `scripts/smoke-test-sources.py`)
   whose ConduitTests target holds only the files its selected classes need:
   every file of each class, the bundle's principal class, and, until
@@ -381,7 +382,8 @@ one run going and one waiting. A docs-only push after a cancelled one builds
 anyway (see CI Gate), so a merge whose run was cancelled is always built by the
 next run. Since #3956 neither a PR nor a push runs tests: the scheduled run reads every
 merge since the last scheduled run that passed, so a cancelled push's merge is
-still tested. Branch protection does not require PRs to be up
+still read; its changed classes run there as they fit the 480 s budget and the
+class cap, and the rest wait for the nightly run. Branch protection does not require PRs to be up
 to date with main, and main's run is what catches two PRs that are green alone
 but break together (within the smoke set; the nightly run catches the rest);
 the waiting run holds every merge since the last one, so a break shows there,
@@ -512,11 +514,10 @@ test.
 
 ### The smoke selection
 
-`scripts/smoke-suite.json` is the checked-in selection the `smoke` job runs on
-every PR (its unit tests) and every push to `main`, `linked-rooms` or `all-live` (CI v5) that
-builds, and
-`plan-tests.py smoke` validates it
-against the discovered inventory on every run:
+`scripts/smoke-suite.json` is the checked-in selection behind the scheduled
+run's tests and, on every PR (`smoke-test-sources.py`), the test files Smoke
+compiles. `plan-tests.py smoke` validates it against the discovered inventory
+on every run:
 
 * a class that is **renamed, deleted or moved between targets fails the plan
   job** — hosted coverage can never silently shrink;
@@ -620,7 +621,7 @@ caught. `SmokeSelectionTests` asserts they never enter the smoke set, and
 
 ### Cost
 
-CI v5: one macOS job per PR run or push run, none for a docs-only one (one build, with no boot or
+CI v5: one macOS job per PR run or push run, none for a docs-only one unless it follows a cancelled push (one build, with no boot or
 tests since #3956; the scheduled run every 3 hours adds a boot, the unit invocation and the UI
 invocation, and skips when main hasn't moved), against CI v4's three (each with
 its own build and boot, ~18 minutes of wall clock per run). The full unit
@@ -779,7 +780,7 @@ The gate covers the PR shape only. The nightly workflow (full unit suite,
 timing repeats, complete UI suite) never gates a merge; it reports on `main`
 every night, and a release is validated by dispatching it on the release ref.
 
-Each run ends with a smoke-selection summary (selected classes per target and
+Each run whose Smoke job runs ends with a smoke-selection summary (selected classes per target and
 the count left to the nightly run) so the coverage split is visible on the
 run page. When the smoke job fails, its annotations and log name the class
 and method; there is no retry layer that could turn a genuine unit assertion

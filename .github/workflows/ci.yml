@@ -183,7 +183,7 @@ jobs:
               done | sort -r | head -n 1 | cut -f2) || last=''
             if [ -n "$last" ] && [ "$last" = "$(git rev-parse HEAD)" ] && [ "$EVENT" = "schedule" ]; then
               fresh=false
-              echo "- nothing merged since the last scheduled run that passed ($last): no tests" >> "$GITHUB_STEP_SUMMARY"
+              echo "- nothing merged since the last scheduled or dispatched run that passed ($last): no tests" >> "$GITHUB_STEP_SUMMARY"
             elif [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
               since=$last
             else
@@ -322,7 +322,7 @@ jobs:
           fi
           if [ "${FRESH:-true}" = false ]; then
             smoke=false
-            why="nothing merged since the last scheduled run that passed"
+            why="nothing merged since the last scheduled or dispatched run that passed"
           fi
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
           echo "- smoke job: \`$smoke\`${why:+ ($why)}" >> "$GITHUB_STEP_SUMMARY"
