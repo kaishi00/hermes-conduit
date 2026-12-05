@@ -149,6 +149,10 @@ extension AppState {
             // Into its running turn: by the busy mode, as the composer's;
             // files go only as Queue (#1146), as there.
             if chat.isRunning {
+                // A Hermes that refuses Queue takes no files mid-turn: they
+                // never go up, as on screen (files staged as files have no
+                // taking back).
+                if !attachments.isEmpty, (self.client ?? client).refusesQueuedPrompts { return false }
                 return await sendIntoKeptChatTurn(
                     chat, words: words, attachments: attachments, target: target, client: self.client ?? client,
                     mode: attachments.isEmpty ? busyMode ?? keptChatBusyInputMode(chat) : .queue, back: wordsBack
@@ -191,7 +195,7 @@ extension AppState {
             }
             guard paneStillValid else {
                 discardTurnSurface(runtimeSessionID: target, text: prompt, after: CancellationError(), reportedOn: reportedOn)
-                await detachKeptChatImages(staged.stagedImagePaths, client: client, target: target)
+                await detachKeptChatImages(staged.stagedImagePaths, client: self.client ?? client, target: target)
                 chat.state.messages.removeAll { $0.id == rowID }
                 act(on: chat) { setRunning(false) }
                 besideChatLive.moved(chat)
