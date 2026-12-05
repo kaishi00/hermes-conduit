@@ -224,21 +224,39 @@ extension AppState {
             showSessionMutationNotice(AppLocalization.string("End the call to open a chat in another profile."))
             return
         }
-        let refusal = AppLocalization.string("End the call to open a chat in another profile.")
         let seen = chatViewportTransitionGeneration
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            // Only a switch that went through: one a newer navigation or a
-            // call superseded starts nothing.
-            guard await self.switchProfile(to: profile, reusing: nil, refusingCallsWith: refusal, navigationSeenAt: seen) else { return }
-            await self.createNewSession(cwd: cwd)
+            await self?.createNewSessionSwitchingIfNeeded(cwd: cwd, inProfile: profile, navigationSeenAt: seen)
         }
+    }
+
+    /// Async form of `createNewSession(cwd:inProfile:)` for callers that hold
+    /// their own in-flight guard while switching profiles and creating.
+    func createNewSessionSwitchingIfNeeded(
+        cwd: String,
+        inProfile profile: String,
+        navigationSeenAt: UInt64? = nil
+    ) async {
+        guard !Self.profilesMatch(profile, activeProfile) else {
+            await createNewSession(cwd: cwd)
+            return
+        }
+        guard !isCallEndingProfileSwitch else {
+            showSessionMutationNotice(AppLocalization.string("End the call to open a chat in another profile."))
+            return
+        }
+        let refusal = AppLocalization.string("End the call to open a chat in another profile.")
+        let seen = navigationSeenAt ?? chatViewportTransitionGeneration
+        // Only a switch that went through: one a newer navigation or a
+        // call superseded starts nothing.
+        guard await switchProfile(to: profile, reusing: nil, refusingCallsWith: refusal, navigationSeenAt: seen) else { return }
+        await createNewSession(cwd: cwd)
     }
 
     /// New Chat from All's menu: here, or in `profile` after a switch to
     /// it. A switch ends a call, so none while one is up, but a live call that goes on across it.
     func startNewChat(inProfile profile: String) {
-        guard profile != activeProfile else {
+        guard !Self.profilesMatch(profile, activeProfile) else {
             startNewChat()
             return
         }

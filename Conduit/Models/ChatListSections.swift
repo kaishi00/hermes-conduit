@@ -94,6 +94,13 @@ enum ChatListSection: String, CaseIterable, Hashable {
         }
     }
 
+    /// The day sections around the category headings: today's chats not
+    /// filed yet above them, so a new chat isn't listed under every
+    /// heading, the older days below (Eric, 2026-12-05).
+    static func aroundHeadings(_ groups: [DateGroup]) -> (above: [DateGroup], below: [DateGroup]) {
+        (groups.filter { $0.section == .today }, groups.filter { $0.section != .today })
+    }
+
     /// The section listing the row `active` identifies, its own row or
     /// one nested under a root there; nil when no listed row answers.
     static func section(of active: String, pinned: [SessionNesting.Node], recent: [DateGroup]) -> ChatListSection? {

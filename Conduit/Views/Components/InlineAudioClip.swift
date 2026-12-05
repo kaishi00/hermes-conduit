@@ -12,8 +12,9 @@
 //  One clip plays at a time across the app, through `ChatAudioClipPlayer`.
 //  The bytes are fetched on the first play (never while scrolling past)
 //  and dropped when the clip stops, so a transcript full of clips holds no
-//  audio in memory. A format AVFoundation can't decode (Ogg is the usual
-//  one) says so on the row, and the expand button still opens the file.
+//  audio in memory. Ogg Opus is remuxed to CAF for CoreAudio; a format
+//  AVFoundation still can't decode (such as Ogg Vorbis) says so on the row,
+//  and the expand button still opens the file.
 //
 
 import AVFoundation
@@ -43,12 +44,32 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
         @Published var currentTime: TimeInterval = 0
     }
 
+    /// Outcome of fetching bytes for inline playback.
+    enum LoadResult: Sendable {
+        case loaded(Data)
+        case tooLarge
+        case unavailable
+    }
+
     /// Why a clip has no playback, kept so its row can say so.
     enum Problem: Equatable {
-        /// The bytes could not be fetched (missing on the host, too large).
+        /// The bytes could not be fetched (missing on the host, network error).
         case unavailable
+        /// The clip is larger than the phone's inline playback cap.
+        case tooLarge
         /// The bytes arrived but AVFoundation can't decode them here.
         case unsupported
+
+        var localizedDescription: String {
+            switch self {
+            case .unavailable:
+                return AppLocalization.string("Couldn't open this file")
+            case .tooLarge:
+                return AppLocalization.string("Too large to open on this phone")
+            case .unsupported:
+                return AppLocalization.string("Can't play this format here. Open it full screen instead.", table: .voice)
+            }
+        }
     }
 
     /// The clip that is loading, playing or paused, if any.
@@ -84,6 +105,15 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
     /// Play, pause or resume `id`, stopping any other clip first. `load`
     /// returns the file's bytes; it runs only when the clip is not loaded.
     func toggle(id: String, filename: String, load: @escaping () async -> Data?) {
+        toggle(id: id, filename: filename, loadResult: {
+            if let data = await load() { return .loaded(data) }
+            return .unavailable
+        })
+    }
+
+    /// Play, pause or resume `id`, preserving whether a missing clip was too
+    /// large for inline playback vs unavailable.
+    func toggle(id: String, filename: String, loadResult: @escaping () async -> LoadResult) {
         if let clip, clip.id == id {
             switch clip.phase {
             case .playing: pause()
@@ -98,21 +128,39 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
         progress.currentTime = 0
         let hint = Self.fileTypeHint(for: filename)
         loadTask = Task { [weak self] in
-            let data = await load()
+            let outcome = await loadResult()
             guard let self, !Task.isCancelled, self.clip?.id == id else { return }
-            self.loadTask = nil
-            guard let data else {
+            let data: Data
+            switch outcome {
+            case .loaded(let bytes):
+                data = bytes
+            case .tooLarge:
+                self.loadTask = nil
+                self.clip = nil
+                self.problems[id] = .tooLarge
+                return
+            case .unavailable:
+                self.loadTask = nil
                 self.clip = nil
                 self.problems[id] = .unavailable
                 return
             }
-            guard let player = try? AVAudioPlayer(data: data, fileTypeHint: hint), player.duration > 0 else {
+            let remuxedCAF: Data?
+            if OggOpusCAFRemuxer.isOgg(data) {
+                remuxedCAF = await Task.detached(priority: .userInitiated) {
+                    OggOpusCAFRemuxer.remuxToCAF(data)
+                }.value
+                guard !Task.isCancelled, self.clip?.id == id else { return }
+            } else {
+                remuxedCAF = nil
+            }
+            self.loadTask = nil
+            guard let player = OggOpusCAFRemuxer.makePlayer(data: data, fileTypeHint: hint, remuxedCAF: remuxedCAF) else {
                 self.clip = nil
                 self.problems[id] = .unsupported
                 return
             }
             player.delegate = self
-            player.prepareToPlay()
             self.player = player
             self.clip = Clip(id: id, phase: .paused, duration: player.duration)
             self.resume()
@@ -263,13 +311,68 @@ struct InlineAudioClipView: View {
     let opening: Bool
     /// True when the last full-screen open failed.
     var openFailed = false
-    let load: () async -> Data?
+    /// True when the last full-screen open failed because the file is too large.
+    var openTooLarge = false
+    let load: () async -> ChatAudioClipPlayer.LoadResult
     let openFull: () -> Void
     /// The expand button; a voice message still being previewed has no
     /// full-screen view.
     var showsOpenButton = true
     @ScaledMetric(relativeTo: .body) private var playSize: CGFloat = 40
     @ScaledMetric(relativeTo: .footnote) private var expandSize: CGFloat = 32
+
+    init(
+        id: String,
+        name: String,
+        filename: String,
+        style: Style,
+        opening: Bool,
+        openFailed: Bool = false,
+        openTooLarge: Bool = false,
+        load: @escaping () async -> ChatAudioClipPlayer.LoadResult,
+        openFull: @escaping () -> Void,
+        showsOpenButton: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.filename = filename
+        self.style = style
+        self.opening = opening
+        self.openFailed = openFailed
+        self.openTooLarge = openTooLarge
+        self.load = load
+        self.openFull = openFull
+        self.showsOpenButton = showsOpenButton
+    }
+
+    init(
+        id: String,
+        name: String,
+        filename: String,
+        style: Style,
+        opening: Bool,
+        openFailed: Bool = false,
+        openTooLarge: Bool = false,
+        load: @escaping () async -> Data?,
+        openFull: @escaping () -> Void,
+        showsOpenButton: Bool = true
+    ) {
+        self.init(
+            id: id,
+            name: name,
+            filename: filename,
+            style: style,
+            opening: opening,
+            openFailed: openFailed,
+            openTooLarge: openTooLarge,
+            load: {
+                if let data = await load() { return .loaded(data) }
+                return .unavailable
+            },
+            openFull: openFull,
+            showsOpenButton: showsOpenButton
+        )
+    }
 
     private var clip: ChatAudioClipPlayer.Clip? {
         player.clip?.id == id ? player.clip : nil
@@ -345,7 +448,7 @@ struct InlineAudioClipView: View {
 
     private var playButton: some View {
         Button {
-            player.toggle(id: id, filename: filename, load: load)
+            player.toggle(id: id, filename: filename, loadResult: load)
         } label: {
             ZStack {
                 Circle().fill(tint.opacity(style == .bubble ? 0.22 : 0.14))
@@ -383,17 +486,19 @@ struct InlineAudioClipView: View {
     }
 
     private var detailText: String {
-        switch problem {
-        case .unavailable: return AppLocalization.string("Couldn't open this file")
-        case .unsupported: return AppLocalization.string("Can't play this format here. Open it full screen instead.", table: .voice)
-        case nil: return openFailed ? AppLocalization.string("Couldn't open this file") : AppLocalization.string("Audio")
+        if let problem {
+            return problem.localizedDescription
         }
+        if openTooLarge {
+            return AppLocalization.string("Too large to open on this phone")
+        }
+        return openFailed ? AppLocalization.string("Couldn't open this file") : AppLocalization.string("Audio")
     }
 }
 
 /// Scrubber and times for the clip that is loaded. The only view that
 /// observes the position, so playback ticks redraw just this.
-private struct AudioClipScrubber: View {
+struct AudioClipScrubber: View {
     @ObservedObject var progress: ChatAudioClipPlayer.Progress
     let duration: TimeInterval
     let tint: Color

@@ -1717,6 +1717,7 @@ final class HermesClient: ObservableObject {
         gatewayRefusesTitlePreview = predecessor.gatewayRefusesTitlePreview
         gatewayRefusesQueued = predecessor.gatewayRefusesQueued
         gatewayRefusesHiddenPrompts = predecessor.gatewayRefusesHiddenPrompts
+        gatewayRefusesCwdExplicit = predecessor.gatewayRefusesCwdExplicit
         executionGenerations.merge(predecessor.executionGenerations) { mine, _ in mine }
         sessionRevisions.merge(predecessor.sessionRevisions) { mine, _ in mine }
         sessionProfiles.merge(predecessor.sessionProfiles) { mine, _ in mine }
@@ -3698,9 +3699,29 @@ final class HermesClient: ObservableObject {
         }
         if let reasoningEffort { params["reasoning_effort"] = reasoningEffort }
         if let fast, fast { params["fast"] = true }
-        if let cwd, !cwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { params["cwd"] = cwd }
-        let result = try await shapedRPC { authority in
-            GatewayRequest(method: "session.create", params: Self.createParams(params, authority: authority))
+        if let cwd, !cwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            params["cwd"] = cwd
+            // Provenance for Hermes (#52589): a deliberate project/workspace
+            // pick must beat a named profile's configured `terminal.cwd` and
+            // persist on remote/container backends (issue 3910).
+            if !gatewayRefusesCwdExplicit { params["cwd_explicit"] = true }
+        }
+        let result: AnyCodable
+        do {
+            result = try await shapedRPC { authority in
+                GatewayRequest(method: "session.create", params: Self.createParams(params, authority: authority))
+            }
+        } catch let error as RpcError where params["cwd_explicit"] != nil && error.refusesUnknownParam("cwd_explicit") {
+            // A Hermes from before `cwd_explicit` refuses the unknown key
+            // before running anything (and always honored client `cwd`): resend
+            // once without it and leave it out on later creates on this socket.
+            gatewayRefusesCwdExplicit = true
+            let via = socketHolder
+            via.gatewayRefusesCwdExplicit = true
+            params.removeValue(forKey: "cwd_explicit")
+            result = try await via.shapedRPC { authority in
+                GatewayRequest(method: "session.create", params: Self.createParams(params, authority: authority))
+            }
         }
         let object = result.objectValue ?? [:]
         let sid = object["session_id"]?.stringValue ?? ""
@@ -4161,6 +4182,9 @@ final class HermesClient: ObservableObject {
     /// Predictive follow-ups stop asking on it. Internal so tests can stand
     /// in for that refusal.
     var gatewayRefusesHiddenPrompts = false
+
+    /// Set once this gateway refused `session.create`'s `cwd_explicit` key.
+    private var gatewayRefusesCwdExplicit = false
 
     /// A hidden prompt on a Hermes without `display_kind`.
     struct HiddenPromptUnsupportedError: Error {}
