@@ -120,6 +120,29 @@ extension BotModeTests {
         XCTAssertEqual(TipQueue.turn(ready: ["SomeNewTip"], covered: false), "SomeNewTip")
     }
 
+    /// A place counts toward its tip's turn only while it says it's ready
+    /// (TipKit would show it and its tab is the one shown): two places
+    /// for one tip each count, a place leaving gives the turn on, and a
+    /// covered main screen shows none.
+    @MainActor
+    func testATipsTurnFollowsItsShownPlaces() {
+        let queue = TipQueue()
+        let gestures = BotsHomeGesturesTip().id
+        let shape = AvatarShapeTip().id
+        queue.setReady(shape, true)
+        XCTAssertTrue(queue.shows(shape))
+        queue.setReady(gestures, true)
+        queue.setReady(gestures, true)
+        XCTAssertTrue(queue.shows(gestures))
+        XCTAssertFalse(queue.shows(shape))
+        queue.setReady(gestures, false)
+        XCTAssertTrue(queue.shows(gestures), "another place still holds it")
+        queue.setReady(gestures, false)
+        XCTAssertTrue(queue.shows(shape))
+        queue.mainScreenCovered = true
+        XCTAssertFalse(queue.shows(shape))
+    }
+
     /// Settings > Appearance > Avatar shape: the squircle until a pick, a
     /// pick kept across launches, and the Sessions bar's pill concentric
     /// with the picture in each shape (a capsule round the circle).
