@@ -470,7 +470,10 @@ final class SessionPresentationCache {
 
         var remaining = Set(cached.indices)
         let pool = CachedPoolIndex(cached, stableToolID: stableToolID)
-        let currentTurnStart = ChatMessage.lastTurnStart(in: messages)
+        // The turn the side records were made in starts at the cached
+        // history's last prompt, where the gateway shows it (issue 3913).
+        let sideRecordsTurnStart = cached[..<cachedSessionCount].last(where: { $0.role == .user })
+            .flatMap { prompt in messages.firstIndex { $0.id == prompt.id } }
         var merged = messages.enumerated().map { position, original in
             var message = original
             guard let index = bestMatch(
@@ -480,7 +483,7 @@ final class SessionPresentationCache {
                 remaining: remaining,
                 preferredPosition: position,
                 sideRecordsFrom: cachedSessionCount,
-                inCurrentTurn: position >= currentTurnStart
+                beforeSideRecordsTurn: sideRecordsTurnStart.map { position < $0 } ?? false
             ) else {
                 return message
             }
@@ -1934,9 +1937,11 @@ final class SessionPresentationCache {
 
     /// `bestMatchByScanning`'s answer from the pool's index: the same row,
     /// looking only at the rows that can score. A running side record (from
-    /// `sideRecordsFrom` on) is the running turn's, so a tool row from an
-    /// earlier turn never takes it by tool id: a provider that numbers its
-    /// calls per turn reuses the id (issue 3913). Its own row id still does.
+    /// `sideRecordsFrom` on) was made in the turn of the cached history's last
+    /// prompt, so a tool row from before that prompt never takes it by tool
+    /// id: a provider that numbers its calls per turn reuses the id (issue
+    /// 3913). Its own row id still does, and a row from that turn or a later
+    /// one (it finished while Conduit was away) still takes it.
     private func bestMatch(
         for message: ChatMessage,
         in cached: [CachedMessage],
@@ -1944,7 +1949,7 @@ final class SessionPresentationCache {
         remaining: Set<Int>,
         preferredPosition: Int,
         sideRecordsFrom: Int = .max,
-        inCurrentTurn: Bool = true
+        beforeSideRecordsTurn: Bool = false
     ) -> Int? {
         func isOpen(_ index: Int) -> Bool {
             remaining.contains(index) && cached[index].role == message.role
@@ -1969,7 +1974,7 @@ final class SessionPresentationCache {
             var bestScore = Int.min
             for index in candidates where isOpen(index) {
                 let candidate = cached[index]
-                if !inCurrentTurn, index >= sideRecordsFrom, candidate.toolStatus == .running { continue }
+                if beforeSideRecordsTurn, index >= sideRecordsFrom, candidate.toolStatus == .running { continue }
                 var score = gatewayToolID != nil ? 80 : 50
                 if candidate.toolName == toolName { score += 10 }
                 if let toolInputSignature, candidate.toolInputSignature == toolInputSignature { score += 30 }

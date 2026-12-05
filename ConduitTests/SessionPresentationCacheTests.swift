@@ -1273,6 +1273,36 @@ final class SessionPresentationCacheTests: XCTestCase {
         XCTAssertEqual(merged[1].tool?.input, "first")
     }
 
+    /// A call recorded in the cached turn that Hermes finished, with a new
+    /// turn started, while Conduit was away still takes its side record.
+    func testACompletionFromTheSideRecordsOwnTurnTakesItAfterTheGatewayMovedOn() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-away"
+        let sessionID = "per-turn-away-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        cache.save([first], profile: profile, sessionIDs: [sessionID])
+        let running = ChatMessage(
+            id: "tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: nil, status: .running)
+        )
+        cache.recordPendingToolStart(running, profile: profile, sessionIDs: [sessionID])
+
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertFalse(merged.contains { $0.tool?.status == .running })
+    }
+
     func testMergeStillDropsARunningCardFromBeforeTheLastPromptThatHistoryCompleted() throws {
         let (cache, _, _, _) = try makeIsolatedCache()
         let profile = "per-turn-tool-ids-stale"

@@ -713,9 +713,15 @@ def parse_extended_literal(source: str, start: int):
                 depth = 1
                 k = j + 1
                 while k < len(source) and depth:
-                    if source[k] == '"':
-                        # A string inside the interpolation: its parens don't count.
-                        past = _skip_literal(source, k)
+                    raw = source[k] == "#" and source[k:].lstrip("#").startswith('"')
+                    if source[k] == '"' or raw:
+                        # A string inside the interpolation, raw ones included:
+                        # its parens and quotes don't count.
+                        if raw:
+                            nested = parse_extended_literal(source, k)
+                            past = nested[1] if nested else None
+                        else:
+                            past = _skip_literal(source, k)
                         if past is None:
                             return None
                         k = past
@@ -736,6 +742,8 @@ def parse_extended_literal(source: str, start: int):
                 continue
             if source[j] == "u" and source.startswith("{", j + 1):
                 end = source.find("}", j + 2)
+                if end < 0:
+                    return None
                 try:
                     out.append(chr(int(source[j + 2:end], 16)))
                 except ValueError:

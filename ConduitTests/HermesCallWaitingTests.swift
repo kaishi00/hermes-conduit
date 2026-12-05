@@ -82,6 +82,13 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "Production East, please", choices: regions.choices, multiSelect: true), [1])
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "production and staging", choices: regions.choices, multiSelect: true), [0, 2])
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "Production East and Production", choices: regions.choices, multiSelect: true), [0, 1])
+        let overlapping = [HermesCallWaiting.Choice(label: "Production", value: "Production"),
+                           .init(label: "Production East", value: "Production East"),
+                           .init(label: "East Production", value: "East Production")]
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "Production East Production please", choices: overlapping, multiSelect: true), [1, 2])
+        let bare = [HermesCallWaiting.Choice(label: "Defaults (Recommended)", value: "Defaults (Recommended)"),
+                    .init(label: "Recommended", value: "Recommended")]
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the recommended one", choices: bare, multiSelect: false), [0])
         let presets = HermesCallWaiting.Question(
             id: "q1", text: "Which preset?",
             choices: [.init(label: "Defaults (Recommended)", value: "Defaults (Recommended)"),

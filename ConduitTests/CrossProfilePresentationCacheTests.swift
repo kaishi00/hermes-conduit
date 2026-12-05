@@ -5685,7 +5685,7 @@ extension CrossProfilePresentationCacheTests {
             PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
             PulseClient.actedChatCapability, PulseClient.doItElsewhereCapability])
         let markedJSON: [String: Any] = ["home_chat_id": "pulse-mac", "cards": [
-            ["id": 13, "kind": "noticed", "topic": "intention", "level": "screen", "news": "Renew the passport",
+            ["id": 13, "kind": "followup", "level": "push", "news": "Renew the passport",
              "chat_id": "imsg-far", "chat_title": "iMessage with Sam", "do_it_elsewhere": "gateway",
              "profile": "atlas"] as [String: Any],
         ]]

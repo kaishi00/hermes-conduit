@@ -296,9 +296,13 @@ struct HermesCallWaiting: Equatable {
         // Never past a negation: "not the recommended one", "not Postgres".
         guard !said.contains(where: { negations.contains($0) }) else { return nil }
         // "The recommended one", "go with your recommendation", unless the
-        // word belongs to a label said ("Recommended settings, please").
+        // word belongs to a label said ("Recommended settings, please"). A
+        // label that is only the word ("Recommended") is taken by name only
+        // when said whole, above.
         let isRecommendWord: (String) -> Bool = { $0.hasPrefix("recommend") || $0 == "suggested" }
-        let saysARecommendLabel = labels.contains { $0.contains(where: isRecommendWord) && contains(said, $0) }
+        let saysARecommendLabel = labels.contains {
+            $0.contains(where: isRecommendWord) && !$0.allSatisfy(isRecommendWord) && contains(said, $0)
+        }
         if !saysARecommendLabel, said.contains(where: isRecommendWord) {
             let marked = choices.indices.filter { isRecommended(choices[$0].label) }
             if marked.count == 1 { return marked }
@@ -363,15 +367,16 @@ struct HermesCallWaiting: Equatable {
             .map(String.init)
     }
 
-    /// The words with every occurrence of each part blanked out.
+    /// The words with every occurrence of each part blanked out, the
+    /// occurrences all found in the words as said, so overlapping ones count.
     private static func masking(_ words: [String], _ parts: [[String]]) -> [String] {
-        var out = words
-        for part in parts where !part.isEmpty && part.count <= out.count {
-            for start in 0...(out.count - part.count) where Array(out[start..<(start + part.count)]) == part {
-                out.replaceSubrange(start..<(start + part.count), with: Array(repeating: "", count: part.count))
+        var blank = Set<Int>()
+        for part in parts where !part.isEmpty && part.count <= words.count {
+            for start in 0...(words.count - part.count) where Array(words[start..<(start + part.count)]) == part {
+                blank.formUnion(start..<(start + part.count))
             }
         }
-        return out
+        return words.indices.map { blank.contains($0) ? "" : words[$0] }
     }
 
     private static func contains(_ words: [String], _ part: [String]) -> Bool {
