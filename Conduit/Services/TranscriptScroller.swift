@@ -318,6 +318,9 @@ final class TranscriptScroller: ObservableObject {
     /// (`dropReplyRoomOutOfSight`): the pass that lays the shorter content
     /// out checks whether that left them at the new end.
     private var replyRoomDropPending = false
+    /// The smaller bottom inset about to apply (`bottomInsetWillShrink`):
+    /// the room is made for it while the old one is still on the view.
+    private var upcomingInsetBottom: CGFloat?
     /// The user message the latest turn answers, by id, so a new one (a
     /// turn started on another device) arms the hold.
     private var latestUserRowID: String?
@@ -1327,12 +1330,35 @@ final class TranscriptScroller: ObservableObject {
         var height: CGFloat = 0
         if replyRoomArmed, holdsRepliesAtStart() {
             guard let surface, let hold = replyHoldOffset(on: surface) else { return }
-            height = (hold + surface.viewportHeight - surface.insetBottom).rounded(.up)
+            let insetBottom = min(surface.insetBottom, upcomingInsetBottom ?? surface.insetBottom)
+            height = (hold + surface.viewportHeight - insetBottom).rounded(.up)
         }
         guard height != replyRoomHeight else { return }
         ChatViewportTrace.shared.log(String(format: "replyRoom minContentHeight %.1f", height))
         replyRoomHeight = height
         surface?.reserveContentHeight(height)
+    }
+
+    /// The bar under the transcript is about to give back height (the
+    /// keyboard going down, the composer coming to rest after a send). The
+    /// room under a sent message grows for the smaller inset first: UIKit
+    /// pulls the offset back to the end as an inset changes, and against
+    /// the room made for the taller bar that moved the message down by the
+    /// height given back, mid-glide, until the next pin put it back up: the
+    /// chat jumped after every send. True when the room grew, so the view
+    /// lays the taller content out before it applies the inset.
+    @discardableResult
+    func bottomInsetWillShrink(to insetBottom: CGFloat) -> Bool {
+        guard let surface, insetBottom < surface.insetBottom - 0.5 else { return false }
+        upcomingInsetBottom = insetBottom
+        let before = replyRoomHeight
+        refreshReplyRoom()
+        return replyRoomHeight > before + 0.5
+    }
+
+    /// The inset `bottomInsetWillShrink` named is on the view.
+    func bottomInsetApplied() {
+        upcomingInsetBottom = nil
     }
 
     /// The reader scrolled away from a stop with room under it, far enough
