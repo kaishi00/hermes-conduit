@@ -4905,6 +4905,7 @@ final class OfflineChatCacheTests: XCTestCase {
         let stopped = await composer.cancelCurrent(stopsWorkstream: true)
         XCTAssertTrue(stopped)
         XCTAssertEqual(interrupts, ["a"])
+        XCTAssertNil(composer.composerNotice, "a stop that went says nothing")
 
         // A send goes by the choice from Send's menu, into that chat.
         let sent = await composer.submitComposer(
@@ -4939,6 +4940,9 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(composer.composerNotice, AppLocalization.string(
             "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
         ))
+        // Until the next edit, as on screen.
+        composer.noteComposerUserEdit()
+        XCTAssertNil(composer.composerNotice)
 
         // The pane closing before its box took them back: they go to the
         // chat's draft by the composer on screen, not with the chat.

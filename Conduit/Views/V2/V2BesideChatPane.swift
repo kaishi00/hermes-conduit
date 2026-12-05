@@ -59,8 +59,10 @@ struct V2BesideChatPaneInputs: Equatable {
     @IdentityEquatable var live: BesideChatLive.Chat
     @IdentityEquatable var gatewayResolver: GatewayMediaDataURLResolver
     var canMoveToWindow: Bool
-    /// Whether the chat takes a message (`keptChatTakesMessages`); its
-    /// composer reads the turn from the chat itself (`KeptComposerChat`).
+    /// Whether the chat takes a message (`keptChatTakesMessages`): read by
+    /// nothing in the pane, it redraws the pane and its composer when that
+    /// changes (a connection lost or back); the composer reads the turn
+    /// from the chat itself (`KeptComposerChat`).
     var takesMessages: Bool
 
     @MainActor

@@ -128,14 +128,21 @@ final class KeptComposerChat: ComposerChat {
         runsSlashCommands: Bool
     ) async -> Bool {
         guard attachments.isEmpty, let appState else { return false }
-        return await appState.sendInKeptChat(chat, text: text, busyMode: busyMode, returnsWordsIfItsPaneWent: false)
+        let sent = await appState.sendInKeptChat(chat, text: text, busyMode: busyMode, returnsWordsIfItsPaneWent: false)
+        // Until the next edit or send, as on screen.
+        if sent { state.composerNotice = nil }
+        return sent
     }
 
     /// A kept chat takes a message only while connected: nothing waits.
     func sendWhenConnected(_ text: String, replyReference: ComposerReplyReference?) -> Bool { false }
 
+    /// A stop that didn't go says so in the box: the pane shows no error
+    /// line of its own.
     func cancelCurrent(stopsWorkstream: Bool) async -> Bool {
-        await appState?.stopKeptChatTurn(chat) ?? false
+        let stopped = await appState?.stopKeptChatTurn(chat) ?? false
+        state.composerNotice = stopped ? nil : AppLocalization.string("Couldn't stop it. Try again.", table: .chat)
+        return stopped
     }
 
     /// Back in its own field while the pane stands; to the chat's draft,
@@ -168,7 +175,10 @@ final class KeptComposerChat: ComposerChat {
     var composerMentionCandidates: [MentionAutocomplete.Candidate] { [] }
     var planAlertOnScreen: PlanAlertShown? { nil }
     func refreshContextUsage() async -> ContextBreakdown? { nil }
-    func noteComposerUserEdit() {}
+    /// Typing clears the box's notice, as on screen.
+    func noteComposerUserEdit() {
+        if state.composerNotice != nil { state.composerNotice = nil }
+    }
     func predictiveDraftChanged(_ text: String) {}
 
     // MARK: Requests for the composer, from the chat's own state
