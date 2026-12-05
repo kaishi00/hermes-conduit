@@ -8226,6 +8226,81 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertTrue(appState.sessions.contains { $0.id == "chat-1" })
     }
 
+    /// A notification or call from a chat the list on hand lacks (one just
+    /// started) reads the newest page, and the whole list only when that
+    /// page lacks it too: the whole list was 4303 rows in 42 to 75 s on a
+    /// support reporter's host, and the call sat on "Opening conversation"
+    /// past a minute (retest, 2026-12-05).
+    func testANotificationsOpenReadsTheNewestPageBeforeTheWholeList() async throws {
+        let harness = makeHarness(configureDefaults: { $0.set("default", forKey: "conduit.activeProfile") })
+        let appState = harness.appState
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "t"), profile: "default")
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        appState.client = client
+        appState.dashboardTicketBridge = held.bridge
+        func row(_ id: String) -> [String: Any] {
+            ["id": id, "title": id, "message_count": 2, "profile": "default", "last_active": 2_000]
+        }
+        func offset(_ query: String) -> Int {
+            query.components(separatedBy: "&").first { $0.hasPrefix("offset=") }
+                .flatMap { Int($0.dropFirst("offset=".count)) } ?? 0
+        }
+        func isLivePage(_ query: String) -> Bool {
+            query.contains("exclude_sources=") && query.contains("archived=exclude")
+        }
+        var livePagesSent: [Int] { held.sent.compactMap { $0.query }.filter(isLivePage).map(offset) }
+        func target(_ id: String) -> ConduitNotificationTarget {
+            let call = HermesCallRequest(id: "call-\(id)", kind: .done, title: nil, sessionIDs: [id])
+            return ConduitNotificationTarget(profile: nil, sessionId: id, durableSessionID: id, type: HermesCallRequest.type, call: call)
+        }
+        /// Answers every request the read sends until it ends: a live page
+        /// from `livePage` by its offset, archived calls and cron rows empty.
+        func read(
+            _ id: String,
+            livePage: @escaping (Int) -> (rows: [[String: Any]], total: Int)
+        ) async throws -> AppState.NotificationOpenListRead {
+            let generation = appState.chatViewportTransitionGeneration
+            let server = Task { @MainActor in
+                while !Task.isCancelled {
+                    if let query = held.waitingQueries.first {
+                        if isLivePage(query) {
+                            let page = livePage(offset(query))
+                            try await held.answer(["sessions": page.rows, "total": page.total])
+                        } else {
+                            try await held.answer(["sessions": [Any](), "total": 0])
+                        }
+                    } else {
+                        try await Task.sleep(for: .milliseconds(5))
+                    }
+                }
+            }
+            defer { server.cancel() }
+            return await appState.notificationOpenListRead(target(id), transitionGeneration: generation)
+        }
+        let olderRows = (0..<200).map { row("old-\($0)") }
+
+        // A chat just started tops the newest page: no other page is read.
+        let newChat = try await read("new-chat") { _ in ([row("new-chat")] + olderRows.prefix(199), 4_303) }
+        XCTAssertEqual(newChat, .newestPage)
+        XCTAssertEqual(livePagesSent, [0], "the newest page alone, never the 4303 rows behind it")
+        XCTAssertTrue(appState.sessions.contains { $0.id == "new-chat" })
+
+        // Listed now: nothing is read.
+        let listed = try await read("new-chat") { _ in ([], 0) }
+        XCTAssertEqual(listed, .onHand)
+        XCTAssertEqual(livePagesSent, [0])
+
+        // A chat the newest page lacks too: the whole list after it.
+        let pagesBefore = livePagesSent.count
+        let oldChat = try await read("much-older") { offset in
+            offset == 0 ? (olderRows, 201) : ([row("much-older")], 201)
+        }
+        XCTAssertEqual(oldChat, .fullList)
+        XCTAssertEqual(Array(livePagesSent.dropFirst(pagesBefore)), [0, 0, 200], "the newest page, then the whole list")
+        XCTAssertTrue(appState.sessions.contains { $0.id == "much-older" })
+    }
+
     /// A chat sync with a chat opening ahead of the list lists the cron
     /// rows it has and leaves a due cron read for the read that follows
     /// it: sent beside the chat, the cron rows held its history back about

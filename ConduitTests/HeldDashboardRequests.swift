@@ -51,6 +51,9 @@ final class HeldDashboardRequests {
         }
     }
 
+    /// The queries of the requests still waiting, oldest first.
+    var waitingQueries: [String] { waiting.map { $0.url.query ?? "" } }
+
     /// Waits until `count` requests have been sent in all.
     func waitForRequests(_ count: Int, file: StaticString = #filePath, line: UInt = #line) async throws {
         // A cap, not a timing: the cookie lookup before each request can
