@@ -1031,7 +1031,7 @@ struct PulsePreference: Equatable, Identifiable {
                 : louder
         }
         if scope == "habit" {
-            return (quietParts.map(Self.heldIn) + actsIn.map(Self.actedIn)).joined(separator: " · ")
+            return (quietParts.map(Self.heldIn) + actsIn.map(Self.actedIn)).filter { !$0.isEmpty }.joined(separator: " · ")
         }
         if scope == "quiet" {
             let quieter = AppLocalization.string("Quieter", table: .pulse)
@@ -1050,7 +1050,8 @@ struct PulsePreference: Equatable, Identifiable {
         switch part {
         case "morning": AppLocalization.string("No notifications in the morning", table: .pulse)
         case "midday": AppLocalization.string("No notifications in the middle of the day", table: .pulse)
-        default: AppLocalization.string("No notifications in the evening", table: .pulse)
+        case "evening": AppLocalization.string("No notifications in the evening", table: .pulse)
+        default: ""  // parts filters to the three above
         }
     }
 
@@ -1058,7 +1059,8 @@ struct PulsePreference: Equatable, Identifiable {
         switch part {
         case "morning": AppLocalization.string("You act on them in the morning", table: .pulse)
         case "midday": AppLocalization.string("You act on them in the middle of the day", table: .pulse)
-        default: AppLocalization.string("You act on them in the evening", table: .pulse)
+        case "evening": AppLocalization.string("You act on them in the evening", table: .pulse)
+        default: ""
         }
     }
 
