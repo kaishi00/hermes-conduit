@@ -28,7 +28,8 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertEqual(appState.planLimitsOnScreen.others.map(\.slug), ["openai-codex"])
         XCTAssertEqual(appState.planAlertOnScreen?.alert, .low)
         XCTAssertTrue(appState.planAlertOnScreen?.text.hasPrefix("Anthropic: ") == true)
-        XCTAssertEqual(ComposerInputs(appState).planAlert, appState.planAlertOnScreen, "the composer redraws when the dot changes")
+        XCTAssertEqual(ComposerInputs(appState, chat: appState).planAlert, appState.planAlertOnScreen, "the composer redraws when the dot changes")
+        XCTAssertTrue(ComposerUpdates(appState).chat === appState, "the chat on screen's composer writes to AppState itself")
 
         // Another profile's read never shows under this one.
         appState.planLimits = [PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile + "-other"): PlanLimitsRead(quotas: quotas, askedAt: Date())]
