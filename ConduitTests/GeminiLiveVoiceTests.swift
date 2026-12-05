@@ -2865,6 +2865,29 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(lost.contains(noRepeat))
     }
 
+    func testLiveModesSayOneLineForARunOfToolCallsNotEveryStep() {
+        // Gemini 4 Live thinking: its own filler plus "acknowledge it first"
+        // made two heads-ups in a row, and every browser step was narrated
+        // (Eric 2026-12-05).
+        let toolRun = LiveVoiceAcknowledgement.toolRun
+        XCTAssertTrue(toolRun.contains("a run of tool calls gets at most one short line"))
+        // Grok and Local Live acknowledge once start_job returns started:
+        // the one line keeps that timing.
+        XCTAssertTrue(toolRun.contains("or once it returns started"))
+        XCTAssertTrue(toolRun.contains("never repeat a heads-up in other words"))
+        for search in [GeminiLiveSearchSource.hermes, .google, .grok, .none] {
+            let text = GeminiLiveConversationController.instructions(search: search)
+            XCTAssertEqual(text.components(separatedBy: toolRun).count, 2, "\(search) carries it once")
+        }
+        XCTAssertTrue(GeminiLiveConversationController.instructions(search: .hermes, onWatch: true).contains(toolRun), "the Watch too")
+        let grok = GeminiLiveConversationController.instructions(search: .grok, acknowledgesOnceStarted: true, followedBy: GrokLiveProtocol.grokInstructions(now: Date(), timeZone: .current))
+        let local = GeminiLiveConversationController.instructions(search: .none, acknowledgesOnceStarted: true, followedBy: LocalLiveProtocol.agentInstructions)
+        for (mode, text) in [("Grok", grok), ("Local Live agent", local)] {
+            XCTAssertEqual(text.components(separatedBy: toolRun).count, 2, "\(mode) carries it once")
+            XCTAssertTrue(text.contains("only once it returns started, acknowledge it out loud"), mode)
+        }
+    }
+
     func testEveryLiveModeAcknowledgesHandoffsBrieflyWithoutRepeatingHermes() {
         // One fixed example ("On it, I'll have Hermes look into that.") was
         // said word for word on every request, in every live mode.
