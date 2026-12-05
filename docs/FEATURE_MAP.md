@@ -4130,7 +4130,7 @@ bar and search) · the shape's one-time tip under the Chats bar
 **Open gaps**
 - The widget and Watch still draw a bot's picture or initial in a circle; the map above calls them not needed, as they were not on the request that changed the faces.
 
-**Checked:** 2026-12-05, #3948 (Avatar shape in Appearance, squircle by default or circle; group room icons follow it; the Sessions bar's pill concentric with its picture; the shape's tip under the Chats bar; the widget and Watch gap unchanged; desktop#1298 adds the setting); 2026-12-04, #3915 (squircle faces, the desktop match is kaishi00/hermes-conduit-desktop#1258); 2026-11-17, #2668 (#2665's review leftovers: the face directory tested, each set face carries its VoiceOver name, another dashboard's Needs you row shows its saved picture before its face, two comments name the face fallback); 2026-11-17, #2665 (added)
+**Checked:** 2026-12-05, #3955 (rings stay concentric with the face: an inset moves the corner with it, and a padded ring (Edit Bot's pick, Bots Home's room ring and list row ring) names its gap with ringGap); 2026-12-05, #3948 (Avatar shape in Appearance, squircle by default or circle; group room icons follow it; the Sessions bar's pill concentric with its picture; the shape's tip under the Chats bar; the widget and Watch gap unchanged; desktop#1298 adds the setting); 2026-12-04, #3915 (squircle faces, the desktop match is kaishi00/hermes-conduit-desktop#1258); 2026-11-17, #2668 (#2665's review leftovers: the face directory tested, each set face carries its VoiceOver name, another dashboard's Needs you row shows its saved picture before its face, two comments name the face fallback); 2026-11-17, #2665 (added)
 
 ## Opening a Bot Chat
 

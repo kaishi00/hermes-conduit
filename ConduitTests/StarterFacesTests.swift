@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Conduit
 
 /// Starter faces (StarterFaces). An extension rather than its own class:
@@ -124,5 +125,26 @@ extension BotModeTests {
         let corner = CGPoint(x: 2, y: 2)
         XCTAssertFalse(BotFaceShape(style: .circle).path(in: rect).contains(corner))
         XCTAssertTrue(BotFaceShape(style: .squircle).path(in: rect).contains(CGPoint(x: 5, y: 5)))
+        // A ring 4 pt outside a 44 pt face stays 4 pt away all round: the
+        // frame grows by the inset, and so does the corner, not by the ratio.
+        let face = CGRect(x: 0, y: 0, width: 44, height: 44)
+        XCTAssertEqual(BotFaceShape(style: .squircle).inset(by: -4).path(in: face).boundingRect.width, 52, accuracy: 0.01)
+        let ringRect = face.insetBy(dx: -4, dy: -4)
+        XCTAssertEqual(
+            BotFaceShape(style: .squircle).inset(by: -4).path(in: face),
+            RoundedRectangle(cornerRadius: BotFaceStyle.squircle.concentricRadius(side: 44, padding: 4), style: .continuous).path(in: ringRect),
+            "the ring's corner is the face's plus the 4 pt"
+        )
+        // A ring padded 4 pt out from a 44 pt face, as Edit Bot and Bots
+        // Home draw them, has the same corner.
+        XCTAssertEqual(
+            BotFaceShape(style: .squircle, ringGap: 4).path(in: ringRect.offsetBy(dx: 4, dy: 4)),
+            RoundedRectangle(cornerRadius: BotFaceStyle.squircle.concentricRadius(side: 44, padding: 4), style: .continuous).path(in: ringRect.offsetBy(dx: 4, dy: 4))
+        )
+        // strokeBorder's inset: the inner edge is the face's corner less the inset.
+        XCTAssertEqual(
+            BotFaceShape(style: .squircle).inset(by: 1).path(in: face),
+            RoundedRectangle(cornerRadius: BotFaceStyle.squircle.cornerRadius(side: 44) - 1, style: .continuous).path(in: face.insetBy(dx: 1, dy: 1))
+        )
     }
 }

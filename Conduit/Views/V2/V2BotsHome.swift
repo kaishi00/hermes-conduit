@@ -150,7 +150,7 @@ struct BotRoomPortraitLabel<Icon: View>: View {
                 .padding(4)
                 .modifier(BotZoomSource(name: zoomSource))
                 .overlay {
-                    BotFaceShape().strokeBorder(
+                    BotFaceShape(ringGap: 4).strokeBorder(
                         gold ? Color.conduitAccent.opacity(0.85) : Color.primary.opacity(0.14),
                         style: StrokeStyle(lineWidth: 2, dash: dashed ? [5, 4] : [])
                     )
