@@ -244,8 +244,10 @@ private struct V2BesideChatPaneHeader: View {
 }
 
 /// A plain message box under a kept chat's rows: words only, sent to the
-/// chat's own session while it's between turns. Attachments, commands and
-/// answers to cards stay with the chat's own column (Swap).
+/// chat's own session, into a running turn by the profile's busy mode, and
+/// Stop while its turn runs and the box is empty (Eric 2026-12-05, stage 1
+/// of the pane's full composer). Attachments, commands and answers to cards
+/// stay with the chat's own column (Swap).
 private struct V2KeptChatComposer: View {
     /// Moves as its chat's turn starts and ends, which `canSend` reads.
     @ObservedObject var live: BesideChatLive.Chat
@@ -259,8 +261,12 @@ private struct V2KeptChatComposer: View {
     @State private var failed = false
 
     private var canSend: Bool {
-        !sending && takesMessages && !chat.isRunning
-            && draft.contains(where: { !$0.isWhitespace })
+        !sending && takesMessages && draft.contains(where: { !$0.isWhitespace })
+    }
+
+    /// The empty box's button stops the running turn, as the composer's does.
+    private var canStop: Bool {
+        !sending && takesMessages && chat.isRunning && !draft.contains(where: { !$0.isWhitespace })
     }
 
     var body: some View {
@@ -281,12 +287,12 @@ private struct V2KeptChatComposer: View {
                     // Kept as typed until the send settles, so a failed
                     // message comes back whole.
                     .disabled(sending)
-                Button(action: send) {
+                Button(action: canStop ? stop : send) {
                     Group {
                         if sending {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up")
+                            Image(systemName: canStop ? "stop.fill" : "arrow.up")
                                 .scaledFont(.system(.body, weight: .semibold))
                         }
                     }
@@ -294,13 +300,21 @@ private struct V2KeptChatComposer: View {
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(canSend ? Color.conduitAccent : Color.secondary)
-                .disabled(!canSend)
-                .accessibilityLabel(sending ? AppLocalization.string("Sending…") : AppLocalization.string("Send"))
+                .foregroundStyle(canSend || canStop ? Color.conduitAccent : Color.secondary)
+                .disabled(!canSend && !canStop)
+                .accessibilityLabel(
+                    sending ? AppLocalization.string("Sending…")
+                        : canStop ? AppLocalization.string("Stop") : AppLocalization.string("Send")
+                )
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+    }
+
+    private func stop() {
+        guard canStop else { return }
+        Task { @MainActor in await appState.stopKeptChatTurn(chat) }
     }
 
     private func send() {

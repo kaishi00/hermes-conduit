@@ -4737,6 +4737,87 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.composerRestoreRequests.last?.draft.text, "Quick one", "the words aren't lost with the pane")
     }
 
+    /// A kept chat's box sends into its running turn by the profile's busy
+    /// mode, as the composer does, and its Stop interrupts the turn (Eric
+    /// 2026-12-05: a workstream pane's message mid-turn never went).
+    func testAKeptChatsBoxSendsIntoItsRunningTurnByTheBusyMode() async throws {
+        let sent = SentPrompts()
+        var steers: [(sessionID: String, text: String)] = []
+        var redirects: [(sessionID: String, text: String)] = []
+        var redirectOutcome = SessionRedirectOutcome.redirected
+        var interrupts: [String] = []
+        let (state, _, _) = makeAppState(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                sendPrompt: { _, sessionID, text in
+                    sent.prompts.append((sessionID, text))
+                    return .queued
+                },
+                steer: { _, sessionID, text in steers.append((sessionID, text)) },
+                redirect: { _, sessionID, text in
+                    redirects.append((sessionID, text))
+                    return redirectOutcome
+                },
+                interrupt: { _, sessionID in interrupts.append(sessionID) }
+            )
+        )
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        state.act(on: kept) { state.setRunning(true) }
+        XCTAssertTrue(kept.isRunning)
+        XCTAssertTrue(state.canSendInKeptChat(kept))
+
+        // Steer joins the reply, shown as a steer row.
+        state.busyInputMode = .steer
+        let steered = await state.sendInKeptChat(kept, text: " Also check the tests ")
+        XCTAssertTrue(steered)
+        XCTAssertEqual(steers.map(\.sessionID), ["a"])
+        XCTAssertEqual(steers.map(\.text), ["Also check the tests"])
+        XCTAssertEqual(kept.state.messages.last?.content, "Also check the tests")
+        XCTAssertTrue(kept.state.messages.last?.isSteer == true)
+        XCTAssertTrue(sent.prompts.isEmpty, "a steer is no new prompt")
+
+        // Interrupt turns the reply to it.
+        state.busyInputMode = .interrupt
+        let redirected = await state.sendInKeptChat(kept, text: "i want #1334 in this")
+        XCTAssertTrue(redirected)
+        XCTAssertEqual(redirects.map(\.text), ["i want #1334 in this"])
+        XCTAssertEqual(kept.state.messages.last?.content, "i want #1334 in this")
+        XCTAssertFalse(kept.state.messages.last?.isSteer == true)
+        XCTAssertTrue(sent.prompts.isEmpty)
+
+        // A redirect the ended turn rejects goes as the next turn.
+        redirectOutcome = .rejected
+        let afterEnd = await state.sendInKeptChat(kept, text: "Then this")
+        XCTAssertTrue(afterEnd)
+        XCTAssertEqual(sent.prompts.map(\.text), ["Then this"])
+
+        // Queue waits for the next turn.
+        state.busyInputMode = .queue
+        let queued = await state.sendInKeptChat(kept, text: "Later")
+        XCTAssertTrue(queued)
+        XCTAssertEqual(sent.prompts.map(\.text), ["Then this", "Later"])
+        XCTAssertEqual(kept.state.messages.last?.content, "Later")
+        XCTAssertTrue(kept.isRunning, "its turn still runs")
+
+        // Stop interrupts the kept chat's own turn, not the chat on screen's.
+        let stopped = await state.stopKeptChatTurn(kept)
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(interrupts, ["a"])
+        state.act(on: kept) { state.setRunning(false) }
+        let idle = await state.stopKeptChatTurn(kept)
+        XCTAssertFalse(idle, "nothing runs to stop")
+        XCTAssertEqual(interrupts, ["a"])
+    }
+
     func testAKeptChatTakesAMessageFromItsBox() async throws {
         let sent = SentPrompts()
         var fails = false
@@ -4779,7 +4860,7 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(kept.state.messages.last?.content, "Quick one")
         XCTAssertTrue(kept.isRunning)
         XCTAssertGreaterThan(notice.revision, before, "the box reads the turn from the notice")
-        XCTAssertFalse(state.canSendInKeptChat(kept), "Not while its turn runs")
+        XCTAssertTrue(state.canSendInKeptChat(kept), "Mid-turn too, by the busy mode")
         XCTAssertTrue(state.keptChatTakesMessages(kept), "the turn is the box's to read, not the pane's")
         XCTAssertEqual(V2BesideChatPaneInputs(appState: state, chat: kept), shown)
 
