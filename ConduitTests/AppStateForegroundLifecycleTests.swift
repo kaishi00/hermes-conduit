@@ -7326,6 +7326,10 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
             transcriptReads, 2,
             "Exactly one bounded debt catch-up read before Turn B"
         )
+        XCTAssertNil(
+            harness.appState.turnElsewhereMessageRead,
+            "Turn B is this device's own: no read for a turn begun elsewhere waits to wake mid-turn (issue 4005)"
+        )
         XCTAssertEqual(harness.appState.turnState, .running)
         harness.appState.handleStreamEvent(.sessionBusy(sessionId: active.id, busy: true))
         harness.appState.handleStreamEvent(.reasoningDelta(sessionId: active.id, text: "B thinking."))
