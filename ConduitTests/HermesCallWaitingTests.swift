@@ -70,6 +70,37 @@ extension VoiceConversationControllerTests {
         XCTAssertNil(HermesCallWaiting.gptLiveAnswerValue(for: "seven", question: question))
     }
 
+    /// Issue 3975: a label inside a longer one said isn't picked too, and a
+    /// label with "Recommended" in its words is picked by name.
+    func testALongerLabelAndARecommendedNamedLabelPickOnlyThemselves() {
+        let regions = HermesCallWaiting.Question(
+            id: "q0", text: "Which regions?",
+            choices: [.init(label: "Production", value: "Production"), .init(label: "Production East", value: "Production East"),
+                      .init(label: "Staging", value: "Staging")],
+            multiSelect: true
+        )
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "Production East, please", choices: regions.choices, multiSelect: true), [1])
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "production and staging", choices: regions.choices, multiSelect: true), [0, 2])
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "Production East and Production", choices: regions.choices, multiSelect: true), [0, 1])
+        let overlapping = [HermesCallWaiting.Choice(label: "Production", value: "Production"),
+                           .init(label: "Production East", value: "Production East"),
+                           .init(label: "East Production", value: "East Production")]
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "Production East Production please", choices: overlapping, multiSelect: true), [1, 2])
+        let bare = [HermesCallWaiting.Choice(label: "Defaults (Recommended)", value: "Defaults (Recommended)"),
+                    .init(label: "Recommended", value: "Recommended")]
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the recommended one", choices: bare, multiSelect: false), [0])
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "Recommended please", choices: bare, multiSelect: false), [1])
+        let presets = HermesCallWaiting.Question(
+            id: "q1", text: "Which preset?",
+            choices: [.init(label: "Defaults (Recommended)", value: "Defaults (Recommended)"),
+                      .init(label: "Recommended settings", value: "Recommended settings")],
+            multiSelect: false
+        )
+        XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "Recommended settings", question: presets), "Recommended settings")
+        XCTAssertEqual(HermesCallWaiting.answerValue(for: "recommended settings please", question: presets), "Recommended settings")
+        XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "the recommended one", question: presets), "Defaults (Recommended)")
+    }
+
     func testSkipLeavesBlankOnlyAQuestionThatMayGoBlank() {
         // Any question Hermes named by its id may go blank, as its card's
         // Skip leaves it (#3080); a legacy card's, whose id is made up here,

@@ -703,7 +703,7 @@ def parse_extended_literal(source: str, start: int):
                     return None
                 body = [line[len(indent):] if line.startswith(indent) else line.lstrip()
                         for line in lines[:-1]]
-                text = "\n".join(body).replace("\x00JOIN\n", "")
+                text = "\n".join(body).replace("\x00JOIN\n", "").replace("\x00JOIN", "")
             return text, i + len(close)
         if source.startswith(escape, i):
             j = i + len(escape)
@@ -713,6 +713,19 @@ def parse_extended_literal(source: str, start: int):
                 depth = 1
                 k = j + 1
                 while k < len(source) and depth:
+                    raw = source[k] == "#" and source[k:].lstrip("#").startswith('"')
+                    if source[k] == '"' or raw:
+                        # A string inside the interpolation, raw ones included:
+                        # its parens and quotes don't count.
+                        if raw:
+                            nested = parse_extended_literal(source, k)
+                            past = nested[1] if nested else None
+                        else:
+                            past = _skip_literal(source, k)
+                        if past is None:
+                            return None
+                        k = past
+                        continue
                     if source[k] == "(":
                         depth += 1
                     elif source[k] == ")":
@@ -726,6 +739,16 @@ def parse_extended_literal(source: str, start: int):
             if triple and source[j] == "\n":
                 out.append("\x00JOIN\n")
                 i = j + 1
+                continue
+            if source[j] == "u" and source.startswith("{", j + 1):
+                end = source.find("}", j + 2)
+                if end < 0:
+                    return None
+                try:
+                    out.append(chr(int(source[j + 2:end], 16)))
+                except ValueError:
+                    return None
+                i = end + 1
                 continue
             escapes = {"n": "\n", "t": "\t", "r": "\r", "0": "\0",
                        "\\": "\\", '"': '"', "'": "'"}

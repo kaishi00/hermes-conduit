@@ -304,6 +304,11 @@ final class NativeOAuthAPIClient {
     var isInvalidated: Bool { invalidated.withLock { $0 } }
 
     /// `session.bytes(for:)`, unless the client was invalidated.
+    /// `beforeSend` runs on the main actor and the send after it doesn't, so
+    /// a gate that closes in between (consent turned off mid-hop) still lets
+    /// that one request out. Its callers pass it only for reads (automatic
+    /// memory recall), whose answer the caller checks the gate on again
+    /// before using, so the window costs a read, never a write (issue 3938).
     private func bytes(
         for request: URLRequest,
         beforeSend: (@MainActor @Sendable () throws -> Void)? = nil

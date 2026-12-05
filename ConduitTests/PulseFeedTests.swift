@@ -223,6 +223,20 @@ final class PulseFeedTests: XCTestCase {
             "Reset: \(PulsePreference.subject(scope: "habit", value: "date", chatTitle: ""))", table: .pulse))
     }
 
+    func testAHabitActedOnAtNightSaysSoOnceTheNightIsOff() throws {
+        // Notifier issue 1332 (plugin 0.237.2): with the night turned off its
+        // pushes go out, so acting there is listed; the night is never quiet.
+        let learned = try XCTUnwrap(PulseLearned(json: json("""
+        {"ok": true, "levels": {}, "lessons": [],
+         "preferences": [{"scope": "habit", "value": "followup", "quiet": ["morning"], "acts_in": ["night"],
+                          "parts": {"morning": {"acted": 0, "pushes": 5}, "night": {"acted": 5, "pushes": 5}}}]}
+        """)))
+        let habit = try XCTUnwrap(learned.preferences.first)
+        XCTAssertEqual(habit.actsIn, ["night"])
+        XCTAssertEqual(habit.detail, AppLocalization.string("No notifications in the morning", table: .pulse) + " · "
+            + AppLocalization.string("You act on them at night", table: .pulse))
+    }
+
     func testLearnedListsWhatLearningHoldsAndResetsSayWhatTheyForgot() throws {
         let learned = try XCTUnwrap(PulseLearned(json: json("""
         {"ok": true, "levels": {},

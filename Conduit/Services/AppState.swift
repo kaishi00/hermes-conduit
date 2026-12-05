@@ -2369,8 +2369,10 @@ final class AppState: ObservableObject {
             supervisor: self.voiceBackgroundJobSupervisor,
             webSearch: hostContext,
             memoryLookup: { [weak self] query, maxUTF8Bytes, maySend in
+                // The gate's refusal is a cancellation, not an empty answer, so
+                // the recall's outcome tells them apart (issue 3938).
                 guard let state = self, let binding = state.gptLiveAutomaticMemoryBinding,
-                      let bridge = binding.recallBridge(state) else { return "" }
+                      let bridge = binding.recallBridge(state) else { throw CancellationError() }
                 let allowed: GPTLiveMemoryCoordinator.Permission = { [weak self, weak bridge] in
                     guard let self, let bridge else { return false }
                     return maySend() && self.gptLiveAutomaticMemoryBinding === binding
@@ -2382,12 +2384,9 @@ final class AppState: ObservableObject {
                         guard allowed() else { throw CancellationError() }
                     }
                 }
-                do {
-                    let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes)
-                    return allowed() ? text : ""
-                } catch is CancellationError {
-                    return ""
-                }
+                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes)
+                guard allowed() else { throw CancellationError() }
+                return text
             },
             memoryAllowed: { [weak self] in
                 guard let self, let binding = self.gptLiveAutomaticMemoryBinding else { return false }
@@ -3303,6 +3302,10 @@ final class AppState: ObservableObject {
     /// Test-only seam: runs once a voice start's capability refresh ends,
     /// so a test can change the chat in that await (issue 2797).
     var voiceStartRefreshEndedForTesting: (@MainActor () -> Void)?
+    /// Test-only seam: answers the open chat's usage read a new call's
+    /// side chat check sends (`callWantsSideChat`), so a test can answer
+    /// within or past its wait and change the chat meanwhile (issue 3808).
+    var openChatUsageForTesting: (@MainActor () async -> SessionUsageReadout?)?
 
     // MARK: - Cron
 

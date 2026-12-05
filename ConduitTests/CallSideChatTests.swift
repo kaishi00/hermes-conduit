@@ -202,6 +202,46 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertNil(appState.voiceBackgroundJobSupervisor.pendingSideChat, "an earlier home is let go")
     }
 
+    private static func compressed(_ count: Int) -> SessionUsageReadout {
+        var usage = SessionUsage()
+        usage.compressions = count
+        return .loaded(usage)
+    }
+
+    func testCompressionsReadWithinTheWaitSendTheCallToASideChat() async {
+        let appState = makeAppState(contextUsed: 1_000)
+        appState.openChatUsageForTesting = { CallSideChatTests.compressed(2) }
+        let attached = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertNil(attached, "a chat that compressed is long, however full its ring")
+        XCTAssertEqual(appState.voiceBackgroundJobSupervisor.pendingSideChat, home)
+    }
+
+    func testAChatSwitchedDuringTheWaitJoinsTheCall() async {
+        let appState = makeAppState(contextUsed: 1_000)
+        appState.openChatUsageForTesting = { [weak appState] in
+            appState?.activeSessionId = "rt-other"
+            return CallSideChatTests.compressed(2)
+        }
+        let attached = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertEqual(attached, home, "the chat on screen now isn't the one asked about")
+        XCTAssertNil(appState.voiceBackgroundJobSupervisor.pendingSideChat)
+    }
+
+    func testAPictureStagedDuringTheWaitKeepsTheCallInTheChat() async throws {
+        let appState = makeAppState(contextUsed: 1_000)
+        let url = try AttachmentStaging.destination(for: "Screenshot.png")
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        let shot = Attachment(id: UUID().uuidString, name: "Screenshot.png", uri: url.absoluteString, mimeType: "image/png", kind: .image)
+        appState.openChatUsageForTesting = { [weak appState] in
+            appState?.setPendingScreenshot(shot, forSession: "rt-home")
+            return CallSideChatTests.compressed(2)
+        }
+        let attached = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertEqual(attached, home, "the picture goes with the call's first request")
+        XCTAssertNil(appState.voiceBackgroundJobSupervisor.pendingSideChat)
+    }
+
     func testAShortChatWithNoUsageReadJoinsIt() async {
         // Not connected: the usage read answers nil at once, so no compressions.
         let appState = makeAppState(contextUsed: 1_000)

@@ -896,6 +896,42 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.savedDashboardRegistry.dashboard(with: vps.id)?.isCombined ?? true)
     }
 
+    /// A kept dashboard's slow requests are listed in Last connection only
+    /// while its chat is the one open in place, and another kept
+    /// dashboard's never are (issue 3937).
+    func testAKeptDashboardListsItsSlowRequestsOnlyWhileItsChatIsOpenInPlace() async throws {
+        let appState = makeHarness(lifecycleOperations: switchLifecycleOperations(workCatalog: []) { _ in [] }) { _ in }.appState
+        let dashboards = (1...2).map {
+            SavedDashboard(id: UUID(), label: "D\($0)", normalizedURL: "https://127.0.0.\($0):1", combined: true)
+        }
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: nil, dashboards: dashboards)
+        addTeardownBlock { @MainActor in appState.dropAllKeptDashboardRuntimes() }
+        var kept: [HermesClient] = []
+        for (index, dashboard) in dashboards.enumerated() {
+            let client = try await openClient(dashboard.normalizedURL)
+            kept.append(client)
+            appState.keep(KeptDashboardRuntime(
+                client: client,
+                bridge: DashboardTicketBridge(baseURL: dashboard.normalizedURL, dashboardID: dashboard.id),
+                connection: client.connection,
+                keptAt: Date(timeIntervalSince1970: TimeInterval(index))
+            ), for: dashboard.id)
+        }
+        appState.beginConnectionTimeline("reconnect")
+        let slow = { Date().addingTimeInterval(-1.4) }
+        func steps() -> Int { appState.connectionTimeline?.events.filter { $0.label.hasPrefix("Request ") }.count ?? 0 }
+
+        appState.farChat = FarChatOwner(dashboardID: dashboards[0].id, profile: "default")
+        kept[0].onRequestAnswered?("session.context_breakdown", slow(), nil)
+        XCTAssertEqual(steps(), 1)
+        kept[1].onRequestAnswered?("session.context_breakdown", slow(), nil)
+        XCTAssertEqual(steps(), 1, "another kept dashboard's request isn't the chat on screen's")
+
+        appState.farChat = nil
+        kept[0].onRequestAnswered?("session.context_breakdown", slow(), nil)
+        XCTAssertEqual(steps(), 1, "once its chat left the screen, it lists none")
+    }
+
     /// A client connected over a socket that stays open.
     private func openClient(_ baseURL: String) async throws -> HermesClient {
         let transport = ClarifyFakeTransport()
@@ -5639,6 +5675,33 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.farChat?.dashboardID, mac.id)
         XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch for Do it's new chat")
         XCTAssertEqual(appState.composerPrefillText, doItCards[1].actionMessage)
+        appState.composerPrefillDraftKey = nil
+        // A marked card (its chat a messaging platform's, issue 3827) on a
+        // far Pulse whose plugin goes past chats: Do it starts a new chat
+        // there in its place, says where the card came from, and acted
+        // reports the new chat (issue 3918).
+        let farPluginBefore = kept.runtime.notifierPlugin.state
+        kept.runtime.notifierPlugin.state = .reported(version: "0.235.0", capabilities: [
+            PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
+            PulseClient.actedChatCapability, PulseClient.doItElsewhereCapability])
+        let markedJSON: [String: Any] = ["home_chat_id": "pulse-mac", "cards": [
+            ["id": 13, "kind": "followup", "level": "push", "news": "Renew the passport",
+             "chat_id": "imsg-far", "chat_title": "iMessage with Sam", "do_it_elsewhere": "gateway",
+             "profile": "atlas"] as [String: Any],
+        ]]
+        let marked = try XCTUnwrap(PulseFeedPage(json: markedJSON)?.cards.first)
+        let createdBefore = script.created.count
+        guard case .opened(let markedOpen) = await appState.doFarPulseCard(marked, for: mac.id) else {
+            return XCTFail("a marked card starts its new chat in place")
+        }
+        XCTAssertTrue(markedOpen.newChat, "acted reports the new chat in the card's own chat's place")
+        XCTAssertNil(markedOpen.chat)
+        XCTAssertEqual(script.created.count, createdBefore + 1, "made through Mac's kept connection")
+        XCTAssertEqual(appState.activeSessionId, "new-doit-\(createdBefore + 1)")
+        XCTAssertEqual(appState.farChat?.dashboardID, mac.id)
+        XCTAssertEqual(appState.composerPrefillText, marked.actionMessage + "\n\n" + marked.cameFromLine,
+                       "the reminder with where the card came from")
+        kept.runtime.notifierPlugin.state = farPluginBefore
         appState.composerPrefillDraftKey = nil
         appState.pulseShownDashboardID = nil
 

@@ -55,7 +55,9 @@ extension AppState {
         if CallSideChat.isLong(contextUsed: used, contextMax: runtime.contextMax, compressions: nil) { return true }
         let compressions: Int? = await withTaskGroup(of: Int?.self) { group in
             group.addTask { @MainActor [weak self] in
-                guard let self, case .loaded(let usage)? = await self.loadOpenChatUsage() else { return nil }
+                guard let self else { return nil }
+                let read = await (self.openChatUsageForTesting ?? self.loadOpenChatUsage)()
+                guard case .loaded(let usage)? = read else { return nil }
                 return usage.compressions
             }
             group.addTask {
@@ -79,7 +81,9 @@ extension AppState {
     func liveCallAttachment(from thread: VoiceThreadTarget?, source: PendingVoiceIntent.Source) async -> VoiceThreadTarget? {
         voiceBackgroundJobSupervisor.pendingSideChat = nil
         guard let thread, CallSideChat.applies(to: source), pendingScreenshot(forThread: thread) == nil,
-              await callWantsSideChat(thread), pendingScreenshot(forThread: thread) == nil else { return thread }
+              await callWantsSideChat(thread),
+              // Again after the usage read: a picture staged during it keeps the call too.
+              pendingScreenshot(forThread: thread) == nil else { return thread }
         voiceBackgroundJobSupervisor.pendingSideChat = thread
         return nil
     }

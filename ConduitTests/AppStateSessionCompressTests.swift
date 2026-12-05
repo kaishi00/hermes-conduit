@@ -1687,6 +1687,40 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.last?.content, "skill ran")
     }
 
+    /// A typed `/approvals <mode>` reads the profile's mode back so the
+    /// chip and the Model sheet take it; a bare `/approvals` (it only shows
+    /// the mode) and a failed `slash.exec` read nothing (issue 3850).
+    func testApprovalsWithAModeReadsTheModeBackAndOnlyThen() async throws {
+        final class Calls { var reads: [String] = []; var failsNext = false }
+        let calls = Calls()
+        var operations = ChatResumeLifecycleOperations(
+            executeSlash: { _, _, command in
+                if calls.failsNext { throw HermesError.timeout("slash.exec") }
+                return .object(["type": .string("exec"), "output": .string("Approval mode: \(command)")])
+            }
+        )
+        operations.readApprovalMode = { _, sessionID in
+            calls.reads.append(sessionID)
+            return "smart"
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let origin = session("approvals-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/approvals")
+        XCTAssertEqual(calls.reads, [], "a bare /approvals only shows the mode")
+
+        _ = await harness.appState.submitComposer(text: "/approvals smart")
+        XCTAssertEqual(calls.reads, [origin.id])
+        XCTAssertEqual(harness.appState.runtime.approvalsMode, "smart")
+
+        calls.failsNext = true
+        _ = await harness.appState.submitComposer(text: "/approvals off")
+        XCTAssertEqual(calls.reads, [origin.id], "a failed slash.exec reads nothing back")
+    }
+
     func testBareSkillCommandDispatchesWithEmptyArgument() async throws {
         let recorder = SlashCallRecorder()
         let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(

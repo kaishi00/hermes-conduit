@@ -170,7 +170,7 @@ class RetryTests(unittest.TestCase):
 class MainTests(unittest.TestCase):
     """What the report posts, with a fake GitHub."""
 
-    def report(self, run, jobs, open_issues, fail_create=False):
+    def report(self, run, jobs, open_issues, fail_create=False, fail_close=()):
         import json
         import os
         import tempfile
@@ -185,6 +185,8 @@ class MainTests(unittest.TestCase):
             if fail_create and path.endswith("/issues") and method == "POST":
                 open_issues.append(9)  # landed, but its answer was lost
                 raise mod.subprocess.CalledProcessError(1, ["gh"])
+            if method == "PATCH" and int(path.rsplit("/", 1)[1]) in fail_close:
+                raise mod.subprocess.CalledProcessError(1, ["gh"])
             return {"number": 9}
         with tempfile.TemporaryDirectory() as tmp:
             rj, jj = os.path.join(tmp, "run.json"), os.path.join(tmp, "jobs.json")
@@ -195,11 +197,20 @@ class MainTests(unittest.TestCase):
             with mock.patch.object(mod, "gh", fake_gh), mock.patch.object(mod, "last_passing_sha", lambda *a: ""), \
                     mock.patch.object(mod.time, "sleep"), mock.patch("builtins.print"), \
                     mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
-                self.assertEqual(0, mod.main(["--run-json", rj, "--jobs-json", jj]))
+                if fail_close:
+                    with self.assertRaises(RuntimeError):
+                        mod.main(["--run-json", rj, "--jobs-json", jj])
+                else:
+                    self.assertEqual(0, mod.main(["--run-json", rj, "--jobs-json", jj]))
         return posted
 
     def test_a_pass_closes_every_open_red_issue(self):
         posted = self.report(ci_run(conclusion="success"), SMOKE_PASSED, [3, 5])
+        closed = [path for method, path, _ in posted if method == "PATCH"]
+        self.assertEqual(["repos/o/r/issues/3", "repos/o/r/issues/5"], closed)
+
+    def test_one_issue_that_wont_close_leaves_the_rest_closed_and_fails(self):
+        posted = self.report(ci_run(conclusion="success"), SMOKE_PASSED, [3, 5], fail_close=(3,))
         closed = [path for method, path, _ in posted if method == "PATCH"]
         self.assertEqual(["repos/o/r/issues/3", "repos/o/r/issues/5"], closed)
 
