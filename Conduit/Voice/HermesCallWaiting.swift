@@ -325,11 +325,13 @@ struct HermesCallWaiting: Equatable {
                 && said.count <= labels[index].count + 4 && contains(said, labels[index])
         }
         // A label inside a longer one that was said ("Production" in
-        // "Production East, please") isn't picked too (issue 3975).
+        // "Production East, please") isn't picked too, unless it's said
+        // again on its own ("Production East and Production"; issue 3975).
         let contained = found.filter { index in
-            !found.contains { other in
+            let longer = found.filter { other in
                 labels[other].count > labels[index].count && contains(labels[other], labels[index])
-            }
+            }.map { labels[$0] }
+            return contains(masking(said, longer), labels[index])
         }
         if contained.count == 1 { return contained }
         if multiSelect, contained.count > 1 { return contained }
@@ -359,6 +361,17 @@ struct HermesCallWaiting: Equatable {
         text.lowercased()
             .split(whereSeparator: { !($0.isLetter || $0.isNumber) })
             .map(String.init)
+    }
+
+    /// The words with every occurrence of each part blanked out.
+    private static func masking(_ words: [String], _ parts: [[String]]) -> [String] {
+        var out = words
+        for part in parts where !part.isEmpty && part.count <= out.count {
+            for start in 0...(out.count - part.count) where Array(out[start..<(start + part.count)]) == part {
+                out.replaceSubrange(start..<(start + part.count), with: Array(repeating: "", count: part.count))
+            }
+        }
+        return out
     }
 
     private static func contains(_ words: [String], _ part: [String]) -> Bool {
