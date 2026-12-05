@@ -1364,6 +1364,7 @@ struct V2PulsePage: View {
                     sourceLink(card)
                     whyNote(card)
                     inProgressLabel(card)
+                    if !card.isCleared { likeLastTimeLabel(card, untold: untoldCards.contains(card.id)) }
                     if card.isCleared {
                         HStack(spacing: 8) {
                             clearedLabel(card)
@@ -1692,6 +1693,20 @@ struct V2PulsePage: View {
         .buttonStyle(.borderless)
     }
 
+    /// Do it goes where it last got a card like this done (notifier 0.235.0):
+    /// the line saying so, when that isn't where it would go anyway and the
+    /// card shows Do it.
+    @ViewBuilder private func likeLastTimeLabel(_ card: PulseCard, untold: Bool) -> some View {
+        if case .hidden = shownButtons(card, untold: untold).doIt {
+            EmptyView()
+        } else if let line = appState.readingPulseRuntime({ appState.pulseDoItLikeLastTime(card) }) {
+            Label(line, systemImage: "arrow.uturn.right")
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// Do it and Done on the left, the thumbs on the right; for a cleared
     /// card, what happened to it and Undo. A suggestion has its own.
     @ViewBuilder private func actionRow(_ card: PulseCard) -> some View {
@@ -1706,6 +1721,7 @@ struct V2PulsePage: View {
         } else {
             let untold = untoldCards.contains(card.id)
             VStack(alignment: .leading, spacing: 8) {
+                likeLastTimeLabel(card, untold: untold)
                 // Do it opened the chat but Pulse wasn't told to check it:
                 // the note asks for Done, so Done stays.
                 if untold {
