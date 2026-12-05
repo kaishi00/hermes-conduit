@@ -14,7 +14,6 @@
 import AppIntents
 import Foundation
 
-@available(iOS 16.0, *)
 struct NewChatIntent: AppIntent {
     static let title: LocalizedStringResource = "New Chat"
     static let description = IntentDescription("Open Conduit on a new chat, ready to type.")

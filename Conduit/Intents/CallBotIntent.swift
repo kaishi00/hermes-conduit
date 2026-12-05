@@ -17,7 +17,6 @@
 import AppIntents
 import Foundation
 
-@available(iOS 16.0, *)
 struct CallBotIntent: AppIntent {
     static let title: LocalizedStringResource = "Call a Bot"
     static let description = IntentDescription("Call a bot like a phone call, even from the lock screen.")

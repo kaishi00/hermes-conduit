@@ -23,7 +23,6 @@ import CoreSpotlight
 import Foundation
 import os
 
-@available(iOS 16.0, *)
 struct ConduitChatEntity: AppEntity, Identifiable, Hashable {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Hermes chat")
     static let defaultQuery = ConduitChatEntityQuery()
@@ -53,7 +52,6 @@ extension ConduitChatEntity: IndexedEntity {}
 enum ConduitChatCatalog {
     /// Every chat, the workspace in use first, each workspace in the
     /// snapshot's order (the last chat, then pinned, then recent).
-    @available(iOS 16.0, *)
     static func entities(in snapshot: WidgetSnapshot?) -> [ConduitChatEntity] {
         guard let snapshot else { return [] }
         return snapshot.workspaces.flatMap { workspace in
@@ -67,7 +65,6 @@ enum ConduitChatCatalog {
     /// The chat a saved id names. One the snapshot no longer lists is still
     /// returned, untitled, so a saved shortcut keeps its pick; opening or
     /// sending to it then says whether the chat is still there.
-    @available(iOS 16.0, *)
     static func entity(id: String, in snapshot: WidgetSnapshot?) -> ConduitChatEntity? {
         guard let identity = WidgetEntityIdentifier.decodeConversation(id) else { return nil }
         if let listed = entities(in: snapshot).first(where: { $0.id == id }) { return listed }
@@ -75,7 +72,6 @@ enum ConduitChatCatalog {
     }
 
     /// Chats whose title holds every word of `text`, in any case or accent.
-    @available(iOS 16.0, *)
     static func matching(_ text: String, in snapshot: WidgetSnapshot?) -> [ConduitChatEntity] {
         let words = text.split(whereSeparator: \.isWhitespace).map { String($0) }
         guard !words.isEmpty else { return [] }
@@ -86,7 +82,6 @@ enum ConduitChatCatalog {
     }
 }
 
-@available(iOS 16.0, *)
 struct ConduitChatEntityQuery: EntityStringQuery {
     private let snapshotReader: @Sendable () -> WidgetSnapshot?
 
@@ -113,7 +108,6 @@ struct ConduitChatEntityQuery: EntityStringQuery {
 }
 
 /// Opens a chat in Conduit: from Spotlight, Siri, or a shortcut.
-@available(iOS 16.0, *)
 struct OpenConduitChatIntent: OpenIntent {
     static let title: LocalizedStringResource = "Open Chat"
     static let description = IntentDescription("Open a Hermes chat in Conduit.")

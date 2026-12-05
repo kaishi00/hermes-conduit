@@ -15,7 +15,6 @@
 import AppIntents
 import Foundation
 
-@available(iOS 16.0, *)
 struct HermesFocusFilter: SetFocusFilterIntent {
     static let title: LocalizedStringResource = "Tell Hermes"
     static let description: IntentDescription? = IntentDescription(

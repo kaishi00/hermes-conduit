@@ -6,7 +6,6 @@
 import AppIntents
 import Foundation
 
-@available(iOS 16.0, *)
 struct ConduitProfileEntity: AppEntity, Identifiable {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Conduit profile")
     static let defaultQuery = ConduitProfileEntityQuery()
@@ -43,7 +42,6 @@ struct ConduitProfileEntity: AppEntity, Identifiable {
     static let farNameKey = "name"
 }
 
-@available(iOS 16.0, *)
 struct ConduitProfileEntityQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [ConduitProfileEntity] {
         (Self.localProfiles() + Self.combinedProfiles()).filter { identifiers.contains($0.id) }
@@ -82,7 +80,6 @@ struct ConduitProfileEntityQuery: EntityQuery {
 
 /// The dashboard in use's profiles only: Send to Hermes sends on the
 /// dashboard in use, so another combined dashboard's isn't offered there.
-@available(iOS 16.0, *)
 struct ConduitLocalProfileOptions: DynamicOptionsProvider {
     func results() async throws -> [ConduitProfileEntity] { ConduitProfileEntityQuery.localProfiles() }
 }
@@ -93,7 +90,6 @@ struct ConduitLocalProfileOptions: DynamicOptionsProvider {
 ///
 /// Foreground-first: `perform()` only records the request. It never opens the
 /// microphone or a full voice conversation inside the App Intent context.
-@available(iOS 16.0, *)
 struct StartVoiceConversationIntent: AppIntent {
     static let title: LocalizedStringResource = "Talk to Conduit"
     static let description = IntentDescription("Open Conduit and start a voice conversation.")
@@ -136,7 +132,6 @@ struct StartVoiceConversationIntent: AppIntent {
     }
 }
 
-@available(iOS 16.0, *)
 struct ConduitVoiceShortcuts: AppShortcutsProvider {
     static let shortcutTileColor: ShortcutTileColor = .blue
 

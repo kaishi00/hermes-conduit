@@ -488,7 +488,6 @@ struct ShortcutSender {
 }
 
 /// Background-only: the text goes to Hermes without Conduit opening.
-@available(iOS 16.0, *)
 struct SendToHermesIntent: AppIntent {
     static let title: LocalizedStringResource = "Send to Hermes"
     static let description = IntentDescription(

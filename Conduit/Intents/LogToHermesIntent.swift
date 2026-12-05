@@ -34,7 +34,6 @@ enum ShortcutEventKindEntity: String, AppEnum {
 }
 
 /// Background-only: the event goes to the host without Conduit opening.
-@available(iOS 16.0, *)
 struct LogToHermesIntent: AppIntent {
     static let title: LocalizedStringResource = "Log to Hermes"
     static let description = IntentDescription(
