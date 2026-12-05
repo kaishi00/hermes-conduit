@@ -559,20 +559,40 @@ struct V2ProjectPage: View {
 
     // MARK: - Actions
 
+    /// Whether a reload reads the other profiles now: forced reads always do,
+    /// as do reads while another profile is the active one (its catalog change
+    /// or a return from chatting in it belongs to `otherProfiles`, not
+    /// `pageProfile`, issue 3910). Otherwise the other profiles are read at
+    /// most every 20 s, as All's poll does.
+    static func shouldReadOtherProfiles(
+        force: Bool,
+        pageProfile: String,
+        activeProfile: String,
+        lastReadAt: Date?,
+        now: Date = Date(),
+        interval: TimeInterval = 20
+    ) -> Bool {
+        if force || !AppState.profilesMatch(pageProfile, activeProfile) { return true }
+        guard let lastReadAt else { return true }
+        return now.timeIntervalSince(lastReadAt) >= interval || now < lastReadAt
+    }
+
     /// A page opened from the saved Chats list before Hermes answered says
     /// it's loading until Hermes is connected, then loads. The other
     /// profiles are read again at most every 20 s, as All's poll does,
-    /// unless asked (a pull, Try Again, a reconnect).
+    /// unless asked (a pull, Try Again, a reconnect) or while another profile
+    /// is the active one (issue 3910).
     private func reload(force: Bool = false) async {
         guard appState.isConnected else { return }
         reloadGeneration &+= 1
         let generation = reloadGeneration
-        // A forced read a newer one supersedes is still owed: the next
-        // read takes the other profiles too.
-        if force { otherProfilesReadAt = nil }
-        isLoading = true
         let pageProfile = owner ?? appState.activeProfile
         owner = pageProfile
+        // A forced read or an active-profile read a newer one supersedes is
+        // still owed: the next read takes the other profiles too.
+        let activeIsOther = !AppState.profilesMatch(pageProfile, appState.activeProfile)
+        if force || activeIsOther { otherProfilesReadAt = nil }
+        isLoading = true
         let loaded = await appState.loadProjectSessions(project, inProfile: pageProfile)
         guard !Task.isCancelled, generation == reloadGeneration else { return }
         if let loaded { detail = loaded }
@@ -586,7 +606,12 @@ struct V2ProjectPage: View {
             otherProfiles = nil
             return
         }
-        if !force, let readAt = otherProfilesReadAt, Date().timeIntervalSince(readAt) < 20 { return }
+        guard Self.shouldReadOtherProfiles(
+            force: force,
+            pageProfile: pageProfile,
+            activeProfile: appState.activeProfile,
+            lastReadAt: otherProfilesReadAt
+        ) else { return }
         let read = await appState.loadProject(project, inProfiles: others, known: otherProfiles?.matches ?? [:])
         guard !Task.isCancelled, generation == reloadGeneration, var read else { return }
         // A profile whose read failed keeps what the page showed of it.
@@ -605,6 +630,12 @@ struct V2ProjectPage: View {
     }
 
     private func startNewConversation(in profile: String) {
+        if !AppState.profilesMatch(profile, pageProfile) {
+            // Returning after creating a chat in another profile must read
+            // that profile's lanes right away instead of waiting out the 20 s
+            // poll window (issue 3910).
+            otherProfilesReadAt = nil
+        }
         if startsPlainChat {
             Haptics.medium()
             appState.startNewChat(inProfile: profile)

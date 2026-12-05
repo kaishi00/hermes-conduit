@@ -2395,13 +2395,15 @@ final class HermesClientTests: XCTestCase {
     }
 
     func testCreateParamsFollowTheServer() {
-        let picks: [String: Any] = ["model": "m", "reasoning_effort": "high", "fast": true, "profile": "p"]
+        let picks: [String: Any] = ["model": "m", "reasoning_effort": "high", "fast": true, "profile": "p", "cwd": "/repo/app", "cwd_explicit": true]
 
         let authority = HermesClient.createParams(picks, authority: true)
         XCTAssertEqual(authority["source"] as? String, "gui")
         XCTAssertEqual(authority["reasoning"] as? String, "high")
         XCTAssertEqual(authority["service_tier"] as? String, "fast")
         XCTAssertEqual(authority["profile"] as? String, "p")
+        XCTAssertEqual(authority["cwd"] as? String, "/repo/app")
+        XCTAssertEqual(authority["cwd_explicit"] as? Bool, true)
         XCTAssertNil(authority["cols"])
         XCTAssertNil(authority["reasoning_effort"])
         XCTAssertNil(authority["fast"])
@@ -2411,7 +2413,96 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(dashboard["cols"] as? Int, 96)
         XCTAssertEqual(dashboard["reasoning_effort"] as? String, "high")
         XCTAssertEqual(dashboard["fast"] as? Bool, true)
+        XCTAssertEqual(dashboard["cwd"] as? String, "/repo/app")
+        XCTAssertEqual(dashboard["cwd_explicit"] as? Bool, true)
         XCTAssertNil(dashboard["service_tier"])
+    }
+
+    func testCreateSessionWithCwdMarksCwdExplicitAndDropsItWhenTheGatewayRefusesTheKey() async throws {
+        // Creating a chat inside a project must send `cwd_explicit: true` so
+        // Hermes doesn't override the project folder with a named profile's
+        // `terminal.cwd` or drop a remote/container folder (issue 3910). A
+        // gateway predating `cwd_explicit` refuses the unknown key with 4000
+        // before running anything: the create is resent once without it, and
+        // later creates on the same socket leave it out.
+        let transport = FakeTransport()
+        let socket = FakeSocket()
+        transport.nextSocket = { socket }
+        let client = makeClient(transport: transport)
+        let connectTask = Task { try? await client.connect() }
+        transport.open(socket)
+        try await awaitCompletion(of: connectTask, "connect() to complete")
+
+        func nextRequest(_ phase: String, after send: () -> Void) async throws -> [String: Any] {
+            let sent = Gate()
+            socket.onSend = { sent.signal() }
+            send()
+            try await sent.wait(phase)
+            return try XCTUnwrap(
+                JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)) as? [String: Any]
+            )
+        }
+        func deliver(_ payload: [String: Any]) throws {
+            socket.deliver(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: payload), encoding: .utf8)))
+        }
+
+        // Plain create (no cwd) sends neither `cwd` nor `cwd_explicit`.
+        var createTask: Task<(sessionId: String, storedSessionId: String?, profile: String?), Error>?
+        let plain = try await nextRequest("plain session.create") {
+            createTask = Task { try await client.createSession() }
+        }
+        let plainParams = try XCTUnwrap(plain["params"] as? [String: Any])
+        XCTAssertNil(plainParams["cwd"])
+        XCTAssertNil(plainParams["cwd_explicit"])
+        try deliver([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(plain["id"] as? Int),
+            "result": ["session_id": "rt-plain", "stored_session_id": "st-plain"]
+        ])
+        _ = try await awaitResult(of: try XCTUnwrap(createTask), "the plain session.create response")
+
+        // Project create sends `cwd` and `cwd_explicit: true`.
+        let first = try await nextRequest("project session.create") {
+            createTask = Task { try await client.createSession(cwd: "/repo/app") }
+        }
+        var params = try XCTUnwrap(first["params"] as? [String: Any])
+        XCTAssertEqual(params["cwd"] as? String, "/repo/app")
+        XCTAssertEqual(params["cwd_explicit"] as? Bool, true)
+
+        // Older gateway refuses `cwd_explicit` with 4000: resend once without it.
+        let firstID = try XCTUnwrap(first["id"] as? Int)
+        let retry = try await nextRequest("the resend without cwd_explicit") {
+            try? deliver([
+                "jsonrpc": "2.0", "id": firstID,
+                "error": [
+                    "code": 4000,
+                    "message": "invalid params for session.create: cwd_explicit: Extra inputs are not permitted"
+                ]
+            ])
+        }
+        params = try XCTUnwrap(retry["params"] as? [String: Any])
+        XCTAssertEqual(params["cwd"] as? String, "/repo/app")
+        XCTAssertNil(params["cwd_explicit"])
+        try deliver([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(retry["id"] as? Int),
+            "result": ["session_id": "rt-1", "stored_session_id": "st-1"]
+        ])
+        let created = try await awaitResult(of: try XCTUnwrap(createTask), "the resent session.create response")
+        XCTAssertEqual(created.sessionId, "rt-1")
+        XCTAssertEqual(created.storedSessionId, "st-1")
+
+        // Later project creates on the same socket skip `cwd_explicit` at once.
+        let later = try await nextRequest("a later project session.create") {
+            createTask = Task { try await client.createSession(cwd: "/repo/other") }
+        }
+        params = try XCTUnwrap(later["params"] as? [String: Any])
+        XCTAssertEqual(params["cwd"] as? String, "/repo/other")
+        XCTAssertNil(params["cwd_explicit"])
+        try deliver([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(later["id"] as? Int),
+            "result": ["session_id": "rt-2", "stored_session_id": "st-2"]
+        ])
+        _ = try await awaitResult(of: try XCTUnwrap(createTask), "the later session.create response")
+        client.disconnect()
     }
 
     func testStaleGenerationReadsTheSessionAgainAndSteersOnceMore() async throws {

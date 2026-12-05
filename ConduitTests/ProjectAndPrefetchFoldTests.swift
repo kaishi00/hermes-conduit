@@ -69,4 +69,55 @@ final class ProjectAndPrefetchFoldTests: XCTestCase {
         XCTAssertFalse(fits(dashboard: UUID()))
         XCTAssertFalse(fits(after: WorkspaceExplorer.prefetchedTextLifetime))
     }
+
+    func testProjectPageReadsOtherProfilesImmediatelyWhenActiveProfileIsAnother() {
+        let readAt = Date(timeIntervalSince1970: 1_000)
+        // Same profile stays throttled inside the 20 s window unless forced.
+        XCTAssertFalse(V2ProjectPage.shouldReadOtherProfiles(
+            force: false, pageProfile: "default", activeProfile: "default",
+            lastReadAt: readAt, now: readAt.addingTimeInterval(5)
+        ))
+        XCTAssertTrue(V2ProjectPage.shouldReadOtherProfiles(
+            force: false, pageProfile: "default", activeProfile: "default",
+            lastReadAt: readAt, now: readAt.addingTimeInterval(20)
+        ))
+        XCTAssertTrue(V2ProjectPage.shouldReadOtherProfiles(
+            force: true, pageProfile: "default", activeProfile: "default",
+            lastReadAt: readAt, now: readAt.addingTimeInterval(1)
+        ))
+        XCTAssertTrue(V2ProjectPage.shouldReadOtherProfiles(
+            force: false, pageProfile: "default", activeProfile: "default",
+            lastReadAt: nil, now: readAt
+        ))
+        // After creating or chatting in another profile on the project page,
+        // activeProfile is one of the other profiles: never wait out the 20 s
+        // window to refresh its lanes (issue 3910).
+        XCTAssertTrue(V2ProjectPage.shouldReadOtherProfiles(
+            force: false, pageProfile: "default", activeProfile: "atlas",
+            lastReadAt: readAt, now: readAt.addingTimeInterval(1)
+        ))
+    }
+
+    func testNewChatButtonTargetsListedProfileOnProjectPage() {
+        let otherOwned = ProjectSummary(
+            id: "p_1", title: "App", primaryPath: "/repo/app", icon: nil, colorHex: nil,
+            isHome: false, sessionCount: 2, previewSessions: [], listedProfile: "atlas"
+        )
+        let activeOwned = ProjectSummary(
+            id: "p_2", title: "Local", primaryPath: "/repo/local", icon: nil, colorHex: nil,
+            isHome: false, sessionCount: 1, previewSessions: [], listedProfile: nil
+        )
+        XCTAssertEqual(
+            V2NewChatButton.targetProfile(for: .project(otherOwned), activeProfile: "default"),
+            "atlas"
+        )
+        XCTAssertEqual(
+            V2NewChatButton.targetProfile(for: .project(activeOwned), activeProfile: "default"),
+            "default"
+        )
+        XCTAssertEqual(
+            V2NewChatButton.targetProfile(for: .home, activeProfile: "default"),
+            "default"
+        )
+    }
 }
