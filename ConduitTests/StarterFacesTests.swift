@@ -124,5 +124,11 @@ extension BotModeTests {
         let corner = CGPoint(x: 2, y: 2)
         XCTAssertFalse(BotFaceShape(style: .circle).path(in: rect).contains(corner))
         XCTAssertTrue(BotFaceShape(style: .squircle).path(in: rect).contains(CGPoint(x: 5, y: 5)))
+        // A ring 4 pt outside a 44 pt face stays 4 pt away all round: the
+        // frame grows by the inset, and so does the corner, not by the ratio.
+        let face = CGRect(x: 0, y: 0, width: 44, height: 44)
+        XCTAssertEqual(BotFaceShape(style: .squircle).inset(by: -4).path(in: face).boundingRect.width, 52, accuracy: 0.01)
+        let ringRadius = BotFaceStyle.squircle.cornerRadius(side: 44) + 4
+        XCTAssertEqual(ringRadius, BotFaceStyle.squircle.concentricRadius(side: 44, padding: 4), accuracy: 0.001)
     }
 }

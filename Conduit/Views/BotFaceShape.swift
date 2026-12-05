@@ -90,9 +90,12 @@ struct BotFaceShape: InsettableShape {
         self.style = style
     }
 
+    /// The corner follows the frame's and moves with the inset, so a ring
+    /// drawn in or around the face stays concentric with it.
     func path(in rect: CGRect) -> Path {
         let inner = rect.insetBy(dx: insetAmount, dy: insetAmount)
-        return RoundedRectangle(cornerRadius: style.cornerRadius(side: min(inner.width, inner.height)), style: style.cornerStyle)
+        let radius = max(0, style.cornerRadius(side: min(rect.width, rect.height)) - insetAmount)
+        return RoundedRectangle(cornerRadius: radius, style: style.cornerStyle)
             .path(in: inner)
     }
 
