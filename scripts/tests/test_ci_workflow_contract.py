@@ -626,6 +626,94 @@ class WorkflowContractTests(unittest.TestCase):
             body.append(line)
         return textwrap.dedent("\n".join(body))
 
+    def _step_script(self, name):
+        step = _step_text(self._job_text("plan"), name)
+        lines = step.splitlines()
+        run = next(i for i, l in enumerate(lines) if l.strip() == "run: |")
+        indent = len(lines[run]) - len(lines[run].lstrip())
+        body = []
+        for line in lines[run + 1:]:
+            if line.strip() and len(line) - len(line.lstrip()) <= indent:
+                break
+            body.append(line)
+        return textwrap.dedent("\n".join(body))
+
+    def test_test_since_reads_back_to_the_last_passing_scheduled_run(self):
+        """A scheduled run tests every merge since the newest scheduled or
+        dispatched run that passed (asked per event, a failed one never the
+        baseline), skips when nothing merged since, and without such a run
+        reads the last 3 hours; a PR or push reads HEAD^1 and tests nothing
+        (Eric, 2026-12-05)."""
+        for tool in ("git", "jq"):
+            if not shutil.which(tool):
+                self.skipTest(tool + " not installed")
+        script = self._step_script("Test since")
+
+        def run(event, runs):
+            """runs: event -> list of (conclusion, created_at, sha key)."""
+            with tempfile.TemporaryDirectory() as tmp:
+                def git(*args):
+                    return subprocess.run(["git", "-C", tmp, *args], check=True,
+                                          capture_output=True, text=True).stdout.strip()
+                git("init", "-q")
+                shas = {}
+                for name in ("old", "mid", "head"):
+                    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                        "--allow-empty", "-m", name)
+                    shas[name] = git("rev-parse", "HEAD")
+                bindir = os.path.join(tmp, ".bin")
+                os.makedirs(bindir)
+                for ev, items in runs.items():
+                    with open(os.path.join(tmp, f".runs-{ev}.json"), "w") as f:
+                        json.dump({"workflow_runs": [
+                            {"conclusion": c, "created_at": t, "head_sha": shas.get(k, k)}
+                            for c, t, k in items]}, f)
+                with open(os.path.join(bindir, "gh"), "w") as f:
+                    f.write(textwrap.dedent(f"""\
+                        #!/usr/bin/env bash
+                        ev=''; q=''
+                        while [ $# -gt 0 ]; do
+                          case "$1" in
+                            -f) case "$2" in event=*) ev=${{2#event=}};; esac; shift;;
+                            --jq) q=$2; shift;;
+                          esac
+                          shift
+                        done
+                        file={tmp}/.runs-$ev.json
+                        [ -f "$file" ] || file=/dev/null
+                        [ -s "$file" ] && jq -r "$q" "$file"
+                        exit 0
+                        """))
+                os.chmod(os.path.join(bindir, "gh"), 0o755)
+                out = os.path.join(tmp, ".out")
+                env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"],
+                           EVENT=event, GH_TOKEN="x", REF_NAME="main",
+                           GITHUB_REPOSITORY="o/r", GITHUB_OUTPUT=out,
+                           GITHUB_STEP_SUMMARY=os.path.join(tmp, ".summary"))
+                proc = subprocess.run(["bash", "-c", script], cwd=tmp, env=env,
+                                      capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                with open(out) as f:
+                    got = dict(line.split("=", 1) for line in f.read().splitlines())
+                return got, shas
+
+        got, _ = run("pull_request", {})
+        self.assertEqual((got["tests"], got["since"], got["fresh"]), ("false", "HEAD^1", "true"))
+        # The newer of the two events' passing runs; a newer failed one is ignored.
+        got, shas = run("schedule", {
+            "schedule": [("failure", "2026-12-05T09:00:00Z", "mid"), ("success", "2026-12-05T03:00:00Z", "old")],
+            "workflow_dispatch": [("success", "2026-12-05T01:00:00Z", "mid")]})
+        self.assertEqual((got["tests"], got["since"], got["fresh"]), ("true", shas["old"], "true"))
+        # Nothing merged since the last passing scheduled run: skip.
+        got, _ = run("schedule", {"schedule": [("success", "2026-12-05T03:00:00Z", "head")]})
+        self.assertEqual(got["fresh"], "false")
+        # A dispatched run on an unchanged head still tests.
+        got, _ = run("workflow_dispatch", {"schedule": [("success", "2026-12-05T03:00:00Z", "head")]})
+        self.assertEqual(got["fresh"], "true")
+        # No passing run in reach: the last 3 hours (all three commits are newer: HEAD^1).
+        got, _ = run("schedule", {})
+        self.assertEqual((got["tests"], got["since"], got["fresh"]), ("true", "HEAD^1", "true"))
+
     def test_a_one_commit_push_of_docs_skips_smoke(self):
         """A push runs the step against the branch's tip before it: one commit
         of only docs and config skips the macOS job, and anything else (code,
@@ -1555,9 +1643,10 @@ class SmokeSelectionTests(unittest.TestCase):
         self.assertEqual(summary.returncode, 0, summary.stderr)
         self.assertIn("Hosted CI selection", summary.stdout)
         self.assertIn("nightly workflow", summary.stdout)
-        # A PR runs no UI smoke, so the summary never says it did.
-        self.assertIn("pinned UI tests (pushes only)", summary.stdout)
-        self.assertIn("UI (pushes only): ", summary.stdout)
+        # A PR or push runs no smoke test, so the summary never says it did.
+        self.assertIn("pinned UI tests (scheduled runs only)", summary.stdout)
+        self.assertIn("UI (scheduled runs only): ", summary.stdout)
+        self.assertIn("A PR or push run builds only", summary.stdout)
 
     def _changed_selection(self, changed, mutate=None):
         """Run `smoke --changed-files` on the shipped (or mutated) suite and
