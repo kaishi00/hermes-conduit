@@ -17,7 +17,7 @@ per account, waiting for a runner had become the main cost.
 | Workflow | When | What runs | Gates a merge? |
 |---|---|---|---|
 | `.github/workflows/ci.yml` | every PR and every push to `main`, `linked-rooms` or `all-live` (each of those branches runs its own copy) | the Linux validation and CI-tooling self-test, and **one macOS job** (`Smoke`, left out of a docs-only PR or one-commit docs-only push) that builds the app and its test targets once, with no simulator and no tests ([Tests every 3 hours](#tests-every-3-hours)) | yes, through the single `CI Gate` check |
-| `.github/workflows/ci.yml`, scheduled | every 3 hours on `main`, dispatched by a timer on the Hermes host at :11 past 00, 03, ... UTC ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron (:41) as a backup, either skipped when the run on `main` before it tested the same head (passed or failed), and on demand (Actions > CI > Run workflow, any branch) | the same build, then on a booted simulator the pinned unit smoke tests, the unit classes the merges since that run touched, and the pinned UI smoke tests | no; whoever merged a break fixes `main` forward |
+| `.github/workflows/ci.yml`, scheduled | every 3 hours on `main`, dispatched by a timer on the Hermes host at :11 past 00, 03, ... UTC ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron (:41) as a backup, either skipped when the run on `main` before it tested the same head (passed, failed or hit its timeout), and on demand (Actions > CI > Run workflow, any branch) | the same build, then on a booted simulator the pinned unit smoke tests, the unit classes the merges since that run touched, and the pinned UI smoke tests | no; whoever merged a break fixes `main` forward |
 | `.github/workflows/nightly.yml` | nightly on `main` at 3:17 AM ET, dispatched by a timer on the Hermes host ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron as a backup that skips when that run happened, and on demand (Actions > Nightly > Run workflow) | **every unit class** except the timing families in `unit_shards` balanced jobs, the timing/performance/dormancy families repeated 3 times, and the **complete UI suite** in `nightly_ui_shards` jobs, no job retrying its own tests (`nightly-rerun.yml` reruns only a nightly run's jobs that never got a runner; an invocation whose simulator runtime was lost before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) | no; a failed nightly run opens a `nightly-red` issue (`ci-red-issues.yml`) and emails the owner |
 | `.github/workflows/ci-red-issues.yml` | each scheduled or dispatched CI or Nightly run on `main` that completes | `scripts/ci-red-issue.py`: a failed scheduled smoke run (its Smoke job ran and failed or hit its timeout, which GitHub reports as cancelled) or nightly run (not one lost only to unacquired jobs before its third attempt) opens a `smoke-red` or `nightly-red` issue naming the run, its failed jobs and the merges since the last pass, or comments on the open one; a passing run closes it | no |
 | `.github/workflows/nightly-rerun.yml` | a nightly Nightly run that failed: the cron's or the timer's "Nightly (overnight)" (never another dispatched one, so a release candidate's run keeps its result) | reruns the run's failed jobs when every one of them was cancelled without ever getting a runner (macOS capacity), at most twice; a run with a job that ran and failed is left alone | no |
@@ -392,7 +392,7 @@ cancels a waiting push's run when a newer push arrives, so main has at most
 one run going and one waiting. A docs-only push after a cancelled one builds
 anyway (see CI Gate), so a merge whose run was cancelled is always built by the
 next run. Since #3956 neither a PR nor a push runs tests: the scheduled run reads every
-merge since the last scheduled run that passed, so a cancelled push's merge is
+merge since the last scheduled or dispatched run that passed, so a cancelled push's merge is
 still read; its changed classes run there as they fit the 480 s budget and the
 class cap, and the rest wait for the nightly run. Branch protection does not require PRs to be up
 to date with main, and main's run is what catches two PRs that are green alone
@@ -563,8 +563,9 @@ Every
 `test-without-building` invocation has a fixed hosted cost (40-100 s before
 its first test, measured 2026-10-15), and the merge gate's job is a fast
 verdict on a shared, queue-limited runner pool. The pinned unit tests are one
-invocation. Growing the set adds wall clock to every PR without adding
-coverage the nightly run lacks: it is the exhaustive authority, and the smoke
+invocation. Since #3956 the set runs only in the scheduled run, so growing it
+adds that run's test time (and a PR's compile of each newly pinned class's
+files) without adding coverage the nightly run lacks: it is the exhaustive authority, and the smoke
 job only has to answer "does it build, and is anything obviously broken?".
 (The CI v3 numbers behind the original sizing, from 2026-09-23: the whole
 137-class unit suite was 13.9 minutes of *test* time on a hosted runner, while

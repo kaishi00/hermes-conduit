@@ -716,6 +716,19 @@ class RawDisplayParameterTests(unittest.TestCase):
         self.assertEqual(self.literals('continueButton("Hi \\(name)") { go() }'),
                          [("continueButton", "_", "Hi %@")])
 
+    def test_raw_and_multiline_literals_are_reported(self):
+        self.assertEqual(self.literals('ConduitSettingsSection(title: #"Say "hi""#, symbol: "x") {}'),
+                         [("ConduitSettingsSection", "title", 'Say "hi"')])
+        self.assertEqual(self.literals('continueButton(#"Hi \\#(name)"#) { go() }'),
+                         [("continueButton", "_", "Hi %@")])
+        self.assertEqual(self.literals(
+            'SettingsMetricRow(label: l, value: on ? """\n    Two\n    lines\n    """ : "Off")'),
+            [("SettingsMetricRow", "value", "Two\nlines"), ("SettingsMetricRow", "value", "Off")])
+
+    def test_a_model_quick_pick_grid_title_is_reported(self):
+        self.assertEqual(self.literals('ModelQuickPickGrid(title: "Pinned and recent", items: items)'),
+                         [("ModelQuickPickGrid", "title", "Pinned and recent")])
+
     def test_ternary_branches_fallbacks_and_arrays_are_reported(self):
         self.assertEqual(self.literals(
             'SettingsMetricRow(label: AppLocalization.string("Status"), value: on ? "Connected" : "Disconnected")'),
@@ -758,6 +771,7 @@ class RawDisplayParameterTests(unittest.TestCase):
             'private func continueButton(_ label: String, action: @escaping () -> Void) -> some View {}',
             'notificationToggle(AppLocalization.string("Replies"), detail: AppLocalization.string("When Hermes answers."), keyPath: \\.replies)',
             'SettingsMetricRow(label: AppLocalization.string("Status"), value: "\\(count)")',
+            'ModelQuickPickGrid(title: AppLocalization.string("Pinned and recent", table: .settings), items: items)',
         ):
             self.assertEqual(self.literals(source), [], source)
 

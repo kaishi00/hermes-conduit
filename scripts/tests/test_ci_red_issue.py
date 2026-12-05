@@ -118,21 +118,45 @@ class TimeoutTests(unittest.TestCase):
         self.assertIsNone(mod.outcome(ci_run(conclusion="cancelled"), unacquired))
 
 
+    def test_unreadable_annotations_leave_the_job_cancelled(self):
+        def fetch(args):
+            raise mod.subprocess.CalledProcessError(1, ["gh"])
+        jobs = [{"name": "Smoke", "id": 5, "conclusion": "cancelled", "runner_id": 7, "steps": [{}]}]
+        with mock.patch("builtins.print") as printed:
+            mod.mark_timeouts("o/r", jobs, fetch)
+        self.assertEqual("cancelled", jobs[0]["conclusion"])
+        self.assertIsNone(mod.outcome(ci_run(conclusion="cancelled"), jobs))
+        self.assertIn("Couldn't read", printed.call_args[0][0])
+
+
 class RetryTests(unittest.TestCase):
-    def test_a_github_call_is_tried_three_times_with_the_payload_each_time(self):
+    def test_a_github_read_is_tried_three_times(self):
         calls = []
 
         def fake_run(cmd, input=None, **kw):
-            calls.append(input)
+            calls.append(cmd)
             if len(calls) < 3:
                 raise mod.subprocess.CalledProcessError(1, cmd, stderr="502")
-            return mod.subprocess.CompletedProcess(cmd, 0, stdout='{"number": 4}')
+            return mod.subprocess.CompletedProcess(cmd, 0, stdout='[{"number": 4}]')
         with mock.patch.object(mod.subprocess, "run", fake_run), \
                 mock.patch.object(mod.time, "sleep") as sleep:
-            self.assertEqual({"number": 4}, mod.gh(["repos/o/r/issues"], {"title": "t"}))
+            self.assertEqual([{"number": 4}], mod.gh(["-X", "GET", "repos/o/r/issues"]))
         self.assertEqual(3, len(calls))
-        self.assertTrue(all('"title"' in c for c in calls))
         self.assertEqual([mock.call(10), mock.call(20)], sleep.call_args_list)
+
+    def test_a_write_is_sent_once(self):
+        """A POST GitHub applied whose answer was lost would be made twice."""
+        for args in (["repos/o/r/issues"], ["-X", "POST", "repos/o/r/issues/1/comments"]):
+            calls = []
+
+            def fake_run(cmd, input=None, **kw):
+                calls.append(input)
+                raise mod.subprocess.CalledProcessError(1, cmd, stderr="502")
+            with mock.patch.object(mod.subprocess, "run", fake_run), \
+                    mock.patch.object(mod.time, "sleep"), mock.patch.object(mod.sys, "stderr"):
+                with self.assertRaises(mod.subprocess.CalledProcessError):
+                    mod.gh(args, {"title": "t"})
+            self.assertEqual(1, len(calls))
 
     def test_the_last_failure_is_raised(self):
         def fake_run(cmd, input=None, **kw):
@@ -141,6 +165,48 @@ class RetryTests(unittest.TestCase):
                 mock.patch.object(mod.time, "sleep"), mock.patch.object(mod.sys, "stderr"):
             with self.assertRaises(mod.subprocess.CalledProcessError):
                 mod.gh(["repos/o/r/issues"], tries=2)
+
+
+class MainTests(unittest.TestCase):
+    """What the report posts, with a fake GitHub."""
+
+    def report(self, run, jobs, open_issues, fail_create=False):
+        import json
+        import os
+        import tempfile
+        posted = []
+
+        def fake_gh(args, payload=None, tries=None):
+            path = next(a for a in args if a.startswith("repos/"))
+            method = args[args.index("-X") + 1] if "-X" in args else "GET"
+            if method == "GET":
+                return [{"number": n} for n in open_issues]
+            posted.append((method, path, payload))
+            if fail_create and path.endswith("/issues") and method == "POST":
+                open_issues.append(9)  # landed, but its answer was lost
+                raise mod.subprocess.CalledProcessError(1, ["gh"])
+            return {"number": 9}
+        with tempfile.TemporaryDirectory() as tmp:
+            rj, jj = os.path.join(tmp, "run.json"), os.path.join(tmp, "jobs.json")
+            with open(rj, "w") as f:
+                json.dump(run, f)
+            with open(jj, "w") as f:
+                json.dump(jobs, f)
+            with mock.patch.object(mod, "gh", fake_gh), mock.patch.object(mod, "last_passing_sha", lambda *a: ""), \
+                    mock.patch.object(mod.time, "sleep"), mock.patch("builtins.print"), \
+                    mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+                self.assertEqual(0, mod.main(["--run-json", rj, "--jobs-json", jj]))
+        return posted
+
+    def test_a_pass_closes_every_open_red_issue(self):
+        posted = self.report(ci_run(conclusion="success"), SMOKE_PASSED, [3, 5])
+        closed = [path for method, path, _ in posted if method == "PATCH"]
+        self.assertEqual(["repos/o/r/issues/3", "repos/o/r/issues/5"], closed)
+
+    def test_a_create_whose_answer_was_lost_is_not_posted_again(self):
+        posted = self.report(ci_run(), SMOKE_FAILED, [], fail_create=True)
+        creates = [p for p in posted if p[1] == "repos/o/r/issues" and p[0] == "POST"]
+        self.assertEqual(1, len(creates))
 
 
 class LastPassingTests(unittest.TestCase):
