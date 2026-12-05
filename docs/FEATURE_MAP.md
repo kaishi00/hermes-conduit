@@ -8991,7 +8991,7 @@ a heading's tap (folds it, on this device; folded or past Show more it shows an 
 ungrouped list gathers every profile's filed chats under one heading; grouped
 by profile, the profile sections win) · search, the status, Starred, Unread
 and Done filters (a lookup: every match by day, no headings) and the source
-filters (a browse: headings kept) · pinned chats (stay in Pinned) · nests (a
+filters (a browse: headings kept) · pinned chats (stay in Pinned; filing one unpins it, with a notice) · nests (a
 job follows its parent's heading) · Show more (five newest, the open chat
 kept past them) · revealing the open chat (its folded heading opens) · a
 deleted chat, profile or bot (its filing goes) · Sync across devices
@@ -9006,14 +9006,14 @@ widgets and the chat pickers (they pick a chat from every chat), the notifier
 with the day sections, files a chat from its row menu's or open chat `⋯`
 menu's Category › (main window, Projects view and pop-out windows,
 desktop#1248), renames, moves and deletes from a heading's visible `⋯`
-button or right-click menu, marks the unread and waiting chats a folded heading hides and lists today's unfiled chats above the headings (desktop#1347), and offers `Manage Categories…` in Category ›
+button or right-click menu, marks the unread and waiting chats a folded heading hides and lists today's unfiled chats above the headings (desktop#1347), unpins a pinned chat it files and says it moved (desktop#1358), and offers `Manage Categories…` in Category ›
 (desktop#1294: `ManageCategoriesSheet`, covering categories with no
 visible heading such as pinned-only or grouped-by-profile lists), synced as
 `chats.categories` (desktop#989)
 
 **Code**
 - Model: `Conduit/Models/ChatCategories.swift` (filing, name(of:profile:), names, sections, moving, refiling, forgetting, hiddenMarks; the synced value), `Conduit/Models/ChatListSections.swift` (aroundHeadings)
-- State: `Conduit/Services/AppState+ChatCategories.swift` (chatCategoriesSlot, setChatCategories, canFileChat, chatCategory, fileChat, renameChatCategory, deleteChatCategory, moveChatCategory, changeChatCategories, unfileDeletedChat, ChatCategoryPrompt including .manage), `Conduit/Services/AppState+PinnedChatOrder.swift` (loadDashboardLists, forgetDashboardLists, dashboardScopedSyncKeys), `Conduit/Services/AppState+SyncedPreferences.swift`
+- State: `Conduit/Services/AppState+ChatCategories.swift` (chatCategoriesSlot, setChatCategories, canFileChat, chatCategory, fileChat (unpins a filed pinned chat, with a notice), renameChatCategory, deleteChatCategory, moveChatCategory, changeChatCategories, unfileDeletedChat, ChatCategoryPrompt including .manage), `Conduit/Services/AppState+PinnedChatOrder.swift` (loadDashboardLists, forgetDashboardLists, dashboardScopedSyncKeys), `Conduit/Services/AppState+SyncedPreferences.swift`
 - Forgotten: `Conduit/Services/AppState+FarChatMarks.swift` (dropDeletedChatStar, a deleted chat), `Conduit/Services/AppState+Profiles.swift` (a deleted profile), `Conduit/Services/AppState+BotMode.swift` (a deleted bot)
 - List: `Conduit/Views/V2/V2ChatsView.swift` (categoryGroups, categorySection, categoryHeader with trailing `⋯` menu, categoryMenu, toggleCategory, revealActiveSection, profileShowMoreRow's isCategory)
 - Menu and prompts: `Conduit/Views/SidebarView.swift` (ChatCategoryMenu in SessionActionMenuItems), `Conduit/Views/V2/ChatCategoryViews.swift` (ChatCategoryPrompts presenting ManageCategoriesSheet), `Conduit/Views/V2/BotCategoryViews.swift` (ManageCategoriesSheet), `Conduit/Views/RootView.swift`
@@ -9023,6 +9023,7 @@ visible heading such as pinned-only or grouped-by-profile lists), synced as
 **Rulings**
 - Headings only once a chat is filed, between Pinned and the day sections, never a mode to turn on: with nothing filed the list is as it was (Eric, 2026-12-01, over a Categories filter and a Group by category switch).
 - Today's chats not filed yet sit above the headings, older days below; a folded heading, or one past Show more, shows an unread dot and "N to approve" for the chats it hides, so a heading never hides a reply or an approval (Eric, 2026-12-05, over chips above the list: desktop#1337, issue 3986).
+- Filing a pinned chat in a category unpins it, as Unpin does (its place in the saved pinned order goes too), and a notice says “Atlas” moved from Pinned to Work: the list shows a chat in one place and Pinned wins, so otherwise nothing seemed to happen. Taking a chat out of a category never touches its pin (Eric, 2026-12-05, desktop#1358, desktop issue 1238).
 - A chat is in one category at a time, as a bot is. A category is its name, in any case, and exists while a chat is in it; Delete sends its chats back to the day sections and changes nothing else.
 - The filing is kept per dashboard under each chat's profile and pin id (its lineage root, so a compacted chat keeps it), with the headings' order, and synced as `chats.categories`: `{"order": [...], "chats": {profile: {pin id: name}}}`. Hermes has no field for it on a chat.
 - The headings' order is the person's (Move Earlier and Later), not recency, so headings don't jump as replies come in. Folded headings stay on the device, and stay folded under a new name.
@@ -9033,7 +9034,7 @@ visible heading such as pinned-only or grouped-by-profile lists), synced as
 - Another combined dashboard's chats can't be filed, from their row or their open chat's menus.
 - Hermes Desktop has no chat categories, so a chat filed in Conduit shows unfiled there.
 
-**Checked:** 2026-12-05, #4004 (heading marks key rows by profile scope; Siblings line), #3998 with desktop#1347 (today's unfiled chats above the headings; folded headings mark unread and waiting chats, over desktop#1337's chips); 2026-12-04, #3945 with desktop#1294 (issue 3939, desktop issue 1287: both iOS and desktop add a visible `⋯` menu button on category headings and `Manage Categories…` / `ManageCategoriesSheet` in Category menus, covering categories with no visible heading); 2026-12-01, #3693 (the far-delete test and the category helpers in Code; #3691 added it, issue 3658, with desktop#989)
+**Checked:** 2026-12-05, #PRNUM with desktop#1358 (filing a pinned chat unpins it, with a notice); 2026-12-05, #4004 (heading marks key rows by profile scope; Siblings line), #3998 with desktop#1347 (today's unfiled chats above the headings; folded headings mark unread and waiting chats, over desktop#1337's chips); 2026-12-04, #3945 with desktop#1294 (issue 3939, desktop issue 1287: both iOS and desktop add a visible `⋯` menu button on category headings and `Manage Categories…` / `ManageCategoriesSheet` in Category menus, covering categories with no visible heading); 2026-12-01, #3693 (the far-delete test and the category helpers in Code; #3691 added it, issue 3658, with desktop#989)
 
 ## Done chats
 
