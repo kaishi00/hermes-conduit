@@ -6595,35 +6595,15 @@ extension CrossProfilePresentationCacheTests {
         }
     }
 
-    private func findEditableTextInput(in root: UIView) -> UIView? {
-        if let textView = root as? UITextView, textView.isEditable {
-            return textView
-        }
-        if let textField = root as? UITextField, textField.isEnabled {
-            return textField
-        }
+    /// The composer's own text view: the pane's composer is ComposerBar since
+    /// #3994, and its field takes no typing in a chat with no connection, as
+    /// on screen, so it is found whether or not it's editable.
+    private func findComposerTextView(in root: UIView) -> ImagePasteTextView? {
+        if let textView = root as? ImagePasteTextView { return textView }
         for subview in root.subviews {
-            if let match = findEditableTextInput(in: subview) {
-                return match
-            }
+            if let match = findComposerTextView(in: subview) { return match }
         }
         return nil
-    }
-
-    private func editableText(of control: UIView) -> String {
-        if let textView = control as? UITextView { return textView.text ?? "" }
-        if let textField = control as? UITextField { return textField.text ?? "" }
-        return ""
-    }
-
-    private func insertText(_ text: String, into control: UIView) {
-        if let textView = control as? UITextView {
-            _ = textView.becomeFirstResponder()
-            textView.insertText(text)
-        } else if let textField = control as? UITextField {
-            _ = textField.becomeFirstResponder()
-            textField.insertText(text)
-        }
     }
 
     /// Beside/window composer identity keys, VoiceOver header labels, mounted
@@ -6700,8 +6680,9 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(handedWorkRuntime.sessions.first?.combinedDashboardID)
         XCTAssertEqual(appState.act(onRuntime: handedWorkRuntime) { appState.sessions.map(\.id) }, ["mac-default-1"])
 
-        // Mounted V2BesideChatPane resets composer draft when dashboardID or profile changes
-        // even while sessionIDs remains identical (#3207).
+        // Mounted V2BesideChatPane shows each chat's own draft when dashboardID or
+        // profile changes even while sessionIDs remains identical (#3207): the
+        // composer's identity and its draft key both carry them.
         let chatMacDefault = BackgroundChat(
             sessionIDs: ["shared-1"], durableSessionID: "shared-1", title: "Shared",
             dashboardID: mac.id, profile: "default", isBotChat: false, state: ChatState()
@@ -6714,6 +6695,13 @@ extension CrossProfilePresentationCacheTests {
             sessionIDs: ["shared-1"], durableSessionID: "shared-1", title: "Shared",
             dashboardID: vps.id, profile: "work", isBotChat: false, state: ChatState()
         )
+        let macKey = KeptComposerChat(chatMacDefault, appState: appState).composerDraftKeyOnScreen
+        let vpsKey = KeptComposerChat(chatVpsDefault, appState: appState).composerDraftKeyOnScreen
+        let vpsWorkKey = KeptComposerChat(chatVpsWork, appState: appState).composerDraftKeyOnScreen
+        XCTAssertEqual(Set([macKey, vpsKey, vpsWorkKey]).count, 3, "each owner keeps its own draft for the same session ids")
+        appState.composerDraftStore.save(ComposerDraft(text: "Draft on Mac", attachments: []), for: macKey)
+        appState.composerDraftStore.save(ComposerDraft(text: "Draft on VPS", attachments: []), for: vpsKey)
+
         let mountedModel = MountedBesideChatModel(chat: chatMacDefault)
         let host = UIHostingController(rootView: MountedBesideChatHost(model: mountedModel).environmentObject(appState))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 420, height: 600))
@@ -6724,35 +6712,23 @@ extension CrossProfilePresentationCacheTests {
             window.rootViewController = nil
         }
 
-        await waitUntil { [self] in
+        func shownDraft() -> String? {
+            host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
-            return findEditableTextInput(in: window) != nil
+            return findComposerTextView(in: window)?.text
         }
-        let firstInput = try XCTUnwrap(findEditableTextInput(in: window))
-        insertText("Draft on Mac", into: firstInput)
-        XCTAssertEqual(editableText(of: firstInput), "Draft on Mac")
+        await waitUntil { shownDraft() == "Draft on Mac" }
+        XCTAssertEqual(shownDraft(), "Draft on Mac")
 
         mountedModel.chat = chatVpsDefault
-        await waitUntil { [self] in
-            host.view.setNeedsLayout()
-            host.view.layoutIfNeeded()
-            guard let current = findEditableTextInput(in: window) else { return false }
-            return editableText(of: current).isEmpty
-        }
-        let secondInput = try XCTUnwrap(findEditableTextInput(in: window))
-        XCTAssertEqual(editableText(of: secondInput), "", "changing dashboardID resets kept composer draft")
+        await waitUntil { shownDraft() == "Draft on VPS" }
+        XCTAssertEqual(shownDraft(), "Draft on VPS", "changing dashboardID shows that chat's own draft")
 
-        insertText("Draft on VPS", into: secondInput)
-        XCTAssertEqual(editableText(of: secondInput), "Draft on VPS")
         mountedModel.chat = chatVpsWork
-        await waitUntil { [self] in
-            host.view.setNeedsLayout()
-            host.view.layoutIfNeeded()
-            guard let current = findEditableTextInput(in: window) else { return false }
-            return editableText(of: current).isEmpty
-        }
-        let thirdInput = try XCTUnwrap(findEditableTextInput(in: window))
-        XCTAssertEqual(editableText(of: thirdInput), "", "changing profile resets kept composer draft")
+        await waitUntil { shownDraft() == "" }
+        XCTAssertEqual(shownDraft(), "", "changing profile shows that chat's own (empty) draft")
+        XCTAssertEqual(appState.composerDraftStore.draft(for: vpsKey).text, "Draft on VPS", "nothing carried across owners")
+        XCTAssertEqual(appState.composerDraftStore.draft(for: macKey).text, "Draft on Mac")
     }
 
     /// Far room notifications handle kept-runtime replacement, navigation

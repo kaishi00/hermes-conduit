@@ -309,18 +309,11 @@ extension AppState {
                     // the optimistic user row so a later foreground freshness
                     // check can prove same-turn continuity WITHOUT demanding a
                     // durable id for a row the gateway has not persisted yet.
-                    shownChat.locallyOwnedInFlightTurn = LocallyOwnedInFlightTurn(
+                    recordOwnTurnInFlight(
                         sessionIDs: submissionSessionIDs,
                         optimisticUserRowID: userMessage.id,
                         preSubmitOrderingBaseline: preSubmitOrderingBaseline
                     )
-                    // A read still waiting for the message of a turn begun
-                    // elsewhere (issue 3553) is over: the turn running now
-                    // is this send's, and its rows are this chat's own.
-                    // Left to wake 0.7 s on, it read the chat again mid-turn
-                    // (issue 4005).
-                    turnElsewhereMessageRead?.cancel()
-                    turnElsewhereMessageRead = nil
                     // The new turn's progress on the Lock Screen (#605).
                     LiveTurnActivities.shared?.turnStarted(
                         sessionIDs: submissionSessionIDs,
@@ -508,7 +501,7 @@ extension AppState {
                             // may have re-hydrated the transcript in between:
                             // validation at use plus the anchor lookup at use
                             // neutralize any staleness.
-                            shownChat.locallyOwnedInFlightTurn = LocallyOwnedInFlightTurn(
+                            recordOwnTurnInFlight(
                                 sessionIDs: submissionSessionIDs,
                                 optimisticUserRowID: userMessage.id,
                                 preSubmitOrderingBaseline: preSubmitOrderingBaseline
@@ -539,7 +532,7 @@ extension AppState {
                         // newer busy edge keeps that ownership live; a newer
                         // settled edge ends it.
                         if recoveryMayStampLifecycle || newestEdgeReportsRunning {
-                            shownChat.locallyOwnedInFlightTurn = LocallyOwnedInFlightTurn(
+                            recordOwnTurnInFlight(
                                 sessionIDs: submissionSessionIDs,
                                 optimisticUserRowID: userMessage.id,
                                 preSubmitOrderingBaseline: preSubmitOrderingBaseline
@@ -1228,5 +1221,27 @@ extension AppState {
             throw error
         }
         return (fileReferences, stagedImagePaths)
+    }
+}
+
+extension AppState {
+    /// The turn in flight is provably this device's own submission: the
+    /// ordinary accepted send and the ambiguous-delivery recoveries that
+    /// prove it alike. A read still waiting for the message of a turn
+    /// begun elsewhere (issue 3553) stands down: the turn running now is
+    /// this send's, and its rows are this chat's own. Left to wake 0.7 s
+    /// on, it read the chat again mid-turn (issue 4005).
+    func recordOwnTurnInFlight(
+        sessionIDs: Set<String>,
+        optimisticUserRowID: String,
+        preSubmitOrderingBaseline: PersistedOrderingBaseline
+    ) {
+        shownChat.locallyOwnedInFlightTurn = LocallyOwnedInFlightTurn(
+            sessionIDs: sessionIDs,
+            optimisticUserRowID: optimisticUserRowID,
+            preSubmitOrderingBaseline: preSubmitOrderingBaseline
+        )
+        turnElsewhereMessageRead?.cancel()
+        turnElsewhereMessageRead = nil
     }
 }
