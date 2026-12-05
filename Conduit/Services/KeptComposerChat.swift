@@ -7,8 +7,8 @@ import Foundation
 /// (AppState+KeptChatSend.swift), so a message mid-turn goes by its busy
 /// mode and Stop stops its own turn (Eric 2026-12-05, the pane's full
 /// composer, stage 3; files since stage 3b; its context ring, read-only,
-/// since stage 3c). What the pane doesn't have yet (slash commands, the
-/// model chip, voice) the composer leaves out for it
+/// and its slash commands since stage 3c). What the pane doesn't have yet
+/// (the model chip, voice) the composer leaves out for it
 /// (`ComposerBar.writesToChatOnScreen`).
 @MainActor
 final class KeptComposerChat: ComposerChat {
@@ -124,9 +124,10 @@ final class KeptComposerChat: ComposerChat {
         !(appState?.isKeptChat(chat) ?? false)
     }
 
-    /// Words and files (files mid-turn as Queue, as on screen); slash
-    /// commands stay out for now. Mid-turn by the busy mode, as the kept
-    /// send goes; `busyMode` the choice from Send's menu, when one was made.
+    /// Words and files (files mid-turn as Queue, as on screen), and slash
+    /// commands run on this chat (AppState+KeptChatSlash.swift). Mid-turn
+    /// by the busy mode, as the kept send goes; `busyMode` the choice from
+    /// Send's menu, when one was made.
     func submitComposer(
         text: String,
         attachments: [Attachment],
@@ -139,6 +140,9 @@ final class KeptComposerChat: ComposerChat {
         // A send that refuses says why itself (or the failed-send notice
         // does, once the words are back).
         state.composerNotice = nil
+        if runsSlashCommands, attachments.isEmpty, AppState.parseSlashCommand(text) != nil {
+            return await appState.runKeptChatSlashCommand(chat, text: text)
+        }
         let sent = await appState.sendInKeptChat(
             chat, text: text, attachments: attachments, busyMode: busyMode, returnsWordsIfItsPaneWent: false
         )
@@ -186,7 +190,8 @@ final class KeptComposerChat: ComposerChat {
 
     // MARK: What the field suggests and shows
 
-    var slashCommands: [SlashCommand] { [] }
+    /// Its own dashboard's commands.
+    var slashCommands: [SlashCommand] { appState?.keptChatSlashCommands(chat) ?? [] }
     var slashSubcommands: [String: [String]] { [:] }
     var composerMentionCandidates: [MentionAutocomplete.Candidate] { [] }
     var planAlertOnScreen: PlanAlertShown? {

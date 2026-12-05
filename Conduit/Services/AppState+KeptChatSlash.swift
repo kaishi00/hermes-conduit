@@ -1,0 +1,147 @@
+import Foundation
+
+/// Slash commands typed in a kept chat's composer (the beside pane, the
+/// Work panel's workstream, a chat window): run on that chat, never the
+/// one on screen (Eric 2026-12-05, the pane's full composer, stage 3c). As
+/// on the desktop pane: Hermes' own commands run in the chat's session and
+/// print under its rows; /steer and /queue send by that mode; /stop stops
+/// its turn; a new chat, a branch and the Model, Agents and context panels
+/// are the chat's own column's, so the box says to open the chat for them.
+extension AppState {
+    /// Commands that act on the chat on screen through this phone's own
+    /// panels or flows; the pane names the chat's own column for them.
+    static let keptChatSlashNamesForTheChatsColumn: Set<String> = [
+        "new", "reset", "clear", "branch", "fork", "agents", "tasks",
+        "undo", "retry", "rollback", "compress", "compact",
+        "background", "bg", "btw",
+        "reload-mcp", "reload_mcp", "reload-skills", "reload_skills",
+    ]
+
+    /// The commands a kept chat's composer suggests: its own dashboard's.
+    func keptChatSlashCommands(_ chat: BackgroundChat) -> [SlashCommand] {
+        keptChatRuntime(for: chat)?.slashCommands ?? []
+    }
+
+    /// Runs `text`, a slash command, in `chat`. False when it didn't go
+    /// (the box keeps it): the chat can't take messages, or a /steer or
+    /// /queue send failed.
+    func runKeptChatSlashCommand(_ chat: BackgroundChat, text: String) async -> Bool {
+        guard let command = Self.parseSlashCommand(text), canSendInKeptChat(chat) else { return false }
+        let name = command.name
+        switch name {
+        case "steer", "s", "queue", "q":
+            switch Self.steerOrQueueMessage(name: name, argument: command.argument) {
+            case .note(let note):
+                appendKeptChatNote(chat, note)
+                return true
+            case .message(let words):
+                // Goes as typed: `/steer /compact` steers with that text.
+                let mode: BusyInputMode = (name == "steer" || name == "s") ? .steer : .queue
+                return await sendInKeptChat(chat, text: words, busyMode: mode, returnsWordsIfItsPaneWent: false)
+            }
+        case "stop":
+            let stopped = await stopKeptChatTurn(chat) || !chat.isRunning
+            chat.state.composerNotice = stopped ? nil : AppLocalization.string("Couldn't stop it. Try again.", table: .chat)
+            return true
+        case "help":
+            appendKeptChatNote(chat, Self.formatSlashHelp())
+            return true
+        case "model" where command.argument.isEmpty, "yolo" where command.argument.isEmpty:
+            chat.state.composerNotice = AppLocalization.string("Open the chat to run /\(name).", table: .chat)
+            return true
+        default:
+            if Self.keptChatSlashNamesForTheChatsColumn.contains(name) {
+                chat.state.composerNotice = AppLocalization.string("Open the chat to run /\(name).", table: .chat)
+                return true
+            }
+        }
+        guard let targetRuntime = keptChatRuntime(for: chat) else { return false }
+        return await actAcrossAwaits(onRuntime: targetRuntime) {
+            guard let client, let target = keptChatSendTarget(chat) else { return false }
+            do {
+                let result = try await executeGatewaySlash(client: client, sessionID: target, command: command.cleaned)
+                await applyKeptChatSlashResult(result, chat: chat, aliasArgument: command.argument, client: client, target: target, depth: 0)
+            } catch {
+                if error is CancellationError { return true }
+                appendKeptChatNote(chat, Self.slashFailureNote(command: name, error: error))
+            }
+            return true
+        }
+    }
+
+    /// What a command Hermes ran answered, for `chat`: printed under its
+    /// rows, a prompt sent to it, words put in its own box, or an alias run
+    /// again, as the chat on screen takes them (`handleSlashResult`).
+    private func applyKeptChatSlashResult(
+        _ result: AnyCodable,
+        chat: BackgroundChat,
+        aliasArgument: String,
+        client: HermesClient,
+        target: String,
+        depth: Int
+    ) async {
+        guard isKeptChat(chat) else {
+            if let printed = Self.printedSlashOutput(result) { appendKeptChatNote(chat, printed) }
+            return
+        }
+        guard depth < 4 else {
+            appendKeptChatNote(chat, AppLocalization.string("⚠️ Too many command aliases."))
+            return
+        }
+        let obj = result.objectValue ?? [:]
+        let type = obj["type"]?.stringValue ?? ""
+        let output = obj["output"]?.stringValue ?? obj["message"]?.stringValue ?? obj["notice"]?.stringValue ?? ""
+        switch type {
+        case "send", "skill":
+            let message = obj["message"]?.stringValue ?? output
+            if !message.isEmpty {
+                _ = await sendInKeptChat(chat, text: message, returnsWordsIfItsPaneWent: false)
+            }
+        case "prefill":
+            if let notice = obj["notice"]?.stringValue, !notice.isEmpty { appendKeptChatNote(chat, notice) }
+            let message = obj["message"]?.stringValue ?? output
+            if !message.isEmpty { prefillKeptChatComposer(chat, message) }
+        case "alias":
+            let aliasTarget = obj["target"]?.stringValue ?? obj["command"]?.stringValue ?? obj["name"]?.stringValue ?? ""
+            guard !aliasTarget.isEmpty else {
+                if !output.isEmpty { appendKeptChatNote(chat, output) }
+                return
+            }
+            let nestedCommand = aliasArgument.isEmpty ? aliasTarget : "\(aliasTarget) \(aliasArgument)"
+            do {
+                let nested = try await executeGatewaySlash(client: client, sessionID: target, command: nestedCommand)
+                await applyKeptChatSlashResult(nested, chat: chat, aliasArgument: "", client: client, target: target, depth: depth + 1)
+            } catch {
+                if error is CancellationError { return }
+                appendKeptChatNote(chat, Self.slashFailureNote(command: aliasTarget, error: error))
+            }
+        default:
+            if !output.isEmpty { appendKeptChatNote(chat, output) }
+        }
+    }
+
+    /// A note under `chat`'s rows, kept for it as the chat on screen's
+    /// command output is (issue 3394), so the chat shows it when opened.
+    func appendKeptChatNote(_ chat: BackgroundChat, _ text: String) {
+        let id = "slash-\(UUID().uuidString)"
+        let timestamp = Self.reviewTimestampFormatter.string(from: Date())
+        act(on: chat) {
+            // Above the live thinking card's eventual row, as on screen.
+            settleReasoningSegmentIntoTranscript()
+            messages.append(ChatMessage(id: id, role: .system, content: text, rawContent: nil, timestamp: timestamp, author: nil))
+        }
+        besideChatLive.moved(chat)
+        if let target = keptChatSendTarget(chat) {
+            readingKeptChatRuntime(chat) {
+                persistLeftChatNote(text, id: id, timestamp: timestamp, profile: chat.profile, runtimeSessionID: target)
+            }
+        }
+    }
+
+    /// Words a command gave back for `chat`'s own box.
+    private func prefillKeptChatComposer(_ chat: BackgroundChat, _ text: String) {
+        chat.state.composerPrefillDraftKey = KeptComposerChat(chat, appState: self).composerDraftKeyOnScreen
+        chat.state.composerPrefillText = text
+        chat.state.composerPrefillToken = UUID()
+    }
+}
