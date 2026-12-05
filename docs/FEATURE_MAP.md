@@ -2057,7 +2057,7 @@ microphone · voice clips in the chat · audio and video on cards Hermes shows �
 
 **Open gaps**
 - Not yet tried on a device: that a headset connected to the Watch (AirPods) carries a call the Watch plays, with `BluetoothHFP` in the Watch call log's route, and which device AirPods connected to both the Watch and the iPhone answer (#3393, issue 1204).
-- iOS's input picker (`AVInputPickerInteraction`) settles into a square-cornered box around its rounded panel a moment after it opens, on Gridania (iOS 27): a probe app showed the same box from a plain UIKit button, a SwiftUI button, a Settings-style card and the window's root view, so no host Conduit picks changes it; an Apple bug to report, kept as is (2026-12-05, #3972). The row's value (#3753) shows on the device.
+- iOS's input picker (`AVInputPickerInteraction`) settles into a square-cornered box around its rounded panel a moment after it opens, on Gridania (iOS 27): a probe app showed the same box from a plain UIKit button, a SwiftUI button, a Settings-style card and the window's root view, so no host Conduit picks changes it; an Apple bug to report; Eric kept iOS's picker over a menu of our own (2026-12-05, #3972). The row's value (#3753) shows on the device.
 - Silence isn't on CarPlay or the minimised bar (#488).
 - Classic still ends with "Audio was interrupted." when an alarm or phone call takes the audio, where live calls pause; only CarPlay and calls from Hermes restart it (#380, #1155).
 
