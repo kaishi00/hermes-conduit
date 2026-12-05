@@ -1256,10 +1256,6 @@ struct ComposerBar: View {
     /// A notice's 28 pt dismiss glyph taps at 44 pt (issue 2525).
     static var dismissHitShape: some Shape { Rectangle().inset(by: -8) }
 
-    /// "42%", for the context ring's large content viewer.
-    private var contextPercentLabel: String {
-        "\(Int(chat.chatRuntimeState.contextPercent.rounded()))%"
-    }
 
     private var controlsRow: some View {
         HStack(spacing: 8) {
@@ -1289,29 +1285,14 @@ struct ComposerBar: View {
                         .contentShape(Self.controlHitShape)
                 }
                 .buttonStyle(.plain)
-                .accessibilityShowsLargeContentViewer {
-                    Label(
-                        AppLocalization.string("Context \(contextPercentLabel)"),
-                        systemImage: "chart.pie"
-                    )
-                }
-                .accessibilityLabel("Context usage, \(Int(chat.chatRuntimeState.contextPercent.rounded())) percent")
-                // The ring's dot says which provider is low and how low (issue 3847).
-                .accessibilityValue(Text(verbatim: updates.inputs.planAlert?.text ?? ""))
+                .modifier(ContextRingAccessibility(percent: chat.chatRuntimeState.contextPercent, planAlertText: updates.inputs.planAlert?.text))
                 } else {
                     // A chat beside the open one: its ring reads, and its
                     // breakdown is its own column's (Eric 2026-12-05).
                     ContextRingView(percent: chat.chatRuntimeState.contextPercent, planAlert: updates.inputs.planAlert?.alert)
                         .frame(width: Self.controlSize, height: Self.controlSize)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Context usage, \(Int(chat.chatRuntimeState.contextPercent.rounded())) percent")
-                        .accessibilityValue(Text(verbatim: updates.inputs.planAlert?.text ?? ""))
-                        .accessibilityShowsLargeContentViewer {
-                            Label(
-                                AppLocalization.string("Context \(contextPercentLabel)"),
-                                systemImage: "chart.pie"
-                            )
-                        }
+                        .modifier(ContextRingAccessibility(percent: chat.chatRuntimeState.contextPercent, planAlertText: updates.inputs.planAlert?.text))
                         .accessibilityIdentifier("composer.contextRing.readOnly")
                 }
 
@@ -3691,5 +3672,29 @@ private struct ComposerActionChrome: ViewModifier {
             prominent: action == .send,
             interactive: action != .unavailable
         )
+    }
+}
+
+/// The context ring's VoiceOver label and value and its large content
+/// viewer, the same for the chat on screen's button and a chat beside it's
+/// read-only ring.
+private struct ContextRingAccessibility: ViewModifier {
+    let percent: Double
+    /// The ring's dot says which provider is low and how low (issue 3847).
+    let planAlertText: String?
+
+    /// "42%", for the large content viewer.
+    private var percentLabel: String { "\(Int(percent.rounded()))%" }
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityShowsLargeContentViewer {
+                Label(
+                    AppLocalization.string("Context \(percentLabel)"),
+                    systemImage: "chart.pie"
+                )
+            }
+            .accessibilityLabel("Context usage, \(Int(percent.rounded())) percent")
+            .accessibilityValue(Text(verbatim: planAlertText ?? ""))
     }
 }
