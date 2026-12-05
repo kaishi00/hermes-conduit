@@ -269,7 +269,9 @@ struct HermesCallWaiting: Equatable {
     /// ("Pass") is picked instead; other words that leave it blank do, even
     /// with a choice's name in them ("leave it blank" beside a choice
     /// called Blank).
-    private static func leavesBlank(_ words: String, question: Question) -> Bool {
+    /// "Skip" for a question that may go back blank, unless a choice is
+    /// literally named that way (then it picks the choice).
+    static func leavesBlank(_ words: String, question: Question) -> Bool {
         question.mayLeaveBlank && isSkip(words) && !namesOneChoice(words, choices: question.choices)
     }
 

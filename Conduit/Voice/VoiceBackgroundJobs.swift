@@ -813,8 +813,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
 
     func noteCallChatQuestion(_ activity: ClarifyActivity, sessionID: String, profile: String?, announce: Bool = true) {
         guard let callID = liveCallID, !retiredCallQuestions.contains(activity.requestId) else { return }
+        // A synthetic-id (scalar) question can't take a receipt-checked
+        // reply, so it stays on the model's own answer path.
         guard !activity.isExpired, let question = HermesCallWaiting(clarify: activity)?.openQuestion,
-              !question.choices.isEmpty else {
+              !question.choices.isEmpty,
+              activity.questions.first(where: { $0.id == question.id })?.isSyntheticID != true else {
             // The same chat asking something a spoken choice can't answer
             // replaces whatever choice was kept for it.
             if callChatQuestion?.activity.requestId == activity.requestId || callChatQuestion?.sessionID == sessionID {
@@ -929,8 +932,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
               expected == nil || expected == question else { return .nothingPending }
         let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .userHasNotSpoken }
-        let leavesBlank = !HermesCallWaiting.namesOneChoice(trimmed, choices: question.choices)
-            && question.mayLeaveBlank && HermesCallWaiting.isSkip(trimmed)
+        let leavesBlank = HermesCallWaiting.leavesBlank(trimmed, question: question)
         let value = HermesCallWaiting.gptLiveAnswerValue(for: trimmed, question: question)
         guard leavesBlank || value != nil else {
             // A choice question must not send unmatched or ambiguous words.
@@ -949,6 +951,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 waiting.sessionID,
                 waiting.profile
             )
+        } catch HermesError.notConnected {
+            // Never written: the question can still be answered.
+            callQuestionInFlight.remove(submission)
+            return .failed
         } catch {
             // The write may have landed without a receipt. Never retry it
             // or substitute an ordinary chat turn on this uncertainty.

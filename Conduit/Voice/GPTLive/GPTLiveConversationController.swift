@@ -1294,7 +1294,8 @@ final class GPTLiveConversationController: ObservableObject {
                     finishedTurn = FinishedTurn(speaker: .user, text: finished)
                     if let target, let jobs = supervisor as? VoiceBackgroundJobSupervisor,
                        !isLocalVoiceCommand(finished),
-                       HermesCallWaiting.gptLiveAnswerValue(for: finished, question: target.question) != nil {
+                       HermesCallWaiting.gptLiveAnswerValue(for: finished, question: target.question) != nil
+                        || HermesCallWaiting.leavesBlank(finished, question: target.question) {
                         cardSpeechConsumed = true
                         lastConsumedCardSpeech = text
                         settleLatestUserTurn()
