@@ -5136,6 +5136,17 @@ final class OfflineChatCacheTests: XCTestCase {
         ))
         XCTAssertEqual(composer.chatRuntimeState.contextPercent, 90, accuracy: 0.001)
         XCTAssertEqual(state.runtime.contextPercent, 5, accuracy: 0.001)
+        // Counts with no window known anywhere can't move the percent: the
+        // last reading stands rather than dropping to 0%.
+        var noWindow = RuntimeState()
+        noWindow.contextPercent = 40
+        kept.state.followedRuntime = noWindow
+        state.handleStreamEvent(.sessionInfo(
+            sessionId: "a",
+            snapshot: SessionRuntimeSnapshot(object: ["context_used": .number(900)])
+        ))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 40, accuracy: 0.001)
+        XCTAssertEqual(composer.chatRuntimeState.contextUsed, 900)
 
         // Its plan dot: its own provider's quota as last read for its
         // dashboard and profile, never another profile's read.
