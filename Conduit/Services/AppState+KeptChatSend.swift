@@ -114,8 +114,16 @@ extension AppState {
     /// at once with its reply following there. False when it didn't go:
     /// the message comes off the chat, the turn isn't running, and the box
     /// keeps the words.
+    /// `busyMode`, a choice from Send's menu, goes ahead of the chat's
+    /// own mid-turn. The pane's composer puts failed words back itself, so
+    /// it asks for no return to the draft (`returnsWordsIfItsPaneWent`).
     @discardableResult
-    func sendInKeptChat(_ chat: BackgroundChat, text: String) async -> Bool {
+    func sendInKeptChat(
+        _ chat: BackgroundChat,
+        text: String,
+        busyMode: BusyInputMode? = nil,
+        returnsWordsIfItsPaneWent: Bool = true
+    ) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, canSendInKeptChat(chat),
               let targetRuntime = keptChatRuntime(for: chat) else { return false }
@@ -123,16 +131,17 @@ extension AppState {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
             // Where its words go back if its pane goes, settled now: a sign-out
             // meanwhile clears the drafts, and the words with them.
-            let wordsBack = KeptChatWordsBack(
+            let wordsBack = returnsWordsIfItsPaneWent ? KeptChatWordsBack(
                 draftSessionID: chat.durableSessionID
                     ?? conversationIdentityIndex.durableID(forRuntime: target, profile: chat.profile)
                     ?? target,
                 draftsClearCount: composerDraftStore.clearCount(for: chat.dashboardID)
-            )
+            ) : nil
             // Into its running turn: by the busy mode, as the composer's.
             if chat.isRunning {
                 return await sendIntoKeptChatTurn(
-                    chat, words: words, target: target, client: self.client ?? client, back: wordsBack
+                    chat, words: words, target: target, client: self.client ?? client,
+                    mode: busyMode ?? keptChatBusyInputMode(chat), back: wordsBack
                 )
             }
             // A reply still settling from the last turn is no word of this one.
@@ -160,7 +169,7 @@ extension AppState {
                 chat.state.messages.removeAll { $0.id == rowID }
                 act(on: chat) { setRunning(false) }
                 besideChatLive.moved(chat)
-                returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack)
+                if let wordsBack { returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack) }
                 return false
             }
             LiveTurnActivities.shared?.turnSubmitting(sessionIDs: ids)
@@ -196,7 +205,7 @@ extension AppState {
                 act(on: chat) { setRunning(false) }
                 besideChatLive.moved(chat)
                 // The pane may have gone while the send was out, too.
-                returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack)
+                if let wordsBack { returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack) }
                 return false
             }
         }
@@ -211,9 +220,9 @@ extension AppState {
     /// go, unless Hermes' echo shows it took it. False when it didn't go:
     /// the box keeps the words, or the chat's draft if its pane went.
     private func sendIntoKeptChatTurn(
-        _ chat: BackgroundChat, words: String, target: String, client sender: HermesClient, back wordsBack: KeptChatWordsBack
+        _ chat: BackgroundChat, words: String, target: String, client sender: HermesClient,
+        mode: BusyInputMode, back wordsBack: KeptChatWordsBack?
     ) async -> Bool {
-        let mode = keptChatBusyInputMode(chat)
         if !profilesMatch(sender.profile ?? "default", chat.profile) {
             sender.noteSessionProfile(chat.profile, for: [target])
         }
@@ -289,7 +298,7 @@ extension AppState {
             chat.state.messages.removeAll { $0.id == rowID }
             besideChatLive.moved(chat)
             // The pane may have gone while the send was out.
-            returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack)
+            if let wordsBack { returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack) }
             return false
         }
     }

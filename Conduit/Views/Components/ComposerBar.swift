@@ -36,6 +36,10 @@ struct ComposerBar: View {
     private var appState: AppState { updates.appState }
     /// The chat it writes to (ComposerChat.swift): the chat on screen.
     private var chat: any ComposerChat { updates.chat }
+    /// The chat on screen's composer, with everything; one beside it
+    /// leaves out what it doesn't have yet: attachments, the model and
+    /// context controls, delegate agents, voice and a takeover (stage 3).
+    private var writesToChatOnScreen: Bool { chat === appState }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The text view's own size, which a wide column grows
@@ -143,8 +147,10 @@ struct ComposerBar: View {
 
     /// AppState lives as long as the app (ConduitApp), so the StateObject
     /// made for the first one is the one every later init names.
-    init(appState: AppState) {
-        _updates = StateObject(wrappedValue: ComposerUpdates(appState))
+    /// `chat` is the chat it writes to: nil for the chat on screen, or a
+    /// kept chat's (`KeptComposerChat`) beside it.
+    init(appState: AppState, chat: (any ComposerChat)? = nil) {
+        _updates = StateObject(wrappedValue: ComposerUpdates(appState, chat: chat))
     }
 
     struct AsyncAttachmentContext: Equatable {
@@ -479,7 +485,8 @@ struct ComposerBar: View {
     /// A screenshot from Ask Hermes About Screen waiting on this chat. It
     /// is AppState's, not the draft's, so a spoken question can carry it.
     private var pendingScreenshot: Attachment? {
-        appState.pendingScreenshot(forSession: chat.activeSessionId)
+        guard writesToChatOnScreen else { return nil }
+        return appState.pendingScreenshot(forSession: chat.activeSessionId)
     }
 
     /// The chat the composer types into: a saved copy's or a New Chat's
@@ -615,7 +622,7 @@ struct ComposerBar: View {
         // A card's send and tap buttons wait while something is staged, since
         // the message they send would take it along.
         .onChange(of: attachments.isEmpty && pendingScreenshot == nil, initial: true) { _, nothingStaged in
-            appState.predictive.stagedAttachmentsChanged(!nothingStaged)
+            if writesToChatOnScreen { appState.predictive.stagedAttachmentsChanged(!nothingStaged) }
         }
         .onChange(of: text) { _, newValue in
             let isProgrammaticDraftRestore = suppressNextTextChangeSuggestions
@@ -700,6 +707,8 @@ struct ComposerBar: View {
             focusOnOpen()
         }
         .onReceive(ComposerPaste.requests) { target in
+            // ⌘V in the open chat's transcript is that chat's composer's.
+            guard writesToChatOnScreen else { return }
             pasteFromTranscript(target)
         }
         .onChange(of: updates.inputs.draftKeyOnScreen) { oldKey, newKey in
@@ -777,6 +786,8 @@ struct ComposerBar: View {
             // The chat's own connection: a far chat's kept one coming back reads again.
             connected: updates.inputs.isConnected
         )) {
+            // The ring's dot is the chat on screen's.
+            guard writesToChatOnScreen else { return }
             await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge)
         }
         .task(id: updates.inputs.activeSessionId) {
@@ -835,7 +846,7 @@ struct ComposerBar: View {
                 sendingNotice
             }
 
-            if let takeover = appState.activeChatTakeover {
+            if let takeover = shownTakeover {
                 chatTakeoverNotice(takeover)
             }
 
@@ -1126,7 +1137,7 @@ struct ComposerBar: View {
         let turnControl = Self.turnControlExpandsComposer(action: action, restsWhenIdle: restsWhenIdle)
         let hasNotice = showsStateNotice || chat.composerNotice != nil || chat.isCompressingActiveSession
             || updates.inputs.isCheckingSend
-            || appState.activeChatTakeover != nil || composerErrorMessage != nil
+            || shownTakeover != nil || composerErrorMessage != nil
             || !dictationClips.offered(for: dictationClipIdentity, delivering: appState.dictationClipsOnTheirWay).isEmpty
         let pickerUp = showAttachmentMenu || showDocumentPicker || showCamera
         let sheetUp = appState.showModelPicker || appState.showContextSheet || appState.showAgentsSheet
@@ -1181,7 +1192,7 @@ struct ComposerBar: View {
     /// chat's header instead (`roundButtonBeside`), and these still give
     /// way to it.
     private var keepsVoiceButtonBeside: Bool {
-        restsWhenIdle && staysExpanded
+        writesToChatOnScreen && restsWhenIdle && staysExpanded
     }
 
     /// The round button stands beside the composer: not on a Mac where all
@@ -1248,18 +1259,23 @@ struct ComposerBar: View {
 
     private var controlsRow: some View {
         HStack(spacing: 8) {
-            attachmentButton
+            if writesToChatOnScreen {
+                attachmentButton
 
-            modelButton
+                modelButton
+            } else {
+                Spacer(minLength: 0)
+            }
 
             // The round controls stand further apart than the chip and
             // attach, which no hit shape crosses into: each one's 44 pt
             // hit shape stays its own.
             HStack(spacing: Self.controlSpacing) {
-                if let callID = appState.activeVoiceCallSessionID, appState.canResumeVoiceCall {
+                if writesToChatOnScreen, let callID = appState.activeVoiceCallSessionID, appState.canResumeVoiceCall {
                     resumeVoiceCallButton(callID)
                 }
 
+                if writesToChatOnScreen {
                 Button {
                     Haptics.selection()
                     appState.showContextSheet = true
@@ -1278,8 +1294,9 @@ struct ComposerBar: View {
                 .accessibilityLabel("Context usage, \(Int(chat.chatRuntimeState.contextPercent.rounded())) percent")
                 // The ring's dot says which provider is low and how low (issue 3847).
                 .accessibilityValue(Text(verbatim: updates.inputs.planAlert?.text ?? ""))
+                }
 
-                if appState.activeAgents > 0 {
+                if writesToChatOnScreen, appState.activeAgents > 0 {
                     Button {
                         Haptics.selection()
                         appState.showAgentsSheet = true
@@ -1326,7 +1343,7 @@ struct ComposerBar: View {
     /// shows an error too: a send that failed says why, rather than its
     /// words coming back with nothing said (issue 2095).
     private var showsStateNotice: Bool {
-        let hasError = !(appState.errorMessage ?? "").isEmpty
+        let hasError = !(shownError ?? "").isEmpty
         guard !chat.composerIsEnabled, heldLook == nil else { return hasError }
         guard chat.composerWaitsForChat else { return true }
         return hasError || showsRepairConnection
@@ -1340,8 +1357,12 @@ struct ComposerBar: View {
     }
 
     private var showsRepairConnection: Bool {
-        appState.showsConnectionRepair
+        writesToChatOnScreen && appState.showsConnectionRepair
     }
+
+    /// The app's error line and a takeover are the chat on screen's.
+    private var shownError: String? { writesToChatOnScreen ? appState.errorMessage : nil }
+    private var shownTakeover: ChatTakeoverState? { writesToChatOnScreen ? appState.activeChatTakeover : nil }
 
     @ViewBuilder
     private var stateNotice: some View {
@@ -1364,7 +1385,7 @@ struct ComposerBar: View {
                 }
             }
 
-            if let error = appState.errorMessage, !error.isEmpty {
+            if let error = shownError, !error.isEmpty {
                 Text(error)
                     .scaledFont(.caption)
                     .foregroundStyle(.red)
@@ -1483,7 +1504,7 @@ struct ComposerBar: View {
     /// refused voice turn), the ready notice stays and asks the user to send
     /// again.
     private func resendAfterChatTakeover() {
-        guard let takeover = appState.activeChatTakeover, takeover.phase == .ready,
+        guard let takeover = shownTakeover, takeover.phase == .ready,
               case .send = action else { return }
         // The refused text carried the quoted reply, if one was attached.
         let outbound = ComposerReplyReference.outboundText(
@@ -1699,7 +1720,7 @@ struct ComposerBar: View {
     private var trailingSlot: some View {
         let control = Self.trailingControl(
             action: lookAction,
-            showsVoiceButton: appState.showsComposerVoiceButton && !keepsVoiceButtonBeside,
+            showsVoiceButton: writesToChatOnScreen && appState.showsComposerVoiceButton && !keepsVoiceButtonBeside,
             holdsDictation: dictationHoldsSendSlot
         )
         if #available(iOS 26.0, *) {
@@ -2554,7 +2575,7 @@ struct ComposerBar: View {
         // this one's field then were lost (#1401). Words typed meanwhile
         // stay, below the message that didn't go.
         if let dashboardID {
-            appState.returnFailedComposerSubmission(
+            chat.returnFailedComposerSubmission(
                 failed,
                 key: durableKey,
                 dashboardID: dashboardID,
@@ -3000,7 +3021,8 @@ struct ComposerBar: View {
     /// the composer on screen, and not over a sheet or a text field that
     /// has focus, such as the list's search.
     private func focusOnOpen() {
-        guard ComposerLayout.focusesOnOpen(), returnKeysReachChat else { return }
+        // The chat on screen's field takes it, not one beside it.
+        guard writesToChatOnScreen, ComposerLayout.focusesOnOpen(), returnKeysReachChat else { return }
         // After this update: the draft load unfocuses the field.
         Task { @MainActor in
             guard returnKeysReachChat, ComposerLayout.openMayTakeFocus else { return }
