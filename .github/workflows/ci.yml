@@ -10,7 +10,7 @@ name: CI
 #                           2026-12-05: the boot and the tests were 7-8 of a
 #                           PR's 30 minutes).
 #   Scheduled (this file)   every 3 hours on main, when main moved since the
-#                           last scheduled run that passed (and on demand): the
+#                           last scheduled run that tested it (and on demand): the
 #                           same build, then the pinned unit smoke tests
 #                           (scripts/smoke-suite.json) plus the unit classes the
 #                           merges since touched, and the pinned UI smoke tests,
@@ -55,7 +55,7 @@ on:
     # at once), on its own TestFlight builds until Eric has tested each stage.
     branches: [main, linked-rooms, all-live]
   # The smoke tests, off the PR path (Eric, 2026-12-05): every 3 hours on
-  # main, skipped when main hasn't moved since the last one that passed, and
+  # main, skipped when main hasn't moved since the last one that tested it, and
   # on demand (Actions > CI > Run workflow) on any branch.
   # GitHub's cron runs late or not at all when it's busy (it never fired in
   # the 6 hours after #3956 merged), so a timer on the Hermes host dispatches
@@ -189,9 +189,11 @@ jobs:
             # The newest scheduled or dispatched runs, each event asked for by
             # the server so a page of push runs can't hide them, judged by
             # their Smoke job, since a run that skipped it still passes:
-            # `tested` is the newest head whose Smoke passed or failed, so a
-            # red head isn't run again every 3 hours until a fix merges, and
-            # `last`, the newest whose Smoke passed, starts the range.
+            # `tested` is the newest head whose Smoke passed, failed or hit
+            # its timeout (which GitHub reports as cancelled, so its
+            # annotation decides), so a red head isn't run again every 3
+            # hours until a fix merges, and `last`, the newest whose Smoke
+            # passed, starts the range.
             runs=$(for ev in schedule workflow_dispatch; do
                 gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
                   -f branch="$REF_NAME" -f status=completed -f event="$ev" -f per_page=30 \
@@ -200,11 +202,16 @@ jobs:
             last=''; tested=''
             while IFS=$'\t' read -r _ id sha; do
               [ -n "$id" ] || continue
-              smoke=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
-                --jq '.jobs[] | select(.name == "Smoke") | .conclusion' 2>/dev/null | head -n 1) || smoke=''
+              read -r smoke job runner < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "Smoke") | [(.conclusion // "none"), .id, (.runner_id // 0)] | @tsv' 2>/dev/null | head -n 1) || smoke=''
               case "$smoke" in
                 success) tested=${tested:-$sha}; last=$sha; break ;;
                 failure|timed_out) tested=${tested:-$sha} ;;
+                cancelled)
+                  if [ "${runner:-0}" != 0 ] && gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" \
+                      --jq '.[].message' 2>/dev/null | grep -q 'exceeded the maximum execution time'; then
+                    tested=${tested:-$sha}
+                  fi ;;
               esac
             done <<<"$runs"
             if [ -n "$tested" ] && [ "$tested" = "$(git rev-parse HEAD)" ] && [ "$SCHEDULED" = "true" ]; then
@@ -348,7 +355,7 @@ jobs:
           fi
           if [ "${FRESH:-true}" = false ]; then
             smoke=false
-            why="nothing merged since the last scheduled or dispatched run that passed"
+            why="nothing merged since the last scheduled or dispatched run that tested it (passed or failed)"
           fi
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
           echo "- smoke job: \`$smoke\`${why:+ ($why)}" >> "$GITHUB_STEP_SUMMARY"

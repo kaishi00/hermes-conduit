@@ -33,6 +33,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 KINDS = {
     "CI": {
@@ -48,7 +49,12 @@ KINDS = {
         "docs": "docs/CI.md, the nightly workflow",
     },
 }
+# nightly-rerun.yml reruns a run whose attempt is below this
+# (test_ci_red_issue.py ties the two together).
 LAST_NIGHTLY_ATTEMPT = 3
+# How GitHub words a job stopped at its timeout-minutes; the job itself says
+# only "cancelled".
+TIMEOUT_TEXT = "exceeded the maximum execution time"
 FOOTER = "\n\n---\n_Posted by ci-red-issues.yml (scripts/ci-red-issue.py)._"
 
 
@@ -61,13 +67,9 @@ def _unacquired(job):
             and not job.get("steps"))
 
 
-def _ran_tests(name, jobs):
-    """Whether the run's test jobs ran: CI's Smoke, or any Nightly job but
-    its plan (a backup cron that found the overnight run skips them all and
-    still passes)."""
-    if name == "CI":
-        return any(j.get("name") == "Smoke" and j.get("conclusion") not in (None, "skipped", "cancelled")
-                   for j in jobs)
+def _ran_tests(jobs):
+    """Whether any Nightly job but its plan ran (a backup cron that found the
+    overnight run skips them all and still passes)."""
     return any(j.get("name", "").lower() != "plan" and j.get("conclusion") not in (None, "skipped")
                for j in jobs)
 
@@ -75,7 +77,7 @@ def _ran_tests(name, jobs):
 def tests_passed(name, jobs):
     if name == "CI":
         return any(j.get("name") == "Smoke" and j.get("conclusion") == "success" for j in jobs)
-    return _ran_tests(name, jobs) and not _lost(jobs)
+    return _ran_tests(jobs) and not _lost(jobs)
 
 
 def outcome(run, jobs):
@@ -89,6 +91,7 @@ def outcome(run, jobs):
         if event not in ("schedule", "workflow_dispatch"):
             return None
         # Smoke's own result: the run's can be cancelled after Smoke passed.
+        # A Smoke stopped at its timeout reads "timed_out" (mark_timeouts).
         smoke = next((j.get("conclusion") for j in jobs if j.get("name") == "Smoke"), None)
         if smoke == "success":
             return "success"
@@ -98,7 +101,7 @@ def outcome(run, jobs):
     if not (event == "schedule" or run.get("display_title") == "Nightly (overnight)"):
         return None
     if conclusion == "success":
-        return "success" if _ran_tests(name, jobs) else None
+        return "success" if _ran_tests(jobs) else None
     if conclusion != "failure":
         return None
     lost = _lost(jobs)
@@ -150,13 +153,40 @@ def success_body(run):
         (run.get("head_sha") or "")[:12], run.get("html_url")) + FOOTER
 
 
-def gh(args, payload=None):
+def gh(args, payload=None, tries=3):
+    """`gh api`, tried up to `tries` times: the report runs once per run, so
+    a GitHub hiccup must not lose it (the next scheduled run skips a tested
+    head and says nothing)."""
     cmd = ["gh", "api"] + args
     if payload is not None:
         cmd += ["--input", "-"]
-    out = subprocess.run(cmd, input=json.dumps(payload) if payload is not None else None,
-                         capture_output=True, text=True, check=True)
-    return json.loads(out.stdout) if out.stdout.strip() else None
+    for attempt in range(tries):
+        try:
+            out = subprocess.run(cmd, input=json.dumps(payload) if payload is not None else None,
+                                 capture_output=True, text=True, check=True)
+            return json.loads(out.stdout) if out.stdout.strip() else None
+        except subprocess.CalledProcessError as e:
+            if attempt + 1 >= tries:
+                sys.stderr.write(e.stderr or "")
+                raise
+            time.sleep(10 * (attempt + 1))
+
+
+def mark_timeouts(repo, jobs, fetch=None):
+    """Mark a cancelled Smoke that ran and hit its timeout-minutes as
+    "timed_out": GitHub reports such a job as cancelled, and only its
+    annotation tells it from one cancelled by hand."""
+    fetch = fetch or (lambda args: gh(args))
+    for j in jobs:
+        if j.get("name") != "Smoke" or j.get("conclusion") != "cancelled" or _unacquired(j):
+            continue
+        try:
+            notes = fetch(["repos/{0}/check-runs/{1}/annotations".format(repo, j.get("id"))]) or []
+        except subprocess.CalledProcessError:
+            continue
+        if any(TIMEOUT_TEXT in (n.get("message") or "") for n in notes):
+            j["conclusion"] = "timed_out"
+    return jobs
 
 
 def last_passing_sha(repo, run):
@@ -217,13 +247,15 @@ def main(argv=None):
     if isinstance(jobs, dict):
         jobs = jobs.get("jobs", [])
 
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if run.get("name") == "CI" and not args.dry_run:
+        mark_timeouts(repo, jobs)
     result = outcome(run, jobs)
     if result is None:
         print("{0} run {1}: says nothing about main's tests".format(run.get("name"), run.get("id")))
         return 0
     kind = run["name"]
     label = KINDS[kind]["label"]
-    repo = os.environ.get("GITHUB_REPOSITORY", "")
 
     open_issue = None
     if not args.dry_run:
@@ -252,7 +284,7 @@ def main(argv=None):
         return 0
     try:
         gh(["-X", "POST", "repos/{0}/labels".format(repo)],
-           {"name": label, "color": "d73a4a", "description": KINDS[kind]["title"]})
+           {"name": label, "color": "d73a4a", "description": KINDS[kind]["title"]}, tries=1)
     except subprocess.CalledProcessError:
         pass  # already there
     issue = gh(["-X", "POST", "repos/{0}/issues".format(repo)],
