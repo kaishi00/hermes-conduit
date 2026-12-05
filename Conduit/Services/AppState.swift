@@ -3040,7 +3040,7 @@ final class AppState: ObservableObject {
         supervisor.respondToCallChatQuestion = { [weak self] clarify, questionID, answer, sessionID, profile in
             guard let self else { throw HermesError.notConnected }
             return try await self.respondToClarifyByVoice(
-                clarify, questionID: questionID, answer: answer, sessionID: sessionID, profile: profile, requireReceipt: true
+                clarify, questionID: questionID, answer: answer, sessionID: sessionID, profile: profile ?? self.callProfileOffScreen, requireReceipt: true
             )
         }
         supervisor.callDecisions = VoiceCallDecisions(

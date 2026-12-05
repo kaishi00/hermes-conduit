@@ -684,6 +684,10 @@ final class GPTLiveConversationController: ObservableObject {
         bridge.connectionReplaced()
         modelTurnActive = false
         closeOpenEntries()
+        // Speech the old session never finished binds to no card; held
+        // delegations still run with the next finished turn.
+        cardSpeechTarget = nil
+        sawUserTranscript = false
         // The greeting is once per call: its fallback ended with this session.
         clearOpeningHold()
         phase = .reconnecting

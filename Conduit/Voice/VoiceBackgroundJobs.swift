@@ -815,7 +815,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         guard let callID = liveCallID, !retiredCallQuestions.contains(activity.requestId) else { return }
         guard !activity.isExpired, let question = HermesCallWaiting(clarify: activity)?.openQuestion,
               !question.choices.isEmpty else {
-            if callChatQuestion?.activity.requestId == activity.requestId { callChatQuestion = nil }
+            // The same chat asking something a spoken choice can't answer
+            // replaces whatever choice was kept for it.
+            if callChatQuestion?.activity.requestId == activity.requestId || callChatQuestion?.sessionID == sessionID {
+                callChatQuestion = nil
+            }
             return
         }
         let isNew = callChatQuestion?.activity.requestId != activity.requestId
@@ -963,7 +967,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         let next = HermesCallWaiting(clarify: after)?.openQuestion
         if next == nil { retiredCallQuestions.insert(requestID) }
         if callChatQuestion?.activity.requestId == requestID {
-            callChatQuestion = next == nil ? nil : (after, waiting.sessionID, waiting.profile, waiting.callID)
+            // Only a choice question is kept for a spoken choice to answer.
+            callChatQuestion = next.map { !$0.choices.isEmpty } == true ? (after, waiting.sessionID, waiting.profile, waiting.callID) : nil
         }
         return .answered(choice: HermesCallWaiting.answerLabel(for: trimmed, question: question),
                          next: next.map { HermesCallWaiting(item: .questions([$0])).block })
