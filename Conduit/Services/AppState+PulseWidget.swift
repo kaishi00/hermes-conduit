@@ -203,7 +203,10 @@ extension AppState {
         let savedBotPending = learned == nil && pulseDoItBot == nil
             && activeDashboardID.flatMap({ pulseDoItBots[$0.uuidString] }) != nil
         let learnedBotPending = card.doItLike?.route == .bot && learned == nil
-        if !pulseDoItOpensOwnChat(card), savedBotPending || learnedBotPending, !pulseDoItBotRosterRead {
+        // A learned bot applies past the card's own chat too, wherever Do it can go past chats.
+        let learnedRouteApplies = !pulseCardHasChat(card) || pulseDoItGoesPastChats
+        if (savedBotPending && !pulseDoItOpensOwnChat(card)) || (learnedBotPending && learnedRouteApplies),
+           !pulseDoItBotRosterRead {
             await refreshBotRoster()
             guard widgetDoItStillOn(dashboardID) else { throw PulseWidgetDoItSkip.nothingToDo }
             // A list that couldn't be read can't say the bot is gone: never a
