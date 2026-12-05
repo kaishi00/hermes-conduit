@@ -333,6 +333,12 @@ struct PulseSettingsPage: View {
             }
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
+            // Notifier 0.235.0: where Do it last got a card of the kind done comes first.
+            if appState.notifierPlugin.reports(PulseClient.doItLikeCapability) {
+                Text("Once Do it gets a card done somewhere, cards of that kind go there first, and the card says so.")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

@@ -103563,6 +103563,88 @@
         }
       }
     },
+    "Once Do it gets a card done somewhere, cards of that kind go there first, and the card says so." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sobald „Erledigen“ eine Karte irgendwo erledigt hat, gehen Karten dieser Art zuerst dorthin, und die Karte sagt es."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando «Hacerlo» resuelve una tarjeta en algún sitio, las tarjetas de ese tipo van allí primero, y la tarjeta lo indica."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une fois que « S'en occuper » a réglé une carte quelque part, les cartes de ce genre y vont d'abord, et la carte le dit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setelah Kerjakan menyelesaikan sebuah kartu di suatu tempat, kartu sejenis dibuka di sana lebih dulu, dan kartunya memberi tahu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando «Fallo» porta a termine una scheda da qualche parte, le schede di quel tipo vanno lì per prime, e la scheda lo dice."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「実行」でどこかでカードが片づくと、同じ種類のカードはまずそこで開き、カードにもそう表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'실행'으로 어딘가에서 카드를 끝내면, 같은 종류의 카드는 먼저 그곳으로 가며 카드에 그렇게 표시됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy „Zrób to” gdzieś załatwi kartę, karty tego rodzaju trafiają najpierw tam, a karta o tym mówi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando “Fazer” resolve um cartão em algum lugar, cartões desse tipo vão para lá primeiro, e o cartão avisa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда «Сделать» где-то доводит карточку до конца, карточки такого вида сначала открываются там, и карточка об этом говорит."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Yap” bir kartı bir yerde hallettiğinde, o türdeki kartlar önce oraya gider ve kart bunu söyler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“去做”在某处办成一张卡片后，同类卡片会先去那里，卡片上也会注明。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「去做」在某處辦成一張卡片後，同類卡片會先去那裡，卡片上也會註明。"
+          }
+        }
+      }
+    },
     "Only the start of this file shows here. Share or Save opens all of it." : {
       "localizations" : {
         "de" : {

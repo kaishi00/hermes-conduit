@@ -67,6 +67,10 @@ struct PulseCard: Equatable, Identifiable {
     /// issue 3827): "gateway" for a messaging platform's chat, "idle" for
     /// one quiet for three days; nil when Do it opens it.
     let doItElsewhere: String?
+    /// Where Do it went the last time it got a card of this kind done
+    /// (notifier 0.235.0, "do_it_like"): Do it goes there first, ahead of
+    /// Settings > Pulse's pick (Eric, 2026-12-05); nil with no such Do it.
+    let doItLike: PulseDoItLike?
     /// Hermes' `messages.id` of the promise in its chat.
     let messageID: Int?
     let createdAt: Date?
@@ -141,6 +145,7 @@ struct PulseCard: Equatable, Identifiable {
         chatTitle = object["chat_title"] as? String ?? ""
         kanbanTask = object["kanban_task"] as? String
         doItElsewhere = (object["do_it_elsewhere"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        doItLike = PulseDoItLike(json: object["do_it_like"])
         messageID = PulseJSON.int(object["message_id"])
         createdAt = PulseJSON.date(object["created_at"])
         seenAt = PulseJSON.date(object["seen_at"])
@@ -1439,7 +1444,7 @@ extension AppState {
         }
         guard pulseCardHasChat(card) else { return false }
         guard pulseDoItGoesPastChats else { return true }
-        switch picked {
+        switch picked ?? pulseDoItLearned(for: card) {
         case .ownChat: return true
         case .newChat, .bot: return false
         case nil: return card.doItElsewhere == nil
@@ -1652,7 +1657,7 @@ extension AppState {
         // The bot Settings picked, while the bot list couldn't say whether
         // it's still there, or one picked from the long press that's gone
         // since: never a new chat in its place.
-        if picked == nil, let name = pulseDoItBotUnconfirmed {
+        if picked == nil, pulseDoItLearned(for: card) == nil, let name = pulseDoItBotUnconfirmed {
             // A read still in flight will answer: worth a retry (issue 2215).
             if botModePhase == .loading {
                 return AppLocalization.string("\(name)'s Bot Chat is still loading. Try again in a moment.", table: .pulse)
@@ -1727,11 +1732,59 @@ extension AppState {
     /// Pulse's.
     func pulseDoItBot(for card: PulseCard, in picked: PulseDoItTarget? = nil) -> BotProfile? {
         guard !pulseDoItOpensOwnChat(card, in: picked) else { return nil }
-        switch picked {
+        switch picked ?? pulseDoItLearned(for: card) {
         case .newChat, .ownChat: return nil
         case .bot(let name): return pulseDoItBotChoices.first { $0.name == name }
         case nil: return pulseDoItBot
         }
+    }
+
+    /// Where Do it goes for `card` with no pick of the user's: where it last
+    /// got a card of the kind done (`doItLike`), while that place is still
+    /// there (the bot one of `pulseDoItBotChoices`, the card's own chat one
+    /// Do it can open); nil, and Settings > Pulse's pick, otherwise.
+    func pulseDoItLearned(for card: PulseCard) -> PulseDoItTarget? {
+        guard let like = card.doItLike else { return nil }
+        switch like.route {
+        case .bot:
+            let bots = pulseDoItBotChoices
+            let bot = like.profile.isEmpty ? bots.first(where: \.isDefault) : bots.first(where: { $0.name == like.profile })
+            return bot.map { .bot($0.name) }
+        case .newChat:
+            return .newChat
+        case .ownChat:
+            return pulseCardHasChat(card) && pulseDoItGoesPastChats ? .ownChat : nil
+        }
+    }
+
+    /// The line a card shows when Do it goes where it last got the kind
+    /// done and that isn't where it would go otherwise; nil when it isn't.
+    func pulseDoItLikeLastTime(_ card: PulseCard) -> String? {
+        if let runtime = pulseRuntime, runtime !== shownRuntime {
+            return act(onRuntime: runtime) { pulseDoItLikeLastTime(card) }
+        }
+        guard let learned = pulseDoItLearned(for: card) else { return nil }
+        // Where it would go with nothing learned: its own chat, else Settings > Pulse's bot or a new chat.
+        let ownByDefault = pulseDoItOpensOwnChatByDefault(card)
+        let usual = (opensOwn: ownByDefault, bot: ownByDefault ? nil : pulseDoItBot)
+        switch learned {
+        case .bot(let name):
+            guard usual.bot?.name != name,
+                  let bot = pulseDoItBotChoices.first(where: { $0.name == name }) else { return nil }
+            return AppLocalization.string("Do it goes to \(bot.displayLabel)'s Bot Chat, like last time", table: .pulse)
+        case .newChat:
+            guard usual.opensOwn || usual.bot != nil else { return nil }
+            return AppLocalization.string("Do it opens a new chat, like last time", table: .pulse)
+        case .ownChat:
+            guard !usual.opensOwn else { return nil }
+            return AppLocalization.string("Do it opens its chat, like last time", table: .pulse)
+        }
+    }
+
+    /// Whether Do it would open the card's own chat with nothing learned.
+    private func pulseDoItOpensOwnChatByDefault(_ card: PulseCard) -> Bool {
+        guard pulseCardHasChat(card) else { return false }
+        return !pulseDoItGoesPastChats || card.doItElsewhere == nil
     }
 
     /// The chat Do it opened in `bot`'s profile, for acted to name, so
@@ -1758,6 +1811,26 @@ extension AppState {
             }
         }
         return false
+    }
+}
+
+/// Where Do it last got a card of a kind done, as the feed's "do_it_like"
+/// says (notifier 0.235.0).
+struct PulseDoItLike: Equatable {
+    enum Route: String { case bot, newChat = "new", ownChat = "own" }
+    let route: Route
+    /// The bot's profile for `.bot`, "" for the main one.
+    let profile: String
+
+    init(route: Route, profile: String = "") {
+        self.route = route
+        self.profile = profile
+    }
+
+    init?(json: Any?) {
+        guard let object = json as? [String: Any], let raw = object["route"] as? String,
+              let route = Route(rawValue: raw) else { return nil }
+        self.init(route: route, profile: object["profile"] as? String ?? "")
     }
 }
 
@@ -1807,6 +1880,8 @@ extension PulseClient {
     /// Do it on a card from a chat can go elsewhere, and the feed says when
     /// it does by default (issue 3827).
     static let doItElsewhereCapability = "pulse_do_it_elsewhere"
+    /// Feed cards carry "do_it_like", where Do it last got the kind done (0.235.0).
+    static let doItLikeCapability = "pulse_do_it_like"
     /// Cards can be swiped away, and briefs name the cards they brought (0.68.0).
     static let dismissCapability = "pulse_dismiss"
     /// The morning brief comes every day with what's still open (0.76.0).

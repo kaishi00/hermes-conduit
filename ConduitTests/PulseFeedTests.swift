@@ -1078,6 +1078,48 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(state.composerPrefillDraftKey, ComposerBar.composerDraftKey(for: "work", profile: "default", dashboard: state.activeDashboardID))
     }
 
+    /// The lecture's "do it the user's way" (Eric, 2026-12-05): Do it goes
+    /// where it last got a card of the kind done, ahead of Settings > Pulse,
+    /// and the card says so when that isn't where it would go otherwise; a
+    /// place that's gone (a bot no longer listed) falls back to Settings.
+    func testDoItGoesWhereItLastGotTheKindDone() throws {
+        let state = try appState()
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"home_chat_id": "pulse_chat", "cards": [
+          {"id": 2, "kind": "noticed", "topic": "intention", "level": "screen", "news": "Renew the passport",
+           "chat_id": "imsg", "chat_title": "iMessage with Sam", "do_it_elsewhere": "gateway",
+           "do_it_like": {"route": "own", "profile": ""}},
+          {"id": 3, "kind": "noticed", "topic": "fact", "level": "screen", "news": "The repo moved", "chat_id": "work",
+           "do_it_like": {"route": "new"}},
+          {"id": 4, "kind": "noticed", "topic": "date", "level": "screen", "news": "Dentist Friday",
+           "do_it_like": {"route": "bot", "profile": "furina"}},
+          {"id": 5, "kind": "noticed", "topic": "date", "level": "screen", "news": "Vet Monday", "chat_id": "work",
+           "do_it_like": {"route": "sideways"}}
+        ]}
+        """)))
+        state.setNotifierPluginStateForTesting(.reported(version: "0.235.0", capabilities: [
+            PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
+            PulseClient.foundActionsCapability, PulseClient.actedChatCapability, PulseClient.doItElsewhereCapability]))
+        state.applyPulseFeed(page)
+        let passport = page.cards[0], fact = page.cards[1], dentist = page.cards[2], vet = page.cards[3]
+        XCTAssertEqual(passport.doItLike, PulseDoItLike(route: .ownChat))
+        XCTAssertEqual(dentist.doItLike, PulseDoItLike(route: .bot, profile: "furina"))
+        XCTAssertNil(vet.doItLike, "a route this app doesn't know is no route")
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(passport), "its own chat got the last one done")
+        XCTAssertEqual(state.pulseDoItLikeLastTime(passport),
+                       AppLocalization.string("Do it opens its chat, like last time", table: .pulse))
+        XCTAssertFalse(state.pulseDoItOpensOwnChat(fact), "a new chat got the last one done")
+        XCTAssertEqual(state.pulseDoItLikeLastTime(fact),
+                       AppLocalization.string("Do it opens a new chat, like last time", table: .pulse))
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(fact, in: .ownChat), "a long press still picks")
+        // A bot that isn't listed: Settings > Pulse's pick, a new chat here, and no line.
+        XCTAssertNil(state.pulseDoItLearned(for: dentist))
+        XCTAssertNil(state.pulseDoItBot(for: dentist))
+        XCTAssertNil(state.pulseDoItLikeLastTime(dentist))
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(vet))
+        XCTAssertNil(state.pulseDoItLikeLastTime(vet))
+    }
+
     /// Issue 3827: a card whose chat is a messaging platform's or has gone
     /// quiet gets a new chat, saying where it came from, and acted says so;
     /// a long press can still pick its own chat. An older plugin opens it.

@@ -1705,7 +1705,18 @@ struct V2PulsePage: View {
             }
         } else {
             let untold = untoldCards.contains(card.id)
+            let likeLastTime: String? = {
+                if case .hidden = shownButtons(card, untold: untold).doIt { return nil }
+                return appState.readingPulseRuntime { appState.pulseDoItLikeLastTime(card) }
+            }()
             VStack(alignment: .leading, spacing: 8) {
+                // Do it goes where it last got a card like this done (notifier 0.235.0).
+                if let likeLastTime {
+                    Label(likeLastTime, systemImage: "arrow.uturn.right")
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 // Do it opened the chat but Pulse wasn't told to check it:
                 // the note asks for Done, so Done stays.
                 if untold {
