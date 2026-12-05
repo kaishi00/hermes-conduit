@@ -130,7 +130,12 @@ extension AppState {
     ) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || !attachments.isEmpty, canSendInKeptChat(chat),
+              !chat.state.keptSendStagesFiles,
               let targetRuntime = keptChatRuntime(for: chat) else { return false }
+        // Held until the prompt goes: Hermes hands the chat's staged images
+        // to the next message sent there, which must be this one.
+        if !attachments.isEmpty { chat.state.keptSendStagesFiles = true }
+        defer { if !attachments.isEmpty { chat.state.keptSendStagesFiles = false } }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
             // Where its words go back if its pane goes, settled now: a sign-out

@@ -73,10 +73,18 @@ final class KeptComposerChat: ComposerChat {
     var composerWaitsForChat: Bool { false }
     var composerWaitsForResync: Bool { false }
     var composerTakesText: Bool { composerIsEnabled }
-    var composerSendIsChecking: Bool { false }
+    /// Its files still going up: "Sending…", as a send checking Hermes.
+    var composerSendIsChecking: Bool { state.keptSendStagesFiles }
 
     func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction {
         guard chatIsConnected else { return .unavailable }
+        // No other message while a send's files go up (Stop still works).
+        if state.keptSendStagesFiles {
+            return state.turnState.composerAction(
+                hasText: false, hasAttachments: false,
+                busyInputMode: appState?.keptChatBusyInputMode(chat) ?? .queue
+            )
+        }
         return state.turnState.composerAction(
             hasText: hasText,
             hasAttachments: hasAttachments,

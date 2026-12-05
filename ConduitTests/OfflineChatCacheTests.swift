@@ -4879,7 +4879,11 @@ final class OfflineChatCacheTests: XCTestCase {
                 interrupts.append(sessionID)
             }
         )
-        operations.uploadAttachment = { _, _, attachment in "@file:/uploads/\(attachment.name)" }
+        var whileUploading: (() -> Void)?
+        operations.uploadAttachment = { _, _, attachment in
+            whileUploading?()
+            return "@file:/uploads/\(attachment.name)"
+        }
         operations.sendQueuedPrompt = { _, sessionID, text in
             queuedPrompts.append((sessionID, text))
             return .accepted
@@ -4936,11 +4940,22 @@ final class OfflineChatCacheTests: XCTestCase {
         // to that chat, their references ahead of the words (stage 3b).
         XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .queue)
         let file = Attachment(id: "f1", name: "screen.png", uri: "file:///tmp/screen.png", mimeType: "image/png", kind: .image)
+        // While its files go up the box says it's sending and offers no
+        // other send: Hermes hands staged images to the next message.
+        var sendingWhileUploading = false
+        var actionWhileUploading: ComposerAction?
+        whileUploading = {
+            sendingWhileUploading = composer.composerSendIsChecking
+            actionWhileUploading = composer.composerAction(hasText: true, hasAttachments: false)
+        }
         let withFile = await composer.submitComposer(
             text: "File", attachments: [file],
             context: nil, onBusy: nil, busyMode: .steer, runsSlashCommands: true
         )
         XCTAssertTrue(withFile)
+        XCTAssertTrue(sendingWhileUploading)
+        XCTAssertEqual(actionWhileUploading, .stop)
+        XCTAssertFalse(composer.composerSendIsChecking)
         XCTAssertEqual(queuedPrompts.map(\.sessionID), ["a"])
         XCTAssertEqual(queuedPrompts.last?.text, AppState.promptText("File", fileReferences: ["@file:/uploads/screen.png"]))
         XCTAssertEqual(steers.count, 1, "files never go as a steer")

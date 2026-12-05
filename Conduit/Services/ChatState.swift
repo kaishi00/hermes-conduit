@@ -245,6 +245,11 @@ final class ChatState {
     /// A composer send still checking Hermes before its message shows: the
     /// composer says it's sending meanwhile (#1401).
     var composerSendChecks: [ComposerSendCheck] = []
+    /// A kept chat's send whose files are still going up (the pane's
+    /// composer, #4006): its box says it's sending and takes no other
+    /// message until the prompt goes, since Hermes hands a chat's staged
+    /// images to the next message sent there.
+    var keptSendStagesFiles = false
     /// Sends whose chat was left while their reply was lost: Hermes may
     /// have them, so their words come back without an "unsent" notice.
     var composerSubmissionsOfUnknownDelivery: [ComposerSubmissionContext] = []
