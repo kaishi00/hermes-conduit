@@ -193,17 +193,21 @@ extension AppState {
         applyPulseFeed(page)
         guard let card = page.cards.first(where: { $0.id == id }), !card.isCleared,
               canActOnPulseCard(card), !canAskFromPulseCard(card) else { throw PulseWidgetDoItSkip.nothingToDo }
-        // Settings > Pulse picked a bot for a card from no chat: right after
-        // a background connect the bot list may not have loaded yet, and
+        // Settings > Pulse picked a bot for a card from no chat, or Do it last
+        // got a card of this kind done in a bot's Bot Chat: right after a
+        // background connect the bot list may not have loaded yet, and
         // without it the card would go to a new chat. A list already read on
         // this connection that leaves the bot out isn't read again.
-        if !pulseDoItOpensOwnChat(card), activeDashboardID.flatMap({ pulseDoItBots[$0.uuidString] }) != nil,
-           pulseDoItBot == nil, !pulseDoItBotRosterRead {
+        let savedBotPending = activeDashboardID.flatMap({ pulseDoItBots[$0.uuidString] }) != nil && pulseDoItBot == nil
+        let learnedBotPending = card.doItLike?.route == .bot && pulseDoItLearned(for: card) == nil
+        if !pulseDoItOpensOwnChat(card), savedBotPending || learnedBotPending, !pulseDoItBotRosterRead {
             await refreshBotRoster()
             guard widgetDoItStillOn(dashboardID) else { throw PulseWidgetDoItSkip.nothingToDo }
             // A list that couldn't be read can't say the bot is gone: never a
             // new chat in its place.
-            if pulseDoItBotUnconfirmed != nil { throw ShortcutSendError.chatUnconfirmed }
+            if pulseDoItBotUnconfirmed != nil || (learnedBotPending && !pulseDoItBotRosterRead) {
+                throw ShortcutSendError.chatUnconfirmed
+            }
         }
         let opened = try await sendPulseCardFromWidget(card, deadline: deadline)
         // Pulse reads the chat once Hermes has answered and marks the card
