@@ -1714,12 +1714,13 @@ final class PulseFeedTests: XCTestCase {
           {"id": 12, "text": "The weather", "decision": "skipped", "skip": "rated"},
           {"id": 13, "text": "A typo", "decision": "skipped", "skip": "minor"},
           {"id": 14, "text": "Something else", "decision": "skipped", "skip": "other"},
+          {"id": 16, "text": "The deploy", "decision": "skipped", "skip": "underway"},
           {"id": 15, "text": "", "decision": "not_picked"},
           {"text": "No id", "decision": "not_picked"}]}
         """)["left_out"] as? [Any])
 
         let found = entries.compactMap(PulseLeftOut.init(json:))
-        XCTAssertEqual(found.map(\.id), Array(1...14))
+        XCTAssertEqual(found.map(\.id), Array(1...14) + [16])
         // What the user taught or set kept these out, so they're listed first.
         XCTAssertEqual(found.filter(\.isKeptOut).map(\.id), [1, 2, 3])
         XCTAssertEqual(found.map(\.reason), [
@@ -1736,7 +1737,8 @@ final class PulseFeedTests: XCTestCase {
             AppLocalization.string("Brought up lately, and nothing changed since", table: .pulse),
             AppLocalization.string("You said before that it wasn't useful", table: .pulse),
             AppLocalization.string("Too minor to bring up", table: .pulse),
-            AppLocalization.string("Pulse chose to leave it out", table: .pulse)
+            AppLocalization.string("Pulse chose to leave it out", table: .pulse),
+            AppLocalization.string("You or Hermes are already on it", table: .pulse)
         ])
         let gym = found[0]
         XCTAssertEqual(gym.kind, "watch")
