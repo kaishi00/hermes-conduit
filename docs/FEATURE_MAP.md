@@ -676,7 +676,8 @@ instructions as sent) · Settings captions · docs/VOICE_SETTINGS.md
 put in the call's instructions at the start, and recalled during the call.
 Phone GPT-Live also schedules optional read-only lookups from stable user
 transcripts after the user's turn ends, while memory sharing and the call's
-provider allow it. Local read-back requests stay in Conduit.
+provider allow it. On phone GA calls, assistant speech can interrupt a question
+without ending its transcript. Local read-back requests stay in Conduit.
 
 **Siblings:** Gemini Live · Qwen Live · Grok Live · GPT-Live (phone/iPad startup facts plus transcript-driven automatic recall,
 no function tool) · the Apple Watch's calls (the phone reads the memory when it
@@ -693,6 +694,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 - The client: `Conduit/Voice/GeminiLive/GeminiLiveTokenClient.swift` (memoryContext, memoryContextPath, bounded recallMemory overload)
 - The authenticated send: `Conduit/Services/DashboardTicketBridge.swift`, `Conduit/Services/DashboardBackgroundRequests.swift` and `Conduit/Services/NativeOAuth.swift` (read-only lookup and call eligibility check after transport setup)
 - Phone automatic recall: `Conduit/Voice/GPTLive/GPTLiveMemoryCoordinator.swift` (debounce, revisions, limits and whole byte-bounded reference), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (transcripts, session lifecycle and quiet single-append delivery), `Conduit/Services/AppState.swift` (GPTLiveAutomaticMemoryBinding: actual dashboard, initiating profile consent, called bot profile and captured bridge)
+- GA input boundaries: `Conduit/Voice/GPTLive/GPTLiveSession.swift` (user quiet timer), `Conduit/Voice/GPTLive/GPTLiveProtocol.swift` (TurnAssembler) and `ConduitTests/GPTLiveTurnAssemblerTests.swift`
 - Reading it at the start: `Conduit/Services/AppState+GeminiQwenLive.swift` (Gemini, Qwen), `Conduit/Services/AppState.swift` (GPT-Live, Grok), `Conduit/Services/AppState+WatchCalls.swift` (the Watch's calls)
 - The Watch's recall: `Shared/WatchVoice/WatchToolRelay.swift` (through the relay, memoryRecallLimit), `Conduit/Watch/WatchToolGrantClient.swift`, `ConduitWatch/WatchDirectCallModel.swift` (whenIdleTools)
 - Instructions and the recall tool: `Conduit/Voice/GeminiLive/GeminiLiveConversationController.swift`, `Conduit/Voice/GeminiLive/GeminiLiveToolBridge.swift` (recall_memory), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (briefing)
@@ -712,7 +714,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 - Native Apple build/XCTest, real phone audio and model utilization for the proposed automatic path still need validation.
 - Local Live's agent mode has no memory switch: its fast model gets no Hermes memory.
 
-**Checked:** 2026-12-04, #3936 carrying #3853 (phone automatic recall after completed turns, read-back exclusion and eligibility checks before the authenticated send, with notifier #1315 (carrying #1300) and Nyx #47); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
+**Checked:** 2026-12-05, issue #3938 (phone GA recall waits for the user's whole question across assistant speech); 2026-12-04, #3936 carrying #3853 (phone automatic recall after completed turns, read-back exclusion and eligibility checks before the authenticated send, with notifier #1315 (carrying #1300) and Nyx #47); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
 
 ## What a GPT-Live call is told
 
@@ -1753,13 +1755,13 @@ into one line per utterance, on screen and in the saved call.
 Classic (speech server) · Watch calls · CarPlay · a call from Hermes · the
 saved transcript (see Ending a call and what gets saved)
 
-**Desktop app:** has it: each live mode keeps the user's transcribed words (`desktop/src/renderer/src/state/liveCall.ts`, desktop#33).
+**Desktop app:** has it: each live mode keeps the user's transcribed words (`desktop/src/renderer/src/state/liveCall.ts`, desktop#33). The phone's independent GA user turn is specific to its session; desktop parity is unchecked.
 
 **Code**
 - Gemini and Qwen: `Shared/GeminiLive/GeminiLiveProtocol.swift` (inputTranscription), `Shared/GeminiLive/QwenLiveSocket.swift` (maps Qwen's one completed transcript per item)
 - Grok: `Shared/GrokLive/GrokLiveProtocol.swift` (InputTranscriptStage), `Shared/GrokLive/GrokLiveSession.swift` (pendingInput, finishInput); the phone's calls, CarPlay and calls from Hermes build it in `Conduit/Services/AppState.swift` (grokLiveController), with its client from `Conduit/Services/AppState+GrokLive.swift` (makeGrokLiveClient), and the Watch runs the same session (`ConduitWatch/WatchDirectCallModel.swift`)
 - Local Live: `Shared/LocalLive/LocalLiveSession.swift`, decoding with Grok's protocol
-- GPT-Live: `Conduit/Voice/GPTLive/GPTLiveProtocol.swift` (inputTranscript deltas, the turn assembler)
+- GPT-Live: `Conduit/Voice/GPTLive/GPTLiveProtocol.swift` (inputTranscript deltas, the turn assembler), `Conduit/Voice/GPTLive/GPTLiveSession.swift` (independent GA quiet timers) and `ConduitTests/GPTLiveTurnAssemblerTests.swift`
 - Classic: `Conduit/Voice/SpeechServerTranscription.swift`
 - Shared controller: `Conduit/Voice/GeminiLive/GeminiLiveConversationController.swift` (appends each piece to the open user line)
 - Tests: `ConduitTests/GrokLiveVoiceTests.swift`
@@ -1767,6 +1769,7 @@ saved transcript (see Ending a call and what gets saved)
 
 **Rulings**
 - What the controller gets is appended, never replaced, so a mode hands on either deltas (Gemini, GPT-Live) or each utterance once, whole (Qwen, Grok, Local Live).
+- Phone GA GPT-Live keeps the user turn open across assistant speech. Its own quiet interval, an explicit completion or a delegation ends it. Watch still closes the user's display turn on a speaker change.
 - Grok: xAI sends `conversation.item.input_audio_transcription.completed` several times per item, drafts with `status` `in_progress` that rewrite each other, then one `completed`, before the reply's transcript. Only the completed one is kept; drafts are never appended. An item that never gets one keeps its newest draft when the next item starts, the connection is replaced, or the call ends or fails. A snapshot with no status goes through once per item, as the Realtime protocol sends it; with no item id either, every time. A draft with no item id is replaced by the next snapshot with none (2026-10-27, #1347, for #1324).
 - Local Live drops a snapshot its server marks `in_progress` and keeps the rest (2026-10-27, #1347, for #1324).
 
@@ -1775,7 +1778,7 @@ saved transcript (see Ending a call and what gets saved)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-12, #2304 (paths the AppState split missed, issue 828); 2026-11-07, #1977 (a growing line publishes at most ten times a second, issue 1960); 2026-10-28, #1424 (Grok and Local Live sessions trace turns; transcripts unchanged); 2026-10-27, #1347.
+**Checked:** 2026-12-05, issue #3938 (phone GA assembles overlapping speech without ending the user turn when the assistant starts); 2026-11-12, #2304 (paths the AppState split missed, issue 828); 2026-11-07, #1977 (a growing line publishes at most ten times a second, issue 1960); 2026-10-28, #1424 (Grok and Local Live sessions trace turns; transcripts unchanged); 2026-10-27, #1347.
 
 ## The Watch call log
 

@@ -18,8 +18,8 @@
 //    (quiet) or `session.instructions.append` (the briefing, which a Codex
 //    session otherwise never gets: its `session.started` brings
 //    instructions of its own). It has no `turn.done`: `TurnAssembler` makes
-//    one when the other speaker starts, a delegation comes, or the talk goes
-//    quiet.
+//    one on a delegation or a quiet stretch. On the phone, assistant speech
+//    leaves the user's transcript open so an interrupted question stays whole.
 //  - `.frameless`: Codex's earlier "frameless" events, which a ChatGPT plan
 //    still speaks on accounts the GA endpoint hasn't reached. The model
 //    hands work to the client with a delegation; the client answers on it
@@ -223,66 +223,77 @@ enum GPTLiveProtocol {
 
     // MARK: Turns (GA events)
 
-    /// Makes the `turn.done` the GA events don't send: a turn ends when
-    /// the other speaker starts, when the model delegates (the user's
-    /// request is over), or after `quietInterval` without new words
-    /// (`flush`, which the session calls on a timer). Pure, so testable.
+    /// Makes the `turn.done` the GA events don't send. On the phone, a
+    /// user's words stay together when the assistant talks over them. A
+    /// delegation, an explicit completion or user quiet still ends the turn.
     struct TurnAssembler {
         /// The model's turn ends after this long without new words.
         static let quietInterval: Duration = .milliseconds(1500)
-        /// The user's lasts longer: people pause mid-sentence, and the model
-        /// answering or delegating ends their turn first anyway.
+        /// The user's lasts longer: people pause mid-sentence.
         static let userQuietInterval: Duration = .seconds(3)
 
-        private var role: String?
-        private var text = ""
+        private let keepsUserTurnAcrossAssistantSpeech: Bool
+        private var userText: String?
+        private var assistantText: String?
+
+        init(keepsUserTurnAcrossAssistantSpeech: Bool = false) {
+            self.keepsUserTurnAcrossAssistantSpeech = keepsUserTurnAcrossAssistantSpeech
+        }
+
+        var hasOpenUserTurn: Bool { userText != nil }
+        var hasOpenAssistantTurn: Bool { assistantText != nil }
 
         /// Whether a turn is open (and a quiet timer should run).
-        var hasOpenTurn: Bool { role != nil }
+        var hasOpenTurn: Bool { hasOpenUserTurn || hasOpenAssistantTurn }
 
-        /// How long the open turn may go quiet before it ends.
-        var openTurnQuietInterval: Duration { role == "user" ? Self.userQuietInterval : Self.quietInterval }
+        /// The single quiet timer's interval when turns alternate, on Watch.
+        var openTurnQuietInterval: Duration { hasOpenUserTurn ? Self.userQuietInterval : Self.quietInterval }
 
         /// The events to hand on for `event`: a `turnDone` first when it
         /// closes the open turn, then the event itself.
         mutating func receive(_ event: ServerEvent) -> [ServerEvent] {
             switch event {
             case .inputTranscript(let fragment):
-                return take(fragment, role: "user") + [event]
+                let done = flushAssistantTurn()
+                if userText == nil { userText = "" }
+                userText?.append(fragment)
+                return done.map { [$0, event] } ?? [event]
             case .outputTranscript(let fragment):
-                return take(fragment, role: "assistant") + [event]
+                let done = keepsUserTurnAcrossAssistantSpeech ? nil : flushUserTurn()
+                if assistantText == nil { assistantText = "" }
+                assistantText?.append(fragment)
+                return done.map { [$0, event] } ?? [event]
             case .delegation:
-                guard role == "user", let done = flush() else { return [event] }
+                guard let done = flushUserTurn() else { return [event] }
                 return [done, event]
             case .sessionClosed:
-                guard let done = flush() else { return [event] }
-                return [done, event]
-            case .turnDone:
-                // A real one (should GA ever send it) ends the turn,
-                // so the quiet timer never ends it a second time.
-                role = nil
-                text = ""
+                return [flushUserTurn(), flushAssistantTurn()].compactMap { $0 } + [event]
+            case .turnDone(let role, _):
+                // An explicit completion owns its speaker's text. On Watch
+                // this also preserves the existing single open turn rule.
+                if !keepsUserTurnAcrossAssistantSpeech || role == "user" { userText = nil }
+                if !keepsUserTurnAcrossAssistantSpeech || role == "assistant" { assistantText = nil }
                 return [event]
             default:
                 return [event]
             }
         }
 
-        /// Closes the open turn, if any.
+        /// Closes the single open turn used by the Watch's timer.
         mutating func flush() -> ServerEvent? {
-            guard let role else { return nil }
-            let done = ServerEvent.turnDone(role: role, transcript: text)
-            self.role = nil
-            text = ""
-            return done
+            flushUserTurn() ?? flushAssistantTurn()
         }
 
-        private mutating func take(_ fragment: String, role: String) -> [ServerEvent] {
-            var closed: [ServerEvent] = []
-            if self.role != role, let done = flush() { closed.append(done) }
-            self.role = role
-            text += fragment
-            return closed
+        mutating func flushUserTurn() -> ServerEvent? {
+            guard let userText else { return nil }
+            self.userText = nil
+            return .turnDone(role: "user", transcript: userText)
+        }
+
+        mutating func flushAssistantTurn() -> ServerEvent? {
+            guard let assistantText else { return nil }
+            self.assistantText = nil
+            return .turnDone(role: "assistant", transcript: assistantText)
         }
     }
 

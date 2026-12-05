@@ -67,9 +67,10 @@ final class GPTLiveSession {
     /// Codex's GA endpoint, else the frameless ones (issue 2236).
     private(set) var dialect: GPTLiveProtocol.Dialect = .frameless
     /// Builds the GA events' missing `turn.done`s.
-    private var turns = GPTLiveProtocol.TurnAssembler()
-    /// Closes an API turn once nobody has said anything for a moment.
-    private var quietTask: Task<Void, Never>?
+    private var turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
+    private var assistantQuietTask: Task<Void, Never>?
+    private var userQuietTask: Task<Void, Never>?
+    private let waitForUserQuiet: @MainActor () async throws -> Void
 
     var onEvent: (@MainActor (GPTLiveProtocol.ServerEvent) -> Void)?
     /// A step for the call trace (#1611): kinds, sizes and flags only,
@@ -116,7 +117,10 @@ final class GPTLiveSession {
         makePeer: @escaping @MainActor () -> GPTLivePeer = { WebRTCGPTLivePeer() },
         holdsAudio: Bool = false,
         startTimeout: Duration = GPTLiveSession.startTimeout,
-        reconnectGrace: Duration = GPTLiveSession.reconnectGrace
+        reconnectGrace: Duration = GPTLiveSession.reconnectGrace,
+        waitForUserQuiet: @escaping @MainActor () async throws -> Void = {
+            try await Task.sleep(for: GPTLiveProtocol.TurnAssembler.userQuietInterval)
+        }
     ) {
         self.client = client
         self.history = history
@@ -128,6 +132,7 @@ final class GPTLiveSession {
         self.holdsAudio = holdsAudio
         self.startTimeout = startTimeout
         self.reconnectGrace = reconnectGrace
+        self.waitForUserQuiet = waitForUserQuiet
     }
 
     var isReady: Bool { state == .ready }
@@ -145,7 +150,7 @@ final class GPTLiveSession {
         answeredAt = nil
         peerConnected = false
         dialect = .frameless
-        turns = GPTLiveProtocol.TurnAssembler()
+        turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
         state = .connecting
         let peer = makePeer()
         self.peer = peer
@@ -385,21 +390,39 @@ final class GPTLiveSession {
             // A close or failure tore the call down: nothing after it is heard.
             guard peer != nil, peer === current else { return }
         }
-        scheduleQuietFlush()
+        scheduleAssistantQuietFlush()
+        if case .inputTranscript = event {
+            scheduleUserQuietFlush()
+        } else if !turns.hasOpenUserTurn {
+            userQuietTask?.cancel()
+            userQuietTask = nil
+        }
     }
 
-    /// Ends the open GA turn once the talk has been quiet for a moment.
-    private func scheduleQuietFlush() {
-        quietTask?.cancel()
-        quietTask = nil
-        guard turns.hasOpenTurn, let current = peer else { return }
-        let quiet = turns.openTurnQuietInterval
-        quietTask = Task { [weak self, weak current] in
-            do { try await Task.sleep(for: quiet) } catch { return }
+    private func scheduleAssistantQuietFlush() {
+        assistantQuietTask?.cancel()
+        assistantQuietTask = nil
+        guard turns.hasOpenAssistantTurn, let current = peer else { return }
+        assistantQuietTask = Task { [weak self, weak current] in
+            do { try await Task.sleep(for: GPTLiveProtocol.TurnAssembler.quietInterval) } catch { return }
             // Replaced by a newer timer after the sleep ended: that one decides.
             guard !Task.isCancelled, let self, let current, self.peer === current else { return }
-            self.quietTask = nil
-            if let done = self.turns.flush() { self.process(done) }
+            self.assistantQuietTask = nil
+            if let done = self.turns.flushAssistantTurn() { self.process(done) }
+        }
+    }
+
+    /// Only user fragments start this timer again. Assistant speech can
+    /// overlap the question without finishing it or extending its quiet wait.
+    private func scheduleUserQuietFlush() {
+        userQuietTask?.cancel()
+        guard let current = peer else { return }
+        let wait = waitForUserQuiet
+        userQuietTask = Task { [weak self, weak current] in
+            do { try await wait() } catch { return }
+            guard !Task.isCancelled, let self, let current, self.peer === current else { return }
+            self.userQuietTask = nil
+            if let done = self.turns.flushUserTurn() { self.process(done) }
         }
     }
 
@@ -487,8 +510,10 @@ final class GPTLiveSession {
         startWatchdog = nil
         reconnectWatchdog?.cancel()
         reconnectWatchdog = nil
-        quietTask?.cancel()
-        quietTask = nil
+        assistantQuietTask?.cancel()
+        assistantQuietTask = nil
+        userQuietTask?.cancel()
+        userQuietTask = nil
         peer?.onMessage = nil
         peer?.onDisconnected = nil
         peer?.onConnectionInterrupted = nil

@@ -232,7 +232,9 @@ signs in again during the same call, new reads use the renewed connection and
 old replies are dropped.
 
 Reads are optional context and never hold the voice conversation. Conduit
-keeps the user's fragments together when the assistant speaks mid-turn. Local
+keeps the user's fragments together when the assistant speaks mid-turn. With GA
+events, a question can continue across assistant speech until the user's own
+quiet timer ends it, the service completes it, or the model delegates. Local
 commands such as asking to read the last reply stay in Conduit. Recall keeps
 one lookup in flight and limits requests below the host's shared quota. It checks
 sharing and the current turn just before sending and discards replies from an
