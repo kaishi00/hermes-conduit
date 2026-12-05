@@ -113,6 +113,107 @@ struct ModelSearchResultText: View {
     }
 }
 
+/// Pinned and recent models as tiles, two to a row (desktop issue 1158,
+/// layout B, Eric 2026-12-05): the Model sheet's and every Model page's.
+struct ModelQuickPickGrid<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsSectionHeader(title: AppLocalization.string("Pinned and recent", table: .settings), symbol: "pin", tint: .conduitAccent)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                content
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("modelPicker.quickPicks")
+    }
+}
+
+/// One tile of the Pinned and recent grid: the provider's logo and Pin on
+/// top, the model over its provider; the model in use tinted and checked.
+struct ModelQuickPickTile: View {
+    let title: String
+    let provider: ProviderInfo
+    var note: String? = nil
+    let isSelected: Bool
+    var isSwitching = false
+    let isPinned: Bool
+    /// A switch or a catalog read holds the pick; Pin stays open.
+    var pickDisabled = false
+    let onPick: () -> Void
+    let onTogglePin: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// Several providers serve one model, so VoiceOver's Pin names both.
+    private var spokenName: String { "\(title), \(provider.title)" }
+
+    var body: some View {
+        Button(action: onPick) {
+            VStack(alignment: .leading, spacing: 2) {
+                ProviderLogoView(provider: provider, size: 16)
+                    .frame(width: 28, height: 28)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.bottom, 6)
+                    .accessibilityHidden(true)
+                Text(verbatim: title)
+                    .scaledFont(.subheadline.weight(.semibold))
+                    .foregroundStyle(isSelected ? Color.conduitAccent : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(verbatim: note.map { "\(provider.title) · \($0)" } ?? provider.title)
+                    .scaledFont(.caption)
+                    .foregroundStyle(isSelected ? Color.conduitAccent.opacity(0.85) : .secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(pickDisabled && !isSelected ? 0.6 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(pickDisabled)
+        .background(
+            isSelected ? Color.conduitAccent.opacity(colorScheme == .dark ? 0.16 : 0.1) : Color.primary.opacity(0.05),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(isSelected ? Color.conduitAccent : Color.primary.opacity(0.07), lineWidth: isSelected ? 1.5 : 0.5)
+        }
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 0) {
+                if isSwitching {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(AppLocalization.string("Switching model", table: .settings))
+                } else if isSelected {
+                    Image(systemName: "checkmark")
+                        .scaledFont(.caption.weight(.bold))
+                        .foregroundStyle(Color.conduitAccent)
+                        .accessibilityHidden(true)
+                }
+                Button(action: onTogglePin) {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .scaledFont(.footnote)
+                        .foregroundStyle(isPinned ? Color.conduitAccent : Color.secondary)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: isPinned
+                    ? AppLocalization.string("Unpin \(spokenName)", table: .settings)
+                    : AppLocalization.string("Pin \(spokenName)", table: .settings)))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 /// The search text as a model id the catalog doesn't list (issue 2841): a
 /// model a provider serves but doesn't list, a preview its catalog lags
 /// behind, or a snapshot id for the alias it shows. One word only, as a
