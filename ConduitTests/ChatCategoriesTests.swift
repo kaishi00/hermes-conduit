@@ -134,15 +134,23 @@ final class ChatCategoriesTests: XCTestCase {
         let shown = Array(all.prefix(5))
         let unread: (Row) -> Bool = { ["r1", "r6"].contains($0.id) }
         let waiting: (Row) -> Bool = { ["r2", "r5"].contains($0.id) }
-        let open = ChatCategories.hiddenMarks(all: all, shown: shown, collapsed: false, isUnread: unread, isWaiting: waiting)
+        let open = ChatCategories.hiddenMarks(all: all, shown: shown, collapsed: false, key: \.id, isUnread: unread, isWaiting: waiting)
         XCTAssertEqual(open.unreadCount, 1)
         XCTAssertEqual(open.waitingCount, 1)
-        let folded = ChatCategories.hiddenMarks(all: all, shown: shown, collapsed: true, isUnread: unread, isWaiting: waiting)
+        let folded = ChatCategories.hiddenMarks(all: all, shown: shown, collapsed: true, key: \.id, isUnread: unread, isWaiting: waiting)
         XCTAssertEqual(folded.unreadCount, 2)
         XCTAssertEqual(folded.waitingCount, 2)
-        let everyRow = ChatCategories.hiddenMarks(all: all, shown: all, collapsed: false, isUnread: unread, isWaiting: waiting)
+        let everyRow = ChatCategories.hiddenMarks(all: all, shown: all, collapsed: false, key: \.id, isUnread: unread, isWaiting: waiting)
         XCTAssertEqual(everyRow.unreadCount, 0)
         XCTAssertEqual(everyRow.waitingCount, 0)
+        // Two profiles' chats with one id: told apart by the key, the hidden twin still counts.
+        let twins = [Row(id: "a"), Row(id: "a")]
+        let scoped = Array(zip(["p1", "p2"], twins))
+        let twinMarks = ChatCategories.hiddenMarks(
+            all: scoped, shown: [scoped[0]], collapsed: false,
+            key: { $0.0 + $0.1.id }, isUnread: { $0.0 == "p2" }, isWaiting: { _ in false }
+        )
+        XCTAssertEqual(twinMarks.unreadCount, 1)
     }
 
     /// Today's unfiled chats sit over the headings, older days under them.

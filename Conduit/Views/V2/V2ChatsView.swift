@@ -2194,6 +2194,7 @@ struct V2ChatsView: View {
             all: heading.items,
             shown: listed,
             collapsed: isCategoryCollapsed(name),
+            key: { rowScope($0.session) + $0.id },
             isUnread: { signals($0).isUnread },
             isWaiting: { signals($0).liveStatus == .needsInput }
         )
@@ -2218,7 +2219,7 @@ struct V2ChatsView: View {
         count: Int,
         rows: Int,
         shown: [String],
-        marks: (unreadCount: Int, waitingCount: Int) = (0, 0)
+        marks: (unreadCount: Int, waitingCount: Int)
     ) -> some View {
         let collapsed = isCategoryCollapsed(name)
         let index = shown.firstIndex { BotCategories.same($0, name) } ?? 0
@@ -2243,7 +2244,7 @@ struct V2ChatsView: View {
                     }
                     if marks.waitingCount > 0 {
                         Text(AppLocalization.string("\(marks.waitingCount) to approve", table: .chat))
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(Color.conduitAttention)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 6)

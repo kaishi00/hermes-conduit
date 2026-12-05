@@ -173,15 +173,18 @@ struct ChatCategories: Equatable {
     /// What a heading hides, every chat when folded and else those past
     /// Show more: how many are unread and how many wait on the person, so
     /// a folded heading never hides a reply or an approval.
-    static func hiddenMarks<Item: Identifiable>(
+    /// `key` tells rows apart as the list does: under All, two profiles
+    /// can hold chats with the same id.
+    static func hiddenMarks<Item>(
         all: [Item],
         shown: [Item],
         collapsed: Bool,
+        key: (Item) -> String,
         isUnread: (Item) -> Bool,
         isWaiting: (Item) -> Bool
     ) -> (unreadCount: Int, waitingCount: Int) {
-        let listed = Set(shown.map(\.id))
-        let hidden = collapsed ? all : all.filter { !listed.contains($0.id) }
+        let listed = Set(shown.map(key))
+        let hidden = collapsed ? all : all.filter { !listed.contains(key($0)) }
         return (hidden.filter(isUnread).count, hidden.filter(isWaiting).count)
     }
 }

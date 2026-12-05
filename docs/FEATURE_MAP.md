@@ -8983,7 +8983,7 @@ one past Show more, marks an unread chat and an approval waiting in what it
 hides.
 
 **Siblings:** the V2 Chats list (iPhone, iPad and the Mac, one view: the
-headings between Pinned and the day sections) · a row's touch-and-hold menu
+headings under Pinned, today's unfiled chats above them and older day sections below) · a row's touch-and-hold menu
 and the open chat's title and ⋯ menus, which share it (Category: the
 categories, New Category…, Remove from Category, Manage Categories…, as Bot categories' menu) ·
 a heading's tap (folds it, on this device; folded or past Show more it shows an unread dot and "N to approve" for what it hides) and its visible `⋯` button and touch-and-hold menu
@@ -9033,7 +9033,7 @@ visible heading such as pinned-only or grouped-by-profile lists), synced as
 - Another combined dashboard's chats can't be filed, from their row or their open chat's menus.
 - Hermes Desktop has no chat categories, so a chat filed in Conduit shows unfiled there.
 
-**Checked:** 2026-12-05, #3998 with desktop#1347 (today's unfiled chats above the headings; folded headings mark unread and waiting chats, over desktop#1337's chips); 2026-12-04, #3945 with desktop#1294 (issue 3939, desktop issue 1287: both iOS and desktop add a visible `⋯` menu button on category headings and `Manage Categories…` / `ManageCategoriesSheet` in Category menus, covering categories with no visible heading); 2026-12-01, #3693 (the far-delete test and the category helpers in Code; #3691 added it, issue 3658, with desktop#989)
+**Checked:** 2026-12-05, #4004 (heading marks key rows by profile scope; Siblings line), #3998 with desktop#1347 (today's unfiled chats above the headings; folded headings mark unread and waiting chats, over desktop#1337's chips); 2026-12-04, #3945 with desktop#1294 (issue 3939, desktop issue 1287: both iOS and desktop add a visible `⋯` menu button on category headings and `Manage Categories…` / `ManageCategoriesSheet` in Category menus, covering categories with no visible heading); 2026-12-01, #3693 (the far-delete test and the category helpers in Code; #3691 added it, issue 3658, with desktop#989)
 
 ## Done chats
 
