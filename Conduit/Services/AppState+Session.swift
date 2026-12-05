@@ -509,7 +509,8 @@ extension AppState {
         yieldsToNewerReads: Bool = false,
         deferringOlderPages: Bool = false,
         joinsReadInFlight: Bool = false,
-        listedChange: (_ changed: Bool) -> Void = { _ in }
+        listedChange: (_ changed: Bool) -> Void = { _ in },
+        listedNewestPageOnly: (_ olderPagesDeferred: Bool) -> Void = { _ in }
     ) async -> Bool {
         if let requiredViewportTransitionGeneration,
            !chatViewportTransitionIsCurrent(generation: requiredViewportTransitionGeneration) {
@@ -595,6 +596,7 @@ extension AppState {
                 catalogChangeSignal.noteListChanged(at: chatSyncNow())
             }
             listedChange(listChanged)
+            listedNewestPageOnly(olderPagesDeferred)
             if listedSessions != sessions { sessions = listedSessions }
             if listedCron != cronSessions { cronSessions = listedCron }
             catalogCommitOwner = owner
