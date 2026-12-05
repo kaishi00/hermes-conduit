@@ -232,15 +232,12 @@ extension AppState {
             )
             // The list read goes out first; one that has already failed
             // leaves the chat to the connection's retry, as before.
-            // Until the read has started, not just one turn: a single
-            // yield didn't always let it run, so a list that failed at once
-            // could still see the chat go out ahead of it.
+            // Until the read has started, however long a busy device takes
+            // to run it: a count of yields (one, then twenty) still let the
+            // chat go out ahead of a list that failed at once on a loaded
+            // CI simulator (issue 3984).
             if savedChat != nil {
-                await Task.yield()
-                for _ in 0..<20 where !catalogReadFailed.began { await Task.yield() }
-                if !catalogReadFailed.began {
-                    earlyResumeLogger.notice("Chat resume goes out before the list read has started")
-                }
+                await catalogReadFailed.started()
             }
             if readsNewestFirst {
                 switch await newestChatsUnlessTheListLands(profile: profile, dashboardID: dashboardID, using: client, list: catalogReadFailed) {
@@ -1532,6 +1529,8 @@ extension AppState {
         cronFollowsTheChat: Bool = false
     ) async throws -> ProfileCatalogLoad {
         failure.began = true
+        failure.onBegin?()
+        failure.onBegin = nil
         defer {
             failure.finished = true
             failure.onFinish?()
@@ -4479,6 +4478,7 @@ final class CatalogReadFailure {
     var failed = false
     /// The read has started: a list that fails at once has said so by then.
     var began = false
+    var onBegin: (@MainActor () -> Void)?
     /// The read has ended, answered or failed, and who's waiting on that
     /// (Jump to latest activity's short read, racing it).
     var finished = false
@@ -4486,6 +4486,18 @@ final class CatalogReadFailure {
     /// The rows the read answered with, for a resume sent beside it whose
     /// answer only the list can judge.
     var rows: [SessionSummary]?
+
+    /// Returns once the read has started.
+    func started() async {
+        guard !began else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let earlier = onBegin
+            onBegin = {
+                earlier?()
+                continuation.resume()
+            }
+        }
+    }
 
     /// Returns once the read has ended, keeping whoever else waits on it.
     func ended() async {
