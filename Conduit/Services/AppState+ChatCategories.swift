@@ -70,9 +70,22 @@ extension AppState {
     }
 
     /// Files a row under `name` (nil: takes it out), in its own profile.
+    /// A pinned chat filed in a category leaves Pinned, as an Unpin does,
+    /// and a notice says where it went: the list shows a chat in one place
+    /// and Pinned wins, so it would otherwise look as if nothing happened
+    /// (Eric, 2026-12-05, desktop#1358). Taking a chat out of a category
+    /// never touches its pin.
     func fileChat(_ session: SessionSummary, under name: String?) {
         guard canFileChat(session) else { return }
         fileChat(session, profile: rowProfile(session), under: name)
+        guard let category = BotCategories.clean(name),
+              isSessionPinned(session) else { return }
+        toggleSessionPinned(session)
+        let title = session.title.isEmpty ? session.id : session.title
+        showNotice(
+            AppLocalization.string("“\(title)” moved from Pinned to \(category).", table: .chat),
+            systemImage: "folder"
+        )
     }
 
     func fileChat(_ session: SessionSummary, profile: String, under name: String?) {
