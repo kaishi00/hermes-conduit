@@ -179,7 +179,7 @@ struct ChatCategories: Equatable {
         collapsed: Bool,
         isUnread: (Item) -> Bool,
         isWaiting: (Item) -> Bool
-    ) -> (unread: Int, waiting: Int) {
+    ) -> (unreadCount: Int, waitingCount: Int) {
         let listed = Set(shown.map(\.id))
         let hidden = collapsed ? all : all.filter { !listed.contains($0.id) }
         return (hidden.filter(isUnread).count, hidden.filter(isWaiting).count)

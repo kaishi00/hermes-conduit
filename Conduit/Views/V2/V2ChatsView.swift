@@ -2218,7 +2218,7 @@ struct V2ChatsView: View {
         count: Int,
         rows: Int,
         shown: [String],
-        marks: (unread: Int, waiting: Int) = (0, 0)
+        marks: (unreadCount: Int, waitingCount: Int) = (0, 0)
     ) -> some View {
         let collapsed = isCategoryCollapsed(name)
         let index = shown.firstIndex { BotCategories.same($0, name) } ?? 0
@@ -2236,13 +2236,13 @@ struct V2ChatsView: View {
                         .scaledFont(.caption2.weight(.bold))
                         .conduitFixedGlyph()
                         .rotationEffect(.degrees(collapsed ? 0 : 90))
-                    if marks.unread > 0 {
+                    if marks.unreadCount > 0 {
                         Circle()
                             .fill(Color.conduitAccent)
                             .frame(width: 8, height: 8)
                     }
-                    if marks.waiting > 0 {
-                        Text(AppLocalization.string("\(marks.waiting) to approve", table: .chat))
+                    if marks.waitingCount > 0 {
+                        Text(AppLocalization.string("\(marks.waitingCount) to approve", table: .chat))
                             .foregroundStyle(Color.orange)
                             .lineLimit(1)
                     }
@@ -2265,8 +2265,8 @@ struct V2ChatsView: View {
             .accessibilityValue((collapsed
                 ? Text(AppLocalization.string("Collapsed")) + Text(verbatim: ", ") + Text(count, format: .number)
                 : Text(AppLocalization.string("Expanded")))
-                + (marks.unread > 0 ? Text(verbatim: ", ") + Text(AppLocalization.string("Unread")) : Text(verbatim: ""))
-                + (marks.waiting > 0 ? Text(verbatim: ", ") + Text(AppLocalization.string("\(marks.waiting) to approve", table: .chat)) : Text(verbatim: "")))
+                + (marks.unreadCount > 0 ? Text(verbatim: ", ") + Text(AppLocalization.string("Unread")) : Text(verbatim: ""))
+                + (marks.waitingCount > 0 ? Text(verbatim: ", ") + Text(AppLocalization.string("\(marks.waitingCount) to approve", table: .chat)) : Text(verbatim: "")))
             .accessibilityActions { categoryMenu(name, index: index, shown: shown) }
 
             Menu {

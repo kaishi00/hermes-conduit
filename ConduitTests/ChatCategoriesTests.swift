@@ -135,14 +135,14 @@ final class ChatCategoriesTests: XCTestCase {
         let unread: (Row) -> Bool = { ["r1", "r6"].contains($0.id) }
         let waiting: (Row) -> Bool = { ["r2", "r5"].contains($0.id) }
         let open = ChatCategories.hiddenMarks(all: all, shown: shown, collapsed: false, isUnread: unread, isWaiting: waiting)
-        XCTAssertEqual(open.unread, 1)
-        XCTAssertEqual(open.waiting, 1)
+        XCTAssertEqual(open.unreadCount, 1)
+        XCTAssertEqual(open.waitingCount, 1)
         let folded = ChatCategories.hiddenMarks(all: all, shown: shown, collapsed: true, isUnread: unread, isWaiting: waiting)
-        XCTAssertEqual(folded.unread, 2)
-        XCTAssertEqual(folded.waiting, 2)
+        XCTAssertEqual(folded.unreadCount, 2)
+        XCTAssertEqual(folded.waitingCount, 2)
         let everyRow = ChatCategories.hiddenMarks(all: all, shown: all, collapsed: false, isUnread: unread, isWaiting: waiting)
-        XCTAssertEqual(everyRow.unread, 0)
-        XCTAssertEqual(everyRow.waiting, 0)
+        XCTAssertEqual(everyRow.unreadCount, 0)
+        XCTAssertEqual(everyRow.waitingCount, 0)
     }
 
     /// Today's unfiled chats sit over the headings, older days under them.
