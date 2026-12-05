@@ -191,6 +191,9 @@ extension AppState {
                 // Steered, redirected or queued: a turn was running there
                 // already, so the message joined it and its card stands.
                 guard outcome == .accepted else { return true }
+                // The turn is this box's own: a read waiting for the message
+                // of a turn begun elsewhere stands down (issue 4005).
+                keptTurnElsewhereReads[ObjectIdentifier(chat.state)] = nil
                 startKeptChatLiveActivity(chat, target: target)
                 return true
             } catch {
@@ -251,6 +254,9 @@ extension AppState {
                 // The turn ended while it went: this one is new, and runs.
                 act(on: chat) { setRunning(true) }
                 besideChatLive.moved(chat)
+                // The turn is this box's own: a read waiting for the message
+                // of a turn begun elsewhere stands down (issue 4005).
+                keptTurnElsewhereReads[ObjectIdentifier(chat.state)] = nil
                 startKeptChatLiveActivity(chat, target: target)
             }
         }
