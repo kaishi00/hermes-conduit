@@ -4870,16 +4870,25 @@ final class OfflineChatCacheTests: XCTestCase {
         var steers: [(sessionID: String, text: String)] = []
         var interrupts: [String] = []
         var interruptFails = false
-        let (state, _, _) = makeAppState(
-            lifecycleOperations: ChatResumeLifecycleOperations(
-                sendPrompt: { _, _, _ in .accepted },
-                steer: { _, sessionID, text in steers.append((sessionID, text)) },
-                interrupt: { _, sessionID in
-                    if interruptFails { throw HermesError.timeout("session.interrupt") }
-                    interrupts.append(sessionID)
-                }
-            )
+        var queuedPrompts: [(sessionID: String, text: String)] = []
+        var operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, _, _ in .accepted },
+            steer: { _, sessionID, text in steers.append((sessionID, text)) },
+            interrupt: { _, sessionID in
+                if interruptFails { throw HermesError.timeout("session.interrupt") }
+                interrupts.append(sessionID)
+            }
         )
+        var whileUploading: (() -> Void)?
+        operations.uploadAttachment = { _, _, attachment in
+            whileUploading?()
+            return "@file:/uploads/\(attachment.name)"
+        }
+        operations.sendQueuedPrompt = { _, sessionID, text in
+            queuedPrompts.append((sessionID, text))
+            return .accepted
+        }
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
         let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
         state.connection = connection
         state.client = HermesClient(connection: connection, profile: "default")
@@ -4900,7 +4909,7 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(composer.composerIsEnabled)
         XCTAssertTrue(composer.slashCommands.isEmpty, "no slash commands in the pane yet")
         // Files staged in the chat's own column: no Send that would refuse.
-        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .unavailable)
+        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .send)
         XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: false), .send)
 
         // Mid-turn: the empty field's action stops that chat's turn.
@@ -4927,12 +4936,48 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(composer.composerNotice, "a send that went clears the box's notice")
         XCTAssertEqual(steers.map(\.sessionID), ["a"])
         XCTAssertEqual(kept.state.messages.last?.content, "Also this")
-        // Attachments wait for the chat's own column for now.
+        // Files go too: mid-turn as Queue whatever the busy mode, uploaded
+        // to that chat, their references ahead of the words (stage 3b).
+        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .queue)
+        let file = Attachment(id: "f1", name: "screen.png", uri: "file:///tmp/screen.png", mimeType: "image/png", kind: .image)
+        // While its files go up the box says it's sending and offers no
+        // other send: Hermes hands staged images to the next message.
+        var sendingWhileUploading = false
+        var actionWhileUploading: ComposerAction?
+        whileUploading = {
+            sendingWhileUploading = composer.composerSendIsChecking
+            actionWhileUploading = composer.composerAction(hasText: true, hasAttachments: false)
+        }
         let withFile = await composer.submitComposer(
-            text: "File", attachments: [Attachment(id: "f1", name: "screen.png", uri: "file:///tmp/screen.png", mimeType: "image/png", kind: .image)],
+            text: "File", attachments: [file],
+            context: nil, onBusy: nil, busyMode: .steer, runsSlashCommands: true
+        )
+        XCTAssertTrue(withFile)
+        XCTAssertTrue(sendingWhileUploading)
+        XCTAssertEqual(actionWhileUploading, .stop)
+        XCTAssertFalse(composer.composerSendIsChecking)
+        XCTAssertEqual(queuedPrompts.map(\.sessionID), ["a"])
+        XCTAssertEqual(queuedPrompts.last?.text, AppState.promptText("File", fileReferences: ["@file:/uploads/screen.png"]))
+        XCTAssertEqual(steers.count, 1, "files never go as a steer")
+        XCTAssertEqual(kept.state.messages.last?.attachments?.map(\.id), ["f1"])
+        XCTAssertEqual(kept.state.messages.last?.content, "File")
+        // A Hermes that refuses Queue takes no files mid-turn: nothing goes
+        // up, nothing is sent, and its box says why.
+        state.client?.gatewayRefusesQueued = true
+        var uploadedWhileRefused = false
+        whileUploading = { uploadedWhileRefused = true }
+        let filesRefused = await composer.submitComposer(
+            text: "More", attachments: [file],
             context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true
         )
-        XCTAssertFalse(withFile)
+        XCTAssertFalse(filesRefused)
+        XCTAssertFalse(uploadedWhileRefused)
+        XCTAssertEqual(queuedPrompts.count, 1)
+        XCTAssertFalse(composer.composerSendIsChecking)
+        XCTAssertEqual(composer.composerNotice, HermesClient.QueueUnsupportedError.attachmentsMessage)
+        XCTAssertFalse(kept.state.messages.contains { $0.content == "More" })
+        state.client?.gatewayRefusesQueued = false
+        composer.noteComposerUserEdit()
 
         // Requests for its composer are that chat's, each taken once.
         kept.state.composerFocusRequest = ComposerFocusRequest(sessionID: "a")
@@ -4959,9 +5004,168 @@ final class OfflineChatCacheTests: XCTestCase {
         // The pane closing before its box took them back: they go to the
         // chat's draft by the composer on screen, not with the chat.
         state.act(on: kept) { state.setRunning(false) }
+        // A stop whose turn already ended needed none: it says nothing.
+        let idleStop = await composer.cancelCurrent(stopsWorkstream: true)
+        XCTAssertTrue(idleStop)
+        XCTAssertNil(composer.composerNotice)
         state.closeBesideChat()
         XCTAssertFalse(state.backgroundChats.contains { $0.sessionIDs.contains("a") })
         XCTAssertTrue(state.composerRestoreRequests.contains { $0.draft.text == "Back" && $0.key == key })
+    }
+
+    func testAKeptChatsComposerSendsFilesBetweenTurns() async throws {
+        let sent = SentPrompts()
+        var uploadFails = false
+        var whileUploading: (() -> Void)?
+        var operations = ChatResumeLifecycleOperations(sendPrompt: { _, sessionID, text in
+            sent.prompts.append((sessionID, text))
+            return .accepted
+        })
+        operations.uploadAttachment = { _, _, attachment in
+            whileUploading?()
+            if uploadFails { throw HermesError.timeout("file.attach") }
+            return "@file:/uploads/\(attachment.name)"
+        }
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        let composer = KeptComposerChat(kept, appState: state)
+        let file = Attachment(id: "f1", name: "notes.pdf", uri: "file:///tmp/notes.pdf", mimeType: "application/pdf", kind: .document)
+
+        // Between turns: "Sending…" and nothing to stop while it goes up,
+        // then the references ahead of the words, the row showing both.
+        var actionWhileUploading: ComposerAction?
+        var sendingWhileUploading = false
+        whileUploading = {
+            actionWhileUploading = composer.composerAction(hasText: true, hasAttachments: false)
+            sendingWhileUploading = composer.composerSendIsChecking
+        }
+        let went = await composer.submitComposer(
+            text: "Read this", attachments: [file], context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true
+        )
+        XCTAssertTrue(went)
+        XCTAssertEqual(actionWhileUploading, .unavailable, "no Stop for a turn not started yet")
+        XCTAssertTrue(sendingWhileUploading)
+        XCTAssertFalse(composer.composerSendIsChecking)
+        XCTAssertEqual(sent.prompts.map(\.sessionID), ["a"])
+        XCTAssertEqual(sent.prompts.last?.text, AppState.promptText("Read this", fileReferences: ["@file:/uploads/notes.pdf"]))
+        let row = try XCTUnwrap(kept.state.messages.last)
+        XCTAssertEqual(row.content, "Read this")
+        XCTAssertEqual(row.attachments?.map(\.id), ["f1"])
+        // Its echo, references first, takes that row rather than adding one.
+        let rowsBefore = kept.state.messages.count
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: 41, text: sent.prompts.last?.text ?? "")
+        XCTAssertEqual(kept.state.messages.count, rowsBefore)
+        XCTAssertEqual(kept.state.messages.last?.rowId, 41)
+
+        // An upload that fails takes the row off and the turn with it.
+        state.act(on: kept) { state.setRunning(false) }
+        uploadFails = true
+        whileUploading = nil
+        let failed = await composer.submitComposer(
+            text: "And this", attachments: [file], context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true
+        )
+        XCTAssertFalse(failed)
+        XCTAssertFalse(kept.state.messages.contains { $0.content == "And this" })
+        XCTAssertFalse(kept.isRunning)
+        XCTAssertFalse(composer.composerSendIsChecking)
+        XCTAssertEqual(sent.prompts.count, 1)
+    }
+
+    /// The pane's ring reads the kept chat's own context and model: what
+    /// the screen read as it left, then that chat's own events, never the
+    /// chat on screen's (stage 3c).
+    func testAKeptChatsComposerReadsItsOwnContext() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        var onScreen = state.runtime
+        onScreen.contextPercent = 30
+        onScreen.contextUsed = 300
+        onScreen.contextMax = 1000
+        onScreen.model = "model-a"
+        onScreen.provider = "provider-a"
+        state.runtime = onScreen
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        let composer = KeptComposerChat(kept, appState: state)
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 30, accuracy: 0.001)
+        XCTAssertEqual(composer.chatRuntimeState.model, "model-a")
+
+        // The chat on screen's own reading is its alone.
+        var screen = state.runtime
+        screen.contextPercent = 5
+        screen.contextUsed = 50
+        screen.contextMax = 1000
+        state.runtime = screen
+        state.handleStreamEvent(.contextUpdate(sessionId: "a", percent: 50, used: 500, max: 1000))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 50, accuracy: 0.001)
+        XCTAssertEqual(state.runtime.contextPercent, 5, accuracy: 0.001)
+
+        state.handleStreamEvent(.usageTick(
+            sessionId: "a", context: ContextReading(percent: 0, used: 700, max: 1000), promptCache: .unchanged
+        ))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 70, accuracy: 0.001)
+        XCTAssertEqual(composer.chatRuntimeState.contextUsed, 700)
+        // A tick with no context leaves it.
+        state.handleStreamEvent(.usageTick(sessionId: "a", context: nil, promptCache: .unchanged))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 70, accuracy: 0.001)
+
+        state.handleStreamEvent(.modelUpdate(sessionId: "a", model: "model-b", provider: "provider-b"))
+        XCTAssertEqual(composer.chatRuntimeState.model, "model-b")
+        XCTAssertEqual(composer.chatRuntimeState.provider, "provider-b")
+
+        state.handleStreamEvent(.sessionInfo(
+            sessionId: "a",
+            snapshot: SessionRuntimeSnapshot(object: ["context_used": .number(900), "context_max": .number(1000)])
+        ))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 90, accuracy: 0.001)
+        XCTAssertEqual(state.runtime.contextPercent, 5, accuracy: 0.001)
+
+        // Its plan dot: its own provider's quota as last read for its
+        // dashboard and profile, never another profile's read.
+        let quotas = ProviderQuota.list(from: ["providers": [
+            ["slug": "provider-b", "name": "Provider B", "usage": ["windows": [["label": "Session", "used_percent": 84] as [String: Any]]]] as [String: Any],
+        ] as [[String: Any]]])
+        state.planLimits = [PlanLimitsOwner(dashboardID: kept.dashboardID, profile: kept.profile): PlanLimitsRead(quotas: quotas, askedAt: Date())]
+        XCTAssertEqual(composer.planAlertOnScreen?.alert, .low)
+        XCTAssertTrue(composer.planAlertOnScreen?.text.hasPrefix("Provider B: ") == true)
+        state.planLimits = [PlanLimitsOwner(dashboardID: kept.dashboardID, profile: kept.profile + "-other"): PlanLimitsRead(quotas: quotas, askedAt: Date())]
+        XCTAssertNil(composer.planAlertOnScreen)
+    }
+
+    func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
+        let (state, _, _) = makeAppState()
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        let file = Attachment(id: "f1", name: "a.png", uri: "file:///tmp/a.png", mimeType: "image/png", kind: .image)
+        kept.state.messages.append(ChatMessage(id: "first", role: .user, content: "", timestamp: "2", attachments: [file]))
+        kept.state.messages.append(ChatMessage(id: "second", role: .user, content: "", timestamp: "3", attachments: [file]))
+        // Echoes come in the order the messages went: each takes its own.
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: 7, text: "@file:/uploads/a.png")
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: 8, text: "@file:/uploads/a.png")
+        XCTAssertEqual(kept.state.messages.first { $0.id == "first" }?.rowId, 7)
+        XCTAssertEqual(kept.state.messages.first { $0.id == "second" }?.rowId, 8)
+        XCTAssertEqual(kept.state.messages.filter { $0.role == .user }.count, 3, "no row added for either echo")
     }
 
     func testAKeptChatTakesAMessageFromItsBox() async throws {

@@ -37,8 +37,9 @@ struct ComposerBar: View {
     /// The chat it writes to (ComposerChat.swift): the chat on screen.
     private var chat: any ComposerChat { updates.chat }
     /// The chat on screen's composer, with everything; one beside it
-    /// leaves out what it doesn't have yet: attachments, the model and
-    /// context controls, delegate agents, voice and a takeover (stage 3).
+    /// leaves out what it doesn't have yet: the model chip, the context
+    /// breakdown (its ring only reads), delegate agents, voice and a
+    /// takeover (stage 3).
     private var writesToChatOnScreen: Bool { chat === appState }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1262,9 +1263,9 @@ struct ComposerBar: View {
 
     private var controlsRow: some View {
         HStack(spacing: 8) {
-            if writesToChatOnScreen {
-                attachmentButton
+            attachmentButton
 
+            if writesToChatOnScreen {
                 modelButton
             } else {
                 Spacer(minLength: 0)
@@ -1297,6 +1298,21 @@ struct ComposerBar: View {
                 .accessibilityLabel("Context usage, \(Int(chat.chatRuntimeState.contextPercent.rounded())) percent")
                 // The ring's dot says which provider is low and how low (issue 3847).
                 .accessibilityValue(Text(verbatim: updates.inputs.planAlert?.text ?? ""))
+                } else {
+                    // A chat beside the open one: its ring reads, and its
+                    // breakdown is its own column's (Eric 2026-12-05).
+                    ContextRingView(percent: chat.chatRuntimeState.contextPercent, planAlert: updates.inputs.planAlert?.alert)
+                        .frame(width: Self.controlSize, height: Self.controlSize)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Context usage, \(Int(chat.chatRuntimeState.contextPercent.rounded())) percent")
+                        .accessibilityValue(Text(verbatim: updates.inputs.planAlert?.text ?? ""))
+                        .accessibilityShowsLargeContentViewer {
+                            Label(
+                                AppLocalization.string("Context \(contextPercentLabel)"),
+                                systemImage: "chart.pie"
+                            )
+                        }
+                        .accessibilityIdentifier("composer.contextRing.readOnly")
                 }
 
                 if writesToChatOnScreen, appState.activeAgents > 0 {
@@ -1364,9 +1380,9 @@ struct ComposerBar: View {
     }
 
     /// The app's error line and a takeover are the chat on screen's.
-    /// Files come in (drop, image paste, a long paste as a file) only where
-    /// they can go: a pane's composer sends words alone for now.
-    private var takesAttachments: Bool { writesToChatOnScreen && chat.composerIsEnabled }
+    /// Files come in (drop, image paste, a long paste as a file) while the
+    /// composer takes a message: a pane's goes to its own chat too.
+    private var takesAttachments: Bool { chat.composerIsEnabled }
 
     private var shownError: String? { writesToChatOnScreen ? appState.errorMessage : nil }
     private var shownTakeover: ChatTakeoverState? { writesToChatOnScreen ? appState.activeChatTakeover : nil }
@@ -1656,7 +1672,8 @@ struct ComposerBar: View {
             }
             // V2 keeps the chat's folder in ⋯ › Artifacts (#1389); the
             // drawer shell has no Artifacts, so it stays here.
-            if !V2ShellPreference.isOn {
+            // The chat on screen's folder: not offered beside it.
+            if !V2ShellPreference.isOn, writesToChatOnScreen {
                 Button {
                     Haptics.selection()
                     appState.openWorkspace()

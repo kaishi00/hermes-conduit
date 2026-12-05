@@ -277,6 +277,8 @@ extension AppState {
             state.streamingBuffer = Self.unpersistedInflightAssistantText(
                 resumed.snapshot.inflightAssistantText, after: resumed.messages)
         }
+        // Its own context and model, for its composer's ring.
+        state.followedRuntime = followedRuntime(RuntimeState(), applying: resumed.snapshot)
         return state
     }
 }

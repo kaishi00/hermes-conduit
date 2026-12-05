@@ -6,9 +6,10 @@ import Foundation
 /// read from its own `ChatState` and sent through the kept chat's send
 /// (AppState+KeptChatSend.swift), so a message mid-turn goes by its busy
 /// mode and Stop stops its own turn (Eric 2026-12-05, the pane's full
-/// composer, stage 3). What the pane doesn't have yet (attachments, slash
-/// commands, the model and context chips, voice) the composer leaves out
-/// for it (`ComposerBar.writesToChatOnScreen`).
+/// composer, stage 3; files since stage 3b; its context ring, read-only,
+/// since stage 3c). What the pane doesn't have yet (slash commands, the
+/// model chip, voice) the composer leaves out for it
+/// (`ComposerBar.writesToChatOnScreen`).
 @MainActor
 final class KeptComposerChat: ComposerChat {
     /// Held weakly: the pane's composer is AppState's, never the reverse.
@@ -66,23 +67,30 @@ final class KeptComposerChat: ComposerChat {
     var turnState: TurnState { state.turnState }
     var isBusy: Bool { state.turnState.isRunning }
     var chatIsConnected: Bool { appState?.keptChatTakesMessages(chat) ?? false }
-    /// Its context isn't read here yet: the ring stays with the chat's own column.
-    var chatRuntimeState: RuntimeState { RuntimeState() }
+    /// Its own context and model, as its events last said.
+    var chatRuntimeState: RuntimeState { state.followedRuntime }
     var isCompressingActiveSession: Bool { false }
     var composerIsEnabled: Bool { chatIsConnected && state.turnState.acceptsComposerActions }
     var composerWaitsForChat: Bool { false }
     var composerWaitsForResync: Bool { false }
     var composerTakesText: Bool { composerIsEnabled }
-    var composerSendIsChecking: Bool { false }
+    /// Its files still going up: "Sending…", as a send checking Hermes.
+    var composerSendIsChecking: Bool { state.keptSendStagesFiles }
 
     func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction {
         guard chatIsConnected else { return .unavailable }
-        // Words only for now: a draft holding files staged in the chat's own
-        // column offers no Send here (Stop still, mid-turn), rather than a
-        // Send that refuses.
+        // No other message while a send's files go up; Stop only for the
+        // turn it went into (one between turns hasn't started yet).
+        if state.keptSendStagesFiles {
+            guard state.keptSendStagesFilesMidTurn else { return .unavailable }
+            return state.turnState.composerAction(
+                hasText: false, hasAttachments: false,
+                busyInputMode: appState?.keptChatBusyInputMode(chat) ?? .queue
+            )
+        }
         return state.turnState.composerAction(
-            hasText: hasText && !hasAttachments,
-            hasAttachments: false,
+            hasText: hasText,
+            hasAttachments: hasAttachments,
             busyInputMode: appState?.keptChatBusyInputMode(chat) ?? .queue
         )
     }
@@ -116,9 +124,9 @@ final class KeptComposerChat: ComposerChat {
         !(appState?.isKeptChat(chat) ?? false)
     }
 
-    /// Words only: the pane's composer leaves attachments and slash
-    /// commands out for now. Mid-turn by the busy mode, as the kept send
-    /// goes; `busyMode` the choice from Send's menu, when one was made.
+    /// Words and files (files mid-turn as Queue, as on screen); slash
+    /// commands stay out for now. Mid-turn by the busy mode, as the kept
+    /// send goes; `busyMode` the choice from Send's menu, when one was made.
     func submitComposer(
         text: String,
         attachments: [Attachment],
@@ -127,8 +135,13 @@ final class KeptComposerChat: ComposerChat {
         busyMode: BusyInputMode?,
         runsSlashCommands: Bool
     ) async -> Bool {
-        guard attachments.isEmpty, let appState else { return false }
-        let sent = await appState.sendInKeptChat(chat, text: text, busyMode: busyMode, returnsWordsIfItsPaneWent: false)
+        guard let appState else { return false }
+        // A send that refuses says why itself (or the failed-send notice
+        // does, once the words are back).
+        state.composerNotice = nil
+        let sent = await appState.sendInKeptChat(
+            chat, text: text, attachments: attachments, busyMode: busyMode, returnsWordsIfItsPaneWent: false
+        )
         // Until the next edit or send, as on screen.
         if sent { state.composerNotice = nil }
         return sent
@@ -159,9 +172,11 @@ final class KeptComposerChat: ComposerChat {
             state.composerRestoreRequests.append(ComposerRestoreRequest(
                 dashboardID: dashboardID, key: key, draft: draft, focuses: false, pending: nil
             ))
-            state.composerNotice = AppLocalization.string(
-                "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
-            )
+            if state.composerNotice == nil {
+                state.composerNotice = AppLocalization.string(
+                    "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
+                )
+            }
             return
         }
         appState.returnFailedComposerSubmission(
@@ -174,7 +189,9 @@ final class KeptComposerChat: ComposerChat {
     var slashCommands: [SlashCommand] { [] }
     var slashSubcommands: [String: [String]] { [:] }
     var composerMentionCandidates: [MentionAutocomplete.Candidate] { [] }
-    var planAlertOnScreen: PlanAlertShown? { nil }
+    var planAlertOnScreen: PlanAlertShown? {
+        appState?.planAlert(dashboardID: chat.dashboardID, profile: chat.profile, provider: state.followedRuntime.provider)
+    }
     func refreshContextUsage() async -> ContextBreakdown? { nil }
     /// Typing clears the box's notice, as on screen.
     func noteComposerUserEdit() {
@@ -200,10 +217,11 @@ final class KeptComposerChat: ComposerChat {
 
     var composerDropRequest: AttachmentDropRequest? { state.composerDropRequest }
     func consumeComposerDropRequest(_ id: UUID) -> Bool {
-        guard state.composerDropRequest?.id == id else { return false }
+        guard let request = state.composerDropRequest, request.id == id else { return false }
         state.composerDropRequest = nil
-        // No attachments in the pane yet: a drop isn't staged here.
-        return false
+        // Staged here when it was dropped on this chat, as on screen.
+        guard let owner = request.owner.base as? ComposerDraftKey, let appState else { return false }
+        return appState.composerDraftKeysAreSameChat(owner, composerDraftKeyOnScreen)
     }
 
     var composerFocusRequest: ComposerFocusRequest? { state.composerFocusRequest }

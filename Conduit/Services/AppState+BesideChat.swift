@@ -125,12 +125,20 @@ extension AppState {
             return true
         }
         if let rowId, rows.contains(where: { $0.rowId == rowId }) { return true }
-        if let latest = rows.lastIndex(where: { $0.role == .user }),
-           rowId == nil || rows[latest].rowId == nil,
-           !rows[(latest + 1)...].contains(where: { $0.role == .assistant }),
-           OpenChatSync.wordsOnly(rows[latest].content) == OpenChatSync.wordsOnly(text) {
-            if rows[latest].rowId == nil, let rowId {
-                chat.state.messages[latest].rowId = rowId
+        // A message of its own sent since the last reply: the oldest one
+        // still waiting for its echo takes it, since echoes come in the
+        // order the messages went (two file-only sends both read as no
+        // words). The row shows the words alone; a file send's echo leads
+        // with its references (#4006).
+        let words = OpenChatSync.wordsOnly(MessageNormalizer.visibleUserText(text))
+        let sinceReply = rows.lastIndex(where: { $0.role == .assistant }).map { $0 + 1 } ?? rows.startIndex
+        if let own = rows[sinceReply...].indices.first(where: { index in
+            rows[index].role == .user
+                && (rowId == nil || rows[index].rowId == nil)
+                && OpenChatSync.wordsOnly(MessageNormalizer.visibleUserText(rows[index].content)) == words
+        }) {
+            if rows[own].rowId == nil, let rowId {
+                chat.state.messages[own].rowId = rowId
                 besideChatLive.moved(chat)
             }
             return true
