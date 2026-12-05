@@ -78,8 +78,11 @@ extension AppState {
     func fileChat(_ session: SessionSummary, under name: String?) {
         guard canFileChat(session) else { return }
         fileChat(session, profile: rowProfile(session), under: name)
+        // Only where Unpin acts (toggleSessionPinned's own guard), so the
+        // notice never claims a move that didn't happen.
         guard let category = BotCategories.clean(name),
-              isSessionPinned(session) else { return }
+              isSessionPinned(session),
+              sessionBelongsToProfile(session, profile: rowProfile(session)) else { return }
         toggleSessionPinned(session)
         let title = session.title.isEmpty ? session.id : session.title
         showNotice(
