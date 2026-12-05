@@ -128,7 +128,10 @@ extension AppState {
         if let latest = rows.lastIndex(where: { $0.role == .user }),
            rowId == nil || rows[latest].rowId == nil,
            !rows[(latest + 1)...].contains(where: { $0.role == .assistant }),
-           OpenChatSync.wordsOnly(rows[latest].content) == OpenChatSync.wordsOnly(text) {
+           // The row shows the words alone; a file send's echo leads with
+           // its references (#4006).
+           OpenChatSync.wordsOnly(MessageNormalizer.visibleUserText(rows[latest].content))
+               == OpenChatSync.wordsOnly(MessageNormalizer.visibleUserText(text)) {
             if rows[latest].rowId == nil, let rowId {
                 chat.state.messages[latest].rowId = rowId
                 besideChatLive.moved(chat)

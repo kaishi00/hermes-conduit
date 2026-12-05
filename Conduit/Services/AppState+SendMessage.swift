@@ -177,101 +177,33 @@ extension AppState {
         if !joinsRunningTurn { clearStreamingText() }
         turnState = .running
 
-        // Images this send staged, taken back if it fails: left staged, they
-        // would ride on the chat's next message (a Queue's, or on the
-        // session authority any send's, which names its staged pictures).
+        // Images this send staged, taken back if it fails (stageAttachments).
         var stagedImagePaths: [String] = []
-        // Every file that isn't an image (PDFs included) is staged as a file,
-        // like Hermes Desktop does: Hermes' PDF route needs poppler on the
-        // host and bounced the send without it. Whether the model can read
-        // a file is up to the agent; the send never fails over its type.
-        // Returns the staged image's path, when Hermes names it.
-        let attachImageBytes = chatResumeLifecycleOperations.attachImageBytes
-        let attachImage: @MainActor (HermesClient, String, String, String) async throws -> String? = {
-            client, session, base64, filename in
-            if let attachImageBytes {
-                try await attachImageBytes(client, session, base64, filename)
-                return nil
-            }
-            return try await client.attachImage(session, base64: base64, filename: filename)
-        }
-        let attachFile: @MainActor (HermesClient, String, String, String) async throws -> String? =
-            chatResumeLifecycleOperations.attachFileData ?? { client, session, dataUrl, name in
-                try await client.attachFile(session, dataUrl: dataUrl, name: name)
-            }
         var fileReferences: [String] = []
-        for attachment in attachments {
-            do {
-                let fileReference: String?
-                var stagedAsFile = false
-                if let upload = chatResumeLifecycleOperations.uploadAttachment {
-                    fileReference = try await upload(client, sessionId, attachment)
-                } else if attachment.kind == .image {
-                    // A large photo goes resized (#1265).
-                    let picture = await AttachmentHelper.pictureForHermes(attachment)
-                    let base64 = picture?.base64 ?? ""
-                    guard isCurrentComposerSubmission(submissionContext) else { throw CancellationError() }
-                    guard let picture, !base64.isEmpty else { throw AttachmentError.unreadableFile(attachment.name) }
-                    do {
-                        let stagedPath = try await attachImage(client, sessionId, base64, picture.filename)
-                        if let stagedPath { stagedImagePaths.append(stagedPath) }
-                        fileReference = nil
-                    } catch let error as RpcError where Self.isImageAttachRefusal(error) {
-                        // Hermes won't take it as an image (a format it
-                        // doesn't list, or past its image size cap): it
-                        // still goes up, as a file.
-                        guard isCurrentComposerSubmission(submissionContext) else { throw CancellationError() }
-                        stagedAsFile = true
-                        fileReference = try await attachFile(
-                            client,
-                            sessionId,
-                            AttachmentHelper.dataUrl(base64: base64, mimeType: picture.mimeType),
-                            picture.filename
-                        )
-                    }
-                } else {
-                    let dataUrl = await AttachmentHelper.toDataUrl(attachment)
-                    guard isCurrentComposerSubmission(submissionContext) else { throw CancellationError() }
-                    guard !dataUrl.isEmpty else { throw AttachmentError.unreadableFile(attachment.name) }
-                    stagedAsFile = true
-                    fileReference = try await attachFile(client, sessionId, dataUrl, attachment.name)
-                }
-                guard isCurrentComposerSubmission(submissionContext) else { throw CancellationError() }
-                if let fileReference {
-                    fileReferences.append(fileReference)
-                } else if stagedAsFile {
-                    // Staged, but the reply named no path to point the agent
-                    // at: the send goes on without telling it.
-                    lifecycleLog.notice(
-                        "file.attach gave no reference; the prompt can't name the file session=\(sessionId, privacy: .private(mask: .hash))"
-                    )
-                }
-            } catch {
-                // Images this send already staged would ride on a later
-                // turn; a superseded submission (CancellationError) too.
-                for path in stagedImagePaths {
-                    try? await client.detachImage(sessionId, path: path)
-                }
-                guard isCurrentComposerSubmission(submissionContext) else { return false }
-                if sendsIntoEmptyNewChat, HermesClient.isSessionNotFoundError(error) {
-                    return await resendInPlaceOfLostEmptyChat(
-                        text, attachments: attachments, context: submissionContext, queued: queued,
-                        lostSessionIDs: submissionSessionIDs, using: client
-                    )
-                }
-                if !afterResumingStoredChat, !afterReplacingLostChat, HermesClient.isSessionNotFoundError(error) {
-                    return await resendAfterResumingStoredChat(
-                        text, attachments: attachments, context: submissionContext, queued: queued,
-                        optimisticRowID: userMessage.id, error: error
-                    )
-                }
-                // A file can't wait as text: it comes back, and the
-                // reconnect starts now all the same.
-                noteDropFoundBySend(error, client: client)
-                showSendFailure(AppLocalization.string("Attachment failed: \(UserFacingError.message(for: error))"))
-                await recoverComposerSubmission(using: submissionContext)
-                return false
+        do {
+            (fileReferences, stagedImagePaths) = try await stageAttachments(
+                attachments, client: client, sessionId: sessionId
+            ) { isCurrentComposerSubmission(submissionContext) }
+        } catch {
+            guard isCurrentComposerSubmission(submissionContext) else { return false }
+            if sendsIntoEmptyNewChat, HermesClient.isSessionNotFoundError(error) {
+                return await resendInPlaceOfLostEmptyChat(
+                    text, attachments: attachments, context: submissionContext, queued: queued,
+                    lostSessionIDs: submissionSessionIDs, using: client
+                )
             }
+            if !afterResumingStoredChat, !afterReplacingLostChat, HermesClient.isSessionNotFoundError(error) {
+                return await resendAfterResumingStoredChat(
+                    text, attachments: attachments, context: submissionContext, queued: queued,
+                    optimisticRowID: userMessage.id, error: error
+                )
+            }
+            // A file can't wait as text: it comes back, and the
+            // reconnect starts now all the same.
+            noteDropFoundBySend(error, client: client)
+            showSendFailure(AppLocalization.string("Attachment failed: \(UserFacingError.message(for: error))"))
+            await recoverComposerSubmission(using: submissionContext)
+            return false
         }
 
         // The bubble keeps the typed text; Hermes gets the files' references
@@ -1208,5 +1140,93 @@ extension AppState {
             return .indeterminate
         }
         return .absent
+    }
+
+    /// A message's files, staged into `sessionId` for its prompt: the
+    /// composer's send and a kept chat's (the pane's composer). Returns the
+    /// files' references, which go ahead of the prompt's words, and the
+    /// staged images' paths, which a send that then fails takes back.
+    /// Throws on the first file that fails, after taking back the images it
+    /// staged (left staged, they would ride on the chat's next message: a
+    /// Queue's, or on the session authority any send's); a
+    /// CancellationError once `isCurrent` says the send was superseded.
+    func stageAttachments(
+        _ attachments: [Attachment], client: HermesClient, sessionId: String,
+        isCurrent: () -> Bool
+    ) async throws -> (fileReferences: [String], stagedImagePaths: [String]) {
+        var stagedImagePaths: [String] = []
+        // Every file that isn't an image (PDFs included) is staged as a file,
+        // like Hermes Desktop does: Hermes' PDF route needs poppler on the
+        // host and bounced the send without it. Whether the model can read
+        // a file is up to the agent; the send never fails over its type.
+        // Returns the staged image's path, when Hermes names it.
+        let attachImageBytes = chatResumeLifecycleOperations.attachImageBytes
+        let attachImage: @MainActor (HermesClient, String, String, String) async throws -> String? = {
+            client, session, base64, filename in
+            if let attachImageBytes {
+                try await attachImageBytes(client, session, base64, filename)
+                return nil
+            }
+            return try await client.attachImage(session, base64: base64, filename: filename)
+        }
+        let attachFile: @MainActor (HermesClient, String, String, String) async throws -> String? =
+            chatResumeLifecycleOperations.attachFileData ?? { client, session, dataUrl, name in
+                try await client.attachFile(session, dataUrl: dataUrl, name: name)
+            }
+        var fileReferences: [String] = []
+        do {
+            for attachment in attachments {
+                let fileReference: String?
+                var stagedAsFile = false
+                if let upload = chatResumeLifecycleOperations.uploadAttachment {
+                    fileReference = try await upload(client, sessionId, attachment)
+                } else if attachment.kind == .image {
+                    // A large photo goes resized (#1265).
+                    let picture = await AttachmentHelper.pictureForHermes(attachment)
+                    let base64 = picture?.base64 ?? ""
+                    guard isCurrent() else { throw CancellationError() }
+                    guard let picture, !base64.isEmpty else { throw AttachmentError.unreadableFile(attachment.name) }
+                    do {
+                        let stagedPath = try await attachImage(client, sessionId, base64, picture.filename)
+                        if let stagedPath { stagedImagePaths.append(stagedPath) }
+                        fileReference = nil
+                    } catch let error as RpcError where Self.isImageAttachRefusal(error) {
+                        // Hermes won't take it as an image (a format it
+                        // doesn't list, or past its image size cap): it
+                        // still goes up, as a file.
+                        guard isCurrent() else { throw CancellationError() }
+                        stagedAsFile = true
+                        fileReference = try await attachFile(
+                            client,
+                            sessionId,
+                            AttachmentHelper.dataUrl(base64: base64, mimeType: picture.mimeType),
+                            picture.filename
+                        )
+                    }
+                } else {
+                    let dataUrl = await AttachmentHelper.toDataUrl(attachment)
+                    guard isCurrent() else { throw CancellationError() }
+                    guard !dataUrl.isEmpty else { throw AttachmentError.unreadableFile(attachment.name) }
+                    stagedAsFile = true
+                    fileReference = try await attachFile(client, sessionId, dataUrl, attachment.name)
+                }
+                guard isCurrent() else { throw CancellationError() }
+                if let fileReference {
+                    fileReferences.append(fileReference)
+                } else if stagedAsFile {
+                    // Staged, but the reply named no path to point the agent
+                    // at: the send goes on without telling it.
+                    lifecycleLog.notice(
+                        "file.attach gave no reference; the prompt can't name the file session=\(sessionId, privacy: .private(mask: .hash))"
+                    )
+                }
+            }
+        } catch {
+            for path in stagedImagePaths {
+                try? await client.detachImage(sessionId, path: path)
+            }
+            throw error
+        }
+        return (fileReferences, stagedImagePaths)
     }
 }
