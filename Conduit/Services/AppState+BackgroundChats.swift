@@ -162,14 +162,15 @@ extension AppState {
         if let provider = snapshot.provider { updated.provider = provider }
         if let percent = snapshot.contextPercent {
             updated.contextPercent = normalizedContextPercent(percent, used: snapshot.contextUsed, max: snapshot.contextMax)
-        } else if let used = snapshot.contextUsed, let max = snapshot.contextMax ?? (base.contextMax > 0 ? base.contextMax : nil), max > 0 {
+        } else if let used = snapshot.contextUsed, let max = [snapshot.contextMax, base.contextMax].compactMap({ $0 }).first(where: { $0 > 0 }) {
             // Counts alone: the percent follows them, so the ring never
             // reads an old percent beside new counts. With no window known
             // it can't be worked out, and the last reading stands.
             updated.contextPercent = normalizedContextPercent(0, used: used, max: max)
         }
         if let used = snapshot.contextUsed { updated.contextUsed = used }
-        if let max = snapshot.contextMax {
+        // A zero is no window: the one known stays.
+        if let max = snapshot.contextMax, max > 0 {
             updated.contextMax = max
             updated.contextIsBaseline = false
         }
