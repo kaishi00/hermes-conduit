@@ -25,7 +25,7 @@ final class TipQueue {
 
     /// Whether `id`'s card shows now (its place still has to be ready).
     func shows(_ id: String) -> Bool {
-        Self.turn(ready: Set(ready.filter { $0.value > 0 }.keys)) == id
+        Self.turn(ready: Set(ready.keys)) == id
     }
 
     func setReady(_ id: String, _ isReady: Bool) {
