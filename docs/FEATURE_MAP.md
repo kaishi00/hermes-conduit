@@ -673,27 +673,31 @@ instructions as sent) · Settings captions · docs/VOICE_SETTINGS.md
 ## Hermes memory in a live call
 
 "Use Hermes memory" in each live mode: what the profile's Hermes remembers,
-put in the call's instructions at the start, and a recall the model can ask for
-during the call.
+put in the call's instructions at the start, and recalled during the call.
+Phone GPT-Live also schedules optional read-only lookups from stable user
+transcripts after the user's turn ends, while memory sharing and the call's
+provider allow it. Local read-back requests stay in Conduit.
 
-**Siblings:** Gemini Live · Qwen Live · Grok Live · GPT-Live (the start only,
-no recall tool) · the Apple Watch's calls (the phone reads the memory when it
+**Siblings:** Gemini Live · Qwen Live · Grok Live · GPT-Live (phone/iPad startup facts plus transcript-driven automatic recall,
+no function tool) · the Apple Watch's calls (the phone reads the memory when it
 prepares the call, and the model can recall during it, through the relay when
 the phone is out of reach) · CarPlay and a call from Hermes (the phone's call) ·
 Local Live's agent mode (a gap, below) · Local Live, Hermes turns, and Classic
 (not needed: Hermes answers with its own memory) · the notifier's memory routes ·
 Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for voice)
 
-**Desktop app:** has it: the switch in each live mode (`desktop/src/renderer/src/components/VoiceModeSettings.tsx`), the start memory in Gemini, Qwen, Grok and GPT-Live, and recall in Gemini and Qwen (`desktop/src/renderer/src/components/GeminiLiveCall.tsx`) and Grok (`desktop/src/renderer/src/components/GrokLiveCall.tsx`, desktop#169); GPT-Live gets the start only, as here.
+**Desktop app:** partly: the switch in each live mode (`desktop/src/renderer/src/components/VoiceModeSettings.tsx`), the start memory in Gemini, Qwen, Grok and GPT-Live, and recall in Gemini and Qwen (`desktop/src/renderer/src/components/GeminiLiveCall.tsx`) and Grok (`desktop/src/renderer/src/components/GrokLiveCall.tsx`, desktop#169); GPT-Live gets the start only; gap: the phone transcript-driven automatic recall is not connected on desktop.
 
 **Code**
 - The routes: `notifier/dashboard/api/memory.py` (memory_context, _provider_voice_context, _complete_memory_lines, run_memory_recall)
-- The client: `Conduit/Voice/GeminiLive/GeminiLiveTokenClient.swift` (memoryContext, memoryContextPath)
+- The client: `Conduit/Voice/GeminiLive/GeminiLiveTokenClient.swift` (memoryContext, memoryContextPath, bounded recallMemory overload)
+- The authenticated send: `Conduit/Services/DashboardTicketBridge.swift`, `Conduit/Services/DashboardBackgroundRequests.swift` and `Conduit/Services/NativeOAuth.swift` (read-only lookup and call eligibility check after transport setup)
+- Phone automatic recall: `Conduit/Voice/GPTLive/GPTLiveMemoryCoordinator.swift` (debounce, revisions, limits and whole byte-bounded reference), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (transcripts, session lifecycle and quiet single-append delivery), `Conduit/Services/AppState.swift` (GPTLiveAutomaticMemoryBinding: actual dashboard, initiating profile consent, called bot profile and captured bridge)
 - Reading it at the start: `Conduit/Services/AppState+GeminiQwenLive.swift` (Gemini, Qwen), `Conduit/Services/AppState.swift` (GPT-Live, Grok), `Conduit/Services/AppState+WatchCalls.swift` (the Watch's calls)
 - The Watch's recall: `Shared/WatchVoice/WatchToolRelay.swift` (through the relay, memoryRecallLimit), `Conduit/Watch/WatchToolGrantClient.swift`, `ConduitWatch/WatchDirectCallModel.swift` (whenIdleTools)
 - Instructions and the recall tool: `Conduit/Voice/GeminiLive/GeminiLiveConversationController.swift`, `Conduit/Voice/GeminiLive/GeminiLiveToolBridge.swift` (recall_memory), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (briefing)
 - The switches: `Conduit/Views/GeminiLiveViews.swift`, `Conduit/Views/GrokLiveViews.swift`, `Conduit/Views/GPTLiveViews.swift`
-- Tests: `ConduitTests/GeminiLiveVoiceTests.swift` (testGeminiLiveMemoryClientReadsTheProfilesContextAndRecall, testGeminiLiveMemoryShapesTheInstructionsAndTools, testGeminiLiveMemoryPreferenceIsOffUntilTurnedOn), `ConduitTests/GPTLiveVoiceTests.swift` (testALongMemoryIsCutSoTheBriefingFitsAndTheRulesStayWhole), `notifier/tests/test_memory.py`
+- Tests: `ConduitTests/GeminiLiveVoiceTests.swift` (testGeminiLiveMemoryClientReadsTheProfilesContextAndRecall, testGeminiLiveMemoryShapesTheInstructionsAndTools, testGeminiLiveMemoryPreferenceIsOffUntilTurnedOn), `ConduitTests/GPTLiveVoiceTests.swift` (testALongMemoryIsCutSoTheBriefingFitsAndTheRulesStayWhole), `notifier/tests/test_memory.py`, `ConduitTests/GPTLiveMemoryCoordinatorTests.swift`, `ConduitTests/GPTLiveAutomaticMemoryIntegrationTests.swift`
 
 **Rulings**
 - Each mode's switch is off until the user turns it on: the memory goes to that mode's company with the call (testGeminiLiveMemoryPreferenceIsOffUntilTurnedOn).
@@ -702,10 +706,13 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 - The routes never write to memory; a saved call is written once it ends, as a chat is (see Ending a call and what gets saved).
 
 **Open gaps**
-- GPT-Live has no recall tool, so with a provider that has no voice facts it starts without that provider's memory.
+- GPT-Live has no function recall tool. Phone automatic reads add bounded reference context but cannot pause generation or prove it was used before the first answer.
+- Watch GPT-Live and desktop do not yet schedule automatic transcript recall; their startup memory and existing other-mode recall remain as above.
+- An older provider whose complete recall block exceeds the single-append byte budget is omitted; the optional bounded provider capability can select complete source evidence instead.
+- Native Apple build/XCTest, real phone audio and model utilization for the proposed automatic path still need validation.
 - Local Live's agent mode has no memory switch: its fast model gets no Hermes memory.
 
-**Checked:** 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
+**Checked:** 2026-12-04, #3936 carrying #3853 (phone automatic recall after completed turns, read-back exclusion and eligibility checks before the authenticated send, with notifier #1315 (carrying #1300) and Nyx #47); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
 
 ## What a GPT-Live call is told
 

@@ -32,6 +32,32 @@ extension DashboardTicketBridgeTests {
         XCTAssertFalse(held.bridge.isReady, "answered before the page was ready")
     }
 
+    func testReadOnlyPOSTChecksPermissionAfterReadingCookies() async throws {
+        let held = foregroundHeld()
+        let cookies = held.bridge.backgroundIssuedCookies
+        var allowed = true
+        held.bridge.webKitCookiesForTesting = { _ in
+            allowed = false
+            return cookies
+        }
+        var sends = 0
+        held.bridge.loadWithoutPageForTesting = { _ in
+            sends += 1
+            throw URLError(.badServerResponse)
+        }
+        do {
+            _ = try await held.bridge.requestJSON(path: "/api/plugins/conduit_push/memory/recall",
+                                                   method: "POST", body: ["query": "Private words"],
+                                                   readsOnly: true) {
+                guard allowed else { throw CancellationError() }
+            }
+            XCTFail("The lookup must stop before sending its body")
+        } catch is CancellationError {
+            XCTAssertEqual(sends, 0)
+            XCTAssertEqual(held.bridge.writesSent, 0)
+        }
+    }
+
     /// The ticket goes the same way as the socket's upgrade: natively.
     func testATicketOnScreenWithASessionCookieGoesWithoutThePage() async throws {
         let held = foregroundHeld()
