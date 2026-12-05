@@ -1201,7 +1201,8 @@ enum WorkspaceFileKind: Equatable {
 
     static let quickLookTypes: Set<String> = [
         "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tiff", "tif", "ico", "pdf",
-        "mp3", "m4a", "wav", "aac", "flac", "ogg", "mp4", "mov", "m4v", "webm",
+        "mp3", "m2a", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "caf", "aiff", "aif",
+        "mp4", "mov", "m4v", "webm",
         "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "pages", "numbers", "rtf",
         "zip", "tar", "gz", "tgz", "7z", "rar", "dmg", "epub", "usdz",
     ]

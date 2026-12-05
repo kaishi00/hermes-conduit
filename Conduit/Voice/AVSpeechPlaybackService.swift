@@ -267,7 +267,14 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
         interruptedStandaloneStream = false
         lease = try coordinator.acquire(ownershipIntent, onTakenOver: onTakenOverByCapture)
         do {
-            let player = try AVAudioPlayer(data: data)
+            let player: AVAudioPlayer
+            if let prepared = OggOpusCAFRemuxer.isOgg(data)
+                ? OggOpusCAFRemuxer.makePlayer(data: data, fileTypeHint: nil)
+                : nil {
+                player = prepared
+            } else {
+                player = try AVAudioPlayer(data: data)
+            }
             player.delegate = self
             // AVAudioPlayer supports up to 2x.
             let rate = min(Self.clampedRate(playbackRate), 2)

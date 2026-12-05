@@ -2771,6 +2771,7 @@ struct UserDocumentAttachmentChip: View {
     var onAccent = true
     @State private var loading = false
     @State private var failed = false
+    @State private var tooLarge = false
     @State private var openTask: Task<Void, Never>?
 
     private var localFileURL: URL? {
@@ -2779,6 +2780,10 @@ struct UserDocumentAttachmentChip: View {
         }
         let url = URL(fileURLWithPath: attachment.uri)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private var isRemoteHostPath: Bool {
+        attachment.uri.hasPrefix("/") || attachment.uri.hasPrefix("~/")
     }
 
     /// Audio the user attached plays in place, like the agent's (#439).
@@ -2799,6 +2804,7 @@ struct UserDocumentAttachmentChip: View {
                     style: onAccent ? .bubble : .card,
                     opening: loading,
                     openFailed: failed,
+                    openTooLarge: tooLarge,
                     load: loadAudio,
                     openFull: open
                 )
@@ -2845,39 +2851,72 @@ struct UserDocumentAttachmentChip: View {
 
     /// The clip's bytes: the local file while it is still on this device,
     /// otherwise fetched from Hermes. Read and decoded off the main actor.
-    private func loadAudio() async -> Data? {
+    private func loadAudio() async -> ChatAudioClipPlayer.LoadResult {
         if let localFileURL {
-            return await Task.detached(priority: .userInitiated) {
+            let data = await Task.detached(priority: .userInitiated) {
                 try? Data(contentsOf: localFileURL, options: .mappedIfSafe)
             }.value
+            return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
         }
-        guard attachment.uri.hasPrefix("/"), let gatewayResolver,
-              let dataURL = await gatewayResolver.dataURL(for: attachment.uri) else { return nil }
-        return await Task.detached(priority: .userInitiated) {
+        guard isRemoteHostPath, let gatewayResolver else { return .unavailable }
+        switch await gatewayResolver.file(for: attachment.uri, maxBytes: DashboardFileDownloadLimits.maxInlineAudioBytes) {
+        case .downloaded(let download):
+            let data = await Task.detached(priority: .userInitiated) {
+                defer { MediaPreviewPresenter.removeDirectory(download.directory) }
+                return try? Data(contentsOf: download.file)
+            }.value
+            return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
+        case .tooLarge:
+            return .tooLarge
+        case .unavailable:
+            break
+        }
+        guard !Task.isCancelled,
+              let dataURL = await gatewayResolver.dataURL(for: attachment.uri),
+              !Task.isCancelled else { return .unavailable }
+        let data = await Task.detached(priority: .userInitiated) {
             DataURLLimits.decodeBase64DataURL(dataURL)
         }.value
+        return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
     }
 
     private func open() {
         if let localFileURL {
+            tooLarge = false
             failed = !MediaPreviewPresenter.shared.present(fileURL: localFileURL, title: AttachmentTypePolicy.displayName(for: attachment))
             return
         }
-        guard !loading, attachment.uri.hasPrefix("/"), let gatewayResolver else { return }
+        guard !loading, isRemoteHostPath, let gatewayResolver else { return }
         loading = true
         failed = false
+        tooLarge = false
         // Cancelled on disappear, so a slow fetch can't pop a preview over
         // whatever screen the user moved on to.
         openTask = Task {
             var presented = false
-            if let dataURL = await gatewayResolver.dataURL(for: attachment.uri), !Task.isCancelled {
-                presented = await MediaPreviewPresenter.shared.present(
-                    dataURL: dataURL,
-                    filename: AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
-                )
+            var hitSizeLimit = false
+            switch await gatewayResolver.file(for: attachment.uri) {
+            case .downloaded(let download):
+                if !Task.isCancelled {
+                    presented = MediaPreviewPresenter.shared.present(downloaded: download)
+                } else {
+                    MediaPreviewPresenter.removeDirectory(download.directory)
+                }
+            case .tooLarge:
+                hitSizeLimit = true
+            case .unavailable:
+                if !Task.isCancelled,
+                   let dataURL = await gatewayResolver.dataURL(for: attachment.uri),
+                   !Task.isCancelled {
+                    presented = await MediaPreviewPresenter.shared.present(
+                        dataURL: dataURL,
+                        filename: AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
+                    )
+                }
             }
             guard !Task.isCancelled else { return }
             loading = false
+            tooLarge = hitSizeLimit
             failed = !presented
         }
     }
