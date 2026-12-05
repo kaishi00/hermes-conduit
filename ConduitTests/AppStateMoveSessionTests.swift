@@ -183,6 +183,18 @@ extension AppStateDecisionFenceTests {
         } catch {}
     }
 
+    /// A Bot Chat opened under another profile is moved in that profile,
+    /// so its filing is cleared there, not in the profile on screen.
+    func testABotChatsFilingIsClearedInItsOwnProfile() {
+        let appState = makeMoveAppState()
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://127.0.0.1:1", ticket: "t"), profile: "default")
+        client.noteSessionProfile("atlas", for: ["bot-chat-1", "stored-bot"])
+
+        XCTAssertEqual(appState.filingProfile(for: "stored-bot", open: "bot-chat-1", client: client), "atlas")
+        XCTAssertEqual(appState.filingProfile(for: "stored-x", open: "bot-chat-1", client: client), "atlas", "the open id names it when the stored key doesn't")
+        XCTAssertEqual(appState.filingProfile(for: "stored-1", open: "chat-1", client: client), appState.activeProfile)
+    }
+
     func testMissingMoveRPCHidesTheActionButKeepsProjects() async throws {
         let appState = makeMoveAppState()
         let socket = ClarifyFakeSocket()

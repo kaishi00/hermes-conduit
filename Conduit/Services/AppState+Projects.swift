@@ -445,6 +445,13 @@ extension AppState {
     /// it ran, so the answer belongs to nobody on screen.
     /// `reloadsProjects` false for another combined dashboard's chat, whose
     /// projects aren't the bot on screen's to replace.
+    /// The profile a chat's project filing lives in: a Bot Chat opened
+    /// under another profile is moved in that one (the client's
+    /// `scopeParams` names it), so its filing is cleared there too.
+    func filingProfile(for sessionKey: String, open: String, client: HermesClient) -> String {
+        client.sessionProfile(for: sessionKey) ?? client.sessionProfile(for: open) ?? activeProfile
+    }
+
     func moveOpenChatFolder(to folder: String, reloadsProjects: Bool = true) async -> ChatFolderMoveResult {
         let path = folder.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let open = activeSessionId, !open.isEmpty, !path.isEmpty else {
@@ -488,7 +495,9 @@ extension AppState {
             // chat's own dashboard (a far chat runs in its runtime's scope).
             if let bridge = dashboardTicketBridge {
                 do {
-                    try await releaseProjectFiling(sessionKey, profile: profile, bridge: bridge)
+                    try await releaseProjectFiling(
+                        sessionKey, profile: filingProfile(for: sessionKey, open: open, client: client), bridge: bridge
+                    )
                 } catch {
                     guard profile == activeProfile, self.client === client else { return .superseded }
                     if reloadsProjects, supportsProjects { await loadProjects(using: client, profile: profile) }
