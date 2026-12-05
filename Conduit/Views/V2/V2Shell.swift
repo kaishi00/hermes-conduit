@@ -734,7 +734,7 @@ struct V2LiveUpdates<Content: View>: View {
 
 extension View {
     /// Tells `updates` while this scroll view moves, so a burst of publishes
-    /// waits for it to rest (iOS 18; earlier systems draw each one).
+    /// waits for it to rest (iOS 18's scroll phases).
     func v2HoldsUpdatesWhileScrolling(_ updates: V2ShownUpdates) -> some View {
         modifier(V2ScrollHold(updates: updates))
     }
@@ -748,15 +748,11 @@ private struct V2ScrollHold: ViewModifier {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content
-                .onScrollPhaseChange { _, phase in
-                    updates.setScrolling(phase != .idle && !voiceOver, by: id)
-                }
-                .onDisappear { updates.setScrolling(false, by: id) }
-        } else {
-            content
-        }
+        content
+            .onScrollPhaseChange { _, phase in
+                updates.setScrolling(phase != .idle && !voiceOver, by: id)
+            }
+            .onDisappear { updates.setScrolling(false, by: id) }
     }
 }
 

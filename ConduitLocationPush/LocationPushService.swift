@@ -347,11 +347,9 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         await withCheckedContinuation { (continuation: CheckedContinuation<(CLLocation?, Bool), Never>) in
             DispatchQueue.main.async {
                 let manager = CLLocationManager()
-                if #available(iOS 18.0, *) {
-                    // iOS 18 lets an extension use location only inside a
-                    // session for the authorization the app holds.
-                    self.serviceSession = CLServiceSession(authorization: .always)
-                }
+                // iOS 18 lets an extension use location only inside a
+                // session for the authorization the app holds.
+                self.serviceSession = CLServiceSession(authorization: .always)
                 manager.delegate = self
                 manager.desiredAccuracy = precision == .precise ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyHundredMeters
                 self.manager = manager

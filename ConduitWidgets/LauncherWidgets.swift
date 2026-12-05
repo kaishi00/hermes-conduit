@@ -42,16 +42,13 @@ struct ConduitWidgets: WidgetBundle {
         PulseWidget()
         UsageWidget()
         HermesTurnLiveActivity()
-        if #available(iOS 18.0, *) {
-            NewChatControl()
-        }
+        NewChatControl()
     }
 }
 
 /// New Chat for Control Center, the Lock Screen and the Action Button
 /// (issue 2860): opens Conduit on a new chat with the keyboard up, in the
 /// profile on screen (Shared/Widgets/NewChatControlIntent.swift).
-@available(iOS 18.0, *)
 struct NewChatControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: ConduitWidgetKind.newChatControl) {
@@ -162,7 +159,7 @@ private struct LauncherWidgetView: View {
 
     @ViewBuilder
     private func nativeMark(size: CGFloat) -> some View {
-        if #available(iOS 18.0, *), renderingMode == .accented {
+        if renderingMode == .accented {
             Image("WidgetMark")
                 .resizable()
                 .widgetAccentedRenderingMode(.accentedDesaturated)
@@ -180,7 +177,7 @@ private struct LauncherWidgetView: View {
 
     @ViewBuilder
     private func characterArtwork(width: CGFloat, height: CGFloat) -> some View {
-        if #available(iOS 18.0, *), renderingMode == .accented {
+        if renderingMode == .accented {
             Image("WidgetCharacter")
                 .resizable()
                 .widgetAccentedRenderingMode(.accentedDesaturated)

@@ -50,7 +50,7 @@ BANNED = {
 # there; project.yml weak-links each (`sdk: ... weak: true`).
 WEAK_FRAMEWORKS = {
     "ActivityKit": "macOS 14 has none for iPhone and iPad apps (issue 1877)",
-    "ImagePlayground": "iOS 17 has none",
+    "ImagePlayground": "iOS 18.0 has none (it came with 18.1)",
 }
 
 MACHO_MAGICS = {

@@ -99,7 +99,7 @@ struct StartVoiceConversationIntent: AppIntent {
     static let description = IntentDescription("Open Conduit and start a voice conversation.")
 
     /// iOS 26+ deprecates `openAppWhenRun` in favor of `supportedModes`. This
-    /// redeclaration stays only for iOS 17–25 (the project's deployment
+    /// redeclaration stays only for iOS 18–25 (the project's deployment
     /// floor) and is marked deprecated at the same OS boundary so current-SDK
     /// builds do not emit a normal deprecation warning. On iOS 26+,
     /// `supportedModes` is the modern declaration; both express the same
@@ -107,7 +107,7 @@ struct StartVoiceConversationIntent: AppIntent {
     ///
     /// The value must be a boolean literal: the App Intents metadata
     /// processor rejects computed/unknown values for this property.
-    @available(iOS, deprecated: 26.0, message: "Use supportedModes on iOS 26+; retained for iOS 17–25.")
+    @available(iOS, deprecated: 26.0, message: "Use supportedModes on iOS 26+; retained for iOS 18–25.")
     static let openAppWhenRun: Bool = true
 
     /// Bring Conduit to the foreground before the pending voice launch is

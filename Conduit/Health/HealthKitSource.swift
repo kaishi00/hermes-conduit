@@ -360,9 +360,7 @@ final class HealthKitDataSource: HealthDataSource {
         case "uS": return (.siemenUnit(with: .micro), 1)
         case "dBASPL": return (.decibelAWeightedSoundPressureLevel(), 1)
         case "score":
-            // Workout effort scores only exist from iOS 18.
-            if #available(iOS 18.0, *) { return (.appleEffortScore(), 1) }
-            return (.count(), 1)
+            return (.appleEffortScore(), 1)
         default: return (.count(), 1)
         }
     }
@@ -753,8 +751,8 @@ final class HealthKitDataSource: HealthDataSource {
             }
         case .bleeding:
             // Only bleeding during or after pregnancy (iOS 18) and after
-            // menopause (27) take these, so before 18 there are none.
-            guard #available(iOS 18.0, *), let bleeding = HKCategoryValueVaginalBleeding(rawValue: value) else {
+            // menopause (27) take these.
+            guard let bleeding = HKCategoryValueVaginalBleeding(rawValue: value) else {
                 return nil
             }
             switch bleeding {

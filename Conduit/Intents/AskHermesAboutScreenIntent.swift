@@ -120,9 +120,9 @@ struct AskHermesAboutScreenIntent: AppIntent {
         "Open Conduit with this screenshot attached to a chat, ready for your question."
     )
 
-    /// iOS 17–25 declaration; see `StartVoiceConversationIntent`. Must stay
+    /// iOS 18–25 declaration; see `StartVoiceConversationIntent`. Must stay
     /// a boolean literal for the App Intents metadata processor.
-    @available(iOS, deprecated: 26.0, message: "Use supportedModes on iOS 26+; retained for iOS 17–25.")
+    @available(iOS, deprecated: 26.0, message: "Use supportedModes on iOS 26+; retained for iOS 18–25.")
     static let openAppWhenRun: Bool = true
 
     @available(iOS 26.0, *)

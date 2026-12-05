@@ -507,14 +507,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             change()
             collectionView.layoutIfNeeded()
         }
-        if #available(iOS 18.0, *) {
-            UIView.animate(animation, changes: changeAndLayOut)
-        } else {
-            UIView.animate(
-                withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
-                animations: changeAndLayOut
-            )
-        }
+        UIView.animate(animation, changes: changeAndLayOut)
     }
 
     /// iOS 26's soft edges, as the stack had them: under the header

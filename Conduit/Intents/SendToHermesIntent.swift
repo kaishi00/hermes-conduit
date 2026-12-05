@@ -495,9 +495,9 @@ struct SendToHermesIntent: AppIntent {
         "Send text to your Hermes agent as a chat message. With Wait for Answer on, Hermes's reply comes back to the shortcut."
     )
 
-    /// iOS 17–25 declaration; see `StartVoiceConversationIntent`. Must stay
+    /// iOS 18–25 declaration; see `StartVoiceConversationIntent`. Must stay
     /// a boolean literal for the App Intents metadata processor.
-    @available(iOS, deprecated: 26.0, message: "Use supportedModes on iOS 26+; retained for iOS 17–25.")
+    @available(iOS, deprecated: 26.0, message: "Use supportedModes on iOS 26+; retained for iOS 18–25.")
     static let openAppWhenRun: Bool = false
 
     @available(iOS 26.0, *)
