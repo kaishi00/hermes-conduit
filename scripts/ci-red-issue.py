@@ -272,7 +272,7 @@ def main(argv=None):
 
     def open_issues():
         found = gh(["-X", "GET", "repos/{0}/issues".format(repo), "-f", "labels=" + label,
-                    "-f", "state=open", "-f", "per_page=10"]) or []
+                    "-f", "state=open", "-f", "per_page=100"]) or []
         return [i["number"] for i in found if "pull_request" not in i]
 
     issues = [] if args.dry_run else open_issues()
@@ -284,13 +284,22 @@ def main(argv=None):
         return 0
 
     if action == "close":
-        # Every open one: a create retried by hand can leave two.
+        # Every open one: a create retried by hand can leave two. One that
+        # fails doesn't keep the rest open; the run still fails after.
+        failed = []
         for number in issues:
-            gh(["-X", "POST", "repos/{0}/issues/{1}/comments".format(repo, number)],
-               {"body": success_body(run)})
-            gh(["-X", "PATCH", "repos/{0}/issues/{1}".format(repo, number)],
-               {"state": "closed", "state_reason": "completed"}, tries=3)
+            try:
+                gh(["-X", "POST", "repos/{0}/issues/{1}/comments".format(repo, number)],
+                   {"body": success_body(run)})
+                gh(["-X", "PATCH", "repos/{0}/issues/{1}".format(repo, number)],
+                   {"state": "closed", "state_reason": "completed"}, tries=3)
+            except Exception as error:  # noqa: BLE001 - reported below
+                print("couldn't close #{0}: {1}".format(number, error), file=sys.stderr)
+                failed.append(number)
+                continue
             print("closed #{0}".format(number))
+        if failed:
+            raise RuntimeError("couldn't close " + ", ".join("#{0}".format(n) for n in failed))
         return 0
 
     body = failure_body(kind, run, jobs, git_log(last_passing_sha(repo, run), run.get("head_sha")))
