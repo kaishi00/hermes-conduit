@@ -437,6 +437,14 @@ extension AppState {
         return supportsSessionWorkspaceMove && sessionMutationID == nil
     }
 
+    /// The profile a chat's folder move goes to, and so where its project
+    /// filing is cleared: a Bot Chat opened under another profile is moved
+    /// in that one (`moveSessionWorkspace` names it for the stored key, as
+    /// `scopeParams` does), any other chat in the profile on screen.
+    func filingProfile(for sessionKey: String, client: HermesClient) -> String {
+        client.sessionProfile(for: sessionKey) ?? activeProfile
+    }
+
     /// Makes `folder` the open chat's working folder, as Hermes Desktop's
     /// folder chip does: the re-home Move to Project uses
     /// (`session.workspace.move`), for any folder the Folder shows. Hermes
@@ -445,13 +453,6 @@ extension AppState {
     /// it ran, so the answer belongs to nobody on screen.
     /// `reloadsProjects` false for another combined dashboard's chat, whose
     /// projects aren't the bot on screen's to replace.
-    /// The profile a chat's project filing lives in: a Bot Chat opened
-    /// under another profile is moved in that one (the client's
-    /// `scopeParams` names it), so its filing is cleared there too.
-    func filingProfile(for sessionKey: String, open: String, client: HermesClient) -> String {
-        client.sessionProfile(for: sessionKey) ?? client.sessionProfile(for: open) ?? activeProfile
-    }
-
     func moveOpenChatFolder(to folder: String, reloadsProjects: Bool = true) async -> ChatFolderMoveResult {
         let path = folder.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let open = activeSessionId, !open.isEmpty, !path.isEmpty else {
@@ -473,6 +474,8 @@ extension AppState {
             }
         let sessionKey = row.map { $0.storedSessionId ?? $0.id } ?? open
         let profile = activeProfile
+        // Read before the move suspends: the move goes to this profile.
+        let filingScope = filingProfile(for: sessionKey, client: client)
         sessionMutationID = open
         defer { sessionMutationID = nil }
         do {
@@ -496,7 +499,7 @@ extension AppState {
             if let bridge = dashboardTicketBridge {
                 do {
                     try await releaseProjectFiling(
-                        sessionKey, profile: filingProfile(for: sessionKey, open: open, client: client), bridge: bridge
+                        sessionKey, profile: filingScope, bridge: bridge
                     )
                 } catch {
                     guard profile == activeProfile, self.client === client else { return .superseded }
