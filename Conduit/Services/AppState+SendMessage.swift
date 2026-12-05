@@ -382,6 +382,13 @@ extension AppState {
                         optimisticUserRowID: userMessage.id,
                         preSubmitOrderingBaseline: preSubmitOrderingBaseline
                     )
+                    // A read still waiting for the message of a turn begun
+                    // elsewhere (issue 3553) is over: the turn running now
+                    // is this send's, and its rows are this chat's own.
+                    // Left to wake 0.7 s on, it read the chat again mid-turn
+                    // (issue 4005).
+                    turnElsewhereMessageRead?.cancel()
+                    turnElsewhereMessageRead = nil
                     // The new turn's progress on the Lock Screen (#605).
                     LiveTurnActivities.shared?.turnStarted(
                         sessionIDs: submissionSessionIDs,
