@@ -2865,6 +2865,20 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(lost.contains(noRepeat))
     }
 
+    func testLiveModesSayOneLineForARunOfToolCallsNotEveryStep() {
+        // Gemini 4 Live thinking: its own filler plus "acknowledge it first"
+        // made two heads-ups in a row, and every browser step was narrated
+        // (Eric 2026-12-05).
+        let toolRun = LiveVoiceAcknowledgement.toolRun
+        XCTAssertTrue(toolRun.contains("at most one short line before a run of tool calls"))
+        XCTAssertTrue(toolRun.contains("never repeat a heads-up in other words"))
+        for search in [GeminiLiveSearchSource.hermes, .google, .grok, .none] {
+            let text = GeminiLiveConversationController.instructions(search: search)
+            XCTAssertEqual(text.components(separatedBy: toolRun).count, 2, "\(search) carries it once")
+        }
+        XCTAssertTrue(GeminiLiveConversationController.instructions(search: .hermes, onWatch: true).contains(toolRun), "the Watch too")
+    }
+
     func testEveryLiveModeAcknowledgesHandoffsBrieflyWithoutRepeatingHermes() {
         // One fixed example ("On it, I'll have Hermes look into that.") was
         // said word for word on every request, in every live mode.
