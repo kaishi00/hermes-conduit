@@ -66,6 +66,7 @@ struct TranscriptCellEnvironment: Equatable {
     var v2OpenBeside: V2OpenBeside?
     var botZoomNamespace: Namespace.ID?
     var botsHomeCovered: Bool
+    var tipsCovered: Bool
     var botPortraitSize: CGFloat
     var botChatZoomed: Bool
     var rosterRowsInScroll: Bool
@@ -122,6 +123,7 @@ struct TranscriptCellEnvironment: Equatable {
         v2OpenBeside = values.v2OpenBeside
         botZoomNamespace = values.botZoomNamespace
         botsHomeCovered = values.botsHomeCovered
+        tipsCovered = values.tipsCovered
         botPortraitSize = values.botPortraitSize
         botChatZoomed = values.botChatZoomed
         rosterRowsInScroll = values.rosterRowsInScroll
@@ -157,7 +159,7 @@ struct TranscriptCellEnvironment: Equatable {
     /// Whether a row could measure differently under `other` (issue 1763,
     /// #2341 review): equal apart from what only colors or pauses a row, or
     /// what no row reads (the app's phase, enabled state and color scheme,
-    /// Bots Home's cover, the roster's scroll, the tab bar's clearance, the
+    /// Bots Home's cover, the tips' cover, the roster's scroll, the tab bar's clearance, the
     /// side insets, the tints, a fold's sheet height). Those leave every row's measured height
     /// current (TranscriptLayout.forgetCurrentMeasurements).
     func measuresLike(_ other: Self) -> Bool {
@@ -166,6 +168,7 @@ struct TranscriptCellEnvironment: Equatable {
         same.isEnabled = isEnabled
         same.colorScheme = colorScheme
         same.botsHomeCovered = botsHomeCovered
+        same.tipsCovered = tipsCovered
         same.rosterRowsInScroll = rosterRowsInScroll
         same.v2TabBarClearance = v2TabBarClearance
         same.windowSideInsets = windowSideInsets
@@ -289,6 +292,7 @@ private struct TranscriptCellConduitEnvironmentMore: ViewModifier {
             .environment(\.v2OpenBeside, values.v2OpenBeside)
             .environment(\.botZoomNamespace, values.botZoomNamespace)
             .environment(\.botsHomeCovered, values.botsHomeCovered)
+            .environment(\.tipsCovered, values.tipsCovered)
             .environment(\.botPortraitSize, values.botPortraitSize)
             .environment(\.botChatZoomed, values.botChatZoomed)
             .environment(\.rosterRowsInScroll, values.rosterRowsInScroll)
