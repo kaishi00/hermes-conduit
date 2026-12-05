@@ -272,6 +272,9 @@ struct MainView: View {
 
     var body: some View {
         sidebarLayoutContent
+            // Tips in this window wait under a banner or a call's screen
+            // (TipQueue); another window's banner doesn't hold them.
+            .environment(\.tipsCovered, bannerOverMainScreen || appState.isVoiceCallScreenPresented)
         // Changes Hermes asked for or just made (AgentSettings.swift).
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
@@ -297,10 +300,6 @@ struct MainView: View {
             .onGeometryChange(for: Bool.self) { $0.size.height > 0.5 } action: { shown in
                 bannerOverMainScreen = shown
             }
-        }
-        // Tips wait under a banner or a call's screen (TipQueue).
-        .onChange(of: bannerOverMainScreen || appState.isVoiceCallScreenPresented, initial: true) { _, covered in
-            TipQueue.shared.mainScreenCovered = covered
         }
         // Every profile's waiting chats, read while Conduit is on screen.
         .task { await appState.runNeedsYouPoll() }

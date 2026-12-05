@@ -113,17 +113,22 @@ extension BotModeTests {
         let gestures = BotsHomeGesturesTip().id
         let shape = AvatarShapeTip().id
         XCTAssertEqual(TipQueue.order, [gestures, shape])
-        XCTAssertEqual(TipQueue.turn(ready: [shape, gestures], covered: false), gestures)
-        XCTAssertEqual(TipQueue.turn(ready: [shape], covered: false), shape)
-        XCTAssertNil(TipQueue.turn(ready: [shape], covered: true))
-        XCTAssertNil(TipQueue.turn(ready: [], covered: false))
-        XCTAssertEqual(TipQueue.turn(ready: ["SomeNewTip"], covered: false), "SomeNewTip")
+        XCTAssertEqual(TipQueue.turn(ready: [shape, gestures]), gestures)
+        XCTAssertEqual(TipQueue.turn(ready: [shape]), shape)
+        XCTAssertNil(TipQueue.turn(ready: []))
+        XCTAssertEqual(TipQueue.turn(ready: ["SomeNewTip"]), "SomeNewTip")
+        // A place is ready only while TipKit would show its tip, its tab is
+        // shown, nothing is pushed over it and nothing covers its window.
+        XCTAssertTrue(TipQueue.placeReady(shouldDisplay: true, tabActive: true, rootCovered: false, screenCovered: false))
+        XCTAssertFalse(TipQueue.placeReady(shouldDisplay: false, tabActive: true, rootCovered: false, screenCovered: false))
+        XCTAssertFalse(TipQueue.placeReady(shouldDisplay: true, tabActive: false, rootCovered: false, screenCovered: false), "a hidden tab")
+        XCTAssertFalse(TipQueue.placeReady(shouldDisplay: true, tabActive: true, rootCovered: true, screenCovered: false), "a screen pushed over it")
+        XCTAssertFalse(TipQueue.placeReady(shouldDisplay: true, tabActive: true, rootCovered: false, screenCovered: true), "a banner or a call")
     }
 
     /// A place counts toward its tip's turn only while it says it's ready
     /// (TipKit would show it and its tab is the one shown): two places
-    /// for one tip each count, a place leaving gives the turn on, and a
-    /// covered main screen shows none.
+    /// for one tip each count, and a place leaving gives the turn on.
     @MainActor
     func testATipsTurnFollowsItsShownPlaces() {
         let queue = TipQueue()
@@ -139,8 +144,6 @@ extension BotModeTests {
         XCTAssertTrue(queue.shows(gestures), "another place still holds it")
         queue.setReady(gestures, false)
         XCTAssertTrue(queue.shows(shape))
-        queue.mainScreenCovered = true
-        XCTAssertFalse(queue.shows(shape))
     }
 
     /// Settings > Appearance > Avatar shape: the squircle until a pick, a
