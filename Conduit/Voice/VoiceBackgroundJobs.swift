@@ -820,7 +820,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
               activity.questions.first(where: { $0.id == question.id })?.isSyntheticID != true else {
             // The same chat asking something a spoken choice can't answer
             // replaces whatever choice was kept for it.
-            if callChatQuestion?.activity.requestId == activity.requestId || callChatQuestion?.sessionID == sessionID {
+            // (A replay of an answered request has no open question and
+            // leaves another card's choice alone.)
+            let stillOpen = !activity.isExpired && HermesCallWaiting(clarify: activity)?.openQuestion != nil
+            if callChatQuestion?.activity.requestId == activity.requestId
+                || (stillOpen && callChatQuestion?.sessionID == sessionID) {
                 callChatQuestion = nil
             }
             return
