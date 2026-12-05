@@ -1239,6 +1239,40 @@ final class SessionPresentationCacheTests: XCTestCase {
         XCTAssertEqual(merged.last?.tool?.status, .running)
     }
 
+    /// The earlier turn's row is gone from the cache (past its window), so
+    /// nothing matches the gateway's completion by row id: it still mustn't
+    /// take the running turn's side record by their shared tool id (issue 3913).
+    func testAnEarlierTurnsCompletionNeverTakesTheRunningSideRecordByToolID() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-evicted"
+        let sessionID = "per-turn-evicted-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        cache.save([second], profile: profile, sessionIDs: [sessionID])
+        let running = ChatMessage(
+            id: "tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "web_search", input: "second", output: nil, status: .running)
+        )
+        cache.recordPendingToolStart(running, profile: profile, sessionIDs: [sessionID])
+
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        let earlier = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let reply = ChatMessage(id: "a1", role: .assistant, content: "Found it.", timestamp: "3")
+        let merged = cache.merge(
+            [first, earlier, reply, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertEqual(merged.map(\.id), ["u1", "gateway-tool-1", "a1", "u2", "tool-2"])
+        XCTAssertEqual(merged.last?.tool?.status, .running)
+        XCTAssertEqual(merged[1].tool?.input, "first")
+    }
+
     func testMergeStillDropsARunningCardFromBeforeTheLastPromptThatHistoryCompleted() throws {
         let (cache, _, _, _) = try makeIsolatedCache()
         let profile = "per-turn-tool-ids-stale"

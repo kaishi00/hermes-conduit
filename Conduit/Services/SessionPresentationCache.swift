@@ -470,6 +470,7 @@ final class SessionPresentationCache {
 
         var remaining = Set(cached.indices)
         let pool = CachedPoolIndex(cached, stableToolID: stableToolID)
+        let currentTurnStart = ChatMessage.lastTurnStart(in: messages)
         var merged = messages.enumerated().map { position, original in
             var message = original
             guard let index = bestMatch(
@@ -477,7 +478,9 @@ final class SessionPresentationCache {
                 in: cached,
                 pool: pool,
                 remaining: remaining,
-                preferredPosition: position
+                preferredPosition: position,
+                sideRecordsFrom: cachedSessionCount,
+                inCurrentTurn: position >= currentTurnStart
             ) else {
                 return message
             }
@@ -1930,13 +1933,18 @@ final class SessionPresentationCache {
     }
 
     /// `bestMatchByScanning`'s answer from the pool's index: the same row,
-    /// looking only at the rows that can score.
+    /// looking only at the rows that can score. A running side record (from
+    /// `sideRecordsFrom` on) is the running turn's, so a tool row from an
+    /// earlier turn never takes it by tool id: a provider that numbers its
+    /// calls per turn reuses the id (issue 3913). Its own row id still does.
     private func bestMatch(
         for message: ChatMessage,
         in cached: [CachedMessage],
         pool: CachedPoolIndex,
         remaining: Set<Int>,
-        preferredPosition: Int
+        preferredPosition: Int,
+        sideRecordsFrom: Int = .max,
+        inCurrentTurn: Bool = true
     ) -> Int? {
         func isOpen(_ index: Int) -> Bool {
             remaining.contains(index) && cached[index].role == message.role
@@ -1961,6 +1969,7 @@ final class SessionPresentationCache {
             var bestScore = Int.min
             for index in candidates where isOpen(index) {
                 let candidate = cached[index]
+                if !inCurrentTurn, index >= sideRecordsFrom, candidate.toolStatus == .running { continue }
                 var score = gatewayToolID != nil ? 80 : 50
                 if candidate.toolName == toolName { score += 10 }
                 if let toolInputSignature, candidate.toolInputSignature == toolInputSignature { score += 30 }

@@ -955,7 +955,8 @@ struct PulsePreference: Equatable, Identifiable {
     /// A chat's title, for a chat; "" when Pulse doesn't know it.
     let chatTitle: String
     /// "habit": the parts of the day ("morning", "midday", "evening") the
-    /// kind's pushes wait past, and the ones the user acts on them in.
+    /// kind's pushes wait past, and the ones the user acts on them in (the
+    /// night too, when it's turned off).
     let quietParts: [String]
     let actsIn: [String]
 
@@ -976,7 +977,9 @@ struct PulsePreference: Equatable, Identifiable {
         let named = object["chat_title"] as? String ?? ""
         self.chatTitle = named.isEmpty && !chatPlace.isEmpty && value == chatPlace ? chatTitle : named
         quietParts = (object["quiet"] as? [Any] ?? []).compactMap { $0 as? String }.filter(Self.parts.contains)
-        actsIn = (object["acts_in"] as? [Any] ?? []).compactMap { $0 as? String }.filter(Self.parts.contains)
+        // The night too, once the user turned it off: its pushes go out
+        // like the day's, so acting there counts (notifier issue 1332).
+        actsIn = (object["acts_in"] as? [Any] ?? []).compactMap { $0 as? String }.filter((Self.parts + ["night"]).contains)
         if scope == "habit" && quietParts.isEmpty { return nil }
     }
 
@@ -1060,6 +1063,7 @@ struct PulsePreference: Equatable, Identifiable {
         case "morning": AppLocalization.string("You act on them in the morning", table: .pulse)
         case "midday": AppLocalization.string("You act on them in the middle of the day", table: .pulse)
         case "evening": AppLocalization.string("You act on them in the evening", table: .pulse)
+        case "night": AppLocalization.string("You act on them at night", table: .pulse)
         default: ""
         }
     }
