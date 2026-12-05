@@ -1303,8 +1303,9 @@ extension AppState {
     /// the folder: without this, Move to Project re-homed the folder and the
     /// chat stayed where it was. Only a chat the snapshot names as filed (`project_id` a
     /// string, `""` for one taken out of every project) is written, so an
-    /// older Hermes, whose snapshot has no `project_id`, gets no write; a
-    /// failed snapshot read writes nothing either. A refused write throws.
+    /// older Hermes, whose snapshot has no `project_id` or no snapshot route,
+    /// gets no write. Any other failed read, and a refused write, throws: the
+    /// move can't say it landed while the chat may still be filed elsewhere.
     func releaseProjectFiling(
         _ sessionID: String,
         profile: String,
@@ -1312,7 +1313,13 @@ extension AppState {
         using request: @escaping (String, String, [String: Any]?) async throws -> [String: Any]
     ) async throws {
         let snapshotPath = dashboardPath("/api/sessions/\(encodedSessionID(sessionID))/mutation-snapshot", profile: profile)
-        guard let snapshot = try? await request(snapshotPath, "GET", nil), snapshot["project_id"] is String else { return }
+        let snapshot: [String: Any]
+        do {
+            snapshot = try await request(snapshotPath, "GET", nil)
+        } catch DashboardTicketBridgeError.http(status: 404, detail: let detail) where SessionMutationIdentity.isMissingRoute(detail) {
+            return
+        }
+        guard snapshot["project_id"] is String else { return }
         try await sendSessionMutation(
             sessionID, body: ["project_membership": ["state": "auto"]], profile: profile, host: host, using: request
         )

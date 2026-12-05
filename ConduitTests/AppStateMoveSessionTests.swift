@@ -175,8 +175,12 @@ extension AppStateDecisionFenceTests {
         XCTAssertEqual(unfiled.map(\.1), ["GET"], "an unfiled chat already follows its folder")
         let older = try await run(snapshot: .success(["runtime_revision": 4]))
         XCTAssertEqual(older.map(\.1), ["GET"], "an older Hermes keeps no filing")
-        let unread = try await run(snapshot: .failure(DashboardTicketBridgeError.http(status: 404, detail: "Not Found")))
-        XCTAssertEqual(unread.map(\.1), ["GET"], "no snapshot, no write")
+        let noRoute = try await run(snapshot: .failure(DashboardTicketBridgeError.http(status: 404, detail: "Not Found")))
+        XCTAssertEqual(noRoute.map(\.1), ["GET"], "a Hermes without the snapshot route keeps no filing")
+        do {
+            _ = try await run(snapshot: .failure(DashboardTicketBridgeError.http(status: 500, detail: "Internal Server Error")))
+            XCTFail("a failed read must not let the move say it landed")
+        } catch {}
     }
 
     func testMissingMoveRPCHidesTheActionButKeepsProjects() async throws {
