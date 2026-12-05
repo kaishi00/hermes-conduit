@@ -198,14 +198,17 @@ extension AppState {
         // background connect the bot list may not have loaded yet, and
         // without it the card would go to a new chat. A list already read on
         // this connection that leaves the bot out isn't read again.
-        let savedBotPending = activeDashboardID.flatMap({ pulseDoItBots[$0.uuidString] }) != nil && pulseDoItBot == nil
-        let learnedBotPending = card.doItLike?.route == .bot && pulseDoItLearned(for: card) == nil
+        // A learned route that resolves goes ahead of Settings' bot, which then needn't be confirmed.
+        let learned = pulseDoItLearned(for: card)
+        let savedBotPending = learned == nil && pulseDoItBot == nil
+            && activeDashboardID.flatMap({ pulseDoItBots[$0.uuidString] }) != nil
+        let learnedBotPending = card.doItLike?.route == .bot && learned == nil
         if !pulseDoItOpensOwnChat(card), savedBotPending || learnedBotPending, !pulseDoItBotRosterRead {
             await refreshBotRoster()
             guard widgetDoItStillOn(dashboardID) else { throw PulseWidgetDoItSkip.nothingToDo }
             // A list that couldn't be read can't say the bot is gone: never a
             // new chat in its place.
-            if pulseDoItBotUnconfirmed != nil || (learnedBotPending && !pulseDoItBotRosterRead) {
+            if (savedBotPending && pulseDoItBotUnconfirmed != nil) || (learnedBotPending && !pulseDoItBotRosterRead) {
                 throw ShortcutSendError.chatUnconfirmed
             }
         }
