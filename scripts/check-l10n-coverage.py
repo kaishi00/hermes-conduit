@@ -165,6 +165,7 @@ EXEMPT_KEYS = frozenset({
 STRING_DISPLAY_PARAMETERS = {
     # Views
     "ConduitSettingsSection": ("title",),
+    "ModelQuickPickGrid": ("title",),
     "ConduitSheetHeader": ("title",),
     "SettingsMetricRow": ("label", "value"),
     "SessionListPlaceholderView": ("emptyTitle", "emptyDescription"),
