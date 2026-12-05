@@ -6,9 +6,10 @@ import Foundation
 /// read from its own `ChatState` and sent through the kept chat's send
 /// (AppState+KeptChatSend.swift), so a message mid-turn goes by its busy
 /// mode and Stop stops its own turn (Eric 2026-12-05, the pane's full
-/// composer, stage 3; files since stage 3b). What the pane doesn't have yet
-/// (slash commands, the model and context chips, voice) the composer leaves out
-/// for it (`ComposerBar.writesToChatOnScreen`).
+/// composer, stage 3; files since stage 3b; its context ring, read-only,
+/// since stage 3c). What the pane doesn't have yet (slash commands, the
+/// model chip, voice) the composer leaves out for it
+/// (`ComposerBar.writesToChatOnScreen`).
 @MainActor
 final class KeptComposerChat: ComposerChat {
     /// Held weakly: the pane's composer is AppState's, never the reverse.
@@ -66,8 +67,8 @@ final class KeptComposerChat: ComposerChat {
     var turnState: TurnState { state.turnState }
     var isBusy: Bool { state.turnState.isRunning }
     var chatIsConnected: Bool { appState?.keptChatTakesMessages(chat) ?? false }
-    /// Its context isn't read here yet: the ring stays with the chat's own column.
-    var chatRuntimeState: RuntimeState { RuntimeState() }
+    /// Its own context and model, as its events last said.
+    var chatRuntimeState: RuntimeState { state.followedRuntime }
     var isCompressingActiveSession: Bool { false }
     var composerIsEnabled: Bool { chatIsConnected && state.turnState.acceptsComposerActions }
     var composerWaitsForChat: Bool { false }
@@ -188,7 +189,9 @@ final class KeptComposerChat: ComposerChat {
     var slashCommands: [SlashCommand] { [] }
     var slashSubcommands: [String: [String]] { [:] }
     var composerMentionCandidates: [MentionAutocomplete.Candidate] { [] }
-    var planAlertOnScreen: PlanAlertShown? { nil }
+    var planAlertOnScreen: PlanAlertShown? {
+        appState?.planAlert(dashboardID: chat.dashboardID, profile: chat.profile, provider: state.followedRuntime.provider)
+    }
     func refreshContextUsage() async -> ContextBreakdown? { nil }
     /// Typing clears the box's notice, as on screen.
     func noteComposerUserEdit() {

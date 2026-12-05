@@ -254,6 +254,10 @@ final class ChatState {
     /// send between turns starts none until its prompt goes, so its box
     /// offers nothing to stop meanwhile.
     var keptSendStagesFilesMidTurn = false
+    /// A followed chat's own context and model, as Hermes last told this
+    /// phone (its resume, then its context events): the pane's composer
+    /// ring reads it. The chat on screen reads the runtime's instead.
+    var followedRuntime = RuntimeState()
     /// Sends whose chat was left while their reply was lost: Hermes may
     /// have them, so their words come back without an "unsent" notice.
     var composerSubmissionsOfUnknownDelivery: [ComposerSubmissionContext] = []

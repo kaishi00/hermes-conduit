@@ -154,6 +154,9 @@ extension AppState {
                     ?? target,
                 draftsClearCount: composerDraftStore.clearCount(for: chat.dashboardID)
             ) : nil
+            // Whether Stop stays offered while its files go up, as the chat
+            // is now: its turn may have started or ended since the send.
+            if !attachments.isEmpty { chat.state.keptSendStagesFilesMidTurn = chat.isRunning }
             // Into its running turn: by the busy mode, as the composer's;
             // files go only as Queue (#1146), as there.
             if chat.isRunning {

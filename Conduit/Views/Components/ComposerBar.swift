@@ -37,8 +37,9 @@ struct ComposerBar: View {
     /// The chat it writes to (ComposerChat.swift): the chat on screen.
     private var chat: any ComposerChat { updates.chat }
     /// The chat on screen's composer, with everything; one beside it
-    /// leaves out what it doesn't have yet: attachments, the model and
-    /// context controls, delegate agents, voice and a takeover (stage 3).
+    /// leaves out what it doesn't have yet: the model chip, the context
+    /// breakdown (its ring only reads), delegate agents, voice and a
+    /// takeover (stage 3).
     private var writesToChatOnScreen: Bool { chat === appState }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1297,6 +1298,21 @@ struct ComposerBar: View {
                 .accessibilityLabel("Context usage, \(Int(chat.chatRuntimeState.contextPercent.rounded())) percent")
                 // The ring's dot says which provider is low and how low (issue 3847).
                 .accessibilityValue(Text(verbatim: updates.inputs.planAlert?.text ?? ""))
+                } else {
+                    // A chat beside the open one: its ring reads, and its
+                    // breakdown is its own column's (Eric 2026-12-05).
+                    ContextRingView(percent: chat.chatRuntimeState.contextPercent, planAlert: updates.inputs.planAlert?.alert)
+                        .frame(width: Self.controlSize, height: Self.controlSize)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Context usage, \(Int(chat.chatRuntimeState.contextPercent.rounded())) percent")
+                        .accessibilityValue(Text(verbatim: updates.inputs.planAlert?.text ?? ""))
+                        .accessibilityShowsLargeContentViewer {
+                            Label(
+                                AppLocalization.string("Context \(contextPercentLabel)"),
+                                systemImage: "chart.pie"
+                            )
+                        }
+                        .accessibilityIdentifier("composer.contextRing.readOnly")
                 }
 
                 if writesToChatOnScreen, appState.activeAgents > 0 {

@@ -4961,6 +4961,23 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(steers.count, 1, "files never go as a steer")
         XCTAssertEqual(kept.state.messages.last?.attachments?.map(\.id), ["f1"])
         XCTAssertEqual(kept.state.messages.last?.content, "File")
+        // A Hermes that refuses Queue takes no files mid-turn: nothing goes
+        // up, nothing is sent, and its box says why.
+        state.client?.gatewayRefusesQueued = true
+        var uploadedWhileRefused = false
+        whileUploading = { uploadedWhileRefused = true }
+        let refused = await composer.submitComposer(
+            text: "More", attachments: [file],
+            context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true
+        )
+        XCTAssertFalse(refused)
+        XCTAssertFalse(uploadedWhileRefused)
+        XCTAssertEqual(queuedPrompts.count, 1)
+        XCTAssertFalse(composer.composerSendIsChecking)
+        XCTAssertEqual(composer.composerNotice, HermesClient.QueueUnsupportedError.attachmentsMessage)
+        XCTAssertFalse(kept.state.messages.contains { $0.content == "More" })
+        state.client?.gatewayRefusesQueued = false
+        composer.noteComposerUserEdit()
 
         // Requests for its composer are that chat's, each taken once.
         kept.state.composerFocusRequest = ComposerFocusRequest(sessionID: "a")
@@ -5062,6 +5079,63 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(kept.isRunning)
         XCTAssertFalse(composer.composerSendIsChecking)
         XCTAssertEqual(sent.prompts.count, 1)
+    }
+
+    /// The pane's ring reads the kept chat's own context and model: what
+    /// the screen read as it left, then that chat's own events, never the
+    /// chat on screen's (stage 3c).
+    func testAKeptChatsComposerReadsItsOwnContext() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        var onScreen = state.runtime
+        onScreen.contextPercent = 30
+        onScreen.contextUsed = 300
+        onScreen.contextMax = 1000
+        onScreen.model = "model-a"
+        onScreen.provider = "provider-a"
+        state.runtime = onScreen
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        let composer = KeptComposerChat(kept, appState: state)
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 30, accuracy: 0.001)
+        XCTAssertEqual(composer.chatRuntimeState.model, "model-a")
+
+        // The chat on screen's own reading is its alone.
+        var screen = state.runtime
+        screen.contextPercent = 5
+        screen.contextUsed = 50
+        screen.contextMax = 1000
+        state.runtime = screen
+        state.handleStreamEvent(.contextUpdate(sessionId: "a", percent: 50, used: 500, max: 1000))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 50, accuracy: 0.001)
+        XCTAssertEqual(state.runtime.contextPercent, 5, accuracy: 0.001)
+
+        state.handleStreamEvent(.usageTick(
+            sessionId: "a", context: ContextReading(percent: 0, used: 700, max: 1000), promptCache: .unchanged
+        ))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 70, accuracy: 0.001)
+        XCTAssertEqual(composer.chatRuntimeState.contextUsed, 700)
+        // A tick with no context leaves it.
+        state.handleStreamEvent(.usageTick(sessionId: "a", context: nil, promptCache: .unchanged))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 70, accuracy: 0.001)
+
+        state.handleStreamEvent(.modelUpdate(sessionId: "a", model: "model-b", provider: "provider-b"))
+        XCTAssertEqual(composer.chatRuntimeState.model, "model-b")
+        XCTAssertEqual(composer.chatRuntimeState.provider, "provider-b")
+
+        state.handleStreamEvent(.sessionInfo(
+            sessionId: "a",
+            snapshot: SessionRuntimeSnapshot(object: ["context_used": .number(900), "context_max": .number(1000)])
+        ))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 90, accuracy: 0.001)
+        XCTAssertEqual(state.runtime.contextPercent, 5, accuracy: 0.001)
     }
 
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {

@@ -117,13 +117,62 @@ extension AppState {
             // As the turn's own end does: the words so far stay in the
             // buffer, so a completion after it with no words of its own
             // still settles them as its row.
+            applyFollowedRuntime(snapshot)
             guard snapshot.running == false, shownChat.turnState.isRunning else { break }
             settleReasoningSegmentIntoTranscript()
             resetReasoningSegment()
             setRunning(false)
+        // Its own context and model, for the pane's ring: written only
+        // when they change, as the runtime's are (issue 1722).
+        case .contextUpdate(_, let percent, let used, let max):
+            var updated = shownChat.followedRuntime
+            updated.contextPercent = normalizedContextPercent(percent, used: used, max: max)
+            updated.contextUsed = used
+            updated.contextMax = max
+            updated.contextIsBaseline = false
+            setFollowedRuntime(updated)
+        case .usageTick(_, let context?, _):
+            var updated = shownChat.followedRuntime
+            updated.contextPercent = normalizedContextPercent(context.percent, used: context.used, max: context.max)
+            updated.contextUsed = context.used
+            updated.contextMax = context.max
+            updated.contextIsBaseline = false
+            setFollowedRuntime(updated)
+        case .modelUpdate(_, let model, let provider):
+            var updated = shownChat.followedRuntime
+            updated.model = model
+            updated.provider = provider
+            setFollowedRuntime(updated)
         default:
             break
         }
+    }
+
+    /// A followed chat's context and model from a session.info of it.
+    private func applyFollowedRuntime(_ snapshot: SessionRuntimeSnapshot) {
+        setFollowedRuntime(followedRuntime(shownChat.followedRuntime, applying: snapshot))
+    }
+
+    /// `base` with the context and model a snapshot of the chat carries
+    /// (its resume, a session.info), as the runtime takes them.
+    func followedRuntime(_ base: RuntimeState, applying snapshot: SessionRuntimeSnapshot) -> RuntimeState {
+        var updated = base
+        if let model = snapshot.model { updated.model = model }
+        if let provider = snapshot.provider { updated.provider = provider }
+        if let percent = snapshot.contextPercent {
+            updated.contextPercent = normalizedContextPercent(percent, used: snapshot.contextUsed, max: snapshot.contextMax)
+        }
+        if let used = snapshot.contextUsed { updated.contextUsed = used }
+        if let max = snapshot.contextMax {
+            updated.contextMax = max
+            updated.contextIsBaseline = false
+        }
+        return updated
+    }
+
+    private func setFollowedRuntime(_ updated: RuntimeState) {
+        guard shownChat.followedRuntime != updated else { return }
+        shownChat.followedRuntime = updated
     }
 
     /// Ends a left chat's turn as far as this phone knows, with no
@@ -560,6 +609,8 @@ extension AppState {
         // A chat kept beside the next one may have no reply at all.
         let replyStreams = !screen.streamingBuffer.isEmpty && screen.pendingStreamingCompletion == nil
         left.turnState = (turnRunning || replyStreams) ? .running : .idle
+        // What its ring read on screen is still this chat's as it leaves.
+        left.followedRuntime = chatRuntimeState
         return left
     }
 
