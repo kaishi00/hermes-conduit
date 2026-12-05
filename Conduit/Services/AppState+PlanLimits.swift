@@ -65,7 +65,20 @@ extension AppState {
     /// The ring's dot, with the line it stands for. ComposerInputs reads
     /// it, so an answer landing redraws the ring.
     var planAlertOnScreen: PlanAlertShown? {
-        guard let inUse = planLimitsOnScreen.inUse, let summary = inUse.summary, let alert = summary.alert else { return nil }
+        Self.planAlert(planLimitsOnScreen.inUse)
+    }
+
+    /// The ring's dot for a chat followed beside the one on screen: its
+    /// provider's quota as last read for its dashboard and profile. The
+    /// pane asks for none of its own; the chat's column and Settings >
+    /// Usage do.
+    func planAlert(dashboardID: UUID?, profile: String, provider: String) -> PlanAlertShown? {
+        let quotas = planLimits[PlanLimitsOwner(dashboardID: dashboardID, profile: profile)]?.quotas ?? []
+        return Self.planAlert(ProviderQuota.planLimits(quotas, provider: provider).inUse)
+    }
+
+    private static func planAlert(_ inUse: ProviderQuota?) -> PlanAlertShown? {
+        guard let inUse, let summary = inUse.summary, let alert = summary.alert else { return nil }
         return PlanAlertShown(alert: alert, text: "\(inUse.title): \(ProviderQuotaLine.text(summary))")
     }
 
