@@ -1120,6 +1120,53 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertNil(state.pulseDoItLikeLastTime(vet))
     }
 
+    /// Do it goes to the bot whose Bot Chat last got a card of the kind
+    /// done, saying so unless Settings > Pulse picked that bot already.
+    func testDoItGoesToTheBotThatLastGotTheKindDone() async throws {
+        let suite = "PulseFeedTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let home = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "https://one.example")
+        func bot(_ name: String) -> BotProfile {
+            BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
+                       provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
+                       canonicalSession: nil, lastActive: nil)
+        }
+        var operations = ChatResumeLifecycleOperations()
+        operations.botRoster = { _ in BotRosterSnapshot(bots: [bot("atlas"), bot("kai")], supportsBotProtocol: true) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false,
+                             dashboardRegistry: SavedDashboardRegistry(activeDashboardID: home.id, dashboards: [home]),
+                             clearSessionPresentationCache: {}, chatResumeLifecycleOperations: operations)
+        state.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                                    profile: "default")
+        state.isConnected = true
+        state.setNotifierPluginStateForTesting(.reported(version: "0.235.0", capabilities: [
+            PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
+            PulseClient.foundActionsCapability, PulseClient.actedChatCapability, PulseClient.doItLikeCapability]))
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"home_chat_id": "pulse_chat", "cards": [
+          {"id": 4, "kind": "noticed", "topic": "date", "level": "screen", "news": "Dentist Friday",
+           "do_it_like": {"route": "bot", "profile": "atlas"}}
+        ]}
+        """)))
+        state.applyPulseFeed(page)
+        let dentist = page.cards[0]
+        await state.refreshBotRoster()
+        XCTAssertEqual(state.pulseDoItLearned(for: dentist), .bot("atlas"))
+        XCTAssertEqual(state.pulseDoItBot(for: dentist)?.name, "atlas")
+        let atlas = try XCTUnwrap(state.pulseDoItBot(for: dentist))
+        XCTAssertEqual(state.pulseDoItLikeLastTime(dentist),
+                       AppLocalization.string("Do it goes to \(atlas.displayLabel)'s Bot Chat, like last time", table: .pulse))
+        // Settings > Pulse's bot is another: the learned one still comes first.
+        state.setPulseDoItBot("kai")
+        XCTAssertEqual(state.pulseDoItBot(for: dentist)?.name, "atlas")
+        XCTAssertNotNil(state.pulseDoItLikeLastTime(dentist))
+        // Settings > Pulse picked that bot already: no line.
+        state.setPulseDoItBot("atlas")
+        XCTAssertNil(state.pulseDoItLikeLastTime(dentist))
+        XCTAssertNil(state.pulseDoItBot(for: dentist, in: .newChat), "a long press still picks")
+    }
+
     /// Issue 3827: a card whose chat is a messaging platform's or has gone
     /// quiet gets a new chat, saying where it came from, and acted says so;
     /// a long press can still pick its own chat. An older plugin opens it.
