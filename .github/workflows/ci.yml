@@ -190,7 +190,7 @@ jobs:
               since=$(git rev-list -1 --before='3 hours ago' HEAD || true)
               [ -n "$since" ] || since=HEAD^1
             fi
-            echo "- smoke tests cover the changes since \`$since\`" >> "$GITHUB_STEP_SUMMARY"
+            [ "$fresh" = false ] || echo "- smoke tests cover the changes since \`$since\`" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
           echo "since=$since" >> "$GITHUB_OUTPUT"
@@ -328,6 +328,8 @@ jobs:
           echo "- smoke job: \`$smoke\`${why:+ ($why)}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke selection summary
+        # A skipped Smoke (nothing to build or test) gets no selection to read.
+        if: steps.needs-build.outputs.smoke != 'false'
         run: |
           set -euo pipefail
           python3 scripts/smoke-summary.py \

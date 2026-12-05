@@ -528,8 +528,8 @@ def cmd_smoke(args) -> int:
     The scheduled smoke run runs only these classes (docs/CI.md, CI v5): every other
     class runs in the nightly workflow (`cmd_hosted`). This subcommand is what
     keeps that selection honest - a class that is renamed, deleted or moved
-    between targets fails the plan job instead of silently shrinking PR
-    coverage, and the delegated counts are printed so the split is visible on
+    between targets fails the plan job instead of silently shrinking the
+    scheduled run's coverage, and the delegated counts are printed so the split is visible on
     every run.
     """
     discovery = discover_test_classes(args.repo_root)
@@ -910,7 +910,8 @@ def main(argv=None) -> int:
     p.add_argument("--changed-files", default="",
                    help="file listing changed paths, one per line (instead of --changed-from)")
     p.add_argument("--changed-budget-s", type=float, default=None,
-                   help="replaces the suite's changed_budget_s (the scheduled test run on main)")
+                   help="replaces the suite's changed_budget_s: 480 s on the scheduled test run, "
+                        "no cap on a PR or push, which only compiles the selection")
     p.add_argument("--hosted-suite", default=os.path.join("scripts", "hosted-suite.json"))
     p.add_argument("--baseline", default=os.path.join("scripts", "test-timings.json"))
 
