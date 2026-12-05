@@ -776,7 +776,7 @@ struct ModelPickerView: View {
             }
         } else if !pinned.isEmpty || !recent.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                ModelQuickPickGrid {
+                ModelQuickPickGrid(title: AppLocalization.string("Pinned and recent", table: .settings)) {
                     ForEach(pinned + recent) { row in
                         quickPickTile(row, picks: picks)
                     }
@@ -787,7 +787,7 @@ struct ModelPickerView: View {
                 }
             }
         } else if catalog.keptRowsFailed {
-            // No Quick picks to sit under, but a failed read still says so
+            // No Pinned and recent tiles to sit under, but a failed read still says so
             // on the sheet, with Try Again.
             ModelPickerSection(title: AppLocalization.string("Providers", table: .settings), symbol: "server.rack", tint: .conduitAccent, flush: true) {
                 catalogFailedRow

@@ -81,7 +81,7 @@ final class ModelQuickPicksTests: XCTestCase {
 
     /// Each level owns an equal column the strip's full height, and a
     /// finger past either end stays on the end level.
-    func testReasoningBarsPickTheColumnUnderTheFinger() {
+    func testReasoningStepsPickTheStepUnderTheFinger() {
         let width: CGFloat = 320
         XCTAssertEqual(ReasoningEffortSteps.level(atX: 0, width: width), .off)
         XCTAssertEqual(ReasoningEffortSteps.level(atX: 39.9, width: width), .off)
@@ -95,7 +95,7 @@ final class ModelQuickPicksTests: XCTestCase {
 
     /// VoiceOver's swipes step one level and stop at the ends; a level
     /// Conduit doesn't list steps from Medium.
-    func testReasoningBarsStepForVoiceOver() {
+    func testReasoningStepsStepForVoiceOver() {
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .medium, by: 1), .high)
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .off, by: -1), .off)
         XCTAssertEqual(ReasoningEffortSteps.level(stepping: .ultra, by: 1), .ultra)
@@ -104,7 +104,7 @@ final class ModelQuickPicksTests: XCTestCase {
 
     /// A setting whose reasoning has fewer levels (a helper's slot, no
     /// Ultra) splits the strip among those, and VoiceOver stops at its last.
-    func testReasoningBarsTakeASettingsOwnLevels() {
+    func testReasoningStepsTakeASettingsOwnLevels() {
         let levels = VoiceJobModelSettingsSection.chooserLevels
         XCTAssertFalse(levels.contains(.ultra))
         XCTAssertEqual(ReasoningEffortSteps.level(atX: 319, width: 320, levels: levels), .max)
