@@ -220,15 +220,27 @@ extension AppState {
         let rowID = appendKeptChatRow(chat, words, steer: mode == .steer)
         // Set once a send that starts a turn has said where it was sent from.
         var surfaceReportedOn: UUID??
+        // Set once a send goes as a new turn after the running one ended.
+        var freshTurnReplyWasSettled = false
         // A send that may start a turn: where it was sent from goes first
         // (#888), and a turn Hermes starts gets its Live Activity (#605),
         // as the composer's do. A queued one joins the running turn.
         func startTurn(queued: Bool) async throws {
             surfaceReportedOn = .some(activeDashboardID)
             await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: words)?.value
-            if !queued { LiveTurnActivities.shared?.turnSubmitting(sessionIDs: chat.sessionIDs.union([target])) }
+            if !queued {
+                LiveTurnActivities.shared?.turnSubmitting(sessionIDs: chat.sessionIDs.union([target]))
+                // The running turn is over: a reply streaming from here on
+                // is this message's, as the between-turns send reads it.
+                freshTurnReplyWasSettled = chat.state.streamingBuffer.isEmpty
+            }
             let outcome = try await submitKeptChatPrompt(sender, target: target, words: words, queued: queued)
-            if outcome == .accepted { startKeptChatLiveActivity(chat, target: target) }
+            if outcome == .accepted {
+                // The turn ended while it went: this one is new, and runs.
+                act(on: chat) { setRunning(true) }
+                besideChatLive.moved(chat)
+                startKeptChatLiveActivity(chat, target: target)
+            }
         }
         do {
             switch mode {
@@ -264,9 +276,11 @@ extension AppState {
             return true
         } catch {
             lifecycleLog.notice("kept chat busy send (\(String(describing: mode), privacy: .public)) failed: \(String(describing: type(of: error)), privacy: .public)")
-            // Hermes took it if its echo gave the row Hermes' id.
+            // Hermes took it if its echo gave the row Hermes' id, or the new
+            // turn it went as streams its reply.
             if let at = chat.state.messages.firstIndex(where: { $0.id == rowID }),
-               chat.state.messages[at].rowId != nil {
+               chat.state.messages[at].rowId != nil
+                || (freshTurnReplyWasSettled && !chat.state.streamingBuffer.isEmpty) {
                 return true
             }
             if let reportedOn = surfaceReportedOn {
