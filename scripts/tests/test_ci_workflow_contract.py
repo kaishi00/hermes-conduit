@@ -6,9 +6,11 @@ again (e.g. passing observation files positionally when the script requires
 
 CI v5 shape (docs/CI.md): GitHub-hosted CI is the merge gate, and it is light.
 A PR or a push runs the cheap Linux validation and ONE macOS `smoke` job
-that compiles the full app (incrementally from main's latest build) and every
-test target once, then runs the pinned unit smoke tests and the pinned UI
-smoke tests (scripts/smoke-suite.json) on that build and simulator.
+that compiles the full app (incrementally from main's latest build) and the
+selected test files, with no simulator and no tests. The scheduled run on main
+(every 3 hours, or dispatched) boots the simulator and runs the pinned unit
+and UI smoke tests (scripts/smoke-suite.json) plus every merge's changed
+classes since the last scheduled run that passed.
 nightly.yml runs every other unit class in balanced shards
 (scripts/hosted-suite.json), the timing families with repeats and the complete
 UI suite. There is NO lane matrix, NO timing-history job and NO native flake
@@ -1031,6 +1033,15 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(1, smoke.count("uses: actions/cache/save@"))
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
         self.assertNotIn('> "$LOG_DIR/budget-stopped"', build)
+
+    def test_a_skipped_smoke_reports_no_tests(self):
+        """A scheduled run with nothing new claims no coverage: the Test since
+        step names no range and the selection summary is left out."""
+        ci = _read(os.path.join(REPO_ROOT, ".github", "workflows", "ci.yml"))
+        self.assertIn('[ "$fresh" = false ] || echo "- smoke tests cover', ci)
+        summary = ci.split("- name: Smoke selection summary", 1)[1].split("run:", 1)[0]
+        self.assertIn("if: steps.needs-build.outputs.smoke != 'false'", summary)
+
     def test_the_resume_stops_build_services_only_on_hosted_runners(self):
         """Before a budget-stopped build goes on, the leftover build
         service and compiler jobs are stopped, on hosted runners only: on a

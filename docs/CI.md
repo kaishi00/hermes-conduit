@@ -100,9 +100,8 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   for a push, `dd-v1-full-<xcode>-pr-<base sha>-<image>-<sha>` for a PR;
   the slim build keeps `dd-v1-slim-<xcode>-<image>-<sha>`): the
   smoke job of every push to `main` that builds saves the full app (right
-  after its build and weak-imports check, before its tests: its UI smoke runs
-  another 3-5 minutes, and a PR opened meanwhile restored an older build and
-  recompiled main's latest merge, 2026-11-16), and nightly unit
+  after its build and weak-imports check; a push runs no tests since #3956,
+  and the scheduled test run saves its build the same way before its tests), and nightly unit
   shard 1 saves the app-only (slim) build when it runs on `main`. A push to
   `linked-rooms` or `all-live` saves its full app as well, for that branch's
   later pushes and the PRs into it (GitHub gives a run its own branch's
@@ -223,9 +222,10 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   target ("inputs were used in the previous compilation but not in this
   one"), and any change to the app's interface recompiles every test file
   that is built, since they `@testable import Conduit`.
-- **A PR builds only the tests it runs.** Every test file recompiled on
-  about three in four PR runs (27 runs, 2026-12-02), though Smoke runs a
-  handful of classes. So a PR's Smoke generates its project from an overlay
+- **A PR builds only the tests it selects.** Every test file recompiled on
+  about three in four PR runs (27 runs, 2026-12-02), though Smoke then ran a
+  handful of classes (since #3956 a PR runs none; it compiles its changed
+  classes' files and the pinned ones). So a PR's Smoke generates its project from an overlay
   (`ci-smoke-project.yml`, written by `scripts/smoke-test-sources.py`)
   whose ConduitTests target holds only the files its selected classes need:
   every file of each class, the bundle's principal class, and, until
@@ -302,7 +302,7 @@ The tests run in `ci.yml`'s scheduled run instead, every 3 hours on `main`
 the newest scheduled or dispatched run on the branch that passed, and the
 unit classes every merge since it touched join the pinned tests, held to a
 480 s `changed_budget_s` (`plan-tests.py smoke --changed-budget-s`) instead of
-a PR's 120 s, since one run reads several merges and blocks none. Without such
+the suite's 120 s default, since one run reads several merges and blocks none. Without such
 a run in reach (the first, or one more than 300 commits back) it reads only
 the last 3 hours' merges, so older merges' classes wait for the nightly run. A schedule with nothing merged since that run skips the
 Mac job. It has a concurrency group of its own, so it never cancels a push run
@@ -379,8 +379,9 @@ Pushes to a branch share one concurrency group without cancelling (Eric,
 cancels a waiting push's run when a newer push arrives, so main has at most
 one run going and one waiting. A docs-only push after a cancelled one builds
 anyway (see CI Gate), so a merge whose run was cancelled is always built by the
-next run. The change's own unit classes come from the newest commit only; a
-cancelled merge's classes ran on its PR before it merged. Branch protection does not require PRs to be up
+next run. Since #3956 neither a PR nor a push runs tests: the scheduled run reads every
+merge since the last scheduled run that passed, so a cancelled push's merge is
+still tested. Branch protection does not require PRs to be up
 to date with main, and main's run is what catches two PRs that are green alone
 but break together (within the smoke set; the nightly run catches the rest);
 the waiting run holds every merge since the last one, so a break shows there,
@@ -619,8 +620,9 @@ caught. `SmokeSelectionTests` asserts they never enter the smoke set, and
 
 ### Cost
 
-CI v5: one macOS job per PR run or push run, none for a docs-only one (one build, one boot, and the
-unit invocation; a push adds the UI invocation and its retry when needed), against CI v4's three (each with
+CI v5: one macOS job per PR run or push run, none for a docs-only one (one build, with no boot or
+tests since #3956; the scheduled run every 3 hours adds a boot, the unit invocation and the UI
+invocation, and skips when main hasn't moved), against CI v4's three (each with
 its own build and boot, ~18 minutes of wall clock per run). The full unit
 suite's macOS minutes moved to the nightly run, which spends them once a day
 instead of on every push.
