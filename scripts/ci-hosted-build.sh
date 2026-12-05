@@ -17,9 +17,24 @@ export DERIVED_DATA_PATH
 # silent until 30-75 s after the boot ended (#629). The tests still run on the
 # booted device (DESTINATION, from the preparation).
 export BUILD_DESTINATION="${BUILD_DESTINATION:-generic/platform=iOS Simulator}"
-export BUILD_AFTER="$PWD/ci-lane/prepare.end"
 
 step_start=$(date +%s)
+
+# SMOKE_BOOT=0: a run that runs no tests (a PR's or a push's Smoke, since
+# Eric's 2026-12-05 ruling; the scheduled run on main tests) builds at once,
+# with no simulator to boot or wait for: the boot cost 120-360 s of every
+# PR's build (docs/CI.md).
+if [ "${SMOKE_BOOT:-1}" = "0" ]; then
+  build_rc=0
+  bash "$SCRIPT_DIR/ci-build-for-testing.sh" || build_rc=$?
+  echo "::notice title=Build done after $(( $(date +%s) - step_start ))s::no simulator booted: this run builds only"
+  if [ "$build_rc" -ne 0 ]; then
+    echo "::error::build-for-testing failed (exit $build_rc)"
+  fi
+  exit "$build_rc"
+fi
+
+export BUILD_AFTER="$PWD/ci-lane/prepare.end"
 rm -f ci-lane/prepare.end
 ( rc=0
   bash "$SCRIPT_DIR/ci-prepare-smoke.sh" || rc=$?

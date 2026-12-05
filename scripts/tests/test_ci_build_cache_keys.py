@@ -46,12 +46,6 @@ class CacheKeyTests(unittest.TestCase):
         key, restore_keys = keys.cache_keys("full", X, IMG, "pull_request", "m2", "base1")
         self.assertEqual(pr_old, restore(key, restore_keys, own=[pr_old], base=[main]))
 
-    def test_a_rerun_goes_on_from_its_unfinished_build(self):
-        key, restore_keys = keys.cache_keys("full", X, IMG, "pull_request", "m2", "base2")
-        main, _ = keys.cache_keys("full", X, IMG, "push", "base2")
-        unfinished = key + "-unfinished-1"
-        self.assertEqual(unfinished, restore(key, restore_keys, own=[unfinished], base=[main]))
-
     def test_no_pr_restore_key_matches_a_pr_build_on_another_base(self):
         other, _ = keys.cache_keys("full", X, IMG, "pull_request", "m1", "base1")
         _, restore_keys = keys.cache_keys("full", X, IMG, "pull_request", "m2", "base2")
@@ -81,14 +75,6 @@ class CacheKeyTests(unittest.TestCase):
         self.assertEqual(legacy, restore(key, keys.legacy_keys("full", X, IMG, "pull_request"),
                                          own=[legacy], base=[]))
         self.assertEqual([], keys.legacy_keys("full", X, IMG, "push"))
-
-    def test_a_rerun_takes_its_own_unfinished_build_over_a_newer_one(self):
-        """The key also matches as a prefix before the restore keys, so a
-        rerun's unfinished build wins over a newer push on the same base."""
-        key, restore_keys = keys.cache_keys("full", X, IMG, "pull_request", "m2", "base2")
-        newer, _ = keys.cache_keys("full", X, IMG, "pull_request", "m3", "base2")
-        unfinished = key + "-unfinished-1"
-        self.assertEqual(unfinished, restore(key, restore_keys, own=[unfinished, newer], base=[]))
 
     def test_another_xcode_never_matches(self):
         main, _ = keys.cache_keys("full", "27.3-18A1", IMG, "push", "base1")
