@@ -1297,6 +1297,34 @@ extension AppState {
         }
     }
 
+    /// Clears a chat's explicit filing in a project after a folder move, so
+    /// its project follows the folder again. Hermes 0.24 can file a chat in a
+    /// project by id (`project_id`, set by Hermes Desktop), which wins over
+    /// the folder: without this, Move to Project re-homed the folder and the
+    /// chat stayed where it was. Only a chat the snapshot names as filed (`project_id` a
+    /// string, `""` for one taken out of every project) is written, so an
+    /// older Hermes, whose snapshot has no `project_id`, gets no write; a
+    /// failed snapshot read writes nothing either. A refused write throws.
+    func releaseProjectFiling(
+        _ sessionID: String,
+        profile: String,
+        host: String? = nil,
+        using request: @escaping (String, String, [String: Any]?) async throws -> [String: Any]
+    ) async throws {
+        let snapshotPath = dashboardPath("/api/sessions/\(encodedSessionID(sessionID))/mutation-snapshot", profile: profile)
+        guard let snapshot = try? await request(snapshotPath, "GET", nil), snapshot["project_id"] is String else { return }
+        try await sendSessionMutation(
+            sessionID, body: ["project_membership": ["state": "auto"]], profile: profile, host: host, using: request
+        )
+    }
+
+    /// `releaseProjectFiling` over the dashboard bridge.
+    func releaseProjectFiling(_ sessionID: String, profile: String, bridge: DashboardTicketBridge) async throws {
+        try await releaseProjectFiling(sessionID, profile: profile, host: bridge.baseURL) { path, method, body in
+            try await bridge.requestJSON(path: path, method: method, body: body)
+        }
+    }
+
     /// Whether a delete or archive of `removed` takes `row` off the lists:
     /// any id the two share, unless they are different chats (their durable
     /// keys differ) that share only aliases each carries, which leaves

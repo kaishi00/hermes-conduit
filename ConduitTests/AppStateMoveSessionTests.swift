@@ -134,6 +134,49 @@ extension AppStateDecisionFenceTests {
         let moved = await move?.value
         XCTAssertEqual(moved, true)
         XCTAssertNil(appState.errorMessage)
+        XCTAssertEqual(
+            appState.pinSyncNotice?.message, "Moved to Skunkworks.",
+            "the row stays where it is in Chats, so the move says it landed"
+        )
+    }
+
+    /// Hermes files a chat in a project by id (`project_id`, which Hermes
+    /// Desktop sets) over its folder, so a folder move clears that filing;
+    /// an unfiled chat, or a Hermes whose snapshot has no `project_id`, gets
+    /// no write at all.
+    func testAFolderMoveClearsOnlyAFilingHermesKeepsById() async throws {
+        let appState = makeMoveAppState()
+        let snapshotPath = "/api/sessions/stored-1/mutation-snapshot?profile=bob"
+        func run(snapshot: Result<[String: Any], Error>) async throws -> [(String, String, [String: Any]?)] {
+            var calls: [(String, String, [String: Any]?)] = []
+            try await appState.releaseProjectFiling("stored-1", profile: "bob") { path, method, body in
+                calls.append((path, method, body))
+                if method == "GET" {
+                    XCTAssertEqual(path, snapshotPath)
+                    return try snapshot.get()
+                }
+                return ["ok": true, "project_id": NSNull()]
+            }
+            return calls
+        }
+
+        let filed = try await run(snapshot: .success(["runtime_revision": 4, "project_id": "p_old"]))
+        let patch = try XCTUnwrap(filed.last)
+        XCTAssertEqual(patch.1, "PATCH")
+        XCTAssertEqual(patch.0, "/api/sessions/stored-1?profile=bob")
+        XCTAssertEqual(patch.2?["project_membership"] as? [String: String], ["state": "auto"])
+        XCTAssertEqual(patch.2?["expected_revision"] as? Int, 4)
+        XCTAssertEqual(patch.2?["profile"] as? String, "bob")
+
+        let detached = try await run(snapshot: .success(["runtime_revision": 4, "project_id": ""]))
+        XCTAssertEqual(detached.last?.1, "PATCH", "a chat taken out of every project follows its folder again too")
+
+        let unfiled = try await run(snapshot: .success(["runtime_revision": 4, "project_id": NSNull()]))
+        XCTAssertEqual(unfiled.map(\.1), ["GET"], "an unfiled chat already follows its folder")
+        let older = try await run(snapshot: .success(["runtime_revision": 4]))
+        XCTAssertEqual(older.map(\.1), ["GET"], "an older Hermes keeps no filing")
+        let unread = try await run(snapshot: .failure(DashboardTicketBridgeError.http(status: 404, detail: "Not Found")))
+        XCTAssertEqual(unread.map(\.1), ["GET"], "no snapshot, no write")
     }
 
     func testMissingMoveRPCHidesTheActionButKeepsProjects() async throws {

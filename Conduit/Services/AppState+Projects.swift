@@ -396,9 +396,25 @@ extension AppState {
             // `session_key` is the DURABLE stored key: a live catalog row's
             // `id` is its runtime session id, which the gateway's state.db
             // lookup would not find.
-            try await client.moveSessionWorkspace(session.storedSessionId ?? session.id, cwd: path)
+            let sessionKey = session.storedSessionId ?? session.id
+            try await client.moveSessionWorkspace(sessionKey, cwd: path)
             guard profile == activeProfile, self.client === client else { return false }
+            // A chat Hermes filed in another project by id stays there
+            // whatever its folder, until the filing is cleared.
+            if let bridge = dashboardTicketBridge {
+                do {
+                    try await releaseProjectFiling(sessionKey, profile: profile, bridge: bridge)
+                } catch {
+                    guard profile == activeProfile, self.client === client else { return false }
+                    await loadProjects(using: client, profile: profile)
+                    showSessionMutationNotice(AppLocalization.string("Could not move this conversation to \(project.title): \(UserFacingError.message(for: error))"))
+                    return false
+                }
+                guard profile == activeProfile, self.client === client else { return false }
+            }
             await loadProjects(using: client, profile: profile)
+            // The row stays where it is in Chats, so the move says it landed.
+            showNotice(AppLocalization.string("Moved to \(project.title).", table: .chat), systemImage: "folder")
             return true
         } catch {
             guard profile == activeProfile, self.client === client else { return false }
@@ -466,6 +482,19 @@ extension AppState {
                 var updated = runtime
                 updated.cwd = moved
                 setRuntime(updated)
+            }
+            // The chat's project follows the folder, as Move to Project's
+            // does: an explicit filing Hermes keeps by id is cleared, on the
+            // chat's own dashboard (a far chat runs in its runtime's scope).
+            if let bridge = dashboardTicketBridge {
+                do {
+                    try await releaseProjectFiling(sessionKey, profile: profile, bridge: bridge)
+                } catch {
+                    guard profile == activeProfile, self.client === client else { return .superseded }
+                    if reloadsProjects, supportsProjects { await loadProjects(using: client, profile: profile) }
+                    return .failed(UserFacingError.message(for: error))
+                }
+                guard profile == activeProfile, self.client === client else { return .superseded }
             }
             if reloadsProjects, supportsProjects {
                 await loadProjects(using: client, profile: profile)
