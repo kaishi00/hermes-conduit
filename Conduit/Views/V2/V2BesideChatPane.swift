@@ -244,8 +244,10 @@ private struct V2BesideChatPaneHeader: View {
 }
 
 /// A plain message box under a kept chat's rows: words only, sent to the
-/// chat's own session while it's between turns. Attachments, commands and
-/// answers to cards stay with the chat's own column (Swap).
+/// chat's own session, into a running turn by the profile's busy mode, and
+/// Stop while its turn runs and the box is empty (Eric 2026-12-05, stage 1
+/// of the pane's full composer). Attachments, commands and answers to cards
+/// stay with the chat's own column (Swap).
 private struct V2KeptChatComposer: View {
     /// Moves as its chat's turn starts and ends, which `canSend` reads.
     @ObservedObject var live: BesideChatLive.Chat
@@ -257,16 +259,25 @@ private struct V2KeptChatComposer: View {
     @State private var draft = ""
     @State private var sending = false
     @State private var failed = false
+    @State private var stopFailed = false
 
     private var canSend: Bool {
-        !sending && takesMessages && !chat.isRunning
-            && draft.contains(where: { !$0.isWhitespace })
+        !sending && takesMessages && draft.contains(where: { !$0.isWhitespace })
+    }
+
+    /// The empty box's button stops the running turn, as the composer's does.
+    private var canStop: Bool {
+        !sending && takesMessages && chat.isRunning && !draft.contains(where: { !$0.isWhitespace })
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if failed {
                 Text(AppLocalization.string("Couldn't send here. Try again, or open the chat to send from there.", table: .chat))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            } else if stopFailed {
+                Text(AppLocalization.string("Couldn't stop it. Try again.", table: .chat))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -281,12 +292,12 @@ private struct V2KeptChatComposer: View {
                     // Kept as typed until the send settles, so a failed
                     // message comes back whole.
                     .disabled(sending)
-                Button(action: send) {
+                Button(action: canStop ? stop : send) {
                     Group {
                         if sending {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up")
+                            Image(systemName: canStop ? "stop.fill" : "arrow.up")
                                 .scaledFont(.system(.body, weight: .semibold))
                         }
                     }
@@ -294,13 +305,27 @@ private struct V2KeptChatComposer: View {
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(canSend ? Color.conduitAccent : Color.secondary)
-                .disabled(!canSend)
-                .accessibilityLabel(sending ? AppLocalization.string("Sending…") : AppLocalization.string("Send"))
+                .foregroundStyle(canSend || canStop ? Color.conduitAccent : Color.secondary)
+                .disabled(!canSend && !canStop)
+                .accessibilityLabel(
+                    sending ? AppLocalization.string("Sending…")
+                        : canStop ? AppLocalization.string("Stop") : AppLocalization.string("Send")
+                )
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+    }
+
+    private func stop() {
+        guard canStop else { return }
+        failed = false
+        stopFailed = false
+        Task { @MainActor in
+            // A turn that ended meanwhile needed no stop.
+            let stopped = await appState.stopKeptChatTurn(chat)
+            stopFailed = !stopped && chat.isRunning
+        }
     }
 
     private func send() {
@@ -308,6 +333,7 @@ private struct V2KeptChatComposer: View {
         let words = draft
         draft = ""
         failed = false
+        stopFailed = false
         sending = true
         Task { @MainActor in
             let sent = await appState.sendInKeptChat(chat, text: words)
