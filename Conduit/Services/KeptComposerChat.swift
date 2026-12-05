@@ -78,8 +78,10 @@ final class KeptComposerChat: ComposerChat {
 
     func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction {
         guard chatIsConnected else { return .unavailable }
-        // No other message while a send's files go up (Stop still works).
+        // No other message while a send's files go up; Stop only for the
+        // turn it went into (one between turns hasn't started yet).
         if state.keptSendStagesFiles {
+            guard state.keptSendStagesFilesMidTurn else { return .unavailable }
             return state.turnState.composerAction(
                 hasText: false, hasAttachments: false,
                 busyInputMode: appState?.keptChatBusyInputMode(chat) ?? .queue
@@ -133,6 +135,9 @@ final class KeptComposerChat: ComposerChat {
         runsSlashCommands: Bool
     ) async -> Bool {
         guard let appState else { return false }
+        // A send that refuses says why itself (or the failed-send notice
+        // does, once the words are back).
+        state.composerNotice = nil
         let sent = await appState.sendInKeptChat(
             chat, text: text, attachments: attachments, busyMode: busyMode, returnsWordsIfItsPaneWent: false
         )
@@ -166,9 +171,11 @@ final class KeptComposerChat: ComposerChat {
             state.composerRestoreRequests.append(ComposerRestoreRequest(
                 dashboardID: dashboardID, key: key, draft: draft, focuses: false, pending: nil
             ))
-            state.composerNotice = AppLocalization.string(
-                "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
-            )
+            if state.composerNotice == nil {
+                state.composerNotice = AppLocalization.string(
+                    "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
+                )
+            }
             return
         }
         appState.returnFailedComposerSubmission(

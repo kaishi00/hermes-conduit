@@ -250,6 +250,10 @@ final class ChatState {
     /// message until the prompt goes, since Hermes hands a chat's staged
     /// images to the next message sent there.
     var keptSendStagesFiles = false
+    /// That send went into a running turn: Stop stays offered for it. A
+    /// send between turns starts none until its prompt goes, so its box
+    /// offers nothing to stop meanwhile.
+    var keptSendStagesFilesMidTurn = false
     /// Sends whose chat was left while their reply was lost: Hermes may
     /// have them, so their words come back without an "unsent" notice.
     var composerSubmissionsOfUnknownDelivery: [ComposerSubmissionContext] = []
