@@ -13,13 +13,6 @@ on:
     workflows: [CI, Nightly]
     types: [completed]
 
-# One report per workflow at a time, so two can't both find no open issue and
-# open two; a newer completion replaces a waiting one, which only skips a
-# state the newer run supersedes.
-concurrency:
-  group: red-issues-${{ github.event.workflow_run.name }}
-  cancel-in-progress: false
-
 permissions:
   actions: read
   contents: read
@@ -31,6 +24,13 @@ jobs:
     if: >-
       github.event.workflow_run.head_branch == 'main'
       && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+    # One report per workflow at a time, so two can't both find no open issue
+    # and open two. On the job, not the workflow, so a PR's or push's run
+    # (skipped by the `if`) never takes a waiting report's place; a newer
+    # scheduled completion that does replaces a state it supersedes.
+    concurrency:
+      group: red-issues-${{ github.event.workflow_run.name }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -167,13 +167,14 @@ def last_passing_sha(repo, run):
     for ev in events:
         try:
             runs = gh(["-X", "GET", "repos/{0}/actions/workflows/{1}/runs".format(repo, run["workflow_id"]),
-                       "-f", "branch=main", "-f", "event=" + ev, "-f", "status=success",
-                       "-f", "per_page=20"]) or {}
+                       "-f", "branch=main", "-f", "event=" + ev, "-f", "status=completed",
+                       "-f", "per_page=50"]) or {}
         except subprocess.CalledProcessError:
             continue
         for r in runs.get("workflow_runs", []):
-            if (r.get("id") == run.get("id") or r.get("conclusion") != "success"
-                    or r.get("created_at", "") >= run.get("created_at", "")):
+            # Judged by its test jobs, not its conclusion: CI's can be
+            # cancelled after Smoke passed, and a skipped run passes.
+            if r.get("id") == run.get("id") or r.get("created_at", "") >= run.get("created_at", ""):
                 continue
             if run.get("name") == "Nightly" and not (
                     r.get("event") == "schedule" or r.get("display_title") == "Nightly (overnight)"):

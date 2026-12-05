@@ -194,7 +194,7 @@ jobs:
             # `last`, the newest whose Smoke passed, starts the range.
             runs=$(for ev in schedule workflow_dispatch; do
                 gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-                  -f branch="$REF_NAME" -f status=completed -f event="$ev" -f per_page=10 \
+                  -f branch="$REF_NAME" -f status=completed -f event="$ev" -f per_page=30 \
                   --jq '.workflow_runs[] | [.created_at, .id, .head_sha] | @tsv' || true
               done | sort -r) || runs=''
             last=''; tested=''
