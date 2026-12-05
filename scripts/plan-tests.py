@@ -911,7 +911,8 @@ def main(argv=None) -> int:
                    help="file listing changed paths, one per line (instead of --changed-from)")
     p.add_argument("--changed-budget-s", type=float, default=None,
                    help="replaces the suite's changed_budget_s: 480 s on the scheduled test run, "
-                        "no cap on a PR or push, which only compiles the selection")
+                        "no time cap on a PR or push (still limited by changed_max_classes), "
+                        "which only compiles the selection")
     p.add_argument("--hosted-suite", default=os.path.join("scripts", "hosted-suite.json"))
     p.add_argument("--baseline", default=os.path.join("scripts", "test-timings.json"))
 
