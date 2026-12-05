@@ -51,7 +51,9 @@ NOT_SETTINGS = {
 
 CONTROL_RE = re.compile(
     r"\b(Toggle|Picker|ConduitMenuPicker|Stepper|SettingsLinkRow|SettingsFoldRow|LabeledContent)\s*\(\s*(?:title:\s*)?")
-SECTION_RE = re.compile(r"\bConduitSettingsSection\s*\(")
+# A card is a ConduitSettingsSection, or a section drawn its own way that
+# anchors its title the same way (the Model page's Pinned and recent tiles).
+SECTION_RE = re.compile(r"\b(?:ConduitSettingsSection|ModelQuickPickGrid)\s*\(")
 STRUCT_RE = re.compile(r"^[ \t]*(?:@\w+\s+)*(?:(?:private|fileprivate|public|internal)\s+)?struct\s+(\w+)[^{\n]*", re.M)
 REF_RE = re.compile(r"\b([A-Z]\w*)\s*(?:<[^<>(){}]*>)?\s*[({]")
 CASE_RE = re.compile(r"^\s*case\s+\.(\w+)\s*:", re.M)

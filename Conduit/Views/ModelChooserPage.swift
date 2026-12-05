@@ -50,7 +50,7 @@ struct ModelChooserDefault {
     var detail: String? = nil
 }
 
-/// A setting's reasoning, shown as the Model sheet's rising bars in the
+/// A setting's reasoning, shown as the Model sheet's named steps in the
 /// page's top card.
 struct ModelChooserReasoning {
     /// Hermes' effort word; empty when it follows `inheritTitle`.
@@ -60,7 +60,7 @@ struct ModelChooserReasoning {
     var inheritTitle: String? = nil
     var levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases
     var disabled = false
-    /// The level isn't read yet: the bars show a dash and no bar lit.
+    /// The level isn't read yet: the steps show a dash and no step picked.
     var unread = false
     /// An effort word, or empty for `inheritTitle`.
     let set: (String) -> Void
@@ -348,7 +348,7 @@ struct ModelChooserPage: View {
             excluding: ModelPickerSelection(model: pick?.model ?? "", provider: pick?.provider ?? "")
         )
         if !pinned.isEmpty || !recent.isEmpty {
-            ModelQuickPickGrid {
+            ModelQuickPickGrid(title: AppLocalization.string("Pinned and recent", table: .settings)) {
                 ForEach(pinned + recent) { match in
                     quickPickTile(match)
                 }

@@ -839,7 +839,7 @@ struct BotEditorSheet: View {
                                 effort: draft.reasoning,
                                 inheritTitle: isCreating ? AppLocalization.string("Same as Start From", table: .bots) : nil,
                                 disabled: !isCreating && draft.reasoningBaseline == nil,
-                                // Until its level is read, a dash and no bar lit, never Off.
+                                // Until its level is read, a dash and no step picked, never Off.
                                 unread: !isCreating && draft.reasoningBaseline == nil,
                                 set: { draft.reasoning = $0 }
                             )
@@ -1134,7 +1134,7 @@ struct BotEditorSheet: View {
         await readReasoningIfMissing()
     }
 
-    /// Its reasoning is in its config, not `profiles.describe`: the bars
+    /// Its reasoning is in its config, not `profiles.describe`: the steps
     /// wait for it, and a level picked meanwhile stays. Read again when the
     /// Model page opens if the first read failed.
     private func readReasoningIfMissing() async {

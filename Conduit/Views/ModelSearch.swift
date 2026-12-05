@@ -115,17 +115,29 @@ struct ModelSearchResultText: View {
 
 /// Pinned and recent models as tiles, two to a row (desktop issue 1158,
 /// layout B, Eric 2026-12-05): the Model sheet's and every Model page's.
+/// Settings search finds it by its title, as a ConduitSettingsSection
+/// (scripts/settings_search_index.py reads both).
 struct ModelQuickPickGrid<Content: View>: View {
+    let title: String
     @ViewBuilder let content: Content
+    /// Settings search moves VoiceOver to the header when it lands here.
+    @AccessibilityFocusState private var headerFocused: Bool
+
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SettingsSectionHeader(title: AppLocalization.string("Pinned and recent", table: .settings), symbol: "pin", tint: .conduitAccent)
+            SettingsSectionHeader(title: title, symbol: "pin", tint: .conduitAccent)
+                .accessibilityFocused($headerFocused)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 content
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsSearchAnchor(title) { headerFocused = true }
         .accessibilityIdentifier("modelPicker.quickPicks")
     }
 }
