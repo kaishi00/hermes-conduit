@@ -725,6 +725,13 @@ class RawDisplayParameterTests(unittest.TestCase):
             'SettingsMetricRow(label: l, value: on ? """\n    Two\n    lines\n    """ : "Off")'),
             [("SettingsMetricRow", "value", "Two\nlines"), ("SettingsMetricRow", "value", "Off")])
 
+    def test_a_string_inside_an_interpolation_and_a_unicode_escape_read_right(self):
+        # The ")" inside the nested string doesn't end the interpolation.
+        self.assertEqual(self.literals(
+            'continueButton("""\n    \\(on ? AppLocalization.string("1) Go") : AppLocalization.string("No"))\n    """)'), [])
+        # An escaped bullet is the exempt bullet, not the letters "u{2022}".
+        self.assertEqual(self.literals('continueButton(#"\\#u{2022}"#)'), [])
+
     def test_a_model_quick_pick_grid_title_is_reported(self):
         self.assertEqual(self.literals('ModelQuickPickGrid(title: "Pinned and recent", items: items)'),
                          [("ModelQuickPickGrid", "title", "Pinned and recent")])
