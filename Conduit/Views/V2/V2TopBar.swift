@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import TipKit
 import UIKit
 import UniformTypeIdentifiers
 
@@ -17,6 +18,8 @@ struct V2TopBar<Trailing: View, LowerLeading: View>: View {
     @EnvironmentObject private var appState: AppState
     @State private var showProfileManager = false
     @State private var showAllProfilesChooser = false
+    /// Settings > Appearance > Avatar shape's tip (AvatarShapeTip).
+    private let avatarShapeTip = AvatarShapeTip()
     /// The controls; `true` when they sit on the second row, under the
     /// profiles.
     private let trailing: (Bool) -> Trailing
@@ -36,43 +39,55 @@ struct V2TopBar<Trailing: View, LowerLeading: View>: View {
         // Read once: it walks the catalog, and the bar measures both its
         // layouts.
         let unread = V2ProfileStrip.unreadProfiles(appState)
-        Group {
-            if Trailing.self == EmptyView.self {
-                strip(scrolls: true, unread: unread)
-            } else {
-                // One row while every profile fits beside the controls
-                // (one or two, usually); otherwise the profiles get the
-                // whole width, where a cut-off one shows that they scroll.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        strip(scrolls: false, unread: unread)
-                        Spacer(minLength: 0)
-                        trailing(false)
-                    }
-                    VStack(spacing: 6) {
-                        strip(scrolls: true, unread: unread)
+        VStack(spacing: 0) {
+            Group {
+                if Trailing.self == EmptyView.self {
+                    strip(scrolls: true, unread: unread)
+                } else {
+                    // One row while every profile fits beside the controls
+                    // (one or two, usually); otherwise the profiles get the
+                    // whole width, where a cut-off one shows that they scroll.
+                    ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) {
-                            lowerLeading
+                            strip(scrolls: false, unread: unread)
                             Spacer(minLength: 0)
-                            trailing(true)
+                            trailing(false)
+                        }
+                        VStack(spacing: 6) {
+                            strip(scrolls: true, unread: unread)
+                            HStack(spacing: 10) {
+                                lowerLeading
+                                Spacer(minLength: 0)
+                                trailing(true)
+                            }
                         }
                     }
+                    // Never wider than offered: unconstrained, ViewThatFits
+                    // reports its first candidate's ideal width (the one-row
+                    // bar, 436 pt with five buttons), and the screen's safe area
+                    // bar sized the Duo's outer screen's Chats past its column:
+                    // 328 pt centered off the left, empty bands either side
+                    // (issue 2118).
+                    .frame(minWidth: 0, maxWidth: .infinity)
                 }
-                // Never wider than offered: unconstrained, ViewThatFits
-                // reports its first candidate's ideal width (the one-row
-                // bar, 436 pt with five buttons), and the screen's safe area
-                // bar sized the Duo's outer screen's Chats past its column:
-                // 328 pt centered off the left, empty bands either side
-                // (issue 2118).
-                .frame(minWidth: 0, maxWidth: .infinity)
+            }
+            // Clear of what iOS stands in the window's top corners: a Duo's
+            // inner screen puts its clock there, over the trailing controls.
+            .cornerClearingHorizontalPadding(16)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+            .frame(minHeight: 52)
+            // The avatar shape's tip, under the Chats bar whose faces it's
+            // about (AvatarShapeTip).
+            if leadsWithAllChip {
+                TipView(avatarShapeTip)
+                    .tipViewStyle(AvatarShapeTipStyle(openAppearance: {
+                        appState.settingsLinkRequest = .appearance
+                    }))
+                    .cornerClearingHorizontalPadding(16)
+                    .padding(.bottom, 8)
             }
         }
-        // Clear of what iOS stands in the window's top corners: a Duo's
-        // inner screen puts its clock there, over the trailing controls.
-        .cornerClearingHorizontalPadding(16)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
-        .frame(minHeight: 52)
         .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
         .sheet(isPresented: $showProfileManager) {
             ProfilePickerSheet(offersAllChatsRow: leadsWithAllChip)
@@ -278,6 +293,12 @@ struct V2ProfileStrip: View {
     }
 
     private let pictureSize: CGFloat = 34
+    /// The selected chip's pill, concentric with the picture 3 pt inside
+    /// it: a capsule round a circle, a rounded rectangle round a squircle,
+    /// so no corner of the face pokes past the pill.
+    private var pillRadius: CGFloat {
+        BotFaceStyleSetting.shared.style.concentricRadius(side: pictureSize, padding: 3)
+    }
     /// The bar's side padding, which the scrolling strip runs into.
     private let edgeBleed: CGFloat = 16
 
@@ -800,7 +821,7 @@ struct V2ProfileStrip: View {
             .background {
                 if isSelected {
                     Color.clear
-                        .conduitGlassControl(cornerRadius: 20, interactive: false)
+                        .conduitGlassControl(cornerRadius: pillRadius, interactive: false)
                         .matchedGeometryEffect(id: "selectedProfile", in: selection)
                 }
             }
@@ -895,7 +916,7 @@ struct V2ProfileStrip: View {
             .background {
                 if isSelected {
                     Color.clear
-                        .conduitGlassControl(cornerRadius: 20, interactive: false)
+                        .conduitGlassControl(cornerRadius: pillRadius, interactive: false)
                         .matchedGeometryEffect(id: "selectedProfile", in: selection)
                 }
             }

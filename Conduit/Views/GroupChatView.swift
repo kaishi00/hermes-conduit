@@ -1890,8 +1890,8 @@ struct GroupRoomPicturePicker: ViewModifier {
 }
 
 /// A group chat's picture: the one set for it, else up to three members'
-/// pictures packed into one circle, like a group in Messages, else a quiet
-/// gray glyph.
+/// pictures packed into one icon, like a group in Messages, else a quiet
+/// gray glyph. Drawn in the picked face shape, as a bot's face is.
 struct GroupRoomIcon: View {
     let picture: UIImage?
     let members: [GroupMember]
@@ -1916,10 +1916,10 @@ struct GroupRoomIcon: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: size, height: size)
-                    .clipShape(Circle())
+                    .clipShape(BotFaceShape())
             } else if members.isEmpty {
                 ZStack {
-                    Circle().fill(Color.primary.opacity(0.08))
+                    BotFaceShape().fill(Color.primary.opacity(0.08))
                     Image(systemName: "person.3")
                         .font(.system(size: size * 0.32))
                         .foregroundStyle(.secondary)

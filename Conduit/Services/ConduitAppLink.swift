@@ -26,7 +26,8 @@
 //  links it when the user asks for a call while calls are off.
 //  `conduit://settings/voice` opens Voice, where the user lets Hermes
 //  change settings. `conduit://settings/plugin` opens Conduit plugin and
-//  `conduit://settings/location` opens Location sharing. Only inside the
+//  `conduit://settings/location` opens Location sharing, and
+//  `conduit://settings/appearance` Appearance. Only inside the
 //  app, like a bot link.
 //
 //  `conduit://file?path=<path>` is a file path a reply named: Conduit makes
@@ -79,6 +80,8 @@ enum ConduitAppLink: Equatable {
         case location
         /// Calendar & phone: calendar, reminders, Focus and phone status.
         case phone
+        /// Appearance, where the avatar shape is picked (its tip opens it).
+        case appearance
     }
 
     static let scheme = "conduit"

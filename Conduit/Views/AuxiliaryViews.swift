@@ -360,6 +360,7 @@ enum SettingsDestination: Hashable {
         case .health: self = .health
         case .location: self = .location
         case .phone: self = .phone
+        case .appearance: self = .appearance
         }
     }
 }
@@ -4013,6 +4014,24 @@ private struct AppearanceSettingsDetail: View {
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
                 AccentColorPicker(selection: $accentChoice)
+            }
+            ConduitSettingsSection(title: AppLocalization.string("Avatar shape", table: .settings), symbol: "app", tint: .conduitAccent) {
+                Text(AppLocalization.string("Choose the shape of bot and profile pictures and group chat icons. People’s own pictures stay round.", table: .settings))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                Picker(AppLocalization.string("Avatar shape", table: .settings), selection: Binding(
+                    get: { BotFaceStyleSetting.shared.style },
+                    set: {
+                        Haptics.selection()
+                        BotFaceStyleSetting.shared.style = $0
+                    }
+                )) {
+                    ForEach(BotFaceStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("settings.faceShape")
             }
             WindowBackgroundSettingsSection()
             ConduitSettingsSection(title: AppLocalization.string("Moving background"), symbol: "wind", tint: .conduitAccent) {
