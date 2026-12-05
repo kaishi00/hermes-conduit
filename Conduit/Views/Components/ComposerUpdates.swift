@@ -66,55 +66,57 @@ struct ComposerInputs: Equatable {
     /// The ring's plan-limits dot and its line (issue 3847).
     let planAlert: PlanAlertShown?
 
+    /// `chat` is the chat it writes to (ComposerChat.swift); the rest is
+    /// the app's.
     @MainActor
-    init(_ appState: AppState) {
-        activeProfile = appState.activeProfile
-        activeSessionId = appState.activeSessionId
-        activeDashboardID = appState.activeDashboardID
-        draftKeyOnScreen = appState.composerDraftKeyOnScreen
-        scrollSessionIdentity = appState.activeChatScrollSessionIdentity
-        turnState = appState.turnState
-        isBusy = appState.isBusy
-        isEnabled = appState.composerIsEnabled
-        waitsForChat = appState.composerWaitsForChat
-        takesText = appState.composerTakesText
+    init(_ appState: AppState, chat: any ComposerChat) {
+        activeProfile = chat.activeProfile
+        activeSessionId = chat.activeSessionId
+        activeDashboardID = chat.activeDashboardID
+        draftKeyOnScreen = chat.composerDraftKeyOnScreen
+        scrollSessionIdentity = chat.activeChatScrollSessionIdentity
+        turnState = chat.turnState
+        isBusy = chat.isBusy
+        isEnabled = chat.composerIsEnabled
+        waitsForChat = chat.composerWaitsForChat
+        takesText = chat.composerTakesText
         actions = [(false, false), (true, false), (false, true), (true, true)].map {
-            appState.composerAction(hasText: $0.0, hasAttachments: $0.1)
+            chat.composerAction(hasText: $0.0, hasAttachments: $0.1)
         }
-        placeholder = appState.composerPlaceholder
-        shortPlaceholder = appState.composerShortPlaceholder
-        notice = appState.composerNotice
+        placeholder = chat.composerPlaceholder
+        shortPlaceholder = chat.composerShortPlaceholder
+        notice = chat.composerNotice
         errorMessage = appState.errorMessage
-        isConnected = appState.chatIsConnected
+        isConnected = chat.chatIsConnected
         hasConnection = appState.connection != nil
         lastConnectionFailure = appState.lastConnectionFailure
         showsConnectionRepair = appState.showsConnectionRepair
-        isCompressing = appState.isCompressingActiveSession
-        isCheckingSend = appState.composerSendIsChecking
+        isCompressing = chat.isCompressingActiveSession
+        isCheckingSend = chat.composerSendIsChecking
         chatTakeover = appState.chatTakeover
         activeChatTakeover = appState.activeChatTakeover
         hasRoomSurface = appState.activeRoomSurface != nil
         botChatComing = appState.botChatComingOverAnother != nil
-        runtime = appState.chatRuntimeState
+        runtime = chat.chatRuntimeState
         isWritingReasoningEffort = appState.isWritingReasoningEffort
         activeAgents = appState.activeAgents
         showModelPicker = appState.showModelPicker
         showContextSheet = appState.showContextSheet
         showAgentsSheet = appState.showAgentsSheet
         colorScheme = appState.themePreference
-        slashCommands = appState.slashCommands
-        mentionCandidates = appState.composerMentionCandidates
-        pendingScreenshot = appState.pendingScreenshot(forSession: appState.activeSessionId)
+        slashCommands = chat.slashCommands
+        mentionCandidates = chat.composerMentionCandidates
+        pendingScreenshot = appState.pendingScreenshot(forSession: chat.activeSessionId)
         canMoveScreenshotToNewChat = appState.canMoveComposerScreenshotToNewChat
-        prefillToken = appState.composerPrefillToken
-        prefillText = appState.composerPrefillText
-        prefillDraftKey = appState.composerPrefillDraftKey
-        quoteRequest = appState.composerQuoteRequest
-        dropRequest = appState.composerDropRequest
-        predictiveRequest = appState.predictiveComposerRequest
-        focusRequest = appState.composerFocusRequest
-        dictationRequest = appState.composerDictationRequest
-        restoreRequests = appState.composerRestoreRequests
+        prefillToken = chat.composerPrefillToken
+        prefillText = chat.composerPrefillText
+        prefillDraftKey = chat.composerPrefillDraftKey
+        quoteRequest = chat.composerQuoteRequest
+        dropRequest = chat.composerDropRequest
+        predictiveRequest = chat.predictiveComposerRequest
+        focusRequest = chat.composerFocusRequest
+        dictationRequest = chat.composerDictationRequest
+        restoreRequests = chat.composerRestoreRequests
         isVoiceInUse = appState.isVoiceInUse
         showsVoiceButton = appState.showsComposerVoiceButton
         phoneVoiceUnavailableReason = appState.phoneVoiceUnavailableReason
@@ -122,7 +124,7 @@ struct ComposerInputs: Equatable {
         canResumeVoiceCall = appState.canResumeVoiceCall
         isPreparingVoiceResume = appState.isPreparingVoiceResume
         chatVoiceButtonOverride = appState.chatVoiceButtonOverride
-        planAlert = appState.planAlertOnScreen
+        planAlert = chat.planAlertOnScreen
     }
 }
 
@@ -138,6 +140,8 @@ final class ComposerUpdates: ObservableObject {
     /// Held strongly: AppState never holds this, and the sink below holds
     /// it weakly.
     let appState: AppState
+    /// The chat it writes to: AppState for the chat on screen.
+    let chat: any ComposerChat
     /// What the composer shows now. Its effects (`onChange`, `task(id:)`)
     /// key on these too, so a value they wait on can't be left out.
     private(set) var inputs: ComposerInputs
@@ -150,9 +154,10 @@ final class ComposerUpdates: ObservableObject {
     /// replaces it, and the replaced one's call is dropped.
     private var watchGeneration = 0
 
-    init(_ appState: AppState) {
+    init(_ appState: AppState, chat: (any ComposerChat)? = nil) {
         self.appState = appState
-        inputs = ComposerInputs(appState)
+        self.chat = chat ?? appState
+        inputs = ComposerInputs(appState, chat: chat ?? appState)
         // AppState publishes on the main thread; a send from anywhere else
         // hops there first rather than touching this object off it.
         subscription = appState.objectWillChange.sink { [weak self] _ in
@@ -174,7 +179,7 @@ final class ComposerUpdates: ObservableObject {
         watchGeneration &+= 1
         let generation = watchGeneration
         return withObservationTracking {
-            ComposerInputs(appState)
+            ComposerInputs(appState, chat: chat)
         } onChange: { [weak self] in
             if Thread.isMainThread {
                 MainActor.assumeIsolated { self?.watchedChange(generation) }
@@ -205,7 +210,7 @@ final class ComposerUpdates: ObservableObject {
         // A watch already set still stands: an unchanged read needs no
         // other.
         let wasWatching = isWatching
-        var next = wasWatching ? ComposerInputs(appState) : watchedInputs()
+        var next = wasWatching ? ComposerInputs(appState, chat: chat) : watchedInputs()
         guard next != inputs else { return }
         // What it shows changed, and with it maybe what it reads: a new
         // watch replaces the standing one.
