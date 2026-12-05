@@ -100,7 +100,7 @@ struct BotCategoryHeading: View {
                     Image(systemName: "ellipsis")
                         .scaledFont(.footnote.weight(.semibold))
                         .conduitFixedGlyph()
-                        .frame(minWidth: 36, minHeight: 36)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -315,7 +315,7 @@ struct ManageCategoriesSheet: View {
                                     renaming = name
                                 } label: {
                                     Image(systemName: "pencil")
-                                        .frame(minWidth: 36, minHeight: 36)
+                                        .frame(minWidth: 44, minHeight: 44)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
@@ -325,7 +325,7 @@ struct ManageCategoriesSheet: View {
                                     deleting = name
                                 } label: {
                                     Image(systemName: "trash")
-                                        .frame(minWidth: 36, minHeight: 36)
+                                        .frame(minWidth: 44, minHeight: 44)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
