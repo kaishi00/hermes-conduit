@@ -161,6 +161,10 @@ extension AppState {
         if let provider = snapshot.provider { updated.provider = provider }
         if let percent = snapshot.contextPercent {
             updated.contextPercent = normalizedContextPercent(percent, used: snapshot.contextUsed, max: snapshot.contextMax)
+        } else if let used = snapshot.contextUsed {
+            // Counts alone: the percent follows them, so the ring never
+            // reads an old percent beside new counts.
+            updated.contextPercent = normalizedContextPercent(0, used: used, max: snapshot.contextMax ?? base.contextMax)
         }
         if let used = snapshot.contextUsed { updated.contextUsed = used }
         if let max = snapshot.contextMax {

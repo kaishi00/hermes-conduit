@@ -4966,11 +4966,11 @@ final class OfflineChatCacheTests: XCTestCase {
         state.client?.gatewayRefusesQueued = true
         var uploadedWhileRefused = false
         whileUploading = { uploadedWhileRefused = true }
-        let refused = await composer.submitComposer(
+        let filesRefused = await composer.submitComposer(
             text: "More", attachments: [file],
             context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true
         )
-        XCTAssertFalse(refused)
+        XCTAssertFalse(filesRefused)
         XCTAssertFalse(uploadedWhileRefused)
         XCTAssertEqual(queuedPrompts.count, 1)
         XCTAssertFalse(composer.composerSendIsChecking)
