@@ -1,0 +1,11 @@
+[Unit]
+Description=Start hermes-conduit's scheduled smoke tests on GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=20min
+Environment=CONDUIT_DISPATCH_WORKFLOW=ci.yml
+Environment='CONDUIT_DISPATCH_INPUTS={"scheduled":true}'
+ExecStart=/usr/local/bin/conduit-nightly-dispatch.sh

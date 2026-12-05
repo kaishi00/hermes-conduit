@@ -651,8 +651,10 @@ class WorkflowContractTests(unittest.TestCase):
                 self.skipTest(tool + " not installed")
         script = self._step_script("Test since")
 
-        def run(event, runs):
+        def run(event, runs, scheduled=None):
             """runs: event -> list of (conclusion, created_at, sha key)."""
+            if scheduled is None:
+                scheduled = event == "schedule"
             with tempfile.TemporaryDirectory() as tmp:
                 def git(*args):
                     return subprocess.run(["git", "-C", tmp, *args], check=True,
@@ -690,6 +692,7 @@ class WorkflowContractTests(unittest.TestCase):
                 out = os.path.join(tmp, ".out")
                 env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"],
                            EVENT=event, GH_TOKEN="x", REF_NAME="main",
+                           SCHEDULED="true" if scheduled else "false",
                            GITHUB_REPOSITORY="o/r", GITHUB_OUTPUT=out,
                            GITHUB_STEP_SUMMARY=os.path.join(tmp, ".summary"))
                 proc = subprocess.run(["bash", "-c", script], cwd=tmp, env=env,
@@ -709,9 +712,21 @@ class WorkflowContractTests(unittest.TestCase):
         # Nothing merged since the last passing scheduled run: skip.
         got, _ = run("schedule", {"schedule": [("success", "2026-12-05T03:00:00Z", "head")]})
         self.assertEqual(got["fresh"], "false")
-        # A dispatched run on an unchanged head still tests.
+        # A dispatched run on an unchanged head still tests, unless the host
+        # timer dispatched it (`scheduled: true`).
         got, _ = run("workflow_dispatch", {"schedule": [("success", "2026-12-05T03:00:00Z", "head")]})
         self.assertEqual(got["fresh"], "true")
+        got, _ = run("workflow_dispatch", {"schedule": [("success", "2026-12-05T03:00:00Z", "head")]},
+                     scheduled=True)
+        self.assertEqual(got["fresh"], "false")
+        # A red head already tested isn't run again until something merges;
+        # a cancelled run doesn't count as tested.
+        got, _ = run("schedule", {"workflow_dispatch": [("failure", "2026-12-05T06:00:00Z", "head"),
+                                                        ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual(got["fresh"], "false")
+        got, shas = run("schedule", {"schedule": [("cancelled", "2026-12-05T06:00:00Z", "head"),
+                                                  ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual((got["fresh"], got["since"]), ("true", shas["old"]))
         # No passing run in reach: the last 3 hours (all three commits are newer: HEAD^1).
         got, _ = run("schedule", {})
         self.assertEqual((got["tests"], got["since"], got["fresh"]), ("true", "HEAD^1", "true"))

@@ -1,0 +1,12 @@
+[Unit]
+Description=Start hermes-conduit's scheduled smoke tests every 3 hours
+
+[Timer]
+# 30 minutes before ci.yml's own cron (41 */3), the backup: whichever runs
+# second finds the head already tested and skips.
+OnCalendar=*-*-* 00/3:11:00 UTC
+Persistent=false
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
