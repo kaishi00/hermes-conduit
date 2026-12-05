@@ -105,6 +105,21 @@ extension BotModeTests {
         XCTAssertNil(directory.look(for: "default", on: far), "a dashboard that left the group is dropped")
     }
 
+    /// Tips take turns (TipQueue): the Bots Home gestures' tip before the
+    /// avatar shape's, the next once the first is gone, and none while a
+    /// banner lies over the main screen (Eric, 2026-12-05: the shape's tip
+    /// never showed under the plugin update notice).
+    func testTipsTakeTurnsAndWaitForBanners() {
+        let gestures = BotsHomeGesturesTip().id
+        let shape = AvatarShapeTip().id
+        XCTAssertEqual(TipQueue.order, [gestures, shape])
+        XCTAssertEqual(TipQueue.turn(ready: [shape, gestures], covered: false), gestures)
+        XCTAssertEqual(TipQueue.turn(ready: [shape], covered: false), shape)
+        XCTAssertNil(TipQueue.turn(ready: [shape], covered: true))
+        XCTAssertNil(TipQueue.turn(ready: [], covered: false))
+        XCTAssertEqual(TipQueue.turn(ready: ["SomeNewTip"], covered: false), "SomeNewTip")
+    }
+
     /// Settings > Appearance > Avatar shape: the squircle until a pick, a
     /// pick kept across launches, and the Sessions bar's pill concentric
     /// with the picture in each shape (a capsule round the circle).

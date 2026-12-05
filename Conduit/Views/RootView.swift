@@ -289,6 +289,12 @@ struct MainView: View {
                     PhoneChangeOverlay(engine: appState.phoneSync)
                 }
             }
+            // Each banner takes no room while it has nothing to say: any
+            // height means one is over the main screen, and tips wait
+            // (TipQueue).
+            .onGeometryChange(for: Bool.self) { $0.size.height > 0.5 } action: { covered in
+                TipQueue.shared.mainScreenCovered = covered
+            }
         }
         // Every profile's waiting chats, read while Conduit is on screen.
         .task { await appState.runNeedsYouPoll() }
