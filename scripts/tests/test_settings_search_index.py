@@ -53,6 +53,14 @@ class SettingsSearchIndexTests(unittest.TestCase):
         _page, _title, within, _rows, _choices = self.card("chat", "Suggested replies")
         self.assertEqual([w[0] for w in within], ["Predictive"])
 
+    def test_a_view_shared_by_two_cards_is_found_under_each(self):
+        """TaggedModelChooserLink opens the Model page from Voice jobs too,
+        though Voice replies (whose title is built at run time) reaches it
+        first (issue 3967)."""
+        under = [[w[0] for w in c[2]] for c in self.cards
+                 if c[0] == "voice" and c[1][0] == "Pinned and recent"]
+        self.assertIn(["Voice jobs"], under)
+
     def test_what_a_page_presents_over_itself_is_left_out(self):
         # Capabilities' cards are in its sheets and the pages its rows open,
         # none of them in a card on the page itself.

@@ -153,10 +153,21 @@ def success_body(run):
         (run.get("head_sha") or "")[:12], run.get("html_url")) + FOOTER
 
 
-def gh(args, payload=None, tries=3):
+def _writes(args, payload):
+    """True unless the call is a GET (`gh api` sends a POST when given a body)."""
+    for i, a in enumerate(args[:-1]):
+        if a == "-X":
+            return args[i + 1] != "GET"
+    return payload is not None
+
+
+def gh(args, payload=None, tries=None):
     """`gh api`, tried up to `tries` times: the report runs once per run, so
     a GitHub hiccup must not lose it (the next scheduled run skips a tested
-    head and says nothing)."""
+    head and says nothing). Only reads are retried by default: a POST GitHub
+    applied whose answer was lost would be made twice."""
+    if tries is None:
+        tries = 1 if _writes(args, payload) else 3
     cmd = ["gh", "api"] + args
     if payload is not None:
         cmd += ["--input", "-"]
@@ -259,12 +270,13 @@ def main(argv=None):
     kind = run["name"]
     label = KINDS[kind]["label"]
 
-    open_issue = None
-    if not args.dry_run:
+    def open_issues():
         found = gh(["-X", "GET", "repos/{0}/issues".format(repo), "-f", "labels=" + label,
                     "-f", "state=open", "-f", "per_page=10"]) or []
-        found = [i for i in found if "pull_request" not in i]
-        open_issue = found[0]["number"] if found else None
+        return [i["number"] for i in found if "pull_request" not in i]
+
+    issues = [] if args.dry_run else open_issues()
+    open_issue = issues[0] if issues else None
 
     action = plan_action(result, open_issue)
     print("{0} {1}, open issue {2}: {3}".format(kind, result, open_issue, action or "nothing to do"))
@@ -272,11 +284,13 @@ def main(argv=None):
         return 0
 
     if action == "close":
-        gh(["-X", "POST", "repos/{0}/issues/{1}/comments".format(repo, open_issue)],
-           {"body": success_body(run)})
-        gh(["-X", "PATCH", "repos/{0}/issues/{1}".format(repo, open_issue)],
-           {"state": "closed", "state_reason": "completed"})
-        print("closed #{0}".format(open_issue))
+        # Every open one: a create retried by hand can leave two.
+        for number in issues:
+            gh(["-X", "POST", "repos/{0}/issues/{1}/comments".format(repo, number)],
+               {"body": success_body(run)})
+            gh(["-X", "PATCH", "repos/{0}/issues/{1}".format(repo, number)],
+               {"state": "closed", "state_reason": "completed"}, tries=3)
+            print("closed #{0}".format(number))
         return 0
 
     body = failure_body(kind, run, jobs, git_log(last_passing_sha(repo, run), run.get("head_sha")))
@@ -289,9 +303,18 @@ def main(argv=None):
            {"name": label, "color": "d73a4a", "description": KINDS[kind]["title"]}, tries=1)
     except subprocess.CalledProcessError:
         pass  # already there
-    issue = gh(["-X", "POST", "repos/{0}/issues".format(repo)],
-               {"title": KINDS[kind]["title"], "body": body, "labels": [label]})
-    print("::warning::{0} failed: issue #{1}".format(KINDS[kind]["what"], issue["number"]))
+    try:
+        number = gh(["-X", "POST", "repos/{0}/issues".format(repo)],
+                    {"title": KINDS[kind]["title"], "body": body, "labels": [label]})["number"]
+    except subprocess.CalledProcessError:
+        # The create may have landed with its answer lost: look before
+        # failing, rather than post it again.
+        time.sleep(10)
+        found = open_issues()
+        if not found:
+            raise
+        number = found[0]
+    print("::warning::{0} failed: issue #{1}".format(KINDS[kind]["what"], number))
     return 0
 
 

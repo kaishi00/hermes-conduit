@@ -431,9 +431,13 @@ def build(root: str):
     for page, text, start, end in pages(root, structs):
         seen_cards = set()
         visited = set()
-        queue = deque([(text, start, end, (), None)])
+        # A view reached under two cards (TaggedModelChooserLink under Voice
+        # jobs and Voice replies) is walked once per card it lands on, never
+        # back into a view on its own path; under no card only if it wasn't
+        # reached before.
+        queue = deque([(text, start, end, (), None, ())])
         while queue:
-            text_, s, e, chain, struct = queue.popleft()
+            text_, s, e, chain, struct, path = queue.popleft()
             helpers = helpers_in(text_, s, e)
             presented = presented_in(text_, s, e)
             presented += pushed_helper_spans(text_, s, e, presented, helpers)
@@ -497,7 +501,7 @@ def build(root: str):
                 cards.append((page, title, outer, rows, choices))
             for m in REF_RE.finditer(text_, s, e):
                 name = m.group(1)
-                if name not in structs or name in visited or name in NOT_SETTINGS or not on_page(m.start()):
+                if name not in structs or name in path or name in NOT_SETTINGS or not on_page(m.start()):
                     continue
                 # A sheet, built where its .sheet can't be seen (a helper
                 # function): not on the page.
@@ -507,9 +511,12 @@ def build(root: str):
                 # in, and a link in no card leads off the page for good.
                 if not (chain + enclosing(m.start())) and any(a <= m.start() <= b for a, b in links):
                     continue
-                visited.add(name)
+                lands = chain + enclosing(m.start())
+                if (name, lands) in visited or (not lands and any(n == name for n, _ in visited)):
+                    continue
+                visited.add((name, lands))
                 src, bs, be = structs[name]
-                queue.append((src.text, bs, be, chain + enclosing(m.start()), name))
+                queue.append((src.text, bs, be, lands, name, path + (name,)))
     return cards
 
 

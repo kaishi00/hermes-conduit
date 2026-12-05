@@ -678,9 +678,12 @@ class WorkflowContractTests(unittest.TestCase):
                                        "created_at": t, "head_sha": shas.get(k, k)})
                         # "timeout": a Smoke stopped at its timeout-minutes,
                         # which GitHub reports as cancelled with an annotation.
+                        # "unreadable": a timeout whose annotations can't be read.
                         smoke = {"name": "Smoke", "id": 100 + run_id,
-                                 "conclusion": "cancelled" if c == "timeout" else c,
-                                 "runner_id": 7 if c in ("timeout", "cancelled") else None}
+                                 "conclusion": "cancelled" if c in ("timeout", "unreadable") else c,
+                                 "runner_id": 7 if c in ("timeout", "unreadable", "cancelled") else None}
+                        if c == "unreadable":
+                            open(os.path.join(tmp, f".notes-fail-{100 + run_id}"), "w").close()
                         with open(os.path.join(tmp, f".jobs-{run_id}.json"), "w") as f:
                             json.dump({"jobs": [{"name": "Plan", "conclusion": "success"}, smoke]}, f)
                         with open(os.path.join(tmp, f".notes-{100 + run_id}.json"), "w") as f:
@@ -706,6 +709,7 @@ class WorkflowContractTests(unittest.TestCase):
                           */actions/runs/*/jobs*) id=${{path#*/actions/runs/}}; id=${{id%%/*}}
                             file={tmp}/.jobs-$id.json;;
                           */check-runs/*/annotations) id=${{path#*/check-runs/}}; id=${{id%%/*}}
+                            [ -f {tmp}/.notes-fail-$id ] && exit 1
                             file={tmp}/.notes-$id.json;;
                           *) file={tmp}/.runs-$ev.json;;
                         esac
@@ -725,6 +729,7 @@ class WorkflowContractTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 with open(out) as f:
                     got = dict(line.split("=", 1) for line in f.read().splitlines())
+                got["_stdout"] = proc.stdout
                 return got, shas
 
         got, _ = run("pull_request", {})
@@ -757,6 +762,12 @@ class WorkflowContractTests(unittest.TestCase):
         got, _ = run("schedule", {"schedule": [("timeout", "2026-12-05T06:00:00Z", "head"),
                                                ("success", "2026-12-05T03:00:00Z", "old")]})
         self.assertEqual(got["fresh"], "false")
+        # A cancelled Smoke whose annotations can't be read counts as untested,
+        # with a warning.
+        got, shas = run("schedule", {"schedule": [("unreadable", "2026-12-05T06:00:00Z", "head"),
+                                                  ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual((got["fresh"], got["since"]), ("true", shas["old"]))
+        self.assertIn("Couldn't read the annotations", got["_stdout"])
         # A run that skipped Smoke (it passes) is neither tested nor a range start.
         got, shas = run("schedule", {"schedule": [("skipped", "2026-12-05T06:00:00Z", "head"),
                                                   ("success", "2026-12-05T03:00:00Z", "old")]})

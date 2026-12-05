@@ -910,9 +910,9 @@ def main(argv=None) -> int:
     p.add_argument("--changed-files", default="",
                    help="file listing changed paths, one per line (instead of --changed-from)")
     p.add_argument("--changed-budget-s", type=float, default=None,
-                   help="replaces the suite's changed_budget_s: 480 s on the scheduled test run, "
-                        "no time cap on a PR or push (still limited by changed_max_classes), "
-                        "which only compiles the selection")
+                   help="replaces the suite's changed_budget_s: 480 s on a scheduled or dispatched "
+                        "test run, no time cap on a PR (still limited by changed_max_classes), "
+                        "which only compiles the selection; a push builds every test")
     p.add_argument("--hosted-suite", default=os.path.join("scripts", "hosted-suite.json"))
     p.add_argument("--baseline", default=os.path.join("scripts", "test-timings.json"))
 

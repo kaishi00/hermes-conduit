@@ -31,7 +31,7 @@ nightly run is dispatched from a timer on an always-on machine instead.
 
 The same script starts ci.yml's smoke tests every 3 hours
 (`conduit-smoke-tests.timer`, at :11 past 00, 03, ... UTC), dispatching it with
-`scheduled: true` so a run whose head was already tested (passed or failed)
+`scheduled: true` so a run whose head was already tested (passed, failed or hit its timeout)
 skips its Mac job. GitHub's own cron for it (41 */3) never fired in the 6 hours
 after #3956 merged; it stays as the backup and skips the same way. A failed
 smoke job opens a `smoke-red` issue (`.github/workflows/ci-red-issues.yml`).

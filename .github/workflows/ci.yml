@@ -10,7 +10,7 @@ name: CI
 #                           2026-12-05: the boot and the tests were 7-8 of a
 #                           PR's 30 minutes).
 #   Scheduled (this file)   every 3 hours on main, when main moved since the
-#                           last scheduled run that tested it (and on demand): the
+#                           last scheduled or dispatched run that tested it (and on demand): the
 #                           same build, then the pinned unit smoke tests
 #                           (scripts/smoke-suite.json) plus the unit classes the
 #                           merges since touched, and the pinned UI smoke tests,
@@ -55,7 +55,8 @@ on:
     # at once), on its own TestFlight builds until Eric has tested each stage.
     branches: [main, linked-rooms, all-live]
   # The smoke tests, off the PR path (Eric, 2026-12-05): every 3 hours on
-  # main, skipped when main hasn't moved since the last one that tested it, and
+  # main, skipped when main hasn't moved since the last scheduled or dispatched
+  # run that tested it, and
   # on demand (Actions > CI > Run workflow) on any branch.
   # GitHub's cron runs late or not at all when it's busy (it never fired in
   # the 6 hours after #3956 merged), so a timer on the Hermes host dispatches
@@ -66,7 +67,7 @@ on:
   workflow_dispatch:
     inputs:
       scheduled:
-        description: "Skip when main hasn't moved since the last scheduled run (the host timer sets this)"
+        description: "Skip when main hasn't moved since the last scheduled or dispatched run (the host timer sets this)"
         type: boolean
         default: false
 
@@ -171,7 +172,7 @@ jobs:
       - name: Test since
         # Only a scheduled or dispatched run boots a simulator and runs the
         # smoke tests (Eric, 2026-12-05). It tests the unit classes that every
-        # merge since the last scheduled run that passed touched (or, without
+        # merge since the last scheduled or dispatched run that passed touched (or, without
         # one in reach, the last 3 hours' merges), and a schedule with nothing
         # new since that run skips the Mac job.
         id: tests
@@ -360,7 +361,7 @@ jobs:
           fi
           if [ "${FRESH:-true}" = false ]; then
             smoke=false
-            why="nothing merged since the last scheduled or dispatched run that tested it (passed or failed)"
+            why="nothing merged since the last scheduled or dispatched run that tested it (passed, failed or hit its timeout)"
           fi
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
           echo "- smoke job: \`$smoke\`${why:+ ($why)}" >> "$GITHUB_STEP_SUMMARY"
