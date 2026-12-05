@@ -2003,9 +2003,9 @@ extension AppState {
         // has since rotated its runtime id, and the read after the open
         // brings the row up to date (issue 1724).
         var readsListAfterOpen = false
-        // The open didn't wait for the whole list: the list on hand had the
-        // chat, or the newest page did. The rest is read after it.
-        var openedBeforeFullList = false
+        // The list on hand had the chat: the list is read again after an
+        // open that landed or that Hermes refused.
+        var openedFromListOnHand = false
         defer {
             if readsListAfterOpen {
                 // Quiet: the chat opened, and a failed list read after it
@@ -2022,10 +2022,13 @@ extension AppState {
         switch await notificationOpenListRead(target, transitionGeneration: transitionGeneration) {
         case .onHand:
             traceStage = "session list (on hand)"
-            openedBeforeFullList = true
+            openedFromListOnHand = true
         case .newestPage:
             traceStage = "session list (newest page)"
-            openedBeforeFullList = true
+            // The older pages weren't read: they are after it, whatever the
+            // open's outcome or route (a Bot Chat's returns before the
+            // check below).
+            readsListAfterOpen = true
         case .fullList:
             traceStage = "session list"
         case .failed:
@@ -2122,7 +2125,7 @@ extension AppState {
         // An open that landed, or one Hermes refused (the chat is gone, so
         // the list drops its row), reads the list after it; a superseded or
         // passing failure leaves it to the list's poll.
-        readsListAfterOpen = openedBeforeFullList && (opened || refused)
+        if openedFromListOnHand { readsListAfterOpen = opened || refused }
         traceStage = "session open, \(outcome)"
         // Commit the payload's dual identity as positive evidence only once
         // the open actually succeeded — a failed resume (e.g. the durable
