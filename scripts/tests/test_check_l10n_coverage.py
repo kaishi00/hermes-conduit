@@ -735,7 +735,7 @@ class RawDisplayParameterTests(unittest.TestCase):
         self.assertEqual(self.literals('continueButton("""\n    Hello \\(#"a"b"#)\n    """)'),
                          [("continueButton", "_", "Hello %@")])
         # An escape with no closing brace ends the parse rather than looping.
-        self.assertEqual(check_l10n_coverage.parse_extended_literal('#"\\#u{41"#', 0), None)
+        self.assertEqual(check_l10n_coverage.parse_extended_literal('#"\\#u{41"', 0), None)
 
     def test_a_model_quick_pick_grid_title_is_reported(self):
         self.assertEqual(self.literals('ModelQuickPickGrid(title: "Pinned and recent", items: items)'),

@@ -293,16 +293,18 @@ def main(argv=None):
                    {"body": success_body(run)})
             except Exception as error:  # noqa: BLE001 - the close still goes
                 print("couldn't comment on #{0}: {1}".format(number, error), file=sys.stderr)
+                failed.append(number)
             try:
                 gh(["-X", "PATCH", "repos/{0}/issues/{1}".format(repo, number)],
                    {"state": "closed", "state_reason": "completed"}, tries=3)
             except Exception as error:  # noqa: BLE001 - reported below
                 print("couldn't close #{0}: {1}".format(number, error), file=sys.stderr)
-                failed.append(number)
+                if number not in failed:
+                    failed.append(number)
                 continue
             print("closed #{0}".format(number))
         if failed:
-            raise RuntimeError("couldn't close " + ", ".join("#{0}".format(n) for n in failed))
+            raise RuntimeError("couldn't comment on or close " + ", ".join("#{0}".format(n) for n in failed))
         return 0
 
     body = failure_body(kind, run, jobs, git_log(last_passing_sha(repo, run), run.get("head_sha")))

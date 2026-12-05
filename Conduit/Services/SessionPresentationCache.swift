@@ -477,8 +477,11 @@ final class SessionPresentationCache {
             $0.role == .user && $0.startsATurn != false && !$0.id.hasPrefix(ChatMessage.localCorrectionIDPrefix)
         })
         let sideRecordsFrom = lastCachedPrompt.map { $0 + 1 } ?? cachedSessionCount
-        // That turn starts at the prompt, where the gateway shows it (issue 3913).
+        // That turn starts at the prompt, where the gateway shows it (issue
+        // 3913); a prompt the gateway names otherwise (a local id) falls
+        // back to the gateway's own last turn.
         let sideRecordsTurnStart = lastCachedPrompt.flatMap { prompt in messages.firstIndex { $0.id == cached[prompt].id } }
+            ?? ChatMessage.lastTurnStart(in: messages)
         var merged = messages.enumerated().map { position, original in
             var message = original
             guard let index = bestMatch(
@@ -488,7 +491,7 @@ final class SessionPresentationCache {
                 remaining: remaining,
                 preferredPosition: position,
                 sideRecordsFrom: sideRecordsFrom,
-                beforeSideRecordsTurn: sideRecordsTurnStart.map { position < $0 } ?? false
+                beforeSideRecordsTurn: position < sideRecordsTurnStart
             ) else {
                 return message
             }
