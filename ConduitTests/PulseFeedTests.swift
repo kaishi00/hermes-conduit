@@ -186,6 +186,23 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(PulseClient.learnsCapability, "pulse_learns")
     }
 
+    func testAKindItsIgnoredPushesMadeQuieterListsAsQuieterAndResetsLikeLoudness() throws {
+        let learned = try XCTUnwrap(PulseLearned(json: json("""
+        {"ok": true, "levels": {}, "lessons": [],
+         "preferences": [{"scope": "quiet", "value": "date", "effect": -0.8, "pushes": 6},
+                         {"scope": "quiet", "value": "fact", "effect": -0.2, "pushes": 0}]}
+        """)))
+        let found = learned.preferences
+        XCTAssertEqual(found.map(\.id), ["quiet|date", "quiet|fact"])
+        XCTAssertEqual(found.map(\.canReset), [true, true])
+        XCTAssertEqual(found[0].subject, AppLocalization.string(
+            "How loudly “\(PulseCardKind.name("date"))” cards come up", table: .pulse))
+        let pushCount = 6
+        XCTAssertEqual(found[0].detail, AppLocalization.string("Quieter", table: .pulse) + " · "
+            + AppLocalization.string("After \(pushCount) notifications you left alone", table: .pulse))
+        XCTAssertEqual(found[1].detail, AppLocalization.string("Quieter", table: .pulse))
+    }
+
     func testLearnedListsWhatLearningHoldsAndResetsSayWhatTheyForgot() throws {
         let learned = try XCTUnwrap(PulseLearned(json: json("""
         {"ok": true, "levels": {},

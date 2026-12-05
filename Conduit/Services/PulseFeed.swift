@@ -931,8 +931,9 @@ struct PulseLearned: Equatable {
 struct PulsePreference: Equatable, Identifiable {
     /// "all" (Pulse's cards in general), "kind", "place" (a chat, an area
     /// of life or where Pulse found it), "timely" ("yes": overdue or due
-    /// within a day) or "loud" (a kind's loudness from pushes acted on
-    /// within the hour).
+    /// within a day), "loud" (a kind's loudness from pushes acted on
+    /// within the hour) or "quiet" (a kind its ignored pushes made quieter,
+    /// plugin 0.233.0).
     let scope: String
     /// The kind, the place ("chat:<profile>:<chat id>", "area:work",
     /// "source:calendar"), or "yes" or "no"; "" for "all".
@@ -942,7 +943,8 @@ struct PulsePreference: Equatable, Identifiable {
     /// The votes behind it lately, and how useful they found it.
     let useful: Double
     let votes: Double
-    /// "loud": how many pushes acted on within the hour earned it.
+    /// "loud": how many pushes acted on within the hour earned it; "quiet":
+    /// how many pushes left alone did.
     let pushCount: Int
     /// A chat's title, for a chat; "" when Pulse doesn't know it.
     let chatTitle: String
@@ -964,7 +966,7 @@ struct PulsePreference: Equatable, Identifiable {
         self.chatTitle = named.isEmpty && !chatPlace.isEmpty && value == chatPlace ? chatTitle : named
     }
 
-    private static let scopes: Set<String> = ["all", "kind", "place", "timely", "loud"]
+    private static let scopes: Set<String> = ["all", "kind", "place", "timely", "loud", "quiet"]
 
     /// A chat's place, as learning names it (pulse_prefs.place).
     static func chatPlace(_ profile: String, _ chatID: String) -> String {
@@ -984,7 +986,7 @@ struct PulsePreference: Equatable, Identifiable {
             return AppLocalization.string("Pulse's cards in general", table: .pulse)
         case "kind":
             return AppLocalization.string("“\(PulseCardKind.name(value))” cards", table: .pulse)
-        case "loud":
+        case "loud", "quiet":
             return AppLocalization.string("How loudly “\(PulseCardKind.name(value))” cards come up", table: .pulse)
         case "timely":
             return value == "yes" ? AppLocalization.string("What's overdue or due within a day", table: .pulse)
@@ -1009,6 +1011,12 @@ struct PulsePreference: Equatable, Identifiable {
             return pushCount > 0
                 ? louder + " · " + AppLocalization.string("After \(pushCount) notifications you acted on within the hour", table: .pulse)
                 : louder
+        }
+        if scope == "quiet" {
+            let quieter = AppLocalization.string("Quieter", table: .pulse)
+            return pushCount > 0
+                ? quieter + " · " + AppLocalization.string("After \(pushCount) notifications you left alone", table: .pulse)
+                : quieter
         }
         var parts = [effect > 0 ? AppLocalization.string("Brings up more", table: .pulse) : AppLocalization.string("Brings up less", table: .pulse), strength]
         if votes > 0 {
