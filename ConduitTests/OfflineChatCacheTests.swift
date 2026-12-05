@@ -5178,10 +5178,17 @@ final class OfflineChatCacheTests: XCTestCase {
         var executed: [(sessionID: String, command: String)] = []
         var answer: AnyCodable = .object(["type": .string("exec"), "output": .string("Goal set.")])
         var fails = false
+        var sendFails = false
+        var processStops: [String] = []
         var operations = ChatResumeLifecycleOperations(sendPrompt: { _, sessionID, text in
             sent.prompts.append((sessionID, text))
+            if sendFails { throw HermesError.timeout("prompt.submit") }
             return .accepted
         })
+        operations.stopProcesses = { _, sessionID in
+            processStops.append(sessionID)
+            return 2
+        }
         operations.executeSlash = { _, sessionID, command in
             executed.append((sessionID, command))
             if fails { throw HermesError.timeout("slash.exec") }
@@ -5263,7 +5270,31 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(sent.prompts.last?.text, "Next thing")
         XCTAssertEqual(sent.prompts.last?.sessionID, "a")
         XCTAssertEqual(state.messages.count, screenRows)
+        state.act(on: kept) { state.setRunning(false) }
+
+        // /reload mcp says to open the chat too, as /reload-mcp does.
+        let executedBeforeReload = executed.count
+        let ranReload = await run("/reload mcp")
+        XCTAssertTrue(ranReload)
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Open the chat to run /\("reload").", table: .chat))
+        XCTAssertEqual(executed.count, executedBeforeReload)
+
+        // /stop stops the chat's background processes too, and says so.
+        let ranStop = await run("/stop")
+        XCTAssertTrue(ranStop)
+        XCTAssertEqual(processStops, ["a"])
+        XCTAssertEqual(kept.state.messages.last?.content, AppLocalization.string("Background processes stopped: \(2)"))
+
+        // A skill's message that doesn't go waits in the chat's box.
+        sendFails = true
+        answer = .object(["type": .string("skill"), "message": .string("Run it again")])
+        let ranFailedSkill = await run("/myskill")
+        XCTAssertTrue(ranFailedSkill)
+        XCTAssertEqual(composer.composerPrefillText, "Run it again")
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Couldn't send here. Try again, or open the chat to send from there.", table: .chat))
+        XCTAssertEqual(state.messages.count, screenRows)
     }
+
 
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
         let (state, _, _) = makeAppState()

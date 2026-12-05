@@ -14,7 +14,7 @@ extension AppState {
         "new", "reset", "clear", "branch", "fork", "agents", "tasks",
         "undo", "retry", "rollback", "compress", "compact",
         "background", "bg", "btw",
-        "reload-mcp", "reload_mcp", "reload-skills", "reload_skills",
+        "reload", "reload-mcp", "reload_mcp", "reload-skills", "reload_skills",
     ]
 
     /// The commands a kept chat's composer suggests: its own dashboard's.
@@ -40,8 +40,7 @@ extension AppState {
                 return await sendInKeptChat(chat, text: words, busyMode: mode, returnsWordsIfItsPaneWent: false)
             }
         case "stop":
-            let stopped = await stopKeptChatTurn(chat) || !chat.isRunning
-            chat.state.composerNotice = stopped ? nil : AppLocalization.string("Couldn't stop it. Try again.", table: .chat)
+            await stopKeptChatReplyAndBackgroundProcesses(chat)
             return true
         case "help":
             appendKeptChatNote(chat, Self.formatSlashHelp())
@@ -62,7 +61,8 @@ extension AppState {
                 let result = try await executeGatewaySlash(client: client, sessionID: target, command: command.cleaned)
                 await applyKeptChatSlashResult(result, chat: chat, aliasArgument: command.argument, client: client, target: target, depth: 0)
             } catch {
-                if error is CancellationError { return true }
+                // Cancelled before Hermes answered: the box keeps the words.
+                if error is CancellationError { return false }
                 appendKeptChatNote(chat, Self.slashFailureNote(command: name, error: error))
             }
             return true
@@ -94,8 +94,13 @@ extension AppState {
         switch type {
         case "send", "skill":
             let message = obj["message"]?.stringValue ?? output
-            if !message.isEmpty {
-                _ = await sendInKeptChat(chat, text: message, returnsWordsIfItsPaneWent: false)
+            if !message.isEmpty, !(await sendInKeptChat(chat, text: message, returnsWordsIfItsPaneWent: false)) {
+                // The command answered but its message didn't go: put it in
+                // the chat's box rather than lose it.
+                prefillKeptChatComposer(chat, message)
+                chat.state.composerNotice = AppLocalization.string(
+                    "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
+                )
             }
         case "prefill":
             if let notice = obj["notice"]?.stringValue, !notice.isEmpty { appendKeptChatNote(chat, notice) }
@@ -139,6 +144,44 @@ extension AppState {
     }
 
     /// Words a command gave back for `chat`'s own box.
+    /// /stop in a kept chat, as Hermes' own /stop and the chat on screen's
+    /// (`stopReplyAndBackgroundProcesses`): the reply, then the chat's
+    /// background processes, with a line under its rows saying what stopped.
+    private func stopKeptChatReplyAndBackgroundProcesses(_ chat: BackgroundChat) async {
+        var lines: [String] = []
+        var replyMayStillRun = false
+        if chat.isRunning {
+            if await stopKeptChatTurn(chat) || !chat.isRunning {
+                lines.append(AppLocalization.string("Stopped the reply."))
+                chat.state.composerNotice = nil
+            } else {
+                replyMayStillRun = true
+                chat.state.composerNotice = AppLocalization.string("Couldn't stop it. Try again.", table: .chat)
+            }
+        }
+        guard let targetRuntime = keptChatRuntime(for: chat) else { return }
+        let more: [String] = await actAcrossAwaits(onRuntime: targetRuntime) {
+            guard let client, let target = keptChatSendTarget(chat) else { return [] }
+            do {
+                let stoppedCount: Int
+                if let stopProcesses = chatResumeLifecycleOperations.stopProcesses {
+                    stoppedCount = try await stopProcesses(client, target)
+                } else {
+                    stoppedCount = try await client.stopProcesses(sessionId: target)
+                }
+                if stoppedCount > 0 { return [AppLocalization.string("Background processes stopped: \(stoppedCount)")] }
+            } catch where HermesClient.isMissingRPCMethod(error) {
+            } catch {
+                return [AppLocalization.string("⚠️ Command failed: \(UserFacingError.message(for: error))")]
+            }
+            return []
+        }
+        lines += more
+        if lines.isEmpty, !replyMayStillRun { lines.append(AppLocalization.string("Nothing was running.")) }
+        guard !lines.isEmpty else { return }
+        appendKeptChatNote(chat, lines.joined(separator: "\n"))
+    }
+
     private func prefillKeptChatComposer(_ chat: BackgroundChat, _ text: String) {
         chat.state.composerPrefillDraftKey = KeptComposerChat(chat, appState: self).composerDraftKeyOnScreen
         chat.state.composerPrefillText = text
