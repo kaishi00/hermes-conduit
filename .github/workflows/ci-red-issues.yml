@@ -1,0 +1,52 @@
+name: Red test issues
+
+# Neither of main's test runs gates a merge: ci.yml's scheduled smoke tests
+# (every 3 hours) and nightly.yml's full suites. So after each completes, this
+# keeps one issue open per red stretch (`smoke-red`, `nightly-red`) and closes
+# it when a later run passes (Eric, 2026-12-05). scripts/ci-red-issue.py
+# decides which runs count: a PR's or push's CI run, a scheduled run that
+# skipped, or a release candidate's Nightly never does, and a Nightly lost
+# only to jobs that never got a runner waits for nightly-rerun.yml.
+
+on:
+  workflow_run:
+    workflows: [CI, Nightly]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+
+jobs:
+  report:
+    name: Open or close the red issue
+    if: >-
+      github.event.workflow_run.head_branch == 'main'
+      && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+    # One report per workflow at a time, so two can't both find no open issue
+    # and open two. On the job, not the workflow, so a PR's or push's run
+    # (skipped by the `if`) never takes a waiting report's place; a newer
+    # scheduled completion that does replaces a state it supersedes.
+    concurrency:
+      group: red-issues-${{ github.event.workflow_run.name }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The merges since the last passing run, for the issue's list.
+          fetch-depth: 300
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ toJSON(github.event.workflow_run) }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$RUN" > "$RUNNER_TEMP/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            > "$RUNNER_TEMP/jobs.json"
+          python3 scripts/ci-red-issue.py --run-json "$RUNNER_TEMP/run.json" --jobs-json "$RUNNER_TEMP/jobs.json"

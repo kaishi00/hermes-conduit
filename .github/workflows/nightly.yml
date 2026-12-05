@@ -18,7 +18,8 @@ name: Nightly
 #
 # Runs on main every night and on demand (Actions > Nightly > Run workflow).
 # A release is validated by dispatching it on the release ref before a
-# TestFlight upload. A failed nightly run emails the repository owner.
+# TestFlight upload. A failed nightly run emails the repository owner and opens
+# a `nightly-red` issue (ci-red-issues.yml) that a passing run closes.
 #
 # The nightly run starts at 3:17 AM ET from a systemd timer on the Hermes host
 # (scripts/nightly-timer/), which dispatches this workflow on main with

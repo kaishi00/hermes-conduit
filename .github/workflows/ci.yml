@@ -57,9 +57,18 @@ on:
   # The smoke tests, off the PR path (Eric, 2026-12-05): every 3 hours on
   # main, skipped when main hasn't moved since the last one that passed, and
   # on demand (Actions > CI > Run workflow) on any branch.
+  # GitHub's cron runs late or not at all when it's busy (it never fired in
+  # the 6 hours after #3956 merged), so a timer on the Hermes host dispatches
+  # this with `scheduled: true` every 3 hours (scripts/nightly-timer/); the
+  # cron stays as the backup, and the later of the two skips.
   schedule:
     - cron: "41 */3 * * *"
   workflow_dispatch:
+    inputs:
+      scheduled:
+        description: "Skip when main hasn't moved since the last scheduled run (the host timer sets this)"
+        type: boolean
+        default: false
 
 # A PR's newer push supersedes its older run. A branch's pushes share a group
 # by its ref, without cancel-in-progress: the run under way finishes, the
@@ -165,6 +174,9 @@ jobs:
         id: tests
         env:
           EVENT: ${{ github.event_name }}
+          # The cron's run and the host timer's dispatch skip an unchanged
+          # head; one dispatched by hand always tests.
+          SCHEDULED: ${{ github.event_name == 'schedule' || inputs.scheduled == true }}
           GH_TOKEN: ${{ github.token }}
           REF_NAME: ${{ github.ref_name }}
         run: |
@@ -174,16 +186,30 @@ jobs:
           fresh=true
           if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
             tests=true
-            # Each event asked for by the server, so a page of passing push
-            # runs can't hide them; the newer of the two wins.
-            last=$(for ev in schedule workflow_dispatch; do
+            # The newest scheduled or dispatched runs, each event asked for by
+            # the server so a page of push runs can't hide them, judged by
+            # their Smoke job, since a run that skipped it still passes:
+            # `tested` is the newest head whose Smoke passed or failed, so a
+            # red head isn't run again every 3 hours until a fix merges, and
+            # `last`, the newest whose Smoke passed, starts the range.
+            runs=$(for ev in schedule workflow_dispatch; do
                 gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-                  -f branch="$REF_NAME" -f status=success -f event="$ev" -f per_page=1 \
-                  --jq '.workflow_runs[] | select(.conclusion == "success") | [.created_at, .head_sha] | @tsv' || true
-              done | sort -r | head -n 1 | cut -f2) || last=''
-            if [ -n "$last" ] && [ "$last" = "$(git rev-parse HEAD)" ] && [ "$EVENT" = "schedule" ]; then
+                  -f branch="$REF_NAME" -f status=completed -f event="$ev" -f per_page=30 \
+                  --jq '.workflow_runs[] | [.created_at, .id, .head_sha] | @tsv' || true
+              done | sort -r) || runs=''
+            last=''; tested=''
+            while IFS=$'\t' read -r _ id sha; do
+              [ -n "$id" ] || continue
+              smoke=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "Smoke") | .conclusion' 2>/dev/null | head -n 1) || smoke=''
+              case "$smoke" in
+                success) tested=${tested:-$sha}; last=$sha; break ;;
+                failure|timed_out) tested=${tested:-$sha} ;;
+              esac
+            done <<<"$runs"
+            if [ -n "$tested" ] && [ "$tested" = "$(git rev-parse HEAD)" ] && [ "$SCHEDULED" = "true" ]; then
               fresh=false
-              echo "- nothing merged since the last scheduled or dispatched run that passed ($last): no tests" >> "$GITHUB_STEP_SUMMARY"
+              echo "- nothing merged since the last scheduled or dispatched run ($tested): no tests" >> "$GITHUB_STEP_SUMMARY"
             elif [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
               since=$last
             else
