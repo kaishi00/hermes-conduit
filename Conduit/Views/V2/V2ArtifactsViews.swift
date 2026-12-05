@@ -806,55 +806,68 @@ private struct ArtifactsList: View {
         .accessibilityLabel(Text(verbatim: accessibilityName(item)))
     }
 
+    @ViewBuilder
     private func row(_ item: ArtifactItem) -> some View {
-        Button {
-            open(item)
-        } label: {
-            HStack(spacing: 12) {
-                ArtifactIcon(kind: item.kind)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 5) {
-                        Text(verbatim: item.name)
-                            .scaledFont(.body.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        if savedIDs.contains(item.id) {
-                            Image(systemName: "bookmark.fill")
-                                .scaledFont(.caption)
-                                .foregroundStyle(Color.conduitAccent)
-                                .accessibilityHidden(true)
+        if item.kind == .audio, let path = item.openPath {
+            ArtifactAudioRow(
+                item: item,
+                isSaved: savedIDs.contains(item.id),
+                detail: detail(item),
+                opening: openingID == item.id,
+                load: { await loadAudio(path: path, resolver: resolver(for: item), key: currentKey) },
+                openFull: { open(item) }
+            )
+            .contextMenu { menu(item) }
+        } else {
+            Button {
+                open(item)
+            } label: {
+                HStack(spacing: 12) {
+                    ArtifactIcon(kind: item.kind)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(verbatim: item.name)
+                                .scaledFont(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if savedIDs.contains(item.id) {
+                                Image(systemName: "bookmark.fill")
+                                    .scaledFont(.caption)
+                                    .foregroundStyle(Color.conduitAccent)
+                                    .accessibilityHidden(true)
+                            }
                         }
+                        if let note = item.note {
+                            Text(verbatim: note)
+                                .scaledFont(.subheadline)
+                                .foregroundStyle(Color.primary.opacity(0.8))
+                                .lineLimit(2)
+                        }
+                        Text(verbatim: detail(item))
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    if let note = item.note {
-                        Text(verbatim: note)
-                            .scaledFont(.subheadline)
-                            .foregroundStyle(Color.primary.opacity(0.8))
-                            .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if openingID == item.id {
+                        ProgressView()
                     }
-                    Text(verbatim: detail(item))
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if openingID == item.id {
-                    ProgressView()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(minHeight: 60)
+                .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08))
                 }
+                .opacity(item.canOpen ? 1 : 0.55)
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(minHeight: 60)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08))
-            }
-            .opacity(item.canOpen ? 1 : 0.55)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .buttonStyle(PressableButtonStyle())
+            .contextMenu { menu(item) }
+            .accessibilityElement(children: .combine)
         }
-        .buttonStyle(PressableButtonStyle())
-        .contextMenu { menu(item) }
-        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -1148,11 +1161,43 @@ private struct ArtifactsList: View {
         // A cancelled download reads as unavailable; no fallback for a
         // list that has gone.
         guard !Task.isCancelled else { return }
-        guard let dataURL = await resolver.dataURL(for: path), !Task.isCancelled, stillOwns(key) else { return }
+        guard let dataURL = await resolver.dataURL(for: path) else {
+            openFailed(item, key: key)
+            return
+        }
+        guard !Task.isCancelled, stillOwns(key) else { return }
         guard await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: item.name) else {
             openFailed(item, key: key)
             return
         }
+    }
+
+    /// Fetches an audio artifact's bytes for inline playback, discarding the
+    /// copy if the list switched server or profile while the fetch was in flight.
+    private func loadAudio(path: String, resolver: GatewayMediaDataURLResolver,
+                           key: ArtifactsListKey) async -> ChatAudioClipPlayer.LoadResult {
+        switch await resolver.file(for: path, maxBytes: DashboardFileDownloadLimits.maxInlineAudioBytes) {
+        case .downloaded(let read):
+            guard let download = HeldListOpen.downloadToShow(read, stillOwned: !Task.isCancelled && stillOwns(key)) else {
+                return .unavailable
+            }
+            let data = await Task.detached(priority: .userInitiated) {
+                defer { MediaPreviewPresenter.removeDirectory(download.directory) }
+                return try? Data(contentsOf: download.file)
+            }.value
+            return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
+        case .tooLarge:
+            return .tooLarge
+        case .unavailable:
+            break
+        }
+        guard !Task.isCancelled, stillOwns(key),
+              let dataURL = await resolver.dataURL(for: path),
+              !Task.isCancelled, stillOwns(key) else { return .unavailable }
+        let data = await Task.detached(priority: .userInitiated) {
+            DataURLLimits.decodeBase64DataURL(dataURL)
+        }.value
+        return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
     }
 
     /// A picture opens among the list's pictures, in the order they show,
@@ -1547,6 +1592,124 @@ struct SavedListKey: Equatable {
     /// The same stores, whether or not the plugin had said so yet.
     func sameStores(as other: SavedListKey) -> Bool {
         dashboard == other.dashboard && sources == other.sources
+    }
+}
+
+/// An audio artifact row that plays in place through `ChatAudioClipPlayer`,
+/// matching `InlineAudioClipView` in chat, while keeping the list's metadata,
+/// note, bookmark badge, and full-screen Quick Look button.
+private struct ArtifactAudioRow: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @ObservedObject private var player = ChatAudioClipPlayer.shared
+    let item: ArtifactItem
+    let isSaved: Bool
+    let detail: String
+    let opening: Bool
+    let load: () async -> ChatAudioClipPlayer.LoadResult
+    let openFull: () -> Void
+    @ScaledMetric(relativeTo: .body) private var playSize: CGFloat = 40
+    @ScaledMetric(relativeTo: .footnote) private var expandSize: CGFloat = 32
+
+    private var clipID: String { "artifact:\(item.id)" }
+    private var clip: ChatAudioClipPlayer.Clip? {
+        player.clip?.id == clipID ? player.clip : nil
+    }
+    private var problem: ChatAudioClipPlayer.Problem? { player.problems[clipID] }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            playButton
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(verbatim: item.name)
+                        .scaledFont(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if isSaved {
+                        Image(systemName: "bookmark.fill")
+                            .scaledFont(.caption)
+                            .foregroundStyle(Color.conduitAccent)
+                            .accessibilityHidden(true)
+                    }
+                }
+                if let note = item.note {
+                    Text(verbatim: note)
+                        .scaledFont(.subheadline)
+                        .foregroundStyle(Color.primary.opacity(0.8))
+                        .lineLimit(2)
+                }
+                if let clip, clip.duration > 0 {
+                    AudioClipScrubber(
+                        progress: player.progress,
+                        duration: clip.duration,
+                        tint: .blue,
+                        secondary: .secondary,
+                        seek: { player.seek(id: clipID, to: $0) }
+                    )
+                } else {
+                    Text(verbatim: problem?.localizedDescription ?? detail)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(problem == nil ? 1 : 2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            openButton
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(minHeight: 60)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08))
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onDisappear { player.stop(id: clipID) }
+    }
+
+    private var playButton: some View {
+        Button {
+            player.toggle(id: clipID, filename: item.name, loadResult: load)
+        } label: {
+            ZStack {
+                Circle().fill(Color.blue.opacity(0.16))
+                if clip?.phase == .loading {
+                    ProgressView().tint(.blue)
+                } else {
+                    Image(systemName: clip?.phase == .playing ? "pause.fill" : "play.fill")
+                        .scaledFont(.body.weight(.semibold))
+                        .foregroundStyle(.blue)
+                }
+            }
+            .frame(width: playSize, height: playSize)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(clip?.phase == .playing ? Text("Pause") : Text("Play"))
+        .accessibilityValue(Text(verbatim: item.name))
+    }
+
+    private var openButton: some View {
+        Button {
+            // Quick Look has its own player; don't play underneath it.
+            player.stop(id: clipID)
+            openFull()
+        } label: {
+            Group {
+                if opening {
+                    ProgressView().tint(.secondary)
+                } else {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .scaledFont(.footnote.weight(.semibold))
+                }
+            }
+            .foregroundStyle(.secondary)
+            .frame(width: expandSize, height: expandSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Open full screen"))
+        .accessibilityHint(Text("Opens full screen with save and share"))
     }
 }
 

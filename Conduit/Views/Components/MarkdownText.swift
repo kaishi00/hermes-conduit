@@ -3076,6 +3076,7 @@ private struct GatewayMediaFileCard: View {
                     style: .card,
                     opening: loading,
                     openFailed: failed,
+                    openTooLarge: tooLarge,
                     load: loadAudio,
                     openFull: open
                 )
@@ -3155,16 +3156,17 @@ private struct GatewayMediaFileCard: View {
     /// The clip's bytes for inline playback, read or decoded off the main
     /// actor. The player holds them in memory, so a clip over
     /// `maxInlineAudioBytes` only opens full screen.
-    private func loadAudio() async -> Data? {
+    private func loadAudio() async -> ChatAudioClipPlayer.LoadResult {
         if let gatewayMediaFiles {
             switch await gatewayMediaFiles.file(for: path, maxBytes: DashboardFileDownloadLimits.maxInlineAudioBytes) {
             case .downloaded(let download):
-                return await Task.detached(priority: .userInitiated) {
+                let data = await Task.detached(priority: .userInitiated) {
                     defer { MediaPreviewPresenter.removeDirectory(download.directory) }
                     return try? Data(contentsOf: download.file)
                 }.value
+                return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
             case .tooLarge:
-                return nil
+                return .tooLarge
             case .unavailable:
                 break
             }
@@ -3172,10 +3174,11 @@ private struct GatewayMediaFileCard: View {
         // A cancelled download reads as unavailable; don't start the
         // fallback for a card that has gone.
         guard !Task.isCancelled, let gatewayMediaDataURL,
-              let dataURL = await gatewayMediaDataURL(path), !Task.isCancelled else { return nil }
-        return await Task.detached(priority: .userInitiated) {
+              let dataURL = await gatewayMediaDataURL(path), !Task.isCancelled else { return .unavailable }
+        let data = await Task.detached(priority: .userInitiated) {
             DataURLLimits.decodeBase64DataURL(dataURL)
         }.value
+        return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
     }
 
     private enum OpenOutcome {
