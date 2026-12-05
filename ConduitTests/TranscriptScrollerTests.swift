@@ -63,6 +63,23 @@ private final class FakeTranscriptSurface: TranscriptScrollSurface {
         scroller?.layoutChanged()
     }
 
+    /// The bar under the transcript changes height as
+    /// TranscriptViewController.applyInsets applies it: a bar giving back
+    /// height first lets the scroller grow its room, laid out at once; then
+    /// the inset, where UIKit pulls an offset past the new end back to it;
+    /// then the pass that applies it.
+    func applyBottomInset(_ bottom: CGFloat) {
+        if scroller?.bottomInsetWillShrink(to: bottom) == true { layOut() }
+        insetBottom = bottom
+        let end = max(-insetTop, contentHeight + insetBottom - viewportHeight)
+        if contentOffsetY > end {
+            contentOffsetY = end
+            scroller?.surfaceScrolled()
+        }
+        scroller?.layoutChanged()
+        scroller?.bottomInsetApplied()
+    }
+
     /// The user moved the content with a finger, then let go.
     func userScroll(to y: CGFloat) {
         isTracking = true
@@ -1825,6 +1842,83 @@ final class TranscriptScrollerTests: XCTestCase {
         XCTAssertEqual(surface.contentOffsetY, 3963)
         XCTAssertTrue(scroller.isFollowingLatest)
         XCTAssertTrue(surface.sets.isEmpty)
+    }
+
+    /// The composer coming to rest after a send (its controls row going,
+    /// the keyboard going down) gives back height while the sent message
+    /// glides to the top. UIKit pulls the offset back to the end as the
+    /// inset changes, and against the room made for the taller bar that
+    /// moved the message down by the height given back, until the pin
+    /// after the glide put it back up: the chat jumped after each send
+    /// (Eric, 2026-12-05; device traces show 54 pt down and up again). The
+    /// room grows for the smaller bar before UIKit takes it.
+    func testTheComposerComingToRestMidGlideLeavesTheMessageWhereItLands() {
+        let (scroller, surface) = sendIntoHold()
+        surface.applyBottomInset(54)
+        XCTAssertEqual(scroller.replyRoomHeight, 4709)
+        surface.sets = []
+        surface.layOut()
+        XCTAssertEqual(surface.sets.map(\.y), [3963])
+        XCTAssertEqual(surface.sets.map(\.animated), [true])
+        // Mid-glide, the composer comes to rest.
+        surface.applyBottomInset(0)
+        XCTAssertEqual(scroller.replyRoomHeight, 4763)
+        XCTAssertEqual(surface.contentHeight, 4763, "the room is laid out before the inset applies")
+        XCTAssertEqual(surface.contentOffsetY, 3963, "UIKit had nothing to pull back")
+        finishLandingAnimation()
+        surface.layOut()
+        XCTAssertEqual(surface.contentOffsetY, 3963)
+        XCTAssertEqual(surface.sets.count, 1, "one move: the glide")
+        XCTAssertTrue(scroller.isFollowingLatest)
+    }
+
+    /// The same once the message has landed: the keyboard going down under
+    /// a message at the top leaves it there, with no move down and back up.
+    func testABottomBarShrinkingUnderTheRoomLeavesTheMessageAtTheTop() {
+        let (scroller, surface) = sendIntoHold()
+        surface.applyBottomInset(300)
+        surface.layOut()
+        finishLandingAnimation()
+        XCTAssertEqual(surface.contentOffsetY, 3963)
+        surface.sets = []
+        surface.applyBottomInset(0)
+        XCTAssertEqual(surface.contentOffsetY, 3963)
+        XCTAssertTrue(surface.sets.isEmpty)
+        surface.layOut()
+        XCTAssertEqual(surface.contentOffsetY, 3963)
+        XCTAssertEqual(scroller.replyRoomHeight, 4763)
+        XCTAssertTrue(surface.sets.isEmpty)
+    }
+
+    /// A message taller than a third of the screen stops with its last
+    /// third showing, so the stop moves up as the bar under it gives back
+    /// height. The room is made for that stop, and UIKit's pull back to the
+    /// end lands there: the hold stays armed, rather than taking the reader
+    /// for one who came back down past it (#3962 review).
+    func testATallMessageKeepsItsStopAsTheBarShrinks() {
+        let (scroller, surface) = makeScroller()
+        scroller.holdsRepliesAtStart = { true }
+        surface.applyBottomInset(120)
+        scroller.transcriptChanged(
+            messages: Self.messages(0..<11),
+            transcriptRevision: 2,
+            viewportTransitionGeneration: 1
+        )
+        scroller.explicitLatestRequested(animated: false, armsReplyHold: true)
+        surface.append("m10", height: 600)
+        surface.layOut()
+        surface.layOut()
+        finishLandingAnimation()
+        // 4600 - (800 - 120) / 3
+        XCTAssertEqual(surface.contentOffsetY, 4373.33, accuracy: 0.01)
+        surface.applyBottomInset(0)
+        XCTAssertEqual(scroller.replyRoomHeight, 5134)
+        surface.layOut()
+        // 4600 - 800 / 3
+        XCTAssertEqual(surface.contentOffsetY, 4333.33, accuracy: 0.01)
+        XCTAssertTrue(scroller.replyHoldArmed)
+        XCTAssertEqual(scroller.replyRoomHeight, 5134)
+        XCTAssertTrue(scroller.isFollowingLatest)
     }
 
     /// Issue 1546: a reader who scrolls up from the stop until none of the
