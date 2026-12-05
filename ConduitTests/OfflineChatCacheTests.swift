@@ -5155,6 +5155,7 @@ final class OfflineChatCacheTests: XCTestCase {
             snapshot: SessionRuntimeSnapshot(object: ["context_used": .number(500), "context_max": .number(0)])
         ))
         XCTAssertEqual(composer.chatRuntimeState.contextPercent, 50, accuracy: 0.001)
+        XCTAssertEqual(composer.chatRuntimeState.contextMax, 1000)
         // Counts with no window known anywhere can't move the percent: the
         // last reading stands rather than dropping to 0%.
         var noWindow = RuntimeState()
