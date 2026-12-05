@@ -293,7 +293,9 @@ build waited a median 230 s for the simulator's boot and the unit smoke step
 took a median 241 s; the build itself was the rest. The build still gates
 every PR, since no one writing a PR in a cloud session can compile the app,
 and a PR still compiles the test files its change's classes need
-(`smoke-test-sources.py`), so a test it adds or edits must compile.
+(`smoke-test-sources.py`, every changed class selected whatever its time, up
+to `changed_max_classes`, since none runs), so a test it adds or edits must
+compile.
 
 The tests run in `ci.yml`'s scheduled run instead, every 3 hours on `main`
 (and dispatched by hand on any branch): the plan job's "Test since" step finds
@@ -301,8 +303,8 @@ the newest scheduled or dispatched run on the branch that passed, and the
 unit classes every merge since it touched join the pinned tests, held to a
 480 s `changed_budget_s` (`plan-tests.py smoke --changed-budget-s`) instead of
 a PR's 120 s, since one run reads several merges and blocks none. Without such
-a run in reach (the first, or one more than 300 commits back) it reads the
-last 3 hours' merges. A schedule with nothing merged since that run skips the
+a run in reach (the first, or one more than 300 commits back) it reads only
+the last 3 hours' merges, so older merges' classes wait for the nightly run. A schedule with nothing merged since that run skips the
 Mac job. It has a concurrency group of its own, so it never cancels a push run
 waiting in `main`'s group. A failure there, like a nightly one, is fixed
 forward on `main` by whoever merged the break. Its build restores the push
