@@ -291,6 +291,9 @@ def main(argv=None):
             try:
                 gh(["-X", "POST", "repos/{0}/issues/{1}/comments".format(repo, number)],
                    {"body": success_body(run)})
+            except Exception as error:  # noqa: BLE001 - the close still goes
+                print("couldn't comment on #{0}: {1}".format(number, error), file=sys.stderr)
+            try:
                 gh(["-X", "PATCH", "repos/{0}/issues/{1}".format(repo, number)],
                    {"state": "closed", "state_reason": "completed"}, tries=3)
             except Exception as error:  # noqa: BLE001 - reported below

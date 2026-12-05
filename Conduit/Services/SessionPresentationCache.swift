@@ -470,10 +470,15 @@ final class SessionPresentationCache {
 
         var remaining = Set(cached.indices)
         let pool = CachedPoolIndex(cached, stableToolID: stableToolID)
-        // The turn the side records were made in starts at the cached
-        // history's last prompt, where the gateway shows it (issue 3913).
-        let sideRecordsTurnStart = cached[..<cachedSessionCount].last(where: { $0.role == .user })
-            .flatMap { prompt in messages.firstIndex { $0.id == prompt.id } }
+        // The cached history's last prompt. Rows after it, and the side
+        // records past the snapshots, are its turn's: written as a tool
+        // started, then folded into the snapshot at the next save.
+        let lastCachedPrompt = cached[..<cachedSessionCount].lastIndex(where: {
+            $0.role == .user && $0.startsATurn != false && !$0.id.hasPrefix(ChatMessage.localCorrectionIDPrefix)
+        })
+        let sideRecordsFrom = lastCachedPrompt.map { $0 + 1 } ?? cachedSessionCount
+        // That turn starts at the prompt, where the gateway shows it (issue 3913).
+        let sideRecordsTurnStart = lastCachedPrompt.flatMap { prompt in messages.firstIndex { $0.id == cached[prompt].id } }
         var merged = messages.enumerated().map { position, original in
             var message = original
             guard let index = bestMatch(
@@ -482,7 +487,7 @@ final class SessionPresentationCache {
                 pool: pool,
                 remaining: remaining,
                 preferredPosition: position,
-                sideRecordsFrom: cachedSessionCount,
+                sideRecordsFrom: sideRecordsFrom,
                 beforeSideRecordsTurn: sideRecordsTurnStart.map { position < $0 } ?? false
             ) else {
                 return message
@@ -554,9 +559,6 @@ final class SessionPresentationCache {
             // an earlier turn resolves a card only when the card itself is
             // from before the cache's last prompt, as it always did.
             let currentTurn = Array(messages[ChatMessage.lastTurnStart(in: messages)...])
-            let lastCachedPrompt = cached[..<cachedSessionCount].lastIndex(where: {
-                $0.role == .user && $0.startsATurn != false && !$0.id.hasPrefix(ChatMessage.localCorrectionIDPrefix)
-            })
             // The cache's last turn as the gateway has it: from that prompt
             // to the next, when the gateway has moved on to another turn.
             let cachedTurn: [ChatMessage] = {
@@ -1936,9 +1938,9 @@ final class SessionPresentationCache {
     }
 
     /// `bestMatchByScanning`'s answer from the pool's index: the same row,
-    /// looking only at the rows that can score. A running side record (from
-    /// `sideRecordsFrom` on) was made in the turn of the cached history's last
-    /// prompt, so a tool row from before that prompt never takes it by tool
+    /// looking only at the rows that can score. A running row from
+    /// `sideRecordsFrom` on (after the cached history's last prompt, a side
+    /// record folded at a save included) was made in that prompt's turn, so a tool row from before that prompt never takes it by tool
     /// id: a provider that numbers its calls per turn reuses the id (issue
     /// 3913). Its own row id still does, and a row from that turn or a later
     /// one (it finished while Conduit was away) still takes it.
