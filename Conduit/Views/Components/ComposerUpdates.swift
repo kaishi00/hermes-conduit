@@ -147,6 +147,8 @@ final class ComposerUpdates: ObservableObject {
     private(set) var inputs: ComposerInputs
     private var checkPending = false
     private var subscription: AnyCancellable?
+    /// The chat's own changes, where it has some (`ComposerChat.composerChanges`).
+    private var chatSubscription: AnyCancellable?
     /// Observation watches what the last watched read read. It calls once,
     /// so each call is followed by a watched read.
     private var isWatching = false
@@ -157,10 +159,19 @@ final class ComposerUpdates: ObservableObject {
     init(_ appState: AppState, chat: (any ComposerChat)? = nil) {
         self.appState = appState
         self.chat = chat ?? appState
-        inputs = ComposerInputs(appState, chat: chat ?? appState)
+        inputs = ComposerInputs(appState, chat: self.chat)
         // AppState publishes on the main thread; a send from anywhere else
         // hops there first rather than touching this object off it.
         subscription = appState.objectWillChange.sink { [weak self] _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.scheduleCheck() }
+            } else {
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.scheduleCheck() }
+                }
+            }
+        }
+        chatSubscription = self.chat.composerChanges?.sink { [weak self] _ in
             if Thread.isMainThread {
                 MainActor.assumeIsolated { self?.scheduleCheck() }
             } else {

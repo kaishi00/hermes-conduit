@@ -59,8 +59,8 @@ struct V2BesideChatPaneInputs: Equatable {
     @IdentityEquatable var live: BesideChatLive.Chat
     @IdentityEquatable var gatewayResolver: GatewayMediaDataURLResolver
     var canMoveToWindow: Bool
-    /// Whether the box takes a message but for the chat's turn, which the
-    /// box reads from the notice (`keptChatTakesMessages`).
+    /// Whether the chat takes a message (`keptChatTakesMessages`); its
+    /// composer reads the turn from the chat itself (`KeptComposerChat`).
     var takesMessages: Bool
 
     @MainActor
@@ -105,7 +105,8 @@ private struct V2BesideChatPaneContent: View, Equatable {
                 V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver)
                 // Its draft is this chat's: Swap empties the box, including
                 // when another dashboard or profile owns the same session ids.
-                V2KeptChatComposer(live: inputs.live, chat: chat, takesMessages: inputs.takesMessages, appState: appState)
+                // The chat's own composer, writing to this chat (stage 3).
+                ComposerBar(appState: appState, chat: KeptComposerChat(chat, appState: appState))
                     .id(KeptChatComposerIdentity(dashboardID: chat.dashboardID, profile: chat.profile, sessionIDs: chat.sessionIDs))
             }
         }
@@ -240,110 +241,6 @@ private struct V2BesideChatPaneHeader: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(AppLocalization.string("Close Chat Beside", table: .chat))
-    }
-}
-
-/// A plain message box under a kept chat's rows: words only, sent to the
-/// chat's own session, into a running turn by the profile's busy mode, and
-/// Stop while its turn runs and the box is empty (Eric 2026-12-05, stage 1
-/// of the pane's full composer). Attachments, commands and answers to cards
-/// stay with the chat's own column (Swap).
-private struct V2KeptChatComposer: View {
-    /// Moves as its chat's turn starts and ends, which `canSend` reads.
-    @ObservedObject var live: BesideChatLive.Chat
-    let chat: BackgroundChat
-    /// `keptChatTakesMessages`, read by the pane.
-    let takesMessages: Bool
-    /// Held for the send, not observed.
-    let appState: AppState
-    @State private var draft = ""
-    @State private var sending = false
-    @State private var failed = false
-    @State private var stopFailed = false
-
-    private var canSend: Bool {
-        !sending && takesMessages && draft.contains(where: { !$0.isWhitespace })
-    }
-
-    /// The empty box's button stops the running turn, as the composer's does.
-    private var canStop: Bool {
-        !sending && takesMessages && chat.isRunning && !draft.contains(where: { !$0.isWhitespace })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if failed {
-                Text(AppLocalization.string("Couldn't send here. Try again, or open the chat to send from there.", table: .chat))
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-            } else if stopFailed && chat.isRunning {
-                // Gone once the turn ends anyway (`live` moves then).
-                Text(AppLocalization.string("Couldn't stop it. Try again.", table: .chat))
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField(AppLocalization.string("Message"), text: $draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .scaledFont(.body)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    // Kept as typed until the send settles, so a failed
-                    // message comes back whole.
-                    .disabled(sending)
-                Button(action: canStop ? stop : send) {
-                    Group {
-                        if sending {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: canStop ? "stop.fill" : "arrow.up")
-                                .scaledFont(.system(.body, weight: .semibold))
-                        }
-                    }
-                    .frame(width: 36, height: 36)
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(canSend || canStop ? Color.conduitAccent : Color.secondary)
-                .disabled(!canSend && !canStop)
-                .accessibilityLabel(
-                    sending ? AppLocalization.string("Sending…")
-                        : canStop ? AppLocalization.string("Stop") : AppLocalization.string("Send")
-                )
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-    }
-
-    private func stop() {
-        guard canStop else { return }
-        failed = false
-        stopFailed = false
-        Task { @MainActor in
-            // A turn that ended meanwhile needed no stop.
-            let stopped = await appState.stopKeptChatTurn(chat)
-            stopFailed = !stopped && chat.isRunning
-        }
-    }
-
-    private func send() {
-        guard canSend else { return }
-        let words = draft
-        draft = ""
-        failed = false
-        stopFailed = false
-        sending = true
-        Task { @MainActor in
-            let sent = await appState.sendInKeptChat(chat, text: words)
-            sending = false
-            if !sent {
-                failed = true
-                draft = words
-            }
-        }
     }
 }
 
