@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// The chat a composer writes to: what ComposerBar reads of it and asks
@@ -9,6 +10,10 @@ import Foundation
 /// AppState's: for another chat, "active" and "on screen" mean that chat.
 @MainActor
 protocol ComposerChat: AnyObject, Sendable {
+    /// Changes to the chat that neither AppState's publish nor Observation
+    /// brings (a kept chat's turn edges); nil for the chat on screen.
+    var composerChanges: AnyPublisher<Void, Never>? { get }
+
     // Which chat, and its draft.
     var activeProfile: String { get }
     var activeSessionId: String? { get }
@@ -54,6 +59,14 @@ protocol ComposerChat: AnyObject, Sendable {
     func sendWhenConnected(_ text: String, replyReference: ComposerReplyReference?) -> Bool
     @discardableResult
     func cancelCurrent(stopsWorkstream: Bool) async -> Bool
+    /// A send that didn't go: its words go back to its chat's draft.
+    func returnFailedComposerSubmission(
+        _ draft: ComposerDraft,
+        key: ComposerDraftKey,
+        dashboardID: UUID,
+        title: String,
+        stoppedQuietly: Bool
+    )
 
     // What the field suggests and shows.
     var slashCommands: [SlashCommand] { get }
@@ -84,5 +97,8 @@ protocol ComposerChat: AnyObject, Sendable {
     func consumePredictiveComposerRequest(_ id: UUID)
 }
 
-/// The chat on screen: AppState's own members, unchanged.
-extension AppState: ComposerChat {}
+/// The chat on screen: AppState's own members, unchanged. Its changes
+/// come through AppState's publish and Observation.
+extension AppState: ComposerChat {
+    var composerChanges: AnyPublisher<Void, Never>? { nil }
+}

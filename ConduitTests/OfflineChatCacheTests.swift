@@ -4866,6 +4866,104 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(interrupts, ["a", "a"])
     }
 
+    func testAKeptChatsComposerWritesToThatChat() async throws {
+        var steers: [(sessionID: String, text: String)] = []
+        var interrupts: [String] = []
+        var interruptFails = false
+        let (state, _, _) = makeAppState(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                sendPrompt: { _, _, _ in .accepted },
+                steer: { _, sessionID, text in steers.append((sessionID, text)) },
+                interrupt: { _, sessionID in
+                    if interruptFails { throw HermesError.timeout("session.interrupt") }
+                    interrupts.append(sessionID)
+                }
+            )
+        )
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        let composer = KeptComposerChat(kept, appState: state)
+
+        // Its own chat's draft, profile and turn, not the chat on screen's.
+        XCTAssertEqual(composer.activeProfile, kept.profile)
+        XCTAssertEqual(composer.composerDraftKeyOnScreen.sessionID, ComposerBar.composerDraftKey(for: "a", profile: kept.profile, dashboard: kept.dashboardID).sessionID)
+        XCTAssertNotEqual(composer.composerDraftKeyOnScreen, state.composerDraftKeyOnScreen)
+        XCTAssertTrue(composer.composerIsEnabled)
+        XCTAssertTrue(composer.slashCommands.isEmpty, "no slash commands in the pane yet")
+        // Files staged in the chat's own column: no Send that would refuse.
+        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .unavailable)
+        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: false), .send)
+
+        // Mid-turn: the empty field's action stops that chat's turn.
+        state.act(on: kept) { state.setRunning(true) }
+        XCTAssertEqual(composer.composerAction(hasText: false, hasAttachments: false), .stop)
+        // A stop that didn't go says so in the box; one that went says nothing.
+        interruptFails = true
+        let refused = await composer.cancelCurrent(stopsWorkstream: true)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Couldn't stop it. Try again.", table: .chat))
+        interruptFails = false
+        let stopped = await composer.cancelCurrent(stopsWorkstream: true)
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(interrupts, ["a"])
+        XCTAssertNil(composer.composerNotice, "a stop that went clears it")
+        kept.state.composerNotice = "Earlier"
+
+        // A send goes by the choice from Send's menu, into that chat.
+        let sent = await composer.submitComposer(
+            text: "Also this", attachments: [], context: composer.composerSubmissionContext(),
+            onBusy: nil, busyMode: .steer, runsSlashCommands: true
+        )
+        XCTAssertTrue(sent)
+        XCTAssertNil(composer.composerNotice, "a send that went clears the box's notice")
+        XCTAssertEqual(steers.map(\.sessionID), ["a"])
+        XCTAssertEqual(kept.state.messages.last?.content, "Also this")
+        // Attachments wait for the chat's own column for now.
+        let withFile = await composer.submitComposer(
+            text: "File", attachments: [Attachment(id: "f1", name: "screen.png", uri: "file:///tmp/screen.png", mimeType: "image/png", kind: .image)],
+            context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true
+        )
+        XCTAssertFalse(withFile)
+
+        // Requests for its composer are that chat's, each taken once.
+        kept.state.composerFocusRequest = ComposerFocusRequest(sessionID: "a")
+        let focus = try XCTUnwrap(composer.composerFocusRequest)
+        composer.consumeComposerFocusRequest(focus.id)
+        XCTAssertNil(kept.state.composerFocusRequest)
+
+        // A failed send's words come back to its own field while it's kept.
+        let key = composer.composerDraftKeyOnScreen
+        composer.returnFailedComposerSubmission(
+            ComposerDraft(text: "Back", attachments: []), key: key, dashboardID: kept.dashboardID,
+            title: kept.title, stoppedQuietly: false
+        )
+        XCTAssertEqual(kept.state.composerRestoreRequests.last?.draft.text, "Back")
+        XCTAssertFalse(state.composerRestoreRequests.contains { $0.draft.text == "Back" })
+        // ... and its box says so.
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string(
+            "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
+        ))
+        // Until the next edit, as on screen.
+        composer.noteComposerUserEdit()
+        XCTAssertNil(composer.composerNotice)
+
+        // The pane closing before its box took them back: they go to the
+        // chat's draft by the composer on screen, not with the chat.
+        state.act(on: kept) { state.setRunning(false) }
+        state.closeBesideChat()
+        XCTAssertFalse(state.backgroundChats.contains { $0.sessionIDs.contains("a") })
+        XCTAssertTrue(state.composerRestoreRequests.contains { $0.draft.text == "Back" && $0.key == key })
+    }
+
     func testAKeptChatTakesAMessageFromItsBox() async throws {
         let sent = SentPrompts()
         var fails = false

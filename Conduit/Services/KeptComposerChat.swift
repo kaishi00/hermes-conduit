@@ -1,0 +1,228 @@
+import Combine
+import Foundation
+
+/// The chat a composer beside the open one writes to: a kept chat (the
+/// beside pane, a workstream in the Work panel's place, a chat window),
+/// read from its own `ChatState` and sent through the kept chat's send
+/// (AppState+KeptChatSend.swift), so a message mid-turn goes by its busy
+/// mode and Stop stops its own turn (Eric 2026-12-05, the pane's full
+/// composer, stage 3). What the pane doesn't have yet (attachments, slash
+/// commands, the model and context chips, voice) the composer leaves out
+/// for it (`ComposerBar.writesToChatOnScreen`).
+@MainActor
+final class KeptComposerChat: ComposerChat {
+    /// Held weakly: the pane's composer is AppState's, never the reverse.
+    private weak var appState: AppState?
+    let chat: BackgroundChat
+
+    init(_ chat: BackgroundChat, appState: AppState) {
+        self.chat = chat
+        self.appState = appState
+    }
+
+    private var state: ChatState { chat.state }
+
+    /// Its turn starting and ending, which Observation doesn't see.
+    var composerChanges: AnyPublisher<Void, Never>? {
+        chat.state.turnStateValues.map { _ in () }.eraseToAnyPublisher()
+    }
+
+    // MARK: Which chat, and its draft
+
+    var activeProfile: String { chat.profile }
+    var activeSessionId: String? { appState?.keptChatSendTarget(chat) ?? chat.durableSessionID }
+    var activeDashboardID: UUID? { chat.dashboardID }
+    var activeChatScrollSessionIdentity: ChatScrollSessionIdentity { .none }
+    var displayedChatTitle: String { chat.title }
+
+    /// The chat's draft, under its stored id where it has one, so the pane
+    /// and the chat's own column share it.
+    var composerDraftKeyOnScreen: ComposerDraftKey {
+        ComposerBar.composerDraftKey(for: draftSessionID, profile: chat.profile, dashboard: chat.dashboardID)
+    }
+
+    var durableComposerDraftKeyOnScreen: ComposerDraftKey { composerDraftKeyOnScreen }
+
+    private var draftSessionID: String? {
+        if let durable = chat.durableSessionID { return durable }
+        guard let target = activeSessionId else { return nil }
+        return appState?.conversationIdentityIndex.durableID(forRuntime: target, profile: chat.profile) ?? target
+    }
+
+    func composerDraftKeysAreSameChat(_ lhs: ComposerDraftKey, _ rhs: ComposerDraftKey) -> Bool {
+        appState?.composerDraftKeysAreSameChat(lhs, rhs) ?? (lhs == rhs)
+    }
+
+    func composerDraftOwner(for key: ComposerDraftKey) -> String? {
+        appState?.composerDraftOwner(for: key)
+    }
+
+    func composerDraftKey(_ key: ComposerDraftKey, isNotChatOf owner: String) -> Bool {
+        appState?.composerDraftKey(key, isNotChatOf: owner) ?? false
+    }
+
+    // MARK: Its turn and whether the field takes a message
+
+    var turnState: TurnState { state.turnState }
+    var isBusy: Bool { state.turnState.isRunning }
+    var chatIsConnected: Bool { appState?.keptChatTakesMessages(chat) ?? false }
+    /// Its context isn't read here yet: the ring stays with the chat's own column.
+    var chatRuntimeState: RuntimeState { RuntimeState() }
+    var isCompressingActiveSession: Bool { false }
+    var composerIsEnabled: Bool { chatIsConnected && state.turnState.acceptsComposerActions }
+    var composerWaitsForChat: Bool { false }
+    var composerWaitsForResync: Bool { false }
+    var composerTakesText: Bool { composerIsEnabled }
+    var composerSendIsChecking: Bool { false }
+
+    func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction {
+        guard chatIsConnected else { return .unavailable }
+        // Words only for now: a draft holding files staged in the chat's own
+        // column offers no Send here (Stop still, mid-turn), rather than a
+        // Send that refuses.
+        return state.turnState.composerAction(
+            hasText: hasText && !hasAttachments,
+            hasAttachments: false,
+            busyInputMode: appState?.keptChatBusyInputMode(chat) ?? .queue
+        )
+    }
+
+    var composerPlaceholder: String { AppLocalization.string("Message") }
+    var composerShortPlaceholder: String { AppLocalization.string("Message") }
+    var composerNotice: String? { state.composerNotice }
+    var composerNoticeSystemImage: String { state.composerNoticeSystemImage }
+    func dismissComposerNotice() { state.composerNotice = nil }
+
+    // MARK: Sending and stopping
+
+    func composerSubmissionContext() -> ComposerSubmissionContext {
+        ComposerSubmissionContext(
+            profile: chat.profile,
+            sessionID: activeSessionId,
+            durableSessionID: chat.durableSessionID,
+            clientIdentity: nil,
+            clientEpoch: Self.epoch,
+            viewportTransitionGeneration: 0
+        )
+    }
+
+    /// One epoch for every kept chat's submissions: only the chat's own
+    /// send checks them.
+    private static let epoch = UUID()
+
+    /// Its words come back to its own field; the kept send says nothing
+    /// when the pane went (the words go to the chat's draft then).
+    func composerSubmissionStoppedQuietly(_ context: ComposerSubmissionContext) -> Bool {
+        !(appState?.isKeptChat(chat) ?? false)
+    }
+
+    /// Words only: the pane's composer leaves attachments and slash
+    /// commands out for now. Mid-turn by the busy mode, as the kept send
+    /// goes; `busyMode` the choice from Send's menu, when one was made.
+    func submitComposer(
+        text: String,
+        attachments: [Attachment],
+        context: ComposerSubmissionContext?,
+        onBusy: (() -> Void)?,
+        busyMode: BusyInputMode?,
+        runsSlashCommands: Bool
+    ) async -> Bool {
+        guard attachments.isEmpty, let appState else { return false }
+        let sent = await appState.sendInKeptChat(chat, text: text, busyMode: busyMode, returnsWordsIfItsPaneWent: false)
+        // Until the next edit or send, as on screen.
+        if sent { state.composerNotice = nil }
+        return sent
+    }
+
+    /// A kept chat takes a message only while connected: nothing waits.
+    func sendWhenConnected(_ text: String, replyReference: ComposerReplyReference?) -> Bool { false }
+
+    /// A stop that didn't go says so in the box: the pane shows no error
+    /// line of its own.
+    func cancelCurrent(stopsWorkstream: Bool) async -> Bool {
+        // A turn that ended before the stop went needed none, as on screen.
+        let stopped = await (appState?.stopKeptChatTurn(chat) ?? false) || !chat.isRunning
+        state.composerNotice = stopped ? nil : AppLocalization.string("Couldn't stop it. Try again.", table: .chat)
+        return stopped
+    }
+
+    /// Back in its own field while the pane stands; to the chat's draft,
+    /// by AppState, once it went.
+    func returnFailedComposerSubmission(
+        _ draft: ComposerDraft,
+        key: ComposerDraftKey,
+        dashboardID: UUID,
+        title: String,
+        stoppedQuietly: Bool
+    ) {
+        guard let appState, !appState.isKeptChat(chat) else {
+            state.composerRestoreRequests.append(ComposerRestoreRequest(
+                dashboardID: dashboardID, key: key, draft: draft, focuses: false, pending: nil
+            ))
+            state.composerNotice = AppLocalization.string(
+                "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
+            )
+            return
+        }
+        appState.returnFailedComposerSubmission(
+            draft, key: key, dashboardID: dashboardID, title: title, stoppedQuietly: stoppedQuietly
+        )
+    }
+
+    // MARK: What the field suggests and shows
+
+    var slashCommands: [SlashCommand] { [] }
+    var slashSubcommands: [String: [String]] { [:] }
+    var composerMentionCandidates: [MentionAutocomplete.Candidate] { [] }
+    var planAlertOnScreen: PlanAlertShown? { nil }
+    func refreshContextUsage() async -> ContextBreakdown? { nil }
+    /// Typing clears the box's notice, as on screen.
+    func noteComposerUserEdit() {
+        if state.composerNotice != nil { state.composerNotice = nil }
+    }
+    func predictiveDraftChanged(_ text: String) {}
+
+    // MARK: Requests for the composer, from the chat's own state
+
+    var composerPrefillToken: UUID { state.composerPrefillToken }
+    var composerPrefillText: String { state.composerPrefillText }
+    var composerPrefillDraftKey: ComposerDraftKey? { state.composerPrefillDraftKey }
+
+    func consumeComposerPrefill(_ token: UUID) {
+        guard state.composerPrefillToken == token else { return }
+        state.composerPrefillDraftKey = nil
+    }
+
+    var composerQuoteRequest: ComposerQuoteRequest? { state.composerQuoteRequest }
+    func consumeComposerQuoteRequest(_ id: UUID) {
+        if state.composerQuoteRequest?.id == id { state.composerQuoteRequest = nil }
+    }
+
+    var composerDropRequest: AttachmentDropRequest? { state.composerDropRequest }
+    func consumeComposerDropRequest(_ id: UUID) -> Bool {
+        guard state.composerDropRequest?.id == id else { return false }
+        state.composerDropRequest = nil
+        // No attachments in the pane yet: a drop isn't staged here.
+        return false
+    }
+
+    var composerFocusRequest: ComposerFocusRequest? { state.composerFocusRequest }
+    func consumeComposerFocusRequest(_ id: UUID) {
+        if state.composerFocusRequest?.id == id { state.composerFocusRequest = nil }
+    }
+
+    var composerDictationRequest: ComposerDictationRequest? { state.composerDictationRequest }
+    func consumeComposerDictationRequest(_ id: UUID) {
+        if state.composerDictationRequest?.id == id { state.composerDictationRequest = nil }
+    }
+
+    var composerRestoreRequests: [ComposerRestoreRequest] { state.composerRestoreRequests }
+    func consumeComposerRestoreRequest(_ id: UUID) {
+        state.composerRestoreRequests.removeAll { $0.id == id }
+    }
+
+    var predictiveComposerRequest: PredictiveComposerRequest? { state.predictiveComposerRequest }
+    func consumePredictiveComposerRequest(_ id: UUID) {
+        if state.predictiveComposerRequest?.id == id { state.predictiveComposerRequest = nil }
+    }
+}
