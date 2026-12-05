@@ -4102,7 +4102,7 @@ the Sessions bar's selected pill, concentric with its picture (see Chats top
 bar and search) · the shape's one-time tip under the Chats bar
 (AvatarShapeTip) · the Avatar shape caption and Settings search
 
-**Desktop app:** has it: starter faces (`desktop/src/renderer/src/components/StarterFaceArt.tsx`, `desktop/src/renderer/src/state/starterFaces.ts`); Appearance > Avatar shape sets `--face-radius` (desktop#1298, `desktop/src/renderer/src/state/appearance.ts` applyFaceShape); the squircle faces that read it come with desktop#1258; no shape tip.
+**Desktop app:** has it: starter faces (`desktop/src/renderer/src/components/StarterFaceArt.tsx`, `desktop/src/renderer/src/state/starterFaces.ts`); squircle faces through `--face-radius` (XRGC-Digital's desktop#1258, carried in desktop#1298) and Appearance > Avatar shape setting it (desktop#1298, `desktop/src/renderer/src/state/appearance.ts` applyFaceShape); no shape tip.
 
 **Code**
 - `Conduit/Services/StarterFaces.swift` (StarterFace, StarterFaces.set, face(_:), assign, nextFree, storedFace, image(_:color:); StarterFaceView; BotFaceDirectory)
