@@ -77,9 +77,12 @@ final class KeptComposerChat: ComposerChat {
 
     func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction {
         guard chatIsConnected else { return .unavailable }
+        // Words only for now: a draft holding files staged in the chat's own
+        // column offers no Send here (Stop still, mid-turn), rather than a
+        // Send that refuses.
         return state.turnState.composerAction(
-            hasText: hasText,
-            hasAttachments: hasAttachments,
+            hasText: hasText && !hasAttachments,
+            hasAttachments: false,
             busyInputMode: appState?.keptChatBusyInputMode(chat) ?? .queue
         )
     }

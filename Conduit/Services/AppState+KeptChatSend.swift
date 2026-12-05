@@ -117,6 +117,9 @@ extension AppState {
     /// `busyMode`, a choice from Send's menu, goes ahead of the chat's
     /// own mid-turn. The pane's composer puts failed words back itself, so
     /// it asks for no return to the draft (`returnsWordsIfItsPaneWent`).
+    /// `returnsWordsIfItsPaneWent`: the pane's composer (KeptComposerChat)
+    /// passes false and puts failed words back itself; true is the old
+    /// box's path, kept for callers without a composer and its tests.
     @discardableResult
     func sendInKeptChat(
         _ chat: BackgroundChat,

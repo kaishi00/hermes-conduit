@@ -4895,6 +4895,9 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNotEqual(composer.composerDraftKeyOnScreen, state.composerDraftKeyOnScreen)
         XCTAssertTrue(composer.composerIsEnabled)
         XCTAssertTrue(composer.slashCommands.isEmpty, "no slash commands in the pane yet")
+        // Files staged in the chat's own column: no Send that would refuse.
+        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .unavailable)
+        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: false), .send)
 
         // Mid-turn: the empty field's action stops that chat's turn.
         state.act(on: kept) { state.setRunning(true) }
