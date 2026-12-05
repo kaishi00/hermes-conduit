@@ -2198,43 +2198,60 @@ struct V2ChatsView: View {
     private func categoryHeader(_ name: String, count: Int, rows: Int, shown: [String]) -> some View {
         let collapsed = isCategoryCollapsed(name)
         let index = shown.firstIndex { BotCategories.same($0, name) } ?? 0
-        return Button {
-            toggleCategory(name, rows: rows)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "folder")
-                    .scaledFont(.caption.weight(.semibold))
-                    .conduitFixedGlyph()
-                Text(verbatim: name)
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .scaledFont(.caption2.weight(.bold))
-                    .conduitFixedGlyph()
-                    .rotationEffect(.degrees(collapsed ? 0 : 90))
-                Spacer(minLength: 6)
-                if collapsed {
-                    Text(count, format: .number)
-                        .monospacedDigit()
+        return HStack(spacing: 4) {
+            Button {
+                toggleCategory(name, rows: rows)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder")
+                        .scaledFont(.caption.weight(.semibold))
+                        .conduitFixedGlyph()
+                    Text(verbatim: name)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .scaledFont(.caption2.weight(.bold))
+                        .conduitFixedGlyph()
+                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    Spacer(minLength: 6)
+                    if collapsed {
+                        Text(count, format: .number)
+                            .monospacedDigit()
+                    }
                 }
+                .padding(.leading, 16)
+                .padding(.trailing, 4)
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .scaledFont(.footnote.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .textCase(nil)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 2)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: name))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityValue(collapsed
+                ? Text(AppLocalization.string("Collapsed")) + Text(verbatim: ", ") + Text(count, format: .number)
+                : Text(AppLocalization.string("Expanded")))
+            .accessibilityActions { categoryMenu(name, index: index, shown: shown) }
+
+            Menu {
+                categoryMenu(name, index: index, shown: shown)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .scaledFont(.footnote.weight(.semibold))
+                    .conduitFixedGlyph()
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 4)
+            .accessibilityLabel(Text(verbatim: name) + Text(verbatim: ", ") + Text(AppLocalization.string("More")))
+            .accessibilityIdentifier("chats.category.more.\(BotCategories.key(name))")
         }
-        .buttonStyle(.plain)
+        .scaledFont(.footnote.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .textCase(nil)
         .listRowInsets(EdgeInsets())
         .contextMenu { categoryMenu(name, index: index, shown: shown) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: name))
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityValue(collapsed
-            ? Text(AppLocalization.string("Collapsed")) + Text(verbatim: ", ") + Text(count, format: .number)
-            : Text(AppLocalization.string("Expanded")))
-        .accessibilityActions { categoryMenu(name, index: index, shown: shown) }
     }
 
     @ViewBuilder

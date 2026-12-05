@@ -1658,6 +1658,10 @@ struct ChatCategoryMenu: View {
                 Haptics.selection()
                 // Next turn, as Rename: the prompt waits for the menu to close.
                 DispatchQueue.main.async { appState.chatCategoryPrompt = .new(session) }
+            },
+            onManage: {
+                Haptics.selection()
+                DispatchQueue.main.async { appState.chatCategoryPrompt = .manage }
             }
         )
     }

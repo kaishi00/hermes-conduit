@@ -48,43 +48,73 @@ struct BotCategoryHeading: View {
         }
     }
 
+    private var hasMenu: Bool {
+        onRename != nil || onMoveEarlier != nil || onMoveLater != nil || onDelete != nil
+    }
+
     var body: some View {
         let waiting = folded ? waiting : 0
-        Button(action: onToggle) {
-            HStack(spacing: 6) {
-                Image(systemName: folded ? "chevron.right" : "chevron.down")
-                    .scaledFont(.caption.weight(.semibold))
-                    .frame(width: 12)
-                    .accessibilityHidden(true)
-                Text(verbatim: title)
-                    .lineLimit(1)
-                Text(verbatim: String(section.items.count + roomCount))
-                    .foregroundStyle(.tertiary)
-                Spacer(minLength: 8)
-                if folded {
-                    faces
-                    if waiting > 0 {
-                        Text(verbatim: String(waiting))
-                            .scaledFont(.caption2.weight(.bold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 6)
-                            .frame(minWidth: 20, minHeight: 20)
-                            .background(Capsule().fill(Color.orange))
+        HStack(spacing: 4) {
+            Button(action: onToggle) {
+                HStack(spacing: 6) {
+                    Image(systemName: folded ? "chevron.right" : "chevron.down")
+                        .scaledFont(.caption.weight(.semibold))
+                        .frame(width: 12)
+                        .accessibilityHidden(true)
+                    Text(verbatim: title)
+                        .lineLimit(1)
+                    Text(verbatim: String(section.items.count + roomCount))
+                        .foregroundStyle(.tertiary)
+                    Spacer(minLength: 8)
+                    if folded {
+                        faces
+                        if waiting > 0 {
+                            Text(verbatim: String(waiting))
+                                .scaledFont(.caption2.weight(.bold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 6)
+                                .frame(minWidth: 20, minHeight: 20)
+                                .background(Capsule().fill(Color.orange))
+                        }
                     }
                 }
+                .padding(.vertical, 8)
+                .padding(.leading, 6)
+                .padding(.trailing, hasMenu ? 2 : 6)
+                .contentShape(Rectangle())
             }
-            .scaledFont(.footnote.weight(.semibold))
-            .textCase(.uppercase)
-            .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
-            .padding(.vertical, 8)
-            .padding(.horizontal, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isTargeted ? Color.accentColor.opacity(0.14) : .clear)
-            )
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(verbatim: title))
+            .accessibilityValue(Text(verbatim: [
+                folded ? AppLocalization.string("Collapsed") : AppLocalization.string("Expanded"),
+                waiting > 0 ? AppLocalization.string("Needs you") : "",
+            ].filter { !$0.isEmpty }.joined(separator: ", ")))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityActions { menu }
+
+            if hasMenu {
+                Menu {
+                    menu
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .scaledFont(.footnote.weight(.semibold))
+                        .conduitFixedGlyph()
+                        .frame(minWidth: 36, minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: title) + Text(verbatim: ", ") + Text(AppLocalization.string("More")))
+                .accessibilityIdentifier("bots.category.more.\(section.id)")
+            }
         }
-        .buttonStyle(.plain)
+        .scaledFont(.footnote.weight(.semibold))
+        .textCase(.uppercase)
+        .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isTargeted ? Color.accentColor.opacity(0.14) : .clear)
+        )
         .contextMenu { menu }
         .onDrop(of: [UTType.text], delegate: CategoryHeadingDrop(
             bot: LiftedBotDrop(
@@ -99,14 +129,6 @@ struct BotCategoryHeading: View {
             exited: { isTargeted = false },
             room: onDropRoom
         ))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: title))
-        .accessibilityValue(Text(verbatim: [
-            folded ? AppLocalization.string("Collapsed") : AppLocalization.string("Expanded"),
-            waiting > 0 ? AppLocalization.string("Needs you") : "",
-        ].filter { !$0.isEmpty }.joined(separator: ", ")))
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityActions { menu }
     }
 
     /// Up to four of its bots' faces, small, overlapping.
@@ -201,13 +223,15 @@ struct CategoryHeadingDrop: DropDelegate {
     }
 }
 
-/// A bot's Category submenu: the categories on Bots Home, New Category…
-/// and, for a filed bot, Remove from Category.
+/// A bot's or chat's Category submenu: the categories, New Category…,
+/// Remove from Category for a filed item, and Manage Categories… when any
+/// category exists (issue 3939).
 struct BotCategoryMenu: View {
     let current: String?
     let names: [String]
     let onFile: (String?) -> Void
     let onNew: () -> Void
+    var onManage: (() -> Void)? = nil
 
     var body: some View {
         Menu {
@@ -232,9 +256,155 @@ struct BotCategoryMenu: View {
                     Label(AppLocalization.string("Remove from Category"), systemImage: "folder.badge.minus")
                 }
             }
+            if let onManage, !names.isEmpty {
+                Divider()
+                Button(action: onManage) {
+                    Label(AppLocalization.string("Manage Categories…"), systemImage: "folder.badge.gearshape")
+                }
+            }
         } label: {
             Label(AppLocalization.string("Category"), systemImage: "folder")
         }
+    }
+}
+
+/// Rename and delete categories in one sheet, reached from Category ›
+/// Manage Categories… (issue 3939): covers categories with no visible
+/// heading in the list too (pinned-only chats, archived chats, another
+/// profile, or while grouped by profile).
+struct ManageCategoriesSheet: View {
+    let names: [String]
+    let deleteMessage: String
+    let onRename: (String, String) async -> String?
+    let onDelete: (String) async -> String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var renaming: String?
+    @State private var draft = ""
+    @State private var deleting: String?
+    @State private var busy = false
+    @State private var errorNotice: String?
+
+    var body: some View {
+        NavigationStack {
+            ConduitList {
+                if let errorNotice {
+                    Section {
+                        Text(errorNotice)
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+                if names.isEmpty {
+                    Section {
+                        Text(AppLocalization.string("No categories yet."))
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section {
+                        ForEach(names, id: \.self) { name in
+                            HStack(spacing: 12) {
+                                Image(systemName: "folder")
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                                Text(verbatim: name)
+                                    .scaledFont(.body)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                Button {
+                                    draft = name
+                                    renaming = name
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .frame(minWidth: 36, minHeight: 36)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(busy)
+                                .accessibilityLabel(Text(AppLocalization.string("Rename")) + Text(verbatim: " \(name)"))
+                                Button(role: .destructive) {
+                                    deleting = name
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .frame(minWidth: 36, minHeight: 36)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(busy)
+                                .accessibilityLabel(Text(AppLocalization.string("Delete")) + Text(verbatim: " \(name)"))
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    deleting = name
+                                } label: {
+                                    Label(AppLocalization.string("Delete"), systemImage: "trash")
+                                }
+                                .disabled(busy)
+                                Button {
+                                    draft = name
+                                    renaming = name
+                                } label: {
+                                    Label(AppLocalization.string("Rename"), systemImage: "pencil")
+                                }
+                                .tint(.accentColor)
+                                .disabled(busy)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(AppLocalization.string("Manage Categories"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppLocalization.string("Done")) { dismiss() }
+                        .disabled(busy)
+                }
+            }
+            .alert(
+                AppLocalization.string("Rename Category"),
+                isPresented: Binding(
+                    get: { renaming != nil },
+                    set: { if !$0 { renaming = nil } }
+                ),
+                presenting: renaming
+            ) { old in
+                TextField(AppLocalization.string("Category name"), text: $draft)
+                Button(AppLocalization.string("Cancel"), role: .cancel) {}
+                Button(AppLocalization.string("Save")) {
+                    let to = draft
+                    renaming = nil
+                    Task {
+                        busy = true
+                        errorNotice = await onRename(old, to)
+                        busy = false
+                    }
+                }
+                .disabled(BotCategories.clean(draft) == nil)
+            }
+            .confirmationDialog(
+                deleting.map { AppLocalization.string("Delete \($0)?") } ?? "",
+                isPresented: Binding(
+                    get: { deleting != nil },
+                    set: { if !$0 { deleting = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: deleting
+            ) { name in
+                Button(AppLocalization.string("Delete Category"), role: .destructive) {
+                    deleting = nil
+                    Haptics.warning()
+                    Task {
+                        busy = true
+                        errorNotice = await onDelete(name)
+                        busy = false
+                    }
+                }
+                Button(AppLocalization.string("Cancel"), role: .cancel) {}
+            } message: { _ in
+                Text(verbatim: deleteMessage)
+            }
+        }
+        .interactiveDismissDisabled(busy)
     }
 }
 
