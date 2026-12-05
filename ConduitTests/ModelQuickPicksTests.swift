@@ -83,23 +83,23 @@ final class ModelQuickPicksTests: XCTestCase {
     /// finger past either end stays on the end level.
     func testReasoningBarsPickTheColumnUnderTheFinger() {
         let width: CGFloat = 320
-        XCTAssertEqual(ReasoningEffortBars.level(atX: 0, width: width), .off)
-        XCTAssertEqual(ReasoningEffortBars.level(atX: 39.9, width: width), .off)
-        XCTAssertEqual(ReasoningEffortBars.level(atX: 40, width: width), .minimal)
-        XCTAssertEqual(ReasoningEffortBars.level(atX: 150, width: width), .medium)
-        XCTAssertEqual(ReasoningEffortBars.level(atX: 319, width: width), .ultra)
-        XCTAssertEqual(ReasoningEffortBars.level(atX: -30, width: width), .off)
-        XCTAssertEqual(ReasoningEffortBars.level(atX: 500, width: width), .ultra)
-        XCTAssertEqual(ReasoningEffortBars.level(atX: 10, width: 0), .off)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: 0, width: width), .off)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: 39.9, width: width), .off)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: 40, width: width), .minimal)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: 150, width: width), .medium)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: 319, width: width), .ultra)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: -30, width: width), .off)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: 500, width: width), .ultra)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: 10, width: 0), .off)
     }
 
     /// VoiceOver's swipes step one level and stop at the ends; a level
     /// Conduit doesn't list steps from Medium.
     func testReasoningBarsStepForVoiceOver() {
-        XCTAssertEqual(ReasoningEffortBars.level(stepping: .medium, by: 1), .high)
-        XCTAssertEqual(ReasoningEffortBars.level(stepping: .off, by: -1), .off)
-        XCTAssertEqual(ReasoningEffortBars.level(stepping: .ultra, by: 1), .ultra)
-        XCTAssertEqual(ReasoningEffortBars.level(stepping: nil, by: 1), .high)
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .medium, by: 1), .high)
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .off, by: -1), .off)
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .ultra, by: 1), .ultra)
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: nil, by: 1), .high)
     }
 
     /// A setting whose reasoning has fewer levels (a helper's slot, no
@@ -107,10 +107,10 @@ final class ModelQuickPicksTests: XCTestCase {
     func testReasoningBarsTakeASettingsOwnLevels() {
         let levels = VoiceJobModelSettingsSection.chooserLevels
         XCTAssertFalse(levels.contains(.ultra))
-        XCTAssertEqual(ReasoningEffortBars.level(atX: 319, width: 320, levels: levels), .max)
-        XCTAssertEqual(ReasoningEffortBars.level(stepping: .max, by: 1, levels: levels), .max)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: 319, width: 320, levels: levels), .max)
+        XCTAssertEqual(ReasoningEffortSteps.level(stepping: .max, by: 1, levels: levels), .max)
         let delegate = ReasoningEffortLevel.allCases.filter { $0 != .off }
-        XCTAssertEqual(ReasoningEffortBars.level(atX: 0, width: 320, levels: delegate), .minimal)
+        XCTAssertEqual(ReasoningEffortSteps.level(atX: 0, width: 320, levels: delegate), .minimal)
     }
 
     /// Models hidden with Edit leave the lists of every Model page, and a

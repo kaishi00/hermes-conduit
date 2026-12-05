@@ -288,7 +288,7 @@ struct ModelChooserPage: View {
                 .accessibilityElement(children: .combine)
             }
             if let reasoning {
-                ReasoningEffortBars(
+                ReasoningEffortSteps(
                     effort: reasoning.effort,
                     disabled: reasoning.disabled,
                     levels: reasoning.levels,
@@ -348,15 +348,32 @@ struct ModelChooserPage: View {
             excluding: ModelPickerSelection(model: pick?.model ?? "", provider: pick?.provider ?? "")
         )
         if !pinned.isEmpty || !recent.isEmpty {
-            ConduitSettingsSection(title: AppLocalization.string("Quick picks", table: .settings), symbol: "pin", tint: .conduitAccent) {
-                ForEach(pinned) { match in
-                    matchRow(match, note: nil)
-                }
-                ForEach(recent) { match in
-                    matchRow(match, note: nil)
+            ModelQuickPickGrid {
+                ForEach(pinned + recent) { match in
+                    quickPickTile(match)
                 }
             }
         }
+    }
+
+    /// A quick pick as a tile, as the Model sheet draws them.
+    private func quickPickTile(_ match: ModelSearchMatch) -> some View {
+        ModelQuickPickTile(
+            title: match.model.label ?? match.model.id,
+            provider: match.provider,
+            isSelected: picked(match.provider, match.model),
+            isPinned: appState.modelQuickPicks.isPinned(model: match.model.id, provider: match.provider),
+            pickDisabled: !catalog.answered || disabled,
+            onPick: {
+                Haptics.selection()
+                onPick(match.provider, match.model)
+                if reasoning == nil { dismiss() }
+            },
+            onTogglePin: {
+                Haptics.selection()
+                appState.updateModelQuickPicks { $0.togglePin(model: match.model.id, provider: match.provider) }
+            }
+        )
     }
 
     @ViewBuilder

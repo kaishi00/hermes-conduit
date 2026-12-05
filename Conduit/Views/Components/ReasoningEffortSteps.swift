@@ -1,17 +1,19 @@
 //
-//  ReasoningEffortBars.swift
+//  ReasoningEffortSteps.swift
 //  Conduit
 //
-//  The model sheet's reasoning control: one bar per level, rising from Off
-//  to Ultra (Eric, 2026-11-08). A finger slides across the strip and the
-//  level follows the column it's in, with a selection tick each time it
-//  crosses into another bar; the level is sent once, when the finger lifts.
-//  A tap picks a bar too. A drag that starts up or down scrolls the sheet.
+//  The model sheet's reasoning control: a row of named steps, Off to Ultra,
+//  the level picked in the accent colour and named with its place above the
+//  row (layout B of desktop issue 1158, Eric 2026-12-05, replacing the
+//  rising bars of 2026-11-08). A tap picks a step. A finger slides along the
+//  row and the level follows the step it's over, with a selection tick each
+//  time it crosses into another; the level is sent once, when the finger
+//  lifts. A drag that starts up or down scrolls the sheet.
 //
 
 import SwiftUI
 
-struct ReasoningEffortBars: View {
+struct ReasoningEffortSteps: View {
     /// The runtime's effort word ("none" when off).
     let effort: String
     let disabled: Bool
@@ -19,22 +21,20 @@ struct ReasoningEffortBars: View {
     /// levels for (a helper's slot has no Ultra) shows only those.
     var levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases
     /// What an empty `effort` means where it isn't Off: a setting that
-    /// follows another one's reasoning ("Same as chats"). No bar is lit.
+    /// follows another one's reasoning ("Same as chats"). No step is lit.
     var unsetTitle: String? = nil
     /// The level the finger lifted on, or VoiceOver stepped to.
     let onCommit: (ReasoningEffortLevel) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
     /// The level under the finger while it slides.
     @State private var dragLevel: ReasoningEffortLevel?
     /// This drag started up or down: it's the sheet's scroll, not a slide.
     @State private var dragIsScroll = false
+    @ScaledMetric(relativeTo: .footnote) private var rowHeight: CGFloat = 34
 
-    static let stripHeight: CGFloat = 50
-
-    /// The level whose column holds `x` across a strip `width` wide: each
-    /// level owns an equal column, the full strip high, and a finger past
-    /// either end stays on the end level.
+    /// The level whose step holds `x` across a row `width` wide: each level
+    /// owns an equal step, and a finger past either end stays on the end
+    /// level.
     static func level(atX x: CGFloat, width: CGFloat, levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases) -> ReasoningEffortLevel {
         guard width > 0 else { return levels[0] }
         let index = Int((x / width * CGFloat(levels.count)).rounded(.down))
@@ -57,39 +57,45 @@ struct ReasoningEffortBars: View {
         dragLevel ?? (isUnset ? nil : ReasoningEffortLevel(runtimeEffort: effort))
     }
 
+    /// The level and its place ("High · step 5 of 8"), what an unset
+    /// setting follows, or a gateway word Conduit doesn't list.
     private var shownTitle: String {
-        if let dragLevel { return dragLevel.title }
+        if let level = shownLevel, let index = levels.firstIndex(of: level) {
+            return AppLocalization.string("\(level.title) · step \(String(index + 1)) of \(String(levels.count))", table: .settings)
+        }
+        if isUnset, let unsetTitle { return unsetTitle }
+        return ReasoningEffortLevel.displayTitle(for: effort)
+    }
+
+    /// What VoiceOver reads: the level's name alone.
+    private var spokenTitle: String {
+        if let shownLevel { return shownLevel.title }
         if isUnset, let unsetTitle { return unsetTitle }
         return ReasoningEffortLevel.displayTitle(for: effort)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "brain.head.profile")
-                    .foregroundStyle(Color.conduitAura)
-                    .accessibilityHidden(true)
                 Text(AppLocalization.string("Reasoning"))
-                    .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 Text(verbatim: shownTitle)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.conduitAccent)
                     .contentTransition(.numericText())
             }
             .scaledFont(.subheadline)
+            .foregroundStyle(.secondary)
 
             GeometryReader { proxy in
-                HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(Array(levels.enumerated()), id: \.element) { index, level in
-                        bar(index: index, level: level, columnWidth: proxy.size.width / CGFloat(levels.count))
+                HStack(spacing: 2) {
+                    ForEach(levels) { level in
+                        step(level)
                     }
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
-                // Every column is the strip's full height, gaps included,
-                // so a finger anywhere in it counts.
+                .padding(3)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .contentShape(Rectangle())
-                // A tap picks the bar's column at once.
+                // A tap picks its step at once.
                 .onTapGesture(coordinateSpace: .local) { location in
                     guard !disabled else { return }
                     Haptics.selection()
@@ -120,22 +126,13 @@ struct ReasoningEffortBars: View {
                         }
                 )
             }
-            .frame(height: Self.stripHeight)
+            .frame(height: rowHeight)
             .animation(ConduitMotion.response, value: shownLevel)
-
-            HStack {
-                Text((levels.first ?? .off).title)
-                Spacer()
-                Text((levels.last ?? .ultra).title)
-            }
-            .scaledFont(.caption)
-            .foregroundStyle(.secondary)
-            .accessibilityHidden(true)
         }
         .opacity(disabled && dragLevel == nil ? 0.6 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(AppLocalization.string("Reasoning")))
-        .accessibilityValue(Text(verbatim: shownTitle))
+        .accessibilityValue(Text(verbatim: spokenTitle))
         .accessibilityAdjustableAction { direction in
             guard !disabled else { return }
             switch direction {
@@ -148,21 +145,21 @@ struct ReasoningEffortBars: View {
             @unknown default: break
             }
         }
-        .accessibilityIdentifier("modelPicker.reasoningBars")
+        .accessibilityIdentifier("modelPicker.reasoningSteps")
     }
 
-    private func bar(index: Int, level: ReasoningEffortLevel, columnWidth: CGFloat) -> some View {
-        let shown = shownLevel.flatMap { levels.firstIndex(of: $0) }
-        let fill: Color = {
-            guard let shown else { return Color.primary.opacity(0.14) }
-            if index == shown { return .conduitAccent }
-            if index < shown { return Color.conduitAccent.opacity(colorScheme == .dark ? 0.5 : 0.4) }
-            return Color.primary.opacity(0.14)
-        }()
-        let rise = CGFloat(index) / CGFloat(max(levels.count - 1, 1))
-        return RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(fill)
-            .frame(width: min(24, columnWidth * 0.6), height: 10 + rise * (Self.stripHeight - 14))
-            .frame(width: columnWidth, height: Self.stripHeight, alignment: .bottom)
+    private func step(_ level: ReasoningEffortLevel) -> some View {
+        let on = level == shownLevel
+        return Text(verbatim: level.shortTitle)
+            .scaledFont(on ? .footnote.weight(.semibold) : .footnote)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .foregroundStyle(on ? Color.black.opacity(0.85) : Color.primary.opacity(0.75))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if on {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.conduitAccent)
+                }
+            }
     }
 }

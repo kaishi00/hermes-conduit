@@ -60,6 +60,17 @@ enum ReasoningEffortLevel: String, CaseIterable, Identifiable {
         case .ultra: return AppLocalization.string("Ultra", table: .settings)
         }
     }
+
+    /// The level's name on the reasoning's row of steps, where the long
+    /// names don't fit (desktop issue 1158, layout B).
+    var shortTitle: String {
+        switch self {
+        case .minimal: return AppLocalization.string("Min", table: .settings)
+        case .medium: return AppLocalization.string("Med", table: .settings)
+        case .xhigh: return AppLocalization.string("XHigh", table: .settings)
+        default: return title
+        }
+    }
 }
 
 /// The session's speed as Hermes' `/fast` words: normal, Fast (OpenAI
@@ -730,7 +741,7 @@ struct ModelPickerView: View {
 
             Divider().overlay(rowStroke).padding(.leading, 16)
 
-            ReasoningEffortBars(
+            ReasoningEffortSteps(
                 effort: reasoningEffort,
                 // One write at a time: a model switch may change the
                 // level under it.
@@ -764,20 +775,15 @@ struct ModelPickerView: View {
                 catalogStateRows
             }
         } else if !pinned.isEmpty || !recent.isEmpty {
-            ModelPickerSection(title: AppLocalization.string("Quick picks", table: .settings), symbol: "pin", tint: .conduitAccent, flush: true) {
-                if !pinned.isEmpty {
-                    quickPicksHeader(AppLocalization.string("Pinned"))
-                    quickPickRows(pinned, picks: picks)
-                }
-                if !recent.isEmpty {
-                    if !pinned.isEmpty {
-                        Divider().overlay(rowStroke).padding(.leading, 16).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 10) {
+                ModelQuickPickGrid {
+                    ForEach(pinned + recent) { row in
+                        quickPickTile(row, picks: picks)
                     }
-                    quickPicksHeader(AppLocalization.string("Recent"))
-                    quickPickRows(recent, picks: picks)
                 }
                 if catalog.keptRowsFailed {
                     catalogFailedRow
+                        .settingsCard()
                 }
             }
         } else if catalog.keptRowsFailed {
@@ -789,45 +795,18 @@ struct ModelPickerView: View {
         }
     }
 
-    private func quickPicksHeader(_ title: String) -> some View {
-        Text(verbatim: title)
-            .scaledFont(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 2)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder
-    private func quickPickRows(_ rows: [ModelSearchMatch], picks: ModelQuickPicks) -> some View {
-        ForEach(rows) { row in
-            HStack(spacing: 0) {
-                modelRow(row.model, provider: row.provider, showsProvider: true)
-                pinButton(row.model, provider: row.provider, picks: picks)
-            }
-        }
-    }
-
-    /// Pins a model to Quick picks, or unpins it.
-    private func pinButton(_ model: ModelInfo, provider: ProviderInfo, picks: ModelQuickPicks) -> some View {
-        let pinned = picks.isPinned(model: model.id, provider: provider)
-        // Several providers serve one model, so VoiceOver names both.
-        let name = "\(model.id), \(provider.title)"
-        return Button {
-            togglePin(model, provider: provider)
-        } label: {
-            Image(systemName: pinned ? "pin.fill" : "pin")
-                .scaledFont(.subheadline)
-                .foregroundStyle(pinned ? Color.conduitAccent : Color.secondary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.trailing, 4)
-        .accessibilityLabel(Text(verbatim: pinned
-            ? AppLocalization.string("Unpin \(name)", table: .settings)
-            : AppLocalization.string("Pin \(name)", table: .settings)))
+    private func quickPickTile(_ row: ModelSearchMatch, picks: ModelQuickPicks) -> some View {
+        let model = row.model, provider = row.provider
+        return ModelQuickPickTile(
+            title: model.id,
+            provider: provider,
+            isSelected: selectedModel == model.id && provider.matches(selectedProvider),
+            isSwitching: switchingRow.map { $0.model == model.id && provider.matches($0.provider) } ?? false,
+            isPinned: picks.isPinned(model: model.id, provider: provider),
+            pickDisabled: modelRowsLocked,
+            onPick: { pick(model, provider: provider) },
+            onTogglePin: { togglePin(model, provider: provider) }
+        )
     }
 
     private func togglePin(_ model: ModelInfo, provider: ProviderInfo) {
