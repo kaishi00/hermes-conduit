@@ -4869,11 +4869,15 @@ final class OfflineChatCacheTests: XCTestCase {
     func testAKeptChatsComposerWritesToThatChat() async throws {
         var steers: [(sessionID: String, text: String)] = []
         var interrupts: [String] = []
+        var interruptFails = false
         let (state, _, _) = makeAppState(
             lifecycleOperations: ChatResumeLifecycleOperations(
                 sendPrompt: { _, _, _ in .accepted },
                 steer: { _, sessionID, text in steers.append((sessionID, text)) },
-                interrupt: { _, sessionID in interrupts.append(sessionID) }
+                interrupt: { _, sessionID in
+                    if interruptFails { throw HermesError.timeout("session.interrupt") }
+                    interrupts.append(sessionID)
+                }
             )
         )
         let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
@@ -4902,10 +4906,17 @@ final class OfflineChatCacheTests: XCTestCase {
         // Mid-turn: the empty field's action stops that chat's turn.
         state.act(on: kept) { state.setRunning(true) }
         XCTAssertEqual(composer.composerAction(hasText: false, hasAttachments: false), .stop)
+        // A stop that didn't go says so in the box; one that went says nothing.
+        interruptFails = true
+        let refused = await composer.cancelCurrent(stopsWorkstream: true)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Couldn't stop it. Try again.", table: .chat))
+        interruptFails = false
         let stopped = await composer.cancelCurrent(stopsWorkstream: true)
         XCTAssertTrue(stopped)
         XCTAssertEqual(interrupts, ["a"])
-        XCTAssertNil(composer.composerNotice, "a stop that went says nothing")
+        XCTAssertNil(composer.composerNotice, "a stop that went clears it")
+        kept.state.composerNotice = "Earlier"
 
         // A send goes by the choice from Send's menu, into that chat.
         let sent = await composer.submitComposer(
@@ -4913,6 +4924,7 @@ final class OfflineChatCacheTests: XCTestCase {
             onBusy: nil, busyMode: .steer, runsSlashCommands: true
         )
         XCTAssertTrue(sent)
+        XCTAssertNil(composer.composerNotice, "a send that went clears the box's notice")
         XCTAssertEqual(steers.map(\.sessionID), ["a"])
         XCTAssertEqual(kept.state.messages.last?.content, "Also this")
         // Attachments wait for the chat's own column for now.

@@ -140,7 +140,8 @@ final class KeptComposerChat: ComposerChat {
     /// A stop that didn't go says so in the box: the pane shows no error
     /// line of its own.
     func cancelCurrent(stopsWorkstream: Bool) async -> Bool {
-        let stopped = await appState?.stopKeptChatTurn(chat) ?? false
+        // A turn that ended before the stop went needed none, as on screen.
+        let stopped = await (appState?.stopKeptChatTurn(chat) ?? false) || !chat.isRunning
         state.composerNotice = stopped ? nil : AppLocalization.string("Couldn't stop it. Try again.", table: .chat)
         return stopped
     }
