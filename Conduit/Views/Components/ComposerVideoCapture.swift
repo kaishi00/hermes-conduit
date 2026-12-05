@@ -79,24 +79,11 @@ enum ComposerVideoCapture {
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetMediumQuality),
               let output = try? AttachmentStaging.destination(for: name) else { return nil }
         session.shouldOptimizeForNetworkUse = true
-        if #available(iOS 18, *) {
-            do {
-                try await session.export(to: output, as: .mp4)
-            } catch {
-                try? FileManager.default.removeItem(at: output)
-                return nil
-            }
-        } else {
-            // Before iOS 18 only the completion handler is there.
-            session.outputURL = output
-            session.outputFileType = .mp4
-            await withCheckedContinuation { (finished: CheckedContinuation<Void, Never>) in
-                session.exportAsynchronously { finished.resume() }
-            }
-            guard session.status == .completed else {
-                try? FileManager.default.removeItem(at: output)
-                return nil
-            }
+        do {
+            try await session.export(to: output, as: .mp4)
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            return nil
         }
         return output
     }

@@ -13,7 +13,6 @@
 import AppIntents
 import Foundation
 
-@available(iOS 16.0, *)
 enum ScreenQuestionStartAppEnum: String, AppEnum {
     case voice
     case keyboard
@@ -33,7 +32,6 @@ enum ScreenQuestionStartAppEnum: String, AppEnum {
 }
 
 /// The shortcut's Chat option. Unset, the recent-chat rule decides.
-@available(iOS 16.0, *)
 enum ScreenQuestionChatAppEnum: String, AppEnum {
     case recent
     case new
@@ -113,7 +111,6 @@ struct ScreenQuestionStagingError: LocalizedError {
 /// Foreground-first, like `StartVoiceConversationIntent`: `perform()` only
 /// stages the image and records a pending request. The root scene opens
 /// the chat once Hermes is connected.
-@available(iOS 16.0, *)
 struct AskHermesAboutScreenIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Hermes About Screen"
     static let description = IntentDescription(
