@@ -114,8 +114,6 @@ struct AvatarShapeTip: Tip {
         Text(AppLocalization.string("Bot and profile pictures and group chat icons can be squircles or circles. Tap one to try it.", table: .settings))
     }
 
-    var image: Image? { Image(systemName: "app") }
-
     /// The person has picked a shape, or gone to Appearance.
     static func learned() {
         AvatarShapeTip().invalidate(reason: .actionPerformed)

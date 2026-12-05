@@ -245,6 +245,17 @@ extension HermesVoiceGatewayTimeoutTests {
         }
     }
 
+    func testAvatarShapeTipLinkOpensAppearanceOnlyInsideTheApp() throws {
+        let url = try XCTUnwrap(URL(string: "conduit://settings/appearance"))
+        XCTAssertEqual(ConduitAppLink(url: url), .settings(.appearance))
+        XCTAssertEqual(ConduitAppLink.settings(.appearance).url, url)
+        XCTAssertNil(ConduitAppLink(externalURL: url), "Another app can't open Settings")
+
+        let appState = try makeLinkAppState()
+        appState.openAppLink(.settings(.appearance))
+        XCTAssertEqual(appState.settingsLinkRequest, .appearance, "MainView opens Settings at Appearance")
+    }
+
     func testSettingsLinkOpensCallsFromHermesOnlyInsideTheApp() throws {
         let url = try XCTUnwrap(URL(string: "conduit://settings/calls"))
         XCTAssertEqual(ConduitAppLink(url: url), .settings(.calls))
