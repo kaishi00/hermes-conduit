@@ -3143,7 +3143,7 @@ struct RosterIconRow<Icon: View>: View {
                 .frame(width: iconSize, height: iconSize)
                 .overlay {
                     if talking {
-                        BotFaceShape().strokeBorder(Color.conduitAccent.opacity(0.85), lineWidth: 2).padding(-3)
+                        BotFaceShape(ringGap: 3).strokeBorder(Color.conduitAccent.opacity(0.85), lineWidth: 2).padding(-3)
                     }
                 }
                 .accessibilityHidden(true)

@@ -564,7 +564,7 @@ struct BotEditorSheet: View {
                 .frame(width: 36, height: 36)
                 .clipShape(BotFaceShape())
                 .overlay {
-                    BotFaceShape()
+                    BotFaceShape(ringGap: 4)
                         .strokeBorder(Color.primary.opacity(isSelected ? 0.9 : 0), lineWidth: 2)
                         .padding(-4)
                 }

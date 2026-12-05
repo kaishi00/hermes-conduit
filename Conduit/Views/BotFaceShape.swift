@@ -80,21 +80,30 @@ final class BotFaceStyleSetting: @unchecked Sendable {
 struct BotFaceShape: InsettableShape {
     var style: BotFaceStyle
     var insetAmount: CGFloat = 0
+    /// For a ring around a face: how far the frame reaches past the face
+    /// on each side (the ring's padding). The corner is the face's plus
+    /// this, so the ring stays concentric with the face it holds.
+    var ringGap: CGFloat = 0
 
     /// The picked shape, read where the view draws, so it draws again on a new pick.
-    init() {
+    init(ringGap: CGFloat = 0) {
         style = BotFaceStyleSetting.shared.style
+        self.ringGap = ringGap
     }
 
-    init(style: BotFaceStyle) {
+    init(style: BotFaceStyle, ringGap: CGFloat = 0) {
         self.style = style
+        self.ringGap = ringGap
     }
 
-    /// The corner follows the frame's and moves with the inset, so a ring
-    /// drawn in or around the face stays concentric with it.
+    /// The corner is the face's (the frame less ringGap on each side) plus
+    /// ringGap, and moves with the inset, so a ring drawn in or around the
+    /// face stays concentric with it. An inset past the corner draws square
+    /// corners rather than a negative radius; no caller insets that far.
     func path(in rect: CGRect) -> Path {
         let inner = rect.insetBy(dx: insetAmount, dy: insetAmount)
-        let radius = max(0, style.cornerRadius(side: min(rect.width, rect.height)) - insetAmount)
+        let faceSide = max(0, min(rect.width, rect.height) - 2 * ringGap)
+        let radius = max(0, style.cornerRadius(side: faceSide) + ringGap - insetAmount)
         return RoundedRectangle(cornerRadius: radius, style: style.cornerStyle)
             .path(in: inner)
     }
