@@ -456,9 +456,12 @@ class WorkflowContractTests(unittest.TestCase):
         text = self._workflow_text()
         same_repo = ("github.event_name == 'pull_request' && "
                      "github.event.pull_request.head.repo.full_name == github.repository")
+        tests_run = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
         self.assertIn(
-            f"group: ci-${{{{ github.workflow }}}}-${{{{ ({same_repo}) && format('run-{{0}}', github.run_id)"
-            " || github.event.pull_request.number || github.ref }}", text)
+            f"group: ci-${{{{ github.workflow }}}}-${{{{ ({tests_run}) && format('tests-{{0}}', github.ref)"
+            f" || ({same_repo}) && format('run-{{0}}', github.run_id)"
+            " || github.event.pull_request.number || github.ref) }}", text,
+            "a scheduled test run has a group of its own, never cancelling a waiting push")
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text,
                       "a fork PR cancels its older run; a push's run under way finishes")
         plan = self._job_text("plan")
@@ -804,16 +807,19 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertLess(unit, ui)
 
     def test_a_unit_smoke_failure_does_not_skip_the_ui_step(self):
-        """Both verdicts are visible on every push run: the UI step runs after
+        """Both verdicts are visible on every test run: the UI step runs after
         a failed unit step (any failed step still fails the job), and only a
-        failed build or a cancelled run skips it. A PR runs no UI smoke
-        (Eric, 2026-11-02): main's run after the merge and the nightly do."""
+        failed build or a cancelled run skips it. A PR or a push runs no
+        smoke tests (Eric, 2026-11-02, 2026-12-05): the scheduled run on main
+        and the nightly do."""
+        gate = "if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.plan.outputs.tests == 'true' }}"
         ui = _step_text(self._job_text("smoke"), "Run the curated UI smoke suite")
-        self.assertIn("if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' }}", ui)
+        self.assertIn(gate, ui)
         remove = _step_text(self._job_text("smoke"), "Remove the app before UI smoke")
-        self.assertIn("if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' }}", remove)
+        self.assertIn(gate, remove)
         unit = _step_text(self._job_text("smoke"), "Run the curated unit smoke classes")
-        self.assertNotIn("if:", unit, "the unit step runs only after a good build")
+        self.assertEqual(unit.count("if:"), 1, "the unit step runs only after a good build")
+        self.assertIn("if: needs.plan.outputs.tests == 'true'", unit)
         # A failed step fails the job; only the cache saves may fail quietly
         # (an Actions cache outage is no verdict on the change).
         job = self._job_text("smoke")
@@ -1596,7 +1602,29 @@ class SmokeSelectionTests(unittest.TestCase):
     def test_ci_passes_the_change_to_the_smoke_selection(self):
         plan = _step_text(_job_text(WORKFLOW, "plan"),
                           "Select the hosted smoke suite")
-        self.assertIn("--changed-from HEAD^1", plan)
+        self.assertIn('--changed-from "$SINCE"', plan)
+        since = _step_text(_job_text(WORKFLOW, "plan"), "Test since")
+        self.assertIn("since=HEAD^1", since,
+                      "a PR or push reads its own change: the files a PR compiles")
+
+    def test_only_a_scheduled_or_dispatched_run_tests(self):
+        """Eric, 2026-12-05: a PR's and a push's Smoke build without a
+        simulator or tests; the scheduled run on main (every 3 hours, when
+        main moved) and a dispatched one boot and test."""
+        text = _read(WORKFLOW)
+        self.assertIn("schedule:", text)
+        self.assertIn("workflow_dispatch:", text)
+        since = _step_text(_job_text(WORKFLOW, "plan"), "Test since")
+        self.assertIn('if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then', since)
+        smoke = _job_text(WORKFLOW, "smoke")
+        build = _step_text(smoke, "Build and boot the simulator in parallel")
+        self.assertIn("SMOKE_BOOT: ${{ needs.plan.outputs.tests == 'true' && '1' || '0' }}", build)
+        unit = _step_text(smoke, "Run the curated unit smoke classes")
+        self.assertIn("if: needs.plan.outputs.tests == 'true'", unit)
+        hosted = _read(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh"))
+        self.assertLess(hosted.index('if [ "${SMOKE_BOOT:-1}" = "0" ]; then'),
+                        hosted.index("ci-prepare-smoke.sh\" ||"),
+                        "a build-only run never starts the simulator preparation")
 
     def test_source_contracts_always_join_the_unit_invocation(self):
         proc, doc = self._changed_selection([])

@@ -4,11 +4,18 @@ name: CI
 # purpose (see docs/CI.md):
 #
 #   PR / push (this file)   the cheap Linux validation beside ONE macOS job that
-#                           compiles the full app and all test targets once,
-#                           incrementally from the PR's own last build or main's, and runs
-#                           the pinned unit smoke tests (scripts/smoke-suite.json)
-#                           on that build and simulator; a push to main also
-#                           runs the pinned UI smoke tests there.
+#                           compiles the full app and its test targets once,
+#                           incrementally from the PR's own last build or main's.
+#                           It boots no simulator and runs no test (Eric,
+#                           2026-12-05: the boot and the tests were 7-8 of a
+#                           PR's 30 minutes).
+#   Scheduled (this file)   every 3 hours on main, when main moved since the
+#                           last scheduled run that passed (and on demand): the
+#                           same build, then the pinned unit smoke tests
+#                           (scripts/smoke-suite.json) plus the unit classes the
+#                           merges since touched, and the pinned UI smoke tests,
+#                           on a booted simulator. It gates nothing; whoever
+#                           merged a break fixes main forward.
 #   Nightly (nightly.yml)   EVERY unit class in balanced shards, the
 #                           timing/performance/dormancy families with repeats,
 #                           and the complete UI suite. Also how a release is
@@ -23,12 +30,12 @@ name: CI
 #                        localization coverage, plugin version, the feature
 #                        map, the nightly partition (scripts/hosted-suite.json)
 #                        and the CI-tooling suites, bash wrapper tests included.
-#   smoke      (macos)   builds its test products while its simulator boots in
-#                        the background, then runs the unit smoke tests (one
-#                        invocation, no test retried) and, on a push to main, the UI
-#                        smoke tests (one invocation, one targeted retry). A
-#                        unit failure does not skip the UI step; the job fails
-#                        if either did.
+#   smoke      (macos)   builds its test products; on a scheduled or dispatched
+#                        run, while its simulator boots in the background, and
+#                        then runs the unit smoke tests (one invocation, no test
+#                        retried) and the UI smoke tests (one invocation, one
+#                        targeted retry). A unit failure does not skip the UI
+#                        step; the job fails if either did.
 #   ci-gate    (ubuntu)  the single stable branch-protection check.
 #
 # One macOS job per run: GitHub allows 5 concurrent macOS jobs per account,
@@ -47,6 +54,12 @@ on:
     # all-live: the all-live rework (several chats and Hermes instances live
     # at once), on its own TestFlight builds until Eric has tested each stage.
     branches: [main, linked-rooms, all-live]
+  # The smoke tests, off the PR path (Eric, 2026-12-05): every 3 hours on
+  # main, skipped when main hasn't moved since the last one that passed, and
+  # on demand (Actions > CI > Run workflow) on any branch.
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
 
 # A PR's newer push supersedes its older run. A branch's pushes share a group
 # by its ref, without cancel-in-progress: the run under way finishes, the
@@ -62,8 +75,11 @@ on:
 # new run waited, about 3.5 minutes, while the cancelled Smoke job wound down
 # (Eric, 2026-11-02). A fork's token can't cancel runs, so a fork PR keeps the
 # shared group and cancel-in-progress.
+#
+# A scheduled or dispatched test run has a group of its own, so it never
+# cancels a push run waiting in the branch's group.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && format('run-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('tests-{0}', github.ref) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && format('run-{0}', github.run_id) || github.event.pull_request.number || github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -100,6 +116,9 @@ jobs:
       unit-csv: "${{ steps.smoke.outputs.unit-csv }}"
       ui-csv: "${{ steps.smoke.outputs.ui-csv }}"
       smoke: "${{ steps.needs-build.outputs.smoke }}"
+      # 'true' on a scheduled or dispatched run, the only runs that boot a
+      # simulator and run the smoke tests (Eric, 2026-12-05).
+      tests: "${{ steps.tests.outputs.tests }}"
     steps:
       - name: Cancel this PR's older runs
         # A PR from this repository has a concurrency group of its own run
@@ -134,21 +153,66 @@ jobs:
         with:
           # A pull_request checkout is the merge commit: HEAD^1 is the base.
           # A push's HEAD^1 is the branch's tip before it, for a one-commit push.
-          fetch-depth: 2
+          # A scheduled run reads back to its last passing run (Test since).
+          fetch-depth: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 300 || 2 }}
+
+      - name: Test since
+        # Only a scheduled or dispatched run boots a simulator and runs the
+        # smoke tests (Eric, 2026-12-05). It tests the unit classes that every
+        # merge since the last scheduled run that passed touched (or, without
+        # one in reach, the last 3 hours' merges), and a schedule with nothing
+        # new since that run skips the Mac job.
+        id: tests
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tests=false
+          since=HEAD^1
+          fresh=true
+          if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
+            tests=true
+            last=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f branch="$REF_NAME" -f status=success -f per_page=50 \
+              --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")][0].head_sha // ""') || last=''
+            if [ -n "$last" ] && [ "$last" = "$(git rev-parse HEAD)" ] && [ "$EVENT" = "schedule" ]; then
+              fresh=false
+              echo "- nothing merged since the last scheduled run that passed ($last): no tests" >> "$GITHUB_STEP_SUMMARY"
+            elif [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
+              since=$last
+            else
+              since=$(git rev-list -1 --before='3 hours ago' HEAD || true)
+              [ -n "$since" ] || since=HEAD^1
+            fi
+            echo "- smoke tests cover the changes since \`$since\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+          echo "since=$since" >> "$GITHUB_OUTPUT"
+          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
 
       - name: Select the hosted smoke suite
         id: smoke
+        env:
+          SINCE: ${{ steps.tests.outputs.since }}
+          # Several merges' changes at once, blocking no merge: a larger
+          # budget for their own classes (scripts/smoke-suite.json has a PR's).
+          CHANGED_BUDGET: ${{ steps.tests.outputs.tests == 'true' && '480' || '' }}
         run: |
           set -euo pipefail
           mkdir -p ci-artifacts
           # HEAD^1 is the base (a PR's merge commit) or the branch's previous
           # commit (a push; main takes squash merges, one commit each, and a
           # merge of main into another branch brings main's changes too): the
-          # unit classes this change touches join the pinned tests, so a
-          # PR's new or edited tests run before merge.
+          # unit classes this change touches join the pinned tests. A PR and
+          # a push run none of them now; the selection still sets the test
+          # files a PR compiles (smoke-test-sources.py), so a PR's new or
+          # edited tests must compile before merge. A scheduled run reads
+          # every merge since its last passing run.
           python3 scripts/plan-tests.py smoke --repo-root . \
             --suite scripts/smoke-suite.json --out ci-artifacts/smoke.json \
-            --changed-from HEAD^1
+            --changed-from "$SINCE" ${CHANGED_BUDGET:+--changed-budget-s "$CHANGED_BUDGET"}
           echo "unit-csv=$(jq -r '.unit_csv' ci-artifacts/smoke.json)" >> "$GITHUB_OUTPUT"
           echo "ui-csv=$(jq -r '.ui_csv' ci-artifacts/smoke.json)" >> "$GITHUB_OUTPUT"
 
@@ -181,6 +245,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_REF: ${{ github.base_ref }}
           GH_TOKEN: ${{ github.token }}
+          FRESH: ${{ steps.tests.outputs.fresh }}
         run: |
           set -euo pipefail
           smoke=true
@@ -247,6 +312,10 @@ jobs:
                 why="the change is the same as at $passed, whose smoke job passed"
               fi
             fi
+          fi
+          if [ "${FRESH:-true}" = false ]; then
+            smoke=false
+            why="nothing merged since the last scheduled run that passed"
           fi
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
           echo "- smoke job: \`$smoke\`${why:+ ($why)}" >> "$GITHUB_STEP_SUMMARY"
@@ -400,8 +469,8 @@ jobs:
           python3 scripts/ci-self-test.py
 
   smoke:
-    # The only macOS job of a PR or push run: one build, one booted simulator,
-    # then the unit smoke tests and, on a push, the UI smoke tests on them.
+    # The only macOS job of a run: one build and, on a scheduled or
+    # dispatched run, one booted simulator with the unit and UI smoke tests.
     name: Smoke
     needs: plan
     if: needs.plan.outputs.smoke != 'false'
@@ -505,10 +574,12 @@ jobs:
       - name: Build and boot the simulator in parallel
         id: build
         # ci-prepare-smoke.sh (bounded device lookup, boot and bootstatus) runs
-        # in the background while this runner compiles, so the ~2.5 min boot
-        # hides behind the build. Exports XCRUN_FILE, DESTINATION and
-        # SIMULATOR_UDID for the steps below.
+        # in the background first, and the build starts once it ends (#629).
+        # Exports XCRUN_FILE, DESTINATION and SIMULATOR_UDID for the steps
+        # below. A PR or push run tests nothing and boots nothing
+        # (SMOKE_BOOT=0): the boot wait was 120-360 s of every build.
         env:
+          SMOKE_BOOT: ${{ needs.plan.outputs.tests == 'true' && '1' || '0' }}
           # 1500: main's own cached builds took 1050-1100 s on 2026-11-19,
           # and a PR that edits AppState.swift (a near-full rebuild) outran
           # 1200 s three times in a row (#2830).
@@ -590,6 +661,9 @@ jobs:
         # -collect-test-diagnostics never, because Xcode's on-failure default
         # gathers a simulator payload under its own 600s timeout (docs/CI.md).
         id: unit
+        # Scheduled and dispatched runs only (Eric, 2026-12-05): a PR or push
+        # builds without testing.
+        if: needs.plan.outputs.tests == 'true'
         env:
           UNIT_CLASSES: "${{ needs.plan.outputs.unit-csv }}"
           UNIT_SMOKE_LOG: ci-lane/unit-smoke.log
@@ -674,7 +748,7 @@ jobs:
         # UI smoke used to get a fresh simulator; uninstalling gives it a
         # fresh container instead (test-without-building installs the app
         # again). Keychain items outlive an uninstall on the simulator.
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.plan.outputs.tests == 'true' }}
         run: |
           # com.milim.relay is project.yml's PRODUCT_BUNDLE_IDENTIFIER for Conduit.
           if ! xcrun simctl uninstall "${SIMULATOR_UDID:-booted}" com.milim.relay; then
@@ -685,11 +759,10 @@ jobs:
         # Basic launch/navigation smoke only: the full UI suite runs in the
         # nightly workflow (nightly.yml).
         #
-        # On a push to main only, not on a PR (Eric, 2026-11-02): it took
-        # 3-5 of a PR's 18-22 minutes and was its flakiest step. The unit
-        # tests run inside the app, so a PR that breaks its launch still
-        # fails; a UI regression shows up in main's run after the merge, or
-        # that night, and whoever merged it fixes main forward.
+        # On a scheduled or dispatched run only, like the unit smoke tests
+        # (Eric, 2026-11-02 for PRs; 2026-12-05 for pushes too): a UI
+        # regression shows up in main's next scheduled run, or that night,
+        # and whoever merged it fixes main forward.
         #
         # Runs after a unit smoke failure too, so one red step never hides the
         # other's verdict (a failed step still fails the job); only a failed
@@ -708,7 +781,7 @@ jobs:
         # used anywhere. The unit smoke step gets no such retry: a unit failure
         # is a test bug to fix, not runner noise.
         id: ui
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.plan.outputs.tests == 'true' }}
         env:
           UI_CLASSES: "${{ needs.plan.outputs.ui-csv }}"
           UI_SMOKE_LOG: ci-lane/ui-smoke.log
