@@ -78,7 +78,7 @@ extension AppState {
     func fileChat(_ session: SessionSummary, under name: String?) {
         guard canFileChat(session) else { return }
         fileChat(session, profile: rowProfile(session), under: name)
-        guard let category = name.map(BotCategories.clean), !category.isEmpty,
+        guard let category = BotCategories.clean(name),
               isSessionPinned(session) else { return }
         toggleSessionPinned(session)
         let title = session.title.isEmpty ? session.id : session.title
