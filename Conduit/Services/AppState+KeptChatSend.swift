@@ -124,11 +124,12 @@ extension AppState {
     func sendInKeptChat(
         _ chat: BackgroundChat,
         text: String,
+        attachments: [Attachment] = [],
         busyMode: BusyInputMode? = nil,
         returnsWordsIfItsPaneWent: Bool = true
     ) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, canSendInKeptChat(chat),
+        guard !words.isEmpty || !attachments.isEmpty, canSendInKeptChat(chat),
               let targetRuntime = keptChatRuntime(for: chat) else { return false }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
@@ -140,25 +141,41 @@ extension AppState {
                     ?? target,
                 draftsClearCount: composerDraftStore.clearCount(for: chat.dashboardID)
             ) : nil
-            // Into its running turn: by the busy mode, as the composer's.
+            // Into its running turn: by the busy mode, as the composer's;
+            // files go only as Queue (#1146), as there.
             if chat.isRunning {
                 return await sendIntoKeptChatTurn(
-                    chat, words: words, target: target, client: self.client ?? client,
-                    mode: busyMode ?? keptChatBusyInputMode(chat), back: wordsBack
+                    chat, words: words, attachments: attachments, target: target, client: self.client ?? client,
+                    mode: attachments.isEmpty ? busyMode ?? keptChatBusyInputMode(chat) : .queue, back: wordsBack
                 )
             }
             // A reply still settling from the last turn is no word of this one.
             let replyWasSettled = chat.state.streamingBuffer.isEmpty
             let rowID = "user-kept-\(UUID().uuidString)"
             chat.state.messages.append(ChatMessage(
-                id: rowID, role: .user, content: words, timestamp: Self.localTimestamp(), author: nil
+                id: rowID, role: .user, content: words, timestamp: Self.localTimestamp(), author: nil,
+                attachments: attachments.isEmpty ? nil : attachments
             ))
             act(on: chat) { setRunning(true) }
             besideChatLive.moved(chat)
             let ids = chat.sessionIDs.union([target])
             let reportedOn = activeDashboardID
             let profileBefore = activeProfile
-            await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: words)?.value
+            // Its files go up first, as the composer's do: Hermes gets their
+            // references ahead of the words, which the row keeps alone.
+            let staged: (fileReferences: [String], stagedImagePaths: [String])
+            do {
+                staged = try await stageAttachments(attachments, client: client, sessionId: target) { true }
+            } catch {
+                lifecycleLog.notice("kept chat attachment failed: \(String(describing: type(of: error)), privacy: .public)")
+                chat.state.messages.removeAll { $0.id == rowID }
+                act(on: chat) { setRunning(false) }
+                besideChatLive.moved(chat)
+                if let wordsBack { returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack) }
+                return false
+            }
+            let prompt = Self.promptText(words, fileReferences: staged.fileReferences)
+            await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: prompt)?.value
             let paneStillValid: Bool
             if chat.dashboardID == dashboardIDOnScreen {
                 paneStillValid = dashboardIDOnScreen == reportedOn && runtimeOnScreen.activeProfile == profileBefore
@@ -168,7 +185,8 @@ extension AppState {
                     && isKeptChat(chat)
             }
             guard paneStillValid else {
-                discardTurnSurface(runtimeSessionID: target, text: words, after: CancellationError(), reportedOn: reportedOn)
+                discardTurnSurface(runtimeSessionID: target, text: prompt, after: CancellationError(), reportedOn: reportedOn)
+                await detachKeptChatImages(staged.stagedImagePaths, client: client, target: target)
                 chat.state.messages.removeAll { $0.id == rowID }
                 act(on: chat) { setRunning(false) }
                 besideChatLive.moved(chat)
@@ -184,9 +202,9 @@ extension AppState {
             do {
                 let outcome: PromptSubmissionOutcome
                 if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
-                    outcome = try await sendPrompt(sender, target, words)
+                    outcome = try await sendPrompt(sender, target, prompt)
                 } else {
-                    outcome = try await sender.sendPrompt(target, text: words)
+                    outcome = try await sender.sendPrompt(target, text: prompt)
                 }
                 // Steered, redirected or queued: a turn was running there
                 // already, so the message joined it and its card stands.
@@ -203,7 +221,8 @@ extension AppState {
                     || (replyWasSettled && !chat.state.streamingBuffer.isEmpty) {
                     return true
                 }
-                discardTurnSurface(runtimeSessionID: target, text: words, after: error, reportedOn: reportedOn)
+                discardTurnSurface(runtimeSessionID: target, text: prompt, after: error, reportedOn: reportedOn)
+                await detachKeptChatImages(staged.stagedImagePaths, client: sender, target: target)
                 chat.state.messages.removeAll { $0.id == rowID }
                 act(on: chat) { setRunning(false) }
                 besideChatLive.moved(chat)
@@ -223,30 +242,39 @@ extension AppState {
     /// go, unless Hermes' echo shows it took it. False when it didn't go:
     /// the box keeps the words, or the chat's draft if its pane went.
     private func sendIntoKeptChatTurn(
-        _ chat: BackgroundChat, words: String, target: String, client sender: HermesClient,
+        _ chat: BackgroundChat, words: String, attachments: [Attachment] = [], target: String, client sender: HermesClient,
         mode: BusyInputMode, back wordsBack: KeptChatWordsBack?
     ) async -> Bool {
         if !profilesMatch(sender.profile ?? "default", chat.profile) {
             sender.noteSessionProfile(chat.profile, for: [target])
         }
-        let rowID = appendKeptChatRow(chat, words, steer: mode == .steer)
+        let rowID = appendKeptChatRow(chat, words, attachments: attachments, steer: mode == .steer)
         // Set once a send that starts a turn has said where it was sent from.
         var surfaceReportedOn: UUID??
+        // What went as the prompt (the files' references ahead of the words)
+        // and the images staged for it, taken back if it didn't go.
+        var prompt = words
+        var stagedImagePaths: [String] = []
         // Set once a send goes as a new turn after the running one ended.
         var freshTurnReplyWasSettled = false
         // A send that may start a turn: where it was sent from goes first
         // (#888), and a turn Hermes starts gets its Live Activity (#605),
         // as the composer's do. A queued one joins the running turn.
         func startTurn(queued: Bool) async throws {
+            if !attachments.isEmpty {
+                let staged = try await stageAttachments(attachments, client: sender, sessionId: target) { true }
+                stagedImagePaths = staged.stagedImagePaths
+                prompt = Self.promptText(words, fileReferences: staged.fileReferences)
+            }
             surfaceReportedOn = .some(activeDashboardID)
-            await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: words)?.value
+            await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: prompt)?.value
             if !queued {
                 LiveTurnActivities.shared?.turnSubmitting(sessionIDs: chat.sessionIDs.union([target]))
                 // The running turn is over: a reply streaming from here on
                 // is this message's, as the between-turns send reads it.
                 freshTurnReplyWasSettled = chat.state.streamingBuffer.isEmpty
             }
-            let outcome = try await submitKeptChatPrompt(sender, target: target, words: words, queued: queued)
+            let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued)
             if outcome == .accepted {
                 // The turn ended while it went: this one is new, and runs.
                 act(on: chat) { setRunning(true) }
@@ -296,8 +324,9 @@ extension AppState {
                 return true
             }
             if let reportedOn = surfaceReportedOn {
-                discardTurnSurface(runtimeSessionID: target, text: words, after: error, reportedOn: reportedOn)
+                discardTurnSurface(runtimeSessionID: target, text: prompt, after: error, reportedOn: reportedOn)
             }
+            await detachKeptChatImages(stagedImagePaths, client: sender, target: target)
             chat.state.messages.removeAll { $0.id == rowID }
             besideChatLive.moved(chat)
             // The pane may have gone while the send was out.
@@ -337,7 +366,7 @@ extension AppState {
     /// one (`display_kind: "steer"`), so its stored row compares equal.
     /// Returns the row's id.
     @discardableResult
-    private func appendKeptChatRow(_ chat: BackgroundChat, _ words: String, steer: Bool) -> String {
+    private func appendKeptChatRow(_ chat: BackgroundChat, _ words: String, attachments: [Attachment] = [], steer: Bool) -> String {
         let id = "\(steer ? "local-steer" : "user-kept")-\(UUID().uuidString)"
         chat.state.messages.append(ChatMessage(
             id: id,
@@ -346,10 +375,19 @@ extension AppState {
             rawContent: nil,
             timestamp: Self.localTimestamp(),
             author: nil,
+            attachments: attachments.isEmpty ? nil : attachments,
             displayKind: steer ? ChatMessage.steerDisplayKind : nil
         ))
         besideChatLive.moved(chat)
         return id
+    }
+
+    /// Images staged for a kept chat's send that didn't go would ride on
+    /// its next message: they come back off, as the composer's do.
+    private func detachKeptChatImages(_ paths: [String], client: HermesClient, target: String) async {
+        for path in paths {
+            try? await client.detachImage(target, path: path)
+        }
     }
 
     /// Stop on the kept chat's box: interrupts its running turn, whose end

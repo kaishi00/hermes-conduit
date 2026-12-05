@@ -1262,9 +1262,9 @@ struct ComposerBar: View {
 
     private var controlsRow: some View {
         HStack(spacing: 8) {
-            if writesToChatOnScreen {
-                attachmentButton
+            attachmentButton
 
+            if writesToChatOnScreen {
                 modelButton
             } else {
                 Spacer(minLength: 0)
@@ -1364,9 +1364,9 @@ struct ComposerBar: View {
     }
 
     /// The app's error line and a takeover are the chat on screen's.
-    /// Files come in (drop, image paste, a long paste as a file) only where
-    /// they can go: a pane's composer sends words alone for now.
-    private var takesAttachments: Bool { writesToChatOnScreen && chat.composerIsEnabled }
+    /// Files come in (drop, image paste, a long paste as a file) while the
+    /// composer takes a message: a pane's goes to its own chat too.
+    private var takesAttachments: Bool { chat.composerIsEnabled }
 
     private var shownError: String? { writesToChatOnScreen ? appState.errorMessage : nil }
     private var shownTakeover: ChatTakeoverState? { writesToChatOnScreen ? appState.activeChatTakeover : nil }
@@ -1656,7 +1656,8 @@ struct ComposerBar: View {
             }
             // V2 keeps the chat's folder in ⋯ › Artifacts (#1389); the
             // drawer shell has no Artifacts, so it stays here.
-            if !V2ShellPreference.isOn {
+            // The chat on screen's folder: not offered beside it.
+            if !V2ShellPreference.isOn, writesToChatOnScreen {
                 Button {
                     Haptics.selection()
                     appState.openWorkspace()

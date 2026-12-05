@@ -4870,16 +4870,21 @@ final class OfflineChatCacheTests: XCTestCase {
         var steers: [(sessionID: String, text: String)] = []
         var interrupts: [String] = []
         var interruptFails = false
-        let (state, _, _) = makeAppState(
-            lifecycleOperations: ChatResumeLifecycleOperations(
-                sendPrompt: { _, _, _ in .accepted },
-                steer: { _, sessionID, text in steers.append((sessionID, text)) },
-                interrupt: { _, sessionID in
-                    if interruptFails { throw HermesError.timeout("session.interrupt") }
-                    interrupts.append(sessionID)
-                }
-            )
+        var queuedPrompts: [(sessionID: String, text: String)] = []
+        var operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, _, _ in .accepted },
+            steer: { _, sessionID, text in steers.append((sessionID, text)) },
+            interrupt: { _, sessionID in
+                if interruptFails { throw HermesError.timeout("session.interrupt") }
+                interrupts.append(sessionID)
+            }
         )
+        operations.uploadAttachment = { _, _, attachment in "@file:/uploads/\(attachment.name)" }
+        operations.sendQueuedPrompt = { _, sessionID, text in
+            queuedPrompts.append((sessionID, text))
+            return .accepted
+        }
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
         let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
         state.connection = connection
         state.client = HermesClient(connection: connection, profile: "default")
@@ -4900,7 +4905,7 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(composer.composerIsEnabled)
         XCTAssertTrue(composer.slashCommands.isEmpty, "no slash commands in the pane yet")
         // Files staged in the chat's own column: no Send that would refuse.
-        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .unavailable)
+        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .send)
         XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: false), .send)
 
         // Mid-turn: the empty field's action stops that chat's turn.
@@ -4927,12 +4932,20 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(composer.composerNotice, "a send that went clears the box's notice")
         XCTAssertEqual(steers.map(\.sessionID), ["a"])
         XCTAssertEqual(kept.state.messages.last?.content, "Also this")
-        // Attachments wait for the chat's own column for now.
+        // Files go too: mid-turn as Queue whatever the busy mode, uploaded
+        // to that chat, their references ahead of the words (stage 3b).
+        XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .queue)
+        let file = Attachment(id: "f1", name: "screen.png", uri: "file:///tmp/screen.png", mimeType: "image/png", kind: .image)
         let withFile = await composer.submitComposer(
-            text: "File", attachments: [Attachment(id: "f1", name: "screen.png", uri: "file:///tmp/screen.png", mimeType: "image/png", kind: .image)],
-            context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true
+            text: "File", attachments: [file],
+            context: nil, onBusy: nil, busyMode: .steer, runsSlashCommands: true
         )
-        XCTAssertFalse(withFile)
+        XCTAssertTrue(withFile)
+        XCTAssertEqual(queuedPrompts.map(\.sessionID), ["a"])
+        XCTAssertEqual(queuedPrompts.last?.text, AppState.promptText("File", fileReferences: ["@file:/uploads/screen.png"]))
+        XCTAssertEqual(steers.count, 1, "files never go as a steer")
+        XCTAssertEqual(kept.state.messages.last?.attachments?.map(\.id), ["f1"])
+        XCTAssertEqual(kept.state.messages.last?.content, "File")
 
         // Requests for its composer are that chat's, each taken once.
         kept.state.composerFocusRequest = ComposerFocusRequest(sessionID: "a")
@@ -4959,6 +4972,10 @@ final class OfflineChatCacheTests: XCTestCase {
         // The pane closing before its box took them back: they go to the
         // chat's draft by the composer on screen, not with the chat.
         state.act(on: kept) { state.setRunning(false) }
+        // A stop whose turn already ended needed none: it says nothing.
+        let idleStop = await composer.cancelCurrent(stopsWorkstream: true)
+        XCTAssertTrue(idleStop)
+        XCTAssertNil(composer.composerNotice)
         state.closeBesideChat()
         XCTAssertFalse(state.backgroundChats.contains { $0.sessionIDs.contains("a") })
         XCTAssertTrue(state.composerRestoreRequests.contains { $0.draft.text == "Back" && $0.key == key })
