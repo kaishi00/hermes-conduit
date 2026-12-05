@@ -118,6 +118,31 @@ class TimeoutTests(unittest.TestCase):
         self.assertIsNone(mod.outcome(ci_run(conclusion="cancelled"), unacquired))
 
 
+class RetryTests(unittest.TestCase):
+    def test_a_github_call_is_tried_three_times_with_the_payload_each_time(self):
+        calls = []
+
+        def fake_run(cmd, input=None, **kw):
+            calls.append(input)
+            if len(calls) < 3:
+                raise mod.subprocess.CalledProcessError(1, cmd, stderr="502")
+            return mod.subprocess.CompletedProcess(cmd, 0, stdout='{"number": 4}')
+        with mock.patch.object(mod.subprocess, "run", fake_run), \
+                mock.patch.object(mod.time, "sleep") as sleep:
+            self.assertEqual({"number": 4}, mod.gh(["repos/o/r/issues"], {"title": "t"}))
+        self.assertEqual(3, len(calls))
+        self.assertTrue(all('"title"' in c for c in calls))
+        self.assertEqual([mock.call(10), mock.call(20)], sleep.call_args_list)
+
+    def test_the_last_failure_is_raised(self):
+        def fake_run(cmd, input=None, **kw):
+            raise mod.subprocess.CalledProcessError(1, cmd, stderr="502")
+        with mock.patch.object(mod.subprocess, "run", fake_run), \
+                mock.patch.object(mod.time, "sleep"), mock.patch.object(mod.sys, "stderr"):
+            with self.assertRaises(mod.subprocess.CalledProcessError):
+                mod.gh(["repos/o/r/issues"], tries=2)
+
+
 class LastPassingTests(unittest.TestCase):
     """The baseline the issue's merge list starts from."""
 

@@ -120,6 +120,9 @@ jobs:
       # The smoke job's runs on this PR's earlier commits (Does the change
       # need the macOS build), and cancelling this PR's older runs.
       actions: write
+      # A cancelled scheduled Smoke's annotations (Test since: did it hit
+      # its timeout).
+      checks: read
       pull-requests: read
     outputs:
       unit-csv: "${{ steps.smoke.outputs.unit-csv }}"
@@ -208,8 +211,10 @@ jobs:
                 success) tested=${tested:-$sha}; last=$sha; break ;;
                 failure|timed_out) tested=${tested:-$sha} ;;
                 cancelled)
-                  if [ "${runner:-0}" != 0 ] && gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" \
-                      --jq '.[].message' 2>/dev/null | grep -q 'exceeded the maximum execution time'; then
+                  [ "${runner:-0}" != 0 ] || continue
+                  if ! notes=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" --jq '.[].message'); then
+                    echo "::warning::Couldn't read the annotations of run $id's cancelled Smoke job; counting it as untested"
+                  elif grep -q 'exceeded the maximum execution time' <<<"$notes"; then
                     tested=${tested:-$sha}
                   fi ;;
               esac

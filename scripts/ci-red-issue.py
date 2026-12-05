@@ -183,6 +183,8 @@ def mark_timeouts(repo, jobs, fetch=None):
         try:
             notes = fetch(["repos/{0}/check-runs/{1}/annotations".format(repo, j.get("id"))]) or []
         except subprocess.CalledProcessError:
+            print("::warning::Couldn't read the cancelled Smoke job's annotations; "
+                  "treating it as cancelled, not timed out")
             continue
         if any(TIMEOUT_TEXT in (n.get("message") or "") for n in notes):
             j["conclusion"] = "timed_out"
@@ -248,8 +250,8 @@ def main(argv=None):
         jobs = jobs.get("jobs", [])
 
     repo = os.environ.get("GITHUB_REPOSITORY", "")
-    if run.get("name") == "CI" and not args.dry_run:
-        mark_timeouts(repo, jobs)
+    if run.get("name") == "CI" and repo:
+        mark_timeouts(repo, jobs)  # read-only, so a dry run does it too
     result = outcome(run, jobs)
     if result is None:
         print("{0} run {1}: says nothing about main's tests".format(run.get("name"), run.get("id")))
