@@ -7316,6 +7316,12 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         harness.appState.handleStreamEvent(.sessionBusy(sessionId: active.id, busy: false))
         XCTAssertEqual(harness.appState.turnState, .idle)
         XCTAssertEqual(transcriptReads, 1, "No history read observed Turn A")
+        // Turn A's settled reply, then its trailing message start while
+        // idle, reads as a turn begun elsewhere: its read waits to wake.
+        XCTAssertNotNil(
+            harness.appState.turnElsewhereMessageRead,
+            "A message start while idle schedules the turn-elsewhere read Turn B must cancel"
+        )
 
         // --- Turn B: the debt catch-up read fires before B freezes its
         // baseline, then B submits normally ---

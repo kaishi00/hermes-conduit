@@ -181,6 +181,7 @@ extension AppState {
             if !profilesMatch(sender.profile ?? "default", chat.profile) {
                 sender.noteSessionProfile(chat.profile, for: [target])
             }
+            let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             do {
                 let outcome: PromptSubmissionOutcome
                 if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
@@ -191,9 +192,7 @@ extension AppState {
                 // Steered, redirected or queued: a turn was running there
                 // already, so the message joined it and its card stands.
                 guard outcome == .accepted else { return true }
-                // The turn is this box's own: a read waiting for the message
-                // of a turn begun elsewhere stands down (issue 4005).
-                keptTurnElsewhereReads[ObjectIdentifier(chat.state)] = nil
+                standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
                 startKeptChatLiveActivity(chat, target: target)
                 return true
             } catch {
@@ -249,14 +248,13 @@ extension AppState {
                 // is this message's, as the between-turns send reads it.
                 freshTurnReplyWasSettled = chat.state.streamingBuffer.isEmpty
             }
+            let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             let outcome = try await submitKeptChatPrompt(sender, target: target, words: words, queued: queued)
             if outcome == .accepted {
                 // The turn ended while it went: this one is new, and runs.
                 act(on: chat) { setRunning(true) }
                 besideChatLive.moved(chat)
-                // The turn is this box's own: a read waiting for the message
-                // of a turn begun elsewhere stands down (issue 4005).
-                keptTurnElsewhereReads[ObjectIdentifier(chat.state)] = nil
+                standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
                 startKeptChatLiveActivity(chat, target: target)
             }
         }
@@ -322,6 +320,15 @@ extension AppState {
         } else {
             return try await sender.sendPrompt(target, text: words, queued: queued)
         }
+    }
+
+    /// The kept chat's new turn is this box's own: a read waiting for the
+    /// message of a turn begun elsewhere stands down (issue 4005). Only the
+    /// one waiting when the send went: a newer one started for a turn
+    /// begun elsewhere while the send was on its way keeps reading.
+    private func standDownKeptTurnElsewhereRead(_ chat: BackgroundChat, pendingAtSend: UUID?) {
+        let key = ObjectIdentifier(chat.state)
+        if keptTurnElsewhereReads[key] == pendingAtSend { keptTurnElsewhereReads[key] = nil }
     }
 
     /// The kept chat's new turn on the Lock Screen (#605), kept current
