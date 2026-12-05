@@ -259,6 +259,7 @@ extension AppState {
         botCategoryOrder = BotOrder(defaults: defaults, key: BotCategories.storageKey(scope: scope))
         groupRoomCategories = BotCategories.roomCategories(defaults.dictionary(forKey: BotCategories.roomStorageKey(scope: scope)))
         chatCategories = ChatCategories(defaults: defaults, scope: scope)
+        projectOrder = ProjectOrder(defaults: defaults, scope: scope)
     }
 
     /// Drops a dashboard's stars, saved orders and hidden projects (Sign
@@ -280,6 +281,7 @@ extension AppState {
             BotCategories.storageKey(scope: scope),
             BotCategories.roomStorageKey(scope: scope),
             ChatCategories.storageKey(scope: scope),
+            ProjectOrder.storageKey(scope: scope),
         ] {
             defaults.removeObject(forKey: key)
         }
@@ -336,6 +338,6 @@ extension AppState {
     /// The synced keys whose values belong to one dashboard.
     static let dashboardScopedSyncKeys: Set<String> = [
         "bots.order", "groups.order", "chats.pinned_order", "app.hidden_chat_projects", HiddenChatSources.syncKey, BotCategories.syncKey,
-        BotCategories.roomSyncKey, ChatCategories.syncKey,
+        BotCategories.roomSyncKey, ChatCategories.syncKey, ProjectOrder.syncKey,
     ]
 }

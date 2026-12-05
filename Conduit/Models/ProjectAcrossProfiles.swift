@@ -62,6 +62,9 @@ enum ProjectAcrossProfiles {
                     rows[index].listedProfiles?.append(read.profile)
                     rows[index].sessionCount += project.sessionCount
                     rows[index].previewSessions += project.previewSessions
+                    if let active = project.lastActive {
+                        rows[index].lastActive = max(rows[index].lastActive ?? active, active)
+                    }
                     continue
                 }
                 var row = project
