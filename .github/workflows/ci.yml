@@ -624,28 +624,6 @@ jobs:
             !ci-derived-data/Logs
           key: ${{ steps.cache-key.outputs.key }}
 
-      - name: Save the unfinished build
-        # A build its budget stopped twice (the build script's resume
-        # included) with no error in a source file leaves DerivedData that
-        # holds everything it compiled. Saved under its own key, which this
-        # run's restore keys reach, a rerun goes on from it instead of
-        # compiling the same files again: #3545's three attempts each
-        # restored the same old build and stopped at the same place
-        # (2026-11-29). Never a cache hit (the full key stays free for the
-        # finished build) and never restored by main, whose keys don't match
-        # a PR's.
-        if: >-
-          failure()
-          && steps.build.outcome == 'failure'
-          && hashFiles('ci-lane/build/budget-stopped') != ''
-        continue-on-error: true
-        uses: actions/cache/save@v5
-        with:
-          path: |
-            ci-derived-data
-            !ci-derived-data/Logs
-          key: ${{ steps.cache-key.outputs.key }}-unfinished-${{ github.run_attempt }}
-
       - name: Run the curated unit smoke classes
         # A few pinned tests per risk area (scripts/smoke-suite.json, capped),
         # plus the static source contracts and the change's own unit classes

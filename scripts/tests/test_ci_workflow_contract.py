@@ -823,8 +823,7 @@ class WorkflowContractTests(unittest.TestCase):
         # A failed step fails the job; only the cache saves may fail quietly
         # (an Actions cache outage is no verdict on the change).
         job = self._job_text("smoke")
-        saves = (_step_text(job, "Save the build cache")
-                 + _step_text(job, "Save the unfinished build"))
+        saves = _step_text(job, "Save the build cache")
         self.assertEqual(job.count("continue-on-error"), saves.count("continue-on-error"),
                          "a failed step must fail the job")
 
@@ -917,9 +916,8 @@ class WorkflowContractTests(unittest.TestCase):
         with the same path list (a different list is a different cache)."""
         text = self._job_text("smoke")
         _assert_cache_round_trip(self, text, "continue-on-error: true", "smoke", keys_script=True)
-        # Both restores, the finished build's save and the unfinished one's,
-        # with one path list.
-        self.assertEqual(4, text.count(CACHE_PATH))
+        # Both restores and the save, with one path list.
+        self.assertEqual(3, text.count(CACHE_PATH))
         self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", text)
         # The old-layout restore runs only after the new keys matched nothing.
         legacy = _step_text(text, "Restore an older build cache")
@@ -935,26 +933,18 @@ class WorkflowContractTests(unittest.TestCase):
                       "-skipPackageUpdates only when the restored cache holds the checkout")
         self.assertIn('${package_flag:+"$package_flag"}', build)
 
-    def test_an_unfinished_build_is_saved_for_the_rerun(self):
-        """A build its budget stopped with no source error leaves a marker,
-        and only then does smoke save its DerivedData, under the run's key
-        plus -unfinished-<attempt>, so a rerun goes on from it (#3545's three
-        attempts each stopped at the same place, 2026-11-29)."""
+    def test_a_stopped_build_is_never_saved_for_another_run(self):
+        """A killed build's DerivedData loses the Swift driver's fingerprints:
+        a run that restored one (#3565's `-unfinished-` save) recompiled 881-895
+        app files on 19 of 26 such runs, and as main's newest entry it beat
+        main's last finished build (2026-12-05)."""
         smoke = self._job_text("smoke")
-        step = _step_text(smoke, "Save the unfinished build")
-        self.assertIn("failure()", step)
-        self.assertIn("steps.build.outcome == 'failure'", step)
-        self.assertIn("hashFiles('ci-lane/build/budget-stopped') != ''", step)
-        self.assertIn("continue-on-error: true", step)
-        self.assertIn("key: ${{ steps.cache-key.outputs.key }}-unfinished-${{ github.run_attempt }}", step)
-        self.assertLess(smoke.index("name: Save the build cache"), smoke.index("name: Save the unfinished build"))
+        self.assertNotIn("unfinished", smoke)
+        self.assertEqual(1, smoke.count("uses: actions/cache/save@"))
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
-        marker = build[build.index('rm -f "$LOG_DIR/budget-stopped"'):]
-        self.assertIn('if [ "$status" -eq 124 ]', marker.split("\nfi\n")[0])
-
+        self.assertNotIn('> "$LOG_DIR/budget-stopped"', build)
     def test_the_resume_stops_build_services_only_on_hosted_runners(self):
-        """Before a budget-stopped build goes on, and before a build stopped
-        twice is marked to be saved as unfinished (#3565), the leftover build
+        """Before a budget-stopped build goes on, the leftover build
         service and compiler jobs are stopped, on hosted runners only: on a
         developer Mac they could be the user's own Xcode builds (#3295)."""
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
@@ -969,8 +959,6 @@ class WorkflowContractTests(unittest.TestCase):
         resume = build[build.index('if [ "$status" -eq 124 ]'):]
         self.assertLess(resume.index("stop_build_services"),
                         resume.index("XCODEBUILD_POLL_INTERVAL_S=2 run_build"))
-        marker = build[build.index('rm -f "$LOG_DIR/budget-stopped"'):]
-        self.assertLess(marker.index("stop_build_services"), marker.index('> "$LOG_DIR/budget-stopped"'))
 
     def test_a_failed_build_posts_its_source_errors(self):
         """A failed build posts its first source errors as annotations, which

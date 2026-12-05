@@ -242,8 +242,7 @@ fi
 # The deadline kills xcodebuild's process group, but the build service it
 # started, and that service's compiler jobs, are not in it (the 283 run's
 # cleanup still found a swift-frontend). One left running would hold the
-# build database the next run opens, or write into DerivedData while Smoke
-# saves it as an unfinished build. Hosted runners only: on a developer Mac
+# build database the next run opens. Hosted runners only: on a developer Mac
 # these could be the user's own Xcode builds.
 stop_build_services() {
   if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
@@ -305,16 +304,13 @@ stop_sampler
 finished_at=$(now_iso)
 duration=$(( $(date +%s) - start ))
 
-# A build that ends stopped by its budget (after the resume above) with no
-# error in a source file is unfinished, not broken: ci.yml saves its
-# DerivedData under a key of its own so a rerun goes on from it
-# (ci-build-cache-keys.py). Anything else leaves no marker.
-rm -f "$LOG_DIR/budget-stopped"
-if [ "$status" -eq 124 ] \
-  && ! grep -E ':[0-9]+:[0-9]+: error:' "$LOG_DIR/build.log" | grep -F "$PWD/" >/dev/null; then
-  stop_build_services
-  echo "$build_kind" > "$LOG_DIR/budget-stopped"
-fi
+# A build its budget stopped is never saved for another run (#3565 saved it
+# as `<key>-unfinished-<n>`, removed 2026-12-05): a killed build leaves the
+# Swift driver's dependency graph without its fingerprints, so a run that
+# restored one recompiled nearly the whole app (881-895 Conduit files on 19
+# of 26 such runs, 12-03 to 12-05), and, being the newest entry under main's
+# prefix, it beat main's last finished build; main's own pushes then ran out
+# of their budget from it in turn.
 
 xctestrun=""
 if [ "$status" -eq 0 ]; then
