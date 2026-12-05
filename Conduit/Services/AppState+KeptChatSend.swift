@@ -121,9 +121,19 @@ extension AppState {
               let targetRuntime = keptChatRuntime(for: chat) else { return false }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
+            // Where its words go back if its pane goes, settled now: a sign-out
+            // meanwhile clears the drafts, and the words with them.
+            let wordsBack = KeptChatWordsBack(
+                draftSessionID: chat.durableSessionID
+                    ?? conversationIdentityIndex.durableID(forRuntime: target, profile: chat.profile)
+                    ?? target,
+                draftsClearCount: composerDraftStore.clearCount(for: chat.dashboardID)
+            )
             // Into its running turn: by the busy mode, as the composer's.
             if chat.isRunning {
-                return await sendIntoKeptChatTurn(chat, words: words, target: target, client: self.client ?? client)
+                return await sendIntoKeptChatTurn(
+                    chat, words: words, target: target, client: self.client ?? client, back: wordsBack
+                )
             }
             // A reply still settling from the last turn is no word of this one.
             let replyWasSettled = chat.state.streamingBuffer.isEmpty
@@ -136,14 +146,6 @@ extension AppState {
             let ids = chat.sessionIDs.union([target])
             let reportedOn = activeDashboardID
             let profileBefore = activeProfile
-            // Where its words go back if its pane goes, settled now: a sign-out
-            // meanwhile clears the drafts, and the words with them.
-            let wordsBack = KeptChatWordsBack(
-                draftSessionID: chat.durableSessionID
-                    ?? conversationIdentityIndex.durableID(forRuntime: target, profile: chat.profile)
-                    ?? target,
-                draftsClearCount: composerDraftStore.clearCount(for: chat.dashboardID)
-            )
             await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: words)?.value
             let paneStillValid: Bool
             if chat.dashboardID == dashboardIDOnScreen {
@@ -177,16 +179,7 @@ extension AppState {
                 // Steered, redirected or queued: a turn was running there
                 // already, so the message joined it and its card stands.
                 guard outcome == .accepted else { return true }
-                LiveTurnActivities.shared?.turnStarted(
-                    sessionIDs: ids,
-                    primaryID: target,
-                    linkID: chat.durableSessionID,
-                    title: chat.title,
-                    profile: chat.profile,
-                    glowHex: profileGlowColors()[chat.profile]?.hex
-                        ?? profileGlowTint(chat.profile).flatMap { ProfileGlowRGB(UIColor($0).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)))?.hex },
-                    dashboardID: chat.dashboardID.uuidString
-                )
+                startKeptChatLiveActivity(chat, target: target)
                 return true
             } catch {
                 // A send that failed after Hermes took it: its echo gave the row
@@ -212,13 +205,30 @@ extension AppState {
     /// A message into `chat`'s running turn, by its busy mode as the
     /// composer's goes (`submitWhileBusy`): Steer joins the reply, Interrupt
     /// turns the reply to it (a redirect, which Hermes may queue in its
-    /// agent-build window), Queue waits for the next turn. Shown at once,
-    /// a steer as a steer row. False when it didn't go: the box keeps the
-    /// words.
-    private func sendIntoKeptChatTurn(_ chat: BackgroundChat, words: String, target: String, client sender: HermesClient) async -> Bool {
+    /// agent-build window; a Hermes without redirect stops the turn and
+    /// sends), Queue has Hermes keep it as the next turn (`queued`, #842).
+    /// Shown at once, a steer as a steer row, and off again if it didn't
+    /// go, unless Hermes' echo shows it took it. False when it didn't go:
+    /// the box keeps the words, or the chat's draft if its pane went.
+    private func sendIntoKeptChatTurn(
+        _ chat: BackgroundChat, words: String, target: String, client sender: HermesClient, back wordsBack: KeptChatWordsBack
+    ) async -> Bool {
         let mode = keptChatBusyInputMode(chat)
         if !profilesMatch(sender.profile ?? "default", chat.profile) {
             sender.noteSessionProfile(chat.profile, for: [target])
+        }
+        let rowID = appendKeptChatRow(chat, words, steer: mode == .steer)
+        // Set once a send that starts a turn has said where it was sent from.
+        var surfaceReportedOn: UUID??
+        // A send that may start a turn: where it was sent from goes first
+        // (#888), and a turn Hermes starts gets its Live Activity (#605),
+        // as the composer's do. A queued one joins the running turn.
+        func startTurn(queued: Bool) async throws {
+            surfaceReportedOn = .some(activeDashboardID)
+            await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: words)?.value
+            if !queued { LiveTurnActivities.shared?.turnSubmitting(sessionIDs: chat.sessionIDs.union([target])) }
+            let outcome = try await submitKeptChatPrompt(sender, target: target, words: words, queued: queued)
+            if outcome == .accepted { startKeptChatLiveActivity(chat, target: target) }
         }
         do {
             switch mode {
@@ -228,45 +238,83 @@ extension AppState {
                 } else {
                     try await sender.steer(target, text: words, profile: chat.profile)
                 }
-                appendKeptChatRow(chat, words, steer: true)
-                return true
             case .interrupt:
-                let outcome: SessionRedirectOutcome
-                if let redirect = chatResumeLifecycleOperations.redirect {
-                    outcome = try await redirect(sender, target, words)
-                } else {
-                    outcome = try await sender.redirect(target, text: words, profile: chat.profile)
+                do {
+                    let outcome: SessionRedirectOutcome
+                    if let redirect = chatResumeLifecycleOperations.redirect {
+                        outcome = try await redirect(sender, target, words)
+                    } else {
+                        outcome = try await sender.redirect(target, text: words, profile: chat.profile)
+                    }
+                    // Turned down: the turn won the race to its end, so the
+                    // words go as the next turn, which Hermes starts or queues.
+                    if outcome == .rejected { try await startTurn(queued: false) }
+                } catch let error as RpcError where isUnsupportedRedirect(error) {
+                    // A Hermes without redirect: stop the turn, then send.
+                    if let interrupt = chatResumeLifecycleOperations.interrupt {
+                        try await interrupt(sender, target)
+                    } else {
+                        try await sender.cancel(target, profile: chat.profile)
+                    }
+                    try await startTurn(queued: false)
                 }
-                if outcome == .rejected {
-                    // The turn won the race to its end: the words go as the
-                    // next turn, which Hermes starts or queues.
-                    try await submitKeptChatPrompt(sender, target: target, words: words)
-                }
-                appendKeptChatRow(chat, words, steer: false)
-                return true
             case .queue:
-                try await submitKeptChatPrompt(sender, target: target, words: words)
-                appendKeptChatRow(chat, words, steer: false)
+                try await startTurn(queued: true)
+            }
+            return true
+        } catch {
+            lifecycleLog.notice("kept chat busy send (\(String(describing: mode), privacy: .public)) failed: \(String(describing: type(of: error)), privacy: .public)")
+            // Hermes took it if its echo gave the row Hermes' id.
+            if let at = chat.state.messages.firstIndex(where: { $0.id == rowID }),
+               chat.state.messages[at].rowId != nil {
                 return true
             }
-        } catch {
+            if let reportedOn = surfaceReportedOn {
+                discardTurnSurface(runtimeSessionID: target, text: words, after: error, reportedOn: reportedOn)
+            }
+            chat.state.messages.removeAll { $0.id == rowID }
+            besideChatLive.moved(chat)
+            // The pane may have gone while the send was out.
+            returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack)
             return false
         }
     }
 
-    private func submitKeptChatPrompt(_ sender: HermesClient, target: String, words: String) async throws {
-        if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
-            _ = try await sendPrompt(sender, target, words)
+    private func submitKeptChatPrompt(
+        _ sender: HermesClient, target: String, words: String, queued: Bool
+    ) async throws -> PromptSubmissionOutcome {
+        if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
+            return try await sendQueuedPrompt(sender, target, words)
+        } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
+            return try await sendPrompt(sender, target, words)
         } else {
-            _ = try await sender.sendPrompt(target, text: words)
+            return try await sender.sendPrompt(target, text: words, queued: queued)
         }
+    }
+
+    /// The kept chat's new turn on the Lock Screen (#605), kept current
+    /// from its events.
+    private func startKeptChatLiveActivity(_ chat: BackgroundChat, target: String) {
+        LiveTurnActivities.shared?.turnStarted(
+            sessionIDs: chat.sessionIDs.union([target]),
+            primaryID: target,
+            linkID: chat.durableSessionID,
+            title: chat.title,
+            profile: chat.profile,
+            glowHex: profileGlowColors()[chat.profile]?.hex
+                ?? profileGlowTint(chat.profile).flatMap { ProfileGlowRGB(UIColor($0).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)))?.hex },
+            dashboardID: chat.dashboardID.uuidString
+        )
     }
 
     /// The message as the chat shows it at once: a steer as Hermes keeps
     /// one (`display_kind: "steer"`), so its stored row compares equal.
-    private func appendKeptChatRow(_ chat: BackgroundChat, _ words: String, steer: Bool) {
+    /// Returns the row's id.
+    @discardableResult
+    private func appendKeptChatRow(_ chat: BackgroundChat, _ words: String, steer: Bool) -> String {
+        let id = "\(steer ? "local-steer" : "user-kept")-\(UUID().uuidString)"
         chat.state.messages.append(ChatMessage(
-            id: "\(steer ? "local-steer" : "user-kept")-\(UUID().uuidString)",
+            id: id,
             role: .user,
             content: MessageNormalizer.visibleUserText(words),
             rawContent: nil,
@@ -275,6 +323,7 @@ extension AppState {
             displayKind: steer ? ChatMessage.steerDisplayKind : nil
         ))
         besideChatLive.moved(chat)
+        return id
     }
 
     /// Stop on the kept chat's box: interrupts its running turn, whose end
@@ -293,6 +342,7 @@ extension AppState {
                 }
                 return true
             } catch {
+                lifecycleLog.notice("kept chat stop failed: \(String(describing: type(of: error)), privacy: .public)")
                 return false
             }
         }

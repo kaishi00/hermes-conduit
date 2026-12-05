@@ -4742,24 +4742,34 @@ final class OfflineChatCacheTests: XCTestCase {
     /// 2026-12-05: a workstream pane's message mid-turn never went).
     func testAKeptChatsBoxSendsIntoItsRunningTurnByTheBusyMode() async throws {
         let sent = SentPrompts()
+        let queuedSends = SentPrompts()
         var steers: [(sessionID: String, text: String)] = []
         var redirects: [(sessionID: String, text: String)] = []
         var redirectOutcome = SessionRedirectOutcome.redirected
+        var redirectError: Error?
+        var steerError: Error?
         var interrupts: [String] = []
-        let (state, _, _) = makeAppState(
-            lifecycleOperations: ChatResumeLifecycleOperations(
-                sendPrompt: { _, sessionID, text in
-                    sent.prompts.append((sessionID, text))
-                    return .queued
-                },
-                steer: { _, sessionID, text in steers.append((sessionID, text)) },
-                redirect: { _, sessionID, text in
-                    redirects.append((sessionID, text))
-                    return redirectOutcome
-                },
-                interrupt: { _, sessionID in interrupts.append(sessionID) }
-            )
+        var operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, sessionID, text in
+                sent.prompts.append((sessionID, text))
+                return .queued
+            },
+            steer: { _, sessionID, text in
+                if let steerError { throw steerError }
+                steers.append((sessionID, text))
+            },
+            redirect: { _, sessionID, text in
+                if let redirectError { throw redirectError }
+                redirects.append((sessionID, text))
+                return redirectOutcome
+            },
+            interrupt: { _, sessionID in interrupts.append(sessionID) }
         )
+        operations.sendQueuedPrompt = { _, sessionID, text in
+            queuedSends.prompts.append((sessionID, text))
+            return .queued
+        }
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
         let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
         state.connection = connection
         state.client = HermesClient(connection: connection, profile: "default")
@@ -4800,22 +4810,41 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(afterEnd)
         XCTAssertEqual(sent.prompts.map(\.text), ["Then this"])
 
-        // Queue waits for the next turn.
+        // A Hermes without redirect: the turn stops, then the words go.
+        redirectError = RpcError(code: -32601, message: "unknown method: session.redirect")
+        let legacy = await state.sendInKeptChat(kept, text: "Instead this")
+        XCTAssertTrue(legacy)
+        XCTAssertEqual(interrupts, ["a"])
+        XCTAssertEqual(sent.prompts.map(\.text), ["Then this", "Instead this"])
+        redirectError = nil
+
+        // Queue has Hermes keep it as the next turn.
         state.busyInputMode = .queue
         let queued = await state.sendInKeptChat(kept, text: "Later")
         XCTAssertTrue(queued)
-        XCTAssertEqual(sent.prompts.map(\.text), ["Then this", "Later"])
+        XCTAssertEqual(queuedSends.prompts.map(\.text), ["Later"])
+        XCTAssertEqual(sent.prompts.map(\.text), ["Then this", "Instead this"], "a queued send is no plain prompt")
         XCTAssertEqual(kept.state.messages.last?.content, "Later")
         XCTAssertTrue(kept.isRunning, "its turn still runs")
+
+        // A send that didn't go takes its row off again.
+        state.busyInputMode = .steer
+        steerError = HermesError.timeout("session.steer")
+        let rowsBefore = kept.state.messages.count
+        let failed = await state.sendInKeptChat(kept, text: "Lost")
+        XCTAssertFalse(failed)
+        XCTAssertEqual(kept.state.messages.count, rowsBefore)
+        XCTAssertFalse(kept.state.messages.contains { $0.content == "Lost" })
+        steerError = nil
 
         // Stop interrupts the kept chat's own turn, not the chat on screen's.
         let stopped = await state.stopKeptChatTurn(kept)
         XCTAssertTrue(stopped)
-        XCTAssertEqual(interrupts, ["a"])
+        XCTAssertEqual(interrupts, ["a", "a"])
         state.act(on: kept) { state.setRunning(false) }
         let idle = await state.stopKeptChatTurn(kept)
         XCTAssertFalse(idle, "nothing runs to stop")
-        XCTAssertEqual(interrupts, ["a"])
+        XCTAssertEqual(interrupts, ["a", "a"])
     }
 
     func testAKeptChatTakesAMessageFromItsBox() async throws {

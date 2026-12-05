@@ -259,6 +259,7 @@ private struct V2KeptChatComposer: View {
     @State private var draft = ""
     @State private var sending = false
     @State private var failed = false
+    @State private var stopFailed = false
 
     private var canSend: Bool {
         !sending && takesMessages && draft.contains(where: { !$0.isWhitespace })
@@ -273,6 +274,10 @@ private struct V2KeptChatComposer: View {
         VStack(alignment: .leading, spacing: 6) {
             if failed {
                 Text(AppLocalization.string("Couldn't send here. Try again, or open the chat to send from there.", table: .chat))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            } else if stopFailed {
+                Text(AppLocalization.string("Couldn't stop it. Try again.", table: .chat))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -314,7 +319,13 @@ private struct V2KeptChatComposer: View {
 
     private func stop() {
         guard canStop else { return }
-        Task { @MainActor in await appState.stopKeptChatTurn(chat) }
+        failed = false
+        stopFailed = false
+        Task { @MainActor in
+            // A turn that ended meanwhile needed no stop.
+            let stopped = await appState.stopKeptChatTurn(chat)
+            stopFailed = !stopped && chat.isRunning
+        }
     }
 
     private func send() {
@@ -322,6 +333,7 @@ private struct V2KeptChatComposer: View {
         let words = draft
         draft = ""
         failed = false
+        stopFailed = false
         sending = true
         Task { @MainActor in
             let sent = await appState.sendInKeptChat(chat, text: words)
