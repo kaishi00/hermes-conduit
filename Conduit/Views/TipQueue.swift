@@ -94,10 +94,12 @@ private struct QueuedTip<T: Tip>: ViewModifier {
                 content
             }
         }
+        // The task only records TipKit's answer: its copy of this view keeps
+        // the environment it started with, so the queue is told from
+        // onChange, which reads the cover and the tab as they are now.
         .task {
             for await should in tip.shouldDisplayUpdates {
                 shouldDisplay = should
-                tell(placeReady)
             }
         }
         .onChange(of: placeReady) { _, ready in tell(ready) }
