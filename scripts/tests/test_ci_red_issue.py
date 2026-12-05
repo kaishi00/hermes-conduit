@@ -42,12 +42,28 @@ class OutcomeTests(unittest.TestCase):
         self.assertIsNone(mod.outcome(ci_run(), [{"name": "Smoke", "conclusion": "cancelled"}]))
         self.assertIsNone(mod.outcome(ci_run(), []))
 
+    def test_smokes_own_result_decides_not_the_runs(self):
+        self.assertEqual("success", mod.outcome(ci_run(conclusion="cancelled"), SMOKE_PASSED))
+        self.assertEqual("failure", mod.outcome(ci_run(), [{"name": "Smoke", "conclusion": "timed_out"}]))
+
+    def test_a_nightly_backup_that_skipped_every_test_job_says_nothing(self):
+        skipped = [{"name": "Plan", "conclusion": "success"},
+                   {"name": "Unit (1)", "conclusion": "skipped"}, {"name": "UI (1)", "conclusion": "skipped"}]
+        self.assertIsNone(mod.outcome(nightly_run(event="schedule", display_title="Nightly",
+                                                  conclusion="success"), skipped))
+        self.assertFalse(mod.tests_passed("Nightly", skipped))
+        ran = [{"name": "Plan", "conclusion": "success"}, {"name": "Unit (1)", "conclusion": "success"}]
+        self.assertEqual("success", mod.outcome(nightly_run(conclusion="success"), ran))
+        self.assertTrue(mod.tests_passed("Nightly", ran))
+        self.assertFalse(mod.tests_passed("CI", [{"name": "Smoke", "conclusion": "skipped"}]))
+
     def test_only_the_nightly_run_counts_not_a_release_candidate(self):
         self.assertEqual("failure", mod.outcome(nightly_run(), [RAN_AND_FAILED]))
         self.assertEqual("failure", mod.outcome(nightly_run(event="schedule", display_title="Nightly"),
                                                 [RAN_AND_FAILED]))
         self.assertIsNone(mod.outcome(nightly_run(display_title="Nightly"), [RAN_AND_FAILED]))
-        self.assertEqual("success", mod.outcome(nightly_run(conclusion="success"), []))
+        self.assertEqual("success", mod.outcome(nightly_run(conclusion="success"),
+                                                [{"name": "Unit (1)", "conclusion": "success"}]))
         self.assertIsNone(mod.outcome(nightly_run(conclusion="cancelled"), [UNACQUIRED]))
 
     def test_a_nightly_lost_only_to_unacquired_jobs_waits_for_its_last_rerun(self):

@@ -310,7 +310,9 @@ the last 3 hours' merges, so older merges' classes wait for the nightly run. The
 host timer dispatches it with `scheduled: true` every 3 hours, since GitHub's
 cron never fired in the 6 hours after #3956 merged; the cron stays as a backup.
 Either skips the Mac job when the newest scheduled or dispatched run on the
-branch that passed or failed tested the same head, so a red head isn't rerun
+branch whose Smoke job passed or failed tested the same head (a run that
+skipped Smoke passes, so runs are judged by that job, and only one whose
+Smoke passed starts the next range), so a red head isn't rerun
 every 3 hours until a fix merges; one dispatched by hand always tests. A failed
 run opens (or comments on) one `smoke-red` issue and a later passing run closes
 it (`ci-red-issues.yml`, Eric 2026-12-05); a nightly run does the same with

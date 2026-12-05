@@ -61,6 +61,23 @@ def _unacquired(job):
             and not job.get("steps"))
 
 
+def _ran_tests(name, jobs):
+    """Whether the run's test jobs ran: CI's Smoke, or any Nightly job but
+    its plan (a backup cron that found the overnight run skips them all and
+    still passes)."""
+    if name == "CI":
+        return any(j.get("name") == "Smoke" and j.get("conclusion") not in (None, "skipped", "cancelled")
+                   for j in jobs)
+    return any(j.get("name", "").lower() != "plan" and j.get("conclusion") not in (None, "skipped")
+               for j in jobs)
+
+
+def tests_passed(name, jobs):
+    if name == "CI":
+        return any(j.get("name") == "Smoke" and j.get("conclusion") == "success" for j in jobs)
+    return _ran_tests(name, jobs) and not _lost(jobs)
+
+
 def outcome(run, jobs):
     """'failure', 'success' or None (a run that says nothing about main's tests)."""
     name = run.get("name")
@@ -71,14 +88,17 @@ def outcome(run, jobs):
     if name == "CI":
         if event not in ("schedule", "workflow_dispatch"):
             return None
-        smoke = next((j for j in jobs if j.get("name") == "Smoke"), None)
-        if smoke is None or smoke.get("conclusion") in (None, "skipped", "cancelled"):
-            return None
-        return "success" if conclusion == "success" else "failure"
+        # Smoke's own result: the run's can be cancelled after Smoke passed.
+        smoke = next((j.get("conclusion") for j in jobs if j.get("name") == "Smoke"), None)
+        if smoke == "success":
+            return "success"
+        if smoke in ("failure", "timed_out"):
+            return "failure"
+        return None
     if not (event == "schedule" or run.get("display_title") == "Nightly (overnight)"):
         return None
     if conclusion == "success":
-        return "success"
+        return "success" if _ran_tests(name, jobs) else None
     if conclusion != "failure":
         return None
     lost = _lost(jobs)
@@ -140,7 +160,8 @@ def gh(args, payload=None):
 
 
 def last_passing_sha(repo, run):
-    """Head of the newest earlier run of the same kind that passed, or ''."""
+    """Head of the newest run of the same kind created before this one whose
+    tests ran and passed, or ''."""
     events = ("schedule", "workflow_dispatch")
     best = ("", "")
     for ev in events:
@@ -151,10 +172,17 @@ def last_passing_sha(repo, run):
         except subprocess.CalledProcessError:
             continue
         for r in runs.get("workflow_runs", []):
-            if r.get("id") == run.get("id") or r.get("conclusion") != "success":
+            if (r.get("id") == run.get("id") or r.get("conclusion") != "success"
+                    or r.get("created_at", "") >= run.get("created_at", "")):
                 continue
             if run.get("name") == "Nightly" and not (
                     r.get("event") == "schedule" or r.get("display_title") == "Nightly (overnight)"):
+                continue
+            try:
+                jobs = (gh(["repos/{0}/actions/runs/{1}/jobs?per_page=100".format(repo, r["id"])]) or {}).get("jobs", [])
+            except subprocess.CalledProcessError:
+                continue
+            if not tests_passed(run.get("name"), jobs):
                 continue
             if r.get("created_at", "") > best[0]:
                 best = (r.get("created_at", ""), r.get("head_sha", ""))

@@ -652,7 +652,7 @@ class WorkflowContractTests(unittest.TestCase):
         script = self._step_script("Test since")
 
         def run(event, runs, scheduled=None):
-            """runs: event -> list of (conclusion, created_at, sha key)."""
+            """runs: event -> list of (Smoke's conclusion, created_at, sha key)."""
             if scheduled is None:
                 scheduled = event == "schedule"
             with tempfile.TemporaryDirectory() as tmp:
@@ -667,23 +667,38 @@ class WorkflowContractTests(unittest.TestCase):
                     shas[name] = git("rev-parse", "HEAD")
                 bindir = os.path.join(tmp, ".bin")
                 os.makedirs(bindir)
+                run_id = 0
                 for ev, items in runs.items():
+                    listed = []
+                    for c, t, k in items:
+                        run_id += 1
+                        # A run's own conclusion is success whether Smoke
+                        # passed or was skipped: only the job tells them apart.
+                        listed.append({"id": run_id, "conclusion": "failure" if c == "failure" else "success",
+                                       "created_at": t, "head_sha": shas.get(k, k)})
+                        with open(os.path.join(tmp, f".jobs-{run_id}.json"), "w") as f:
+                            json.dump({"jobs": [{"name": "Plan", "conclusion": "success"},
+                                                {"name": "Smoke", "conclusion": c}]}, f)
                     with open(os.path.join(tmp, f".runs-{ev}.json"), "w") as f:
-                        json.dump({"workflow_runs": [
-                            {"conclusion": c, "created_at": t, "head_sha": shas.get(k, k)}
-                            for c, t, k in items]}, f)
+                        json.dump({"workflow_runs": listed}, f)
                 with open(os.path.join(bindir, "gh"), "w") as f:
                     f.write(textwrap.dedent(f"""\
                         #!/usr/bin/env bash
-                        ev=''; q=''
+                        ev=''; q=''; path=''
                         while [ $# -gt 0 ]; do
                           case "$1" in
                             -f) case "$2" in event=*) ev=${{2#event=}};; esac; shift;;
                             --jq) q=$2; shift;;
+                            -X) shift;;
+                            repos/*) path=$1;;
                           esac
                           shift
                         done
-                        file={tmp}/.runs-$ev.json
+                        case "$path" in
+                          */actions/runs/*/jobs*) id=${{path#*/actions/runs/}}; id=${{id%%/*}}
+                            file={tmp}/.jobs-$id.json;;
+                          *) file={tmp}/.runs-$ev.json;;
+                        esac
                         [ -f "$file" ] || file=/dev/null
                         [ -s "$file" ] && jq -r "$q" "$file"
                         exit 0
@@ -704,7 +719,8 @@ class WorkflowContractTests(unittest.TestCase):
 
         got, _ = run("pull_request", {})
         self.assertEqual((got["tests"], got["since"], got["fresh"]), ("false", "HEAD^1", "true"))
-        # The newer of the two events' passing runs; a newer failed one is ignored.
+        # The newer of the two events' runs whose Smoke passed; a newer failed
+        # one starts no range.
         got, shas = run("schedule", {
             "schedule": [("failure", "2026-12-05T09:00:00Z", "mid"), ("success", "2026-12-05T03:00:00Z", "old")],
             "workflow_dispatch": [("success", "2026-12-05T01:00:00Z", "mid")]})
@@ -727,6 +743,14 @@ class WorkflowContractTests(unittest.TestCase):
         got, shas = run("schedule", {"schedule": [("cancelled", "2026-12-05T06:00:00Z", "head"),
                                                   ("success", "2026-12-05T03:00:00Z", "old")]})
         self.assertEqual((got["fresh"], got["since"]), ("true", shas["old"]))
+        # A run that skipped Smoke (it passes) is neither tested nor a range start.
+        got, shas = run("schedule", {"schedule": [("skipped", "2026-12-05T06:00:00Z", "head"),
+                                                  ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual((got["fresh"], got["since"]), ("true", shas["old"]))
+        # A failed run whose Smoke never ran (a plan failure) isn't tested.
+        got, shas = run("schedule", {"schedule": [(None, "2026-12-05T06:00:00Z", "head"),
+                                                  ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual(got["fresh"], "true")
         # No passing run in reach: the last 3 hours (all three commits are newer: HEAD^1).
         got, _ = run("schedule", {})
         self.assertEqual((got["tests"], got["since"], got["fresh"]), ("true", "HEAD^1", "true"))
