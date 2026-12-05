@@ -2,7 +2,7 @@
 //  HandsFreeProfileSettingsSection.swift
 //  Conduit
 //
-//  Settings > Voice > Watch and Siri calls (#1564): the profile a call
+//  Settings > CarPlay & Watch > Watch and Siri calls (#1564): the profile a call
 //  started away from the iPhone's screen runs on. Saved on this device for
 //  the dashboard in use, whichever profile's voice settings are open.
 //

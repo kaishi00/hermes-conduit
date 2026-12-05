@@ -618,6 +618,21 @@ final class HermesClientTests: XCTestCase {
         try answer(reasoning, ["key": "reasoning", "value": "high"])
         try await reasoningTask.value
 
+        // The Model sheet's approval mode writes the bot's profile too, and
+        // takes the mode Hermes says is in force.
+        sent = expectSend()
+        let approvalTask = Task { try await client.setApprovalMode("runtime-1", mode: "smart") }
+        try await sent.wait("the approval mode config.set to be sent")
+        let approval = try lastRequest()
+        let approvalParams = try XCTUnwrap(approval["params"] as? [String: Any])
+        XCTAssertEqual(approvalParams["key"] as? String, "approvals.mode")
+        XCTAssertEqual(approvalParams["value"] as? String, "smart")
+        XCTAssertEqual(approvalParams["session_id"] as? String, "runtime-1")
+        XCTAssertEqual(approvalParams["profile"] as? String, "atlas", "the bot's profile's mode is the one written")
+        try answer(approval, ["key": "approvals.mode", "value": "Manual"])
+        let applied = try await approvalTask.value
+        XCTAssertEqual(applied, "manual", "Hermes' answer is the mode in force")
+
         // Another chat keeps the client's own scope.
         sent = expectSend()
         let otherTask = Task { try await client.setReasoning("runtime-2", effort: "low") }
@@ -2159,6 +2174,37 @@ final class HermesClientTests: XCTestCase {
         let (authority, _) = try await authorityClient()
         XCTAssertTrue(authority.speaksSessionAuthority)
         authority.disconnect()
+    }
+
+    /// Desktop issue 987: `hermes dashboard`'s `reload.mcp` contract has no
+    /// `profile` and refuses the key, so a chat on another profile sends it
+    /// without one there; the listener takes the session's profile.
+    func testReloadMCPNamesNoProfileOnTheDashboardButDoesOnTheListener() async throws {
+        let (dashboard, dashboardSocket) = try await connectedClientForServerRequests(profile: "analyst")
+        try await advertise(dashboardSocket, result: [:])
+        XCTAssertFalse(dashboard.speaksSessionAuthority)
+        let before = dashboardSocket.sentTexts.count
+        let reload = Task { try await dashboard.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
+        let params = try await answerRequest(
+            on: dashboardSocket, after: before, method: "reload.mcp", result: ["status": "reloaded"]
+        )
+        _ = try await reload.value
+        XCTAssertEqual(params["session_id"] as? String, "runtime-1")
+        XCTAssertEqual(params["confirm"] as? Bool, true)
+        XCTAssertEqual(params["always"] as? Bool, true)
+        XCTAssertNil(params["profile"], "hermes dashboard refuses profile on reload.mcp")
+        dashboard.disconnect()
+
+        let (listener, listenerSocket) = try await authorityClient(profile: "analyst")
+        let sent = listenerSocket.sentTexts.count
+        let listenerReload = Task { try await listener.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
+        let listenerParams = try await answerRequest(
+            on: listenerSocket, after: sent, method: "reload.mcp", result: ["status": "reloaded"]
+        )
+        _ = try await listenerReload.value
+        XCTAssertEqual(listenerParams["profile"] as? String, "analyst", "the listener takes the session's profile")
+        XCTAssertNil(listenerParams["always"], "the listener refuses always")
+        listener.disconnect()
     }
 
     func testAuthorityPromptCarriesASubmissionIDAndSteersNameTheTurn() async throws {
@@ -5476,6 +5522,25 @@ extension HermesClientTests {
             socket.sentTexts.filter { $0.contains("\"ping\"") }.count, 2,
             "One retry before giving up"
         )
+        XCTAssertEqual(
+            client.lastDropDescription?.hasPrefix("keepalive pings unanswered; nothing heard for "), true,
+            "The keepalive's own close is reported as the keepalive's, not as its cancel's code"
+        )
+        client.disconnect()
+    }
+
+    /// The gateway closing the socket (its own ping unanswered is 1011)
+    /// is reported with its code, for Last connection.
+    func testAGatewayCloseIsReportedWithItsCode() async throws {
+        let (client, socket) = try await connectKeepaliveClient(interval: 60)
+        let dropped = Gate()
+        client.onDisconnected = { dropped.signal() }
+        for _ in 0..<1_000 where !socket.isReceivePending { await Task.yield() }
+        XCTAssertTrue(socket.isReceivePending, "the receive loop waits on the socket")
+        socket.closeCode = .internalServerError
+        socket.failReceive(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN)))
+        try await dropped.wait("the gateway's close to reach the client")
+        XCTAssertEqual(client.lastDropDescription?.hasPrefix("closed by the gateway, code 1011; nothing heard for "), true)
         client.disconnect()
     }
 
@@ -5644,6 +5709,32 @@ extension HermesClientTests {
         try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)) as? [String: Any]
         )
+    }
+
+    /// A socket handed on at a profile switch keeps its own open time, so a
+    /// later drop says how long the socket lived, not how long since the
+    /// switch (#3634's reviews); the next client starts with no drop cause.
+    func testAHandedOnSocketKeepsItsOpenTime() async throws {
+        let (outgoing, socket, transport) = try await connectedForHandOff()
+        let openedAt = try XCTUnwrap(outgoing.socketOpenedAt)
+        // Quiet longer than the tolerance below, so a quiet time reset at
+        // the hand-off can't pass for one carried over.
+        try await Task.sleep(for: .seconds(0.8))
+        let incoming = makeClient(transport: transport, profile: "work")
+        XCTAssertTrue(outgoing.handOffSocket(to: incoming))
+        XCTAssertEqual(incoming.socketOpenedAt, openedAt)
+        XCTAssertGreaterThanOrEqual(incoming.quietInterval, 0.75, "Quiet since the gateway's last frame, not the switch")
+        XCTAssertNil(incoming.lastDropDescription)
+
+        let dropped = Gate()
+        incoming.onDisconnected = { dropped.signal() }
+        socket.closeCode = .goingAway
+        socket.failReceive(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN)))
+        try await dropped.wait("the gateway's close to reach the client holding the socket")
+        XCTAssertEqual(incoming.lastDropDescription?.hasPrefix("closed by the gateway, code 1001"), true)
+        XCTAssertEqual(incoming.socketOpenedAt, openedAt, "The open time outlives the drop, for the drop's report")
+        outgoing.disconnect()
+        incoming.disconnect()
     }
 
     func testAHeldSilenceMarkerStaysHeldAcrossASocketHandOff() async throws {

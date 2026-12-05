@@ -12,6 +12,8 @@ struct RootView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @State private var isPrimaryWindow = false
 
     var body: some View {
@@ -140,6 +142,21 @@ struct RootView: View {
         } message: { confirmation in
             Text(verbatim: NewChatLinkConfirmation.preview(of: confirmation.text))
         }
+        // On a Mac the system may not bring chat windows back after a
+        // quit: once connected, the main window opens the kept ones it
+        // didn't, once a launch (issue 931). An iPad brings back the ones
+        // the user kept, and a window swiped away stays away.
+        .task(id: appState.isConnected) {
+            guard isPrimaryWindow, appState.isConnected, supportsMultipleWindows,
+                  ProcessInfo.processInfo.isiOSAppOnMac, !appState.reopenedKeptChatWindows else { return }
+            // The system's own restore first, so a window isn't asked for twice.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled, !appState.reopenedKeptChatWindows else { return }
+            appState.reopenedKeptChatWindows = true
+            for key in appState.chatWindowsToReopen() {
+                openWindow(id: V2ChatWindow.sceneID, value: key)
+            }
+        }
         .onChange(of: scenePhase) { _, newPhase in
             // Only the primary window drives the process-wide lifecycle: a
             // transient duplicate window's .background must never suspend a
@@ -203,6 +220,8 @@ struct MainView: View {
     @AppStorage(VoiceScreenAwake.preferenceKey) private var keepScreenAwake = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var availableWindowWidth: CGFloat = 0
+    /// A banner is over the main screen's top (TipQueue).
+    @State private var bannerOverMainScreen = false
     /// The window's side safe area, read here outside every navigation
     /// stack: the drawer shell's screens take it in place of what UIKit
     /// hands their stack (`windowSideContent`, #1900). V2 reads its own.
@@ -253,6 +272,9 @@ struct MainView: View {
 
     var body: some View {
         sidebarLayoutContent
+            // Tips in this window wait under a banner or a call's screen
+            // (TipQueue); another window's banner doesn't hold them.
+            .environment(\.tipsCovered, bannerOverMainScreen || appState.isVoiceCallScreenPresented)
         // Changes Hermes asked for or just made (AgentSettings.swift).
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
@@ -272,6 +294,12 @@ struct MainView: View {
                     PhoneChangeOverlay(engine: appState.phoneSync)
                 }
             }
+            // Each banner takes no room while it has nothing to say: any
+            // height means one is over the main screen, and tips wait
+            // (TipQueue).
+            .onGeometryChange(for: Bool.self) { $0.size.height > 0.5 } action: { shown in
+                bannerOverMainScreen = shown
+            }
         }
         // Every profile's waiting chats, read while Conduit is on screen.
         .task { await appState.runNeedsYouPoll() }
@@ -284,38 +312,42 @@ struct MainView: View {
         }
         .sheet(isPresented: $appState.showModelPicker) {
             ModelPickerView()
-                .presentationDetents([.medium, .large])
+                .environment(\.conduitBackgroundOwner, appState.conversationBackgroundOwner)
+                .foldAwareDetents([.medium, .large])
                 .presentationBackground(.clear)
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $appState.showContextSheet) {
             ContextSheet()
-                .presentationDetents([.medium])
+                .environment(\.conduitBackgroundOwner, appState.conversationBackgroundOwner)
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
+        // Chat categories' New Category…, Rename… and Delete (issue 3658).
+        .modifier(ChatCategoryPrompts(appState: appState))
         .sheet(item: $appState.sessionUsageTarget) { session in
             SessionUsageSheet(session: session)
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $appState.showWorkspaceSheet) {
             WorkspaceSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $appState.showGatewaySheet) {
             GatewayDiagnosticsSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $appState.showAgentsSheet) {
             DelegateAgentsSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -323,7 +355,7 @@ struct MainView: View {
             VoiceChatCallTranscriptSheet(call: call)
                 // A saved call's cards were kept by its chat's dashboard.
                 .environment(\.richCardHostDashboard, appState.richCardHostDashboard)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         // "Keep phone awake during voice conversations": hold off auto-lock
@@ -430,7 +462,7 @@ struct MainView: View {
                 if allowed { appState.setLiveVoiceConsent(true, for: mode) }
                 appState.liveVoiceConsentRequest = nil
             }
-            .presentationDetents([.medium, .large])
+            .foldAwareDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $appState.showVoiceSheet, onDismiss: appState.closeVoiceConversation) {
@@ -451,7 +483,7 @@ struct MainView: View {
                 .sheet(item: $appState.classicVoiceCard) { card in
                     LiveVoiceScreenCardSheet(title: card.title, markdown: card.markdown, cards: RichCard.cards(card.cards))
                         .environmentObject(appState)
-                        .presentationDetents([.medium, .large])
+                        .foldAwareDetents([.medium, .large])
                 }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
@@ -570,6 +602,10 @@ struct MainView: View {
             guard id != nil, !useV2Shell || appState.activeRoomSurface != nil else { return }
             appState.showWorkspaceSheet = true
         }
+        // Half open as a laptop, every sheet's medium detent ends under the
+        // crease, keyboard or not (`foldAwareDetents`); outside the sheets
+        // above so they read it too.
+        .measuresFoldSheetLower()
     }
 
     /// An in-app settings link (`conduit://settings/calls` or `/voice`, in a reply):
@@ -587,7 +623,7 @@ struct MainView: View {
         // Settings opens at its start.
         switch page {
         case .calls: settingsOpensAt = appState.supportsHermesCalls ? page : nil
-        case .voice, .plugin: settingsOpensAt = page
+        case .voice, .plugin, .appearance: settingsOpensAt = page
         case .health: settingsOpensAt = appState.showsHealthSettings ? page : nil
         case .location: settingsOpensAt = appState.showsLocationSettings ? page : nil
         case .phone: settingsOpensAt = appState.showsPhoneSettings ? page : nil

@@ -66,6 +66,7 @@ struct TranscriptCellEnvironment: Equatable {
     var v2OpenBeside: V2OpenBeside?
     var botZoomNamespace: Namespace.ID?
     var botsHomeCovered: Bool
+    var tipsCovered: Bool
     var botPortraitSize: CGFloat
     var botChatZoomed: Bool
     var rosterRowsInScroll: Bool
@@ -82,6 +83,11 @@ struct TranscriptCellEnvironment: Equatable {
     @OptionalIdentityEquatable var v2ShownUpdates: V2ShownUpdates?
     var conduitAccent: ConduitAccent
     var settingsGlowTint: Color?
+    /// Whose window background a backdrop in a row shows; no row's size hangs on it.
+    var conduitBackgroundOwner: ConduitBackgroundOwner?
+    /// A sheet's half-open height under a laptop-posture fold; no row's size
+    /// hangs on it.
+    var foldSheetLower: CGFloat?
     // SwiftUI's that the chat or the app sets (traits carry the rest)
     var locale: Locale
     var dynamicTypeSize: DynamicTypeSize
@@ -117,6 +123,7 @@ struct TranscriptCellEnvironment: Equatable {
         v2OpenBeside = values.v2OpenBeside
         botZoomNamespace = values.botZoomNamespace
         botsHomeCovered = values.botsHomeCovered
+        tipsCovered = values.tipsCovered
         botPortraitSize = values.botPortraitSize
         botChatZoomed = values.botChatZoomed
         rosterRowsInScroll = values.rosterRowsInScroll
@@ -130,6 +137,8 @@ struct TranscriptCellEnvironment: Equatable {
         v2ShownUpdates = values.v2ShownUpdates
         conduitAccent = values.conduitAccent
         settingsGlowTint = values.settingsGlowTint
+        conduitBackgroundOwner = values.conduitBackgroundOwner
+        foldSheetLower = values.foldSheetLower
         locale = values.locale
         dynamicTypeSize = values.dynamicTypeSize
         font = values.font
@@ -150,8 +159,8 @@ struct TranscriptCellEnvironment: Equatable {
     /// Whether a row could measure differently under `other` (issue 1763,
     /// #2341 review): equal apart from what only colors or pauses a row, or
     /// what no row reads (the app's phase, enabled state and color scheme,
-    /// Bots Home's cover, the roster's scroll, the tab bar's clearance, the
-    /// side insets, the tints). Those leave every row's measured height
+    /// Bots Home's cover, the tips' cover, the roster's scroll, the tab bar's clearance, the
+    /// side insets, the tints, a fold's sheet height). Those leave every row's measured height
     /// current (TranscriptLayout.forgetCurrentMeasurements).
     func measuresLike(_ other: Self) -> Bool {
         var same = other
@@ -159,11 +168,14 @@ struct TranscriptCellEnvironment: Equatable {
         same.isEnabled = isEnabled
         same.colorScheme = colorScheme
         same.botsHomeCovered = botsHomeCovered
+        same.tipsCovered = tipsCovered
         same.rosterRowsInScroll = rosterRowsInScroll
         same.v2TabBarClearance = v2TabBarClearance
         same.windowSideInsets = windowSideInsets
         same.conduitAccent = conduitAccent
         same.settingsGlowTint = settingsGlowTint
+        same.conduitBackgroundOwner = conduitBackgroundOwner
+        same.foldSheetLower = foldSheetLower
         same.groupMemberTints = groupMemberTints
         same.readsOpenRoomRuntime = readsOpenRoomRuntime
         same.roomTileDashboardID = roomTileDashboardID
@@ -193,6 +205,7 @@ struct TranscriptCellEnvironment: Equatable {
         rest.chatRowState.shownBoardRows = new.shownBoardRows
         rest.chatRowState.stepSummaries = new.stepSummaries
         rest.chatRowState.stepSummariesAsked = new.stepSummariesAsked
+        rest.chatRowState.cardInDeck = new.cardInDeck
         guard measuresLike(rest) else { return .all }
         // `cardsCanSend` only enables a card's buttons; the follow-ups it
         // shows or hides go with `followUpBoardRowID`.
@@ -201,6 +214,7 @@ struct TranscriptCellEnvironment: Equatable {
             (old.latestAssistantMessageID, new.latestAssistantMessageID),
             (old.retryableReplyID, new.retryableReplyID),
             (old.followUpBoardRowID, new.followUpBoardRowID),
+            (old.cardInDeck, new.cardInDeck),
         ] where before != after {
             if let before { messages.insert(before) }
             if let after { messages.insert(after) }
@@ -278,6 +292,7 @@ private struct TranscriptCellConduitEnvironmentMore: ViewModifier {
             .environment(\.v2OpenBeside, values.v2OpenBeside)
             .environment(\.botZoomNamespace, values.botZoomNamespace)
             .environment(\.botsHomeCovered, values.botsHomeCovered)
+            .environment(\.tipsCovered, values.tipsCovered)
             .environment(\.botPortraitSize, values.botPortraitSize)
             .environment(\.botChatZoomed, values.botChatZoomed)
             .environment(\.rosterRowsInScroll, values.rosterRowsInScroll)
@@ -291,6 +306,8 @@ private struct TranscriptCellConduitEnvironmentMore: ViewModifier {
             .environment(\.v2ShownUpdates, values.v2ShownUpdates)
             .environment(\.conduitAccent, values.conduitAccent)
             .environment(\.settingsGlowTint, values.settingsGlowTint)
+            .environment(\.conduitBackgroundOwner, values.conduitBackgroundOwner)
+            .environment(\.foldSheetLower, values.foldSheetLower)
     }
 }
 

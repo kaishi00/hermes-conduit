@@ -1060,8 +1060,11 @@ struct V2Shell: View {
                 .environment(\.windowSideInsets, WindowSideInsets(proxy.safeAreaInsets, width: proxy.size.width))
                 // Half open as a book with the list beside, a chat's panel
                 // takes the list's half, which the chat asks for here.
+                // The list steps aside and back with the panel's own ease,
+                // not in one jump (issue 3771).
                 .onPreferenceChange(V2ChatPanelWantsFoldHalfKey.self) { wants in
-                    if chatPanelWantsFoldHalf != wants { chatPanelWantsFoldHalf = wants }
+                    guard chatPanelWantsFoldHalf != wants else { return }
+                    withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { chatPanelWantsFoldHalf = wants }
                 }
                 .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, isPickingProfile: isPickingProfile)))
         }
@@ -1166,17 +1169,25 @@ struct V2Shell: View {
                 // a chat nobody can see.
                 if old != nil, new == nil {
                     let handoff = conversationVisible ? appState.roomHandedTo : AppState.RoomHandoff.none
+                    var popped = false
                     for tab in V2Tab.chatTabs where path(of: tab).last == .conversation {
                         changePath(of: tab) { $0.removeLast() }
+                        popped = true
                     }
                     if handoff != AppState.RoomHandoff.none, !appState.isVoiceCallScreenPresented {
                         // A new chat has no id yet, so the Bot Chat open
                         // before the room would still place it in Bots.
                         openConversation(ordinary: handoff == .newChat)
                     }
-                } else if new != nil, !conversationVisible, !appState.isVoiceCallScreenPresented {
-                    // A room opened without a row tap (just created) shows.
-                    openConversation()
+                    // Only a pop that leaves no chat pushed reaches
+                    // standDownIfChatLeft, which takes a route's mark.
+                    appState.settleRouteChatScreenClose(popped: popped && !conversationPushed)
+                } else {
+                    appState.settleRouteChatScreenClose(popped: false)
+                    if new != nil, !conversationVisible, !appState.isVoiceCallScreenPresented {
+                        // A room opened without a row tap (just created) shows.
+                        openConversation()
+                    }
                 }
             }
             .onChange(of: selectedTab) { _, tab in

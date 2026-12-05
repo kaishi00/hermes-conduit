@@ -509,6 +509,55 @@ extension SidebarLayoutTests {
         XCTAssertNil(offCentre.sideBySideHalves(width: 867))
     }
 
+    func testAChatHalfOpenAsALaptopKeepsItsBarUnderTheCrease() {
+        // The inner screen held like a laptop, 669 x 951 with the chat
+        // under its header from y 0: the crease and its margins at 455-496,
+        // in the chat's own coordinates, the chat 880 pt tall.
+        let laptop = WindowFold(frame: CGRect(x: 0, y: 455, width: 669, height: 41), isActive: true)
+        let deck = ChatFoldDeck.make(height: 880, fold: laptop)
+        XCTAssertEqual(deck, ChatFoldDeck(upper: 455, crease: 41, lower: 384))
+        // The bar's top is the crease's: the transcript ends above it.
+        XCTAssertEqual(880 - (deck?.height ?? 0), 455)
+        // The keyboard up: the chat ends at its top, a few points under the
+        // crease, so the chat keeps its usual layout.
+        XCTAssertNil(ChatFoldDeck.make(height: 506, fold: laptop))
+        // Still held like a laptop, so a card shown in the deck stays in
+        // the bar, over the composer, with its focus.
+        XCTAssertTrue(ChatFoldDeck.isLaptop(fold: laptop))
+        XCTAssertFalse(ChatFoldDeck.isLaptop(fold: WindowFold(frame: laptop.frame, isActive: false)))
+        // Fully open, held like a book, or no fold: no deck.
+        XCTAssertNil(ChatFoldDeck.make(height: 880, fold: WindowFold(frame: laptop.frame, isActive: false)))
+        XCTAssertNil(ChatFoldDeck.make(height: 880, fold: WindowFold(frame: CGRect(x: 456, y: 0, width: 20, height: 669), isActive: true)))
+        XCTAssertNil(ChatFoldDeck.make(height: 880, fold: nil))
+        // A crease near the chat's top leaves the transcript too little.
+        let high = WindowFold(frame: CGRect(x: 0, y: 120, width: 669, height: 41), isActive: true)
+        XCTAssertNil(ChatFoldDeck.make(height: 880, fold: high))
+        XCTAssertFalse(ChatFoldDeck.isLaptop(fold: high))
+    }
+
+    func testASheetHalfOpenAsALaptopOpensUnderTheCrease() {
+        // The window's 384 pt under the crease: the medium detent becomes
+        // that, so the grabber sits under the fold; large stays.
+        let detents = FoldSheetDetents.detents([.medium, .large], lower: 384)
+        XCTAssertEqual(detents, [.height(384), .large])
+        // Flat, or a sheet with no medium detent: as given.
+        XCTAssertEqual(FoldSheetDetents.detents([.medium, .large], lower: nil), [.medium, .large])
+        XCTAssertEqual(FoldSheetDetents.detents([.large], lower: 384), [.large])
+        // A sheet that only opens half way: the half under the crease, and
+        // large, since that half is less than medium.
+        XCTAssertEqual(FoldSheetDetents.detents([.medium], lower: 384), [.height(384), .large])
+    }
+
+    func testBotScreenHalfOpenAsALaptopKeepsTheScreenAboveTheCrease() {
+        // The scroll's 16 pt top padding and 12 pt above the crease come off
+        // the room over it; the crease pads the group underneath.
+        let deck = ChatFoldDeck(upper: 455, crease: 41, lower: 384)
+        XCTAssertEqual(BotScreenFoldLayout.screenRoom(deck), 427)
+        XCTAssertEqual(BotScreenFoldLayout.screenRoom(deck) + 16 + 12, deck.upper)
+        // A crease right at the top leaves no negative room.
+        XCTAssertEqual(BotScreenFoldLayout.screenRoom(ChatFoldDeck(upper: 20, crease: 41, lower: 384)), 0)
+    }
+
     func testTheColumnsMeetAtABooksCreaseWhateverTheUserDragged() {
         let halves = WindowFold.Halves(leading: 456, crease: 20, trailing: 391)
         let column = V2SplitLayout.ListColumn(window: 867, stored: 560, dragged: 400, fold: halves)

@@ -110,10 +110,30 @@ extension BotModeTests {
         // Another combined dashboard's bots join the grid: one or two give way.
         XCTAssertEqual(BotsHomeLayout.of(visibleBots: 1, accessibilitySize: false, othersShown: true), .grid)
         XCTAssertEqual(BotsHomeLayout.of(visibleBots: 2, accessibilitySize: false, othersShown: true), .grid)
-        // The grid's faces step down as bots are added (1b).
+        // The grid's faces step down as bots are added (1b), four across
+        // from five (issue 3845).
         let steps = [3, 4, 5, 9, 10, 12, 13, 16].map { BotPortraitStep.of(count: $0) }
-        XCTAssertEqual(steps.map(\.columns), [2, 2, 3, 3, 3, 3, 4, 4])
-        XCTAssertEqual(steps.map(\.portrait), [112, 112, 88, 88, 72, 72, 60, 60])
+        XCTAssertEqual(steps.map(\.columns), [2, 2, 4, 4, 4, 4, 4, 4])
+        XCTAssertEqual(steps.map(\.portrait), [112, 112, 64, 64, 64, 64, 60, 60])
+        // Pinned bots get a band of larger faces over the rest (issue 3728),
+        // only while some but not all are pinned; both keep the one order.
+        let pins = [("a", true), ("b", false), ("c", true), ("d", false)]
+        let band = BotsHomePinnedBand.split(pins) { $0.1 }
+        XCTAssertEqual(band?.pinned.map(\.0), ["a", "c"])
+        XCTAssertEqual(band?.rest.map(\.0), ["b", "d"])
+        XCTAssertNil(BotsHomePinnedBand.split(pins.map { ($0.0, false) }) { $0.1 })
+        XCTAssertNil(BotsHomePinnedBand.split(pins.map { ($0.0, true) }) { $0.1 })
+        XCTAssertEqual(BotsHomePinnedBand.step, BotPortraitStep(columns: 4, portrait: 68))
+        XCTAssertEqual(BotsHomePinnedBand.restStep, BotPortraitStep(columns: 4, portrait: 60))
+        // A combined group's category grids (issue 3743): shared order
+        // [A, B, C] with A and C under one heading, B under another. Each
+        // grid steps among its own bots, so Move Earlier on C lands on A.
+        let heading = ["A", "C"]
+        XCTAssertEqual(BotsHomePinnedBand.neighbour(of: "C", by: -1, in: heading), "A")
+        XCTAssertNil(BotsHomePinnedBand.neighbour(of: "C", by: 1, in: heading))
+        XCTAssertNil(BotsHomePinnedBand.neighbour(of: "B", by: -1, in: ["B"]))
+        // A bot the grid doesn't draw (a pinned one, in the band) has no step there.
+        XCTAssertNil(BotsHomePinnedBand.neighbour(of: "P", by: 1, in: ["A", "C"]))
         XCTAssertNil(BotsHomeWork.lastActiveLabel(nil))
         XCTAssertNil(BotsHomeWork.lastActiveLabel(0))
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -122,12 +142,71 @@ extension BotModeTests {
                        BotsHomeWork.lastActiveLabel(1_799_999_400_000, now: now))
     }
 
+    /// Bots Home's list view (issue 3845): the remembered choice reads an
+    /// unknown value as the grid, and a row's time reads as a chat list's.
+    func testBotsHomeListLayoutAndTime() throws {
+        XCTAssertEqual(BotsHomeLayoutChoice.stored("list"), .list)
+        XCTAssertEqual(BotsHomeLayoutChoice.stored("grid"), .grid)
+        XCTAssertEqual(BotsHomeLayoutChoice.stored(""), .grid)
+        XCTAssertEqual(BotsHomeLayoutChoice.stored("cards"), .grid)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let locale = Locale(identifier: "en_US")
+        // Wednesday 2026-12-02, 15:00 UTC.
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 15)))
+        func label(_ secondsAgo: TimeInterval) -> String {
+            BotsHomeListTime.label(now.addingTimeInterval(-secondsAgo), now: now, calendar: calendar, locale: locale)
+        }
+        XCTAssertEqual(label(20), AppLocalization.string("now"))
+        // DateComponentsFormatter's .abbreviated style in English is "14m"
+        // and "3h" (.short is "14 min"), as KanbanV2Tests' durations hold.
+        XCTAssertEqual(label(14 * 60), "14m")
+        XCTAssertEqual(label(3 * 3600), "3h")
+        // Tuesday evening: yesterday, then a weekday, then the date.
+        XCTAssertEqual(label(20 * 3600), ChatListSection.yesterday.title)
+        XCTAssertEqual(label(3 * 86_400), "Sun")
+        XCTAssertEqual(label(10 * 86_400), "11/22")
+        // Seconds and milliseconds read as the same moment; none unset.
+        XCTAssertEqual(BotsHomeListTime.date(lastActive: 1_800_000_000),
+                       BotsHomeListTime.date(lastActive: 1_800_000_000_000))
+        XCTAssertNil(BotsHomeListTime.date(lastActive: nil))
+        XCTAssertNil(BotsHomeListTime.date(lastActive: 0))
+    }
+
     func testWorkPanelRefusesAnAnswerThatIsntAList() {
         XCTAssertNil(BotWorkSnapshot(response: ["ok": false], profile: "furina"))
         XCTAssertNil(BotWorkSnapshot(response: ["ok": true], profile: "furina"))
         let off = BotWorkSnapshot(response: ["ok": true, "policy": "off", "work": []], profile: "furina")
         XCTAssertEqual(off?.isOn, false)
         XCTAssertNil(off?.stripText)
+    }
+
+    func testALaptopDeckShowsTheRunningWorkstreams() throws {
+        // A Duo half open as a laptop: the deck's chips are the work still
+        // going or waiting, each with a chat to open.
+        let response: [String: Any] = [
+            "ok": true, "policy": "open", "bot": "Furina",
+            "work": [
+                ["ref": "w1", "kind": "workstream", "status": "running", "title": "Fix the build", "session_id": "s1"],
+                ["ref": "w2", "kind": "workstream", "status": "needs_you", "title": "Sign in", "session_id": "s2"],
+                ["ref": "w3", "kind": "workstream", "status": "done", "title": "Old", "session_id": "s3"],
+                ["ref": "w4", "kind": "workstream", "status": "running", "title": "No chat yet", "session_id": ""],
+                ["ref": "a1", "kind": "ask_out", "status": "waiting", "title": "Ask Nahida", "session_id": "s5"],
+                ["ref": "w6", "kind": "workstream", "status": "running", "title": "", "goal": "Tidy the notes", "session_id": "s6"],
+            ],
+            "counts": ["working": 2, "needs_you": 1],
+        ]
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        // What waits on the user first, as the Work panel's Active.
+        let items = ChatDeckWorkRow.items(snapshot)
+        XCTAssertEqual(items.map(\.ref), ["w2", "w1", "w6"])
+        // An untitled hand-off reads by its goal, as in the Work panel.
+        XCTAssertEqual(items.last?.shownTitle, "Tidy the notes")
+        // Workstreams off, or nothing read yet: no chips.
+        var off = response
+        off["policy"] = "off"
+        XCTAssertTrue(ChatDeckWorkRow.items(try XCTUnwrap(BotWorkSnapshot(response: off, profile: "furina"))).isEmpty)
+        XCTAssertTrue(ChatDeckWorkRow.items(nil).isEmpty)
     }
 
     /// A Stop moves the strip's counts at once, before the next read.
@@ -175,6 +254,9 @@ extension BotModeTests {
         XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "W2", "kind": "workstream", "model": NSNull()])).model)
         XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "W3", "kind": "workstream"])).model,
                      "an older plugin names none")
+        XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "W4", "kind": "workstream",
+                                                     "model": ["reasoning_effort": "high"]])).model,
+                     "a level alone names no model of the bot's")
         XCTAssertNil(try XCTUnwrap(BotWorkItem(row: ["ref": "A1", "kind": "ask_out",
                                                      "model": ["model": "gpt-5.5"]])).model)
     }
@@ -1085,7 +1167,10 @@ extension BotModeTests {
             ["id": "E5", "kind": "flag", "ref": "W1", "title": "Login bug", "at": 1_800_000_100.0,
              "text": "W1 found v1 is gone, and W2 moves to it", "with": ["W2"], "woke": false,
              "why": [["ref": "W1", "title": "Login bug", "kind": "found", "text": "v1 returns 410",
-                      "at": 1_800_000_000.0]]],
+                      "at": 1_800_000_000.0],
+                     // A turn's report, which the watch reads too (plugin 0.220.0).
+                     ["ref": "W2", "title": "Deploy", "kind": "ended", "text": "Deployed on v1",
+                      "at": 1_800_000_090.0]]],
             ["id": "P2", "kind": "proposal", "ref": "W1", "refs": ["W1", "W3", "W1"], "title": "Login bug · Docs",
              "at": 1_800_000_050.0, "text": "Drop v1 in both", "status": "open", "answer": "", "why": []],
             ["id": "E9", "kind": "later", "at": 1_800_000_400.0],
@@ -1110,6 +1195,7 @@ extension BotModeTests {
         XCTAssertEqual(flag.headline, "W1 may affect W2")
         XCTAssertEqual(flag.stateText, "Kept on the board")
         XCTAssertEqual(flag.why.first?.text, "v1 returns 410")
+        XCTAssertEqual(flag.why.map(\.saidBy), ["W1 found", "W2 reported"])
         XCTAssertEqual(flag.at, Date(timeIntervalSince1970: 1_800_000_100))
         response["coordination"] = ["mode": "off", "items": []]
         XCTAssertEqual(BotWorkSnapshot(response: response, profile: "furina")?.coordination?.items, [])
@@ -1178,6 +1264,36 @@ extension BotModeTests {
         XCTAssertEqual(sent as? [String: String], ["model": "gpt-5.5"])
         XCTAssertTrue(own.change(from: picked)["workstream_model"] is NSNull)
         XCTAssertEqual(own.change(from: picked).count, 1)
+    }
+
+    /// Same as Bot Chat with a reasoning level of its own (Eric
+    /// 2026-12-04): read and sent without a model, the provider dropped.
+    func testAWorkstreamModelOfOnlyALevelIsReadAndSent() throws {
+        let read = try XCTUnwrap(BotWorkSettings(response: [
+            "ok": true, "policy": "strict", "max_running": 2,
+            "workstream_model": ["reasoning_effort": "high"],
+        ]))
+        let level = try XCTUnwrap(read.workstreamModel)
+        XCTAssertTrue(level.followsBotChat)
+        XCTAssertEqual(level.reasoningEffort, "high")
+        var picked = BotWorkSettings()
+        picked.workstreamModel = BotWorkSettings.Model(model: "", provider: "anthropic", reasoningEffort: "low")
+        let sent = try XCTUnwrap(picked.change(from: BotWorkSettings())["workstream_model"] as? [String: String])
+        XCTAssertEqual(sent, ["reasoning_effort": "low"])
+        XCTAssertNil(BotWorkSettings.Model(["provider": "anthropic"]))
+    }
+
+    /// A bot's reasoning is written only when picked for a new bot or
+    /// changed on an edited one.
+    func testABotsReasoningIsWrittenOnlyWhenPickedOrChanged() {
+        var draft = BotEditorDraft()
+        XCTAssertNil(draft.reasoningToSave)
+        draft.reasoning = "high"
+        XCTAssertEqual(draft.reasoningToSave, "high")
+        draft.reasoningBaseline = "high"
+        XCTAssertNil(draft.reasoningToSave)
+        draft.reasoning = "none"
+        XCTAssertEqual(draft.reasoningToSave, "none")
     }
 
     func testTheApprovalsCaptionSaysWhenHermesWontAsk() {

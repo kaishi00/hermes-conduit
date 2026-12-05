@@ -164,7 +164,7 @@ struct LiveVoiceCallSheet: View {
                 }
             }
             .environmentObject(appState)
-            .presentationDetents([.medium, .large])
+            .foldAwareDetents([.medium, .large])
         }
         .onReceive(jobs.$screenCards) { cards in
             showNewScreenCard(cards)
@@ -465,7 +465,7 @@ struct LiveVoiceCallSheet: View {
 
     private func label(for entry: VoiceConversationTranscriptEntry) -> String {
         entry.speaker == .user
-            ? AppLocalization.string("You: \(entry.text)", table: .voice)
+            ? AppLocalization.string("You: \(entry.text)")
             : assistantLabel(entry.text)
     }
 
@@ -1112,7 +1112,7 @@ struct V2CallCaptions: View {
                     .truncationMode(.head)
                     .minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(Text(verbatim: AppLocalization.string("You: \(pending)", table: .voice)))
+                    .accessibilityLabel(Text(verbatim: AppLocalization.string("You: \(pending)")))
                     .accessibilityHint(Text("Still listening"))
             }
         }

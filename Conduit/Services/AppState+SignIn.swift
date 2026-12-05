@@ -67,6 +67,13 @@ extension AppState {
                 self.handleDisconnect()
             }
         }
+        // The screen's own connection, or (through `keep`) the dashboard
+        // of the chat open in place: a fenced client's requests aren't
+        // listed.
+        client.onRequestAnswered = { [weak self] method, sentAt, error in
+            guard let self, self.activeClientEpoch == epoch else { return }
+            self.noteRequestInTimeline(method, sentAt: sentAt, error: error)
+        }
     }
 
     /// Cold-start restore of the saved connection. Its ticket was spent when
@@ -542,12 +549,16 @@ extension AppState {
     /// each restart, why, and what keeps them (plugin 0.193.6+). Only for a
     /// password sign-in: the secret doesn't keep a native sign-in's grant or
     /// Hermes' session token, which expire for reasons of their own.
+    /// `reason`: why the plugin couldn't keep them (issue 3662): "env"
+    /// names the environment variable Hermes uses over config.yaml.
     static func signInRequiredPresentation(
         _ failure: ConnectionFailurePresentation,
         endsOnRestart: Bool,
+        reason: String? = nil,
         nativeSignIn: Bool = false
     ) -> ConnectionFailurePresentation {
-        endsOnRestart && !nativeSignIn && failure == .signInExpired ? .signInEndsOnRestart : failure
+        guard endsOnRestart, !nativeSignIn, failure == .signInExpired else { return failure }
+        return reason == "env" ? .signInEndsOnRestartFromEnvironment : .signInEndsOnRestart
     }
 
     /// Whether a forced sign-in is a native one: its bridge says so while
@@ -625,6 +636,7 @@ extension AppState {
         let pendingFailure = Self.signInRequiredPresentation(
             pendingFailure,
             endsOnRestart: NotifierPluginStatus.Remembered.signInEndsOnRestart(for: dashboardID, in: defaults),
+            reason: NotifierPluginStatus.Remembered.signInEndsOnRestartReason(for: dashboardID, in: defaults),
             nativeSignIn: nativeSignIn
         )
         cancelChatResumeTransportRecovery()

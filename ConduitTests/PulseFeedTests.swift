@@ -186,6 +186,57 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(PulseClient.learnsCapability, "pulse_learns")
     }
 
+    func testAKindItsIgnoredPushesMadeQuieterListsAsQuieterAndResetsLikeLoudness() throws {
+        let learned = try XCTUnwrap(PulseLearned(json: json("""
+        {"ok": true, "levels": {}, "lessons": [],
+         "preferences": [{"scope": "quiet", "value": "date", "effect": -0.8, "pushes": 6},
+                         {"scope": "quiet", "value": "fact", "effect": -0.2, "pushes": 0}]}
+        """)))
+        let found = learned.preferences
+        XCTAssertEqual(found.map(\.id), ["quiet|date", "quiet|fact"])
+        XCTAssertEqual(found.map(\.canReset), [true, true])
+        XCTAssertEqual(found[0].subject, AppLocalization.string(
+            "How loudly “\(PulseCardKind.name("date"))” cards come up", table: .pulse))
+        let pushCount = 6
+        XCTAssertEqual(found[0].detail, AppLocalization.string("Quieter", table: .pulse) + " · "
+            + AppLocalization.string("After \(pushCount) notifications you left alone", table: .pulse))
+        XCTAssertEqual(found[1].detail, AppLocalization.string("Quieter", table: .pulse))
+    }
+
+    func testAKindsHabitsListWhenItsPushesWaitAndResetLikeTheRest() throws {
+        // Stage 7 of the proactive-agents picks (plugin 0.237.0): habits time pushes, never cards.
+        let learned = try XCTUnwrap(PulseLearned(json: json("""
+        {"ok": true, "levels": {}, "lessons": [{"id": 4, "kind": "habit", "what": "reset", "value": "date", "cause": "reset"}],
+         "preferences": [{"scope": "habit", "value": "followup", "quiet": ["morning", "night"], "acts_in": ["evening"],
+                          "parts": {"morning": {"acted": 0, "pushes": 5}, "evening": {"acted": 5, "pushes": 5}}},
+                         {"scope": "habit", "value": "date", "quiet": [], "acts_in": []}]}
+        """)))
+        let found = learned.preferences
+        XCTAssertEqual(found.map(\.id), ["habit|followup"])  // nothing quiet: nothing to list
+        XCTAssertTrue(found[0].canReset)
+        XCTAssertEqual(found[0].quietParts, ["morning"])
+        XCTAssertEqual(found[0].subject, AppLocalization.string(
+            "When “\(PulseCardKind.name("followup"))” cards notify you", table: .pulse))
+        XCTAssertEqual(found[0].detail, AppLocalization.string("No notifications in the morning", table: .pulse) + " · "
+            + AppLocalization.string("You act on them in the evening", table: .pulse))
+        XCTAssertEqual(learned.lessons.first?.text, AppLocalization.string(
+            "Reset: \(PulsePreference.subject(scope: "habit", value: "date", chatTitle: ""))", table: .pulse))
+    }
+
+    func testAHabitActedOnAtNightSaysSoOnceTheNightIsOff() throws {
+        // Notifier issue 1332 (plugin 0.237.2): with the night turned off its
+        // pushes go out, so acting there is listed; the night is never quiet.
+        let learned = try XCTUnwrap(PulseLearned(json: json("""
+        {"ok": true, "levels": {}, "lessons": [],
+         "preferences": [{"scope": "habit", "value": "followup", "quiet": ["morning"], "acts_in": ["night"],
+                          "parts": {"morning": {"acted": 0, "pushes": 5}, "night": {"acted": 5, "pushes": 5}}}]}
+        """)))
+        let habit = try XCTUnwrap(learned.preferences.first)
+        XCTAssertEqual(habit.actsIn, ["night"])
+        XCTAssertEqual(habit.detail, AppLocalization.string("No notifications in the morning", table: .pulse) + " · "
+            + AppLocalization.string("You act on them at night", table: .pulse))
+    }
+
     func testLearnedListsWhatLearningHoldsAndResetsSayWhatTheyForgot() throws {
         let learned = try XCTUnwrap(PulseLearned(json: json("""
         {"ok": true, "levels": {},
@@ -474,6 +525,32 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(calls[0].body?["done"] as? Bool, true)
         XCTAssertEqual(calls[1].body?["done"] as? Bool, false)
         XCTAssertEqual(calls[2].body?["card"] as? Int, 9)
+    }
+
+    /// The Pulse screen's + (0.227.0, notifier issue 1274): what and the
+    /// moment go to /pulse/asks, and the item's id comes back for Undo.
+    func testAddToPulsePostsWhatAndTheMoment() async throws {
+        var calls: [(path: String, body: [String: Any]?)] = []
+        let client = PulseClient { path, _, body in
+            calls.append((path, body))
+            return ["ok": true, "item": ["id": 12, "text": "Call Sam", "at": 1_800_000_000]]
+        }
+        let at = Date(timeIntervalSince1970: 1_800_000_000.4)
+        let id = try await client.ask(what: "Call Sam", at: at)
+        XCTAssertEqual(id, 12)
+        XCTAssertEqual(calls.first?.path, "\(PulseClient.path)/asks")
+        XCTAssertEqual(calls.first?.body?["what"] as? String, "Call Sam")
+        XCTAssertEqual(calls.first?.body?["at"] as? Double, 1_800_000_000)
+        XCTAssertEqual(PulseRefusal(code: "reminders_off").message,
+                       AppLocalization.string("Turn on Pulse's memory and follow-ups first.", table: .pulse))
+    }
+
+    func testAddToPulseDefaultsToTomorrowMorning() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = Date(timeIntervalSince1970: 1_796_310_000)  // 2026-12-03 15:00 UTC
+        let morning = PulseAskSheet.tomorrowMorning(now: now, calendar: calendar)
+        XCTAssertEqual(morning, Date(timeIntervalSince1970: 1_796_374_800))  // 2026-12-04 09:00 UTC
     }
 
     func testActedNamesTheBotChatDoItUsed() async throws {
@@ -1035,6 +1112,151 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(state.composerPrefillDraftKey, ComposerBar.composerDraftKey(for: "work", profile: "default", dashboard: state.activeDashboardID))
     }
 
+    /// The lecture's "do it the user's way" (Eric, 2026-12-05): Do it goes
+    /// where it last got a card of the kind done, ahead of Settings > Pulse,
+    /// and the card says so when that isn't where it would go otherwise; a
+    /// place that's gone (a bot no longer listed) falls back to Settings.
+    func testDoItGoesWhereItLastGotTheKindDone() throws {
+        let state = try appState()
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"home_chat_id": "pulse_chat", "cards": [
+          {"id": 2, "kind": "noticed", "topic": "intention", "level": "screen", "news": "Renew the passport",
+           "chat_id": "imsg", "chat_title": "iMessage with Sam", "do_it_elsewhere": "gateway",
+           "do_it_like": {"route": "own", "profile": ""}},
+          {"id": 3, "kind": "noticed", "topic": "fact", "level": "screen", "news": "The repo moved", "chat_id": "work",
+           "do_it_like": {"route": "new"}},
+          {"id": 4, "kind": "noticed", "topic": "date", "level": "screen", "news": "Dentist Friday",
+           "do_it_like": {"route": "bot", "profile": "furina"}},
+          {"id": 5, "kind": "noticed", "topic": "date", "level": "screen", "news": "Vet Monday", "chat_id": "work",
+           "do_it_like": {"route": "sideways"}}
+        ]}
+        """)))
+        state.setNotifierPluginStateForTesting(.reported(version: "0.235.0", capabilities: [
+            PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
+            PulseClient.foundActionsCapability, PulseClient.actedChatCapability, PulseClient.doItElsewhereCapability]))
+        state.applyPulseFeed(page)
+        let passport = page.cards[0], fact = page.cards[1], dentist = page.cards[2], vet = page.cards[3]
+        XCTAssertEqual(passport.doItLike, PulseDoItLike(route: .ownChat))
+        XCTAssertEqual(dentist.doItLike, PulseDoItLike(route: .bot, profile: "furina"))
+        XCTAssertNil(vet.doItLike, "a route this app doesn't know is no route")
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(passport), "its own chat got the last one done")
+        XCTAssertEqual(state.pulseDoItLikeLastTime(passport),
+                       AppLocalization.string("Do it opens its chat, like last time", table: .pulse))
+        XCTAssertFalse(state.pulseDoItOpensOwnChat(fact), "a new chat got the last one done")
+        XCTAssertEqual(state.pulseDoItLikeLastTime(fact),
+                       AppLocalization.string("Do it opens a new chat, like last time", table: .pulse))
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(fact, in: .ownChat), "a long press still picks")
+        // A bot that isn't listed: Settings > Pulse's pick, a new chat here, and no line.
+        XCTAssertNil(state.pulseDoItLearned(for: dentist))
+        XCTAssertNil(state.pulseDoItBot(for: dentist))
+        XCTAssertNil(state.pulseDoItLikeLastTime(dentist))
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(vet))
+        XCTAssertNil(state.pulseDoItLikeLastTime(vet))
+    }
+
+    /// Do it goes to the bot whose Bot Chat last got a card of the kind
+    /// done, saying so unless Settings > Pulse picked that bot already.
+    func testDoItGoesToTheBotThatLastGotTheKindDone() async throws {
+        let suite = "PulseFeedTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let home = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "https://one.example")
+        func bot(_ name: String) -> BotProfile {
+            BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
+                       provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
+                       canonicalSession: nil, lastActive: nil)
+        }
+        var operations = ChatResumeLifecycleOperations()
+        operations.botRoster = { _ in BotRosterSnapshot(bots: [bot("atlas"), bot("kai")], supportsBotProtocol: true) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false,
+                             dashboardRegistry: SavedDashboardRegistry(activeDashboardID: home.id, dashboards: [home]),
+                             clearSessionPresentationCache: {}, chatResumeLifecycleOperations: operations)
+        state.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                                    profile: "default")
+        state.isConnected = true
+        state.setNotifierPluginStateForTesting(.reported(version: "0.235.0", capabilities: [
+            PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
+            PulseClient.foundActionsCapability, PulseClient.actedChatCapability, PulseClient.doItLikeCapability]))
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"home_chat_id": "pulse_chat", "cards": [
+          {"id": 4, "kind": "noticed", "topic": "date", "level": "screen", "news": "Dentist Friday",
+           "do_it_like": {"route": "bot", "profile": "atlas"}}
+        ]}
+        """)))
+        state.applyPulseFeed(page)
+        let dentist = page.cards[0]
+        await state.refreshBotRoster()
+        XCTAssertEqual(state.pulseDoItLearned(for: dentist), .bot("atlas"))
+        XCTAssertEqual(state.pulseDoItBot(for: dentist)?.name, "atlas")
+        let atlas = try XCTUnwrap(state.pulseDoItBot(for: dentist))
+        XCTAssertEqual(state.pulseDoItLikeLastTime(dentist),
+                       AppLocalization.string("Do it goes to \(atlas.displayLabel)'s Bot Chat, like last time", table: .pulse))
+        // Settings > Pulse's bot is another: the learned one still comes first.
+        state.setPulseDoItBot("kai")
+        XCTAssertEqual(state.pulseDoItBot(for: dentist)?.name, "atlas")
+        XCTAssertNotNil(state.pulseDoItLikeLastTime(dentist))
+        // Settings > Pulse picked that bot already: no line.
+        state.setPulseDoItBot("atlas")
+        XCTAssertNil(state.pulseDoItLikeLastTime(dentist))
+        XCTAssertNil(state.pulseDoItBot(for: dentist, in: .newChat), "a long press still picks")
+    }
+
+    /// Issue 3827: a card whose chat is a messaging platform's or has gone
+    /// quiet gets a new chat, saying where it came from, and acted says so;
+    /// a long press can still pick its own chat. An older plugin opens it.
+    func testDoItGoesPastAMessagingOrQuietChatToANewOne() async throws {
+        let state = try appState()
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"home_chat_id": "pulse_chat", "cards": [
+          {"id": 2, "kind": "noticed", "topic": "intention", "level": "screen", "news": "Renew the passport",
+           "chat_id": "imsg", "chat_title": "iMessage with Sam", "do_it_elsewhere": "gateway"},
+          {"id": 3, "kind": "noticed", "topic": "fact", "level": "screen", "news": "The repo moved", "chat_id": "work"}
+        ]}
+        """)))
+        let older: Set<String> = [PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
+                                  PulseClient.foundActionsCapability, PulseClient.actedChatCapability]
+        state.setNotifierPluginStateForTesting(.reported(version: "0.226.5", capabilities: older))
+        state.applyPulseFeed(page)
+        let passport = page.cards[0], fact = page.cards[1]
+        XCTAssertEqual(passport.doItElsewhere, "gateway")
+        XCTAssertNil(fact.doItElsewhere)
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(passport), "an older plugin wouldn't follow it elsewhere")
+        XCTAssertEqual(state.pulseDoItMessage(passport), passport.actionMessage)
+        state.setNotifierPluginStateForTesting(.reported(version: "0.228.0",
+                                                         capabilities: older.union([PulseClient.doItElsewhereCapability])))
+        XCTAssertFalse(state.pulseDoItOpensOwnChat(passport))
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(passport, in: .ownChat), "a long press picks its own chat")
+        XCTAssertTrue(state.pulseDoItOpensOwnChat(fact))
+        XCTAssertFalse(state.pulseDoItOpensOwnChat(fact, in: .newChat))
+        XCTAssertEqual(state.pulseDoItMessage(passport), passport.actionMessage + "\n\n"
+                       + AppLocalization.string("This came up in my chat “\(passport.chatTitle)” (session \(passport.chatID)). Look there if you need more of what was said.", table: .pulse))
+        XCTAssertTrue(passport.cameFromLine.contains("imsg"), "the session id, for Hermes' session search")
+        XCTAssertEqual(state.pulseDoItMessage(passport, in: .ownChat), passport.actionMessage)
+        state.isConnected = true
+        state.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                                    profile: "default")
+        var creates = 0
+        state.widgetSessionCreatorOverride = { _, _ in
+            creates += 1
+            return ("fresh", "fresh", "default")
+        }
+        let opened = await state.doPulseCard(passport)
+        XCTAssertEqual(creates, 1)
+        XCTAssertEqual(opened?.newChat, true, "acted says a new chat took the card's own chat's place")
+        XCTAssertNil(opened?.chat)
+        XCTAssertEqual(state.activeSessionId, "fresh")
+        XCTAssertEqual(state.composerPrefillText, state.pulseDoItMessage(passport))
+        var bodies: [[String: Any]] = []
+        let client = PulseClient { _, _, body in
+            bodies.append(body ?? [:])
+            return ["ok": true, "booked": true]
+        }
+        try await client.acted(card: 2, newChat: true)
+        try await client.acted(card: 3, chat: PulseActedChat(profile: "atlas", id: "tip"), newChat: true)
+        XCTAssertEqual(bodies[0]["new_chat"] as? Bool, true)
+        XCTAssertNil(bodies[1]["new_chat"], "a named chat says where it went")
+    }
+
     func testADueWithNoTimeIsDueByTheEndOfItsDay() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
@@ -1130,6 +1352,38 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertTrue(PulseLayout(cards: handled.cards.filter { [8, 7, 6].contains($0.id) }).isCaughtUp)
         // The card a Pulse mark opened stays where it is, though cleared.
         XCTAssertEqual(PulseLayout(cards: page.cards, keeping: [2]).open.map(\.id), [9, 3, 2])
+    }
+
+    func testFiltersNameEachHeadingWithWarningAndFailingApart() throws {
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [
+          {"id": 9, "kind": "followup", "level": "screen", "news": "Record each decision", "created_at": 300, "item_id": 1},
+          {"id": 8, "kind": "brief", "level": "push", "news": "Three decisions.", "brief": "b1", "created_at": 200},
+          {"id": 7, "kind": "followup", "level": "brief", "news": "In the brief", "brief": "b1", "created_at": 120, "item_id": 2},
+          {"id": 6, "kind": "noticed", "topic": "commitment", "level": "screen", "news": "Cache blocked", "created_at": 110,
+           "look": {"shape": "status", "facts": {"label": "Cache", "state": "warn"}}},
+          {"id": 5, "kind": "noticed", "topic": "fact", "level": "screen", "news": "Memory full", "created_at": 100,
+           "look": {"shape": "status", "facts": {"label": "Memory", "state": "fail"}}},
+          {"id": 4, "kind": "noticed", "topic": "commitment", "level": "screen", "news": "Backup fine", "created_at": 90,
+           "look": {"shape": "status", "facts": {"label": "Backup", "state": "ok"}}},
+          {"id": 3, "kind": "followup", "level": "screen", "news": "Renewal", "created_at": 80, "item_id": 3},
+          {"id": 2, "kind": "followup", "level": "screen", "news": "Done", "created_at": 70, "item_id": 4, "done_at": 75}
+        ]}
+        """)))
+        let filters = PulseFilter.filters(PulseLayout(cards: page.cards))
+        // The brief first, as it shows; the card it brought is in its block, not counted again.
+        XCTAssertEqual(filters.map(\.title), ["Morning brief", "Follow-ups", "Warning", "Failing", "Commitment"])
+        XCTAssertEqual(filters.map(\.count), [1, 2, 1, 1, 1])
+        XCTAssertEqual(filters.map(\.tone), [nil, nil, .warn, .fail, nil])
+        XCTAssertEqual(filters.map(\.key), ["kind:brief", "kind:followup", "status:warn", "status:fail", "topic:commitment"])
+        // One heading only: no filters.
+        XCTAssertEqual(PulseFilter.filters(PulseLayout(cards: page.cards.filter { [9, 3].contains($0.id) })), [])
+    }
+
+    func testWideColumnsFileEachCardIntoTheShortestSoFar() {
+        XCTAssertEqual(PulseColumns.pack([300, 100, 100, 100, 100], count: 2, spacing: 0), [0, 1, 1, 1, 0])
+        // Alike heights alternate, the left one first on a tie.
+        XCTAssertEqual(PulseColumns.pack([100, 100, 100, 100, 100], count: 3, spacing: 16), [0, 1, 2, 0, 1])
     }
 
     func testABriefThatBroughtNoCardsShowsAsItsSummary() throws {
@@ -1324,6 +1578,17 @@ final class PulseFeedTests: XCTestCase {
             XCTAssertNil(page.quietEndsAt)
         }
         XCTAssertEqual(PulseClient.quietCapability, "pulse_quiet")
+    }
+
+    func testFeedSaysWhenPulsesTurnsKeepFailing() throws {
+        let failing = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [], "trouble": "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23. "}
+        """)))
+        XCTAssertEqual(failing.trouble, "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23.")
+        // Getting through, or a plugin from before 0.225.0.
+        for body in [#"{"cards": [], "trouble": ""}"#, #"{"cards": [], "trouble": "  "}"#, #"{"cards": []}"#] {
+            XCTAssertNil(try XCTUnwrap(PulseFeedPage(json: json(body))).trouble)
+        }
     }
 
     func testWrongTimeIsOfferedOnceThePluginPicksTheTimeAndPutsTheCardAway() async throws {
@@ -1572,12 +1837,13 @@ final class PulseFeedTests: XCTestCase {
           {"id": 12, "text": "The weather", "decision": "skipped", "skip": "rated"},
           {"id": 13, "text": "A typo", "decision": "skipped", "skip": "minor"},
           {"id": 14, "text": "Something else", "decision": "skipped", "skip": "other"},
+          {"id": 16, "text": "The deploy", "decision": "skipped", "skip": "underway"},
           {"id": 15, "text": "", "decision": "not_picked"},
           {"text": "No id", "decision": "not_picked"}]}
         """)["left_out"] as? [Any])
 
         let found = entries.compactMap(PulseLeftOut.init(json:))
-        XCTAssertEqual(found.map(\.id), Array(1...14))
+        XCTAssertEqual(found.map(\.id), Array(1...14) + [16])
         // What the user taught or set kept these out, so they're listed first.
         XCTAssertEqual(found.filter(\.isKeptOut).map(\.id), [1, 2, 3])
         XCTAssertEqual(found.map(\.reason), [
@@ -1594,7 +1860,8 @@ final class PulseFeedTests: XCTestCase {
             AppLocalization.string("Brought up lately, and nothing changed since", table: .pulse),
             AppLocalization.string("You said before that it wasn't useful", table: .pulse),
             AppLocalization.string("Too minor to bring up", table: .pulse),
-            AppLocalization.string("Pulse chose to leave it out", table: .pulse)
+            AppLocalization.string("Pulse chose to leave it out", table: .pulse),
+            AppLocalization.string("You or Hermes are already on it", table: .pulse)
         ])
         let gym = found[0]
         XCTAssertEqual(gym.kind, "watch")
@@ -1732,6 +1999,43 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertNil(try card("").backText(now: now))
         XCTAssertNil(try card("later").backText(now: now))
         XCTAssertNil(try XCTUnwrap(PulseCard(json: json(#"{"id": 8, "kind": "followup", "why": "x"}"#))).backText(now: now))
+    }
+
+    func testACardTappedDoItStaysUpInProgressUntilItsDoneOrBack() throws {
+        // Notifier issue 1234: Do it left the card looking like Pulse dropped it.
+        let card = { (extra: String) throws -> PulseCard in
+            try XCTUnwrap(PulseCard(json: self.json("""
+            {"id": 7, "kind": "followup", "level": "screen", "news": "x", "acted_at": 1800000000\(extra)}
+            """)))
+        }
+        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguageStore.defaultsKey)
+        UserDefaults.standard.set("en", forKey: AppLanguageStore.defaultsKey)
+        defer { UserDefaults.standard.set(previousLanguage, forKey: AppLanguageStore.defaultsKey) }
+        let now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date(timeIntervalSince1970: 1_800_000_000)))
+        let acted = try card("")
+        XCTAssertEqual(acted.actedAt, Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertTrue(acted.isInProgress)
+        XCTAssertEqual(acted.inProgressText(now: now), "In progress · Do it yesterday")
+        // Done or put away: no longer in progress.
+        XCTAssertFalse(try card(#", "done_at": 1800000100"#).isInProgress)
+        XCTAssertFalse(try card(#", "dismissed_at": 1800000100"#).isInProgress)
+        // Back after a Do it that stalled is new from when it came back, and
+        // Do it again starts over.
+        XCTAssertFalse(try card(#", "back": "not_done", "created_at": 1800000100"#).isInProgress)
+        XCTAssertTrue(try card(#", "back": "not_done", "created_at": 1799999900"#).isInProgress)
+        // Never tapped, or a plugin before 0.222.6.
+        let untapped = try XCTUnwrap(PulseCard(json: json(#"{"id": 8, "kind": "followup", "news": "x"}"#)))
+        XCTAssertFalse(untapped.isInProgress)
+        XCTAssertNil(untapped.inProgressText(now: now))
+        // A tap here the feed doesn't have yet shows at once, and stays the later of the two.
+        let later = Date(timeIntervalSince1970: 1_800_000_500)
+        XCTAssertEqual(untapped.withTapHere(later).actedAt, later)
+        XCTAssertEqual(acted.withTapHere(later).actedAt, later)
+        XCTAssertEqual(acted.withTapHere(Date(timeIntervalSince1970: 1_799_999_000)).actedAt, acted.actedAt)
+        XCTAssertNil(untapped.withTapHere(nil).actedAt)
+        // Never a tap from before the card came back as new.
+        let back = try card(#", "back": "not_done", "created_at": 1800000600"#)
+        XCTAssertFalse(back.withTapHere(later).isInProgress)
     }
 
     func testTheShortcutsInboxSaysPulseKeepsDeadlinesWithAPluginThatDoes() throws {
@@ -2260,7 +2564,17 @@ final class PulseFeedTests: XCTestCase {
           {"id": 8, "kind": "noticed", "topic": "promise", "level": "screen", "news": "Ask instead", "item_id": 5,
            "chat_id": "work", "created_at": 150,
            "look": {"shape": "plain", "line": "**Ask** about it", "detail": "One more line",
-                    "actions": [{"does": "ask", "label": "Ask", "say": "How's it going?"}]}}
+                    "actions": [{"does": "ask", "label": "Ask", "say": "How's it going?"}]}},
+          {"id": 9, "kind": "followup", "level": "screen", "news": "In progress", "item_id": 4,
+           "acted_at": 900, "created_at": 800},
+          {"id": 10, "kind": "followup", "level": "screen", "news": "Back after a stall", "item_id": 6,
+           "back": "unsent", "acted_at": 600, "created_at": 650},
+          {"id": 11, "kind": "noticed", "topic": "date", "level": "screen", "news": "Meeting tomorrow", "chat_id": "work",
+           "created_at": 95, "subject": "event:e1:2026-12-03",
+           "look": {"shape": "plain", "line": "Meeting tomorrow", "reminder": true,
+                    "actions": [{"does": "open", "label": "Join", "url": "https://zoom.us/j/1"}]}},
+          {"id": 12, "kind": "noticed", "topic": "deadline", "level": "screen", "news": "Due today", "item_id": 7,
+           "chat_id": "work", "created_at": 90, "look": {"shape": "plain", "line": "Due today", "reminder": true}}
         ]}
         """
         let feed = try json(text)
@@ -2280,11 +2594,13 @@ final class PulseFeedTests: XCTestCase {
             let snapshot = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: access, appLanguage: "en") { kind, topic in
                 PulseWidgetFeed.headingKey(kind: kind, topic: topic)
             })
-            // Newest first; not done, put off, held for the brief, or a whole report.
-            XCTAssertEqual(snapshot.cards.map(\.id), [2, 3, 8, 1])
+            // Newest first; not done, put off, held for the brief, in progress after Do it, or a whole report.
+            // A card back after a stall (its Do it older than its return) is listed again.
+            // The reminder card 11 is the sixth and last that fits; 12, older, doesn't.
+            XCTAssertEqual(snapshot.cards.map(\.id), [10, 2, 3, 8, 1, 11])
             for row in snapshot.cards {
                 let card = try XCTUnwrap(page.cards.first { $0.id == row.id })
-                XCTAssertFalse(card.isCleared || card.isHeld || card.isProposal)
+                XCTAssertFalse(card.isCleared || card.isHeld || card.isProposal || card.isInProgress)
                 XCTAssertEqual(row.heading, card.heading, "card \(row.id)")
                 XCTAssertEqual(row.offersDone, state.canMarkPulseCardDone(card), "card \(row.id), \(capabilities)")
                 XCTAssertEqual(row.offersDoIt, state.canActOnPulseCard(card) && !state.canAskFromPulseCard(card),
@@ -2292,6 +2608,24 @@ final class PulseFeedTests: XCTestCase {
                 XCTAssertEqual(row.offersLater, capabilities.contains(PulseClient.dismissCapability))
             }
         }
+        // A calendar entry's card with no named step is a reminder: no Do it, its Join kept.
+        for id in [11, 12] {
+            let card = try XCTUnwrap(page.cards.first { $0.id == id })
+            XCTAssertTrue(card.look?.reminder == true)
+            XCTAssertFalse(state.canActOnPulseCard(card), "card \(id)")
+        }
+        XCTAssertEqual(page.cards.first { $0.id == 11 }?.look?.extraActions.map(\.label), ["Join"])
+        let deadline = try XCTUnwrap((feed["cards"] as? [[String: Any]])?.first { ($0["id"] as? Int) == 12 })
+        XCTAssertFalse(PulseWidgetFeed.offersDoIt(deadline, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())))
+        // A look the app can't read (no shape) is no reminder to either: the screen and the widget agree.
+        var shapeless = deadline
+        shapeless["look"] = ["reminder": true, "line": "Meeting"]
+        XCTAssertNil(PulseLook(json: shapeless["look"]))
+        XCTAssertEqual(PulseWidgetFeed.offersDoIt(shapeless, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())),
+            PulseWidgetFeed.offersDoIt(shapeless.filter { $0.key != "look" }, access: PulseWidgetAccess(
+            dashboardID: dashboard, pass: pass, capabilities: PulseWidgetAccess.widgetCapabilities.sorted())))
         // A pick's headline and sentence, as plain words; else the card's words.
         let rows = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: PulseWidgetAccess(
             dashboardID: dashboard, pass: pass, capabilities: []), appLanguage: "en") { _, _ in "" }).cards
@@ -2299,6 +2633,34 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(rows.first { $0.id == 8 }?.sentence, "One more line")
         XCTAssertEqual(rows.first { $0.id == 1 }?.headline, "Draft the email")
         XCTAssertEqual(rows.first { $0.id == 1 }?.sentence, "")
+    }
+
+    /// The widget says what the Pulse screen says when Pulse's turns keep
+    /// failing, in the plugin's words, and keeps it through its own changes.
+    func testPulseWidgetSaysWhenPulsesTurnsKeepFailing() throws {
+        let dashboard = UUID()
+        let pass = LocationHostPass(dashboardID: dashboard, baseURL: "https://host", headers: [:], expiresAt: nil, savedAt: Date())
+        let access = PulseWidgetAccess(dashboardID: dashboard, pass: pass, capabilities: [])
+        let line = "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23."
+        let feed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data("""
+        {"cards": [], "trouble": " \(line) "}
+        """.utf8)) as? [String: Any])
+        let snapshot = try XCTUnwrap(PulseWidgetFeed.snapshot(from: feed, access: access, appLanguage: "en") { _, _ in "" })
+        XCTAssertEqual(snapshot.trouble, line)
+        XCTAssertEqual(snapshot.with(note: .some("Couldn't reach Hermes")).trouble, line)
+        let saved = try JSONDecoder().decode(PulseWidgetSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(saved.trouble, line)
+        // A fresh read that gets through takes it off; an older plugin never sends it.
+        for body in [#"{"cards": [], "trouble": ""}"#, #"{"cards": []}"#] {
+            let fresh = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+            let read = try XCTUnwrap(PulseWidgetFeed.snapshot(from: fresh, access: access, appLanguage: "en") { _, _ in "" })
+            XCTAssertNil(read.merging(snapshot).trouble)
+        }
+        // A file saved before the widget carried it still reads.
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any])
+        old["trouble"] = nil
+        XCTAssertNil(try JSONDecoder().decode(PulseWidgetSnapshot.self,
+                                              from: JSONSerialization.data(withJSONObject: old)).trouble)
     }
 
     /// The widget's capability names are the plugin's, as the app reads them.

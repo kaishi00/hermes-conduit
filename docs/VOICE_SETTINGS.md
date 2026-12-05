@@ -3,6 +3,61 @@
 How Conduit's Voice settings map onto the Hermes profile configuration, and
 what the provider endpoint overrides do and do not change.
 
+## The Voice page
+
+Settings > Voice opens with its status: the switch that turns voice on, and
+either "Ready to talk." or only the steps that still need a fix. Then come
+Voice mode and the chosen mode's own settings. In Classic those are
+**Listens with** and **Speaks with**, each a page of its own that lists every
+choice by where it runs (On this iPhone, On Hermes, Your own service) with
+the chosen one's setup under it, then Push to talk, Continuous Conversation
+and Keep listening when locked. After the mode come the cards every mode
+shares: Read Aloud (its voice row opens Speaks with), Microphone and output,
+Calls (talking over Hermes, keeping the phone awake, the call orb), the wake
+phrase, spoken controls and the voice models. Each setting has one place;
+the page has no Advanced fold. Conduit for desktop has the same sections in
+the same order, leaving out what a computer doesn't have.
+
+## Speaking with an OpenAI-compatible service
+
+Speaks with's **OpenAI-compatible service** sends Classic's and Read Aloud's
+speech to any server that speaks OpenAI's speech API: fish.audio,
+Chatterbox, Kokoro and the like. It is Hermes' OpenAI speech provider
+pointed at another address, so the speech still goes through your Hermes
+host. Pick a service (fish.audio fills in its address) or Other and type the
+address and the service's key, then Save and use. The key is saved before
+the address, so the address never stands without it (Hermes would send the
+profile's OpenAI key to the service otherwise); a server that ignores keys
+takes any text. Conduit only picks the provider once the address is saved,
+so no reply goes to OpenAI on the way. Then set:
+
+- **Voice ID**, `tts.openai.voice`: the service's ID for the voice. Without
+  one Hermes asks for OpenAI's `alloy`, which most services don't have
+  (fish.audio picks an unrelated voice).
+- **Model**, `tts.openai.model`: blank for the service's default.
+- **API key**, `tts.openai.api_key`: Hermes reads it before
+  `VOICE_TOOLS_OPENAI_KEY` and `OPENAI_API_KEY`, so the service's key never
+  replaces the OpenAI key chat uses. With it set, Voice counts the speech as
+  ready even though Hermes' readiness row only checks the env keys. It can
+  be replaced but not removed on its own, since a service with no key of its
+  own would get the OpenAI key; going back to OpenAI takes it out.
+- **Sample rate**, `tts.openai.pcm_sample_rate`: the rate the service
+  streams PCM at. Hermes assumes OpenAI's 24 kHz; fish.audio streams at
+  44.1 kHz without saying so, so the fish.audio preset sets 44100. A wrong
+  rate plays replies slow and deep, or fast and high.
+
+Typing a preset's address into Address brings its rate too, unless you
+picked one by hand.
+
+Picking OpenAI itself under On Hermes, clearing the Address, or typing
+OpenAI's own address there takes the
+service's address, sample rate, key, voice ID and model out again, so
+replies go to OpenAI's own API with the profile's OpenAI key and Hermes'
+default voice. The voice ID and model are the same keys OpenAI reads, so a
+voice or model you'd set for OpenAI before goes too. Hermes forwards
+`tts.openai.instructions` if it's set, which fish.audio refuses, so leave it
+unset for these services.
+
 To keep your voice on your own machines (a speech server for Classic voice
 or Local Live), see [Use your own voice server](OWN_VOICE_SERVER.md).
 
@@ -17,14 +72,14 @@ Hermes host, where Conduit can only see whether each key is set.
 
 ## Speaking on this iPhone
 
-With Assistant speech set to On this iPhone (the default without a working
+With Speaks with set to On this iPhone (the default without a working
 Hermes voice), Classic voice and Read Aloud speak with iOS's own voices, on
 the device. Conduit uses the best voice installed for the reply's language:
 Premium, then Enhanced, then iOS's default voice. Screen-reader voices
 (Eddy, Flo and the like) are used only when nothing else is installed, and
 Settings says so then, since they're why a reply sounds robotic;
 novelty voices and Personal Voice never. Under
-Assistant speech you can pick the voice for each language instead; the pick
+Speaks with you can pick the voice for each language instead; the pick
 is kept on this device for every profile. Cantonese voices are listed under
 Traditional Chinese, marked Cantonese: written Cantonese and Traditional
 Chinese replies look the same, so picking one there speaks those replies in
@@ -40,8 +95,8 @@ A voice downloaded while Conduit runs is used from the next sentence.
 
 The OpenAI TTS provider accepts two endpoint overrides:
 
-- `tts.openai.base_url` — points Hermes at any OpenAI-compatible speech
-  endpoint (for example `https://your-host/v1`). This configures the provider
+- `tts.openai.base_url` — the OpenAI-compatible service's Address. Points
+  Hermes at any OpenAI-compatible speech endpoint (for example `https://your-host/v1`). This configures the provider
   **Hermes** calls; it does not change the server Conduit connects to, and it
   is not the Hermes dashboard URL. Clearing the field removes the override
   key from the profile config, returning the provider to its default. The
@@ -100,8 +155,12 @@ iOS's own pickers (issue 2389):
   Mode (Voice Isolation, Wide Spectrum and the standard one) and a level
   meter. iOS remembers the choice for Conduit. Outside a call the picker
   holds the voice session open while it's up, since iOS lists inputs only
-  for a session that records. Before iOS 26 the call screen's button opens
-  Control Center's Mic Mode. Apps can't set a Mic Mode themselves.
+  for a session that records. Settings' row names the choice: the
+  microphone picked, or Same as System, and the Mic Mode when it isn't
+  the standard one; the call buttons name the microphone in use. The
+  picker opens from the row's value, as a menu does. Before iOS 26 the
+  call screen's button opens Control Center's Mic Mode. Apps can't set a
+  Mic Mode themselves.
 - **Output**: iOS's route picker (speaker, earpiece, headsets, the car).
   Calls play on what's connected, otherwise on the speaker; calls from
   Hermes start on the earpiece (on the speaker when they answer
@@ -140,6 +199,10 @@ voice calls" section saying why, with Save Now to retry at once.
 
 Swiping down the Gemini Live, Grok Live or GPT-Live sheet minimises the call instead of ending it. The call keeps running, and a bar above the composer shows its state, with mute and end controls. When the call is attached to a chat, the bar also names that chat. Tapping the bar or swiping it up, or the composer's voice button, brings the sheet back. On a wide iPad or Mac window with the chat list beside a chat or room, the bar shows once, by that conversation's composer, not under the list too. End (in the sheet or on the bar), a spoken goodbye, signing out of the call's dashboard and a switch to a dashboard outside your combined group still end the call. A switch to another profile on the same dashboard doesn't, for a call you started or one from Hermes you answered: the call goes on, on the profile it started on (its jobs, its chat and what it reads stay there), and the bar names that profile while another one is on screen. Nor does a switch to another combined dashboard: the call goes on through its own dashboard's connection, and the bar names its profile and its dashboard. Opening its chat from the call switches back to it. While minimised the screen can lock as usual; only the full sheet keeps the phone awake. Classic Voice is unchanged: swiping its sheet away still closes it.
 
+## Gemini Live's thinking
+
+Gemini Live calls run on Gemini 4 Live unless your Hermes host sets `CONDUIT_GEMINI_LIVE_MODEL`. Its **Thinking** setting (Gemini Live's section of Voice settings, per profile, from the next call, for calls on the phone, in CarPlay and on the Apple Watch) sets how much it thinks before it answers. Without thinking, Gemini 4 Live answers most requests itself instead of handing them to Hermes, so it's High by default, the level that hands the most to Hermes and handles tasks with several steps best. Medium and Low think less, so replies start sooner; Off answers fastest. With thinking on, Gemini can say a short "let me check" and keep working; Conduit holds job news and other updates until it finishes, so nothing cuts that work off, and it answers `start_job` once the job is running, with the result following as an update, as Grok does. Hermes can change it with `conduit_settings` (`voice.gemini.thinking`).
+
 ## GPT-Live billing: ChatGPT plan or API key
 
 GPT-Live's settings have a **Billing** choice, per profile:
@@ -156,6 +219,48 @@ The two are kept apart so nobody pays for the one they didn't pick:
 - An API-key call has a time limit (20 minutes by default, or none): when it's reached, the model says goodbye and the call ends.
 - When Hermes calls you, the call uses the ChatGPT plan unless "Calls from Hermes on the API key" is on.
 - Apple Watch GPT-Live calls always use the ChatGPT plan.
+
+### Automatic Hermes memory in GPT-Live
+
+With **Use Hermes memory** on and a memory provider available, phone and iPad
+GPT-Live calls can look up relevant memory from completed user turns without
+waiting for a model delegation. The same controller covers CarPlay and calls
+Hermes places to this phone. It reads the called bot's profile when the call
+speaks as a bot; the initiating profile's sharing choice still controls it.
+The call keeps that source when you switch profiles in the UI. If the Dashboard
+signs in again during the same call, new reads use the renewed connection and
+old replies are dropped.
+
+Reads are optional context and never hold the voice conversation. Conduit
+keeps the user's fragments together when the assistant speaks mid-turn. With GA
+events, a question can continue across assistant speech until the user's own
+quiet timer ends it, the service completes it, or the model delegates. Local
+commands such as asking to read the last reply stay in Conduit. Recall keeps
+one lookup in flight and limits requests below the host's shared quota. It checks
+sharing and the current turn just before sending and discards replies from an
+older utterance, session or source. No generic lookup runs
+when a call starts, and this path does not write memory. Existing saved-call
+archival is unchanged.
+
+A result is sent quietly as reference data only when its entire text and
+framing fit one 500-UTF-8-byte GPT-Live append. Longer results are omitted whole,
+not cut at a line or character that could remove a condition or negation.
+The optional bounded recall fields are compatible with older plugins; an older
+plugin or provider's answer must still fit whole. A provider with bounded voice
+recall support, such as the companion Nyx implementation, can choose complete
+source evidence within the smaller budget instead of returning a large block.
+
+Both ChatGPT-plan event sets (GA and frameless) use their existing quiet-context
+encoding; an API-key GPT-Live call uses the same transcript path. This adds no
+new billing path and does not rely on a `Recall:` marker or function tools.
+Queued context is not confirmation that the model used it. GPT-Live cannot be
+reliably paused before every answer, so a late lookup may help a later part of
+the conversation rather than its first words.
+
+Watch GPT-Live and desktop automatic recall are not connected in this phone
+change. Gemini, Qwen and Grok retain their existing model-triggered recall.
+Apple device audio, ASR accuracy and actual model memory use require separate
+validation; portable coordinator tests do not establish those outcomes.
 
 ### Ending a live call by voice
 
@@ -193,10 +298,14 @@ Live calls speak your language: the App Language you picked in Settings, or else
 
 ## Read replies aloud
 
-The speaker button under a reply reads it aloud. To hear every reply without tapping, turn on Read replies aloud in Settings > Voice > Read Aloud: each reply in the open chat is read as it arrives, whether you typed the message or dictated it, the way a Classic voice turn's reply is spoken, and in the group room you have open each new message from its bots is read in turn, in that bot's voice. A Bot Chat's replies, and a bot workstream's, from the speaker button or as they arrive, are read in its bot's voice too, whichever profile is active. Stop it from the player or the speaker button; the next reply is read again. A reading starts only while Conduit is on screen, then carries on with the phone locked. It never plays during a call or while the microphone is in use. Hermes is told the answer is heard, so it doesn't send a sound file of its own. The speed is Read Aloud's. Its voice is the profile's Assistant speech, the one Classic voice speaks with: pick it under Speaking voice in the Read Aloud section, in any voice mode (On this iPhone, a Hermes speech provider such as OpenAI or ElevenLabs, or your speech server). The voice itself, its model and its key are under Advanced > Assistant speech, which shows in every voice mode.
+The speaker button under a reply reads it aloud. To hear every reply without tapping, turn on Read replies aloud in Settings > Voice > Read Aloud: each reply in the open chat is read as it arrives, whether you typed the message or dictated it, the way a Classic voice turn's reply is spoken, and in the group room you have open each new message from its bots is read in turn, in that bot's voice. A Bot Chat's replies, and a bot workstream's, from the speaker button or as they arrive, are read in its bot's voice too, whichever profile is active. Stop it from the player or the speaker button; the next reply is read again. A reading starts only while Conduit is on screen, then carries on with the phone locked. It never plays during a call or while the microphone is in use. Hermes is told the answer is heard, so it doesn't send a sound file of its own. The speed is Read Aloud's. Its voice is the profile's Speaks with, the one Classic voice speaks with: Read Aloud's Speaking voice row opens that page in any voice mode (On this iPhone, a Hermes speech provider such as OpenAI or ElevenLabs, an OpenAI-compatible service such as fish.audio, or your speech server), with the voice, its model and its key.
 
 If a reading skips part of a reply, Diagnostics & logs (Last connection) shows the last reading's steps under the calls': which voice read it (the iPhone voice with its quality, Hermes speech or a speech server), how many sentences it was split into and how long each was, why each sentence ended (its end of speech, finished without one, or quiet for 8 seconds), route changes, speed changes, interruptions and how playback ended. Copy it right after the reading and paste it into your issue. It never holds the reply's words, and only the last reading is kept, until the app restarts.
 
 ## Dictate into the composer
 
 The composer has two buttons on the right of its bottom row. The plain mic dictates: tap it and the words appear in the draft as you speak, after anything already typed. Nothing is sent until you send it: while you dictate, a wide Stop takes Send's place (and the mic's); tap it to stop. Send comes back once the words are in the draft, so you can read them over or fix them first. With Return sends on, Return stops the dictation too. To talk and send in one go, use Voice message or Voice instead. The waveform button (in the same spot Send takes) opens Voice. On a Mac, and on an iPad whose chat has the room, the composer stays expanded and the chat's big voice button stays beside it instead: it does what you chose for it, and the row leaves out the waveform button, and the mic too when the big button dictates. On a Mac a live call is always in the chat's top bar, where a minimised call shows in gold, so the big button stays beside the composer only when it records a voice message or dictates. Recognition uses Apple's speech recognizer, on the device when the language supports it. Settings > Voice > Dictation picks the engine (Apple, Apple's new model, or Hermes). Voice messages use the same one unless you pick another on the Voice message row there, so dictation can stay on the iPhone while the transcript Hermes reads with each voice message comes from Hermes, or the other way round. Dictation is unavailable while a voice conversation has the microphone. A phone call, Siri, an audio route change or a voice conversation taking the microphone ends dictation, keeping the words so far. With Hermes as the dictation engine, the recording stays on the iPhone until its words are in the draft: an upload that fails on a dropped connection is tried again a few times over about two minutes, and one that still can't go is offered above the composer (in chats and group rooms) with Retry and Delete, after Conduit restarts too. Retry puts the words in the draft of the chat or room you tapped it in. Kept recordings are deleted once two weeks old (the next time Conduit opens or a recording is delivered or deleted), and never backed up.
+
+## Record a voice message
+
+With the chat's big voice button set to Voice message (Settings > Appearance > Chat voice button), hold it to record and let go to send; slide away from it before letting go to throw the recording away. To keep recording without holding on, slide up onto the lock above the button: the recording is locked, and lifting your finger no longer sends it. While it's locked the big button is Send, the round button above it pauses the recording (the microphone stops and the time stands still) and resumes it into the same message, and Cancel throws it away. Send works while recording or paused and sends once; the message's length and transcript leave the pauses out. Tapping the button instead of holding it records until Stop, then lets you listen back before Send, as before. A locked recording ends as any other does when a phone call or Siri takes the microphone or you leave the chat; it isn't a way to record with the phone locked or Conduit in the background.

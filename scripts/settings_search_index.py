@@ -17,7 +17,7 @@ than kept by hand, so the index can't drift from the pages:
   choices its picker offers where they're written out (Theme's Dark, Light,
   System); choices built from data (a provider list) aren't read.
 
-The config pages (Workspace & safety, Memory, Advanced, Models' Speed &
+The config pages (Approvals & safety, Memory, Advanced, Models' Speed &
 limits) are built from data and index themselves at runtime, and a title
 that isn't a literal string (a page drawn from Hermes' own list) isn't
 indexed. Home's rows are read at runtime from home itself.
@@ -51,7 +51,9 @@ NOT_SETTINGS = {
 
 CONTROL_RE = re.compile(
     r"\b(Toggle|Picker|ConduitMenuPicker|Stepper|SettingsLinkRow|SettingsFoldRow|LabeledContent)\s*\(\s*(?:title:\s*)?")
-SECTION_RE = re.compile(r"\bConduitSettingsSection\s*\(")
+# A card is a ConduitSettingsSection, or a section drawn its own way that
+# anchors its title the same way (the Model page's Pinned and recent tiles).
+SECTION_RE = re.compile(r"\b(?:ConduitSettingsSection|ModelQuickPickGrid)\s*\(")
 STRUCT_RE = re.compile(r"^[ \t]*(?:@\w+\s+)*(?:(?:private|fileprivate|public|internal)\s+)?struct\s+(\w+)[^{\n]*", re.M)
 REF_RE = re.compile(r"\b([A-Z]\w*)\s*(?:<[^<>(){}]*>)?\s*[({]")
 CASE_RE = re.compile(r"^\s*case\s+\.(\w+)\s*:", re.M)
@@ -65,15 +67,13 @@ PAGE_FALLBACK = {
     "voice": "Voice mode",
 }
 
-# A section a page keeps collapsed (Voice's Advanced): the cards it draws
+# A section a page keeps collapsed: the cards it draws
 # name it as the card around them, and the page opens it for a result under
 # it. (struct, the helper that draws it): (its title's key, its table),
 # None for the default table, as _swift_text takes them. The page doesn't
 # anchor the section itself, so a card under it that isn't drawn falls back
 # to PAGE_FALLBACK.
-DISCLOSURES = {
-    ("VoiceSettingsView", "advancedSection"): ("Advanced", None),
-}
+DISCLOSURES: dict = {}
 
 
 def _skip_string(src: str, i: int) -> int:
@@ -165,7 +165,9 @@ class Source:
 def read_views(root: str):
     """{struct name: (source, body start, body end)} for every View struct."""
     structs = {}
-    for dirpath, _dirs, files in os.walk(os.path.join(root, VIEWS)):
+    # Voice's own cards (Microphone and output) live beside its code, and
+    # CarPlay & Watch's Apple Watch card beside the Watch's.
+    for dirpath, _dirs, files in (w for d in (VIEWS, os.path.join("Conduit", "Voice"), os.path.join("Conduit", "Watch")) for w in os.walk(os.path.join(root, d))):
         for name in sorted(files):
             if not name.endswith(".swift") or name == os.path.basename(OUTPUT):
                 continue
@@ -372,6 +374,40 @@ def _masked(text: str, a: int, b: int, args: str) -> str:
     return out
 
 
+def _called(text: str, spans, helpers):
+    """The struct's own helpers that text's spans name."""
+    return [name for name in helpers
+            if any(re.search(r"(?<![.\w])(?:self\.)?" + re.escape(name) + r"\b(?!\s*:)", text[a:b + 1])
+                   for a, b in spans)]
+
+
+def pushed_helper_spans(text: str, start: int, end: int, presented, helpers):
+    """The bodies of helpers drawn only by what the page presents or pushes
+    (Voice's Listens with and Speaks with pages, built in helpers its
+    .navigationDestination calls): like the presented closure, not on the
+    page."""
+    if not presented:
+        return []
+    pushed = set()
+    for name in _called(text, presented, helpers):
+        pushed |= {span for span in reached_spans(text, name, helpers)}
+    body = re.search(r"\bvar\s+body\s*:\s*some\s+View\s*\{", text[start:end])
+    if not body:
+        return []
+    b0 = start + body.end() - 1
+    b1 = _match(text, b0, "{", "}")
+    # What the body draws outside what it presents.
+    masked = list(text)
+    for a, b in presented:
+        for i in range(max(a, b0), min(b, b1) + 1):
+            masked[i] = " "
+    masked = "".join(masked)
+    on_page = set()
+    for name in _called(masked, [(b0, b1)], helpers):
+        on_page |= {span for span in reached_spans(text, name, helpers)}
+    return sorted(pushed - on_page)
+
+
 def reached_spans(text: str, helper: str, helpers):
     """The bodies of `helper` and of the struct's own view helpers it draws,
     to the leaves."""
@@ -395,17 +431,22 @@ def build(root: str):
     for page, text, start, end in pages(root, structs):
         seen_cards = set()
         visited = set()
-        queue = deque([(text, start, end, (), None)])
+        # A view reached under two cards (TaggedModelChooserLink under Voice
+        # jobs and Voice replies) is walked once per card it lands on, never
+        # back into a view on its own path; under no card only if it wasn't
+        # reached before.
+        queue = deque([(text, start, end, (), None, ())])
         while queue:
-            text_, s, e, chain, struct = queue.popleft()
+            text_, s, e, chain, struct, path = queue.popleft()
+            helpers = helpers_in(text_, s, e)
             presented = presented_in(text_, s, e)
+            presented += pushed_helper_spans(text_, s, e, presented, helpers)
 
             def on_page(offset, presented=presented):
                 return not any(a <= offset <= b for a, b in presented)
 
             links = links_in(text_, s, e)
             secs = [x for x in sections_in(text_, s, e) if on_page(x[1])]
-            helpers = helpers_in(text_, s, e)
 
             disclosed = [(title, spans) for (owner, helper), title in DISCLOSURES.items()
                          if owner == struct and helper in helpers
@@ -460,7 +501,7 @@ def build(root: str):
                 cards.append((page, title, outer, rows, choices))
             for m in REF_RE.finditer(text_, s, e):
                 name = m.group(1)
-                if name not in structs or name in visited or name in NOT_SETTINGS or not on_page(m.start()):
+                if name not in structs or name in path or name in NOT_SETTINGS or not on_page(m.start()):
                     continue
                 # A sheet, built where its .sheet can't be seen (a helper
                 # function): not on the page.
@@ -470,9 +511,12 @@ def build(root: str):
                 # in, and a link in no card leads off the page for good.
                 if not (chain + enclosing(m.start())) and any(a <= m.start() <= b for a, b in links):
                     continue
-                visited.add(name)
+                lands = chain + enclosing(m.start())
+                if (name, lands) in visited or (not lands and any(n == name for n, _ in visited)):
+                    continue
+                visited.add((name, lands))
                 src, bs, be = structs[name]
-                queue.append((src.text, bs, be, chain + enclosing(m.start()), name))
+                queue.append((src.text, bs, be, lands, name, path + (name,)))
     return cards
 
 

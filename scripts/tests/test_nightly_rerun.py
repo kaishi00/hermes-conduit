@@ -177,8 +177,10 @@ class NightlyOvernightTests(unittest.TestCase):
         self.assertIn("run-name: \"${{ inputs.nightly && 'Nightly (overnight)' || 'Nightly' }}\"", nightly)
         with open(os.path.join(TIMER_DIR, "conduit-nightly-dispatch.sh"), encoding="utf-8") as fh:
             script = fh.read()
-        self.assertIn('{"ref":"main","inputs":{"nightly":true}}', script)
-        self.assertIn("/actions/workflows/nightly.yml/dispatches", script)
+        # Its defaults dispatch Nightly with `nightly: true` (the request
+        # itself is checked in NightlyDispatchScriptTests).
+        self.assertIn('workflow="${CONDUIT_DISPATCH_WORKFLOW:-nightly.yml}"', script)
+        self.assertIn("/actions/workflows/$workflow/dispatches", script)
 
     def test_cron_comes_after_the_timer_in_both_eastern_offsets(self):
         # The timer fires at 3:17 AM America/New_York: 07:17 UTC in EDT,
@@ -254,6 +256,32 @@ class NightlyDispatchScriptTests(unittest.TestCase):
         self.assertIn('header = "Authorization: Bearer github_pat_fake123"', stdin)
         self.assertTrue(out_path)
         self.assertFalse(os.path.exists(out_path))
+
+    def _request(self):
+        with open(os.path.join(self.tmp, "argv")) as fh:
+            argv = fh.read().splitlines()
+        url = next(a for a in argv if a.startswith("https://"))
+        return url, argv[argv.index("-d") + 1]
+
+    def test_by_default_it_dispatches_the_overnight_nightly(self):
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        url, body = self._request()
+        self.assertTrue(url.endswith("/repos/kaishi00/hermes-conduit/actions/workflows/nightly.yml/dispatches"), url)
+        self.assertEqual({"ref": "main", "inputs": {"nightly": True}}, json.loads(body))
+
+    def test_the_smoke_tests_service_dispatches_ci_as_scheduled(self):
+        with open(os.path.join(TIMER_DIR, "conduit-smoke-tests.service"), encoding="utf-8") as fh:
+            service = fh.read()
+        self.assertIn("Environment=CONDUIT_DISPATCH_WORKFLOW=ci.yml", service)
+        self.assertIn("""Environment='CONDUIT_DISPATCH_INPUTS={"scheduled":true}'""", service)
+        result = self._run(CONDUIT_DISPATCH_WORKFLOW="ci.yml", CONDUIT_DISPATCH_INPUTS='{"scheduled":true}')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        url, body = self._request()
+        self.assertTrue(url.endswith("/actions/workflows/ci.yml/dispatches"), url)
+        self.assertEqual({"ref": "main", "inputs": {"scheduled": True}}, json.loads(body))
+        with open(os.path.join(TIMER_DIR, "conduit-smoke-tests.timer"), encoding="utf-8") as fh:
+            self.assertIn("OnCalendar=*-*-* 00/3:11:00 UTC", fh.read())
 
 
 if __name__ == "__main__":

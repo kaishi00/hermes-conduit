@@ -609,6 +609,31 @@ extension NotificationDashboardOwnershipTests {
         XCTAssertEqual(appState.knownRelayGatewayIDs, ["gw-1"])
     }
 
+    func testAnApprovalAnsweredFromItsNotificationWaitsOnlyForItsOwnConnection() async {
+        let savedA = SavedDashboard(id: dashboardA, label: "VPS", normalizedURL: "https://vps.tailnet.ts.net")
+        let savedB = SavedDashboard(id: dashboardB, label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: dashboardA, dashboards: [savedA, savedB]))
+        appState.recordRelayGatewayID("gw-1", for: dashboardA, profile: "default")
+        appState.recordRelayGatewayID("gw-2", for: dashboardB, profile: "default")
+        // A dashboard this phone no longer has: nothing to send it through, and
+        // no wait for a connection that can't come (issue 3548).
+        let gone = ApprovalAnswerTarget(dashboardID: UUID().uuidString, gatewayID: "gw-9", profile: nil,
+                                        sessionID: "sk-1", commandSHA: nil)
+        let clock = ContinuousClock()
+        let started = clock.now
+        let unavailable = await appState.answerApprovalFromNotification(gone, approve: false, wait: .seconds(5),
+                                                                        timeoutMilliseconds: 1_000)
+        XCTAssertEqual(unavailable, .unavailable)
+        XCTAssertLessThan(clock.now - started, .seconds(2))
+        // Another saved dashboard's push goes only through the connection that
+        // dashboard keeps: with none kept, it didn't go.
+        let other = ApprovalAnswerTarget(dashboardID: dashboardB.uuidString, gatewayID: "gw-2", profile: nil,
+                                         sessionID: "sk-1", commandSHA: nil)
+        let failed = await appState.answerApprovalFromNotification(other, approve: false, wait: .zero,
+                                                                   timeoutMilliseconds: 1_000)
+        XCTAssertEqual(failed, .failed)
+    }
+
     func testPulseQuietForTodayRetryDuringACallWaitsForItToEnd() async {
         let savedA = SavedDashboard(id: dashboardA, label: "VPS", normalizedURL: "https://vps.tailnet.ts.net")
         let savedB = SavedDashboard(id: dashboardB, label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")

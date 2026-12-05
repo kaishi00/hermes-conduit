@@ -60,6 +60,17 @@ enum ReasoningEffortLevel: String, CaseIterable, Identifiable {
         case .ultra: return AppLocalization.string("Ultra", table: .settings)
         }
     }
+
+    /// The level's name on the reasoning's row of steps, where the long
+    /// names don't fit (desktop issue 1158, layout B).
+    var shortTitle: String {
+        switch self {
+        case .minimal: return AppLocalization.string("Min", table: .settings)
+        case .medium: return AppLocalization.string("Med", table: .settings)
+        case .xhigh: return AppLocalization.string("XHigh", table: .settings)
+        default: return title
+        }
+    }
 }
 
 /// The session's speed as Hermes' `/fast` words: normal, Fast (OpenAI
@@ -303,6 +314,8 @@ struct ModelPickerView: View {
     /// The speed or YOLO value being written, shown until Hermes answers.
     @State private var writingSpeed: ModelSpeed?
     @State private var writingYolo: Bool?
+    /// The approval mode being written, shown until Hermes answers.
+    @State private var writingApprovalMode: ApprovalMode?
     @State private var runSettingsError: String?
     /// The models, kept from Hermes' last answer until it answers: an
     /// empty list alone can't tell loading, failed and none apart.
@@ -728,7 +741,7 @@ struct ModelPickerView: View {
 
             Divider().overlay(rowStroke).padding(.leading, 16)
 
-            ReasoningEffortBars(
+            ReasoningEffortSteps(
                 effort: reasoningEffort,
                 // One write at a time: a model switch may change the
                 // level under it.
@@ -762,24 +775,19 @@ struct ModelPickerView: View {
                 catalogStateRows
             }
         } else if !pinned.isEmpty || !recent.isEmpty {
-            ModelPickerSection(title: AppLocalization.string("Quick picks", table: .settings), symbol: "pin", tint: .conduitAccent, flush: true) {
-                if !pinned.isEmpty {
-                    quickPicksHeader(AppLocalization.string("Pinned"))
-                    quickPickRows(pinned, picks: picks)
-                }
-                if !recent.isEmpty {
-                    if !pinned.isEmpty {
-                        Divider().overlay(rowStroke).padding(.leading, 16).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 10) {
+                ModelQuickPickGrid(title: AppLocalization.string("Pinned and recent", table: .settings)) {
+                    ForEach(pinned + recent) { row in
+                        quickPickTile(row, picks: picks)
                     }
-                    quickPicksHeader(AppLocalization.string("Recent"))
-                    quickPickRows(recent, picks: picks)
                 }
                 if catalog.keptRowsFailed {
                     catalogFailedRow
+                        .settingsCard()
                 }
             }
         } else if catalog.keptRowsFailed {
-            // No Quick picks to sit under, but a failed read still says so
+            // No Pinned and recent tiles to sit under, but a failed read still says so
             // on the sheet, with Try Again.
             ModelPickerSection(title: AppLocalization.string("Providers", table: .settings), symbol: "server.rack", tint: .conduitAccent, flush: true) {
                 catalogFailedRow
@@ -787,45 +795,18 @@ struct ModelPickerView: View {
         }
     }
 
-    private func quickPicksHeader(_ title: String) -> some View {
-        Text(verbatim: title)
-            .scaledFont(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 2)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder
-    private func quickPickRows(_ rows: [ModelSearchMatch], picks: ModelQuickPicks) -> some View {
-        ForEach(rows) { row in
-            HStack(spacing: 0) {
-                modelRow(row.model, provider: row.provider, showsProvider: true)
-                pinButton(row.model, provider: row.provider, picks: picks)
-            }
-        }
-    }
-
-    /// Pins a model to Quick picks, or unpins it.
-    private func pinButton(_ model: ModelInfo, provider: ProviderInfo, picks: ModelQuickPicks) -> some View {
-        let pinned = picks.isPinned(model: model.id, provider: provider)
-        // Several providers serve one model, so VoiceOver names both.
-        let name = "\(model.id), \(provider.title)"
-        return Button {
-            togglePin(model, provider: provider)
-        } label: {
-            Image(systemName: pinned ? "pin.fill" : "pin")
-                .scaledFont(.subheadline)
-                .foregroundStyle(pinned ? Color.conduitAccent : Color.secondary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.trailing, 4)
-        .accessibilityLabel(Text(verbatim: pinned
-            ? AppLocalization.string("Unpin \(name)", table: .settings)
-            : AppLocalization.string("Pin \(name)", table: .settings)))
+    private func quickPickTile(_ row: ModelSearchMatch, picks: ModelQuickPicks) -> some View {
+        let model = row.model, provider = row.provider
+        return ModelQuickPickTile(
+            title: model.id,
+            provider: provider,
+            isSelected: selectedModel == model.id && provider.matches(selectedProvider),
+            isSwitching: switchingRow.map { $0.model == model.id && provider.matches($0.provider) } ?? false,
+            isPinned: picks.isPinned(model: model.id, provider: provider),
+            pickDisabled: modelRowsLocked,
+            onPick: { pick(model, provider: provider) },
+            onTogglePin: { togglePin(model, provider: provider) }
+        )
     }
 
     private func togglePin(_ model: ModelInfo, provider: ProviderInfo) {
@@ -1139,6 +1120,7 @@ struct ModelPickerView: View {
     /// another write.
     private var modelRowsLocked: Bool {
         !catalog.answered || switchingRow != nil || isApplyingReasoning || writingSpeed != nil || writingYolo != nil
+            || writingApprovalMode != nil
     }
 
     /// A tapped row, or the search match Return picked.
@@ -1176,29 +1158,10 @@ struct ModelPickerView: View {
                 .tint(.conduitAccent)
                 .disabled(speedLocked)
             }
-            if globalYoloFloor {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("YOLO mode", isOn: .constant(true))
-                        .tint(.conduitAccent)
-                        .disabled(true)
-                    Text(yoloHelpText)
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                // VoiceOver can skim past disabled controls and their separate
-                // footnotes; merge the locked toggle with its rationale so the
-                // reason is always read with the control.
-                .accessibilityElement(children: .combine)
+            if let profileMode {
+                approvalModeControl(profileMode)
             } else {
-                Toggle("YOLO mode", isOn: Binding(
-                    get: { writingYolo ?? appState.chatRuntimeState.yolo },
-                    set: { enabled in Task { @MainActor in await applyYolo(enabled) } }
-                ))
-                .tint(.conduitAccent)
-                .disabled(writingYolo != nil || switchingRow != nil)
-                Text(yoloHelpText)
-                    .scaledFont(.footnote)
-                    .foregroundStyle(.secondary)
+                legacyYoloToggle
             }
             if let runSettingsError {
                 Label(runSettingsError, systemImage: "exclamationmark.triangle.fill")
@@ -1224,18 +1187,84 @@ struct ModelPickerView: View {
     /// Ultrafast.
     private var speedLocked: Bool { writingSpeed != nil || switchingRow != nil }
 
-    /// Hermes auto-approves globally when the profile approval mode is "off", so
-    /// a per-session YOLO toggle cannot require approvals. Lock the toggle on
-    /// and explain why rather than offering a control that silently does nothing.
-    private var globalYoloFloor: Bool {
-        appState.chatRuntimeState.approvalsMode?.lowercased() == "off"
+    /// The profile's approval mode as the chat's Hermes reports it; nil on
+    /// a Hermes that reports none, which gets the YOLO switch instead.
+    private var profileMode: ApprovalMode? {
+        ApprovalMode(reported: appState.chatRuntimeState.approvalsMode)
     }
 
-    private var yoloHelpText: String {
-        if globalYoloFloor {
-            return AppLocalization.string("Profile approval mode is off, so Hermes auto-approves this conversation regardless. This toggle is locked on until you change the profile mode in Workspace & safety.", table: .settings)
+    /// Hermes' approval modes, as Hermes Desktop offers them: one pick for
+    /// the profile, written at once. A chat's own YOLO (typed `/yolo`) shows
+    /// under it while it's on, with a way to turn it off.
+    @ViewBuilder
+    private func approvalModeControl(_ reported: ApprovalMode) -> some View {
+        let shown = writingApprovalMode ?? reported
+        VStack(alignment: .leading, spacing: 6) {
+            Text(AppLocalization.string("Approval mode", table: .settings))
+                .accessibilityHidden(true)
+            Picker(AppLocalization.string("Approval mode", table: .settings), selection: Binding(
+                get: { shown },
+                set: { mode in Task { @MainActor in await applyApprovalMode(mode) } }
+            )) {
+                ForEach(ApprovalMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .disabled(writingApprovalMode != nil || writingYolo != nil || switchingRow != nil)
+            Text(approvalModeHelp(shown))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
         }
-        return AppLocalization.string("YOLO automatically approves tool actions for this conversation only. Set the profile default in Workspace & safety.", table: .settings)
+        // Hermes' own word, not the pick still being written: the line stays
+        // until an Off pick lands.
+        if reported != .off, appState.chatRuntimeState.yolo {
+            HStack(alignment: .firstTextBaseline) {
+                Text(AppLocalization.string("YOLO is on for this chat, so it runs without asking.", table: .settings))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button(AppLocalization.string("Turn off")) {
+                    Task { @MainActor in await applyYolo(false) }
+                }
+                .scaledFont(.footnote.weight(.semibold))
+                // Every write waits for the others, as the model rows do (issue 3850).
+                .disabled(writingYolo != nil || switchingRow != nil || writingApprovalMode != nil)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func approvalModeHelp(_ mode: ApprovalMode) -> String {
+        switch mode {
+        case .manual:
+            return AppLocalization.string("Asks before every action that needs approval. Applies to every chat in this profile.", table: .settings)
+        case .smart:
+            return AppLocalization.string("Hermes judges each action and asks when it's risky. Applies to every chat in this profile.", table: .settings)
+        case .off:
+            return AppLocalization.string("Runs without asking. Applies to every chat in this profile.", table: .settings)
+        }
+    }
+
+    /// The per-chat YOLO switch, for a Hermes that reports no approval mode.
+    @ViewBuilder
+    private var legacyYoloToggle: some View {
+        Toggle("YOLO mode", isOn: Binding(
+            get: { writingYolo ?? appState.chatRuntimeState.yolo },
+            set: { enabled in Task { @MainActor in await applyYolo(enabled) } }
+        ))
+        .tint(.conduitAccent)
+        .disabled(writingYolo != nil || switchingRow != nil || writingApprovalMode != nil)
+        Text(AppLocalization.string("YOLO automatically approves tool actions for this conversation only. Set the profile default in Approvals & safety.", table: .settings))
+            .scaledFont(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    /// Hermes auto-approves globally when the profile approval mode is "off", so
+    /// a per-session YOLO write would do nothing.
+    private var globalYoloFloor: Bool {
+        appState.chatRuntimeState.approvalsMode?.lowercased() == "off"
     }
 
     private var visibleProviders: [ProviderInfo] {
@@ -1369,7 +1398,8 @@ struct ModelPickerView: View {
     ) async {
         // A switch waits for the other writes and they wait for it; the
         // Ultrafast fallback reads the speed the switch lands on.
-        guard switchingRow == nil, !isApplyingReasoning, writingSpeed == nil, writingYolo == nil else { return }
+        guard switchingRow == nil, !isApplyingReasoning, writingSpeed == nil, writingYolo == nil,
+              writingApprovalMode == nil else { return }
         // A confirmed retry always re-sends: the runtime may have moved while
         // the alert was up, and the confirmation must reach Hermes.
         guard confirmed || modelPickerShouldSwitch(
@@ -1472,6 +1502,20 @@ struct ModelPickerView: View {
         appState.updateChatRuntimeState {
             $0.fast = new != .normal
             $0.serviceTier = new.serviceTier
+        }
+    }
+
+    /// Picking an approval mode writes it at once, for the chat's profile.
+    private func applyApprovalMode(_ mode: ApprovalMode) async {
+        guard writingApprovalMode == nil, switchingRow == nil, mode != profileMode else { return }
+        Haptics.selectionChanged(true)
+        runSettingsError = nil
+        writingApprovalMode = mode
+        defer { writingApprovalMode = nil }
+        // The composer banner sits behind this sheet; the failure is
+        // reported here instead.
+        if let message = await appState.setApprovalModeReportingFailure(mode) {
+            runSettingsError = message
         }
     }
 

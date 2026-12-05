@@ -4043,84 +4043,84 @@
         }
       }
     },
-    "Notifications name the chat, project, scheduled job or workstream they come from, and the bot, and show what Hermes said." : {
+    "Notifications name the chat, project, scheduled job or workstream they come from, and the bot, and show what Hermes said. An approval shows its command, so you can approve it from the notification." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mitteilungen nennen den Chat, das Projekt, den geplanten Job oder den Arbeitsstrang, aus dem sie kommen, und den Bot, und zeigen, was Hermes gesagt hat."
+            "value" : "Mitteilungen nennen den Chat, das Projekt, den geplanten Job oder den Arbeitsstrang, aus dem sie kommen, und den Bot, und zeigen, was Hermes gesagt hat. Eine Freigabe zeigt ihren Befehl, sodass du sie direkt in der Mitteilung genehmigen kannst."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las notificaciones indican el chat, proyecto, tarea programada o flujo de trabajo del que vienen, y el bot, y muestran lo que dijo Hermes."
+            "value" : "Las notificaciones indican el chat, proyecto, tarea programada o flujo de trabajo del que vienen, y el bot, y muestran lo que dijo Hermes. Una aprobación muestra su comando, para que puedas aprobarla desde la notificación."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les notifications indiquent la discussion, le projet, la tâche planifiée ou le chantier d’où elles viennent, et le bot, et montrent ce que Hermes a dit."
+            "value" : "Les notifications indiquent la discussion, le projet, la tâche planifiée ou le chantier d’où elles viennent, et le bot, et montrent ce que Hermes a dit. Une approbation montre sa commande, pour que vous puissiez l’approuver depuis la notification."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pemberitahuan menyebut obrolan, proyek, tugas terjadwal, atau alur kerja asalnya, serta bot-nya, dan menampilkan ucapan Hermes."
+            "value" : "Pemberitahuan menyebut obrolan, proyek, tugas terjadwal, atau alur kerja asalnya, serta bot-nya, dan menampilkan ucapan Hermes. Persetujuan menampilkan perintahnya, sehingga Anda dapat menyetujuinya dari pemberitahuan."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le notifiche indicano la chat, il progetto, l’attività pianificata o il flusso di lavoro da cui arrivano, e il bot, e mostrano ciò che ha detto Hermes."
+            "value" : "Le notifiche indicano la chat, il progetto, l’attività pianificata o il flusso di lavoro da cui arrivano, e il bot, e mostrano ciò che ha detto Hermes. Un’approvazione mostra il suo comando, così puoi approvarla dalla notifica."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知には送信元のチャット、プロジェクト、スケジュールされたジョブ、またはワークストリームとボット、そして Hermes の発言が表示されます。"
+            "value" : "通知には送信元のチャット、プロジェクト、スケジュールされたジョブ、またはワークストリームとボット、そして Hermes の発言が表示されます。承認の通知にはコマンドが表示され、通知から承認できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "알림에 보낸 곳(채팅, 프로젝트, 예약된 작업 또는 워크스트림)과 봇, 그리고 Hermes가 한 말이 표시됩니다."
+            "value" : "알림에 보낸 곳(채팅, 프로젝트, 예약된 작업 또는 워크스트림)과 봇, 그리고 Hermes가 한 말이 표시됩니다. 승인 알림에는 명령이 표시되어 알림에서 바로 승인할 수 있습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Powiadomienia podają czat, projekt, zaplanowane zadanie lub wątek pracy, z którego pochodzą, oraz bota i pokazują, co powiedział Hermes."
+            "value" : "Powiadomienia podają czat, projekt, zaplanowane zadanie lub wątek pracy, z którego pochodzą, oraz bota i pokazują, co powiedział Hermes. Prośba o zgodę pokazuje polecenie, więc możesz ją zatwierdzić z powiadomienia."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As notificações mostram o chat, projeto, tarefa agendada ou fluxo de trabalho de onde vêm, o bot e o que o Hermes disse."
+            "value" : "As notificações mostram o chat, projeto, tarefa agendada ou fluxo de trabalho de onde vêm, o bot e o que o Hermes disse. Uma aprovação mostra o comando, para você aprovar direto da notificação."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Уведомления называют чат, проект, задание по расписанию или рабочий поток, откуда они пришли, и бота, и показывают, что сказал Hermes."
+            "value" : "Уведомления называют чат, проект, задание по расписанию или рабочий поток, откуда они пришли, и бота, и показывают, что сказал Hermes. Запрос на одобрение показывает команду, и его можно одобрить прямо из уведомления."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bildirimler geldikleri sohbeti, projeyi, zamanlanmış görevi veya iş akışını ve botu gösterir, Hermes’in söylediklerini de gösterir."
+            "value" : "Bildirimler geldikleri sohbeti, projeyi, zamanlanmış görevi veya iş akışını ve botu gösterir, Hermes’in söylediklerini de gösterir. Bir onay isteği komutunu gösterir, böylece bildirimden onaylayabilirsiniz."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知会显示来自哪个聊天、项目、定时任务或工作流，以及机器人和 Hermes 说了什么。"
+            "value" : "通知会显示来自哪个聊天、项目、定时任务或工作流，以及机器人和 Hermes 说了什么。审批通知会显示命令，你可以直接在通知中批准。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知會顯示來自哪個聊天、專案、排程工作或工作流程，以及機器人和 Hermes 說了什麼。"
+            "value" : "通知會顯示來自哪個聊天、專案、排程工作或工作流程，以及機器人和 Hermes 說了什麼。核准通知會顯示指令，你可以直接在通知中核准。"
           }
         }
       }
@@ -10897,6 +10897,498 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未連線。開啟此儀表板進行更新。"
+          }
+        }
+      }
+    },
+    "Not approved" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht genehmigt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No aprobado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non approuvé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak disetujui"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non approvato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認されませんでした"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인되지 않음"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie zatwierdzono"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não aprovado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не одобрено"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylanmadı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未批准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未核准"
+          }
+        }
+      }
+    },
+    "Not rejected" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht abgelehnt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No rechazado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non refusé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ditolak"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non rifiutato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒否されませんでした"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거부되지 않음"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie odrzucono"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não rejeitado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не отклонено"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reddedilmedi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未拒绝"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未拒絕"
+          }
+        }
+      }
+    },
+    "Hermes wasn't waiting on it any more. Tap to open the chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes hat nicht mehr darauf gewartet. Tippe, um den Chat zu öffnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ya no lo estaba esperando. Toca para abrir el chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ne l'attendait plus. Touchez pour ouvrir la discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes sudah tidak menunggunya. Ketuk untuk membuka obrolan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes non lo stava più aspettando. Tocca per aprire la chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesはもう待っていませんでした。タップしてチャットを開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 더 이상 기다리지 않았습니다. 탭하여 채팅을 엽니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes już na to nie czekał. Stuknij, aby otworzyć czat."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes não estava mais esperando por isso. Toque para abrir o chat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes больше этого не ждал. Нажмите, чтобы открыть чат."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes artık bunu beklemiyordu. Sohbeti açmak için dokunun."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 已不再等待它。轻点以打开聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 已不再等待它。點一下以開啟聊天。"
+          }
+        }
+      }
+    },
+    "Hermes is waiting on another command now. Tap to review it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes wartet jetzt auf einen anderen Befehl. Tippe, um ihn zu prüfen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ahora espera otro comando. Toca para revisarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes attend maintenant une autre commande. Touchez pour la vérifier."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes kini menunggu perintah lain. Ketuk untuk meninjaunya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ora aspetta un altro comando. Tocca per controllarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesは今、別のコマンドを待っています。タップして確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 이제 다른 명령을 기다리고 있습니다. 탭하여 검토합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes czeka teraz na inne polecenie. Stuknij, aby je sprawdzić."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes agora está esperando outro comando. Toque para revisá-lo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes теперь ждёт другую команду. Нажмите, чтобы проверить её."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes şimdi başka bir komutu bekliyor. İncelemek için dokunun."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 现在在等待另一条命令。轻点以查看。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 現在在等待另一個指令。點一下以檢視。"
+          }
+        }
+      }
+    },
+    "Conduit couldn't reach Hermes in time. Tap to answer it in the chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit hat Hermes nicht rechtzeitig erreicht. Tippe, um im Chat zu antworten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit no pudo contactar con Hermes a tiempo. Toca para responder en el chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit n'a pas pu joindre Hermes à temps. Touchez pour répondre dans la discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit tidak dapat menjangkau Hermes tepat waktu. Ketuk untuk menjawabnya di obrolan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit non è riuscito a raggiungere Hermes in tempo. Tocca per rispondere nella chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ConduitはHermesに時間内に接続できませんでした。タップしてチャットで回答します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit가 제시간에 Hermes에 연결하지 못했습니다. 탭하여 채팅에서 응답합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit nie połączył się z Hermesem na czas. Stuknij, aby odpowiedzieć w czacie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit não conseguiu falar com o Hermes a tempo. Toque para responder no chat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit не смог вовремя связаться с Hermes. Нажмите, чтобы ответить в чате."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit, Hermes'e zamanında ulaşamadı. Sohbette yanıtlamak için dokunun."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 未能及时连接 Hermes。轻点以在聊天中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 未能及時連上 Hermes。點一下以在聊天中回答。"
+          }
+        }
+      }
+    },
+    "Conduit couldn't answer it from the notification. Tap to answer it in the chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit konnte nicht aus der Mitteilung antworten. Tippe, um im Chat zu antworten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit no pudo responder desde la notificación. Toca para responder en el chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit n'a pas pu répondre depuis la notification. Touchez pour répondre dans la discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit tidak dapat menjawabnya dari notifikasi. Ketuk untuk menjawabnya di obrolan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit non è riuscito a rispondere dalla notifica. Tocca per rispondere nella chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduitは通知から回答できませんでした。タップしてチャットで回答します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit가 알림에서 응답하지 못했습니다. 탭하여 채팅에서 응답합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit nie mógł odpowiedzieć z powiadomienia. Stuknij, aby odpowiedzieć w czacie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit não conseguiu responder pela notificação. Toque para responder no chat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit не смог ответить из уведомления. Нажмите, чтобы ответить в чате."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit bildirimden yanıt veremedi. Sohbette yanıtlamak için dokunun."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 无法从通知中回答。轻点以在聊天中回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 無法從通知中回答。點一下以在聊天中回答。"
           }
         }
       }

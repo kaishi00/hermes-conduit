@@ -2,6 +2,24 @@ import XCTest
 @testable import Conduit
 
 final class ModelPickerTests: XCTestCase {
+    /// Hermes' approval modes (manual, smart, off), each with its own mark
+    /// on the model chip; a chat's own YOLO runs it as Off, and a Hermes that
+    /// reports no mode gets no mark (Eric, 2026-12-03).
+    func testApprovalModesReadAsHermesReportsThemAndYoloRunsAsOff() {
+        XCTAssertEqual(ApprovalMode(reported: " Smart "), .smart)
+        XCTAssertEqual(ApprovalMode(reported: "manual"), .manual)
+        XCTAssertEqual(ApprovalMode(reported: "off"), .off)
+        XCTAssertNil(ApprovalMode(reported: nil), "an older Hermes reports none")
+        XCTAssertNil(ApprovalMode(reported: "on"), "not a mode Hermes has")
+
+        XCTAssertEqual(ApprovalMode.effective(reported: "smart", yolo: true), .off)
+        XCTAssertEqual(ApprovalMode.effective(reported: nil, yolo: true), .off)
+        XCTAssertEqual(ApprovalMode.effective(reported: "manual", yolo: false), .manual)
+        XCTAssertNil(ApprovalMode.effective(reported: nil, yolo: false))
+
+        XCTAssertEqual(Set(ApprovalMode.allCases.map(\.symbol)).count, 3, "each mode has its own mark")
+    }
+
     /// A model the catalog doesn't list can be typed into the search and
     /// used as an id (issue 2841): one word only, offered on every provider
     /// that doesn't list it, the provider holding the pick first.

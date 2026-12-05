@@ -14,7 +14,10 @@ extension ComposerDraftStoreTests {
                     .array([.string("/steer"), .string("Inject a message after the next tool call")]),
                     .array([.string("/undo"), .string("Back up N user turns")]),
                     .array([.string("/save"), .string("Export the current conversation")]),
-                    .array([.string("/goal"), .string("Set a standing goal")])
+                    .array([.string("/goal"), .string("Set a standing goal")]),
+                    .array([.string("/pause"), .string("Pause new work globally")]),
+                    .array([.string("/backup"), .string("State snapshots and profile archives")]),
+                    .array([.string("/mute"), .string("Silence this chat")])
                 ])
             ]),
             .object([
@@ -39,8 +42,8 @@ extension ComposerDraftStoreTests {
 
     func testCatalogLeavesOutCommandsHermesRefusesForConduit() {
         let names = Set(AppState.normalizedSlashCatalog(Self.catalog).map(\.name))
-        XCTAssertTrue(names.isSuperset(of: ["steer", "goal", "fast", "stop", "queue", "undo", "agents"]))
-        XCTAssertTrue(names.isDisjoint(with: ["save", "skin", "tools"]))
+        XCTAssertTrue(names.isSuperset(of: ["steer", "goal", "fast", "stop", "queue", "undo", "agents", "pause"]))
+        XCTAssertTrue(names.isDisjoint(with: ["save", "skin", "tools", "backup", "mute"]))
         XCTAssertEqual(
             AppState.normalizedSlashCatalog(Self.catalog).first { $0.name == "steer" }?.aliases,
             ["s"]
@@ -128,14 +131,100 @@ extension ComposerDraftStoreTests {
         )
         let dashboard = "⚠️  /reload-mcp invalidates the prompt cache. Reply `/reload-mcp now` to proceed."
         XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: true, message: dashboard)), dashboard)
+        // Hermes 0.23.6's dashboard says `/reload mcp now`, which Conduit runs too.
+        let renamed = "⚠️  /reload mcp invalidates the prompt cache. Reply `/reload mcp now` to proceed."
+        XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: true, message: renamed)), renamed)
         XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: true, message: nil)), "Send /reload-mcp now to reload.")
         XCTAssertEqual(AppState.mcpReloadNote(MCPReloadOutcome(needsConfirmation: false, message: nil)), "MCP servers reloaded.")
+        // The listener holds back a chat's change while its reply runs (desktop issue 987).
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object(["status": .string("reloaded"), "session": .string("busy")]))),
+            "MCP servers reloaded. This chat takes the change once its reply finishes."
+        )
         XCTAssertEqual(
             AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
                 "status": .string("reloaded"),
                 "message": .string("MCP servers reconciled (no server changes)")
             ]))),
             "MCP servers reconciled (no server changes)"
+        )
+    }
+
+    /// One read of "this draft is a slash command" for the chat and the
+    /// room (issue 3669): leading spaces and newlines aside, a `/` first.
+    /// The chat's command read stays stricter: `/fast arg` suggests by its
+    /// argument, not as a command name.
+    func testSlashCommandReadIsSharedByTheChatAndTheRoom() {
+        XCTAssertTrue(ComposerBar.readsAsSlashCommand("/fast"))
+        XCTAssertTrue(ComposerBar.readsAsSlashCommand("  /fast"))
+        XCTAssertTrue(ComposerBar.readsAsSlashCommand("\n\t/fast arg"))
+        XCTAssertTrue(ComposerBar.readsAsSlashCommand("/"))
+        XCTAssertFalse(ComposerBar.readsAsSlashCommand("fast /now"))
+        XCTAssertFalse(ComposerBar.readsAsSlashCommand(""))
+        XCTAssertFalse(ComposerBar.readsAsSlashCommand("   "))
+        XCTAssertTrue(ComposerBar.shouldShowSlashSuggestions(for: "  /fa", isProgrammaticDraftRestore: false))
+        XCTAssertFalse(ComposerBar.shouldShowSlashSuggestions(for: "/fast arg more", isProgrammaticDraftRestore: false))
+        XCTAssertFalse(ComposerBar.shouldShowSlashSuggestions(for: "/fa", isProgrammaticDraftRestore: true))
+    }
+
+    /// The room's slash note shows only while the room would take the
+    /// draft, and reads leading spaces the chat's way (issues 3657, 3669).
+    func testRoomSlashNoteFollowsTheRoomGateAndLeadingSpaces() {
+        XCTAssertTrue(GroupRoomComposer.showsSlashNote(draft: "/help", roomAccepts: true))
+        XCTAssertTrue(GroupRoomComposer.showsSlashNote(draft: "  \n/help me", roomAccepts: true))
+        XCTAssertFalse(GroupRoomComposer.showsSlashNote(draft: "help /me", roomAccepts: true))
+        XCTAssertFalse(GroupRoomComposer.showsSlashNote(draft: "/help", roomAccepts: false))
+
+        func accepts(
+            sendInFlight: Bool = false, pending: Bool = false, isCopy: Bool = false,
+            copyTakesPosts: Bool = false, hostSends: Bool = true, isDisbanded: Bool? = false
+        ) -> Bool {
+            GroupRoomComposer.roomAccepts(
+                sendInFlight: sendInFlight, hasPendingMessage: pending, isCopy: isCopy,
+                copyTakesPosts: copyTakesPosts, hostSends: hostSends, isDisbanded: isDisbanded
+            )
+        }
+        XCTAssertTrue(accepts())
+        XCTAssertFalse(accepts(sendInFlight: true), "a send in flight holds the composer")
+        XCTAssertFalse(accepts(pending: true), "a pending message owns the composer")
+        XCTAssertFalse(accepts(hostSends: false), "no groups.send on this plugin")
+        XCTAssertFalse(accepts(isDisbanded: true))
+        XCTAssertFalse(accepts(isDisbanded: nil), "no room showing")
+        XCTAssertTrue(accepts(isCopy: true, copyTakesPosts: true, hostSends: false, isDisbanded: nil), "a copy follows its host")
+        XCTAssertFalse(accepts(isCopy: true, copyTakesPosts: false))
+    }
+
+    func testMCPReloadThatLeftServersOutNamesThem() {
+        // A reload that applied can still leave servers out (issue 3695).
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "unavailable": .array([.string("airtable"), .string(" notion "), .string("")])
+            ]))),
+            "MCP servers reloaded.\nThese MCP servers didn't connect: airtable, notion"
+        )
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "session": .string("busy"),
+                "unavailable": .array([.string("airtable")])
+            ]))),
+            "MCP servers reloaded. This chat takes the change once its reply finishes.\nThese MCP servers didn't connect: airtable"
+        )
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "message": .string("MCP servers reloaded (1 changed)"),
+                "unavailable": .array([.string("airtable")])
+            ]))),
+            "MCP servers reloaded (1 changed)\nThese MCP servers didn't connect: airtable"
+        )
+        XCTAssertEqual(
+            AppState.mcpReloadNote(MCPReloadOutcome(from: .object([
+                "status": .string("reloaded"),
+                "unavailable": .array([])
+            ]))),
+            "MCP servers reloaded."
         )
     }
 

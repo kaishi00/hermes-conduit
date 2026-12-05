@@ -306,8 +306,9 @@ struct PulseSettingsPage: View {
     }
 
     /// Where Do it (and a pick's Ask) goes for a card from no chat (0.164.0): a new chat,
-    /// or a bot's Bot Chat. Kept on this phone, per dashboard; the widget's
-    /// Do it follows it too.
+    /// or a bot's Bot Chat, and from 0.228.0 for a card whose chat Do it goes
+    /// past (a messaging app's or a quiet one, issue 3827). Kept on this
+    /// phone, per dashboard; the widget's Do it follows it too.
     private var doItSection: some View {
         ConduitSettingsSection(title: AppLocalization.string("Do it"), symbol: "arrow.right.circle", tint: .conduitAccent) {
             ConduitMenuPicker(
@@ -318,12 +319,26 @@ struct PulseSettingsPage: View {
                     appState.setPulseDoItBot(picked.isEmpty ? nil : picked)
                 }
             ) {
-                Text("Cards from no chat").foregroundStyle(.secondary)
+                Text("Where \"Do it\" opens").foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("settings.pulse.do-it-bot")
-            Text("Where Do it opens for a card that came from no chat, such as one from your calendar: a new chat, or a bot's Bot Chat. The widget's Do it goes there too. Long-press Do it to pick another for one card.")
+            // With a plugin that sends Do it past a messaging app's chat or a
+            // quiet one (0.228.0, issue 3827), those cards go here too.
+            Group {
+                if appState.pulseDoItGoesPastChats {
+                    Text("Where Do it opens for a card from no chat, such as one from your calendar, and for one from a messaging app's chat or a chat quiet for three days: a new chat, or a bot's Bot Chat. The widget's Do it goes there too. Long-press Do it to pick another for one card, its own chat included.")
+                } else {
+                    Text("Where Do it opens for a card that came from no chat, such as one from your calendar: a new chat, or a bot's Bot Chat. The widget's Do it goes there too. Long-press Do it to pick another for one card.")
+                }
+            }
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
+            // Notifier 0.235.0: where Do it last got a card of the kind done comes first.
+            if appState.notifierPlugin.reports(PulseClient.doItLikeCapability) {
+                Text("Once Do it gets a card done somewhere, cards of that kind go there first, and the card says so.")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -616,7 +631,7 @@ struct PulseSettingsPage: View {
                 .accessibilityIdentifier("settings.pulse.inbox-deadlines")
                 .confirmationDialog(AppLocalization.string("Turn off deadlines from Shortcuts?", table: .pulse),
                                     isPresented: $confirmsInboxOff, titleVisibility: .visible) {
-                    Button(AppLocalization.string("Turn off", table: .pulse), role: .destructive) {
+                    Button(AppLocalization.string("Turn off"), role: .destructive) {
                         change(["inbox_deadlines": false]) { $0.inboxDeadlines = false }
                     }
                     Button(AppLocalization.string("Cancel"), role: .cancel) {}

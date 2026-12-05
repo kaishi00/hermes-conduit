@@ -353,6 +353,10 @@ extension AppState {
             besideChatIDs = nil
             besideChatOwner = nil
         }
+        // The Work panel's workstream goes back to the list the same way.
+        if let workBeside, !workBeside.isOpening, workBesideChat == nil {
+            self.workBeside = nil
+        }
         closeChatWindowsWithoutTheirChats()
     }
 
@@ -394,9 +398,15 @@ extension AppState {
         besideChatOwner = nil
         backgroundChats.removeAll {
             $0.dashboardID == ownerDashboard && $0.profile == ownerProfile && !$0.sessionIDs.isDisjoint(with: kept)
+                && !isWorkBesideChat($0)
         }
     }
 
+    /// Lets go of the copy answering `ids` once no reply runs in it. A copy
+    /// the Work panel adopted stays followed: a chat window or the pane that
+    /// held it closing doesn't take it from the panel, which would otherwise
+    /// sit on its opening spinner (Yelan audit, issue 3815). Closing the
+    /// panel lets it go (`closeWorkBeside` clears `workBeside` first).
     func letGoOfIdleFollowedChat(answering ids: Set<String>, dashboardID: UUID? = nil, profile: String? = nil) {
         let targetDashboard = dashboardID ?? activeDashboardID
         backgroundChats.removeAll {
@@ -404,6 +414,11 @@ extension AppState {
                 && (profile == nil || $0.profile == profile)
                 && !$0.sessionIDs.isDisjoint(with: ids)
                 && !$0.isRunning
+                && !isWorkBesideChat($0)
         }
+    }
+
+    private func isWorkBesideChat(_ chat: BackgroundChat) -> Bool {
+        isWorkBesideChat(dashboardID: chat.dashboardID, profile: chat.profile, answering: chat.sessionIDs)
     }
 }

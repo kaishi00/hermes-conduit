@@ -63,6 +63,14 @@ struct PulseCard: Equatable, Identifiable {
     /// Do it starts a new chat. "" for a worker whose task wasn't named,
     /// nil for a card from a chat or from no chat.
     let kanbanTask: String?
+    /// Why Do it goes past the card's chat by default (notifier 0.228.0,
+    /// issue 3827): "gateway" for a messaging platform's chat, "idle" for
+    /// one quiet for three days; nil when Do it opens it.
+    let doItElsewhere: String?
+    /// Where Do it went the last time it got a card of this kind done
+    /// (notifier 0.235.0, "do_it_like"): Do it goes there first, ahead of
+    /// Settings > Pulse's pick (Eric, 2026-12-05); nil with no such Do it.
+    let doItLike: PulseDoItLike?
     /// Hermes' `messages.id` of the promise in its chat.
     let messageID: Int?
     let createdAt: Date?
@@ -78,6 +86,10 @@ struct PulseCard: Equatable, Identifiable {
     let back: String
     /// When that Do it was tapped.
     let backActedAt: Date?
+    /// When Do it was last tapped on it (0.222.6), nil for never: the card
+    /// stays up, in progress, until it's done, put away or back (notifier
+    /// issue 1234).
+    var actedAt: Date?
     /// The morning brief it went out in (0.68.0): the brief's own card and
     /// the held cards it brought share it, and show together.
     let brief: String
@@ -132,6 +144,8 @@ struct PulseCard: Equatable, Identifiable {
         chatID = object["chat_id"] as? String ?? ""
         chatTitle = object["chat_title"] as? String ?? ""
         kanbanTask = object["kanban_task"] as? String
+        doItElsewhere = (object["do_it_elsewhere"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        doItLike = PulseDoItLike(json: object["do_it_like"])
         messageID = PulseJSON.int(object["message_id"])
         createdAt = PulseJSON.date(object["created_at"])
         seenAt = PulseJSON.date(object["seen_at"])
@@ -140,6 +154,7 @@ struct PulseCard: Equatable, Identifiable {
         topic = object["topic"] as? String ?? ""
         back = object["back"] as? String ?? ""
         backActedAt = PulseJSON.date(object["back_acted_at"])
+        actedAt = PulseJSON.date(object["acted_at"])
         brief = object["brief"] as? String ?? ""
         dismissedAt = PulseJSON.date(object["dismissed_at"])
         restUntil = PulseJSON.date(object["rest_until"])
@@ -190,6 +205,34 @@ struct PulseCard: Equatable, Identifiable {
     /// it goes under Done and cleared.
     var isCleared: Bool {
         doneAt != nil || dismissedAt != nil || (isProposal && proposal?.isOpen != true)
+    }
+
+    /// Do it was tapped and it isn't done or put away yet: it stays on the
+    /// screen, dimmed and marked In progress (notifier issue 1234).
+    /// A card back after a Do it that stalled is new again from when it came
+    /// back (`createdAt`), so only a tap since then counts: Do it again
+    /// starts over.
+    var isInProgress: Bool {
+        guard let actedAt, !isCleared else { return false }
+        return createdAt.map { actedAt >= $0 } ?? true
+    }
+
+    /// The card as shown, with a Do it tapped here (`tapped`) the feed may
+    /// not have yet: the later of the two taps, but never one from before
+    /// the card came back as new.
+    func withTapHere(_ tapped: Date?) -> PulseCard {
+        guard let tapped, createdAt.map({ tapped >= $0 }) ?? true else { return self }
+        if let actedAt, actedAt >= tapped { return self }
+        var card = self
+        card.actedAt = tapped
+        return card
+    }
+
+    /// "In progress · Do it 5 min. ago", for an in-progress card.
+    func inProgressText(now: Date = Date()) -> String? {
+        guard isInProgress, let actedAt else { return nil }
+        let when = PulseLook.relativeFormatter().localizedString(for: actedAt, relativeTo: now)
+        return AppLocalization.string("In progress · Do it \(when)", table: .pulse)
     }
 
     /// Put away by Not now or Wrong time, and not done meanwhile. One Pulse
@@ -304,6 +347,16 @@ struct PulseCard: Equatable, Identifiable {
         default:
             return AppLocalization.string("Pulse brought this up: \(reminder)\n\nLet's look into it.", table: .pulse)
         }
+    }
+
+    /// Where the card came from, for Do it's message in another chat: the
+    /// chat's title and its session id (`profile/id` for a named profile,
+    /// as Hermes' session search takes it), so Hermes can look there for more.
+    var cameFromLine: String {
+        let session = profile.isEmpty ? chatID : "\(profile)/\(chatID)"
+        return chatTitle.isEmpty
+            ? AppLocalization.string("This came up in another chat of mine (session \(session)). Look there if you need more of what was said.", table: .pulse)
+            : AppLocalization.string("This came up in my chat “\(chatTitle)” (session \(session)). Look there if you need more of what was said.", table: .pulse)
     }
 
     /// Whether the card's look shows something wrong: a warning or failing
@@ -535,6 +588,64 @@ struct PulseLayout: Equatable {
     var isCaughtUp: Bool { open.isEmpty && briefs.allSatisfy { $0.isHandled && !$0.isSummary } }
 }
 
+/// A filter on the Pulse screen (desktop issue 1060): the cards under one
+/// heading, with a status card in trouble under Warning or Failing apart
+/// from its heading's. A brief counts once, as Morning brief: the cards it
+/// brought show in its block.
+struct PulseFilter: Equatable, Identifiable {
+    let key: String
+    let title: String
+    var count: Int
+    /// A status card's state, drawn in its colour.
+    let tone: PulseLook.State?
+
+    var id: String { key }
+
+    /// The filter a card falls under.
+    static func of(_ card: PulseCard) -> PulseFilter {
+        if !card.isProposal, case .status(_, let state)? = card.look?.body, state != .ok {
+            let title = state == .warn ? AppLocalization.string("Warning") : AppLocalization.string("Failing", table: .pulse)
+            return PulseFilter(key: "status:\(state.rawValue)", title: title, count: 1, tone: state)
+        }
+        // Keyed by kind and topic, not the words, which change with the language.
+        return PulseFilter(key: card.isNoticed ? "topic:\(card.topic)" : "kind:\(card.kind)", title: card.heading, count: 1, tone: nil)
+    }
+
+    /// The filters for what's up, in the order their first card comes (the
+    /// briefs first, as they show), each with its count; none while
+    /// everything shares one.
+    static func filters(_ layout: PulseLayout) -> [PulseFilter] {
+        var found: [PulseFilter] = []
+        for card in layout.briefs.map(\.card) + layout.open {
+            let filter = of(card)
+            if let at = found.firstIndex(where: { $0.key == filter.key }) {
+                found[at].count += 1
+            } else {
+                found.append(filter)
+            }
+        }
+        return found.count > 1 ? found : []
+    }
+}
+
+/// Where each card goes in Pulse's columns on a wide window (desktop issue
+/// 1060): in their order, each into the shortest column so far (the left one
+/// on a tie), so the newest stay at the top and no column runs long.
+enum PulseColumns {
+    /// The width from which the screen lays its cards across the window.
+    static let minWidth: CGFloat = 900
+
+    static func pack(_ heights: [CGFloat], count: Int, spacing: CGFloat) -> [Int] {
+        var used = Array(repeating: CGFloat(0), count: max(1, count))
+        return heights.map { height in
+            var at = 0
+            for column in used.indices.dropFirst() where used[column] < used[at] - 0.5 { at = column }
+            used[at] += height + spacing
+            return at
+        }
+    }
+}
+
 /// A kind's loudness on the ladder, loudest first.
 enum PulseLevel: String, CaseIterable, Identifiable {
     case push, screen, brief, off
@@ -730,6 +841,10 @@ struct PulseFeedPage: Equatable {
     /// while it isn't, and from an older plugin.
     var quietNow: PulseQuietReason?
     var quietEndsAt: Date?
+    /// Pulse's turns failing in a row, in the plugin's own words (English,
+    /// 0.225.0): how many and since when; nil while they get through, and
+    /// from an older plugin.
+    var trouble: String?
     /// The night (0.86.0), for Not now's choices; nil when there's none,
     /// and from an older plugin.
     var night: PulseNight?
@@ -749,6 +864,8 @@ struct PulseFeedPage: Equatable {
         profile = PulseJSON.profile(json["profile"])
         quietNow = (json["quiet_now"] as? String).flatMap(PulseQuietReason.init(rawValue:))
         quietEndsAt = quietNow == nil ? nil : PulseJSON.date(json["quiet_ends_at"])
+        let trouble = (json["trouble"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.trouble = trouble?.isEmpty == false ? trouble : nil
         night = PulseNight(json: json["night"])
         briefTime = (json["brief_time"] as? String).flatMap(PulseReportTime.minutes)
     }
@@ -819,8 +936,10 @@ struct PulseLearned: Equatable {
 struct PulsePreference: Equatable, Identifiable {
     /// "all" (Pulse's cards in general), "kind", "place" (a chat, an area
     /// of life or where Pulse found it), "timely" ("yes": overdue or due
-    /// within a day) or "loud" (a kind's loudness from pushes acted on
-    /// within the hour).
+    /// within a day), "loud" (a kind's loudness from pushes acted on
+    /// within the hour), "quiet" (a kind its ignored pushes made quieter,
+    /// plugin 0.233.0) or "habit" (the parts of the day a kind's pushes
+    /// wait past, since the user rarely acts on them then, plugin 0.237.0).
     let scope: String
     /// The kind, the place ("chat:<profile>:<chat id>", "area:work",
     /// "source:calendar"), or "yes" or "no"; "" for "all".
@@ -830,10 +949,16 @@ struct PulsePreference: Equatable, Identifiable {
     /// The votes behind it lately, and how useful they found it.
     let useful: Double
     let votes: Double
-    /// "loud": how many pushes acted on within the hour earned it.
+    /// "loud": how many pushes acted on within the hour earned it; "quiet":
+    /// how many pushes left alone did.
     let pushCount: Int
     /// A chat's title, for a chat; "" when Pulse doesn't know it.
     let chatTitle: String
+    /// "habit": the parts of the day ("morning", "midday", "evening") the
+    /// kind's pushes wait past, and the ones the user acts on them in (the
+    /// night too, when it's turned off).
+    let quietParts: [String]
+    let actsIn: [String]
 
     var id: String { scope + "|" + value }
 
@@ -841,7 +966,8 @@ struct PulsePreference: Equatable, Identifiable {
     /// item's), when the plugin didn't name one.
     init?(json: Any?, chatPlace: String = "", chatTitle: String = "") {
         guard let object = json as? [String: Any], let scope = object["scope"] as? String,
-              Self.scopes.contains(scope), let effect = PulseJSON.double(object["effect"]) else { return nil }
+              Self.scopes.contains(scope),
+              let effect = PulseJSON.double(object["effect"]) ?? (scope == "habit" ? 0 : nil) else { return nil }
         self.scope = scope
         value = object["value"] as? String ?? ""
         self.effect = effect
@@ -850,9 +976,16 @@ struct PulsePreference: Equatable, Identifiable {
         pushCount = max(0, PulseJSON.int(object["pushes"]) ?? 0)
         let named = object["chat_title"] as? String ?? ""
         self.chatTitle = named.isEmpty && !chatPlace.isEmpty && value == chatPlace ? chatTitle : named
+        quietParts = (object["quiet"] as? [Any] ?? []).compactMap { $0 as? String }.filter(Self.parts.contains)
+        // The night too, once the user turned it off: its pushes go out
+        // like the day's, so acting there counts (notifier issue 1332).
+        actsIn = (object["acts_in"] as? [Any] ?? []).compactMap { $0 as? String }.filter((Self.parts + ["night"]).contains)
+        if scope == "habit" && quietParts.isEmpty { return nil }
     }
 
-    private static let scopes: Set<String> = ["all", "kind", "place", "timely", "loud"]
+    private static let scopes: Set<String> = ["all", "kind", "place", "timely", "loud", "quiet", "habit"]
+    /// The parts of the day habits time (the night never: it's held anyway).
+    private static let parts = ["morning", "midday", "evening"]
 
     /// A chat's place, as learning names it (pulse_prefs.place).
     static func chatPlace(_ profile: String, _ chatID: String) -> String {
@@ -872,8 +1005,10 @@ struct PulsePreference: Equatable, Identifiable {
             return AppLocalization.string("Pulse's cards in general", table: .pulse)
         case "kind":
             return AppLocalization.string("“\(PulseCardKind.name(value))” cards", table: .pulse)
-        case "loud":
+        case "loud", "quiet":
             return AppLocalization.string("How loudly “\(PulseCardKind.name(value))” cards come up", table: .pulse)
+        case "habit":
+            return AppLocalization.string("When “\(PulseCardKind.name(value))” cards notify you", table: .pulse)
         case "timely":
             return value == "yes" ? AppLocalization.string("What's overdue or due within a day", table: .pulse)
                 : AppLocalization.string("What isn't due within a day", table: .pulse)
@@ -898,11 +1033,39 @@ struct PulsePreference: Equatable, Identifiable {
                 ? louder + " · " + AppLocalization.string("After \(pushCount) notifications you acted on within the hour", table: .pulse)
                 : louder
         }
+        if scope == "habit" {
+            return (quietParts.map(Self.heldIn) + actsIn.map(Self.actedIn)).filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        if scope == "quiet" {
+            let quieter = AppLocalization.string("Quieter", table: .pulse)
+            return pushCount > 0
+                ? quieter + " · " + AppLocalization.string("After \(pushCount) notifications you left alone", table: .pulse)
+                : quieter
+        }
         var parts = [effect > 0 ? AppLocalization.string("Brings up more", table: .pulse) : AppLocalization.string("Brings up less", table: .pulse), strength]
         if votes > 0 {
             parts.append(AppLocalization.string("Useful \(Self.number(useful)) out of \(Self.number(votes)) lately", table: .pulse))
         }
         return parts.joined(separator: " · ")
+    }
+
+    private static func heldIn(_ part: String) -> String {
+        switch part {
+        case "morning": AppLocalization.string("No notifications in the morning", table: .pulse)
+        case "midday": AppLocalization.string("No notifications in the middle of the day", table: .pulse)
+        case "evening": AppLocalization.string("No notifications in the evening", table: .pulse)
+        default: ""  // parts filters to the three above
+        }
+    }
+
+    private static func actedIn(_ part: String) -> String {
+        switch part {
+        case "morning": AppLocalization.string("You act on them in the morning", table: .pulse)
+        case "midday": AppLocalization.string("You act on them in the middle of the day", table: .pulse)
+        case "evening": AppLocalization.string("You act on them in the evening", table: .pulse)
+        case "night": AppLocalization.string("You act on them at night", table: .pulse)
+        default: ""
+        }
     }
 
     /// How strongly it moves things, as the notifier's `pulse learned` words it.
@@ -1021,6 +1184,8 @@ struct PulseLeftOut: Equatable, Identifiable {
             switch skip {
             case "done": return AppLocalization.string("Already done", table: .pulse)
             case "covered": return AppLocalization.string("Your calendar, reminders or a scheduled job covers it", table: .pulse)
+            // 0.234.0: already being done (a recent chat, background work, or a card's Do it still followed).
+            case "underway": return AppLocalization.string("You or Hermes are already on it", table: .pulse)
             case "raised": return AppLocalization.string("Brought up lately, and nothing changed since", table: .pulse)
             case "rated": return AppLocalization.string("You said before that it wasn't useful", table: .pulse)
             case "minor": return AppLocalization.string("Too minor to bring up", table: .pulse)
@@ -1101,9 +1266,10 @@ extension PulseClient {
     /// answered and marks the card done if it got done. Only the card is
     /// named: a new chat Do it started for an item from no chat is found by
     /// the reminder's words, which it shares with the card (notifier #362).
-    func acted(card: Int, chat: PulseActedChat? = nil) async throws {
+    func acted(card: Int, chat: PulseActedChat? = nil, newChat: Bool = false) async throws {
         var body: [String: Any] = ["card": card]
         if let chat { body["chat"] = ["profile": chat.profile, "id": chat.id] }
+        if newChat, chat == nil { body["new_chat"] = true }
         _ = try await request("\(Self.path)/acted", "POST", body)
     }
 
@@ -1268,9 +1434,12 @@ extension AppState {
 
     /// A reply Pulse pushed from its own chat opens the Pulse screen, where
     /// it is a card. Decisions, calls and chat links still open the chat, and
-    /// so does any reply while a sheet is up, which the screen can't cover.
+    /// so does any reply while a sheet is up, which the screen can't cover,
+    /// and a push the user answered with Reply.
     func opensPulseScreen(for target: ConduitNotificationTarget) async -> Bool {
+        // A Reply's words go in the chat itself (issue 3607), so it opens that.
         guard target.type == "response.ready", target.decision == nil, target.call == nil, !target.isChatLink,
+              target.reply == nil,
               target.profile.map({ profilesMatch($0, pulseHomeProfile) }) ?? true,
               showsPulseScreen, !isModalSheetPresented else { return false }
         if pulseHomeChat == nil { await refreshPulseFeed() }
@@ -1301,6 +1470,39 @@ extension AppState {
         return !card.chatID.isEmpty && card.chatID != pulseHomeChat && card.kanbanTask == nil
     }
 
+    /// Whether Do it opens the card's own chat (`picked`: a long press's
+    /// pick for this one card). A card whose chat is a messaging platform's
+    /// or has gone quiet (`doItElsewhere`, notifier 0.228.0, issue 3827)
+    /// goes where a card from no chat goes, Settings > Pulse's Bot Chat or a
+    /// new chat, unless its own chat is picked; with an older plugin a card
+    /// with a chat always opens it.
+    func pulseDoItOpensOwnChat(_ card: PulseCard, in picked: PulseDoItTarget? = nil) -> Bool {
+        if let runtime = pulseRuntime, runtime !== shownRuntime {
+            return act(onRuntime: runtime) { pulseDoItOpensOwnChat(card, in: picked) }
+        }
+        guard pulseCardHasChat(card) else { return false }
+        guard pulseDoItGoesPastChats else { return true }
+        switch picked ?? pulseDoItLearned(for: card) {
+        case .ownChat: return true
+        case .newChat, .bot: return false
+        case nil: return card.doItElsewhere == nil
+        }
+    }
+
+    /// Do it can open somewhere other than a card's own chat, and Pulse's
+    /// check follows it there (notifier 0.228.0).
+    var pulseDoItGoesPastChats: Bool { notifierPlugin.reports(PulseClient.doItElsewhereCapability) }
+
+    /// What Do it leaves in the composer: the card's reminder (or an Ask's
+    /// `words`), and, in a chat other than the one it came from, where it
+    /// came from, so the model can look there for more (Hermes' session
+    /// search) rather than start without it (issue 3827).
+    func pulseDoItMessage(_ card: PulseCard, words: String? = nil, in picked: PulseDoItTarget? = nil) -> String {
+        let message = words ?? card.actionMessage
+        guard pulseCardHasChat(card), !pulseDoItOpensOwnChat(card, in: picked) else { return message }
+        return message + "\n\n" + card.cameFromLine
+    }
+
     /// The Kanban task a card from a worker links to, when it was named.
     func pulseCardTask(_ card: PulseCard) -> String? {
         card.kanbanTask.flatMap { $0.isEmpty ? nil : $0 }
@@ -1324,7 +1526,9 @@ extension AppState {
     /// Do it on this card: one about something Pulse remembers, or a report
     /// item Pulse found on its own (0.77.0).
     func canActOnPulseCard(_ card: PulseCard) -> Bool {
-        card.isActionable
+        // A calendar entry's card with no named step is a reminder: nothing to do but go.
+        guard card.look?.reminder != true else { return false }
+        return card.isActionable
             || card.isFound && card.hasReminder && pulsePlugin.reports(PulseClient.foundActionsCapability)
     }
 
@@ -1352,6 +1556,9 @@ extension AppState {
     /// What Pulse learned lists what learning holds with Reset, and What
     /// Pulse left out shows (0.84.0).
     var pulseExplainsLearning: Bool { pulsePlugin.reports(PulseClient.explainsCapability) }
+
+    /// The Pulse screen's + adds something for Pulse to bring up later (0.227.0).
+    var pulseTakesAsks: Bool { pulsePlugin.reports(PulseClient.asksCapability) }
 
     /// Pulse's turns look things up before they write (0.96.0): Settings >
     /// Pulse's switch, and Why? says what a card's turn looked at.
@@ -1447,7 +1654,8 @@ extension AppState {
               pulseNewChatRefusal(for: card, in: picked) == nil else { return nil }
         let dashboard = activeDashboardID
         var chat: PulseActedChat?
-        if pulseCardHasChat(card) {
+        var newChat = false
+        if pulseDoItOpensOwnChat(card, in: picked) {
             openPulseCardChat(card)
             guard await waitForOpenChat(card.chatID, on: dashboard) else { return nil }
         } else if let bot = pulseDoItBot(for: card, in: picked) {
@@ -1462,9 +1670,11 @@ extension AppState {
                       profilesMatch(activeProfile, pulseHomeProfile) else { return nil }
             }
             guard await startPulseNewChat() != nil, activeDashboardID == dashboard else { return nil }
+            // In place of the card's own chat: Pulse's check finds it by its subject.
+            newChat = pulseCardHasChat(card)
         }
-        prefillComposer(words ?? card.actionMessage)
-        return PulseDoItOpened(chat: chat)
+        prefillComposer(pulseDoItMessage(card, words: words, in: picked))
+        return PulseDoItOpened(chat: chat, newChat: newChat)
     }
 
     /// Why Do it can't start a new chat for a card from no chat right now,
@@ -1478,14 +1688,14 @@ extension AppState {
     /// A card going to a bot's Bot Chat (`pulseDoItBot`) needs only the
     /// connection: its open says the rest.
     func pulseNewChatRefusal(for card: PulseCard, in picked: PulseDoItTarget? = nil) -> String? {
-        guard !pulseCardHasChat(card) else { return nil }
+        guard !pulseDoItOpensOwnChat(card, in: picked) else { return nil }
         if pulseDoItBot(for: card, in: picked) != nil {
             return isConnected ? nil : Self.connectToChatWithBotsMessage
         }
         // The bot Settings picked, while the bot list couldn't say whether
         // it's still there, or one picked from the long press that's gone
         // since: never a new chat in its place.
-        if picked == nil, let name = pulseDoItBotUnconfirmed {
+        if picked == nil, pulseDoItLearned(for: card) == nil, let name = pulseDoItBotUnconfirmed {
             // A read still in flight will answer: worth a retry (issue 2215).
             if botModePhase == .loading {
                 return AppLocalization.string("\(name)'s Bot Chat is still loading. Try again in a moment.", table: .pulse)
@@ -1555,16 +1765,64 @@ extension AppState {
         return activeDashboardID.flatMap { pulseDoItBots[$0.uuidString] }
     }
 
-    /// The bot whose Bot Chat Do it opens for `card`: none for a card with
-    /// a chat of its own, else the one picked this once, else Settings >
+    /// The bot whose Bot Chat Do it opens for `card`: none for a card whose
+    /// own chat Do it opens, else the one picked this once, else Settings >
     /// Pulse's.
     func pulseDoItBot(for card: PulseCard, in picked: PulseDoItTarget? = nil) -> BotProfile? {
-        guard !pulseCardHasChat(card) else { return nil }
-        switch picked {
-        case .newChat: return nil
+        guard !pulseDoItOpensOwnChat(card, in: picked) else { return nil }
+        switch picked ?? pulseDoItLearned(for: card) {
+        case .newChat, .ownChat: return nil
         case .bot(let name): return pulseDoItBotChoices.first { $0.name == name }
         case nil: return pulseDoItBot
         }
+    }
+
+    /// Where Do it goes for `card` with no pick of the user's: where it last
+    /// got a card of the kind done (`doItLike`), while that place is still
+    /// there (the bot one of `pulseDoItBotChoices`, the card's own chat one
+    /// Do it can open); nil, and Settings > Pulse's pick, otherwise.
+    func pulseDoItLearned(for card: PulseCard) -> PulseDoItTarget? {
+        guard let like = card.doItLike else { return nil }
+        switch like.route {
+        case .bot:
+            let bots = pulseDoItBotChoices
+            let bot = like.profile.isEmpty ? bots.first(where: \.isDefault) : bots.first(where: { $0.name == like.profile })
+            return bot.map { .bot($0.name) }
+        case .newChat:
+            return .newChat
+        case .ownChat:
+            return pulseCardHasChat(card) && pulseDoItGoesPastChats ? .ownChat : nil
+        }
+    }
+
+    /// The line a card shows when Do it goes where it last got the kind
+    /// done and that isn't where it would go otherwise; nil when it isn't.
+    func pulseDoItLikeLastTime(_ card: PulseCard) -> String? {
+        if let runtime = pulseRuntime, runtime !== shownRuntime {
+            return act(onRuntime: runtime) { pulseDoItLikeLastTime(card) }
+        }
+        guard let learned = pulseDoItLearned(for: card) else { return nil }
+        // Where it would go with nothing learned: its own chat, else Settings > Pulse's bot or a new chat.
+        let ownByDefault = pulseDoItOpensOwnChatByDefault(card)
+        let usual = (opensOwn: ownByDefault, bot: ownByDefault ? nil : pulseDoItBot)
+        switch learned {
+        case .bot(let name):
+            guard usual.bot?.name != name,
+                  let bot = pulseDoItBotChoices.first(where: { $0.name == name }) else { return nil }
+            return AppLocalization.string("Do it goes to \(bot.displayLabel)'s Bot Chat, like last time", table: .pulse)
+        case .newChat:
+            guard usual.opensOwn || usual.bot != nil else { return nil }
+            return AppLocalization.string("Do it opens a new chat, like last time", table: .pulse)
+        case .ownChat:
+            guard !usual.opensOwn else { return nil }
+            return AppLocalization.string("Do it opens its chat, like last time", table: .pulse)
+        }
+    }
+
+    /// Whether Do it would open the card's own chat with nothing learned.
+    private func pulseDoItOpensOwnChatByDefault(_ card: PulseCard) -> Bool {
+        guard pulseCardHasChat(card) else { return false }
+        return !pulseDoItGoesPastChats || card.doItElsewhere == nil
     }
 
     /// The chat Do it opened in `bot`'s profile, for acted to name, so
@@ -1594,17 +1852,41 @@ extension AppState {
     }
 }
 
-/// Where Do it goes for a Pulse card from no chat, picked for one card.
+/// Where Do it last got a card of a kind done, as the feed's "do_it_like"
+/// says (notifier 0.235.0).
+struct PulseDoItLike: Equatable {
+    enum Route: String { case bot, newChat = "new", ownChat = "own" }
+    let route: Route
+    /// The bot's profile for `.bot`, "" for the main one.
+    let profile: String
+
+    init(route: Route, profile: String = "") {
+        self.route = route
+        self.profile = profile
+    }
+
+    init?(json: Any?) {
+        guard let object = json as? [String: Any], let raw = object["route"] as? String,
+              let route = Route(rawValue: raw) else { return nil }
+        self.init(route: route, profile: object["profile"] as? String ?? "")
+    }
+}
+
+/// Where Do it goes for a Pulse card, picked for one card.
 enum PulseDoItTarget: Equatable {
+    /// The chat the card came from (notifier 0.228.0, issue 3827).
+    case ownChat
     case newChat
     /// A bot's Bot Chat, by its profile name.
     case bot(String)
 }
 
 /// What Do it opened: the Bot Chat it opened for acted to name, nil for a
-/// new chat or the card's own.
+/// new chat or the card's own; `newChat` when a new chat took the place of
+/// the card's own chat, which acted says (issue 3827).
 struct PulseDoItOpened {
     let chat: PulseActedChat?
+    var newChat = false
 }
 
 /// The chat Do it used for a card from no chat, as acted names it.
@@ -1633,6 +1915,11 @@ extension PulseClient {
     /// Acted takes the chat Do it used for a card from no chat (a bot's Bot
     /// Chat), which Pulse's check reads (0.164.0).
     static let actedChatCapability = "pulse_acted_chat"
+    /// Do it on a card from a chat can go elsewhere, and the feed says when
+    /// it does by default (issue 3827).
+    static let doItElsewhereCapability = "pulse_do_it_elsewhere"
+    /// Feed cards carry "do_it_like", where Do it last got the kind done (0.235.0).
+    static let doItLikeCapability = "pulse_do_it_like"
     /// Cards can be swiped away, and briefs name the cards they brought (0.68.0).
     static let dismissCapability = "pulse_dismiss"
     /// The morning brief comes every day with what's still open (0.76.0).
@@ -1645,6 +1932,9 @@ extension PulseClient {
     /// Not now asks until when: later today, tomorrow or next week, and the
     /// card comes back as new then (0.78.3).
     static let restCapability = "pulse_rest"
+    /// The Pulse screen's + adds something for Pulse to bring up later, as
+    /// "@pulse" does in a chat (0.227.0, notifier issue 1274).
+    static let asksCapability = "pulse_asks"
     /// A report card's why is its reason (why now, where it came from),
     /// for Why? on the card (0.80.1).
     static let cardWhyCapability = "pulse_card_why"

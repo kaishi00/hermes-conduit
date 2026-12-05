@@ -58,13 +58,18 @@ extension AppState {
     /// rather than saying there is none.
     func loadProviderQuotas() async -> [ProviderQuota]? {
         guard let client, let owner = currentDashboardRuntimeOwner() else { return nil }
-        let answer = try? await keepingAnswer(profile: activeProfile, owner: owner, keptAs: { _ in KeptRoute.providerQuotas }) {
+        let dashboardID = activeDashboardID
+        let profile = activeProfile
+        let answer = try? await keepingAnswer(profile: profile, owner: owner, keptAs: { _ in KeptRoute.providerQuotas }) {
             try await client.modelOptionsAnswer()
         }
         // The Plan limits widget reads the same numbers: it catches up with
         // what the page now shows (issue 2796).
         if answer != nil { reloadUsageWidget() }
-        return answer.map(ProviderQuota.list(from:))
+        let quotas = answer.map(ProviderQuota.list(from:))
+        // So do the context ring and the Context sheet (issue 3847).
+        if let quotas { notePlanLimitsAnswer(quotas, dashboardID: dashboardID, profile: profile) }
+        return quotas
     }
 
     /// The quota as the page last showed it, or nil when none is kept.

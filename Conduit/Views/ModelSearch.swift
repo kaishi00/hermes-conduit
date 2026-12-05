@@ -75,31 +75,154 @@ struct ModelSearchResultText: View {
     var logo: ProviderInfo?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: title)
-                .scaledFont(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-            HStack(spacing: 4) {
+        // The provider's logo leads, the model over its provider (desktop
+        // issue 1158, as the desktop's rows draw them).
+        HStack(spacing: 10) {
+            Group {
                 if let logo {
-                    ProviderLogoView(provider: logo, size: 14)
-                        .accessibilityHidden(true)
+                    ProviderLogoView(provider: logo, size: 18)
                 } else {
                     Image(systemName: "cube.transparent")
-                        .accessibilityHidden(true)
+                        .scaledFont(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
-                Text(verbatim: provider)
-                    .lineLimit(1)
             }
-            .scaledFont(.caption.weight(.semibold))
-            .foregroundStyle(.conduitAccent)
-            if let detail, !detail.isEmpty, detail != title {
-                Text(verbatim: detail)
+            .frame(width: 30, height: 30)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                // Cut in the middle, so ids that share a long prefix keep
+                // the end that tells them apart.
+                Text(verbatim: title)
+                    .scaledFont(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(verbatim: provider)
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(1)
+                if let detail, !detail.isEmpty, detail != title {
+                    Text(verbatim: detail)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
         }
+    }
+}
+
+/// Pinned and recent models as tiles, two to a row (desktop issue 1158,
+/// layout B, Eric 2026-12-05): the Model sheet's and every Model page's.
+/// Settings search finds it by its title, as a ConduitSettingsSection
+/// (scripts/settings_search_index.py reads both).
+struct ModelQuickPickGrid<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    /// Settings search moves VoiceOver to the header when it lands here.
+    @AccessibilityFocusState private var headerFocused: Bool
+
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsSectionHeader(title: title, symbol: "pin", tint: .conduitAccent)
+                .accessibilityFocused($headerFocused)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                content
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsSearchAnchor(title) { headerFocused = true }
+        .accessibilityIdentifier("modelPicker.quickPicks")
+    }
+}
+
+/// One tile of the Pinned and recent grid: the provider's logo and Pin on
+/// top, the model over its provider; the model in use tinted and checked.
+struct ModelQuickPickTile: View {
+    let title: String
+    let provider: ProviderInfo
+    var note: String? = nil
+    let isSelected: Bool
+    var isSwitching = false
+    let isPinned: Bool
+    /// A switch or a catalog read holds the pick; Pin stays open.
+    var pickDisabled = false
+    let onPick: () -> Void
+    let onTogglePin: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// Several providers serve one model, so VoiceOver's Pin names both.
+    private var spokenName: String { "\(title), \(provider.title)" }
+
+    var body: some View {
+        Button(action: onPick) {
+            VStack(alignment: .leading, spacing: 2) {
+                ProviderLogoView(provider: provider, size: 16)
+                    .frame(width: 28, height: 28)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.bottom, 6)
+                    .accessibilityHidden(true)
+                Text(verbatim: title)
+                    .scaledFont(.subheadline.weight(.semibold))
+                    .foregroundStyle(isSelected ? Color.conduitAccent : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(verbatim: note.map { "\(provider.title) · \($0)" } ?? provider.title)
+                    .scaledFont(.caption)
+                    .foregroundStyle(isSelected ? Color.conduitAccent.opacity(0.85) : .secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(pickDisabled && !isSelected ? 0.6 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(pickDisabled)
+        .background(
+            isSelected ? Color.conduitAccent.opacity(colorScheme == .dark ? 0.16 : 0.1) : Color.primary.opacity(0.05),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(isSelected ? Color.conduitAccent : Color.primary.opacity(0.07), lineWidth: isSelected ? 1.5 : 0.5)
+        }
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 0) {
+                if isSwitching {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(AppLocalization.string("Switching model", table: .settings))
+                } else if isSelected {
+                    Image(systemName: "checkmark")
+                        .scaledFont(.caption.weight(.bold))
+                        .foregroundStyle(Color.conduitAccent)
+                        .accessibilityHidden(true)
+                }
+                Button(action: onTogglePin) {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .scaledFont(.footnote)
+                        .foregroundStyle(isPinned ? Color.conduitAccent : Color.secondary)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: isPinned
+                    ? AppLocalization.string("Unpin \(spokenName)", table: .settings)
+                    : AppLocalization.string("Pin \(spokenName)", table: .settings)))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

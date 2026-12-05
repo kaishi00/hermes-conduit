@@ -183,7 +183,8 @@ struct HermesCallOpening: Equatable {
     let sessionIDs: [String]
     /// The ring the call came in on, sent with the call's saves so its chat
     /// hears what was said after the last hand-off (notifier#1205). A push
-    /// that lost its call object has no id; the call still came from a ring.
+    /// that lost its call object has no id, and answerHermesCall gives the
+    /// generic "hermes-call": the call still came from a ring.
     let ringID: String?
 
     static let maximumResultCharacters = 4_000
@@ -396,6 +397,9 @@ enum VoiceCallDecisionOutcome: Equatable {
     case severalWaiting
     /// More than one job of the call waits on an answer to a question.
     case severalAsking
+    /// The user spoke, but did not identify one choice clearly enough for
+    /// GPT-Live to answer a choice card safely.
+    case unclearQuestionAnswer
 
     var status: String {
         switch self {
@@ -408,6 +412,7 @@ enum VoiceCallDecisionOutcome: Equatable {
         case .notAYes: return "not_approved"
         case .failed: return "failed"
         case .severalWaiting, .severalAsking: return "several_waiting"
+        case .unclearQuestionAnswer: return "unclear_question_answer"
         }
     }
 
@@ -428,6 +433,7 @@ enum VoiceCallDecisionOutcome: Equatable {
         case .failed: return "Hermes didn't take the answer. They can answer in the chat." + tell
         case .severalWaiting: return "Not answered: more than one job is waiting on the user's OK, so a yes can't say which. They can answer each in its chat in Conduit." + tell
         case .severalAsking: return "Not answered: more than one job is waiting on an answer, so it can't say which. They can answer each in its chat in Conduit." + tell
+        case .unclearQuestionAnswer: return "Not answered: I couldn't identify one choice clearly. Ask the user to say one choice, its number, or the recommended choice." + tell
         }
     }
 }

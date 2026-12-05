@@ -45,12 +45,21 @@ class SettingsSearchIndexTests(unittest.TestCase):
         self.fail(f"no card “{title}” on .{page}")
 
     def test_cards_and_their_rows_are_found(self):
-        page, title, within, rows, _choices = self.card("voice", "Conversation")
+        page, title, within, rows, _choices = self.card("voice", "Classic")
         self.assertIn(("Push to talk", None), rows)
+        self.assertIn(("Speaks with", None), rows)
         self.assertEqual(within, ())
         # A card on a page a row opens names the card the row is in.
         _page, _title, within, _rows, _choices = self.card("chat", "Suggested replies")
         self.assertEqual([w[0] for w in within], ["Predictive"])
+
+    def test_a_view_shared_by_two_cards_is_found_under_each(self):
+        """TaggedModelChooserLink opens the Model page from Voice jobs too,
+        though Voice replies (whose title is built at run time) reaches it
+        first (issue 3967)."""
+        under = [[w[0] for w in c[2]] for c in self.cards
+                 if c[0] == "voice" and c[1][0] == "Pinned and recent"]
+        self.assertIn(["Voice jobs"], under)
 
     def test_what_a_page_presents_over_itself_is_left_out(self):
         # Capabilities' cards are in its sheets and the pages its rows open,
@@ -63,7 +72,7 @@ class SettingsSearchIndexTests(unittest.TestCase):
         self.assertEqual(title[1], self.index.VERBATIM)
 
     def test_rows_in_helpers_menu_pickers_and_choices_are_found(self):
-        # Read Aloud's voice row is a ConduitMenuPicker in a helper property.
+        # Read Aloud's voice row is a link row in a helper property.
         _page, _title, _within, rows, _choices = self.card("voice", "Read Aloud")
         self.assertIn(("Speaking voice", "voice"), rows)
         _page, _title, _within, _rows, choices = self.card("appearance", "Theme")
@@ -96,19 +105,16 @@ struct Page: View {
         a, b = helpers["extraRow"]
         self.assertEqual(i.choices_in(source, a, b), {("Menu row", "voice"): [("First", "voice")]})
 
-    def test_a_card_titled_by_its_helpers_callers_is_found_per_call(self):
-        # VoiceSettingsView's providerSection(title:…) draws both cards.
-        _page, _title, _within, rows, _choices = self.card("voice", "Speech to text")
-        self.assertIn(("Provider", None), rows)
-        _page, _title, _within, rows, _choices = self.card("voice", "Assistant speech")
-        # Drawn only `if kind == .stt`: Speech to text's, not this card's.
-        self.assertNotIn(("Show words while you speak", None), rows)
-
-    def test_cards_under_voices_advanced_name_it(self):
-        _page, _title, within, _rows, _choices = self.card("voice", "Spoken Controls")
-        self.assertEqual(within, (("Advanced", None),))
-        _page, _title, within, _rows, _choices = self.card("voice", "Read Aloud")
-        self.assertEqual(within, ())
+    def test_cards_on_a_page_a_helper_pushes_are_left_out(self):
+        # Speaks with's page is built in helpers Voice's
+        # .navigationDestination calls: its cards aren't on Voice itself,
+        # and Voice draws no Advanced fold.
+        titles = [c[1][0] for c in self.cards if c[0] == "voice"]
+        self.assertNotIn("OpenAI-compatible service", titles)
+        self.assertNotIn("Hands-free calls", titles)
+        for page, title, within, _rows, _choices in self.cards:
+            if page == "voice":
+                self.assertNotIn(("Advanced", None), within, title)
 
     def test_no_view_lands_on_a_disclosure(self):
         # Landing on Advanced would hold another voice mode's card there

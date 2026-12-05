@@ -680,7 +680,16 @@ extension AppState {
     /// A live call attached to the chat hears, quietly, that a screenshot
     /// arrived: it can't see it, and the chat's next turn carries it.
     private func noteScreenshotToLiveCall(_ screenshot: Attachment, on sessionID: String) {
-        guard isLiveVoiceCallActive, let thread = voiceBackgroundJobSupervisor.liveThread else { return }
+        guard isLiveVoiceCallActive else { return }
+        guard let thread = voiceBackgroundJobSupervisor.liveThread else {
+            // A side chat call before its first request: the screenshot
+            // waits on the home chat, which its requests never reach, so
+            // the call sends the user to type in the chat (issue 3808).
+            if voiceBackgroundJobSupervisor.sideChatHome != nil {
+                voiceBackgroundJobSupervisor.noteScreenshotInAnotherChat(attachmentURI: screenshot.uri)
+            }
+            return
+        }
         noteScreenshot(screenshot, on: sessionID, toCallIn: thread)
     }
 

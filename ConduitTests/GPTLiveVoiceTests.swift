@@ -48,6 +48,7 @@ final class FakeGPTLivePeer: GPTLivePeer {
     var onMessage: (@MainActor (String) -> Void)?
     var onDisconnected: (@MainActor () -> Void)?
     var onConnectionInterrupted: (@MainActor (Bool) -> Void)?
+    var onConnected: (@MainActor () -> Void)?
     var onAudioPaused: (@MainActor (Bool) -> Void)?
     var offerError: Error?
     var channelOpen = true
@@ -102,6 +103,7 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     private(set) var microphoneEnabled: Bool?
     private(set) var microphoneEnabledAtStart: Bool?
     private(set) var speakerEnabled: Bool?
+    private(set) var audioResumed = 0
 
     func start() { started += 1; microphoneEnabledAtStart = microphoneEnabled }
     func stop() { stopped += 1; isReady = false }
@@ -114,6 +116,7 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
 
     func setMicrophoneEnabled(_ enabled: Bool) { microphoneEnabled = enabled }
     func setSpeakerEnabled(_ enabled: Bool) { speakerEnabled = enabled }
+    func resumeAudio() { audioResumed += 1 }
 
     func becomeReady() {
         isReady = true
@@ -360,7 +363,7 @@ extension HermesVoiceGatewayTimeoutTests {
         }
     }
 
-    func testGPTLiveKeepsTheCallThroughABriefNetworkDropButNotALongOne() async throws {
+    func testGPTLiveKeepsTheCallThroughABriefNetworkDropAndHandsBackALongOne() async throws {
         let (session, peer) = makeGPTSession(client: FakeGPTLiveClient(), reconnectGrace: .milliseconds(80))
         session.start()
         await settle()
@@ -375,12 +378,13 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(session.state, .ready, "Recovered in time: the call goes on")
         XCTAssertFalse(peer.closed)
 
-        // One that doesn't come back ends the call.
+        // One that doesn't come back hands the call to the controller to
+        // reconnect (issue 3874).
         peer.onConnectionInterrupted?(true)
         for _ in 0..<50 where session.state == .ready {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(session.state, .failed(AppLocalization.string("The GPT-Live connection was lost.", table: .voice)))
+        XCTAssertEqual(session.state, .dropped)
         XCTAssertTrue(peer.closed)
     }
 
@@ -564,6 +568,7 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(steps, [
             "Session request: briefing \(briefing.unicodeScalars.count) characters (persona yes, memory no), call from Hermes, 0 history items",
             "Host answered: built by Hermes, ChatGPT plan, briefing applied yes, opening applied yes, voice cove",
+            "Answer applied: waiting for session.started",
             "session.started",
             "Connection interrupted",
             "Connection back",
@@ -581,6 +586,44 @@ extension HermesVoiceGatewayTimeoutTests {
         // notifier #719: a briefing the host cut to fit Codex's seeded-items budget says so.
         XCTAssertEqual(GPTLiveSession.answerStep(GPTLiveSessionAnswer(sessionID: nil, sdp: "v=0", briefingApplied: true, briefingClipped: true, source: "plugin")),
                        "Host answered: built by the plugin, ChatGPT plan, briefing applied yes, cut to fit, opening applied no")
+    }
+
+    func testGPTLiveSessionTracesACallEndedWhileItConnects() async {
+        let client = FakeGPTLiveClient()
+        let (session, peer) = makeGPTSession(client: client)
+        var steps: [String] = []
+        session.onTrace = { steps.append($0) }
+        session.start()
+        await settle()
+        XCTAssertEqual(steps.last, "Answer applied: waiting for session.started")
+        // The real peer reports its connection; a hang-up before
+        // session.started says how long GPT-Live had (issue: a trace that
+        // stopped at "Host answered" read like a stall).
+        session.stop()
+        XCTAssertTrue(steps.last?.hasPrefix("Ended while connecting, ") == true, steps.last ?? "")
+        XCTAssertTrue(steps.last?.hasSuffix(" s after the host answered") == true)
+        XCTAssertTrue(peer.closed)
+
+        let answeredAt = Date(timeIntervalSince1970: 100)
+        XCTAssertEqual(GPTLiveSession.endedWhileConnectingStep(answeredAt: answeredAt, now: answeredAt.addingTimeInterval(0.26)),
+                       "Ended while connecting, 0.3 s after the host answered")
+        XCTAssertEqual(GPTLiveSession.endedWhileConnectingStep(answeredAt: nil), "Ended before the host answered")
+
+        session.stop()
+        XCTAssertEqual(steps.filter { $0.hasPrefix("Ended") }.count, 1, "A stopped call isn't traced again")
+    }
+
+    func testGPTLiveSessionTracesWebRTCConnectedOnceEvenAfterTheSessionStarted() async {
+        let (session, peer) = makeGPTSession(client: FakeGPTLiveClient())
+        var steps: [String] = []
+        session.onTrace = { steps.append($0) }
+        session.start()
+        await settle()
+        peer.deliver(["type": "session.started"])
+        peer.onConnected?()
+        peer.onConnected?()
+        XCTAssertEqual(steps.filter { $0 == "WebRTC connected" }.count, 1, "Traced once, though session.started came first")
+        session.stop()
     }
 
     func testGPTLiveSessionTracesARefusedRequest() async {
@@ -801,15 +844,19 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(peer.closed)
     }
 
-    func testGPTLiveSessionFailsWhenTheConnectionDropsOrNeverStarts() async throws {
+    func testGPTLiveSessionDropsARunningCallAndFailsOneThatNeverStarts() async throws {
         let client = FakeGPTLiveClient()
         let (session, peer) = makeGPTSession(client: client)
         session.start()
         await settle()
         peer.deliver(["type": "session.started"])
         peer.onDisconnected?()
-        guard case .failed = session.state else { return XCTFail("Expected failed, got \(session.state)") }
+        XCTAssertEqual(session.state, .dropped, "a running call is the controller's to reconnect")
         XCTAssertTrue(peer.closed)
+        // A dropped session can start again, with a new peer.
+        session.start()
+        XCTAssertEqual(session.state, .connecting)
+        session.stop()
 
         let (silent, silentPeer) = makeGPTSession(client: FakeGPTLiveClient(), startTimeout: .milliseconds(10))
         silent.start()
@@ -991,7 +1038,7 @@ extension VoiceConversationControllerTests {
         let fake = FakeVoiceJobBackend()
         let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
         let controller = GPTLiveConversationController(
-            makeSession: { session },
+            makeSession: { _ in session },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             openingPrompt: { openingPrompt },
@@ -1002,6 +1049,268 @@ extension VoiceConversationControllerTests {
             headsetMute: headsetMute ?? HeadsetMicrophoneMute(system: FakeSystemInputMute())
         )
         return (controller, session, supervisor, fake)
+    }
+
+    /// Issue 3874: a call whose connection is lost mid-call opens a new
+    /// session for the same call with the turns so far, says it's back, and
+    /// doesn't greet again.
+    func testGPTLiveReconnectsADroppedCallAsANewSessionWithTheCallSoFar() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        var recaps: [[VoiceResumeTurn]?] = []
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { recap in recaps.append(recap); return sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            openingPrompt: { "[greet]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        await controller.start()
+        first.becomeReady()
+        first.onEvent?(.turnDone(role: "user", transcript: "Find a coffee place on my way."))
+        first.onEvent?(.turnDone(role: "assistant", transcript: "Sure, which way are you headed?"))
+        XCTAssertEqual(first.speakable.map(\.text), ["[greet]"])
+
+        first.onStateChange?(.dropped)
+        XCTAssertEqual(controller.phase, .reconnecting)
+        XCTAssertTrue(controller.isActive)
+        XCTAssertEqual(first.stopped, 1)
+        await settle(until: { second.started == 1 })
+        XCTAssertEqual(recaps.count, 2)
+        XCTAssertNil(recaps[0], "a new call has no recap")
+        XCTAssertEqual(recaps[1]?.map(\.text), ["Find a coffee place on my way.", "Sure, which way are you headed?"])
+        XCTAssertEqual(recaps[1]?.map(\.speaker), [.user, .assistant])
+
+        // Its own connecting doesn't read as a new call's.
+        second.onStateChange?(.connecting)
+        XCTAssertEqual(controller.phase, .reconnecting)
+        second.becomeReady()
+        XCTAssertEqual(controller.phase, .listening)
+        XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote], "told it's back, never greeted again")
+        XCTAssertEqual(controller.transcript.map(\.text), ["Find a coffee place on my way.", "Sure, which way are you headed?"])
+        controller.stop()
+    }
+
+    /// A reconnect's new session that won't start is tried three more
+    /// times, then the call fails with the last reason.
+    func testGPTLiveReconnectRetriesThreeTimesThenFails() async {
+        var made: [FakeGPTLiveSessionControl] = []
+        var waits: [Int] = []
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in let session = FakeGPTLiveSessionControl(); made.append(session); return session },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { waits.append($0) }
+        )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        await controller.start()
+        made[0].becomeReady()
+        made[0].onStateChange?(.dropped)
+        for attempt in 1...3 {
+            await settle(until: { made.count == attempt + 1 })
+            // A session that closes before it starts is one more failed try.
+            if attempt == 2 {
+                made[attempt].onStateChange?(.stopped)
+            } else {
+                made[attempt].onStateChange?(.failed("No network."))
+            }
+            XCTAssertEqual(controller.phase, .reconnecting)
+        }
+        await settle(until: { made.count == 5 })
+        made[4].onStateChange?(.failed("No network."))
+        XCTAssertEqual(controller.phase, .failed("No network."))
+        XCTAssertEqual(waits, [0, 1, 2, 3])
+        XCTAssertEqual(made.count, 5)
+    }
+
+    /// An alarm or a phone call stopping the gap's capture mid-reconnect:
+    /// it records again once the other sound lets go, if the new session
+    /// still isn't ready, and stops for good once it is (issue 3896).
+    func testGPTLiveGapRecordsAgainAfterAnInterruptionMidReconnect() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        var inputs: [FakeGeminiLiveInput] = []
+        let center = NotificationCenter()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.notificationCenter = center
+        controller.makeGapInput = { let input = FakeGeminiLiveInput(); inputs.append(input); return input }
+        await controller.start()
+        first.becomeReady()
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        XCTAssertEqual(inputs.count, 1)
+        XCTAssertTrue(inputs[0].running)
+
+        inputs[0].onInterrupted?()
+        XCTAssertFalse(inputs[0].running, "the interruption stopped it")
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle(until: { inputs.count == 2 })
+        guard inputs.count == 2 else { return XCTFail("recording didn't start again: \(inputs.count) inputs") }
+        XCTAssertTrue(inputs[1].running, "recording again until the new session is ready")
+
+        second.becomeReady()
+        XCTAssertFalse(inputs[1].running, "the microphone went back to the call")
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle(until: { false }, limit: .milliseconds(100))
+        XCTAssertEqual(inputs.count, 2, "no recording once the call is back")
+        controller.stop()
+    }
+
+    /// An API-key call's time limit runs on from the call's start across a
+    /// reconnect, rather than starting over with the new session.
+    func testGPTLiveReconnectKeepsTheAPIKeyCallsTimeLimit() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            now: { clock },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        controller.apiCallLimit = { .seconds(10) }
+        await controller.start()
+        first.billing = .api
+        first.becomeReady()
+        clock = clock.addingTimeInterval(9.95)
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        second.billing = .api
+        second.becomeReady()
+        await settle(until: { controller.phase == .ending })
+        XCTAssertEqual(controller.phase, .ending, "the limit ended where the call's own would")
+        XCTAssertTrue(second.speakable.contains { $0.text == GPTLiveConversationController.timeLimitGoodbye })
+        controller.stop()
+    }
+
+    /// A drop while saying goodbye just ends the call.
+    func testGPTLiveDropWhileEndingFinishesTheEnd() async {
+        let (controller, session, _, _) = makeGPTController(clock: Date.init)
+        var closed = 0
+        controller.onEndConversation = { closed += 1 }
+        controller.playDropCue = { XCTFail("no cue for a call that was ending") }
+        await controller.start()
+        session.becomeReady()
+        controller.requestEnd()
+        session.onStateChange?(.dropped)
+        XCTAssertEqual(controller.phase, .idle)
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(session.started, 1, "no new session for a call that was ending")
+    }
+
+    func testGPTLiveAttachedChatAnswersArchiveFromSpeechWithoutModelDelegation() async throws {
+        let peer = FakeGPTLiveSessionControl()
+        let fake = FakeVoiceJobBackend()
+        var backend = fake.backend
+        let question = ClarifyQuestion(id: "q-archive", question: "What should I do?", choices: [
+            ClarifyChoice(label: "Archive (Recommended)", value: "Archive"),
+            ClarifyChoice(label: "Skip", value: "Skip"), ClarifyChoice(label: "Hold", value: "Hold")
+        ])
+        let card = ClarifyActivity(requestId: "card-archive", questions: [question])
+        var cardOnScreen: ClarifyActivity? = card
+        backend.openThreadMessages = { _ in
+            cardOnScreen.map { [ChatMessage(id: "clarify-archive", role: .clarify, content: "What should I do?", timestamp: "1", clarify: $0)] }
+        }
+        var writes: [String] = []
+        backend.respondToClarify = { activity, _, answer, session, profile in
+            writes.append([activity.requestId, answer ?? "", session ?? "", profile ?? ""].joined(separator: "/"))
+            var accepted = activity
+            accepted.questions[0].status = .answered
+            cardOnScreen = accepted
+            return accepted
+        }
+        let supervisor = VoiceBackgroundJobSupervisor(backend: backend, pollInterval: .seconds(3_600))
+        supervisor.attachLiveThread(.init(runtimeSessionID: "rt-review", storedSessionID: "st-review", title: "Reviewer", profile: "reviewer"))
+        supervisor.beginLiveCall()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in peer }, availability: { .available(model: "gpt-live-1-codex", voice: "cove") },
+            briefing: { "[rules]" }, supervisor: supervisor, requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        peer.onEvent?(.inputTranscript("Archive"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Archive"))
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(writes, ["card-archive/Archive/rt-review/reviewer"])
+        XCTAssertEqual(cardOnScreen?.questions.first?.status, .answered)
+
+        // The next card offers the same label; neither a repeated final nor
+        // a late model delegation is a new user choice for that card.
+        cardOnScreen = ClarifyActivity(requestId: "card-next", questions: [question])
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Got it."))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Archive"))
+        peer.onEvent?(.delegation(id: "late", text: "Answer: Archive"))
+        await settle(20)
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(cardOnScreen?.questions.first?.status, .pending)
+
+        peer.onEvent?(.inputTranscript("Archive"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Archive"))
+        await settle(20)
+        XCTAssertEqual(writes, ["card-archive/Archive/rt-review/reviewer", "card-next/Archive/rt-review/reviewer"])
+        XCTAssertEqual(cardOnScreen?.questions.first?.status, .answered)
+        XCTAssertTrue(fake.submissions.isEmpty, "A card reply is not a new chat turn")
+        XCTAssertTrue(fake.threadSubmissions.isEmpty, "No card reply was submitted as a chat turn")
+    }
+
+    func testGPTLiveJobStatusIsNotAReplyToAnOpenChatCard() async {
+        let (controller, peer, supervisor, fake) = makeGPTController(clock: Date.init)
+        supervisor.attachLiveThread(.init(runtimeSessionID: "rt-review", storedSessionID: "st-review", title: "Reviewer", profile: "reviewer"))
+        supervisor.beginLiveCall()
+        var answered = 0
+        supervisor.respondToCallChatQuestion = { _, _, _, _, _ in answered += 1; return nil }
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        for choices in [[ClarifyChoice](), [ClarifyChoice(label: "Archive", value: "Archive")]] {
+            let question = ClarifyQuestion(id: "q", question: "What should I do?", choices: choices)
+            let card = ClarifyActivity(requestId: choices.isEmpty ? "free-response" : "choice-response", questions: [question])
+            fake.openMessages = [ChatMessage(id: card.requestId, role: .clarify, content: "What should I do?", timestamp: "1", clarify: card)]
+            let before = peer.appended.count
+            peer.onEvent?(.inputTranscript("Job status."))
+            peer.onEvent?(.turnDone(role: "user", transcript: "Job status."))
+            await settle(20)
+            XCTAssertTrue(peer.appended.dropFirst(before).contains { $0.text.contains("Background jobs:") },
+                          "The job-status command must still be handled by the call")
+        }
+        XCTAssertEqual(answered, 0, "A voice command must never write a clarification")
     }
 
     func testGPTLiveTracesALateBriefingTheOpeningAndWhoSpokeFirst() async {
@@ -2490,7 +2799,7 @@ extension AppStateVoiceCapabilityTests {
         let session = FakeGPTLiveSessionControl()
         let client = FakeGPTLiveClient()
         let controller = GPTLiveConversationController(
-            makeSession: { session },
+            makeSession: { _ in session },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             supervisor: appState.voiceBackgroundJobSupervisor,
@@ -3210,6 +3519,7 @@ extension VoiceConversationControllerTests {
     func testCarPlayShowsTheGPTLivePhase() {
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .idle), .ready)
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .connecting), .processing)
+        XCTAssertEqual(CarPlayVoiceState.map(gptLive: .reconnecting), .processing, "a dropped call reconnecting (issue 3874)")
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .listening), .listening)
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .speaking), .responding)
         XCTAssertEqual(CarPlayVoiceState.map(gptLive: .ending), .processing)
@@ -3304,7 +3614,7 @@ extension AppStateVoiceCapabilityTests {
         let gate = Gate()
         let session = FakeGPTLiveSessionControl()
         let controller = GPTLiveConversationController(
-            makeSession: { session },
+            makeSession: { _ in session },
             availability: {
                 while !gate.isOpen { await Task.yield() }
                 return .available(model: "gpt-live-1-codex", voice: "cove")
@@ -4784,7 +5094,7 @@ extension VoiceConversationControllerTests {
         let fake = FakeVoiceJobBackend()
         let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
         let controller = GPTLiveConversationController(
-            makeSession: { sessions.removeFirst() },
+            makeSession: { _ in sessions.removeFirst() },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             supervisor: supervisor,
@@ -4950,7 +5260,9 @@ extension HermesVoiceGatewayTimeoutTests {
 
         peer.deliver(["type": "session.input_transcript.delta", "delta": "hola"])
         peer.deliver(["type": "session.output_transcript.delta", "delta": "Hola."])
-        XCTAssertTrue(events.contains(.turnDone(role: "user", transcript: "hola")), "Turns are made from the deltas: \(events)")
+        XCTAssertFalse(events.contains(.turnDone(role: "user", transcript: "hola")), "Assistant speech leaves the user's turn open")
+        peer.deliver(["type": "session.delegation.created", "delegation": ["id": "dlg_1"]])
+        XCTAssertTrue(events.contains(.turnDone(role: "user", transcript: "hola")), "A delegation ends the user turn before it is handled")
         session.stop()
     }
 
@@ -4994,11 +5306,13 @@ extension HermesVoiceGatewayTimeoutTests {
 
         peer.deliver(["type": "session.input_transcript.delta", "delta": "what's up"])
         peer.deliver(["type": "session.output_transcript.delta", "delta": "Not much."])
-        XCTAssertTrue(events.contains(.turnDone(role: "user", transcript: "what's up")), "\(events)")
+        XCTAssertFalse(events.contains(.turnDone(role: "user", transcript: "what's up")), "Assistant speech is not a user completion")
 
         // The model goes quiet: its turn ends on its own.
         try await Task.sleep(for: GPTLiveProtocol.TurnAssembler.quietInterval + .milliseconds(300))
         XCTAssertEqual(events.last, .turnDone(role: "assistant", transcript: "Not much."))
+        peer.deliver(["type": "session.delegation.created", "delegation": ["id": "dlg_1"]])
+        XCTAssertTrue(events.contains(.turnDone(role: "user", transcript: "what's up")))
 
         XCTAssertTrue(session.appendContext("Hermes says hi.", channel: .speakable, delegationID: "dlg_1"))
         XCTAssertEqual(peer.sent.last?["type"] as? String, "session.commentary.append")
@@ -5144,7 +5458,7 @@ extension VoiceConversationControllerTests {
         var sessionsMade = 0
         let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
         let controller = GPTLiveConversationController(
-            makeSession: { sessionsMade += 1; return session },
+            makeSession: { _ in sessionsMade += 1; return session },
             availability: { try await held.next() },
             briefing: { "[rules]" },
             openingPrompt: { nil },

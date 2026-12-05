@@ -160,6 +160,54 @@ final class YoloProfileSwitchBookkeepingTests: XCTestCase {
         XCTAssertNil(store.storedOverride(for: "work", sessionID: "persisted-a"))
     }
 
+    /// A switch drops the outgoing chat's reported YOLO value with its ids,
+    /// so the next profile's chats never adopt it (issue 3850).
+    func testASwitchClearsTheReportedYoloAndItsChatIDs() async throws {
+        let (suite, defaults) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        let operations = switchLifecycleOperations(rpc: .succeedImmediately, recorder: YoloSetCallRecorder())
+        let appState = makeAppState(defaults: defaults, store: store, lifecycleOperations: operations)
+        installSwitchableConnection(on: appState)
+        appState.lastReportedSessionYolo = true
+        appState.lastReportedSessionYoloSessionIDs = ["runtime-a", "persisted-a"]
+
+        await appState.switchProfile(to: "work")
+
+        XCTAssertEqual(appState.activeProfile, "work")
+        XCTAssertNil(appState.lastReportedSessionYolo)
+        XCTAssertTrue(appState.lastReportedSessionYoloSessionIDs.isEmpty)
+    }
+
+    /// A switch that fails puts the reported value back with its own
+    /// chat's ids, not without them (issue 3850).
+    func testAFailedSwitchRestoresTheReportedYoloWithItsChatIDs() async throws {
+        let (suite, defaults) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SessionYoloStore(defaults: defaults, storageKey: "test.session-yolo")
+        struct ForcedSwitchFailure: Error {}
+        let operations = ChatResumeLifecycleOperations(
+            connectClient: { _ in throw ForcedSwitchFailure() },
+            loadCatalog: { _, _ in [] },
+            mintTicket: { _ in "profile-ticket" },
+            openSession: { _, sessionID, _ in
+                SessionResumeResult(sessionId: sessionID, messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
+            },
+            refreshContext: { _, _ in },
+            loadBusyInputMode: { _ in }
+        )
+        let appState = makeAppState(defaults: defaults, store: store, lifecycleOperations: operations)
+        installSwitchableConnection(on: appState)
+        appState.lastReportedSessionYolo = true
+        appState.lastReportedSessionYoloSessionIDs = ["runtime-a", "persisted-a"]
+
+        await appState.switchProfile(to: "work")
+
+        XCTAssertEqual(appState.activeProfile, "default")
+        XCTAssertEqual(appState.lastReportedSessionYolo, true)
+        XCTAssertEqual(appState.lastReportedSessionYoloSessionIDs, ["runtime-a", "persisted-a"])
+    }
+
     /// Duplicate id strings collapse to a single underlying RPC that still
     /// cleans up completely.
     func testDuplicateIdStringsSendSingleRPCAndCleanUp() async throws {

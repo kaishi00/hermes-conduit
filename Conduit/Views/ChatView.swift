@@ -33,6 +33,15 @@ struct ChatView: View {
     /// V2: the composer floats over the transcript, which scrolls on under
     /// it and fades, instead of ending at a hard edge above it.
     @Environment(\.v2ComposerRests) private var composerFloats
+    /// A Duo half open as a laptop: the bar under the transcript fills the
+    /// half under the crease (issue 3593, mockups D and E1).
+    @State private var foldDeck: ChatFoldDeck?
+    /// Held like a laptop, the deck up or the keyboard over it.
+    @State private var foldLaptop = false
+    /// The card in the bar's height, so out of the deck it takes its own
+    /// height, up to `cardOutOfDeckMaximum`, and scrolls past that.
+    @State private var deckCardHeight: CGFloat = 0
+    private static let cardOutOfDeckMaximum: CGFloat = 200
     /// Owns the viewport: follows the latest message, holds the reader's
     /// place while browsing, restores saved positions (#1533). It reads and
     /// sets the transcript's collection view directly (TranscriptView), so
@@ -325,6 +334,18 @@ struct ChatView: View {
     @ViewBuilder
     private var bottomBar: some View {
         VStack(spacing: 0) {
+            // Under a laptop's crease, the card the turn waits on comes
+            // first, under the crease, with Approve and Deny in reach
+            // (mockup D); the docks and the composer keep to the bottom.
+            if cardInDeckID != nil {
+                foldDeckCard
+            }
+            // In a Bot Chat's deck, its running workstreams, a chip each
+            // (mockup E1); not out of the deck, where the title's work
+            // line and the Work panel have them.
+            if foldDeck != nil, let profile = appState.chatBotChatProfile {
+                ChatDeckWorkRow(work: appState.chatBotWork, profile: profile, farDashboardID: appState.farChatDashboardID)
+            }
             // A live call swiped down keeps running; its bar sits here
             // (in V2, not while someone types in the composer). Beside the
             // list it stays while typing too: the list leaves its own bar
@@ -385,6 +406,8 @@ struct ChatView: View {
             // shows, not for every redraw of this view.
             ComposerBarGate(appState: appState).equatable()
         }
+        .chatFoldDeck(foldDeck)
+        .animation(ConduitMotion.ease(reduceMotion: composerReduceMotion), value: cardInDeckID)
         // ⌘. stops the reply, as the composer's Stop does, a draft in the
         // field or not. Only the chat on screen: a hidden tab keeps its
         // screens mounted, split Settings covers the chat without taking it
@@ -397,6 +420,47 @@ struct ChatView: View {
                 .frame(width: 0, height: 0)
                 .opacity(0)
                 .accessibilityHidden(true)
+        }
+    }
+
+    /// The card the turn waits on, drawn in the deck under a laptop's
+    /// crease (its row in the transcript says so): nil without a deck.
+    /// Held like a laptop it stays in the bar while the keyboard is up and
+    /// the deck down, over the composer: a field in it (a question's own
+    /// answer, an input request, Tell Hermes what to do instead) keeps its
+    /// focus and draft as the keyboard comes up.
+    private var cardInDeckID: String? {
+        foldLaptop ? appState.pendingClarifyMessageID : nil
+    }
+
+    /// That card, scrolling on its own when it's taller than the room
+    /// over the docks.
+    @ViewBuilder
+    private var foldDeckCard: some View {
+        if let id = cardInDeckID, let message = appState.messages.last(where: { $0.id == id }) {
+            // One structure in the deck or out of it, so the card keeps
+            // its identity: in the deck it takes the room over the docks,
+            // out of it its own height, scrolling past the maximum.
+            ScrollView {
+                ChatWaitingCard(message: message)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { deckCardHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: foldDeck == nil ? min(deckCardHeight, Self.cardOutOfDeckMaximum) : nil)
+            .frame(maxHeight: foldDeck == nil ? nil : .infinity, alignment: .top)
+            // Out of the deck (the keyboard up) it sits over the transcript,
+            // so it takes an opaque ground there and the replies don't show
+            // through its glass; in the deck, the deck's ground is under it
+            // (issue 3673).
+            .background {
+                Rectangle()
+                    .fill(.background)
+                    .opacity(foldDeck == nil ? 1 : 0)
+            }
+            .id(id)
+            .transition(.opacity)
         }
     }
 
@@ -492,6 +556,10 @@ struct ChatView: View {
                 bottomBar
             }
         }
+        // Outside the bar, on the chat's whole area, where the bar is
+        // anchored: inside it the area shrinks as the deck grows, and the
+        // deck found no room under the crease and took itself down.
+        .readsChatFoldDeck($foldDeck, laptop: $foldLaptop)
         .onPreferenceChange(V2ComposerTypingKey.self) { typing in
             withAnimation(ConduitMotion.ease(reduceMotion: composerReduceMotion)) {
                 composerTyping = typing
@@ -641,6 +709,9 @@ struct ChatView: View {
             )
             .ignoresSafeArea()
         }
+        // The card drawn in the deck under a laptop's crease: its row
+        // says where it went.
+        .transformEnvironment(\.chatRowState) { $0.cardInDeck = cardInDeckID }
         .onReceive(rowDisclosure.groupToggles.$revision) { stepToggleRevision = $0 }
         .onReceive(appState.liveTurn.$shape) { liveShape = $0 }
         // Inside the pinned replies' inset: before iOS 26 the transcript's
@@ -1593,14 +1664,18 @@ struct MessageBubble: View, Equatable {
             } else {
                 ToolCard(message: message)
             }
-        case .clarify:
-            ClarifyCard(message: message)
-        case .approval:
-            ApprovalCard(message: message)
-        case .inputPrompt:
-            InputPromptCard(message: message)
-        case .connection:
-            ConnectionCard(message: message)
+        case .clarify, .approval, .inputPrompt, .connection:
+            if rowState.cardInDeck == message.id {
+                // Drawn in the deck under a laptop's crease.
+                ChatCardInDeckNote()
+            } else {
+                switch message.role {
+                case .clarify: ClarifyCard(message: message)
+                case .approval: ApprovalCard(message: message)
+                case .inputPrompt: InputPromptCard(message: message)
+                default: ConnectionCard(message: message)
+                }
+            }
         case .system:
             // A call card finds its call through AppState: this redraws it
             // when the links change.
@@ -1682,6 +1757,7 @@ struct UserBubble: View {
                 HStack(spacing: 2) {
                     Spacer(minLength: 0)
                     MessageTimestampLabel(timestamp: message.timestamp)
+                        .lineLimit(1)
                     UserMessageCopyButton(message: message)
                     UserMessageMoreMenu(message: message)
                 }
@@ -2245,10 +2321,12 @@ struct UserAttachmentPreviews: View {
                 let more = PictureGrid.moreCount(total: pictures.count)
                 PictureGridLayout {
                     ForEach(Array(pictures.prefix(shown).enumerated()), id: \.element.id) { index, picture in
-                        UserImageAttachmentPreview(attachment: picture, gatewayResolver: gatewayResolver, isTile: true, onAccent: onAccent)
+                        UserImageAttachmentPreview(attachment: picture, gatewayResolver: gatewayResolver, isTile: true, onAccent: onAccent,
+                                                   opensGrid: more != nil && index == shown - 1)
                             .modifier(PictureGridMoreBadge(more: index == shown - 1 ? more : nil))
                     }
                 }
+                .pictureMosaicClip()
             }
             ForEach(attachments) { attachment in
                 if attachment.kind == .image {
@@ -2297,6 +2375,9 @@ struct UserImageAttachmentPreview: View {
     var isTile = false
     /// On the user's accent bubble; a room member's plain bubble isn't.
     var onAccent = true
+    /// The mosaic's "+N" tile: a tap opens the viewer's grid of every
+    /// picture there, not only the picture (desktop issue 1161).
+    var opensGrid = false
     /// A picture that won't load shows its file name, not only "Image
     /// unavailable": a room's message has no other place naming it.
     var namesUnavailable = false
@@ -2644,7 +2725,7 @@ struct UserImageAttachmentPreview: View {
     /// bytes, so an image-heavy transcript doesn't pin them all in memory.
     private func openPreview(showing image: UIImage?) {
         guard let item = ImageGalleryItem.attachment(attachment, resolver: gatewayResolver) else { return }
-        ImageGallery.open(item, in: imageGallery, placeholder: image)
+        ImageGallery.open(item, in: imageGallery, placeholder: image, showsGrid: opensGrid)
     }
 
     /// Copies the original from its long-press menu, else the row's copy.
@@ -2874,9 +2955,6 @@ struct SettledAssistantMessageContent: View, Equatable {
                 Text(identity.name)
                     .scaledFont(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-
-                MessageTimestampLabel(timestamp: message.timestamp)
-
             }
 
             if !message.content.isEmpty {
@@ -3307,6 +3385,13 @@ struct AssistantBubble: View {
                         .padding(.leading, 4)
                         .accessibilityLabel(Text(verbatim: ReplySpeeds.spokenLabel(rate)))
                 }
+                // When it was sent, at the end of the reply where the reading
+                // ends rather than above it, as under your own message
+                // (issue 3855).
+                MessageTimestampLabel(timestamp: message.timestamp)
+                    .lineLimit(1)
+                    .padding(.leading, 4)
+                    .layoutPriority(1)
                 Spacer(minLength: 0)
                 if message.role == .assistant {
                     MessageReactButton(message: message, isPresented: $showsTapback)
@@ -3342,6 +3427,13 @@ struct AssistantBubble: View {
 struct SystemBubble: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let message: ChatMessage
+    @Environment(\.chatRowActions) private var rowActions
+    @Environment(\.chatRowState) private var rowState
+
+    /// A note Conduit drew for this chat (what a command printed, a /btw or
+    /// /background answer), kept on the device: it can be removed from its
+    /// long-press menu (issue 3696). Hermes' own rows can't.
+    private var isLocalNote: Bool { message.id.hasPrefix("slash-") }
 
     private var isRuntimeNotice: Bool {
         // Rows Hermes projected onto the timeline via `display_kind` are
@@ -3352,6 +3444,29 @@ struct SystemBubble: View {
     }
 
     var body: some View {
+        if isLocalNote, let appState = rowActions?.appState {
+            bubble.contextMenu {
+                Button {
+                    UIPasteboard.general.string = message.content
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+                // A saved copy on screen isn't the chat's rows: Remove waits
+                // for the chat itself, as the other row actions do.
+                if !rowState.isOffline {
+                    Button(role: .destructive) {
+                        appState.removeLocalNote(id: message.id)
+                    } label: {
+                        Label("Remove", systemImage: "trash")
+                    }
+                }
+            }
+        } else {
+            bubble
+        }
+    }
+
+    private var bubble: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: isRuntimeNotice ? "info.circle" : "terminal")
                 .scaledFont(.footnote.weight(.medium))
@@ -3593,6 +3708,8 @@ private struct VoiceCallMarkerCard: View {
     let link: VoiceCallChatLink
     let origin: Bool
     let open: () -> Void
+    /// Redraws the time when the App Language changes, past the row's gate.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
 
     private static let durationFormatter: DateComponentsFormatter = {
         let formatter = DateComponentsFormatter()
@@ -3793,6 +3910,9 @@ enum MessageTimestampTone {
 struct MessageTimestampLabel: View {
     let timestamp: String
     var tone: MessageTimestampTone = .subtle
+    /// Said in the App Language's locale: a switch redraws it, even in a
+    /// row its own equality keeps.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
 
     var body: some View {
         if let label = MessageTimestampFormatter.displayString(for: timestamp) {
@@ -3861,11 +3981,62 @@ enum MessageTimestampFormatter {
             // display-ready timestamp. Keep it visible instead of dropping it.
             return value
         }
-        if Calendar.current.isDateInToday(date) {
-            return date.formatted(date: .omitted, time: .shortened)
-        }
-        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        return displayString(for: date)
     }
+
+    /// When a message was sent (issue 3855): the time today; the day's
+    /// word and the time yesterday, and the day before where the language
+    /// has a word for it ("Anteontem 09:10"); before that the day and month
+    /// in the locale's order ("03/12, 14:32" in Brazil), with the year once
+    /// it isn't this one. A time ahead of today (a host clock a little
+    /// ahead past midnight) reads as today. Said in the App Language's
+    /// locale, as what Conduit formats itself is. The desktop says the
+    /// same (`sentTime.ts`).
+    static func displayString(
+        for date: Date,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        locale: Locale = AppLocalization.formattingLocale
+    ) -> String {
+        var calendar = calendar
+        calendar.locale = locale
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+        let days = calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: date),
+            to: calendar.startOfDay(for: now)
+        ).day ?? 0
+        if days <= 0 { return time }
+        if days == 1 || days == 2, let word = dayWord(daysAgo: days, calendar: calendar, locale: locale) {
+            return "\(word) \(time)"
+        }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            .day(.twoDigits).month(.twoDigits).hour().minute()
+        return date.formatted(sameYear ? style : style.year(.twoDigits))
+    }
+
+    /// "Yesterday", "Ontem", "Anteontem": the language's word for the day,
+    /// or nil when it has none ("2 days ago").
+    private static func dayWord(daysAgo: Int, calendar: Calendar, locale: Locale) -> String? {
+        let key = "\(locale.identifier)|\(calendar.identifier)" as NSString
+        let formatter = dayWordFormatters.object(forKey: key) ?? {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.locale = locale
+            formatter.calendar = calendar
+            formatter.dateTimeStyle = .named
+            formatter.unitsStyle = .full
+            formatter.formattingContext = .beginningOfSentence
+            dayWordFormatters.setObject(formatter, forKey: key)
+            return formatter
+        }()
+        let word = formatter.localizedString(from: DateComponents(day: -daysAgo))
+        return word.contains(where: \.isNumber) ? nil : word
+    }
+
+    /// One per locale: making a formatter costs far more than using one,
+    /// and this runs for every mounted row.
+    private static let dayWordFormatters = NSCache<NSString, RelativeDateTimeFormatter>()
 
     /// Whether two rows' times can be the same message's: true when either
     /// doesn't say one, or they're within a couple of seconds (Hermes'
@@ -4238,6 +4409,19 @@ enum ClarifyCardLayout {
         case .singleQuestion: return false
         case .batch: return true
         }
+    }
+}
+
+/// A waiting card's row while the card is in the deck under a Duo's
+/// crease, half open as a laptop (ChatFoldDeck): one line saying where it
+/// is, so it isn't drawn twice.
+struct ChatCardInDeckNote: View {
+    var body: some View {
+        Label(AppLocalization.string("Waiting on you below", table: .chat), systemImage: "arrow.down.circle")
+            .scaledFont(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
     }
 }
 
@@ -5830,7 +6014,7 @@ struct ConduitAgentMark: View {
     private var mark: some View {
         face
             .overlay {
-                Circle()
+                BotFaceShape()
                     .strokeBorder((glow ?? .conduitAccent).opacity(isActive ? 0.52 : 0.22), lineWidth: 1)
             }
     }

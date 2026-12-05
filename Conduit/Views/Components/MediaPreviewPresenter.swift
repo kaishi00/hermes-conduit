@@ -233,9 +233,11 @@ final class MediaPreviewPresenter {
     /// is fetched as its page comes near. `placeholder` shows on the first
     /// page until its original is in.
     @discardableResult
-    func presentGallery(_ items: [ImageGalleryItem], startingAt index: Int, placeholder: UIImage? = nil) -> Bool {
+    func presentGallery(_ items: [ImageGalleryItem], startingAt index: Int, placeholder: UIImage? = nil,
+                        showsGrid: Bool = false) -> Bool {
         guard !items.isEmpty, let presenter = Self.topViewController() else { return false }
-        let controller = ImageGalleryViewController(items: items, startingAt: index, placeholder: placeholder)
+        let controller = ImageGalleryViewController(items: items, startingAt: index, placeholder: placeholder,
+                                                    opensOnGrid: showsGrid && ImageGallery.showsStrip(count: items.count))
         let key = ObjectIdentifier(controller)
         controller.onFinish = { [weak self] in self?.galleries[key] = nil }
         galleries[key] = controller
@@ -307,6 +309,14 @@ final class MediaPreviewPresenter {
     func presentShare(fileURL: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return false }
         return share(item: fileURL, ownedDirectory: nil)
+    }
+
+    /// The system share sheet for a file staged for it (`stage(data:filename:)`),
+    /// whose `directory` is removed once the sheet closes: a chat's export
+    /// (Export Chat…).
+    @discardableResult
+    func presentShare(stagedFile fileURL: URL, in directory: URL) -> Bool {
+        share(item: fileURL, ownedDirectory: directory)
     }
 
     /// The system share sheet for a link (an artifact that is a web page or

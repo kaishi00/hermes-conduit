@@ -2,7 +2,7 @@
 //  CapabilityCatalogModels.swift
 //  Conduit
 //
-//  What Settings > Capabilities reads beyond the installed skills and
+//  What Settings > Skills & tools reads beyond the installed skills and
 //  toolsets (Models.swift): the official skills catalog, tool call counts,
 //  a toolset's providers, MCP servers and their catalog (Connectors), and
 //  agent plugins and their catalog. Shapes follow Hermes' dashboard routes,
@@ -1028,7 +1028,7 @@ enum CapabilityPluginFilter {
     }
 }
 
-/// How many rows a search finds on each Capabilities tab, so the search
+/// How many rows a search finds on each Skills & tools tab, so the search
 /// covers all four: the other tabs' finds show under the tab picker.
 enum CapabilitySearchCounts {
     struct Sources: Equatable {

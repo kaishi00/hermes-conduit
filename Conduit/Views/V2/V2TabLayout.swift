@@ -290,7 +290,7 @@ struct V2TabsOrderSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 

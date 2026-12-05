@@ -65,7 +65,7 @@ enum SettingsSearch {
         let words = folded(query).split(whereSeparator: \.isWhitespace).map(String.init)
         guard let first = words.first else { return [] }
         let whole = words.joined(separator: " ")
-        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-–—/&·,.()"))
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-–—/&·,.()\"'“”‘’«»„「」"))
         var scored: [(result: Result, score: Int, order: Int)] = []
         for (order, result) in results.enumerated() {
             let label = folded(result.label)
@@ -141,7 +141,7 @@ enum SettingsSearch {
         sections.map { FieldCard(title: $0.title, fields: $0.fields.compactMap { $0.resolved(with: schema) }, extraChoices: $0.extraChoices) }
     }
 
-    /// A config page's fields (Workspace & safety, Memory, Advanced): each
+    /// A config page's fields (Approvals & safety, Memory, Advanced): each
     /// found by its label and what it does, landing on its row.
     static func fieldResults(page: SettingsDestination, pageTitle: String, sections: [FieldCard]) -> [Result] {
         sections.flatMap { section -> [Result] in

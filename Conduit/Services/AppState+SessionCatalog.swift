@@ -17,7 +17,7 @@ import WebKit
 extension AppState {
     // MARK: - Reading the session catalog
 
-    /// Reads the older pages a chat sync left out, after it. Quiet on
+    /// Reads the older pages, or the cron rows, a chat sync left out, after it. Quiet on
     /// failure: the drawer keeps the newest page, and the next list load
     /// tries the full read again.
     func loadDeferredCatalogPages(after client: HermesClient, profile: String, dashboardID: UUID?) {
@@ -53,7 +53,8 @@ extension AppState {
         forceRefresh: Bool = false,
         deferringOlderPages: Bool = false,
         yieldsToNewerReads: Bool = false,
-        joinsReadInFlight: Bool = false
+        joinsReadInFlight: Bool = false,
+        cronFollowsTheChat: Bool = false
     ) async throws -> ProfileCatalogLoad {
         let isFullRead = !forceRefresh && !deferringOlderPages
         let key = CatalogReadKey(
@@ -81,7 +82,8 @@ extension AppState {
                 forceRefresh: forceRefresh,
                 deferringOlderPages: deferringOlderPages,
                 yieldsToNewerReads: yieldsToNewerReads,
-                sharesNewestPage: joinsReadInFlight
+                sharesNewestPage: joinsReadInFlight,
+                cronFollowsTheChat: cronFollowsTheChat
             )
             finishCatalogRead(leader, with: .success(load))
             return load
@@ -102,7 +104,8 @@ extension AppState {
         forceRefresh: Bool,
         deferringOlderPages: Bool,
         yieldsToNewerReads: Bool,
-        sharesNewestPage: Bool
+        sharesNewestPage: Bool,
+        cronFollowsTheChat: Bool
     ) async throws -> ProfileCatalogLoad {
         catalogReadSequence &+= 1
         let readSequence = catalogReadSequence
@@ -131,11 +134,24 @@ extension AppState {
                     // independent, and every round trip counts on a slow link.
                     // The commit below still rejects the pair if the cache
                     // changed while either was in flight.
-                    let reusesCachedCron = !sessionCatalogCache.shouldLoadFullHistory(
-                        forKey: cronKey,
-                        forceRefresh: forceRefresh,
-                        maxAge: SessionCatalogCache.cronRefreshInterval
-                    ) && sessionCatalogCache.cachedSessions(forKey: cronKey) != nil
+                    //
+                    // A chat sync with a chat opening ahead of the list
+                    // (`cronFollowsTheChat`) leaves a due cron read for
+                    // after it, as it leaves the older pages, while cron
+                    // rows are on hand to list: sent beside the chat, the
+                    // 200 cron rows held its history back about a second
+                    // (1.35 to 1.48 s against 0.30 to 0.68 s, Gridania
+                    // 2026-12-04).
+                    let cronPlan = SessionCatalogCache.cronReadPlan(
+                        due: sessionCatalogCache.shouldLoadFullHistory(
+                            forKey: cronKey,
+                            forceRefresh: forceRefresh,
+                            maxAge: SessionCatalogCache.cronRefreshInterval
+                        ),
+                        cachedRows: sessionCatalogCache.cachedSessions(forKey: cronKey)?.count,
+                        followsTheChat: cronFollowsTheChat && !forceRefresh
+                    )
+                    let reusesCachedCron = cronPlan.reusesCached
                     async let cronFetch: [SessionSummary]? = reusesCachedCron
                         ? nil
                         : timedCronCatalogFetch(profile: profile, using: dashboardTicketBridge)
@@ -225,6 +241,7 @@ extension AppState {
                     // Up to 25 pages take a while: a read started meanwhile
                     // saw newer rows, so this one must not land after it.
                     if yieldsToNewerReads, readSequence != catalogReadSequence {
+                        noteConnectionStep("Chat list set aside: a newer read started")
                         throw CatalogReadSuperseded()
                     }
                     // Nor does any read write over the cached rows of one
@@ -233,11 +250,16 @@ extension AppState {
                     // 2293). It answers with those newer rows instead (a
                     // chat sync still picks its chat from them).
                     if sessionCatalogCache.hasNewerCommit(than: commitOrder, forKey: cacheKey) {
+                        noteConnectionStep("Chat list: a newer read's rows stand")
                         return ProfileCatalogLoad(
                             sessions: sessionCatalogCache.sessions(forKey: cacheKey).filter {
                                 sessionBelongsToProfile($0, profile: profile)
                             },
-                            olderPagesDeferred: false,
+                            // Not proof the list is whole, a full read's
+                            // included: the newer read may have listed only
+                            // its newest page, so the rows already listed
+                            // stay and the older pages are read after.
+                            olderPagesDeferred: shouldLoadHistory,
                             cronFromCache: true
                         )
                     }
@@ -263,6 +285,7 @@ extension AppState {
                             order: commitOrder
                         ) else {
                             catalogRetryCount += 1
+                            noteConnectionStep("Chat list read again: the kept list changed meanwhile (\(catalogRetryCount) of \(maximumCatalogRetries))")
                             guard catalogRetryCount < maximumCatalogRetries else {
                                 sessionCatalogLog.warning(
                                     "Dashboard catalog mutation retry budget exhausted for \(profile, privacy: .public); using gateway fallback."
@@ -281,7 +304,8 @@ extension AppState {
                             // list is authoritative and already marked loaded.
                             olderPagesDeferred: olderPagesDeferred,
                             cronFromCache: true,
-                            fetchedCron: didFetchCronSessions
+                            fetchedCron: didFetchCronSessions,
+                            cronDeferred: cronPlan.deferred
                         )
                     }
                     break
@@ -464,16 +488,48 @@ extension AppState {
                     || (total.map { offset + batch.count < $0 } ?? false)
                     || batch.count == 200
             )
+            // In the timeline: a whole read that can't say it reached the
+            // end is read whole again on the next return, so what the last
+            // page said is kept with it.
+            func noteEndNotConfirmed() {
+                guard maximumPages > 1 else { return }
+                let said = [
+                    total.map { "total \($0)" },
+                    explicitHasMore.map { "has_more \($0)" },
+                    nextOffset.map { "next_offset \($0)" }
+                ].compactMap { $0 }.joined(separator: ", ")
+                noteConnectionStep(
+                    "Chat list's end not confirmed: page \(page + 1) had \(batch.count) rows at \(offset)"
+                        + (said.isEmpty ? ", and named no end" : " (\(said))")
+                )
+            }
             if batch.isEmpty {
-                // An empty page after a non-empty prefix is not proof that
-                // the full catalog was read. Preserve older rows and retry a
-                // complete load later instead of evicting the cached suffix.
+                // An empty page is the end only when it's a listing that
+                // follows this walk's own rows and whose total, if it names
+                // one, stops short of the page after it: the dashboard
+                // counts rows its list then leaves out, so a list of 400
+                // says 402 and its third page has none. Anything else is
+                // not proof that the full catalog was read: preserve older
+                // rows and retry a complete load later instead of evicting
+                // the cached suffix.
+                isAuthoritative = Self.emptyPageEndsTheChatList(
+                    isListing: response["sessions"] is [Any],
+                    rowsBefore: sessions.count,
+                    offset: offset,
+                    hasMore: explicitHasMore,
+                    nextOffset: nextOffset,
+                    total: total
+                )
+                if !isAuthoritative { noteEndNotConfirmed() }
                 break
             }
             if !hasMore {
                 isAuthoritative = hasExplicitTerminalSignal && !normalizedBatch.isEmpty
+                if !isAuthoritative { noteEndNotConfirmed() }
                 break
             }
+            // The last page allowed, with more still to come.
+            if page == maximumPages - 1 { noteEndNotConfirmed() }
         }
 
         // A failed read keeps the call rows the list showed before, so the
@@ -508,6 +564,29 @@ extension AppState {
             sessions: V2FilterSelection.mergedByRecency(sessions, calls),
             isAuthoritative: isAuthoritative
         )
+    }
+
+    /// Whether a page with no rows, at `offset` in a walk that listed
+    /// `rowsBefore` rows ahead of it, is the chat list's end. The dashboard's
+    /// `total` counts rows its list leaves out, so a walk can reach a page
+    /// the total promised rows on and find none: with the total short of the
+    /// page after it (or none named) and no next page named, the list ended
+    /// on the page before. Until this, such a list was never read whole in
+    /// the cache's eyes, and every return walked all of it again.
+    nonisolated static func emptyPageEndsTheChatList(
+        isListing: Bool,
+        rowsBefore: Int,
+        offset: Int,
+        hasMore: Bool?,
+        nextOffset: Int?,
+        total: Int?,
+        pageSize: Int = 200
+    ) -> Bool {
+        guard isListing, offset > 0, rowsBefore > 0, hasMore != true else { return false }
+        if let nextOffset, nextOffset > offset { return false }
+        if hasMore == false { return true }
+        if let total, total >= offset + pageSize { return false }
+        return true
     }
 
     /// What a saved call row ends with: the plugin ends the rows it writes.

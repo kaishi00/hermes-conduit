@@ -556,6 +556,13 @@ struct SessionRuntimeSnapshot {
     /// Raw authoritative approval still blocking the session. AppState adds
     /// the enclosing runtime session id when normalizing the card.
     let pendingApprovalPayload: [String: AnyCodable]?
+    /// Every approval the session authority still waits on in the chat:
+    /// its resume's `prompts` of kind `approval`, each in its live
+    /// `approval.request` payload's shape. Hermes' authority resume carries
+    /// no `pending_approval`, so an approval asked while Conduit was away
+    /// (its socket gone with the app in the background) comes back from
+    /// here, with the resume itself, as Hermes' own clients show it again.
+    let promptApprovalPayloads: [[String: AnyCodable]]
     /// Unanswered sudo / secret / vault requests re-announced by
     /// `session.resume` (`open_requests`), oldest first. Upstream never puts
     /// `open_requests` in `session.info`, so a live snapshot parses none.
@@ -644,6 +651,10 @@ struct SessionRuntimeSnapshot {
             })
         }
         pendingApprovalPayload = object["pending_approval"]?.objectValue
+        promptApprovalPayloads = (object["prompts"]?.arrayValue ?? []).compactMap { prompt in
+            guard let payload = prompt.objectValue, payload["kind"]?.stringValue == "approval" else { return nil }
+            return payload
+        }
         pendingInputPrompts = InputPromptActivity.pending(inOpenRequests: object["open_requests"])
         pendingConnectionPayload = object["pending_connection"]?.objectValue
         todoState = (object["todo_state"]?.anyValue as? [String: Any]).flatMap { AgentPlan(snapshot: $0) }
@@ -761,7 +772,7 @@ struct SessionRewindSnapshot: Equatable {
     static func text(of content: AnyCodable?) -> String? {
         switch content {
         case .string(let text)?:
-            let typed = MessageNormalizer.removingTurnContext(text)
+            let typed = MessageNormalizer.removingTurnContext(text, stored: true)
             return MessageNormalizer.trailingInlineImageMarkers(typed).count > 0 ? nil : typed
         case .array(let parts)? where !parts.isEmpty:
             var words: [String] = []
@@ -1417,6 +1428,18 @@ final class HermesClient: ObservableObject {
     /// says it's through; a smaller one goes out at once.
     static let largeFrameBytes = 256 * 1024
     private var isProbing = false
+    /// Set just before this client closes its own socket for a lost ping,
+    /// so the drop it causes is reported as the keepalive's, not as the
+    /// close the cancel itself leaves behind.
+    private var ownCloseCause: String?
+    /// Why the socket last dropped under this client, for the connection
+    /// timeline (Diagnostics & logs > Last connection): who ended it and how
+    /// long the gateway had been quiet. Host-free, like the timeline.
+    private(set) var lastDropDescription: String?
+    /// When this client's socket opened; a socket handed on at a profile
+    /// switch keeps its predecessor's time. Survives the drop, so the drop
+    /// can say how long the socket was open.
+    private(set) var socketOpenedAt: Date?
     private let keepaliveInterval: TimeInterval?
     private let backgroundKeepaliveInterval: TimeInterval?
     /// Off screen (audio keeps Conduit running): the longer quiet interval.
@@ -1438,6 +1461,10 @@ final class HermesClient: ObservableObject {
 
     // Callback for stream events (set by AppState)
     var onEvent: ((StreamEvent) -> Void)?
+    /// Each request's method, when it was sent and how it ended, once its
+    /// answer, timeout or cancellation is in. Observational: Last connection
+    /// lists the slow ones (AppState.noteRequestInTimeline).
+    var onRequestAnswered: ((_ method: String, _ sentAt: Date, _ error: Error?) -> Void)?
     /// Holds a reply's text while it could still be a silence marker, so
     /// `[SILENT]` never reaches `onEvent` (issue 2700).
     private var silenceMarkerFilter = SilenceMarkerStreamFilter()
@@ -1594,6 +1621,9 @@ final class HermesClient: ObservableObject {
         let socket = try await openSocket(with: request, generation: generation)
         isConnected = true
         hasDropped = false
+        lastDropDescription = nil
+        ownCloseCause = nil
+        socketOpenedAt = Date()
         logger.notice("WebSocket handshake completed")
 
         // Start listening for messages
@@ -1708,7 +1738,15 @@ final class HermesClient: ObservableObject {
         predecessor.silenceMarkerFilter.reset()
         isConnected = true
         hasDropped = false
+        lastDropDescription = nil
+        ownCloseCause = nil
+        // The same socket: it has been open since the predecessor opened it.
+        socketOpenedAt = predecessor.socketOpenedAt
         startKeepalive(for: socket)
+        // The gateway's last frame on this socket, not the switch: the
+        // keepalive's quiet time and a drop's "nothing heard for" go on
+        // from it. After startKeepalive, whose reset this replaces.
+        lastInboundAt = predecessor.lastInboundAt
         // A receive already waiting on the socket (URLSession's can't be
         // called off) brings its frame here, and this client reads on from
         // it; a second receive could take a frame out of turn.
@@ -1768,13 +1806,13 @@ final class HermesClient: ObservableObject {
     }
 
     /// The receive a predecessor still had waiting on `socket` failed.
-    private func receiveFailedHandedOn(on socket: any HermesWebSocket) {
+    private func receiveFailedHandedOn(on socket: any HermesWebSocket, error: Error) {
         guard self.socket === socket else {
-            socketSuccessor?.receiveFailedHandedOn(on: socket)
+            socketSuccessor?.receiveFailedHandedOn(on: socket, error: error)
             return
         }
         awaitsHandedOnFrame = false
-        receiveFailed(on: socket)
+        receiveFailed(on: socket, error: error)
     }
 
     /// The `/api/ws` upgrade for `ticket`: proxy headers first, then what
@@ -1934,6 +1972,7 @@ final class HermesClient: ObservableObject {
         }
         guard self.socket === socket, !closedIntentionally, requestsBeingWritten.isEmpty else { return }
         logger.error("Keepalive ping unanswered twice; closing the socket")
+        ownCloseCause = "keepalive pings unanswered"
         socket.cancel(with: .goingAway, reason: nil)
     }
 
@@ -2035,10 +2074,10 @@ final class HermesClient: ObservableObject {
                 // RPCs. didOpen/didClose/failSocketOpen guard the same way.
                 // A socket handed on fails for the client holding it.
                 guard self.socket === socket else {
-                    takeSocketSuccessor()?.receiveFailedHandedOn(on: socket)
+                    takeSocketSuccessor()?.receiveFailedHandedOn(on: socket, error: error)
                     break
                 }
-                receiveFailed(on: socket)
+                receiveFailed(on: socket, error: error)
                 break
             }
         }
@@ -2052,8 +2091,15 @@ final class HermesClient: ObservableObject {
         }
     }
 
-    private func receiveFailed(on socket: any HermesWebSocket) {
+    private func receiveFailed(on socket: any HermesWebSocket, error: Error) {
         guard self.socket === socket else { return }
+        lastDropDescription = Self.dropDescription(
+            ownCause: ownCloseCause,
+            closeCode: socket.closeCode,
+            error: error,
+            quietFor: Date().timeIntervalSince(lastInboundAt)
+        )
+        ownCloseCause = nil
         isConnected = false
         hasDropped = true
         stopKeepalive()
@@ -2068,6 +2114,31 @@ final class HermesClient: ObservableObject {
         if !closedIntentionally {
             onDisconnected?()
         }
+    }
+
+    /// Who ended a dropped socket, for the connection timeline: this
+    /// client's keepalive, the gateway's close and its code (1011 is the
+    /// dashboard's own ping going unanswered, 1001 the dashboard going
+    /// away), or the network's error. Then how long nothing had come from
+    /// the gateway: a long quiet points at the path, a short one at the
+    /// host. Never server text or hosts.
+    nonisolated static func dropDescription(
+        ownCause: String?,
+        closeCode: URLSessionWebSocketTask.CloseCode,
+        error: Error?,
+        quietFor: TimeInterval
+    ) -> String {
+        let cause: String
+        if let ownCause {
+            cause = ownCause
+        } else if closeCode != .invalid {
+            cause = "closed by the gateway, code \(closeCode.rawValue)"
+        } else if let error {
+            cause = "network: \(ConnectionTimeline.summary(of: error))"
+        } else {
+            cause = "receive ended"
+        }
+        return "\(cause); nothing heard for \(ConnectionTimeline.seconds(quietFor))"
     }
 
     /// Frames this size or larger are decoded off the main actor. Stream
@@ -2505,6 +2576,33 @@ final class HermesClient: ObservableObject {
 
         let sendWatch = AuthorityAnswerSend.watch
         let home = PendingRequestHome(self)
+        let sentAt = Date()
+        do {
+            let answer = try await answerToRequest(
+                id: id, method: method, body: body, timeout: timeout,
+                sessionID: scopedParams?["session_id"] as? String,
+                socket: socket, sendWatch: sendWatch, home: home
+            )
+            onRequestAnswered?(method, sentAt, nil)
+            return answer
+        } catch {
+            onRequestAnswered?(method, sentAt, error)
+            throw error
+        }
+    }
+
+    /// Writes one request's frame and waits for its answer, its timeout or
+    /// its cancellation.
+    private func answerToRequest(
+        id: Int,
+        method: String,
+        body: Data,
+        timeout: TimeInterval,
+        sessionID: String?,
+        socket: any HermesWebSocket,
+        sendWatch: SendWatch?,
+        home: PendingRequestHome
+    ) async throws -> AnyCodable {
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { continuation in
                 guard !Task.isCancelled else {
@@ -2528,7 +2626,7 @@ final class HermesClient: ObservableObject {
                     continuation: continuation,
                     timer: timer,
                     method: method,
-                    sessionID: scopedParams?["session_id"] as? String,
+                    sessionID: sessionID,
                     isCallRequest: CallRequestScope.isCallRequest,
                     home: home
                 )
@@ -3286,6 +3384,7 @@ final class HermesClient: ObservableObject {
             guard self.socket === socket, !closedIntentionally else { return false }
             if lastInboundAt > started { return true }
             logger.error("Liveness ping unanswered; closing the socket")
+            ownCloseCause = "liveness ping unanswered"
             socket.cancel(with: .goingAway, reason: nil)
             return false
         }
@@ -3386,8 +3485,9 @@ final class HermesClient: ObservableObject {
         ])
         if speaksSessionAuthority {
             // The authority's open questions come back in `prompts`, in the
-            // live event's shape: shown again like the live event.
-            // (`approval.pending` lists its approvals, by the same ids.)
+            // live event's shape: shown again like the live event. Its
+            // approvals ride the resume result (`promptApprovalPayloads`),
+            // drawn when the resume lands.
             let promptSession = object["session_id"]?.stringValue ?? sessionId
             for prompt in object["prompts"]?.arrayValue ?? [] {
                 guard let payload = prompt.objectValue, payload["kind"]?.stringValue == "clarify",
@@ -4242,7 +4342,8 @@ final class HermesClient: ObservableObject {
         answer: String,
         questionId: String? = nil,
         sessionId: String? = nil,
-        profile: String? = nil
+        profile: String? = nil,
+        requireReceipt: Bool = false
     ) async throws -> ClarifyResponseOutcome {
         // A prompt the authority asked is answered there, even if a resume
         // also listed its id among `open_requests`.
@@ -4250,7 +4351,8 @@ final class HermesClient: ObservableObject {
             return try await respondToClarifyServerRequest(
                 requestId: requestId,
                 answer: answer,
-                questionId: questionId
+                questionId: questionId,
+                requireReceipt: requireReceipt
             )
         }
         var authorityPrompt = authorityPrompts[requestId]
@@ -4346,13 +4448,15 @@ final class HermesClient: ObservableObject {
             // Sent before the ready was read, to the authority, which refuses
             // this shape before anything runs: answer it in its own.
             return try await respondToClarification(
-                requestId: requestId, answer: answer, questionId: questionId, sessionId: sessionId, profile: profile
+                requestId: requestId, answer: answer, questionId: questionId, sessionId: sessionId, profile: profile,
+                requireReceipt: requireReceipt
             )
         }
         let status = result.objectValue?["status"]?.stringValue?.lowercased()
         if status == "expired" {
             return .expired
         }
+        if requireReceipt, status != "ok" && status != "resolved" { return .ended }
         // Presence matters: `remaining` omitted and `remaining: []` are
         // different protocol states.
         let remaining: [String]? = result.objectValue?["remaining"]?.arrayValue.map {
@@ -4371,9 +4475,11 @@ final class HermesClient: ObservableObject {
     private func respondToClarifyServerRequest(
         requestId: String,
         answer: String,
-        questionId: String?
+        questionId: String?,
+        requireReceipt: Bool = false
     ) async throws -> ClarifyResponseOutcome {
         guard let questionId, !questionId.isEmpty else {
+            guard !requireReceipt else { return .ended }
             try await sendServerRequestResult(id: requestId, result: ["answer": answer])
             clarifySessions.removeValue(forKey: requestId)
             return .accepted(remaining: nil)
@@ -4388,6 +4494,7 @@ final class HermesClient: ObservableObject {
             clarifySessions.removeValue(forKey: requestId)
             return .expired
         }
+        if requireReceipt, status != "ok" { return .ended }
         let remaining: [String]? = result.objectValue?["remaining"]?.arrayValue.map {
             $0.compactMap(\.stringValue)
         }
@@ -5039,6 +5146,32 @@ final class HermesClient: ObservableObject {
         ])
     }
 
+    /// Hermes' profile-wide approval mode (`approvals.mode`: manual, smart
+    /// or off), written for the profile the chat runs under. Returns the
+    /// mode Hermes says is in force, when it names one.
+    func setApprovalMode(_ sessionId: String, mode: String) async throws -> String? {
+        // Saved in the profile config, so it queues with the other saves: a
+        // save between its read and its write would put the old mode back.
+        let result = try await ProfileConfigWriteQueue.runThrowing { [self] in
+            try await rpc("config.set", params: [
+                "key": "approvals.mode",
+                "session_id": sessionId,
+                "value": mode
+            ])
+        }
+        return result.objectValue?["value"]?.stringValue?.lowercased()
+    }
+
+    /// The approval mode in force for the chat's profile (`config.get
+    /// approvals.mode`), for a write whose answer was lost.
+    func approvalMode(_ sessionId: String) async throws -> String? {
+        let result = try await rpc("config.get", params: [
+            "key": "approvals.mode",
+            "session_id": sessionId
+        ])
+        return result.objectValue?["value"]?.stringValue?.lowercased()
+    }
+
     func contextBreakdown(_ sessionId: String) async throws -> ContextBreakdown {
         let result = try await rpc("session.context_breakdown", params: [
             "session_id": sessionId
@@ -5068,11 +5201,18 @@ final class HermesClient: ObservableObject {
     /// `confirm` it may only ask (`confirm_required`, with what to send).
     /// `always` (`hermes dashboard` only; the gateway's listener refuses
     /// the key) also turns off approvals.mcp_reload_confirm.
+    /// `hermes dashboard`'s contract for `reload.mcp` has no `profile`
+    /// (Hermes 0.23.5 refuses it, "profile: Extra inputs are not
+    /// permitted", desktop issue 987) and its reload reaches every
+    /// profile's chats anyway, so there it goes unscoped; the listener
+    /// takes the session's profile.
     func reloadMCP(sessionId: String, confirm: Bool, always: Bool) async throws -> MCPReloadOutcome {
         var params: [String: Any] = ["session_id": sessionId]
         if confirm { params["confirm"] = true }
         if always, !speaksSessionAuthority { params["always"] = true }
-        let result = try await rpc("reload.mcp", params: params, timeout: Self.mcpReloadTimeout)
+        let result = try await rpc(
+            "reload.mcp", params: params, timeout: Self.mcpReloadTimeout, scoped: speaksSessionAuthority
+        )
         return MCPReloadOutcome(from: result)
     }
 
@@ -5293,7 +5433,7 @@ final class HermesClient: ObservableObject {
     /// `tui_gateway/methods_session.py`). Its compact resume
     /// (`omit_messages`) counts only the newest segment and still opens the
     /// chat (issue 2025).
-    static func isResumeTooLongError(_ error: RpcError) -> Bool {
+    nonisolated static func isResumeTooLongError(_ error: RpcError) -> Bool {
         error.code == 4130
     }
 
@@ -5822,15 +5962,28 @@ struct MCPReloadOutcome: Equatable {
     var needsConfirmation: Bool
     /// Hermes' own words, when it sent some.
     var message: String?
+    /// The listener held back this chat's change while a turn runs or
+    /// waits (`session: busy`); the chat takes it once the turn ends.
+    var deferredForChat = false
+    /// Configured servers that didn't connect beside what did apply
+    /// (`unavailable`), so a partial reload can name them (issue 3695).
+    var unavailable: [String] = []
 
-    init(needsConfirmation: Bool, message: String?) {
+    init(needsConfirmation: Bool, message: String?, deferredForChat: Bool = false, unavailable: [String] = []) {
         self.needsConfirmation = needsConfirmation
         self.message = message
+        self.deferredForChat = deferredForChat
+        self.unavailable = unavailable
     }
 
     init(from codable: AnyCodable) {
         let object = codable.objectValue ?? [:]
         needsConfirmation = object["status"]?.stringValue == "confirm_required"
+        deferredForChat = object["session"]?.stringValue == "busy"
+        unavailable = (object["unavailable"]?.arrayValue ?? []).compactMap { name in
+            let trimmed = name.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
         let text = object["message"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         message = (text?.isEmpty ?? true) ? nil : text
     }
@@ -6148,7 +6301,7 @@ enum MessageNormalizer {
                 storedSessionId: storedSessionId,
                 alternateIds: Array(altIds),
                 title: obj["title"]?.stringValue
-                    ?? obj["preview"]?.stringValue.map(removingTurnContext)
+                    ?? obj["preview"]?.stringValue.map { removingTurnContext($0, stored: true) }
                     ?? AppLocalization.string("Untitled conversation"),
                 model: obj["model"]?.stringValue ?? "Hermes",
                 updatedLabel: sessionUpdatedLabel(in: obj),
@@ -6177,7 +6330,7 @@ enum MessageNormalizer {
               !title.isEmpty,
               // A chat opening with a picture: its preview is that prompt,
               // with the context Hermes stored after the picture.
-              let preview = obj["preview"]?.stringValue.map(removingTurnContext)?
+              let preview = obj["preview"]?.stringValue.map { removingTurnContext($0, stored: true) }?
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines),
               !preview.isEmpty,
@@ -6514,7 +6667,7 @@ enum MessageNormalizer {
             }
             let rowId = durableRowId(in: obj)
             let userContent: (content: String, rawContent: String?, attachments: [Attachment]?) = role == .user
-                ? splitUserAttachmentReferences(rawContent, messageId: id, rowId: rowId, imageScope: imageScope)
+                ? splitUserAttachmentReferences(rawContent, messageId: id, rowId: rowId, imageScope: imageScope, stored: true)
                 : (content: rawContent, rawContent: nil, attachments: nil)
             let content: String
             if let displayKind, !isToolResult {
@@ -7264,6 +7417,15 @@ enum MessageNormalizer {
         splitUserAttachmentReferences(source, messageId: "").content
     }
 
+    /// The same prompt as a stored history row's `content` shows it, where a
+    /// typed `[image]` line is a picture's stand-in, the text after the last
+    /// one is cut (`removingTurnContext(stored:)`, #3781) and trailing
+    /// stand-ins go to attachments on a row with a durable id. A row
+    /// without one keeps them as text (`durable: false`).
+    static func storedUserText(_ source: String, durable: Bool = true) -> String {
+        splitUserAttachmentReferences(source, messageId: "", rowId: durable ? 0 : nil, stored: true).content
+    }
+
     /// A persisted user prompt as its bubble shows it: images (`@image:`
     /// tokens) and staged files (leading `@file:` lines, how Conduit and
     /// Desktop send them) become attachments, and the context Hermes
@@ -7273,9 +7435,10 @@ enum MessageNormalizer {
         _ source: String,
         messageId: String,
         rowId: Int? = nil,
-        imageScope: TranscriptImageScope? = nil
+        imageScope: TranscriptImageScope? = nil,
+        stored: Bool = false
     ) -> (content: String, rawContent: String?, attachments: [Attachment]?) {
-        let typed = removingTurnContext(source)
+        let typed = removingTurnContext(source, stored: stored)
         let images = splitUserImageReferences(
             typed,
             messageId: messageId,
@@ -7320,6 +7483,22 @@ enum MessageNormalizer {
         return storedPictureLine.firstMatch(in: line, range: NSRange(line.startIndex..<line.endIndex, in: line)) != nil
     }
 
+    /// A history row read with `inline_images=false` has `[image]` for each
+    /// picture instead (`tui_gateway/session_history.py`), and joins the
+    /// part after a picture straight onto it, with no line break.
+    /// Punctuation right after it reads as the person's own words
+    /// (`[image]: a diagram`, `[image]'s`, `[image](…)`, `[image]—`,
+    /// `[image]-`, `[image]…`, `[image]“…”`), so that stays joined (issue 3783). A bracket doesn't:
+    /// a plugin's note (`[Conduit: …]`) is what Hermes glues on.
+    private static let gluedPicture = try? NSRegularExpression(
+        pattern: #"^([ \t]*\[image\])(?=[^\s:;,.!?()…'’‘"”“—–-])"#,
+        options: [.anchorsMatchLines]
+    )
+
+    private static func isPictureLine(_ line: String, stored: Bool) -> Bool {
+        isStoredPictureLine(line) || (stored && line == inlineImageMarker)
+    }
+
     /// A prompt without the context Hermes added for the model on that turn:
     /// recalled memory (`<memory-context>`) and plugins' `pre_llm_call`
     /// notes. On a turn with a picture Hermes adds them as one more text
@@ -7327,17 +7506,14 @@ enum MessageNormalizer {
     /// flattened to the text after the pictures' `[screenshot]` lines. The
     /// bubble shows only what the user wrote, as a text turn's does (its
     /// context rides in `api_content`, never in `content`).
-    static func removingTurnContext(_ text: String) -> String {
-        guard text.contains("[screenshot") || text.range(of: "memory-context", options: .caseInsensitive) != nil else {
+    static func removingTurnContext(_ text: String, stored: Bool = false) -> String {
+        guard text.contains("[screenshot") || (stored && text.contains(inlineImageMarker))
+                || text.range(of: "memory-context", options: .caseInsensitive) != nil else {
             return text
         }
         var visible = text
-        var lines = visible.components(separatedBy: "\n")
-        if let lastPicture = lines.lastIndex(where: { isStoredPictureLine($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
-           lastPicture < lines.count - 1 {
-            lines.removeSubrange((lastPicture + 1)...)
-            visible = lines.joined(separator: "\n")
-        }
+        // The memory fence goes first, so a marker quoted inside it can't
+        // move the cut and leave a plugin note showing.
         if let memoryContextFence {
             visible = memoryContextFence.stringByReplacingMatches(
                 in: visible,
@@ -7345,6 +7521,19 @@ enum MessageNormalizer {
                 withTemplate: ""
             )
         }
+        if stored, let gluedPicture {
+            visible = gluedPicture.stringByReplacingMatches(
+                in: visible,
+                range: NSRange(visible.startIndex..<visible.endIndex, in: visible),
+                withTemplate: "$1\n"
+            )
+        }
+        var lines = visible.components(separatedBy: "\n")
+        if let lastPicture = lines.lastIndex(where: { isPictureLine($0.trimmingCharacters(in: .whitespacesAndNewlines), stored: stored) }),
+           lastPicture < lines.count - 1 {
+            lines.removeSubrange((lastPicture + 1)...)
+        }
+        visible = lines.joined(separator: "\n")
         return visible == text ? text : visible.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

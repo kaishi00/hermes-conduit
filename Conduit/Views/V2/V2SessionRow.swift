@@ -216,7 +216,7 @@ struct V2SessionRow: View {
                                 size: 18,
                                 dashboardID: profileBadge.dashboardID
                             )
-                            .overlay { Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: 1) }
+                            .overlay { BotFaceShape().strokeBorder(Color.black.opacity(0.35), lineWidth: 1) }
                             // Another combined dashboard's profile: its
                             // dashboard's mark on the picture's corner.
                             .overlay(alignment: .bottomTrailing) {
@@ -488,10 +488,12 @@ extension View {
 }
 
 extension AppState {
-    /// The second line of a session row: the listing's preview, else what
-    /// the old row showed there (a saved call's engine, the call a job came
+    /// The second line of a session row: the chat's newest message (issue
+    /// 3717), else the listing's preview (its first prompt), else what the
+    /// old row showed there (a saved call's engine, the call a job came
     /// from), else the model.
     func v2RowPreview(for session: SessionSummary) -> String {
+        if let latest = latestPreviewLine(for: session) { return latest }
         if let preview = session.preview {
             let plain = PreviewText.plain(preview)
             if !plain.isEmpty { return plain }

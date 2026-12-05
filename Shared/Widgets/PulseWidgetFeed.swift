@@ -131,17 +131,21 @@ enum PulseWidgetFeed {
         return PulseWidgetSnapshot(
             dashboardID: access.dashboardID, appLanguage: appLanguage, cards: rows, openCount: cards.count,
             nextLookAt: nil,
-            quietUntil: quiet ? number(feed["quiet_ends_at"]).map(Date.init(timeIntervalSince1970:)) ?? .distantFuture : nil
+            quietUntil: quiet ? number(feed["quiet_ends_at"]).map(Date.init(timeIntervalSince1970:)) ?? .distantFuture : nil,
+            trouble: feed["trouble"] as? String
         )
     }
 
     /// Open follow-ups and report items, as the screen lists them: not done,
     /// put off or a suggestion, and not held for the morning brief; whole
-    /// reports and briefs are Hermes' own replies.
+    /// reports and briefs are Hermes' own replies. One in progress after a Do
+    /// it (PulseCard.isInProgress) is being handled, so the widget leaves it
+    /// to the screen (notifier issue 1234).
     static func isListed(_ card: [String: Any]) -> Bool {
         let kind = card["kind"] as? String ?? ""
         guard kind == "followup" || kind == "noticed" else { return false }
         guard number(card["done_at"]) == nil, number(card["dismissed_at"]) == nil else { return false }
+        if let acted = number(card["acted_at"]), acted >= number(card["created_at"]) ?? 0 { return false }
         let held = card["level"] as? String == "brief" && number(card["briefed_at"]) == nil
         return !held
     }
@@ -156,6 +160,10 @@ enum PulseWidgetFeed {
     /// for the user to change first, which a widget can't).
     static func offersDoIt(_ card: [String: Any], access: PulseWidgetAccess) -> Bool {
         guard !asks(card) else { return false }
+        // A calendar entry's card with no named step is a reminder (notifier 0.226.0). Read only from a look
+        // the app reads too (one with a shape, as PulseLook), so the screen and the widget agree on every card.
+        let look = card["look"] as? [String: Any]
+        guard !(look?["shape"] is String && look?["reminder"] as? Bool == true) else { return false }
         let kind = card["kind"] as? String ?? ""
         let hasReminder = !((card["news"] as? String ?? "").isEmpty && (card["title"] as? String ?? "").isEmpty)
         let actionable = (kind == "followup" || kind == "noticed" && int(card["item_id"]) != nil)

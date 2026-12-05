@@ -9,6 +9,8 @@ enum ConduitWidgetKind {
     static let pulse = "com.milim.relay.widgets.pulse"
     /// The plan limits Hermes reports, and when they reset (issue 2796).
     static let usage = "com.milim.relay.widgets.usage"
+    /// Every bot with its face, a tap from its Bot Chat (issue 3666).
+    static let bots = "com.milim.relay.widgets.bots"
     /// The New Chat control (issue 2860).
     static let newChatControl = "com.milim.relay.widgets.newchat.control"
 }
@@ -115,13 +117,21 @@ struct WidgetWorkspaceSnapshot: Codable, Hashable {
         self.recency = recency
     }
 
+    /// The most Bot Chats kept past the twenty choices.
+    static let maxBotChoices = 40
+
     private static func boundedChoices(_ choices: [WidgetConversationChoice], lastConversation: WidgetConversationReference?) -> [WidgetConversationChoice] {
         let prioritized = choices.sorted(by: preferred)
         var seen = Set<WidgetConversationReference>()
         let unique = prioritized.filter { seen.insert($0.reference).inserted }
         let last = unique.first { $0.reference == lastConversation }
         let rest = unique.filter { $0.reference != lastConversation }.sorted(by: preferred)
-        return Array(([last].compactMap { $0 } + rest).prefix(20))
+        let kept = Array(([last].compactMap { $0 } + rest).prefix(20))
+        // Every Bot Chat stays, after the twenty, so the Bots widget lists
+        // each bot however many chats are newer (issue 3666).
+        let keptRefs = Set(kept.map(\.reference))
+        let bots = rest.filter { $0.reference.kind == .bot && !keptRefs.contains($0.reference) }
+        return kept + bots.prefix(maxBotChoices)
     }
 
     private static func preferred(_ lhs: WidgetConversationChoice, _ rhs: WidgetConversationChoice) -> Bool {

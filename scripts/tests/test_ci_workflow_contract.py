@@ -6,9 +6,11 @@ again (e.g. passing observation files positionally when the script requires
 
 CI v5 shape (docs/CI.md): GitHub-hosted CI is the merge gate, and it is light.
 A PR or a push runs the cheap Linux validation and ONE macOS `smoke` job
-that compiles the full app (incrementally from main's latest build) and every
-test target once, then runs the pinned unit smoke tests and the pinned UI
-smoke tests (scripts/smoke-suite.json) on that build and simulator.
+that compiles the full app (incrementally from main's latest build) and the
+selected test files, with no simulator and no tests. The scheduled run on main
+(every 3 hours, or dispatched) boots the simulator and runs the pinned unit
+and UI smoke tests (scripts/smoke-suite.json) plus every merge's changed
+classes since the last scheduled run that passed.
 nightly.yml runs every other unit class in balanced shards
 (scripts/hosted-suite.json), the timing families with repeats and the complete
 UI suite. There is NO lane matrix, NO timing-history job and NO native flake
@@ -180,16 +182,25 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_a_clean_build_gets_the_longer_budget(self):
         """The first Xcode 27 build had no cache and outran 1200 s (#2319):
-        a build that restored no cache gets 1800 s. Every nightly build
-        always does: the unit shards' and timing repeats' restored cache is a
-        day behind and still outran 1200 s on Xcode 27 (2026-11-13), and a UI
-        shard builds clean on a night with no smoke build from its Xcode. A cached Smoke build gets 1500 s:
-        a near-full rebuild from main's cache outran 1200 s (#2830)."""
+        a build that restored no cache gets 1800 s. A UI shard always does:
+        it builds clean on a night with no smoke build from its Xcode. The
+        unit shards and timing repeats get 1800 s from a restored slim cache
+        (a day behind, it still outran 1200 s on Xcode 27, 2026-11-13) and
+        2700 s without one, the usual case: that cache was gone by the next
+        night from 11-25 to 12-01, and three of four clean app-only builds
+        outran 1800 s on 12-01. Their jobs get 90 minutes to fit it. A cached
+        Smoke build gets 1500 s: a near-full rebuild from main's cache outran
+        1200 s (#2830)."""
         expr = ("BUILD_TIMEOUT_SECS: ${{ (steps.cache.outputs.cache-matched-key"
                 " || steps.cache-legacy.outputs.cache-matched-key) && '1500' || '1800' }}")
         self.assertIn(expr, self._job_text("smoke"))
-        for job in ("unit", "timing", "ui"):
-            self.assertIn('BUILD_TIMEOUT_SECS: "1800"', _job_text(NIGHTLY, job), job)
+        self.assertIn('BUILD_TIMEOUT_SECS: "1800"', _job_text(NIGHTLY, "ui"))
+        slim = ("BUILD_TIMEOUT_SECS: ${{ steps.cache.outputs.cache-matched-key"
+                " && '1800' || '2700' }}")
+        for job in ("unit", "timing"):
+            text = _job_text(NIGHTLY, job)
+            self.assertIn(slim, text, job)
+            self.assertIn("timeout-minutes: 90", text, job)
 
     def test_a_push_saves_its_build_before_the_tests(self):
         """A push's UI smoke runs minutes after its build; PRs opened then
@@ -447,9 +458,12 @@ class WorkflowContractTests(unittest.TestCase):
         text = self._workflow_text()
         same_repo = ("github.event_name == 'pull_request' && "
                      "github.event.pull_request.head.repo.full_name == github.repository")
+        tests_run = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
         self.assertIn(
-            f"group: ci-${{{{ github.workflow }}}}-${{{{ ({same_repo}) && format('run-{{0}}', github.run_id)"
-            " || github.event.pull_request.number || github.ref }}", text)
+            f"group: ci-${{{{ github.workflow }}}}-${{{{ ({tests_run}) && format('tests-{{0}}', github.ref)"
+            f" || ({same_repo}) && format('run-{{0}}', github.run_id)"
+            " || github.event.pull_request.number || github.ref }}", text,
+            "a scheduled test run has a group of its own, never cancelling a waiting push")
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text,
                       "a fork PR cancels its older run; a push's run under way finishes")
         plan = self._job_text("plan")
@@ -613,6 +627,158 @@ class WorkflowContractTests(unittest.TestCase):
                 break
             body.append(line)
         return textwrap.dedent("\n".join(body))
+
+    def _step_script(self, name):
+        step = _step_text(self._job_text("plan"), name)
+        lines = step.splitlines()
+        run = next(i for i, l in enumerate(lines) if l.strip() == "run: |")
+        indent = len(lines[run]) - len(lines[run].lstrip())
+        body = []
+        for line in lines[run + 1:]:
+            if line.strip() and len(line) - len(line.lstrip()) <= indent:
+                break
+            body.append(line)
+        return textwrap.dedent("\n".join(body))
+
+    def test_test_since_reads_back_to_the_last_passing_scheduled_run(self):
+        """A scheduled run tests every merge since the newest scheduled or
+        dispatched run that passed (asked per event, a failed one never the
+        baseline), skips when nothing merged since, and without such a run
+        reads the last 3 hours; a PR or push reads HEAD^1 and tests nothing
+        (Eric, 2026-12-05)."""
+        for tool in ("git", "jq"):
+            if not shutil.which(tool):
+                self.skipTest(tool + " not installed")
+        script = self._step_script("Test since")
+
+        def run(event, runs, scheduled=None):
+            """runs: event -> list of (Smoke's conclusion, created_at, sha key)."""
+            if scheduled is None:
+                scheduled = event == "schedule"
+            with tempfile.TemporaryDirectory() as tmp:
+                def git(*args):
+                    return subprocess.run(["git", "-C", tmp, *args], check=True,
+                                          capture_output=True, text=True).stdout.strip()
+                git("init", "-q")
+                shas = {}
+                for name in ("old", "mid", "head"):
+                    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                        "--allow-empty", "-m", name)
+                    shas[name] = git("rev-parse", "HEAD")
+                bindir = os.path.join(tmp, ".bin")
+                os.makedirs(bindir)
+                run_id = 0
+                for ev, items in runs.items():
+                    listed = []
+                    for c, t, k in items:
+                        run_id += 1
+                        # A run's own conclusion is success whether Smoke
+                        # passed or was skipped: only the job tells them apart.
+                        listed.append({"id": run_id, "conclusion": "failure" if c == "failure" else "success",
+                                       "created_at": t, "head_sha": shas.get(k, k)})
+                        # "timeout": a Smoke stopped at its timeout-minutes,
+                        # which GitHub reports as cancelled with an annotation.
+                        # "unreadable": a timeout whose annotations can't be read.
+                        smoke = {"name": "Smoke", "id": 100 + run_id,
+                                 "conclusion": "cancelled" if c in ("timeout", "unreadable") else c,
+                                 "runner_id": 7 if c in ("timeout", "unreadable", "cancelled") else None}
+                        if c == "unreadable":
+                            open(os.path.join(tmp, f".notes-fail-{100 + run_id}"), "w").close()
+                        with open(os.path.join(tmp, f".jobs-{run_id}.json"), "w") as f:
+                            json.dump({"jobs": [{"name": "Plan", "conclusion": "success"}, smoke]}, f)
+                        with open(os.path.join(tmp, f".notes-{100 + run_id}.json"), "w") as f:
+                            json.dump([{"message": "The job running on runner X has exceeded the maximum "
+                                                   "execution time of 75 minutes." if c == "timeout"
+                                        else "The operation was canceled."}], f)
+                    with open(os.path.join(tmp, f".runs-{ev}.json"), "w") as f:
+                        json.dump({"workflow_runs": listed}, f)
+                with open(os.path.join(bindir, "gh"), "w") as f:
+                    f.write(textwrap.dedent(f"""\
+                        #!/usr/bin/env bash
+                        ev=''; q=''; path=''
+                        while [ $# -gt 0 ]; do
+                          case "$1" in
+                            -f) case "$2" in event=*) ev=${{2#event=}};; esac; shift;;
+                            --jq) q=$2; shift;;
+                            -X) shift;;
+                            repos/*) path=$1;;
+                          esac
+                          shift
+                        done
+                        case "$path" in
+                          */actions/runs/*/jobs*) id=${{path#*/actions/runs/}}; id=${{id%%/*}}
+                            file={tmp}/.jobs-$id.json;;
+                          */check-runs/*/annotations) id=${{path#*/check-runs/}}; id=${{id%%/*}}
+                            [ -f {tmp}/.notes-fail-$id ] && exit 1
+                            file={tmp}/.notes-$id.json;;
+                          *) file={tmp}/.runs-$ev.json;;
+                        esac
+                        [ -f "$file" ] || file=/dev/null
+                        [ -s "$file" ] && jq -r "$q" "$file"
+                        exit 0
+                        """))
+                os.chmod(os.path.join(bindir, "gh"), 0o755)
+                out = os.path.join(tmp, ".out")
+                env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"],
+                           EVENT=event, GH_TOKEN="x", REF_NAME="main",
+                           SCHEDULED="true" if scheduled else "false",
+                           GITHUB_REPOSITORY="o/r", GITHUB_OUTPUT=out,
+                           GITHUB_STEP_SUMMARY=os.path.join(tmp, ".summary"))
+                proc = subprocess.run(["bash", "-c", script], cwd=tmp, env=env,
+                                      capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                with open(out) as f:
+                    got = dict(line.split("=", 1) for line in f.read().splitlines())
+                got["_stdout"] = proc.stdout
+                return got, shas
+
+        got, _ = run("pull_request", {})
+        self.assertEqual((got["tests"], got["since"], got["fresh"]), ("false", "HEAD^1", "true"))
+        # The newer of the two events' runs whose Smoke passed; a newer failed
+        # one starts no range.
+        got, shas = run("schedule", {
+            "schedule": [("failure", "2026-12-05T09:00:00Z", "mid"), ("success", "2026-12-05T03:00:00Z", "old")],
+            "workflow_dispatch": [("success", "2026-12-05T01:00:00Z", "mid")]})
+        self.assertEqual((got["tests"], got["since"], got["fresh"]), ("true", shas["old"], "true"))
+        # Nothing merged since the last passing scheduled run: skip.
+        got, _ = run("schedule", {"schedule": [("success", "2026-12-05T03:00:00Z", "head")]})
+        self.assertEqual(got["fresh"], "false")
+        # A dispatched run on an unchanged head still tests, unless the host
+        # timer dispatched it (`scheduled: true`).
+        got, _ = run("workflow_dispatch", {"schedule": [("success", "2026-12-05T03:00:00Z", "head")]})
+        self.assertEqual(got["fresh"], "true")
+        got, _ = run("workflow_dispatch", {"schedule": [("success", "2026-12-05T03:00:00Z", "head")]},
+                     scheduled=True)
+        self.assertEqual(got["fresh"], "false")
+        # A red head already tested isn't run again until something merges;
+        # a cancelled run doesn't count as tested.
+        got, _ = run("schedule", {"workflow_dispatch": [("failure", "2026-12-05T06:00:00Z", "head"),
+                                                        ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual(got["fresh"], "false")
+        got, shas = run("schedule", {"schedule": [("cancelled", "2026-12-05T06:00:00Z", "head"),
+                                                  ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual((got["fresh"], got["since"]), ("true", shas["old"]))
+        # ...but a Smoke stopped at its timeout (reported as cancelled) did test it.
+        got, _ = run("schedule", {"schedule": [("timeout", "2026-12-05T06:00:00Z", "head"),
+                                               ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual(got["fresh"], "false")
+        # A cancelled Smoke whose annotations can't be read counts as untested,
+        # with a warning.
+        got, shas = run("schedule", {"schedule": [("unreadable", "2026-12-05T06:00:00Z", "head"),
+                                                  ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual((got["fresh"], got["since"]), ("true", shas["old"]))
+        self.assertIn("Couldn't read the annotations", got["_stdout"])
+        # A run that skipped Smoke (it passes) is neither tested nor a range start.
+        got, shas = run("schedule", {"schedule": [("skipped", "2026-12-05T06:00:00Z", "head"),
+                                                  ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual((got["fresh"], got["since"]), ("true", shas["old"]))
+        # A failed run whose Smoke never ran (a plan failure) isn't tested.
+        got, shas = run("schedule", {"schedule": [(None, "2026-12-05T06:00:00Z", "head"),
+                                                  ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual(got["fresh"], "true")
+        # No passing run in reach: the last 3 hours (all three commits are newer: HEAD^1).
+        got, _ = run("schedule", {})
+        self.assertEqual((got["tests"], got["since"], got["fresh"]), ("true", "HEAD^1", "true"))
 
     def test_a_one_commit_push_of_docs_skips_smoke(self):
         """A push runs the step against the branch's tip before it: one commit
@@ -795,21 +961,23 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertLess(unit, ui)
 
     def test_a_unit_smoke_failure_does_not_skip_the_ui_step(self):
-        """Both verdicts are visible on every push run: the UI step runs after
+        """Both verdicts are visible on every test run: the UI step runs after
         a failed unit step (any failed step still fails the job), and only a
-        failed build or a cancelled run skips it. A PR runs no UI smoke
-        (Eric, 2026-11-02): main's run after the merge and the nightly do."""
+        failed build or a cancelled run skips it. A PR or a push runs no
+        smoke tests (Eric, 2026-11-02, 2026-12-05): the scheduled run on main
+        and the nightly do."""
+        gate = "if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.plan.outputs.tests == 'true' }}"
         ui = _step_text(self._job_text("smoke"), "Run the curated UI smoke suite")
-        self.assertIn("if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' }}", ui)
+        self.assertIn(gate, ui)
         remove = _step_text(self._job_text("smoke"), "Remove the app before UI smoke")
-        self.assertIn("if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' }}", remove)
+        self.assertIn(gate, remove)
         unit = _step_text(self._job_text("smoke"), "Run the curated unit smoke classes")
-        self.assertNotIn("if:", unit, "the unit step runs only after a good build")
+        self.assertEqual(unit.count("if:"), 1, "the unit step runs only after a good build")
+        self.assertIn("if: needs.plan.outputs.tests == 'true'", unit)
         # A failed step fails the job; only the cache saves may fail quietly
         # (an Actions cache outage is no verdict on the change).
         job = self._job_text("smoke")
-        saves = (_step_text(job, "Save the build cache")
-                 + _step_text(job, "Save the unfinished build"))
+        saves = _step_text(job, "Save the build cache")
         self.assertEqual(job.count("continue-on-error"), saves.count("continue-on-error"),
                          "a failed step must fail the job")
 
@@ -836,6 +1004,24 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("::error title=unit smoke failures::", unit,
                       "the failing cases must reach an annotation")
 
+    def test_a_pr_smoke_builds_only_its_selected_tests(self):
+        """A PR's Smoke builds the ConduitTests files its selected classes need
+        (smoke-test-sources.py): every test file recompiled on about three in
+        four PR runs (2026-12-02). Pushes build every test, and a PR whose
+        selection misses a helper builds every test from project.yml."""
+        smoke = self._job_text("smoke")
+        self.assertIn('if [ "$EVENT" = "pull_request" ] && [ -n "$UNIT_CLASSES" ]; then', smoke)
+        self.assertIn("UNIT_CLASSES: ${{ needs.plan.outputs.unit-csv }}", smoke)
+        self.assertIn('python3 scripts/smoke-test-sources.py --why --classes "$UNIT_CLASSES" '
+                      '--overlay ci-smoke-project.yml', smoke)
+        self.assertIn('echo "SMOKE_FULL_TESTS_SPEC=project.yml" >> "$GITHUB_ENV"', smoke)
+        self.assertLess(smoke.index("smoke-test-sources.py"), smoke.index("bash scripts/ci-hosted-build.sh"))
+        # The overlay includes project.yml relative to itself.
+        self.assertNotIn("/ci-smoke-project.yml", smoke)
+        self.assertIn("ci-smoke-project.yml", _read(os.path.join(REPO_ROOT, ".gitignore")))
+        build = _read(os.path.join(REPO_ROOT, "scripts", "ci-build-for-testing.sh"))
+        self.assertIn('xcodegen generate --spec "$SMOKE_FULL_TESTS_SPEC"', build)
+
     def test_smoke_job_builds_the_full_app(self):
         """Smoke builds the full app on every PR and push, so a PR starts from
         the build main's latest merge saved and recompiles only its change.
@@ -843,7 +1029,8 @@ class WorkflowContractTests(unittest.TestCase):
         so a PR recompiled the whole day's main: 682 s against 537 s to
         a finished build, medians of 2026-10-22..29."""
         smoke = self._job_text("smoke")
-        self.assertIn("xcodegen generate --spec project.yml", smoke)
+        self.assertIn("spec=project.yml\n", smoke)
+        self.assertIn('xcodegen generate --spec "$spec"', smoke)
         self.assertNotIn("project-tests.yml\n", smoke)
         self.assertNotIn("ui-spec", self._workflow_text())
         self.assertIn("kind=full\n", smoke)
@@ -883,9 +1070,8 @@ class WorkflowContractTests(unittest.TestCase):
         with the same path list (a different list is a different cache)."""
         text = self._job_text("smoke")
         _assert_cache_round_trip(self, text, "continue-on-error: true", "smoke", keys_script=True)
-        # Both restores, the finished build's save and the unfinished one's,
-        # with one path list.
-        self.assertEqual(4, text.count(CACHE_PATH))
+        # Both restores and the save, with one path list.
+        self.assertEqual(3, text.count(CACHE_PATH))
         self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", text)
         # The old-layout restore runs only after the new keys matched nothing.
         legacy = _step_text(text, "Restore an older build cache")
@@ -901,26 +1087,27 @@ class WorkflowContractTests(unittest.TestCase):
                       "-skipPackageUpdates only when the restored cache holds the checkout")
         self.assertIn('${package_flag:+"$package_flag"}', build)
 
-    def test_an_unfinished_build_is_saved_for_the_rerun(self):
-        """A build its budget stopped with no source error leaves a marker,
-        and only then does smoke save its DerivedData, under the run's key
-        plus -unfinished-<attempt>, so a rerun goes on from it (#3545's three
-        attempts each stopped at the same place, 2026-11-29)."""
+    def test_a_stopped_build_is_never_saved_for_another_run(self):
+        """A killed build's DerivedData loses the Swift driver's fingerprints:
+        a run that restored one (#3565's `-unfinished-` save) recompiled 881-895
+        app files on 19 of 26 such runs, and as main's newest entry it beat
+        main's last finished build (2026-12-05)."""
         smoke = self._job_text("smoke")
-        step = _step_text(smoke, "Save the unfinished build")
-        self.assertIn("failure()", step)
-        self.assertIn("steps.build.outcome == 'failure'", step)
-        self.assertIn("hashFiles('ci-lane/build/budget-stopped') != ''", step)
-        self.assertIn("continue-on-error: true", step)
-        self.assertIn("key: ${{ steps.cache-key.outputs.key }}-unfinished-${{ github.run_attempt }}", step)
-        self.assertLess(smoke.index("name: Save the build cache"), smoke.index("name: Save the unfinished build"))
+        self.assertNotIn("unfinished", smoke)
+        self.assertEqual(1, smoke.count("uses: actions/cache/save@"))
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
-        marker = build[build.index('rm -f "$LOG_DIR/budget-stopped"'):]
-        self.assertIn('if [ "$status" -eq 124 ]', marker.split("\nfi\n")[0])
+        self.assertNotIn('> "$LOG_DIR/budget-stopped"', build)
+
+    def test_a_skipped_smoke_reports_no_tests(self):
+        """A scheduled run with nothing new claims no coverage: the Test since
+        step names no range and the selection summary is left out."""
+        ci = _read(os.path.join(REPO_ROOT, ".github", "workflows", "ci.yml"))
+        self.assertIn('[ "$fresh" = false ] || echo "- smoke tests cover', ci)
+        summary = ci.split("- name: Smoke selection summary", 1)[1].split("run:", 1)[0]
+        self.assertIn("if: steps.needs-build.outputs.smoke != 'false'", summary)
 
     def test_the_resume_stops_build_services_only_on_hosted_runners(self):
-        """Before a budget-stopped build goes on, and before a build stopped
-        twice is marked to be saved as unfinished (#3565), the leftover build
+        """Before a budget-stopped build goes on, the leftover build
         service and compiler jobs are stopped, on hosted runners only: on a
         developer Mac they could be the user's own Xcode builds (#3295)."""
         build = _read(os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh"))
@@ -935,8 +1122,6 @@ class WorkflowContractTests(unittest.TestCase):
         resume = build[build.index('if [ "$status" -eq 124 ]'):]
         self.assertLess(resume.index("stop_build_services"),
                         resume.index("XCODEBUILD_POLL_INTERVAL_S=2 run_build"))
-        marker = build[build.index('rm -f "$LOG_DIR/budget-stopped"'):]
-        self.assertLess(marker.index("stop_build_services"), marker.index('> "$LOG_DIR/budget-stopped"'))
 
     def test_a_failed_build_posts_its_source_errors(self):
         """A failed build posts its first source errors as annotations, which
@@ -966,6 +1151,11 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("-retry-tests-on-failure", ui)
         self.assertIn("one targeted retry", ui,
                       "UI smoke absorbs exactly one runner-level flake, visibly")
+        # A simulator lost before any UI test ran gets a new device for that
+        # retry, its destination sourced before the retry runs (#3718).
+        recover = ui.index('bash scripts/ci-recover-lost-runtime.sh "$UI_SMOKE_LOG"')
+        self.assertLess(recover, ui.index("lost-runtime-destination.env"))
+        self.assertLess(ui.index("lost-runtime-destination.env"), ui.index('"$RESULT_DIR/retry.xcresult"'))
 
     def test_smoke_steps_fail_closed_on_an_empty_selection(self):
         # With no -only-testing filter, xcodebuild runs the WHOLE suite.
@@ -1149,7 +1339,7 @@ class NightlyWorkflowTests(unittest.TestCase):
         smoke = _job_text(WORKFLOW, "smoke")
         self.assertIn("kind=full", smoke)
         self.assertIn(CACHE_PATH, smoke)
-        self.assertIn("xcodegen generate --spec project.yml", smoke)
+        self.assertIn("spec=project.yml\n", smoke)
 
     def test_unit_shard_one_saves_the_slim_build_cache_on_main(self):
         """The nightly unit shards build project-tests.yml and restore the
@@ -1528,9 +1718,10 @@ class SmokeSelectionTests(unittest.TestCase):
         self.assertEqual(summary.returncode, 0, summary.stderr)
         self.assertIn("Hosted CI selection", summary.stdout)
         self.assertIn("nightly workflow", summary.stdout)
-        # A PR runs no UI smoke, so the summary never says it did.
-        self.assertIn("pinned UI tests (pushes only)", summary.stdout)
-        self.assertIn("UI (pushes only): ", summary.stdout)
+        # A PR or push runs no smoke test, so the summary never says it did.
+        self.assertIn("pinned UI tests (scheduled runs only)", summary.stdout)
+        self.assertIn("UI (scheduled runs only): ", summary.stdout)
+        self.assertIn("A PR or push run builds only", summary.stdout)
 
     def _changed_selection(self, changed, mutate=None):
         """Run `smoke --changed-files` on the shipped (or mutated) suite and
@@ -1563,7 +1754,29 @@ class SmokeSelectionTests(unittest.TestCase):
     def test_ci_passes_the_change_to_the_smoke_selection(self):
         plan = _step_text(_job_text(WORKFLOW, "plan"),
                           "Select the hosted smoke suite")
-        self.assertIn("--changed-from HEAD^1", plan)
+        self.assertIn('--changed-from "$SINCE"', plan)
+        since = _step_text(_job_text(WORKFLOW, "plan"), "Test since")
+        self.assertIn("since=HEAD^1", since,
+                      "a PR or push reads its own change: the files a PR compiles")
+
+    def test_only_a_scheduled_or_dispatched_run_tests(self):
+        """Eric, 2026-12-05: a PR's and a push's Smoke build without a
+        simulator or tests; the scheduled run on main (every 3 hours, when
+        main moved) and a dispatched one boot and test."""
+        text = _read(WORKFLOW)
+        self.assertIn("schedule:", text)
+        self.assertIn("workflow_dispatch:", text)
+        since = _step_text(_job_text(WORKFLOW, "plan"), "Test since")
+        self.assertIn('if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then', since)
+        smoke = _job_text(WORKFLOW, "smoke")
+        build = _step_text(smoke, "Build and boot the simulator in parallel")
+        self.assertIn("SMOKE_BOOT: ${{ needs.plan.outputs.tests == 'true' && '1' || '0' }}", build)
+        unit = _step_text(smoke, "Run the curated unit smoke classes")
+        self.assertIn("if: needs.plan.outputs.tests == 'true'", unit)
+        hosted = _read(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh"))
+        self.assertLess(hosted.index('if [ "${SMOKE_BOOT:-1}" = "0" ]; then'),
+                        hosted.index("ci-prepare-smoke.sh\" ||"),
+                        "a build-only run never starts the simulator preparation")
 
     def test_source_contracts_always_join_the_unit_invocation(self):
         proc, doc = self._changed_selection([])

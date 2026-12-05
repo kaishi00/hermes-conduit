@@ -16,8 +16,10 @@ per account, waiting for a runner had become the main cost.
 
 | Workflow | When | What runs | Gates a merge? |
 |---|---|---|---|
-| `.github/workflows/ci.yml` | every PR and every push to `main`, `linked-rooms` or `all-live` (each of those branches runs its own copy) | the Linux validation and CI-tooling self-test, and **one macOS job** (`Smoke`, left out of a docs-only PR or one-commit docs-only push) that builds once and runs the pinned unit smoke tests on that build and simulator, and on a push the pinned UI smoke tests too | yes, through the single `CI Gate` check |
-| `.github/workflows/nightly.yml` | nightly on `main` at 3:17 AM ET, dispatched by a timer on the Hermes host ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron as a backup that skips when that run happened, and on demand (Actions > Nightly > Run workflow) | **every unit class** except the timing families in `unit_shards` balanced jobs, the timing/performance/dormancy families repeated 3 times, and the **complete UI suite** in `nightly_ui_shards` jobs, no job retrying its own tests (`nightly-rerun.yml` reruns only a nightly run's jobs that never got a runner; an invocation whose simulator runtime was lost before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) | no; a failed nightly run emails the owner |
+| `.github/workflows/ci.yml` | every PR and every push to `main`, `linked-rooms` or `all-live` (each of those branches runs its own copy) | the Linux validation and CI-tooling self-test, and **one macOS job** (`Smoke`, left out of a docs-only PR or one-commit docs-only push) that builds the app and its test targets once, with no simulator and no tests ([Tests every 3 hours](#tests-every-3-hours)) | yes, through the single `CI Gate` check |
+| `.github/workflows/ci.yml`, scheduled | every 3 hours on `main`, dispatched by a timer on the Hermes host at :11 past 00, 03, ... UTC ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron (:41) as a backup, either skipped when the run on `main` before it tested the same head (passed, failed or hit its timeout), and on demand (Actions > CI > Run workflow, any branch) | the same build, then on a booted simulator the pinned unit smoke tests, the unit classes the merges since that run touched, and the pinned UI smoke tests | no; whoever merged a break fixes `main` forward |
+| `.github/workflows/nightly.yml` | nightly on `main` at 3:17 AM ET, dispatched by a timer on the Hermes host ([scripts/nightly-timer/](../scripts/nightly-timer/README.md)) with its own cron as a backup that skips when that run happened, and on demand (Actions > Nightly > Run workflow) | **every unit class** except the timing families in `unit_shards` balanced jobs, the timing/performance/dormancy families repeated 3 times, and the **complete UI suite** in `nightly_ui_shards` jobs, no job retrying its own tests (`nightly-rerun.yml` reruns only a nightly run's jobs that never got a runner; an invocation whose simulator runtime was lost before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) | no; a failed nightly run opens a `nightly-red` issue (`ci-red-issues.yml`) and emails the owner |
+| `.github/workflows/ci-red-issues.yml` | each scheduled or dispatched CI or Nightly run on `main` that completes | `scripts/ci-red-issue.py`: a failed scheduled smoke run (its Smoke job ran and failed or hit its timeout, which GitHub reports as cancelled) or nightly run (not one lost only to unacquired jobs before its third attempt) opens a `smoke-red` or `nightly-red` issue naming the run, its failed jobs and the merges since the last pass, or comments on the open one; a passing run closes it | no |
 | `.github/workflows/nightly-rerun.yml` | a nightly Nightly run that failed: the cron's or the timer's "Nightly (overnight)" (never another dispatched one, so a release candidate's run keeps its result) | reruns the run's failed jobs when every one of them was cancelled without ever getting a runner (macOS capacity), at most twice; a run with a job that ran and failed is left alone | no |
 | `.github/workflows/pr-desktop.yml` | a PR opened, pushed to, reopened, marked ready, or its description edited | fails when the description's Desktop section doesn't say what Conduit for desktop needs: Done with the desktop PR, Not needed with a reason, or Follow-up with more than a placeholder; it can't tell whether a reason holds or a follow-up is really tracked, which reviewers check (`scripts/check-pr-desktop.py`; the notifier runs the same check) | no: not a required check in branch protection (only `CI Gate` is), so a red run blocks a merge only by the merge rules (hosted CI green), until the owner adds `Desktop section` to the required checks |
 | `.github/workflows/contributor-label.yml` | a push or PR comment by the author of a PR labeled `waiting on contributor`, and that label being added | swaps the label for `waiting on Eric` (and back); it only edits labels and checks nothing out | no |
@@ -33,8 +35,8 @@ exact code being shipped.
 `Class/testMethod` (70 unit, 4 UI), capped by `max_unit_tests` and
 `max_ui_tests`, and `plan-tests.py smoke` validates them against the
 discovered inventory on every run: a renamed test, a whole class or a list
-over its cap fails the plan job. The UI tests run on pushes to `main`,
-`linked-rooms` and `all-live` only, not on PRs (Eric, 2026-11-02, [UI smoke after the merge](#ui-smoke-after-the-merge)). `scripts/hosted-suite.json` owns the nightly shape: the shard counts and
+over its cap fails the plan job. The tests run only in the scheduled and
+dispatched runs, not on PRs or pushes (Eric, 2026-12-05, [Tests every 3 hours](#tests-every-3-hours)). `scripts/hosted-suite.json` owns the nightly shape: the shard counts and
 the `nightly_only_unit` list. `plan-tests.py hosted` puts every discovered
 unit class in exactly one nightly unit shard or the nightly-only list, and
 every UI class in one nightly UI shard. It runs in ci.yml's self-test job too, so a
@@ -99,9 +101,8 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   for a push, `dd-v1-full-<xcode>-pr-<base sha>-<image>-<sha>` for a PR;
   the slim build keeps `dd-v1-slim-<xcode>-<image>-<sha>`): the
   smoke job of every push to `main` that builds saves the full app (right
-  after its build and weak-imports check, before its tests: its UI smoke runs
-  another 3-5 minutes, and a PR opened meanwhile restored an older build and
-  recompiled main's latest merge, 2026-11-16), and nightly unit
+  after its build and weak-imports check; a push runs no tests since #3956,
+  and the scheduled test run saves its build the same way before its tests), and nightly unit
   shard 1 saves the app-only (slim) build when it runs on `main`. A push to
   `linked-rooms` or `all-live` saves its full app as well, for that branch's
   later pushes and the PRs into it (GitHub gives a run its own branch's
@@ -116,11 +117,13 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   2026-11-29 #3545 and #3550 ran out of their budget five times that way
   while main's newer build went unused. A PR's restore keys name its base
   commit, then fall back to its base branch's push builds, and none matches
-  a PR build on another base. Builds saved before this layout are a second restore, for a PR only when the first matched nothing (in one list the PR's own old build would win again); a push keeps them as its last restore key. A build its budget stopped (resume included)
-  with no error in a source file leaves `ci-lane/build/budget-stopped`, and
-  Smoke saves that unfinished DerivedData as `<key>-unfinished-<attempt>`,
-  which the same restore keys reach, so a rerun goes on from it instead of
-  stopping at the same place again. A PR's save costs about half a minute of upload
+  a PR build on another base. Builds saved before this layout are a second restore, for a PR only when the first matched nothing (in one list the PR's own old build would win again); a push keeps them as its last restore key. A build its budget stopped is not saved:
+  from 2026-11-29 (#3565) to 12-05 Smoke saved it as `<key>-unfinished-<attempt>`,
+  but a killed build leaves the Swift driver's dependency graph without its
+  fingerprints, so the 26 green runs of 12-03 to 12-05 that restored one
+  compiled 881-895 Conduit files on 19, and, as the newest entry under main's
+  prefix, it outranked main's last finished build, so main's pushes ran out of
+  their budget from it in turn (8 push runs failed that way). A PR's save costs about half a minute of upload
   per run and more churn under the repository's cache limit, where main's
   newest entry, which every run can fall back to, stays. A failed save only warns. The
   smoke job, the nightly unit shards and the nightly UI shards (the full app
@@ -147,9 +150,14 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   incremental build shows what it rebuilt. A new Xcode build
   misses the cache and builds clean, and a build that restored no cache gets 1800 s instead of 1500 s: the first
   Xcode 27 build outran 1200 s (#2319), and a PR's near-full rebuild from
-  main's cache outran 1200 s (#2830, 2026-11-19). Every nightly build gets 1800 s: the unit
-  shards' and timing repeats' restored cache is the last Nightly's, and builds
-  from it still outran 1200 s beside the other nightly jobs (2026-11-13). Every macOS job selects the newest
+  main's cache outran 1200 s (#2830, 2026-11-19). The nightly UI shards get 1800 s. The unit
+  shards and timing repeats get 1800 s from a restored slim cache (the last
+  Nightly's; builds from it still outran 1200 s beside the other nightly jobs,
+  2026-11-13) and 2700 s without one, in 90-minute jobs. That is the usual
+  case: the slim cache was gone by the next night on every Nightly from 11-25
+  to 12-01, and on 12-01 three of four clean app-only builds outran 1800 s.
+  The resume after a budget stop doesn't save a clean build: on 12-01 it
+  compiled the Conduit module again from the start. Every macOS job selects the newest
   released Xcode on its image (`ci-select-xcode.sh`), not the image's default
   `Xcode.app`, which can lag it (27.1 beside 27.2 and its iOS 27.2 runtime). When the selected Xcode can't run `metal` (image 20261112.0361.1's
   Xcode 27.3 shipped without the Metal toolchain component, and every build
@@ -182,7 +190,11 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   minutes for the device. Even a `-resolvePackageDependencies` call alone
   during the boot sat at "Resolve Package Graph" until 43-73 s after the boot
   ended (2 of 3 jobs). So `ci-build-for-testing.sh` builds only once the
-  preparation has ended (`BUILD_AFTER`). A separate, timed package
+  preparation has ended (`BUILD_AFTER`). Tried again on 2026-12-03 (#3794)
+  with the generic destination and the build at nice 10: xcodebuild sat at
+  "Resolve Package Graph" for 458 s (02:05:34 to 02:13:12, run 47013082426),
+  past the boot's end, against the 121-321 s the wait costs, so the wait
+  stays. A separate, timed package
   resolution ran first until 2026-11-18 (#2747 and the change after it): it
   took 105-219 s after the boot and 312 s beside it, while the build's own
   resolution right after took 3 s and then 0.05 s. The build now resolves
@@ -209,10 +221,28 @@ What gets compiled (2026-10-15, when builds had grown to 9-17 minutes):
   the files that still hold one. Two more full rebuilds are known and left:
   a removed or renamed Swift file turns incremental compilation off for its
   target ("inputs were used in the previous compilation but not in this
-  one"), and any change to the app's interface recompiles every test file,
-  since they `@testable import Conduit`.
+  one"), and any change to the app's interface recompiles every test file
+  that is built, since they `@testable import Conduit`.
+- **A PR builds only the tests it selects.** Every test file recompiled on
+  about three in four PR runs (27 runs, 2026-12-02), though Smoke then ran a
+  handful of classes (since #3956 a PR runs none; it compiles the pinned classes' files and
+  its selected changed classes', up to `changed_max_classes`; a changed
+  nightly-only class compiles first at night). So a PR's Smoke generates its project from an overlay
+  (`ci-smoke-project.yml`, written by `scripts/smoke-test-sources.py`)
+  whose ConduitTests target holds only the files its selected classes need:
+  every file of each class, the bundle's principal class, and, until
+  nothing new comes in, the files declaring a name an included file uses
+  (private ones excepted), a conformance of a type it uses, or a member an
+  extension adds that it calls. The step lists each file and why. The app
+  and its Watch app and extensions are built whole. A build that fails with
+  errors in test files alone may have missed a helper:
+  `ci-build-for-testing.sh` generates `project.yml` (`SMOKE_FULL_TESTS_SPEC`)
+  and builds again on the same DerivedData. A class the scan can't place
+  builds every test from the start. Pushes and the nightly build every test,
+  so a test a PR stops compiling without selecting it fails main's push run
+  after the merge (Eric's pick, 2026-12-03).
 
-Each build posts two notices on its job: the slowest build phases from
+Each build posts up to three notices on its job: the slowest build phases from
 `-showBuildTimingSummary` (with the cache it restored, how many Swift files
 each target compiled (`ci-build-compiled-counts.py`), and the seconds spent on the destination and waiting for the simulator before the
 build), and the longest
@@ -221,7 +251,27 @@ stretches where the build log stopped growing, with the lines around each
 package resolution, build planning, waiting on the simulator service. A
 build that fails posts its first source errors (up to 8) as annotations,
 which the API serves when the job log can't be read: the log is fetched
-from storage some networks can't reach.
+from storage some networks can't reach. A build that compiled 50 or more files in a target posts a third: what
+made it recompile (`ci-build-rebuild-causes.py`), from the notes the Swift
+driver writes under `-driver-show-incremental` (in `OTHER_SWIFT_FLAGS`): the
+SDK modules it rebuilt and the ones it called older than their inputs, a
+target where it turned incremental off, the changed files, and any traced
+roots ranked by how many files each sent to compile (no notice when the log
+has none). A third of PR Smoke runs on 2026-12-02 rebuilt 280-873 app files
+and the log never said why. #3814's own run did: every cached SDK module in
+`SDKExplicitPrecompiledModules` was "older than input file" (the new
+runner's SDK modulemaps), so all of them rebuilt in every target and took
+288 app files along. `ci-normalize-mtimes.py --sdk-modules` now stamps them
+with the current time after the cache is restored, and the Xcode and
+package modules built on them (`Build/Intermediates.noindex/SwiftExplicitPrecompiledModules`:
+WebRTC, XCTest, XCUIAutomation) with them; the cache key pins the Xcode
+build and runner image, so they still match their SDK. #3816's Smoke then
+compiled 1 Conduit file and built in 666 s (#3814's: 288 and 1266 s), and
+#3817's, with both directories stamped, compiled no Conduit file and rebuilt
+no module; a restored build missing either directory warns. The notices
+find the next pattern to fix, each with a check like
+`check-hand-written-equality.py`.
+Smoke uploads `ci-lane/build/build*.log` (every attempt's log) with its diagnostics.
 
 The smoke job then runs its test steps on the one build and booted
 simulator. **Unit smoke** runs the pinned unit tests as one
@@ -232,11 +282,51 @@ list of failing tests and the first error lines as an annotation, and the
 invocation posts how long it took and how much of that ran tests. **UI smoke**
 runs the pinned UI tests as one invocation with one targeted retry (see
 [What the hosted gate deliberately does NOT do](#what-the-hosted-gate-deliberately-does-not-do)).
-**UI smoke** runs on pushes only. There the UI step runs even when the unit
+Both run only in the scheduled and dispatched runs ([Tests every 3 hours](#tests-every-3-hours)). There the UI step runs even when the unit
 step failed, so a run always reports both; only a failed build or a cancelled
 run skips it, and the job fails if either step failed.
 
+#### Tests every 3 hours
+
+From 2026-12-05 (Eric) a PR's and a push's Smoke build and test nothing: no
+simulator boots and no smoke test runs. Over the 68 green Smoke runs of
+2026-12-04 and 12-05 the job's median was about 30 minutes, of which the
+build waited a median 230 s for the simulator's boot and the unit smoke step
+took a median 241 s; the build itself was the rest. The build still gates
+every PR, since no one writing a PR in a cloud session can compile the app,
+and a PR still compiles the test files its change's classes need
+(`smoke-test-sources.py`, every changed class selected whatever its time, up
+to `changed_max_classes`, since none runs), so a test it adds or edits must
+compile.
+
+The tests run in `ci.yml`'s scheduled run instead, every 3 hours on `main`
+(and dispatched by hand on any branch): the plan job's "Test since" step finds
+the newest scheduled or dispatched run on the branch that passed, and the
+unit classes every merge since it touched join the pinned tests, held to a
+480 s `changed_budget_s` (`plan-tests.py smoke --changed-budget-s`) instead of
+the suite's 120 s default, since one run reads several merges and blocks none. Without such
+a run in reach (the first, or one more than 300 commits back) it reads only
+the last 3 hours' merges, so older merges' classes wait for the nightly run. The
+host timer dispatches it with `scheduled: true` every 3 hours, since GitHub's
+cron never fired in the 6 hours after #3956 merged; the cron stays as a backup.
+Either skips the Mac job when the newest scheduled or dispatched run on the
+branch whose Smoke job passed, failed or hit its timeout (reported as
+cancelled; its annotation tells) tested the same head (a run that
+skipped Smoke passes, so runs are judged by that job, and only one whose
+Smoke passed starts the next range), so a red head isn't rerun
+every 3 hours until a fix merges; one dispatched by hand always tests. A failed
+run opens (or comments on) one `smoke-red` issue and a later passing run closes
+it (`ci-red-issues.yml`, Eric 2026-12-05); a nightly run does the same with
+`nightly-red`. It has a concurrency group of its own, so it never cancels a push run
+waiting in `main`'s group. A failure there, like a nightly one, is fixed
+forward on `main` by whoever merged the break. Its build restores the push
+build of the same commit, usually an exact hit.
+
 #### UI smoke after the merge
+
+Superseded on 2026-12-05 by [Tests every 3 hours](#tests-every-3-hours): the
+UI smoke tests run in the scheduled run, not on pushes.
+
 
 From 2026-11-02 (Eric) a PR's Smoke runs no UI tests. They took 3-5 of a PR
 run's 18-22 minutes and were its flakiest step, while the two reviews took
@@ -301,8 +391,10 @@ Pushes to a branch share one concurrency group without cancelling (Eric,
 cancels a waiting push's run when a newer push arrives, so main has at most
 one run going and one waiting. A docs-only push after a cancelled one builds
 anyway (see CI Gate), so a merge whose run was cancelled is always built by the
-next run. The change's own unit classes come from the newest commit only; a
-cancelled merge's classes ran on its PR before it merged. Branch protection does not require PRs to be up
+next run. Since #3956 neither a PR nor a push runs tests: the scheduled run reads every
+merge since the last scheduled or dispatched run that passed, so a cancelled push's merge is
+still read; its changed classes run there as they fit the 480 s budget and the
+class cap, and the rest wait for the nightly run. Branch protection does not require PRs to be up
 to date with main, and main's run is what catches two PRs that are green alone
 but break together (within the smoke set; the nightly run catches the rest);
 the waiting run holds every merge since the last one, so a break shows there,
@@ -367,10 +459,11 @@ The CI v5 shape of `.github/workflows/ci.yml` (every PR, and every push to
                  v
    smoke (ONE macOS job)
      restore the PR's own last build, else main's (or its base branch's)
-     build-for-testing  ||  simulator boot      (ci-hosted-build.sh)
+     build-for-testing (+ simulator boot on a scheduled run)  (ci-hosted-build.sh)
      check-weak-imports; save the full build cache
-     unit smoke: 70 pinned tests, ONE invocation, no test retry (a lost runtime: once more)
-     UI smoke:   pushes only: 4 pinned tests, ONE invocation, one
+     scheduled and dispatched runs only:
+     unit smoke: 70 pinned tests + changed classes, ONE invocation, no test retry (a lost runtime: once more)
+     UI smoke:   4 pinned tests, ONE invocation, one
                  targeted retry (runs even if unit smoke failed)
                  |
                  v
@@ -388,7 +481,7 @@ nightly-only families, on the slim build and cache) and `ui` (one job per UI sha
 |---|---|---|
 | `plan` | ubuntu | Only what `smoke` needs to start: the **smoke selection** (`plan-tests.py smoke`: `unit-csv`, `ui-csv`) and whether the PR or push needs the smoke job at all (`smoke`, below). About 20 seconds, so the macOS job starts almost at once. |
 | `self-test` (`Validate & self-test`) | ubuntu | Inventory validation (`plan-tests.py validate`), localization coverage, the recommended plugin version, the feature map's paths and entry shape (each entry's Desktop app line included) and, on a PR, that each entry it adds or edits names the PR on its Checked line (`check-feature-map.py`, given the base's map from `HEAD^1` and, on a PR into `linked-rooms` or `all-live` that merges main, main's maps where the PR and its base meet main, so the entries a merge of main brings in keep main's Checked lines (if GitHub can't say whether the PR merges main or give those maps, it warns and checks without them, so those entries fail as the PR's edits until a re-run); its notifier/ and desktop/ paths are looked up on the plugin's and the desktop app's main, so a file removed there turns every PR red until the map follows, and a GitHub outage during that lookup only warns), the **nightly partition** check (`plan-tests.py hosted`) and the CI-tooling regression suites (`plan-tests.py` tests, destination lookup, gate/contract tests, the bash wrapper tests included), concurrent with `smoke`. |
-| `smoke` (`Smoke`) | xcode-27 | The only macOS job: restores the PR's own last build on the same base commit, else main's newest push build (on a PR into `linked-rooms` or `all-live`, that branch's when it has one), builds the app and every test target once while the simulator boots (the compile gate; a build its budget stopped goes on once), then runs the pinned unit tests (one invocation, no test retried; an invocation that lost its simulator runtime before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) and, on a push, the pinned UI tests (one invocation, one targeted retry) on that build. Saves the full build cache after the build and its weak-imports check and before the tests: a push's for later PRs, a PR's for its own next push on the same base; a build its budget stopped is saved as unfinished, for the rerun. |
+| `smoke` (`Smoke`) | xcode-27 | The only macOS job: restores the PR's own last build on the same base commit, else main's newest push build (on a PR into `linked-rooms` or `all-live`, that branch's when it has one), builds the app and its test targets once (the compile gate; a build its budget stopped goes on once); on a scheduled or dispatched run only, after the simulator's boot, it then runs the pinned unit tests (one invocation, no test retried; an invocation that lost its simulator runtime before any test ran runs once more after a reboot, `scripts/ci-recover-lost-runtime.sh`) and the pinned UI tests (one invocation, one targeted retry) on that build. Saves the full build cache after the build and its weak-imports check and before the tests: a push's for later PRs, a PR's for its own next push on the same base. |
 | `ci-gate` | ubuntu | The single stable branch-protection verdict (`CI Gate`), aggregating `plan`, `smoke` and `self-test` via `scripts/ci-gate.py`. |
 
 The self-test job's timeout layering holds: each synthetic hang in the suites
@@ -404,7 +497,13 @@ This avoids re-resolving an already-selected device by an ambiguous name across
 multiple installed runtimes. Destination settlement remains fatal when no
 device appears; shutdown and boot remain best-effort, with the existing 60s
 command and 200s readiness budgets. Unresolvable IDs retain the existing
-name-based destination fallback. No device erase or additional retry is added.
+name-based destination fallback. No device erase is added. A boot whose readiness wasn't confirmed
+gets one more 200s `bootstatus` wait after the build, then one shutdown and
+boot of its own device when that misses too, before any test launches the app
+(`scripts/ci-confirm-boot.sh`; the 2026-12-03 Nightly's UI shard 1 lost its
+first test to "Timed out while launching application via Xcode" on an
+unconfirmed boot). A confirmed boot skips it; a device that still won't
+confirm is left to xcodebuild, as before.
 The shared library has an optional
 `SIMULATOR_INVENTORY_CACHE` diagnostic sink, enabled only by hosted preparation:
 successful live device lookups retain their inventory without affecting which
@@ -426,11 +525,10 @@ test.
 
 ### The smoke selection
 
-`scripts/smoke-suite.json` is the checked-in selection the `smoke` job runs on
-every PR (its unit tests) and every push to `main`, `linked-rooms` or `all-live` (CI v5) that
-builds, and
-`plan-tests.py smoke` validates it
-against the discovered inventory on every run:
+`scripts/smoke-suite.json` is the checked-in selection behind the scheduled
+run's tests and, on every PR (`smoke-test-sources.py`), the test files Smoke
+compiles. `plan-tests.py smoke` validates it against the discovered inventory
+on every run:
 
 * a class that is **renamed, deleted or moved between targets fails the plan
   job** — hosted coverage can never silently shrink;
@@ -465,8 +563,9 @@ Every
 `test-without-building` invocation has a fixed hosted cost (40-100 s before
 its first test, measured 2026-10-15), and the merge gate's job is a fast
 verdict on a shared, queue-limited runner pool. The pinned unit tests are one
-invocation. Growing the set adds wall clock to every PR without adding
-coverage the nightly run lacks: it is the exhaustive authority, and the smoke
+invocation. Since #3956 the set runs only in the scheduled run, so growing it
+adds that run's test time (and a PR's compile of each newly pinned class's
+files) without adding coverage the nightly run lacks: it is the exhaustive authority, and the smoke
 job only has to answer "does it build, and is anything obviously broken?".
 (The CI v3 numbers behind the original sizing, from 2026-09-23: the whole
 137-class unit suite was 13.9 minutes of *test* time on a hosted runner, while
@@ -519,20 +618,24 @@ caught. `SmokeSelectionTests` asserts they never enter the smoke set, and
 * **No watchdogs or recovery plumbing.** A wedged hosted runner fails the job
   and is re-run by a human, deliberately. Two bounded exceptions: a test
   invocation whose simulator runtime was lost before any test ran reboots the
-  device and runs once more (`scripts/ci-recover-lost-runtime.sh`, the Nightly
+  device and runs once more, and one whose own device was gone ("Unable to
+  find a device matching the provided destination specifier" naming its
+  `SIMULATOR_UDID`) gets a new device of the same type on an installed runtime
+  and runs once more on it (`scripts/ci-recover-lost-runtime.sh`, the Nightly
   reruns entry in docs/FEATURE_MAP.md); and a build its budget stopped with no
   error in a source file goes on once from what it compiled, with
   `BUILD_RESUME_TIMEOUT_SECS` (900 s) more, so a wedged build fails after its
   budget plus 900 s and a second stop fails it (#3295). The job ceilings bound
   the rare compounds: a failed incremental build, then a clean retry its budget
-  stopped, then the resume can reach Smoke's 75 minutes, and a nightly build
+  stopped, then the resume can reach Smoke's 75 minutes, and a nightly UI build
   stopped at 1800 s that then resumes leaves little of its job's 60 minutes for
-  the tests; either way the job fails, as it would have without the resume.
+  the tests (the unit shards and timing repeats have 90); either way the job fails, as it would have without the resume.
 
 ### Cost
 
-CI v5: one macOS job per PR run or push run, none for a docs-only one (one build, one boot, and the
-unit invocation; a push adds the UI invocation and its retry when needed), against CI v4's three (each with
+CI v5: one macOS job per PR run or push run, none for a docs-only one unless it follows a cancelled push (one build, with no boot or
+tests since #3956; the scheduled run every 3 hours adds a boot, the unit invocation and the UI
+invocation, and skips when main hasn't moved), against CI v4's three (each with
 its own build and boot, ~18 minutes of wall clock per run). The full unit
 suite's macOS minutes moved to the nightly run, which spends them once a day
 instead of on every push.
@@ -646,7 +749,7 @@ The `CI Gate` job is the single stable required status check for branch
 protection. It passes only when:
 
 * `plan`, `smoke` and `self-test` all succeed (CI v5). `smoke` fails when
-  its build, its unit smoke step or (on a push) its UI smoke step failed. The one
+  its build, or on a scheduled run its unit or UI smoke step, failed. The one
   legitimate skip is the plan job's: its `smoke` output is `false` on a PR
   or push that doesn't need the macOS build, and the gate passes a skipped `smoke`
   only then. Otherwise `plan-tests.py smoke` fails closed on an empty curated
@@ -689,7 +792,7 @@ The gate covers the PR shape only. The nightly workflow (full unit suite,
 timing repeats, complete UI suite) never gates a merge; it reports on `main`
 every night, and a release is validated by dispatching it on the release ref.
 
-Each run ends with a smoke-selection summary (selected classes per target and
+Each run whose Smoke job runs ends with a smoke-selection summary (selected classes per target and
 the count left to the nightly run) so the coverage split is visible on the
 run page. When the smoke job fails, its annotations and log name the class
 and method; there is no retry layer that could turn a genuine unit assertion

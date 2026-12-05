@@ -6,7 +6,7 @@
 //  (designs/apple-watch-voice-direct.md, "Wrist-down jobs through the
 //  relay"): how many jobs one call may start, and whether the model may
 //  answer a job's approval request by voice or only the Watch's buttons
-//  can. Picked in Voice settings > Apple Watch.
+//  can. Picked in Settings > CarPlay & Watch > Apple Watch.
 //
 
 import Foundation

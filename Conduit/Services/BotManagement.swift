@@ -500,6 +500,10 @@ struct BotCapabilities: Equatable, Codable {
     var skills: [BotCapability] = []
     var toolsets: [BotCapability] = []
     var mcpServers: [BotCapability] = []
+    /// `toolsets_pinned`: the profile saves its own toolset list, which may
+    /// name toolsets Hermes' default leaves off. Optional so a kept copy from
+    /// before it decodes (as not pinned).
+    var toolsetsPinned: Bool?
 
     var isEmpty: Bool { skills.isEmpty && toolsets.isEmpty && mcpServers.isEmpty }
 
@@ -529,11 +533,15 @@ struct BotCapabilities: Equatable, Codable {
         skills = rows("skills").sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         toolsets = rows("toolsets")
         mcpServers = rows("mcp_servers")
+        toolsetsPinned = object["toolsets_pinned"]?.boolValue ?? false
     }
 
     /// The `profiles.configure` sections for what `edited` changed from
     /// `original`; an untouched section is never written. Toolsets all on
-    /// clear the pin so the platform default applies, as Desktop does.
+    /// clear the pin so the platform default applies, as Desktop does, but
+    /// only for a profile without a list of its own: a saved list can turn
+    /// on a toolset the default leaves off (Kanban, video generation), which
+    /// clearing it would drop (desktop issue 1110).
     /// Hermes reads an empty list the same way, so all off can't be said:
     /// the editor keeps the last tool on (`canTurnOffToolset`). MCP is a
     /// plain on/off per server, so an empty list does mean none.
@@ -545,7 +553,8 @@ struct BotCapabilities: Equatable, Codable {
         }
         if enabledNames(edited.toolsets) != enabledNames(original.toolsets) {
             let enabled = edited.toolsets.filter(\.enabled).map(\.name)
-            params["enabled_toolsets"] = enabled.count == edited.toolsets.count ? [String]() : enabled
+            let backToDefault = enabled.count == edited.toolsets.count && original.toolsetsPinned != true
+            params["enabled_toolsets"] = backToDefault ? [String]() : enabled
         }
         if enabledNames(edited.mcpServers) != enabledNames(original.mcpServers) {
             params["enabled_mcp_servers"] = edited.mcpServers.filter(\.enabled).map(\.name)
@@ -585,7 +594,13 @@ struct BotCapabilities: Equatable, Codable {
     func taking(_ sections: [String], from edited: BotCapabilities) -> BotCapabilities {
         var lists = self
         if sections.contains("skills") { lists.skills = edited.skills }
-        if sections.contains("toolsets") { lists.toolsets = edited.toolsets }
+        if sections.contains("toolsets") {
+            lists.toolsets = edited.toolsets
+            // Only every toolset on, unpinned, went out as none (configureParams).
+            // The pin the save was decided from is `edited`'s: another client may
+            // have changed the kept details' meanwhile.
+            lists.toolsetsPinned = edited.toolsetsPinned == true || edited.toolsets.contains { !$0.enabled }
+        }
         if sections.contains("mcp_servers") { lists.mcpServers = edited.mcpServers }
         return lists
     }
@@ -628,6 +643,12 @@ struct BotEditorDraft: Equatable {
     /// profile's model, an edited bot keeps its own.
     var provider: String = ""
     var model: String = ""
+    /// The bot's reasoning (`agent.reasoning_effort`), set on its Model
+    /// page. Empty: a new bot keeps its Start From profile's; an edited bot
+    /// shows its own once read (`reasoningBaseline`), and only a change is
+    /// written.
+    var reasoning: String = ""
+    var reasoningBaseline: String?
     /// Share (not copy) the main profile's keys and accounts, so a token
     /// refresh in one never signs the other out.
     var shareAuth = true
@@ -639,13 +660,24 @@ struct BotEditorDraft: Equatable {
     var capabilities: BotCapabilities?
     var capabilitiesBaseline: BotCapabilities?
 
+    /// The reasoning to write: a level picked for a new bot, or one changed
+    /// from what an edited bot's profile holds. Nil writes nothing.
+    var reasoningToSave: String? {
+        let picked = reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !picked.isEmpty else { return nil }
+        guard let reasoningBaseline else { return picked }
+        return picked == reasoningBaseline ? nil : picked
+    }
+
     /// The draft made on another dashboard than the one its model list,
-    /// Start From and skills were read on: those go back to that
-    /// dashboard's defaults, the rest stays.
+    /// Start From and skills were read on: those, and the reasoning picked
+    /// beside the model, go back to that dashboard's defaults; the rest stays.
     var readOnAnotherDashboard: BotEditorDraft {
         var draft = self
         draft.provider = ""
         draft.model = ""
+        draft.reasoning = ""
+        draft.reasoningBaseline = nil
         draft.cloneFrom = BotCreateRequest.mainProfile
         draft.capabilities = nil
         draft.capabilitiesBaseline = nil

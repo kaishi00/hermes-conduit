@@ -2,7 +2,7 @@
 //  HostedAppsModel.swift
 //  Conduit
 //
-//  What Capabilities > Connectors' Apps section and its pages share: the
+//  What Skills & tools > Connectors' Apps section and its pages share: the
 //  apps as Hermes last gave them, and an app's sign-in while it runs. A
 //  sign-in opens the app's own page in Safari, then asks Hermes how far it
 //  got every two seconds until the account is connected; closing Safari

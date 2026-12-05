@@ -177,7 +177,9 @@ extension AppState {
             .filter { !$0.profile.isEmpty && !Self.profilesMatch($0.profile, activeProfile) }
         if !others.isEmpty {
             updateChatReadState { state in
-                for group in others { _ = state.observe(group.items, profile: group.profile) }
+                // The host's last shown row is asked for the active profile
+                // only, so another profile's seen count doesn't follow a rewind.
+                for group in others { _ = state.observe(group.items, profile: group.profile, followsRewinds: false) }
             }
         }
         let next = AllProfilesCatalog(dashboardID: dashboardID, sessions: kept, isLoaded: true)

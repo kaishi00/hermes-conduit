@@ -164,6 +164,8 @@ extension AppState {
         let previousApprovalsMode = runtime.approvalsMode
         let previousYolo = runtime.yolo
         let previousLastReportedSessionYolo = lastReportedSessionYolo
+        // Its chat's own ids go with the value (issue 3850).
+        let previousLastReportedSessionYoloSessionIDs = lastReportedSessionYoloSessionIDs
         let previousSessions = sessions
         let previousCronSessions = cronSessions
         let previousArchivedSessions = archivedSessions
@@ -181,10 +183,12 @@ extension AppState {
         runtime.approvalsMode = nil
         runtime.yolo = false
         lastReportedSessionYolo = nil
+        lastReportedSessionYoloSessionIDs = []
         func restorePreviousApprovalState() {
             runtime.approvalsMode = previousApprovalsMode
             runtime.yolo = previousYolo
             lastReportedSessionYolo = previousLastReportedSessionYolo
+            lastReportedSessionYoloSessionIDs = previousLastReportedSessionYoloSessionIDs
         }
         // Set once the target's client and identity are installed: from
         // then on a superseded switch still finishes or rolls back.
@@ -709,6 +713,7 @@ extension AppState {
         runtime.approvalsMode = nil
         runtime.yolo = false
         lastReportedSessionYolo = nil
+        lastReportedSessionYoloSessionIDs = []
         // Drop the deleted profile's persisted local bookkeeping so a later
         // re-creation with the same name starts fresh instead of
         // resurrecting obsolete titles and pins.
@@ -720,6 +725,7 @@ extension AppState {
         sessionStars.save(to: defaults, scope: dashboardListsScope)
         pinnedChatOrder.forget(profile: activeProfile)
         pinnedChatOrder.save(to: defaults, scope: dashboardListsScope)
+        setChatCategories(chatCategories.forgetting(profile: activeProfile))
         voiceJobSessionIDsByProfile.removeValue(forKey: activeProfile)
         forgetPinnedReplies(profile: activeProfile)
         persistActiveSessionTitles()

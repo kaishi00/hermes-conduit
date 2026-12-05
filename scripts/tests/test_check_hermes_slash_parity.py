@@ -25,6 +25,11 @@ COMMAND_REGISTRY = [
                subcommands=("search", "pending"),
                desktop_subcommands=("pending",)),
 ]
+
+RETIRED_COMMANDS: dict[str, str] = {
+    "snapshot": "backup snapshot",
+    "set-home": "sethome",
+}
 """
 
 
@@ -36,6 +41,7 @@ class CheckHermesSlashParityTests(unittest.TestCase):
             set(hidden),
             set(native),
             {"fast": set(fast)},
+            check.parse_retired_commands(COMMANDS),
         )
 
     def test_matching_lists_report_nothing(self):
@@ -60,6 +66,25 @@ class CheckHermesSlashParityTests(unittest.TestCase):
         finally:
             check.ACKNOWLEDGED_WORDS["fast"].add("auto")
 
+    def test_a_hidden_retired_name_is_not_reported(self):
+        self.assertEqual(check.parse_retired_commands(COMMANDS), {"snapshot", "set-home"})
+        self.assertEqual(self.drift(hidden={"agents", "tasks", "snapshot", "set-home"}), [])
+        problems = self.drift(hidden={"agents", "tasks", "battery"})
+        self.assertEqual(problems, ["`/battery` is no longer a Hermes command: drop it from `slashCommandsWithoutConduitRoute`."])
+
+    def test_a_hermes_without_retired_names_has_none(self):
+        self.assertEqual(check.parse_retired_commands(COMMANDS.split("RETIRED_COMMANDS")[0]), set())
+
+    def test_retired_names_parse_on_one_line_and_fail_loudly_when_unreadable(self):
+        self.assertEqual(check.parse_retired_commands('RETIRED_COMMANDS = {"snap": "backup snapshot", "hb": "loop"}'), {"snap", "hb"})
+        with self.assertRaises(check.ParseError):
+            check.parse_retired_commands("RETIRED_COMMANDS = dict(snap='backup snapshot')")
+
+    def test_retired_names_read_past_a_brace_in_a_value_and_an_empty_table_is_none(self):
+        text = 'RETIRED_COMMANDS: dict[str, str] = {"snap": "use } instead", "snapshot": "backup snapshot"}'
+        self.assertEqual(check.parse_retired_commands(text), {"snap", "snapshot"})
+        self.assertEqual(check.parse_retired_commands("RETIRED_COMMANDS: dict[str, str] = {}"), set())
+
     def test_registry_reads_subcommands_not_the_desktop_narrowing(self):
         self.assertEqual(check.parse_registry_subcommands(COMMANDS)["skills"], ["search", "pending"])
 
@@ -71,6 +96,10 @@ class CheckHermesSlashParityTests(unittest.TestCase):
         native = check.parse_native_routes(app_state)
         self.assertTrue({"steer", "queue", "stop", "new", "compress", "undo", "retry"} <= native)
         self.assertIn("save", check.parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute"))
+        # Hidden and run by Conduit only where it runs some forms (`/reload mcp`, not bare `/reload`).
+        hidden = check.parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute")
+        self.assertEqual(hidden & native, check.PARTIAL_ROUTES)
+        self.assertEqual(check.find_drift({}, {}, hidden & native, native, {}, retired=hidden & native), [])
         self.assertEqual(check.parse_swift_enum_raw_values(picker, "ModelSpeed"), {"normal", "fast", "ultrafast"})
         self.assertIn("none", check.parse_swift_enum_raw_values(picker, "ReasoningEffortLevel"))
 

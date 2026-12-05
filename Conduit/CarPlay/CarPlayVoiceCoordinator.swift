@@ -2342,7 +2342,7 @@ final class CarPlayVoiceCoordinator {
             return Self.canTakeNotice(appState.qwenLiveController.phase)
         case .gptLive:
             switch appState.gptLiveController.phase {
-            case .connecting, .listening, .speaking, .paused: return true
+            case .connecting, .reconnecting, .listening, .speaking, .paused: return true
             case .idle, .failed, .ending: return false
             }
         case .grokLive:
@@ -2545,31 +2545,39 @@ final class CarPlayVoiceCoordinator {
               CarPlayVoiceMode.current(in: appState) == mode.voiceMode else { return }
         appState.keepVoiceFromHermesCallCleanup()
         if let liveCallStartGate { await liveCallStartGate() }
+        // A long chat's call runs its requests in a side chat (notifier issue 1247).
+        let attached = await appState.liveCallAttachment(from: thread, source: .composer)
+        // The start attaches it before its first wait, or never (a start
+        // that ends early, or a call already running): no later call takes it.
+        defer { appState.voiceBackgroundJobSupervisor.pendingSideChat = nil }
+        // The mode may have changed while the chat's length was read.
+        guard isCurrent(generation), isConnected, voiceStartRequest == startRequest,
+              CarPlayVoiceMode.current(in: appState) == mode.voiceMode else { return }
         switch mode {
         case .geminiLive:
-            await appState.startGeminiLiveForCarPlay(attachingTo: thread)
+            await appState.startGeminiLiveForCarPlay(attachingTo: attached)
             // The surface went away while connecting: nothing presents it now.
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayGeminiLive()
             }
         case .qwenLive:
-            await appState.startQwenLiveForCarPlay(attachingTo: thread)
+            await appState.startQwenLiveForCarPlay(attachingTo: attached)
             // The surface went away while connecting: nothing presents it now.
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayQwenLive()
             }
         case .gptLive:
-            await appState.startGPTLiveForCarPlay(attachingTo: thread)
+            await appState.startGPTLiveForCarPlay(attachingTo: attached)
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayGPTLive()
             }
         case .grokLive:
-            await appState.startGrokLiveForCarPlay(attachingTo: thread)
+            await appState.startGrokLiveForCarPlay(attachingTo: attached)
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayGrokLive()
             }
         case .localLive:
-            await appState.startLocalLiveForCarPlay(attachingTo: thread)
+            await appState.startLocalLiveForCarPlay(attachingTo: attached)
             if !isCurrent(generation) || !isConnected {
                 appState.releaseCarPlayLocalLive()
             }

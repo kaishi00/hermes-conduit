@@ -401,14 +401,34 @@ extension AppState {
         let locallyOwnedTurn = locallyOwnedFreshnessTurnEvidence(
             forRequested: requestedSessionID
         )
+        // The page is asked for as the chat's history was read when it
+        // opened: by its stored id, in the profile that read used. The open
+        // chat's own id is the runtime one once Hermes answers a resume
+        // with it, and Hermes has no history under that id: every return
+        // over a socket that held then read "no history" and opened the
+        // chat again in full (Gridania 2026-12-03, 5 of 5 returns).
+        let openedHistory = persistedTranscriptWindow.flatMap {
+            $0.trustedSessionIDs.contains(requestedSessionID) ? $0 : nil
+        }
+        let historySessionID = openedHistory.map { $0.resolvedSessionID ?? $0.requestedSessionID }
+            ?? requestedSessionID
         // A bot chat's persisted tail lives in the BOT's store; the scope
         // must follow the active conversation, not the dashboard default.
-        let profile = persistedTailProfile(for: requestedSessionID)
+        let profile = openedHistory?.profile ?? persistedTailProfile(for: requestedSessionID)
+        let tailReadStartedAt = Date()
         let outcome = await foregroundPersistedTailOutcome(
-            sessionId: requestedSessionID,
+            sessionId: historySessionID,
             profile: profile,
             using: bridge
         )
+        // In the timeline: this read decides whether a return over the
+        // socket that held leaves the chat as it is or opens it again.
+        switch outcome {
+        case .hydrated: noteConnectionStep("Newest rows check", since: tailReadStartedAt)
+        case .unsupportedTailContract: noteConnectionStep("Newest rows check: no newest page from this Hermes", since: tailReadStartedAt)
+        case .unavailable: noteConnectionStep("Newest rows check: no history for this chat", since: tailReadStartedAt)
+        case .failed(let error): noteConnectionStep("Newest rows check", since: tailReadStartedAt, error: error)
+        }
         guard foregroundRefreshOwnsReconciliation(token),
               automaticChatResumeWorkIsCurrent(automaticWorkToken) else {
             settleReconciliation(token)
@@ -436,7 +456,7 @@ extension AppState {
             localFrontier: localFrontier,
             localMessageIDs: localMessageIDs,
             lastLocalMessageID: lastLocalMessageID,
-            requestedSessionID: requestedSessionID,
+            requestedSessionID: historySessionID,
             runtimeSessionID: probeRow.runtimeSessionId,
             livenessIsRunning: livenessIsRunning,
             locallyOwnedTurn: locallyOwnedTurn
@@ -466,7 +486,8 @@ extension AppState {
                 transcript: transcript,
                 newRows: newRows,
                 runtimeSessionID: probeRow.runtimeSessionId,
-                profile: profile
+                profile: profile,
+                historySessionID: historySessionID
             )
             adoptForegroundAuthoritativeIdle(
                 token: token,
@@ -636,7 +657,8 @@ extension AppState {
         transcript: PersistedSessionTranscript,
         newRows: [ChatMessage],
         runtimeSessionID: String,
-        profile: String
+        profile: String,
+        historySessionID: String? = nil
     ) {
         var knownIDs = Set(messages.map { $0.id })
         var fresh = newRows.filter { knownIDs.insert($0.id).inserted }
@@ -686,7 +708,10 @@ extension AppState {
                 requestedSessionID: requestedSessionID,
                 profile: profile,
                 pageSize: PersistedTranscriptPagination.pageSize,
-                resolvedSessionID: transcript.resolvedSessionId,
+                // A page that names no id was still read by the stored one:
+                // the window keeps it, so the next return reads by it too.
+                resolvedSessionID: transcript.resolvedSessionId
+                    ?? historySessionID.flatMap { $0 == requestedSessionID ? nil : $0 },
                 runtimeSessionID: runtimeSessionID,
                 nextOffset: page.rawReturned,
                 canLoadEarlier: page.mayHaveOlderRows(fetchedRowCount: page.rawReturned),

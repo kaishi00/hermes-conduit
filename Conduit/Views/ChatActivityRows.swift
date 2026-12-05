@@ -614,8 +614,16 @@ struct ChatStepPlacement: Equatable {
         let visible = group.visibleMembers(showReasoning: showReasoning, showTools: preferences.showToolProgress)
         guard let position = visible.firstIndex(where: { $0.messageID == messageID }) else { return false }
         guard visible.count >= 2, position > 0 else { return true }
-        let live = group.isTrailing && isBusy
-        return disclosure.isGroupExpanded(group.id, default: live || preferences.expandToolsByDefault)
+        return runIsOpen(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
+    }
+
+    /// Whether this run of two or more steps is open: the reader's pick,
+    /// else Settings > Chat's Open tool cards for a run live or done. The
+    /// row body (ChatStepRowBody) and drawsRow both read it, so a run the
+    /// transcript keeps rows for is the run the body opens.
+    @MainActor
+    func runIsOpen(preferences: ProfileDisplayPreferences, isBusy: Bool, disclosure: ChatRowDisclosure) -> Bool {
+        disclosure.isGroupExpanded(group.id, default: preferences.opensStepRun(live: group.isTrailing && isBusy))
     }
 }
 
@@ -744,7 +752,7 @@ struct ChatStepRow: View {
                 profileShowsReasoning: preferences.showReasoning,
                 offersShowThinking: preferences.offersShowThinking,
                 showTools: preferences.showToolProgress,
-                expandToolsByDefault: preferences.expandToolsByDefault,
+                preferences: preferences,
                 isBusy: rowState.isBusy,
                 summary: key.flatMap { rowState.stepSummaries[$0] },
                 lookingBack: key.map { rowState.stepSummariesAsked.contains($0) } ?? false,
@@ -768,7 +776,10 @@ private struct ChatStepRowBody: View {
     /// It is On request: a run's menu can show its thinking anyway.
     let offersShowThinking: Bool
     let showTools: Bool
-    let expandToolsByDefault: Bool
+    /// Settings > Chat's Open tool cards, which says whether a run opens
+    /// before the reader picks (ProfileDisplayPreferences.opensStepRun,
+    /// as drawsRow reads it).
+    let preferences: ProfileDisplayPreferences
     let isBusy: Bool
     /// The run's summary, once Hermes wrote one.
     var summary: String?
@@ -816,11 +827,12 @@ private struct ChatStepRowBody: View {
                 }
             } else {
                 // Open while the turn is still adding steps, so each one shows
-                // as it happens; one line once it is done.
+                // as it happens (unless Open tool cards is When I open them:
+                // the count grows on one line); one line once it is done.
                 let live = group.isTrailing && isBusy
                 // Not over a step still marked running, hidden ones included.
                 let offersExplain = !live && !group.members.contains(where: \.running)
-                let expanded = disclosure.isGroupExpanded(group.id, default: live || expandToolsByDefault)
+                let expanded = placement.runIsOpen(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
                 let isFirst = position == 0
                 let isLast = position == visible.count - 1
                 if expanded {

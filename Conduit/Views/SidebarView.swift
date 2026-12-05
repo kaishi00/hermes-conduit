@@ -171,7 +171,7 @@ struct SidebarView: View {
         }
         .sheet(isPresented: $showProfilePicker) {
             ProfilePickerSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -508,7 +508,7 @@ struct SessionList: View {
         }
         .sheet(isPresented: $showFilterOrder) {
             SessionFilterOrderSheet()
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -526,7 +526,7 @@ struct SessionList: View {
         }
         .sheet(isPresented: $showNeedsYou) {
             NeedsYouSheet(store: appState.needsYou)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -602,7 +602,7 @@ struct SessionList: View {
         }
         .sheet(item: $sessionPendingUsage) { session in
             SessionUsageSheet(session: session)
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -719,11 +719,11 @@ struct SessionList: View {
                         Haptics.light()
                         selectedProject = project
                     } label: {
-                        ProjectRow(project: project, isUnread: unreadProjects.contains(project.id))
+                        ProjectRow(project: project, isUnread: unreadProjects.contains(project.listID))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityValue(unreadProjects.contains(project.id) ? AppLocalization.string("Unread") : "")
+                    .accessibilityValue(unreadProjects.contains(project.listID) ? AppLocalization.string("Unread") : "")
                     .accessibilityHint(appState.isProjectEditable(project)
                         ? AppLocalization.string("Opens the conversations in this project. Swipe or touch and hold to rename or delete it.", table: .chat)
                         : AppLocalization.string("Opens the conversations in this project.", table: .chat))
@@ -1006,7 +1006,7 @@ struct SessionList: View {
                         Label(AppLocalization.string("Archive"), systemImage: "archivebox")
                     }
                     .tint(.orange)
-                    .disabled(appState.isSessionMutationInFlight(session))
+                    .disabled(appState.isSessionMutationInFlight)
 
                     // Not a destructive role: that removes the row before the
                     // confirmation is answered, and on a Mac it can blank the list (#1364).
@@ -1017,7 +1017,7 @@ struct SessionList: View {
                         Label(AppLocalization.string("Delete"), systemImage: "trash")
                     }
                     .tint(.red)
-                    .disabled(appState.isSessionMutationInFlight(session))
+                    .disabled(appState.isSessionMutationInFlight)
                 }
             }
             .listRowBackground(Color.clear)
@@ -1263,7 +1263,7 @@ struct ArchivedSessionsSheet: View {
                                     .conduitGlassControl(cornerRadius: 12, tint: .red.opacity(0.12))
                                     .accessibilityLabel("Delete \(session.title)")
                                 }
-                                .disabled(appState.isSessionMutationInFlight(session))
+                                .disabled(appState.isSessionMutationInFlight)
                             }
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
@@ -1478,6 +1478,8 @@ struct SessionActionMenuItems: View {
                 ChatMuteMenu(session: session)
             }
             archiveButton
+            exportButton
+            copyMenu
             deleteButton
         } else {
             allItems
@@ -1493,7 +1495,7 @@ struct SessionActionMenuItems: View {
         } label: {
             Label(AppLocalization.string("Rename…"), systemImage: "pencil")
         }
-        .disabled(appState.isSessionMutationInFlight(session))
+        .disabled(appState.isSessionMutationInFlight)
     }
 
     private var starButton: some View {
@@ -1512,7 +1514,7 @@ struct SessionActionMenuItems: View {
         } label: {
             Label(AppLocalization.string("Delete"), systemImage: "trash")
         }
-        .disabled(appState.isSessionMutationInFlight(session))
+        .disabled(appState.isSessionMutationInFlight)
     }
 
     @ViewBuilder
@@ -1546,6 +1548,11 @@ struct SessionActionMenuItems: View {
             DoneToggleButton(session: session)
         }
 
+        // Chat categories (issue 3658): V2's Chats list draws the headings.
+        if V2ShellPreference.isOn && appState.canFileChat(session) {
+            ChatCategoryMenu(session: session)
+        }
+
         ReadStateToggleButton(session: session, nest: nest)
 
         // Muted chats: kept on the host, which skips the pushes (ChatMutes).
@@ -1572,7 +1579,50 @@ struct SessionActionMenuItems: View {
 
         archiveButton
 
+        exportButton
+
+        copyMenu
+
         deleteButton
+    }
+
+    /// Copy Session ID and Copy Session Reference (desktop#1195): the
+    /// chat's id, or the `@session:` reference Hermes resolves.
+    private var copyMenu: some View {
+        Menu {
+            Button {
+                copy(session.durableKey)
+            } label: {
+                Label(AppLocalization.string("Copy Session ID", table: .chat), systemImage: "number")
+            }
+            Button {
+                copy(appState.sessionReference(session))
+            } label: {
+                Label(AppLocalization.string("Copy Session Reference", table: .chat), systemImage: "at")
+            }
+        } label: {
+            Label(AppLocalization.string("Copy"), systemImage: "doc.on.doc")
+        }
+    }
+
+    private func copy(_ text: String) {
+        UIPasteboard.general.string = text
+        Haptics.success()
+        UIAccessibility.post(notification: .announcement, argument: AppLocalization.string("Copied"))
+    }
+
+    /// Export Chat… (desktop issue 1069): Hermes' export of the chat, in the share sheet.
+    private var exportButton: some View {
+        Button {
+            Haptics.selection()
+            // Next turn, as Rename: the share sheet waits for the menu to close.
+            DispatchQueue.main.async {
+                Task { await appState.exportSession(session) }
+            }
+        } label: {
+            Label(AppLocalization.string("Export Chat…", table: .chat), systemImage: "square.and.arrow.up")
+        }
+        .disabled(appState.isSessionMutationInFlight)
     }
 
     private var archiveButton: some View {
@@ -1585,7 +1635,35 @@ struct SessionActionMenuItems: View {
         } label: {
             Label(AppLocalization.string("Archive"), systemImage: "archivebox")
         }
-        .disabled(appState.isSessionMutationInFlight(session))
+        .disabled(appState.isSessionMutationInFlight)
+    }
+}
+
+/// A chat's Category submenu (issue 3658): the categories its chats are
+/// in, New Category… and, for a filed chat, Remove from Category, as a
+/// bot's on Bots Home.
+struct ChatCategoryMenu: View {
+    @EnvironmentObject private var appState: AppState
+    let session: SessionSummary
+
+    var body: some View {
+        BotCategoryMenu(
+            current: appState.chatCategory(session),
+            names: appState.chatCategories.names,
+            onFile: { name in
+                Haptics.selection()
+                appState.fileChat(session, under: name)
+            },
+            onNew: {
+                Haptics.selection()
+                // Next turn, as Rename: the prompt waits for the menu to close.
+                DispatchQueue.main.async { appState.chatCategoryPrompt = .new(session) }
+            },
+            onManage: {
+                Haptics.selection()
+                DispatchQueue.main.async { appState.chatCategoryPrompt = .manage }
+            }
+        )
     }
 }
 
@@ -1806,7 +1884,7 @@ struct MoveToProjectMenu: View {
                 Label(AppLocalization.string("Move to Project", table: .chat), systemImage: "folder")
             }
             // `moveSession` refuses while ANY conversation mutation runs.
-            .disabled(appState.sessionMutationID != nil)
+            .disabled(appState.isSessionMutationInFlight)
         }
     }
 }
@@ -1978,7 +2056,7 @@ private struct ProjectSessionsSheet: View {
                                             Label(AppLocalization.string("Archive"), systemImage: "archivebox")
                                         }
                                         .tint(.orange)
-                                        .disabled(appState.isSessionMutationInFlight(session))
+                                        .disabled(appState.isSessionMutationInFlight)
 
                                         // Not a destructive role: that removes the row before the
                                         // confirmation is answered, and on a Mac it can blank the list (#1364).
@@ -1989,7 +2067,7 @@ private struct ProjectSessionsSheet: View {
                                             Label(AppLocalization.string("Delete"), systemImage: "trash")
                                         }
                                         .tint(.red)
-                                        .disabled(appState.isSessionMutationInFlight(session))
+                                        .disabled(appState.isSessionMutationInFlight)
                                     }
                                     .listRowBackground(Color.clear)
                                     .listRowSeparator(.hidden)
@@ -2047,7 +2125,7 @@ private struct ProjectSessionsSheet: View {
         }
         .sheet(item: $sessionPendingUsage) { session in
             SessionUsageSheet(session: session)
-                .presentationDetents([.medium])
+                .foldAwareDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -2228,7 +2306,7 @@ struct ProjectCreateSheet: View {
             ProjectFolderPickerSheet(rootPath: appState.projectFolderPickerRoot) { folder in
                 if !folders.contains(folder) { folders.append(folder) }
             }
-            .presentationDetents([.medium, .large])
+            .foldAwareDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .environmentObject(appState)
         }
@@ -3207,8 +3285,9 @@ struct RenameSheet: View {
             }
         }
         // Medium, not a fixed height: at accessibility text sizes the field
-        // and toolbar must stay reachable.
-        .presentationDetents([.medium])
+        // and toolbar must stay reachable (half open as a laptop, the half
+        // under the crease, which can grow to large: FoldSheetDetents).
+        .foldAwareDetents([.medium])
         .presentationDragIndicator(.visible)
         .task {
             // A focus request made while the sheet is still sliding in (over

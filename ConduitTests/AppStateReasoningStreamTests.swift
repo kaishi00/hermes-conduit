@@ -925,6 +925,124 @@ final class AppStateReasoningStreamTests: XCTestCase {
         }
     }
 
+    /// A provider that numbers its calls per turn gives a later turn's call
+    /// an earlier one's id: it draws a card of its own, and its result goes
+    /// to that card, while a start replayed within the turn stays one card.
+    func testToolStartWithAnEarlierTurnsIdDrawsItsOwnCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "functions.web_search:0"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "first", toolID: id))
+        state.messages.append(ChatMessage(id: "u2", role: .user, content: "And now?", timestamp: "2"))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "second", toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
+    }
+
+    func testToolStartReplayedAfterASteerStaysOneCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "call_1"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        var steer = ChatMessage(id: "s1", role: .user, content: "Also check prices", timestamp: "2")
+        steer.displayKind = ChatMessage.steerDisplayKind
+        state.messages.append(steer)
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.count, 1)
+    }
+
+    func testToolStartReplayedAfterARedirectStaysOneCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: "call_1"))
+        state.messages.append(ChatMessage(id: AppState.localCorrectionIDPrefix + "1", role: .user, content: "Make it Alex", timestamp: "2"))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: "call_1"))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.count, 1)
+    }
+
+    func testQueuedPromptsTurnDrawsItsOwnCardForAnEarlierId() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "functions.web_search:0"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "first", toolID: id))
+        var queued = ChatMessage(id: "q1", role: .user, content: "Then the weather", timestamp: "2")
+        queued.isQueuedPrompt = true
+        state.messages.append(queued)
+        state.noteQueuedTurnStarted(sessionID: "stored-a", admissionID: "adm-q1")
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "second", toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
+    }
+
+    /// A queued prompt that arrived before the running turn's steps moves
+    /// below them once its turn starts, so those steps stay that turn's.
+    func testAStartedQueuedPromptMovesBelowTheTurnItWaitedIn() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "functions.web_search:0"
+        var queued = ChatMessage(id: "q1", role: .user, content: "Then the weather", timestamp: "2")
+        queued.isQueuedPrompt = true
+        state.messages.append(queued)
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "first", toolID: id))
+        state.noteQueuedTurnStarted(sessionID: "stored-a", admissionID: "adm-q1")
+        XCTAssertEqual(state.messages.last?.id, "q1")
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "second", toolID: id))
+
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.map { $0.tool?.output }, ["first", "second"])
+    }
+
+    /// Two turns calling `conduit_maps` under one reused id each open their
+    /// own Go confirmation; a replayed result of the finished card doesn't
+    /// again (#3758's leftovers, issue 3769).
+    func testMapsResultsUnderAReusedIdEachRegisterTheirPromptOnce() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "functions.conduit_maps:0"
+        func sent(_ prompt: String) -> String {
+            #"{"action":"navigate","status":"sent","prompt_id":"\#(prompt)"}"#
+        }
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "conduit_maps", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "conduit_maps", toolOutput: sent("p1"), toolID: id))
+        XCTAssertEqual(state.mapsNavigateExpected?.promptID, "p1")
+
+        state.mapsNavigateExpected = nil
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "conduit_maps", toolOutput: sent("p1"), toolID: id))
+        XCTAssertNil(state.mapsNavigateExpected, "a replayed result of a complete card")
+
+        state.messages.append(ChatMessage(id: "u2", role: .user, content: "Now the airport", timestamp: "2"))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "conduit_maps", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "conduit_maps", toolOutput: sent("p2"), toolID: id))
+        XCTAssertEqual(state.mapsNavigateExpected?.promptID, "p2")
+    }
+
+    /// A queued prompt still waiting (another client's Queue send, or one
+    /// read back mid-wait) sits inside the running turn: a resume's replayed
+    /// start stays one card, and the result lands on it (issue 3769).
+    func testToolStartReplayedPastAWaitingQueuedPromptStaysOneCard() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let id = "call_1"
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        var queued = ChatMessage(id: "q1", role: .user, content: "Then the weather", timestamp: "2")
+        queued.isQueuedPrompt = true
+        state.messages.append(queued)
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "web_search", toolInput: nil, toolID: id))
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "web_search", toolOutput: "done", toolID: id))
+
+        let tools = state.messages.filter { $0.role == .tool }
+        XCTAssertEqual(tools.map { $0.tool?.output }, ["done"])
+        XCTAssertFalse(state.messages.first { $0.id == "q1" }?.queuedTurnStarted ?? true)
+    }
+
     func testToolStartFlushesPendingReasoningAndPreservesOrdering() {
         let state = makeAppState()
         installActiveSession(state, id: "stored-a")

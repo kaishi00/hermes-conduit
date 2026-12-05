@@ -2,7 +2,7 @@
 //  CapabilityToolsTab.swift
 //  Conduit
 //
-//  Settings > Capabilities > Tools, as Hermes Desktop's Tools tab: the
+//  Settings > Skills & tools > Tools, as Hermes Desktop's Tools tab: the
 //  profile's toolsets, the most called first, each with its switch and its
 //  own page: its tools, which backend serves it, and the keys it needs.
 //
@@ -757,9 +757,9 @@ struct CapabilityToolsetDetailPage: View {
     }
 }
 
-/// A toolset's page reached from outside Capabilities (Models & providers'
+/// A toolset's page reached from outside Skills & tools (Models & providers'
 /// Image generation row): a store of its own, pointed at the dashboard and
-/// profile in use as Capabilities points its own, and the toolsets read so
+/// profile in use as Skills & tools points its own, and the toolsets read so
 /// the page has its header.
 struct CapabilityToolsetRoute: View {
     @EnvironmentObject private var appState: AppState
@@ -798,7 +798,7 @@ struct ImageGenerationSettingsSection: View {
 
     var body: some View {
         ConduitSettingsSection(title: AppLocalization.string("Image generation", table: .bots), symbol: "photo.on.rectangle", tint: .conduitAura) {
-            Text(AppLocalization.string("The backend and model Hermes makes pictures with, as in Capabilities > Tools.", table: .bots))
+            Text(AppLocalization.string("The backend and model Hermes makes pictures with, as in Skills & tools > Tools.", table: .bots))
                 .scaledFont(.footnote).foregroundStyle(.secondary)
             NavigationLink {
                 CapabilityToolsetRoute(name: "image_gen")

@@ -490,6 +490,68 @@ final class ChatReadStateTests: XCTestCase {
         XCTAssertEqual(appState.projectsWithUnread(), ["tree-only", "home"])
     }
 
+    /// Projects under All: each row dots by its own previews, keyed by its
+    /// list id, and another profile's chat never borrows the read state of
+    /// the profile in use's chat with the same id (#3887).
+    @MainActor
+    func testProjectDotsUnderAllKeepEachProfilesRowApart() {
+        let defaults = makeScratchDefaults("ChatReadStateTests")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        func chat(_ id: String, profile: String, unread: Bool?) -> SessionSummary {
+            var session = SessionSummary(
+                id: id,
+                alternateIds: [],
+                title: id,
+                model: "Hermes",
+                updatedLabel: "",
+                profile: profile,
+                source: .chat,
+                isActive: false,
+                isArchived: false
+            )
+            session.isUnread = unread
+            return session
+        }
+        func row(_ id: String, listedIn profile: String, _ previews: [SessionSummary]) -> ProjectSummary {
+            var project = ProjectSummary(id: id, title: id, isHome: false, sessionCount: previews.count, previewSessions: previews)
+            project.listedProfile = profile
+            project.listedProfiles = [profile]
+            return project
+        }
+        appState.setActiveProfileForTesting("default")
+        // The catalog, newer than the trees, has the profile in use's
+        // "shared" read.
+        appState.sessions = [chat("shared", profile: "default", unread: false)]
+        let mine = row("notes", listedIn: "default", [chat("shared", profile: "default", unread: true)])
+        let theirs = row("notes", listedIn: "atlas", [chat("shared", profile: "atlas", unread: true)])
+
+        let unread = appState.projectsWithUnread(in: [mine, theirs])
+
+        XCTAssertEqual(unread, [theirs.listID], "only atlas's row dots")
+        XCTAssertNotEqual(mine.listID, theirs.listID)
+
+        // With All on, atlas's row reads All's newer copy, also for a chat
+        // compacted after the tree read: its copy has a new id and names
+        // the old one as its lineage root (issue 3894).
+        appState.profiles = ["default", "atlas"]
+        appState.setAllProfilesChatsOn(true)
+        XCTAssertTrue(appState.isAllProfilesChatsOn)
+        var compacted = chat("shared-2", profile: "atlas", unread: false)
+        compacted.lineageRootId = "shared"
+        appState.allProfilesCatalog = AllProfilesCatalog(dashboardID: appState.activeDashboardID,
+                                                         sessions: [compacted], isLoaded: true)
+        XCTAssertTrue(appState.projectsWithUnread(in: [mine, theirs]).isEmpty, "read on All's copy")
+        appState.allProfilesCatalog = AllProfilesCatalog(dashboardID: appState.activeDashboardID,
+                                                         sessions: [chat("shared", profile: "atlas", unread: false)], isLoaded: true)
+        XCTAssertTrue(appState.projectsWithUnread(in: [mine, theirs]).isEmpty, "read on All's copy by its own id")
+        appState.setAllProfilesChatsOn(false)
+    }
+
     // MARK: Read shared across devices (issue 3492)
 
     func testReadingAnUntrackedChatSharesItOncePerActivity() {
@@ -661,6 +723,55 @@ final class ChatReadStateTests: XCTestCase {
         XCTAssertEqual(state.needsLastVisible([replied], profile: profile).map(\.id), ["bot"], "Asked again")
         state.observe([replied], profile: profile, now: t0)
         XCTAssertNil(state.lastVisible[profile]?["bot"], "The old answer is dropped")
+    }
+
+    func testARewoundChatThatRegrowsToTheSeenCountShowsItsReply() {
+        // Issue 3629: seen at 45, an undo lists 42, a reply the chat shows
+        // brings it back to 45.
+        var state = ChatReadState()
+        let seen = row("bot", count: 45, lastActivityAt: t0.timeIntervalSince1970 - 300)
+        state.observe([seen], profile: profile, now: t0)
+        state.markSeen(seen, profile: profile, at: t0)
+        let rewound = row("bot", count: 42, lastActivityAt: t0.timeIntervalSince1970 + 10)
+        state.observe([rewound], profile: profile, followsRewinds: true, now: t0)
+        XCTAssertEqual(state.ledger.seenCounts[profile]?["bot"], 42, "the seen count follows the rewind down")
+        XCTAssertFalse(state.isUnread(rewound, profile: profile, now: t0))
+        let repliedAt = t0.timeIntervalSince1970 + 60
+        let replied = row("bot", count: 45, lastActivityAt: repliedAt)
+        state.observe([replied], profile: profile, followsRewinds: true, now: t0)
+        XCTAssertTrue(state.isUnread(replied, profile: profile, now: t0), "the reply after the rewind is unread")
+        state.recordLastVisible(["bot": .init(count: 45, at: repliedAt, activity: repliedAt)], profile: profile)
+        XCTAssertTrue(state.isUnread(replied, profile: profile, now: t0))
+
+        // A listing that under-reported and recovers with nothing new shown
+        // stays read once the host answers.
+        var other = ChatReadState()
+        other.observe([seen], profile: profile, now: t0)
+        other.markSeen(seen, profile: profile, at: t0)
+        let acknowledged = other.observe([row("bot", count: 42, lastActivityAt: t0.timeIntervalSince1970 - 300)],
+                                         profile: profile, followsRewinds: true, now: t0)
+        XCTAssertEqual(acknowledged, ["bot"], "a rewind still hands back the pending seen acknowledgement")
+        let recovered = row("bot", count: 45, lastActivityAt: t0.timeIntervalSince1970 - 300)
+        other.recordLastVisible(["bot": .init(count: 45, at: t0.timeIntervalSince1970 - 300,
+                                              activity: t0.timeIntervalSince1970 - 300)], profile: profile)
+        XCTAssertFalse(other.isUnread(recovered, profile: profile, now: t0))
+
+        // A host that can't say what the chat last showed (or another
+        // profile's list) keeps the seen count: a recovered listing stays read.
+        // Left out, followsRewinds is off.
+        var unanswered = ChatReadState()
+        unanswered.observe([seen], profile: profile, now: t0)
+        unanswered.markSeen(seen, profile: profile, at: t0)
+        unanswered.observe([row("bot", count: 42, lastActivityAt: t0.timeIntervalSince1970 - 300)],
+                           profile: profile, now: t0)
+        XCTAssertEqual(unanswered.ledger.seenCounts[profile]?["bot"], 45, "the default keeps the seen count")
+        XCTAssertFalse(unanswered.isUnread(recovered, profile: profile, now: t0))
+
+        // Never seen here (no seen time): the count isn't lowered.
+        var seeded = ChatReadState()
+        seeded.observe([row("x", count: 45, lastActivityAt: 100)], profile: profile, now: t0)
+        seeded.observe([row("x", count: 42, lastActivityAt: 200)], profile: profile, followsRewinds: true, now: t0)
+        XCTAssertEqual(seeded.ledger.seenCounts[profile]?["x"], 45)
     }
 
     func testHermesFlagOnHiddenRowsIsClearedWithTheCount() {

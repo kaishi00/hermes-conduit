@@ -304,7 +304,16 @@ final class NativeOAuthAPIClient {
     var isInvalidated: Bool { invalidated.withLock { $0 } }
 
     /// `session.bytes(for:)`, unless the client was invalidated.
-    private func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+    /// `beforeSend` runs on the main actor and the send after it doesn't, so
+    /// a gate that closes in between (consent turned off mid-hop) still lets
+    /// that one request out. Its callers pass it only for reads (automatic
+    /// memory recall), whose answer the caller checks the gate on again
+    /// before using, so the window costs a read, never a write (issue 3938).
+    private func bytes(
+        for request: URLRequest,
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
+    ) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        try await beforeSend?()
         guard !isInvalidated else { throw URLError(.cancelled) }
         let result = try await session.bytes(for: request)
         // A request that slipped in beside `invalidate()` missed its
@@ -335,7 +344,8 @@ final class NativeOAuthAPIClient {
         accessToken: String,
         asSessionToken: Bool = false,
         timeoutMilliseconds: Int = 12_000,
-        maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes
+        maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
     ) async throws -> [String: Any] {
         var request = try endpointRequest(path: path)
         request.httpMethod = method
@@ -355,7 +365,7 @@ final class NativeOAuthAPIClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (bytes, response) = try await self.bytes(for: request)
+        let (bytes, response) = try await self.bytes(for: request, beforeSend: beforeSend)
         guard let http = response as? HTTPURLResponse else {
             throw DashboardTicketBridgeError.http(status: 0, detail: "No response from the dashboard.")
         }
@@ -499,7 +509,8 @@ final class NativeOAuthSession {
         body: [String: Any]? = nil,
         encodedBody: Data? = nil,
         timeoutMilliseconds: Int = 12_000,
-        maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes
+        maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
+        beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
     ) async throws -> [String: Any] {
         guard !isInvalidated else { throw CancellationError() }
         if tokens.needsRefresh() { try await refresh() }
@@ -513,7 +524,8 @@ final class NativeOAuthSession {
                 accessToken: tokens.accessToken,
                 asSessionToken: tokens.isSessionToken,
                 timeoutMilliseconds: timeoutMilliseconds,
-                maxResponseBytes: maxResponseBytes
+                maxResponseBytes: maxResponseBytes,
+                beforeSend: beforeSend
             )
             guard !isInvalidated else { throw CancellationError() }
             return response
@@ -541,7 +553,8 @@ final class NativeOAuthSession {
                     accessToken: replayed.accessToken,
                     asSessionToken: replayed.isSessionToken,
                     timeoutMilliseconds: timeoutMilliseconds,
-                    maxResponseBytes: maxResponseBytes
+                    maxResponseBytes: maxResponseBytes,
+                    beforeSend: beforeSend
                 )
                 guard !isInvalidated else { throw CancellationError() }
                 return response

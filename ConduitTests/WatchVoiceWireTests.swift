@@ -103,6 +103,7 @@ extension HermesVoiceGatewayTimeoutTests {
             .directSession(callID: 7, session: .init(token: token, setup: Data([1, 2, 3]), setupBytes: 900, googleSearch: false, voice: "Kore", openingPrompt: nil)),
             .directSession(callID: 7, session: .init(token: token, setup: Data([1, 2, 3]), setupBytes: 900, googleSearch: false, voice: "Kore", openingPrompt: nil, toolGrant: Self.watchToolGrant)),
             .directSession(callID: 7, session: .init(token: token, setup: Data([1, 2, 3]), setupBytes: 900, googleSearch: false, voice: "Kore", openingPrompt: nil, toolGrant: nil, endPhrases: ["goodbye", "再见"])),
+            .directSession(callID: 7, session: .init(token: token, setup: Data([1, 2, 3]), setupBytes: 900, googleSearch: false, voice: "Kore", openingPrompt: nil, toolGrant: nil, endPhrases: nil, thinking: .high)),
             .directTokenIssued(callID: 7, token: token),
             .directGrant(callID: 7),
             .directGrant(callID: 7, carryJobsFrom: "AAAAAAAAAAAAAAAAAAAAAA"),
@@ -567,8 +568,19 @@ extension HermesVoiceGatewayTimeoutTests {
         }
         XCTAssertEqual(WatchJobAnswer.updatePrompt("X was cancelled."), GeminiLiveToolBridge.relayPrompt("X was cancelled."))
         XCTAssertEqual(WatchJobAnswer.accepted, WatchDirectBroker.jobAccepted)
+        // interrupt_job's answers name no worker either, on the phone's calls and the Watch's (notifier issue 1248).
+        for outcome in [VoiceFollowUpOutcome.interrupted(title: "T"), .queued(title: "T"), .joined(title: "T"),
+                        .finished(title: "T"), .mayHaveGone(title: "T")] {
+            XCTAssertFalse(GeminiLiveToolBridge.followUpResult(outcome)["message"]?.contains("Hermes") ?? true)
+        }
+        // The Watch's start_job answers name no worker, as the phone's don't (#3750's review).
+        for answer in [WatchJobAnswer.accepted, WatchDirectBroker.jobAlreadySent] {
+            let message = answer["message"] ?? ""
+            XCTAssertFalse(message.isEmpty || message.contains("Hermes"), message)
+        }
+        XCTAssertTrue(WatchJobAnswer.accepted["message"]?.hasPrefix("The job is starting.") == true)
         for result in [
-            ["job_id": "watch-1", "title": "T", "status": "started", "message": "The job is running on Hermes."],
+            ["job_id": "watch-1", "title": "T", "status": "started", "message": "The job is starting."],
             ["title": "T", "status": "not_started", "error": "model not configured"],
         ] {
             XCTAssertEqual(
@@ -582,10 +594,10 @@ extension HermesVoiceGatewayTimeoutTests {
     func testWatchJobAnswersAreTheHostsFieldsWithoutItsEnvelope() {
         XCTAssertEqual(WatchJobAnswer.result(body: [
             "ok": true, "status": "started", "job_id": "watch-1", "title": "Check the build", "session_id": "st-1",
-            "message": "The job is running on Hermes. Its result will arrive later as a message; don't wait for it.",
+            "message": "The job is starting. Its result will arrive later as a message; don't wait for it.",
         ]), [
             "status": "started", "job_id": "watch-1", "title": "Check the build",
-            "message": "The job is running on Hermes. Its result will arrive later as a message; don't wait for it.",
+            "message": "The job is starting. Its result will arrive later as a message; don't wait for it.",
         ])
         XCTAssertEqual(WatchJobAnswer.result(body: ["ok": true, "summary": "T is still running.", "job_1": "id=watch-1; title=T; status=running"]),
                        ["summary": "T is still running.", "job_1": "id=watch-1; title=T; status=running"])

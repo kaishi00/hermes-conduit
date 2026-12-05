@@ -2,7 +2,7 @@
 //  WatchSettingsSection.swift
 //  Conduit
 //
-//  Voice settings > Apple Watch: whether the Watch app is there, what a
+//  Settings > CarPlay & Watch > Apple Watch: whether the Watch app is there, what a
 //  Watch call may do on Hermes (jobs, approvals), GPT-Live's setup on the
 //  Hermes host, and the call log to share for a support question.
 //

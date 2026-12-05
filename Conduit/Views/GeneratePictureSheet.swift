@@ -108,10 +108,10 @@ struct GeneratePictureSheet: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: 88, height: 88)
-                .clipShape(Circle())
+                // A group's picture and a bot's take the same face shape.
+                .clipShape(BotFaceShape())
                 .overlay {
-                    Circle()
-                        .strokeBorder(isSelected ? Color.conduitAccent : Color.clear, lineWidth: 3)
+                    BotFaceShape().strokeBorder(isSelected ? Color.conduitAccent : Color.clear, lineWidth: 3)
                 }
         }
         .buttonStyle(.plain)

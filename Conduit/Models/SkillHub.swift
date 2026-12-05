@@ -2,7 +2,7 @@
 //  SkillHub.swift
 //  Conduit
 //
-//  Hermes' skill hub, as Settings > Capabilities > Skills > Browse Skill
+//  Hermes' skill hub, as Settings > Skills & tools > Skills > Browse Skill
 //  Hub reads it: the sources Hermes searches (official, the Hermes Index,
 //  skills.sh, GitHub, ClawHub...), the index's featured skills, a search
 //  across them, and a skill's security scan before it installs. Shapes

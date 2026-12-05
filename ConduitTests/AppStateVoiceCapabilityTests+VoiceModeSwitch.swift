@@ -24,7 +24,7 @@ extension AppStateVoiceCapabilityTests {
         let session = FakeGPTLiveSessionControl()
         let client = FakeGPTLiveClient()
         let controller = GPTLiveConversationController(
-            makeSession: { session },
+            makeSession: { _ in session },
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             supervisor: appState.voiceBackgroundJobSupervisor,

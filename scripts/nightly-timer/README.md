@@ -27,14 +27,25 @@ nightly run is dispatched from a timer on an always-on machine instead.
   "Couldn't list Nightly runs" means
   GitHub's API failed and says nothing about the timer.
 
+## Scheduled smoke tests
+
+The same script starts ci.yml's smoke tests every 3 hours
+(`conduit-smoke-tests.timer`, at :11 past 00, 03, ... UTC), dispatching it with
+`scheduled: true` so a run whose head was already tested (passed, failed or hit its timeout)
+skips its Mac job. GitHub's own cron for it (41 */3) never fired in the 6 hours
+after #3956 merged; it stays as the backup and skips the same way. A failed
+smoke job opens a `smoke-red` issue (`.github/workflows/ci-red-issues.yml`).
+`journalctl -u conduit-smoke-tests.service` shows each start.
+
 ## Install (on the host, as root)
 
     install -m 755 conduit-nightly-dispatch.sh /usr/local/bin/
-    install -m 644 conduit-nightly.service conduit-nightly.timer /etc/systemd/system/
+    install -m 644 conduit-nightly.service conduit-nightly.timer \
+      conduit-smoke-tests.service conduit-smoke-tests.timer /etc/systemd/system/
     install -d -m 700 /root/.config/conduit-nightly
     install -m 600 /dev/stdin /root/.config/conduit-nightly/token < token.txt
-    systemctl daemon-reload && systemctl enable --now conduit-nightly.timer
-    systemctl list-timers conduit-nightly.timer
+    systemctl daemon-reload && systemctl enable --now conduit-nightly.timer conduit-smoke-tests.timer
+    systemctl list-timers 'conduit-*'
 
 `systemctl start conduit-nightly.service` dispatches a run now;
 `journalctl -u conduit-nightly.service` shows each start.

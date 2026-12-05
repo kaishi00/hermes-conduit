@@ -120,6 +120,9 @@ struct BotEditorSheet: View {
                 }
                 categorySection
                 personalitySection
+                if let bot = editedBot {
+                    BotDefaultFolderCard(profile: bot.name, botName: bot.displayLabel)
+                }
                 workSection
                 pluginSection
                 advancedSection
@@ -162,8 +165,8 @@ struct BotEditorSheet: View {
         } message: { message in
             Text(verbatim: message)
         }
-        .alert(AppLocalization.string("New Category", table: .bots), isPresented: $namingCategory) {
-            TextField(AppLocalization.string("Category name", table: .bots), text: $categoryName)
+        .alert(AppLocalization.string("New Category"), isPresented: $namingCategory) {
+            TextField(AppLocalization.string("Category name"), text: $categoryName)
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
             Button(AppLocalization.string("Create")) {
                 if let name = BotCategories.clean(categoryName) { draft.category = name }
@@ -325,7 +328,7 @@ struct BotEditorSheet: View {
             // The avatar itself is decorative everywhere else; here it is the
             // only sign of whether the bot will have a picture.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(AppLocalization.string("Picture", table: .bots)))
+            .accessibilityLabel(Text(AppLocalization.string("Picture")))
             .accessibilityValue(Text(pictureStateDescription))
             // One menu for every way to set the picture: side by side they
             // wrapped letter by letter on a phone (Eric, 2026-11-06).
@@ -559,9 +562,9 @@ struct BotEditorSheet: View {
         } label: {
             StarterFaceView(face: face)
                 .frame(width: 36, height: 36)
-                .clipShape(Circle())
+                .clipShape(BotFaceShape())
                 .overlay {
-                    Circle()
+                    BotFaceShape(ringGap: 4)
                         .strokeBorder(Color.primary.opacity(isSelected ? 0.9 : 0), lineWidth: 2)
                         .padding(-4)
                 }
@@ -587,7 +590,7 @@ struct BotEditorSheet: View {
                 value: value,
                 choices: [(id: "", title: AppLocalization.string("None"))]
                     + names.map { (id: $0, title: $0) }
-                    + [(id: newChoice, title: AppLocalization.string("New Category…", table: .bots))],
+                    + [(id: newChoice, title: AppLocalization.string("New Category…"))],
                 onSelect: { picked in
                     if picked == newChoice {
                         categoryName = ""
@@ -828,22 +831,39 @@ struct BotEditorSheet: View {
                         }
                     }
                     NavigationLink {
-                        BotModelPicker(provider: $draft.provider, model: $draft.model, allowsInherit: isCreating)
+                        BotModelPicker(
+                            provider: $draft.provider, model: $draft.model, allowsInherit: isCreating,
+                            // Hermes keeps it in the bot's profile as its chats'
+                            // default; a new bot keeps Start From's unless one's picked.
+                            reasoning: ModelChooserReasoning(
+                                effort: draft.reasoning,
+                                inheritTitle: isCreating ? AppLocalization.string("Same as Start From", table: .bots) : nil,
+                                disabled: !isCreating && draft.reasoningBaseline == nil,
+                                // Until its level is read, a dash and no step picked, never Off.
+                                unread: !isCreating && draft.reasoningBaseline == nil,
+                                set: { draft.reasoning = $0 }
+                            )
+                        )
+                        // A read that failed with the details is asked again here.
+                        .task { await readReasoningIfMissing() }
                     } label: {
                         let model = showsKeptDetails ? keptDetails?.model ?? "" : draft.model
                         let provider = showsKeptDetails ? keptDetails?.provider ?? "" : draft.provider
+                        let reasoning = showsKeptDetails || draft.reasoning.isEmpty
+                            ? nil : ReasoningEffortLevel.displayTitle(for: draft.reasoning)
                         if model.isEmpty {
                             ModelChooserLinkRow(
                                 title: AppLocalization.string("Model"),
                                 value: BotModelPicker.summary(model: model, allowsInherit: isCreating),
-                                detail: nil
+                                detail: reasoning
                             )
                         } else {
                             // The model and provider as the catalog names them.
                             let lines = ModelChooserLinkRow.lines(
                                 pick: ModelChooserPick(provider: provider, model: model),
                                 providers: appState.keptModelProviders(),
-                                defaultTitle: ""
+                                defaultTitle: "",
+                                reasoning: reasoning
                             )
                             ModelChooserLinkRow(title: AppLocalization.string("Model"), value: lines.value, detail: lines.detail)
                         }
@@ -1111,6 +1131,18 @@ struct BotEditorSheet: View {
         draft.model = loaded.model
         draft.capabilities = loaded.capabilities
         detailsState = .loaded
+        await readReasoningIfMissing()
+    }
+
+    /// Its reasoning is in its config, not `profiles.describe`: the steps
+    /// wait for it, and a level picked meanwhile stays. Read again when the
+    /// Model page opens if the first read failed.
+    private func readReasoningIfMissing() async {
+        guard let bot = editedBot, draft.reasoningBaseline == nil,
+              let effort = await appState.botReasoningEffort(bot.name),
+              draft.reasoningBaseline == nil else { return } // the first read to answer sets it
+        if draft.reasoning.isEmpty { draft.reasoning = effort }
+        draft.reasoningBaseline = effort
     }
 
     private func save() {
@@ -1207,6 +1239,8 @@ struct BotAvatarView: View {
     var playback: AnimatedAvatarPlayback? = nil
     /// The bot's starter face, drawn while it has no picture.
     var face: StarterFace? = nil
+    /// A person's picture stays round; a bot's takes the picked BotFaceShape.
+    var round: Bool = false
 
     var body: some View {
         Group {
@@ -1231,7 +1265,7 @@ struct BotAvatarView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(Circle())
+        .clipShape(round ? AnyShape(Circle()) : AnyShape(BotFaceShape()))
         .accessibilityHidden(true)
     }
 

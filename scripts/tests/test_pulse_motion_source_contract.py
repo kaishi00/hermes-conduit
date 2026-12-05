@@ -25,10 +25,10 @@ class PulseMotionSourceContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = PULSE.read_text()
 
-    def test_all_eight_motion_sites_have_the_expected_setting_source(self):
+    def test_all_nine_motion_sites_have_the_expected_setting_source(self):
         arguments = re.findall(r"withAnimation\((ConduitMotion\.ease\(reduceMotion: [^)]+\))\)", self.source)
         self.assertEqual(arguments, [LIVE, ENVIRONMENT, ENVIRONMENT, ENVIRONMENT,
-                                     LIVE, LIVE, LIVE, LIVE])
+                                     LIVE, LIVE, LIVE, LIVE, LIVE])
         self.assertIn("import UIKit", self.source)
         self.assertIn("@Environment(\\.accessibilityReduceMotion) private var reduceMotion", self.source)
 
@@ -49,7 +49,8 @@ class PulseMotionSourceContractTests(unittest.TestCase):
 
     def test_card_completion_animations_read_live_setting_after_await(self):
         for name, call in (("rate", "client.rate"), ("dismiss", "client.dismiss"),
-                           ("dismissProposal", "client.dismissProposal")):
+                           ("dismissProposal", "client.dismissProposal"),
+                           ("doIt", "client.acted")):
             with self.subTest(action=name):
                 body = function(self.source, name)
                 self.assertLess(body.index(f"try await {call}"), body.index(f"withAnimation({LIVE})"))

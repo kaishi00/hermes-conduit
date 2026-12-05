@@ -95,6 +95,9 @@ final class WatchDirectCallModel: ObservableObject {
     /// waits this long at most for the model's reply to start (round 6:
     /// news sent in that gap took the reply's place).
     static let replyWait: TimeInterval = 8
+    /// How long the model's work may hold the stall prompt, a goodbye and
+    /// queued updates: past it, a silent session counts as idle again.
+    static let workingStallCap: TimeInterval = 45
     /// The oldest tool call still running holds job news back this long at
     /// most: past the relay client's own wait, so a relayed call is
     /// answered or given up first.
@@ -307,6 +310,14 @@ final class WatchDirectCallModel: ObservableObject {
     // Conversation
     private var suppressingModelTurn = false
     private var modelTurnActive = false
+    /// Gemini 4 Live with a thinking level: the model finished speaking but
+    /// works on (`.replyPaused`), so queued updates wait for its turn's end.
+    private var modelWorking = false {
+        didSet { if modelWorking != oldValue { modelWorkingSince = modelWorking ? now : nil } }
+    }
+    /// When the model began working, so `tick()` can end work that went
+    /// silent past `workingStallCap`.
+    private var modelWorkingSince: TimeInterval?
     private var lastUserSpeechAt: TimeInterval?
     private var lastModelTurnEndedAt: TimeInterval?
     private var lastModelAudioAt: TimeInterval?
@@ -811,6 +822,7 @@ final class WatchDirectCallModel: ObservableObject {
             functions: functions,
             googleSearch: direct.googleSearch,
             voice: direct.voice,
+            thinking: direct.thinking,
             openSocket: { request in meter.makeSocket(request) }
         )
         // A reconnect the iPhone can't serve resumes on the token in hand.
@@ -1380,6 +1392,8 @@ final class WatchDirectCallModel: ObservableObject {
     /// answered on it, so their answers go out as text updates instead.
     private func connectionReplaced() {
         WatchCallLog.shared.note("directConnectionReplaced", ["openCalls": toolsInFlight.count])
+        // The work a paused reply waited on went with the old connection.
+        modelWorking = false
         // xAI and Qwen have no resumption: the new session is told the
         // conversation once it's ready, as after a rejoin.
         if engine == .grok || engine == .qwen, rejoinStartedAt == nil {
@@ -1537,7 +1551,19 @@ final class WatchDirectCallModel: ObservableObject {
             suppressingModelTurn = false
             modelTurnEnded("interrupted")
             turnEndedByInterruption = true
+        case .replyPaused:
+            // Thinking: the model said its piece and works on in the
+            // background; the turn, its goodbye check and queued updates
+            // wait for the turnComplete its IDLE brings.
+            suppressingModelTurn = false
+            modelWorking = true
+            modelTurnEnded("paused")
+        case .interactionIdle(let idle):
+            // Thinking: a silent start counts as working, so the stall
+            // prompt and queued updates wait for IDLE.
+            modelWorking = !idle
         case .turnComplete:
+            modelWorking = false
             // A turn the orb stopped isn't a silent one.
             let wasSuppressed = suppressingModelTurn
             suppressingModelTurn = false
@@ -2845,6 +2871,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard engine != .localLive, stallPromptedAt == nil, endRequestedAt == nil, phase == .listening,
               let session, session.isReady,
               !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty,
+              !modelWorking,
               WatchStall.isDue(owedSince: replyOwedSince, lastHeardAt: lastUserSpeechAt, now: now) else { return }
         // A tool's answer or an update just went out: its reply comes first.
         if let sent = awaitingAnswerSince, now - sent < Self.replyWait { return }
@@ -2995,7 +3022,7 @@ final class WatchDirectCallModel: ObservableObject {
     }
 
     private var isQuiet: Bool {
-        guard endRequestedAt == nil, phase != .needsTap, !modelTurnActive, !audio.isPlaying else { return false }
+        guard endRequestedAt == nil, phase != .needsTap, !modelTurnActive, !modelWorking, !audio.isPlaying else { return false }
         let at = now
         // The model owes an answer: to the user's turn (until it counts as
         // unanswered), to a tool it called and is waiting on, or to what
@@ -3197,6 +3224,13 @@ final class WatchDirectCallModel: ObservableObject {
     private func tick() {
         guard isActive else { return }
         let at = now
+        // A session that said it was working and went silent (the known
+        // Live freeze) stops holding the stall prompt, a goodbye and
+        // queued updates once the cap passes.
+        if modelWorking, let since = modelWorkingSince, at - since > Self.workingStallCap {
+            WatchCallLog.shared.note("directWorkingCapped", [:])
+            modelWorking = false
+        }
         if let last = lastTickAt, at - last > 1.5 {
             let missed = Int((at - last - 1) * 1000)
             watchSuspendedMs += missed
@@ -3377,7 +3411,10 @@ final class WatchDirectCallModel: ObservableObject {
               transcript.indices.contains(line) else { return }
         let text = transcript[line].text
         if !finished {
-            guard !modelTurnActive, let heard = lastUserSpeechAt, now - heard >= Self.quietGoodbyeDelay,
+            // Thinking: a goodbye said while the model works waits for it,
+            // as on the phone; the tick checks again once it's idle.
+            guard !modelTurnActive, !modelWorking,
+                  let heard = lastUserSpeechAt, now - heard >= Self.quietGoodbyeDelay,
                   session?.transcribesWholeUtterances == true || Self.endsAnUtterance(text) else { return }
         }
         guard VoiceSpokenCommands.asksToEndCall(text, endPhrases: endPhrases) else { return }
@@ -3499,6 +3536,7 @@ final class WatchDirectCallModel: ObservableObject {
         generationOffset = 0
         suppressingModelTurn = false
         modelTurnActive = false
+        modelWorking = false
         lastUserSpeechAt = nil
         lastModelTurnEndedAt = nil
         lastModelAudioAt = nil

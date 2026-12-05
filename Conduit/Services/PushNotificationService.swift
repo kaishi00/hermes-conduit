@@ -63,6 +63,9 @@ struct ConduitNotificationTarget: Equatable, Identifiable {
     /// `sessionId` names (issue 2064). Nil for every other notification,
     /// and from an older notifier.
     let roomID: String?
+    /// The words a reply push's Reply sent (issue 3607): sent in the chat
+    /// once the route has opened it. Nil for a tap.
+    var reply: String?
     var id: String { "\(dashboardID?.uuidString ?? "none"):\(relayGatewayID ?? "nogw"):\(profile ?? "default"):\(sessionId):\(type ?? "")" }
 
     init(
@@ -213,6 +216,8 @@ private struct WaitingTap: Codable {
     let decision: PendingDecisionPayload?
     /// Absent from a tap kept by an older build.
     let roomID: String?
+    /// A Reply's words (issue 3607); absent from a plain tap and an older build's.
+    var reply: String? = nil
     let waitingSince: Date
 }
 
@@ -638,7 +643,7 @@ enum NotificationDetail: CaseIterable {
         switch self {
         case .generic: return AppLocalization.string("Notifications say only what happened, like “Response ready”.", table: .notifications)
         case .chatNames: return AppLocalization.string("Notifications name the chat, project, scheduled job or workstream they come from, and the bot, without what Hermes said.", table: .notifications)
-        case .previews: return AppLocalization.string("Notifications name the chat, project, scheduled job or workstream they come from, and the bot, and show what Hermes said.", table: .notifications)
+        case .previews: return AppLocalization.string("Notifications name the chat, project, scheduled job or workstream they come from, and the bot, and show what Hermes said. An approval shows its command, so you can approve it from the notification.", table: .notifications)
         }
     }
 }
@@ -676,6 +681,10 @@ final class PushNotificationService: ObservableObject {
     @Published private(set) var pairingCode: String?
     @Published private(set) var pairingExpiry: String?
     @Published private(set) var pendingTarget: ConduitNotificationTarget?
+    /// Replied-to pushes whose route a newer tap replaced before their
+    /// words went: ConduitApp keeps them in their chats' drafts
+    /// (`takeReplacedReplies`), whether or not their route was running.
+    @Published private(set) var replacedReplies: [ConduitNotificationTarget] = []
     /// A tapped invite to a room (Linked Rooms), waiting for ConduitApp to
     /// open its join card.
     @Published private(set) var pendingRoomInvite: RoomInviteTarget?
@@ -2633,7 +2642,7 @@ final class PushNotificationService: ObservableObject {
         return (try? JSONDecoder().decode(RelayErrorBody.self, from: data))?.error == "token_proof_required"
     }
 
-    func receiveNotificationPayload(_ userInfo: [AnyHashable: Any]) {
+    func receiveNotificationPayload(_ userInfo: [AnyHashable: Any], reply: String? = nil) {
         let records = Self.e2eKeyStore.records()
         let evaluation = NotificationE2E.evaluate(
             userInfo,
@@ -2674,6 +2683,10 @@ final class PushNotificationService: ObservableObject {
                 roomID: target.roomID
             )
         }
+        // Reply only on a push that offers it; a room's goes to the room unsent.
+        if let reply, ChatReplyNotifications.offersReply(type: target.type, sessionID: target.sessionId, roomID: target.roomID) {
+            target.reply = reply
+        }
         retainRelayGatewayID(for: target)
         if case .verified = evaluation { persistEncryptedGatewayID(for: target) }
         route(target)
@@ -2697,6 +2710,62 @@ final class PushNotificationService: ObservableObject {
               )
         else { return nil }
         return PulseQuietTarget(dashboardID: verified.record.dashboardID, gatewayID: verified.record.gatewayID)
+    }
+
+    /// What an approval notification's Approve or Reject answers (issue
+    /// 3548): the push's chat, profile, dashboard and relay gateway, and the
+    /// command it showed. Approve only on a push that verifies and carries
+    /// the command (as the extension decided when it gave it the button);
+    /// Reject on any approval push whose plugin takes it, a keyless
+    /// pairing's too. Each sealed push answers once. Nil for anything else,
+    /// which the buttons never act on.
+    func approvalAnswerTarget(_ userInfo: [AnyHashable: Any], approve: Bool) -> ApprovalAnswerTarget? {
+        Self.approvalAnswerTarget(userInfo, approve: approve, records: Self.e2eKeyStore.records(),
+                                  knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
+                                  keysProvisioned: NotificationSharedSettings.keysProvisioned,
+                                  seen: Self.e2eSeenStore)
+    }
+
+    /// What Approve or Reject on `userInfo` answers, from its verified data
+    /// only; nil when it can't answer: Approve on a push that showed no
+    /// command, a push that doesn't verify, or one already answered (each
+    /// sealed push answers once, by its replay key in `seen`).
+    static func approvalAnswerTarget(_ userInfo: [AnyHashable: Any], approve: Bool, records: [E2EKeyRecord],
+                                     knownGatewayIDs: Set<String>, keysProvisioned: Bool, seen: E2ESeenStore,
+                                     now: Date = Date()) -> ApprovalAnswerTarget? {
+        let evaluation = NotificationE2E.evaluate(
+            userInfo,
+            records: records,
+            knownGatewayIDs: knownGatewayIDs,
+            keysProvisioned: keysProvisioned,
+            now: now
+        )
+        let routing: [String: Any]
+        var replayKey: String?
+        switch evaluation {
+        case .verified(let verified):
+            guard verified.type == "approval.needed" else { return nil }
+            routing = verified.routingPayload
+            replayKey = verified.envelope.replayKey
+        case .legacy:
+            routing = NotificationE2E.plaintextRouting(userInfo)
+            guard routing["type"] as? String == "approval.needed", !approve else { return nil }
+        case .untrusted:
+            return nil
+        }
+        let decision = routing["decision"] as? [String: Any]
+        guard ApprovalNotifications.takesAnswers(decision),
+              let session = (decision?["session_key"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !session.isEmpty else { return nil }
+        let shown = replayKey == nil ? nil : ApprovalNotifications.shownCommand(decision)
+        if approve, shown == nil { return nil }
+        if let replayKey, !seen.insert(replayKey, namespace: "answered", now: now) { return nil }
+        func text(_ key: String) -> String? {
+            let value = (routing[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return value.isEmpty ? nil : value
+        }
+        return ApprovalAnswerTarget(dashboardID: text("dashboard_id"), gatewayID: text("gateway_id"),
+                                    profile: text("profile"), sessionID: session, commandSHA: shown?.sha)
     }
 
     /// Quiet for today's retry stopped for a call its switch would have
@@ -2971,7 +3040,7 @@ final class PushNotificationService: ObservableObject {
     private func route(_ target: ConduitNotificationTarget) {
         navigationRetryTask?.cancel()
         navigationRetryTask = nil
-        pendingTarget = target
+        replacePendingTarget(with: target)
         pendingRetryCount = 0
         pendingRouteDeadline = now().advanced(by: routeRetryWindow)
         pendingRouteOpenStarted = false
@@ -3012,6 +3081,20 @@ final class PushNotificationService: ObservableObject {
     func clearPendingRoomInvite(_ invite: RoomInviteTarget) {
         guard pendingRoomInvite == invite else { return }
         pendingRoomInvite = nil
+    }
+
+    /// A Reply's words outlive a newer tap: an identical tap carries them
+    /// on, any other keeps them for their chat.
+    private func replacePendingTarget(with target: ConduitNotificationTarget) {
+        if let old = pendingTarget, old != target, old.reply != nil {
+            replacedReplies.append(old)
+        }
+        pendingTarget = target
+    }
+
+    func takeReplacedReplies() -> [ConduitNotificationTarget] {
+        defer { replacedReplies = [] }
+        return replacedReplies
     }
 
     func clearPendingTarget(_ target: ConduitNotificationTarget) {
@@ -3129,6 +3212,7 @@ final class PushNotificationService: ObservableObject {
             type: target.type,
             decision: target.decision,
             roomID: target.roomID,
+            reply: target.reply,
             waitingSince: date()
         )
         keptTaps.set(try? JSONEncoder().encode(tap), forKey: Self.waitingTapKey)
@@ -3149,7 +3233,7 @@ final class PushNotificationService: ObservableObject {
             forgetWaitingTap()
             return
         }
-        let target = ConduitNotificationTarget(
+        var target = ConduitNotificationTarget(
             profile: tap.profile,
             profileName: tap.profileName,
             sessionId: tap.sessionId,
@@ -3160,8 +3244,9 @@ final class PushNotificationService: ObservableObject {
             decision: tap.decision,
             roomID: tap.roomID
         )
+        target.reply = tap.reply
         retainRelayGatewayID(for: target)
-        pendingTarget = target
+        replacePendingTarget(with: target)
         pendingRouteAwaitsCall = true
         navigationAttempt += 1
     }

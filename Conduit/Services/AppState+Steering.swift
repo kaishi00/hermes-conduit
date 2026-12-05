@@ -345,7 +345,9 @@ extension AppState {
     /// reply. Another client's queued message shows as other turns do.
     func noteQueuedTurnStarted(sessionID: String, admissionID: String) {
         shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
-        if shownChat.startedAdmissionIDs.count >= 64 {
+        // A read can report the start before its `message.start` comes.
+        let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)
+        if !repeatedStart, shownChat.startedAdmissionIDs.count >= 64 {
             shownChat.startedAdmissionIDs.removeAll()
             shownChat.startedAdmissionAnchors.removeAll()
         }
@@ -353,6 +355,17 @@ extension AppState {
         guard let row = takeQueuedSendRow(admissionID: admissionID) else {
             if eventBelongsToActiveSession(sessionID) {
                 shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
+                // A stored queued row (another client's Queue send, or one
+                // read back while it waited) now starts its turn. Hermes
+                // runs the queue in order, so it's the first still waiting.
+                // It moves below the turn it waited in, as a docked one
+                // does, so that turn's rows stay that turn's.
+                if !repeatedStart, let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
+                    var started = messages.remove(at: waiting)
+                    started.queuedTurnStarted = true
+                    messages.append(started)
+                    cacheMessagePresentation()
+                }
             }
             return
         }
@@ -361,6 +374,8 @@ extension AppState {
         settleReasoningSegmentIntoTranscript()
         var started = row
         started.timestamp = Self.localTimestamp()
+        // A held row read back with its stored flags starts its turn too.
+        started.queuedTurnStarted = true
         messages.append(started)
         requestChatScrollToLatest()
         cacheMessagePresentation()
@@ -396,7 +411,7 @@ extension AppState {
         // matching the tool-boundary precedent.
         settleReasoningSegmentIntoTranscript()
         messages.append(ChatMessage(
-            id: "local-correction-\(Date().timeIntervalSince1970)",
+            id: "\(Self.localCorrectionIDPrefix)\(Date().timeIntervalSince1970)",
             role: .user,
             content: text,
             rawContent: nil,
@@ -405,6 +420,9 @@ extension AppState {
         ))
         cacheMessagePresentation()
     }
+
+    /// A redirect's correction row: inside the running turn, not a new one.
+    static let localCorrectionIDPrefix = ChatMessage.localCorrectionIDPrefix
 
     func isUnsupportedRedirect(_ error: RpcError) -> Bool {
         Self.isUnsupportedRedirect(code: error.code, message: error.message)

@@ -93,13 +93,50 @@ extension AppState {
     /// Which projects hold a conversation with a reply the user hasn't
     /// seen (issue 1496): the chats the project tree lists, as its running
     /// count reads them, each from its catalog copy when the catalog has one.
-    func projectsWithUnread() -> Set<String> {
+    /// `list` is the projects shown: under All, every listed profile's,
+    /// each row's previews from every profile that has it. Keyed by
+    /// `listID`, since rows of different profiles can share an id.
+    func projectsWithUnread(in list: [ProjectSummary]? = nil) -> Set<String> {
         var unread = Set<String>()
-        for project in projects {
-            let hasUnread = project.previewSessions.contains { preview in
-                isSessionUnread(catalogRow(answeringTo: preview) ?? preview)
+        // All's combined read holds the other profiles' chats, current
+        // between loads of their trees, as the catalog is for the profile
+        // in use's. Built only when a row lists another profile's chat.
+        var othersByKey: [String: SessionSummary]?
+        // Profiles match as profilesMatch reads them.
+        func key(_ profile: String) -> String {
+            profile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() + "\u{1F}"
+        }
+        func otherCopy(of preview: SessionSummary, profile: String) -> SessionSummary? {
+            if othersByKey == nil {
+                var built: [String: SessionSummary] = [:]
+                if isAllProfilesChatsOn && allProfilesCatalog.dashboardID == activeDashboardID {
+                    let rows = allProfilesCatalog.sessions.filter { $0.combinedDashboardID == nil && $0.profile != nil }
+                    // Own ids first, then shared ones (lineage root, alternate
+                    // ids), as catalogRow reads them: a chat compacted after
+                    // the tree read still finds its copy (issue 3894).
+                    for ids in [Self.ownIDs, Self.sharedIDs] {
+                        for row in rows {
+                            let owner = row.profile ?? ""
+                            for id in ids(row) where built[key(owner) + id] == nil {
+                                built[key(owner) + id] = row
+                            }
+                        }
+                    }
+                }
+                othersByKey = built
             }
-            if hasUnread { unread.insert(project.id) }
+            return (Self.ownIDs(preview) + Self.sharedIDs(preview)).lazy.compactMap { othersByKey?[key(profile) + $0] }.first
+        }
+        for project in list ?? projects {
+            let hasUnread = project.previewSessions.contains { preview in
+                // The catalog holds the profile in use's chats only, so
+                // another profile's preview reads All's copy, or its own.
+                if let owner = preview.profile, !Self.profilesMatch(owner, activeProfile) {
+                    return isSessionUnread(otherCopy(of: preview, profile: owner) ?? preview)
+                }
+                return isSessionUnread(catalogRow(answeringTo: preview) ?? preview)
+            }
+            if hasUnread { unread.insert(project.listID) }
         }
         return unread
     }

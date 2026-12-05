@@ -61,10 +61,13 @@ struct PulseWidgetSnapshot: Codable, Equatable {
     /// The note says the widget couldn't reach the host, or must sign in
     /// again: a read that reaches the host answers it. Do it's notes stay.
     let noteAnsweredByRead: Bool
+    /// Pulse's own line, in the plugin's words, when its last turns kept
+    /// failing (notifier 0.225.0+): the Pulse screen shows it over the cards.
+    let trouble: String?
 
     init(dashboardID: UUID, appLanguage: String, cards: [PulseWidgetCard], openCount: Int,
          nextLookAt: Date?, quietUntil: Date?, note: String? = nil, noteAt: Date? = nil,
-         noteAnsweredByRead: Bool = false) {
+         noteAnsweredByRead: Bool = false, trouble: String? = nil) {
         schemaVersion = Self.currentSchemaVersion
         self.dashboardID = dashboardID
         self.appLanguage = appLanguage
@@ -76,6 +79,8 @@ struct PulseWidgetSnapshot: Codable, Equatable {
         self.note = note.flatMap { $0.isEmpty ? nil : String($0.prefix(200)) }
         self.noteAt = self.note == nil ? nil : noteAt
         self.noteAnsweredByRead = self.note != nil && noteAnsweredByRead
+        let trouble = trouble?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.trouble = trouble.isEmpty ? nil : String(trouble.prefix(400))
     }
 
     /// A fresh read, with what the last one kept that a read can't know:
@@ -109,13 +114,14 @@ struct PulseWidgetSnapshot: Codable, Equatable {
             dashboardID: dashboardID, appLanguage: appLanguage, cards: cards,
             openCount: openCount ?? max(self.openCount - (self.cards.count - cards.count), cards.count),
             nextLookAt: nextLookAt ?? self.nextLookAt, quietUntil: quietUntil,
-            note: note, noteAt: noteAt ?? self.noteAt ?? (note == nil ? nil : Date()), noteAnsweredByRead: answered
+            note: note, noteAt: noteAt ?? self.noteAt ?? (note == nil ? nil : Date()), noteAnsweredByRead: answered,
+            trouble: trouble
         )
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, dashboardID, appLanguage, cards, openCount, nextLookAt, quietUntil, note, noteAt
-        case noteAnsweredByRead
+        case noteAnsweredByRead, trouble
     }
 
     init(from decoder: Decoder) throws {
@@ -134,7 +140,8 @@ struct PulseWidgetSnapshot: Codable, Equatable {
             quietUntil: try values.decodeIfPresent(Date.self, forKey: .quietUntil),
             note: try values.decodeIfPresent(String.self, forKey: .note),
             noteAt: try values.decodeIfPresent(Date.self, forKey: .noteAt),
-            noteAnsweredByRead: try values.decodeIfPresent(Bool.self, forKey: .noteAnsweredByRead) ?? false
+            noteAnsweredByRead: try values.decodeIfPresent(Bool.self, forKey: .noteAnsweredByRead) ?? false,
+            trouble: try values.decodeIfPresent(String.self, forKey: .trouble)
         )
     }
 }

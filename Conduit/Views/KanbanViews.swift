@@ -381,9 +381,13 @@ struct KanbanView: View {
     /// V2's Tasks › Board: every lane as a column, side by side in a
     /// horizontal scroll, instead of one lane behind the chip selector.
     var columnsLayout = false
+    /// Whether Tasks shows the Board rather than Scheduled: switching away
+    /// folds the opened lanes, as leaving the tab does (foldOpenedLanes).
+    var isPageShown = true
 
-    init(columnsLayout: Bool = false) {
+    init(columnsLayout: Bool = false, isPageShown: Bool = true) {
         self.columnsLayout = columnsLayout
+        self.isPageShown = isPageShown
         _store = State(initialValue: KanbanStore())
     }
 
@@ -427,6 +431,26 @@ struct KanbanView: View {
     /// V2 columns: the lane the sideways board is scrolled to (its leading
     /// column), which the jump bar marks and sets.
     @State private var scrolledColumn: String?
+    /// Where an iPhone Duo's fold crosses the board, and the board's width:
+    /// the columns fit the inner screen, and half open as a book keep off
+    /// the crease (issue 3593, KanbanFoldBoardLayout).
+    @State private var boardFold: WindowFold?
+    @State private var boardWidth: CGFloat = 0
+    /// The lane whose chip was tapped last: half open as a book the board
+    /// scrolls to its page, and the chip stays marked while that page shows.
+    @State private var tappedColumn: String?
+    /// Bumped by a fold change and a chip tap: the scroll a fold change
+    /// puts off until its new scroll view is up lands only if neither came
+    /// after it.
+    @State private var foldScrollToken = 0
+    /// Empty lanes whose chip was tapped: drawn as columns although empty.
+    /// The rest stay folded into the jump bar until a card lands in them
+    /// (KanbanCalmBoardPolicy.fold). An open empty lane's fold button puts
+    /// it back, and leaving the board folds them all (foldOpenedLanes), as
+    /// on the desktop.
+    @State private var openedLanes: Set<String> = []
+    /// Done shows its last week until Show all.
+    @State private var showAllDone = false
     /// Permanent deletion from a card is a TWO-STEP action (V2): BOTH card
     /// entry points (ellipsis menu and context menu) stage the task here
     /// TOGETHER WITH the loaded board/server context that staged it, and
@@ -653,6 +677,34 @@ struct KanbanView: View {
     /// A would otherwise sit on top of B. Board selection within the same
     /// server does NOT dismiss them (their data is server-global), and
     /// ordinary board polling never changes this key.
+    /// Another board or server: no lane carries over, and a fold's scroll
+    /// still waiting (foldScrollToken) doesn't land on it.
+    private func clearLanes() {
+        scrolledColumn = nil
+        tappedColumn = nil
+        foldScrollToken += 1
+        // Another board starts folded, Done at its last week.
+        openedLanes = []
+        showAllDone = false
+    }
+
+    /// Leaving the board (another tab, or Tasks switched to Scheduled) folds the
+    /// empty lanes opened from the jump bar and puts Done back at its last
+    /// week, so the board comes back calm, as the desktop's does.
+    private func foldOpenedLanes() {
+        // A chip's scroll still waiting (foldScrollToken) mustn't land on a
+        // lane this just folded.
+        foldScrollToken += 1
+        openedLanes = []
+        showAllDone = false
+    }
+
+    /// The lanes the column board draws: those with cards, and empty ones
+    /// opened from the jump bar.
+    private var shownColumns: [KanbanColumn] {
+        KanbanCalmBoardPolicy.fold(visibleColumns, opened: openedLanes).shown
+    }
+
     private var serverIdentityKey: String {
         "\(String(describing: bridgeIdentity))|\(appState.dashboardTicketBridge?.baseURL ?? "")|\(appState.activeDashboardID?.uuidString ?? "")"
     }
@@ -762,6 +814,12 @@ struct KanbanView: View {
         // the Sessions and Cron tabs; a second backdrop here painted an
         // inset rectangle over the drawer's own.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .readsWindowFold($boardFold)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            if abs(width - boardWidth) > 0.5 { boardWidth = width }
+        }
         .sheet(item: $selectedTask) { task in
             KanbanTaskDetailView(task: task)
                 .environment(store)
@@ -779,7 +837,7 @@ struct KanbanView: View {
         .sheet(isPresented: $showOrchestrationSettings) {
             KanbanOrchestrationSettingsSheet()
                 .environment(store)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showProfileRouting) {
@@ -813,7 +871,7 @@ struct KanbanView: View {
                 groupRunningByProfile: $groupRunningByProfile
             )
             .environment(store)
-            .presentationDetents([.medium])
+            .foldAwareDetents([.medium])
             .presentationDragIndicator(.visible)
         }
         // V3C: bulk action sheets all consume the FROZEN staged selection;
@@ -944,8 +1002,14 @@ struct KanbanView: View {
             pendingBoardArchive = nil
             nudgeNoticeState.invalidateOnContextChange()
             exitSelectionMode()
+            clearLanes()
             // The new one's kept board, before the next frame.
             configureStore()
+        }
+        // Another board: no lane carries over. Here, not on the board
+        // itself, which isn't up while the next board loads.
+        .onChange(of: store.resolvedSelectedBoardSlug) { _, _ in
+            clearLanes()
         }
         // V3C: the authoritative board keeps polling during selection mode;
         // prune ghost selections against it (never transfer by index).
@@ -955,7 +1019,11 @@ struct KanbanView: View {
         // A task to show (a Pulse card's), once the board is up and showing.
         .onChange(of: appState.kanbanTaskOpenRequest, initial: true) { _, _ in openRequestedTask() }
         .onChange(of: store.loadedBoardSlug) { _, _ in openRequestedTask() }
+        .onChange(of: isPageShown) { _, shown in
+            if !shown { foldOpenedLanes() }
+        }
         .onChange(of: shell.isTabActive) { _, isActive in
+            if !isActive { foldOpenedLanes() }
             // Leaving Tasks before the task could open drops the request, so it never opens unasked later.
             if !isActive, let request = appState.kanbanTaskOpenRequest, openingRequest != request.id {
                 appState.kanbanTaskOpenRequest = nil
@@ -1132,33 +1200,79 @@ struct KanbanView: View {
     /// turns on vertical bounce), so a swipe that wasn't perfectly level
     /// dragged the board up and down instead of on to the next lanes.
     private var columnBoard: some View {
-        let columns = visibleColumns
+        let columns = shownColumns
+        let layout = foldLayout
         return VStack(spacing: 8) {
-            columnJumpBar(columns)
-            ScrollView(.horizontal, showsIndicators: false) {
-                // Eager: eight-odd lanes, every one laid out and in the
-                // accessibility tree, not only those on screen.
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(columns) { column in
-                        boardColumn(column)
-                            .id(column.name)
+            columnJumpBar(visibleColumns, shown: columns)
+                .padding(.trailing, bookTrailingInset)
+            if let layout, let book = layout.book {
+                // Half open as a book: a page at a time, each page's columns
+                // either side of the crease, so at rest none spans it.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 0) {
+                        // Each page is known by its first lane, as the
+                        // ForEach's identity: scrollPosition reads that, so
+                        // a swipe to a page updates scrolledColumn.
+                        ForEach(layout.pages(columns).map(KanbanBookPage.init)) { page in
+                            bookPage(page, book: book)
+                        }
                     }
+                    .scrollTargetLayout()
+                    .padding(.bottom, 14)
                 }
-                .scrollTargetLayout()
-                .padding(.horizontal, 2)
-                .padding(.bottom, 14)
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $scrolledColumn, anchor: .leading)
+                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    // Eager: eight-odd lanes, every one laid out and in the
+                    // accessibility tree, not only those on screen.
+                    HStack(alignment: .top, spacing: KanbanFoldBoardLayout.spacing) {
+                        ForEach(columns) { column in
+                            boardColumn(column, width: layout?.columnWidth)
+                                .id(column.name)
+                        }
+                    }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, layout == nil ? 2 : 0)
+                    .padding(.bottom, 14)
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollPosition(id: $scrolledColumn, anchor: .leading)
+                // Sideways only, whatever a column holds.
+                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             }
-            .scrollTargetBehavior(.viewAligned)
-            .scrollPosition(id: $scrolledColumn, anchor: .leading)
-            // Sideways only, whatever a column holds.
-            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+        }
+        // Folding to a book or opening flat keeps the lane in view: as a
+        // book the board scrolls by pages, known by their first lane.
+        .onChange(of: layout?.book?.perPage) { old, _ in
+            // The board's scroll view is a new one after the change, which
+            // starts at its leading edge: scroll it to the lane once it's up.
+            guard let target = KanbanFoldBoardLayout.laneAfterFold(
+                tapped: tappedColumn, scrolled: scrolledColumn, oldPerPage: old,
+                new: layout, in: columns.map(\.name)
+            ) else { return }
+            foldScrollToken += 1
+            let token = foldScrollToken
+            scrolledColumn = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(60))
+                guard token == foldScrollToken else { return }
+                scrolledColumn = target
+            }
         }
         // A lane that left the board, or another board, starts the board at
         // its leading edge rather than at a lane id that isn't there.
         .onChange(of: columns.map(\.name)) { _, names in
-            if let scrolled = scrolledColumn, !names.contains(scrolled) { scrolledColumn = nil }
+            guard let scrolled = scrolledColumn else { return }
+            if !names.contains(scrolled) {
+                scrolledColumn = nil
+            } else if let anchor = layout?.anchor(for: scrolled, in: names), anchor != scrolled {
+                // As a book a lane coming or going ahead of the page moves
+                // the pages' first lanes: keep the one that holds this lane.
+                scrolledColumn = anchor
+            }
         }
-        .onChange(of: store.resolvedSelectedBoardSlug) { _, _ in scrolledColumn = nil }
         .overlay(alignment: .top) {
             if !store.isSelectedSnapshotLoaded, store.errorMessage == nil {
                 Label("Loading \(store.selectedBoardMetadata?.name ?? store.resolvedSelectedBoardSlug)…", systemImage: "hourglass")
@@ -1176,15 +1290,35 @@ struct KanbanView: View {
     }
 
     /// Every lane as a chip with its count; tapping one brings its column
-    /// into view.
-    private func columnJumpBar(_ columns: [KanbanColumn]) -> some View {
-        let current = KanbanColumnBoardPolicy.currentColumn(scrolledTo: scrolledColumn, in: columns)
+    /// into view. The lanes with cards come first; the empty ones, folded
+    /// out of the board, follow under Empty, and a tap opens one.
+    private func columnJumpBar(_ columns: [KanbanColumn], shown: [KanbanColumn]) -> some View {
+        let marked = KanbanFoldBoardLayout.markedLane(
+            tapped: tappedColumn, scrolled: scrolledColumn, perPage: foldLayout?.book?.perPage, in: shown.map(\.name)
+        )
+        let current = KanbanColumnBoardPolicy.currentColumn(scrolledTo: marked, in: shown)
+        let shownNames = Set(shown.map(\.name))
+        let summaries = KanbanColumnBoardPolicy.summaries(for: columns)
+        let folded = summaries.filter { !shownNames.contains($0.status) }
         return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
-                    ForEach(KanbanColumnBoardPolicy.summaries(for: columns)) { summary in
+                    ForEach(summaries.filter { shownNames.contains($0.status) }) { summary in
                         columnJumpChip(summary, isCurrent: summary.status == current)
                             .id(summary.status)
+                    }
+                    if !folded.isEmpty {
+                        Text(AppLocalization.string("Empty", table: .tasks))
+                            .scaledFont(.caption2.weight(.semibold))
+                            .textCase(.uppercase)
+                            .foregroundStyle(.conduitTertiary)
+                            .padding(.leading, 4)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(folded) { summary in
+                            columnJumpChip(summary, isCurrent: false)
+                                .id(summary.status)
+                                .opacity(0.7)
+                        }
                     }
                 }
                 .padding(.horizontal, 2)
@@ -1203,8 +1337,23 @@ struct KanbanView: View {
     private func columnJumpChip(_ summary: KanbanBoardColumnSummary, isCurrent: Bool) -> some View {
         let tint = KanbanStatusPresentation.forStatus(summary.status).tint
         return Button {
+            tappedColumn = summary.status
+            foldScrollToken += 1
+            guard shownColumns.contains(where: { $0.name == summary.status }) else {
+                // A folded lane: open it as a column, then scroll to it once it's laid out.
+                openedLanes.insert(summary.status)
+                let token = foldScrollToken
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    guard token == foldScrollToken else { return }
+                    withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                        scrolledColumn = foldLayout?.anchor(for: summary.status, in: shownColumns.map(\.name)) ?? summary.status
+                    }
+                }
+                return
+            }
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
-                scrolledColumn = summary.status
+                scrolledColumn = foldLayout?.anchor(for: summary.status, in: shownColumns.map(\.name)) ?? summary.status
             }
         } label: {
             HStack(spacing: 6) {
@@ -1237,12 +1386,117 @@ struct KanbanView: View {
     /// glides too.
     private func laneOrder(_ column: KanbanColumn) -> [String] {
         guard KanbanRunningGroupPolicy.shouldApply(lane: column.name, enabled: groupRunningByProfile) else {
-            return column.tasks.map(\.id)
+            return KanbanCalmBoardPolicy.drawnTasks(column, showAllDone: showAllDone, searching: isSearching).map(\.id)
         }
         return KanbanRunningGroupPolicy.flatOrder(for: column.tasks)
     }
 
-    private func boardColumn(_ column: KanbanColumn) -> some View {
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// A lane's cards, as both boards draw them: Running by profile while
+    /// grouped, Blocked by why it waits, Done its last week with Show all,
+    /// the rest in the board's order.
+    @ViewBuilder
+    private func laneRows(_ column: KanbanColumn) -> some View {
+        if KanbanRunningGroupPolicy.shouldApply(lane: column.name, enabled: groupRunningByProfile) {
+            ForEach(KanbanRunningGroupPolicy.group(column.tasks)) { group in
+                runningGroupHeader(group)
+                ForEach(group.tasks) { task in
+                    taskCard(task)
+                }
+            }
+        } else if column.name == "blocked", let groups = KanbanCalmBoardPolicy.blockedGroups(column.tasks) {
+            ForEach(groups) { group in
+                laneGroupHeader(group.group.title, count: group.tasks.count)
+                ForEach(group.tasks) { task in
+                    taskCard(task)
+                }
+            }
+        } else if column.name == "done", !isSearching {
+            let recent = KanbanCalmBoardPolicy.recentDone(column.tasks)
+            let shown = showAllDone ? column.tasks : recent
+            if !column.tasks.isEmpty {
+                laneGroupHeader(
+                    showAllDone
+                        ? AppLocalization.string("All done", table: .tasks)
+                        : AppLocalization.string("Last \(String(KanbanCalmBoardPolicy.doneWindowDays)) days", table: .tasks),
+                    count: nil
+                )
+            }
+            ForEach(shown) { task in
+                taskCard(task)
+            }
+            if shown.isEmpty, !column.tasks.isEmpty {
+                Text(AppLocalization.string("Nothing finished in the last \(String(KanbanCalmBoardPolicy.doneWindowDays)) days.", table: .tasks))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+            }
+            if recent.count < column.tasks.count {
+                Button {
+                    withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { showAllDone.toggle() }
+                } label: {
+                    Text(showAllDone
+                        ? AppLocalization.string("Show the last \(String(KanbanCalmBoardPolicy.doneWindowDays)) days", table: .tasks)
+                        : AppLocalization.string("Show all \(column.tasks.count)", table: .tasks))
+                        .scaledFont(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+            }
+        } else {
+            ForEach(column.tasks) { task in
+                taskCard(task)
+            }
+        }
+    }
+
+    /// The board's layout on an iPhone Duo's inner screen; nil anywhere
+    /// else, and on the iPhone's lane chips.
+    private var foldLayout: KanbanFoldBoardLayout? {
+        guard columnsLayout else { return nil }
+        return KanbanFoldBoardLayout.make(boardWidth: boardWidth, fold: boardFold, columnCount: shownColumns.count)
+    }
+
+    /// Half open as a book, the controls above the board stay in the
+    /// leading half, clear of the crease: the width they leave.
+    private var bookTrailingInset: CGFloat {
+        guard let book = foldLayout?.book else { return 0 }
+        return book.crease + book.trailingWidth
+    }
+
+    /// One page of the board half open as a book: its leading columns, the
+    /// crease, its trailing columns.
+    private func bookPage(_ page: KanbanBookPage, book: KanbanFoldBoardLayout.Book) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            HStack(alignment: .top, spacing: KanbanFoldBoardLayout.spacing) {
+                ForEach(page.leading) { column in
+                    boardColumn(column, width: book.leadingColumnWidth)
+                }
+            }
+            .frame(width: book.leadingWidth, alignment: .leading)
+            Color.clear
+                .frame(width: book.crease)
+                .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: KanbanFoldBoardLayout.spacing) {
+                ForEach(page.trailing) { column in
+                    boardColumn(column, width: book.trailingColumnWidth)
+                }
+            }
+            .frame(width: book.trailingWidth, alignment: .leading)
+        }
+        .frame(width: boardWidth, alignment: .leading)
+    }
+
+    /// A lane's column; `width` is its width with padding (a Duo's fitted
+    /// columns), nil for the board's usual 270.
+    private func boardColumn(_ column: KanbanColumn, width: CGFloat? = nil) -> some View {
         let presentation = KanbanStatusPresentation.forStatus(column.name)
         return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
@@ -1266,21 +1520,35 @@ struct KanbanView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             .accessibilityLabel(presentation.displayName + ", " + AppLocalization.string("\(column.tasks.count) tasks", table: .tasks))
+            // An empty lane is only drawn once opened from the jump bar: its
+            // fold button puts it back under Empty (the desktop's lane head
+            // has the same button, back into its EMPTY strip).
+            .overlay(alignment: .trailing) {
+                if KanbanCalmBoardPolicy.canFold(column) {
+                    Button {
+                        foldScrollToken += 1
+                        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                            openedLanes = KanbanCalmBoardPolicy.folding(column.name, opened: openedLanes)
+                        }
+                    } label: {
+                        // 36 pt to tap, as the bulk bar's icon buttons; the
+                        // negative padding keeps the header its height.
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .scaledFont(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .padding(.vertical, -8)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(AppLocalization.string("Fold into Empty", table: .tasks) + ", " + presentation.displayName)
+                    .help(AppLocalization.string("Fold into Empty", table: .tasks))
+                }
+            }
 
             ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 9) {
-                    if KanbanRunningGroupPolicy.shouldApply(lane: column.name, enabled: groupRunningByProfile) {
-                        ForEach(KanbanRunningGroupPolicy.group(column.tasks)) { group in
-                            runningGroupHeader(group)
-                            ForEach(group.tasks) { task in
-                                taskCard(task)
-                            }
-                        }
-                    } else {
-                        ForEach(column.tasks) { task in
-                            taskCard(task)
-                        }
-                    }
+                    laneRows(column)
                 }
                 // A card moving into this lane eases in, one leaving eases out, and the rest glide.
                 .reorderMotion(laneOrder(column), reduceMotion: reduceMotion)
@@ -1288,8 +1556,8 @@ struct KanbanView: View {
             }
             .refreshable { await store.refresh(includeArchived: includeArchived) }
         }
-        .frame(width: 250)
-        .padding(10)
+        .frame(width: width.map { $0 - KanbanFoldBoardLayout.columnPadding * 2 } ?? 250)
+        .padding(KanbanFoldBoardLayout.columnPadding)
         .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
@@ -1311,20 +1579,9 @@ struct KanbanView: View {
             if let column = resolvedLaneColumn(in: columns) {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 9) {
-                        if KanbanRunningGroupPolicy.shouldApply(lane: column.name, enabled: groupRunningByProfile) {
-                            // V3B: Running grouped by profile - AFTER all
-                            // filters (the column above is already filtered).
-                            ForEach(KanbanRunningGroupPolicy.group(column.tasks)) { group in
-                                runningGroupHeader(group)
-                                ForEach(group.tasks) { task in
-                                    taskCard(task)
-                                }
-                            }
-                        } else {
-                            ForEach(column.tasks) { task in
-                                taskCard(task)
-                            }
-                        }
+                        // V3B: Running grouped by profile - AFTER all
+                        // filters (the column above is already filtered).
+                        laneRows(column)
                     }
                     .reorderMotion(laneOrder(column), reduceMotion: reduceMotion)
                     .padding(.horizontal, 1)
@@ -1578,7 +1835,7 @@ struct KanbanView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .foldAwareDetents([.medium])
     }
 
     private var moveSheetTitle: String {
@@ -1628,7 +1885,7 @@ struct KanbanView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .foldAwareDetents([.medium])
     }
 
     private var assignSheetTitle: String {
@@ -1707,7 +1964,7 @@ struct KanbanView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .foldAwareDetents([.medium])
     }
 
     private var bulkFailuresSheet: some View {
@@ -1735,7 +1992,7 @@ struct KanbanView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
     }
 
     /// Consume the frozen staged selection: build the operation if requested
@@ -1961,6 +2218,7 @@ struct KanbanView: View {
 
         if !isSelectionActive {
             searchAndFilterBar
+                .padding(.trailing, bookTrailingInset)
         }
     }
 
@@ -2098,11 +2356,23 @@ struct KanbanView: View {
                 // columns board that lane is the column it is scrolled to
                 // (KanbanLanePolicy.newTaskLane). Locked lanes collapse to
                 // the default unlocked landing status.
+                // Half open as a book, the lane on the page in view that
+                // takes a new task (the tapped one, else the page's first
+                // that does), so the task lands where the user is looking.
+                // The column board draws only the lanes it shows (empty
+                // ones fold into the jump bar), so its pages are those.
+                let lanes = KanbanCalmBoardPolicy.newTaskLanes(
+                    visibleColumns, columnsLayout: columnsLayout, opened: openedLanes
+                )
+                let names = lanes.map(\.name)
+                let shownLane = foldLayout?.newTaskLane(
+                    tapped: tappedColumn, scrolled: scrolledColumn, in: names
+                ) ?? scrolledColumn
                 let lane = KanbanLanePolicy.newTaskLane(
                     columnsLayout: columnsLayout,
-                    scrolledColumn: scrolledColumn,
+                    scrolledColumn: shownLane,
                     selected: selectedLane,
-                    columns: visibleColumns
+                    columns: lanes
                 )
                 newTaskStatus = KanbanLanePolicy.newTaskInitialStatus(effectiveLane: lane)
                 newTaskContext = store.loadedContextStamp
@@ -2185,6 +2455,26 @@ struct KanbanView: View {
             || groupRunningByProfile
             || !(assigneeFilter ?? "").isEmpty
             || !(tenantFilter ?? "").isEmpty
+    }
+
+    /// A group's heading inside a lane: Blocked's reasons, Done's window.
+    private func laneGroupHeader(_ title: String, count: Int?) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .scaledFont(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if let count {
+                Text(String(count))
+                    .scaledFont(.caption2.monospacedDigit())
+                    .foregroundStyle(.conduitTertiary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel(count.map { count in title + ", " + AppLocalization.string("\(count) tasks", table: .tasks) } ?? title)
     }
 
     /// Group header for the grouped Running lane (accessibility-labeled).
@@ -2460,3 +2750,17 @@ private struct KanbanCardView: View {
 
 // The minimal New Task editor was superseded by KanbanTaskComposerView
 // (Conduit/Views/Kanban/KanbanTaskComposerView.swift) in Kanban V2.
+
+/// One page of the Tasks board half open as a book, known by its first
+/// lane (KanbanFoldBoardLayout.pages).
+struct KanbanBookPage: Identifiable {
+    let id: String
+    let leading: ArraySlice<KanbanColumn>
+    let trailing: ArraySlice<KanbanColumn>
+
+    init(_ page: (leading: ArraySlice<KanbanColumn>, trailing: ArraySlice<KanbanColumn>)) {
+        id = page.leading.first?.name ?? ""
+        leading = page.leading
+        trailing = page.trailing
+    }
+}

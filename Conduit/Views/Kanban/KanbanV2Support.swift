@@ -724,3 +724,229 @@ enum KanbanColumnBoardPolicy {
         return columns.first?.name
     }
 }
+
+// MARK: - A calmer board
+
+/// Tasks › Board made calmer (desktop issue 1055): empty lanes fold out of
+/// the board and wait in the jump bar, Blocked is grouped by why it waits,
+/// and Done shows its last week. The desktop's board does the same
+/// (desktop/src/renderer/src/state/kanban.ts: blockGroups, recentDone,
+/// foldLanes).
+enum KanbanCalmBoardPolicy {
+    /// How far back Done shows by itself; the rest is behind Show all.
+    static let doneWindowDays = 7
+
+    /// Blocked's groups by Hermes' block kind, in the order the lane shows
+    /// them: what waits on you first, a block with no kind (by hand, or an
+    /// older Hermes) last as Other.
+    enum BlockGroup: String, CaseIterable, Equatable {
+        case needsInput = "needs_input"
+        case dependency
+        case capability
+        case transient
+        case other
+
+        var title: String {
+            switch self {
+            case .needsInput: return AppLocalization.string("Needs your answer", table: .tasks)
+            case .dependency: return AppLocalization.string("Waiting on another task", table: .tasks)
+            case .capability: return AppLocalization.string("No access", table: .tasks)
+            case .transient: return AppLocalization.string("Flaky failure", table: .tasks)
+            case .other: return AppLocalization.string("Other")
+            }
+        }
+    }
+
+    struct BlockedGroup: Identifiable, Equatable {
+        let group: BlockGroup
+        let tasks: [KanbanTask]
+        var id: String { group.rawValue }
+    }
+
+    static func group(of task: KanbanTask) -> BlockGroup {
+        guard let kind = task.blockKind, let group = BlockGroup(rawValue: kind), group != .other else { return .other }
+        return group
+    }
+
+    /// Blocked's cards in their groups, each in the board's order, empty
+    /// groups left out. Nil when no card has a kind this build knows (an
+    /// older Hermes sends none; a newer one may send only kinds added since):
+    /// one Other heading over the whole lane would say nothing.
+    static func blockedGroups(_ tasks: [KanbanTask]) -> [BlockedGroup]? {
+        guard tasks.contains(where: { group(of: $0) != .other }) else { return nil }
+        return BlockGroup.allCases.compactMap { kind in
+            let members = tasks.filter { group(of: $0) == kind }
+            return members.isEmpty ? nil : BlockedGroup(group: kind, tasks: members)
+        }
+    }
+
+    /// Done's cards finished in the last week (epoch seconds), newest first
+    /// as Hermes sends them. A card with no finish time waits for Show all.
+    static func recentDone(_ tasks: [KanbanTask], now: Date = Date()) -> [KanbanTask] {
+        let since = Int(now.timeIntervalSince1970) - doneWindowDays * 86_400
+        return tasks.filter { ($0.completedAt ?? Int.min) >= since }
+    }
+
+    /// The lanes drawn as columns, and the empty ones folded into the jump
+    /// bar. A lane comes back by itself when a card lands in it, or when
+    /// its chip is tapped (`opened`).
+    static func fold(_ columns: [KanbanColumn], opened: Set<String>) -> (shown: [KanbanColumn], folded: [KanbanColumn]) {
+        let shown = columns.filter { !$0.tasks.isEmpty || opened.contains($0.name) }
+        let folded = columns.filter { $0.tasks.isEmpty && !opened.contains($0.name) }
+        return (shown, folded)
+    }
+
+    /// Whether a drawn lane offers its fold button: an empty one, however it
+    /// came to be drawn (its chip opened it, or a filter emptied a lane that
+    /// was open), since a lane with cards can't fold.
+    static func canFold(_ column: KanbanColumn) -> Bool {
+        column.tasks.isEmpty
+    }
+
+    /// The opened lanes once `lane`'s fold button is pressed: it goes back
+    /// under Empty, the others stay open.
+    static func folding(_ lane: String, opened: Set<String>) -> Set<String> {
+        opened.subtracting([lane])
+    }
+
+    /// The lanes New Task picks its lane from: on the column board only the
+    /// lanes it draws (a folded lane takes no column or book page, so a task
+    /// started there would land out of sight); the chip board offers every lane.
+    static func newTaskLanes(_ columns: [KanbanColumn], columnsLayout: Bool, opened: Set<String>) -> [KanbanColumn] {
+        columnsLayout ? fold(columns, opened: opened).shown : columns
+    }
+
+    /// A lane's cards as it draws them: Blocked by group, Done its last week
+    /// unless `showAllDone` or a search is on.
+    static func drawnTasks(_ column: KanbanColumn, showAllDone: Bool, searching: Bool, now: Date = Date()) -> [KanbanTask] {
+        switch column.name {
+        case "blocked":
+            return blockedGroups(column.tasks)?.flatMap(\.tasks) ?? column.tasks
+        case "done" where !showAllDone && !searching:
+            return recentDone(column.tasks, now: now)
+        default:
+            return column.tasks
+        }
+    }
+}
+
+// MARK: - Columns around a Duo's fold
+
+/// How the Tasks board's columns fill an iPhone Duo's inner screen (issue
+/// 3593, mockup F1). Fully open, as many whole columns as fit share the
+/// board's width, four on a Duo, where the fixed width showed three and part
+/// of a fourth. Half open as a book, the board turns a page at a time, each
+/// page a group of columns either side of the crease, so at rest no column
+/// spans it. Anywhere without a fold (any other device, or before iOS 27.1)
+/// there is no layout and the board keeps its fixed width.
+struct KanbanFoldBoardLayout: Equatable {
+    /// The columns either side of a book's crease, or nil fully open.
+    struct Book: Equatable {
+        let leadingCount: Int
+        let leadingColumnWidth: CGFloat
+        let leadingWidth: CGFloat
+        /// The crease and its margins, between the two groups.
+        let crease: CGFloat
+        let trailingCount: Int
+        let trailingColumnWidth: CGFloat
+        let trailingWidth: CGFloat
+
+        var perPage: Int { leadingCount + trailingCount }
+    }
+
+    /// A column's width with its padding, fully open (and half open as a
+    /// laptop, where the crease runs across the columns: stage 4). As a
+    /// book each half has its own (Book's leading and trailing widths).
+    let columnWidth: CGFloat
+    let book: Book?
+
+    /// The space between two columns, as the board has always drawn it.
+    static let spacing: CGFloat = 12
+    /// A column's padding either side of its cards.
+    static let columnPadding: CGFloat = 10
+    /// The narrowest column, with its padding: two fit in the narrower half
+    /// of a Duo held like a book, beside its status strip.
+    static let minimumColumn: CGFloat = 170
+    /// The widest column a few lanes stretch to, with its padding.
+    static let maximumColumn: CGFloat = 320
+
+    static func make(boardWidth: CGFloat, fold: WindowFold?, columnCount: Int) -> KanbanFoldBoardLayout? {
+        guard let fold, columnCount > 0, boardWidth >= minimumColumn * 2 + spacing else { return nil }
+        if let halves = fold.sideBySideHalves(width: boardWidth, minimum: minimumColumn) {
+            let leading = fitting(in: halves.leading, upTo: columnCount)
+            let trailing = fitting(in: halves.trailing, upTo: max(1, columnCount - leading.count))
+            return KanbanFoldBoardLayout(
+                columnWidth: leading.width,
+                book: Book(
+                    leadingCount: leading.count,
+                    leadingColumnWidth: leading.width,
+                    leadingWidth: halves.leading,
+                    crease: halves.crease,
+                    trailingCount: trailing.count,
+                    trailingColumnWidth: trailing.width,
+                    trailingWidth: halves.trailing
+                )
+            )
+        }
+        return KanbanFoldBoardLayout(columnWidth: fitting(in: boardWidth, upTo: columnCount).width, book: nil)
+    }
+
+    /// As many whole columns as fit `width`, at most `limit`, and their
+    /// width with padding.
+    static func fitting(in width: CGFloat, upTo limit: Int) -> (count: Int, width: CGFloat) {
+        let fit = Int(((width + spacing) / (minimumColumn + spacing)).rounded(.down))
+        let count = max(1, min(fit, limit))
+        let each = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
+        return (count, min(maximumColumn, each.rounded(.down)))
+    }
+
+    /// The board's columns a page at a time, half open as a book: the
+    /// leading group's, then the trailing group's. One page fully open.
+    func pages<Column>(_ columns: [Column]) -> [(leading: ArraySlice<Column>, trailing: ArraySlice<Column>)] {
+        guard let book else { return [(columns[...], [])] }
+        return stride(from: 0, to: columns.count, by: book.perPage).map { start in
+            let middle = min(columns.count, start + book.leadingCount)
+            let end = min(columns.count, start + book.perPage)
+            return (columns[start..<middle], columns[middle..<end])
+        }
+    }
+
+    /// The lane the jump bar marks: the lane whose chip was tapped while
+    /// the board still shows it (on a book's page, `perPage` columns from
+    /// the page's first), else the lane the board is scrolled to.
+    static func markedLane(tapped: String?, scrolled: String?, perPage: Int?, in names: [String]) -> String? {
+        guard let tapped, let scrolled,
+              let tappedIndex = names.firstIndex(of: tapped),
+              let scrolledIndex = names.firstIndex(of: scrolled) else { return scrolled }
+        let shown = scrolledIndex..<(scrolledIndex + max(1, perPage ?? 1))
+        return shown.contains(tappedIndex) ? tapped : scrolled
+    }
+
+    /// Where the board scrolls after folding or opening flat: the lane the
+    /// jump bar marked before (on the old layout's page, `oldPerPage`),
+    /// on the new layout's page as a book or itself flat. Nil before any
+    /// scroll.
+    static func laneAfterFold(tapped: String?, scrolled: String?, oldPerPage: Int?,
+                              new layout: KanbanFoldBoardLayout?, in names: [String]) -> String? {
+        guard let lane = markedLane(tapped: tapped, scrolled: scrolled, perPage: oldPerPage, in: names) else { return nil }
+        return layout?.anchor(for: lane, in: names) ?? lane
+    }
+
+    /// Half open as a book, the lane a new task goes in: the tapped lane
+    /// if it shows and takes new tasks, else the first on the page in view
+    /// that does, else the page's first (which falls back to To Do). Nil
+    /// fully open, where the scrolled lane itself is the target.
+    func newTaskLane(tapped: String?, scrolled: String?, in names: [String]) -> String? {
+        guard let book, let scrolled, let start = names.firstIndex(of: scrolled) else { return nil }
+        let page = names[start..<min(names.count, start + book.perPage)]
+        if let tapped, page.contains(tapped), KanbanStatusPresentation.canCreateTask(in: tapped) { return tapped }
+        return page.first(where: KanbanStatusPresentation.canCreateTask(in:)) ?? scrolled
+    }
+
+    /// The lane a page is known by, half open as a book (its first), so the
+    /// board scrolls to the page that holds `status`; fully open, `status`.
+    func anchor(for status: String, in names: [String]) -> String {
+        guard let book, let index = names.firstIndex(of: status) else { return status }
+        return names[index - index % book.perPage]
+    }
+}

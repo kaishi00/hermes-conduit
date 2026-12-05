@@ -395,6 +395,13 @@ extension AppState {
             guard let self, let client else { return }
             self.handleKeptDashboardEvent(event, from: id, client: client)
         }
+        // The chat open in place from this dashboard is the one on screen:
+        // its slow requests are listed in Last connection like the screen's
+        // own. A kept dashboard with no chat on screen lists none.
+        kept.client.onRequestAnswered = { [weak self] method, sentAt, error in
+            guard let self, self.farChatDashboardID == id else { return }
+            self.noteRequestInTimeline(method, sentAt: sentAt, error: error)
+        }
         kept.runtime.botWork.onWorkstreamsChanged = { [weak self] in
             guard let self, self.farChatDashboardID == id else { return }
             self.objectWillChange.send()

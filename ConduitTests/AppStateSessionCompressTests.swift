@@ -9,6 +9,16 @@ import XCTest
 /// legacy compression route shares with every other gateway command.
 @MainActor
 final class AppStateSessionCompressTests: XCTestCase {
+    func testHermesRefusingASecondCompressionReadsAsAlreadyRunning() {
+        XCTAssertTrue(AppState.isCompressionAlreadyRunning(
+            RpcError(code: 4009, message: "session busy — a /compress is running; run /compress when it finishes.")
+        ))
+        XCTAssertFalse(AppState.isCompressionAlreadyRunning(
+            RpcError(code: 4009, message: "session busy — /interrupt the current turn before /compress")
+        ))
+        XCTAssertFalse(AppState.isCompressionAlreadyRunning(RpcError(code: 4009, message: "session busy")))
+    }
+
 
     // MARK: - Routing
 
@@ -295,6 +305,31 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.last?.content, "legacy output")
     }
 
+    func testLegacyRoutesBusyRefusalIsSaidAsInProgress() async throws {
+        let recorder = SlashCallRecorder()
+        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            executeSlash: { _, _, command in
+                recorder.recordSlashExec(command: command)
+                throw RpcError(code: 4009, message: "session busy — a /compress is running; run /compress when it finishes.")
+            },
+            compressSession: { _, _, _ in
+                recorder.recordCompress(sessionID: "composer-origin", focusTopic: nil)
+                throw RpcError(code: -32601, message: "unknown method: session.compress")
+            }
+        ))
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/compress")
+        XCTAssertEqual(recorder.slashExecCount, 1, "The legacy route ran")
+        XCTAssertEqual(
+            harness.appState.messages.last?.content,
+            "Compression is already in progress for this conversation."
+        )
+    }
+
     func testTimeoutDoesNotTriggerLegacyFallback() async throws {
         let recorder = SlashCallRecorder()
         let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
@@ -351,6 +386,31 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(recorder.slashExecCount, 0, "A busy rejection must not be retried through the legacy path")
         XCTAssertEqual(recorder.dispatchCount, 0)
         XCTAssertTrue(harness.appState.messages.last?.content.hasPrefix("⚠️ Compression failed:") == true)
+    }
+
+    func testACompressionRunningElsewhereIsSaidAsInProgressNotFailed() async throws {
+        let recorder = SlashCallRecorder()
+        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            executeSlash: { _, _, _ in
+                recorder.recordSlashExec()
+                return .object(["type": .string("exec"), "output": .string("must not run")])
+            },
+            compressSession: { _, _, _ in
+                recorder.recordCompress(sessionID: "composer-origin", focusTopic: nil)
+                throw RpcError(code: 4009, message: "session busy — a /compress is running; run /compress when it finishes.")
+            }
+        ))
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/compress")
+        XCTAssertEqual(recorder.slashExecCount, 0)
+        XCTAssertEqual(
+            harness.appState.messages.last?.content,
+            "Compression is already in progress for this conversation."
+        )
     }
 
     // MARK: - Response semantics
@@ -1627,6 +1687,40 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.last?.content, "skill ran")
     }
 
+    /// A typed `/approvals <mode>` reads the profile's mode back so the
+    /// chip and the Model sheet take it; a bare `/approvals` (it only shows
+    /// the mode) and a failed `slash.exec` read nothing (issue 3850).
+    func testApprovalsWithAModeReadsTheModeBackAndOnlyThen() async throws {
+        final class Calls { var reads: [String] = []; var failsNext = false }
+        let calls = Calls()
+        var operations = ChatResumeLifecycleOperations(
+            executeSlash: { _, _, command in
+                if calls.failsNext { throw HermesError.timeout("slash.exec") }
+                return .object(["type": .string("exec"), "output": .string("Approval mode: \(command)")])
+            }
+        )
+        operations.readApprovalMode = { _, sessionID in
+            calls.reads.append(sessionID)
+            return "smart"
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let origin = session("approvals-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/approvals")
+        XCTAssertEqual(calls.reads, [], "a bare /approvals only shows the mode")
+
+        _ = await harness.appState.submitComposer(text: "/approvals smart")
+        XCTAssertEqual(calls.reads, [origin.id])
+        XCTAssertEqual(harness.appState.runtime.approvalsMode, "smart")
+
+        calls.failsNext = true
+        _ = await harness.appState.submitComposer(text: "/approvals off")
+        XCTAssertEqual(calls.reads, [origin.id], "a failed slash.exec reads nothing back")
+    }
+
     func testBareSkillCommandDispatchesWithEmptyArgument() async throws {
         let recorder = SlashCallRecorder()
         let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
@@ -1758,6 +1852,42 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(started.calls.map(\.text), ["what did we decide?", "summarize the logs", "check the build"])
         XCTAssertEqual(Set(started.calls.map(\.sessionID)), ["composer-origin"])
         XCTAssertEqual(harness.appState.messages.filter { $0.role == .system }.count, 3, "each start says where the answer will land")
+    }
+
+    /// The /btw start flow records its chat before the start returns, so an
+    /// answer that comes first, after the chat left the screen, is saved for
+    /// that chat rather than drawn in the one shown (#3405, #3444).
+    func testASideAgentAnswerBeforeItsStartReturnsIsSavedForItsChat() async throws {
+        final class AppBox { weak var app: AppState? }
+        let box = AppBox()
+        let started = SideAgentRecorder()
+        var operations = ChatResumeLifecycleOperations()
+        operations.startSideAgent = { _, kind, sessionID, text in
+            started.calls.append((kind, sessionID, text))
+            guard let app = box.app else { return nil }
+            XCTAssertNotNil(app.sideAgentProfilesBySession[sessionID], "recorded before the start returns")
+            // The user opened another chat, and the answer came before the start's reply.
+            app.activeSessionId = "chat-b"
+            app.messages = []
+            app.handleStreamEvent(.sideAgentComplete(
+                sessionId: sessionID, kind: .btw, taskId: "btw_1", text: "Ship on Friday.", question: text
+            ))
+            return "btw_1"
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        box.app = harness.appState
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin, session("chat-b")]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/btw what did we decide?")
+
+        XCTAssertEqual(started.calls.map(\.sessionID), ["composer-origin"])
+        XCTAssertFalse(harness.appState.messages.contains { $0.content.contains("Ship on Friday.") },
+                       "the chat on screen doesn't show another chat's answer")
+        XCTAssertTrue(harness.appState.cachedLocalNoteRowsForTesting("composer-origin")
+            .contains { $0.content.contains("Ship on Friday.") }, "saved for the chat it was asked in")
     }
 
     /// A gateway without the side-agent RPCs keeps the old slash path, and
@@ -2629,6 +2759,39 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(catalogReads, readsBefore + 1, "New skill commands reach the suggestions")
     }
 
+    func testHermesNewReloadSpellingRunsTheSameReloads() async throws {
+        let recorder = SlashCallRecorder()
+        var calls: [(Bool, Bool)] = []
+        var skills = 0
+        var operations = ChatResumeLifecycleOperations()
+        operations.executeSlash = { _, _, command in
+            recorder.recordSlashExec(command: command)
+            return .object([:])
+        }
+        operations.reloadMCP = { _, _, confirm, always in
+            calls.append((confirm, always))
+            return MCPReloadOutcome(needsConfirmation: false, message: nil)
+        }
+        operations.reloadSkills = { _, _ in
+            skills += 1
+            return "12 skill(s) available"
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/reload mcp now")
+        _ = await harness.appState.submitComposer(text: "/reload Skills")
+        _ = await harness.appState.submitComposer(text: "/reload")
+
+        XCTAssertEqual(calls.map(\.0), [true])
+        XCTAssertEqual(calls.map(\.1), [false])
+        XCTAssertEqual(skills, 1)
+        XCTAssertEqual(recorder.slashExecCount, 1, "Bare /reload is Hermes' own")
+    }
+
     func testReloadCommandsFallBackToSlashExecWithoutTheVerbs() async throws {
         let recorder = SlashCallRecorder()
         var operations = ChatResumeLifecycleOperations()
@@ -2636,8 +2799,15 @@ final class AppStateSessionCompressTests: XCTestCase {
             recorder.recordSlashExec(command: command)
             return .object([:])
         }
-        operations.reloadMCP = { _, _, _, _ in throw RpcError(code: -32601, message: "Method not found") }
-        operations.reloadSkills = { _, _ in throw RpcError(code: -32601, message: "Method not found") }
+        var nativeTries: [String] = []
+        operations.reloadMCP = { _, _, _, _ in
+            nativeTries.append("mcp")
+            throw RpcError(code: -32601, message: "Method not found")
+        }
+        operations.reloadSkills = { _, _ in
+            nativeTries.append("skills")
+            throw RpcError(code: -32601, message: "Method not found")
+        }
         let harness = makeHarness(lifecycleOperations: operations)
         installComposerClient(in: harness)
         let origin = session("composer-origin")
@@ -2646,8 +2816,15 @@ final class AppStateSessionCompressTests: XCTestCase {
 
         _ = await harness.appState.submitComposer(text: "/reload-mcp")
         _ = await harness.appState.submitComposer(text: "/reload-skills")
+        _ = await harness.appState.submitComposer(text: "/reload mcp")
+        _ = await harness.appState.submitComposer(text: "/reload skills")
 
-        XCTAssertEqual(recorder.slashExecCount, 2)
+        XCTAssertEqual(nativeTries, ["mcp", "skills", "mcp", "skills"], "Each spelling tries the RPC first")
+        XCTAssertEqual(
+            recorder.slashExecCommands,
+            ["reload-mcp", "reload-skills", "reload mcp", "reload skills"],
+            "Then falls back to slash.exec as typed"
+        )
     }
 
     func testRefusedCommandShowsHermesHintNotAFailure() async throws {

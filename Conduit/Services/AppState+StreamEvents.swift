@@ -117,6 +117,10 @@ extension AppState {
             // alias of the conversation clears its server-side claim.
             clearServerCompactionClaim(sessionId: sessionId)
             applyCompactionCompleted(sessionId: sessionId)
+            // The ring shows the window the compaction left.
+            if composerSessionIDsAreEquivalent(sessionId, activeSessionId) {
+                Task { await refreshContextUsage() }
+            }
         case .other:
             break
         }
@@ -495,7 +499,14 @@ extension AppState {
         // without a tool ID, avoid duplicating an active running card for
         // the same tool and input.
         if let stableToolID {
-            if let known = messages.firstIndex(where: { $0.tool?.id == stableToolID }) {
+            // Only this turn's cards: a provider that numbers its calls per
+            // turn (`functions.web_search:0`) gives a later turn's call an
+            // earlier one's id, and that call is new, not a replay. A steer,
+            // a redirect's correction or a queued prompt still waiting sits
+            // inside the running turn, so it doesn't start one; a queued
+            // prompt whose turn started does (ChatMessage.startsATurn).
+            let turnStart = ChatMessage.lastTurnStart(in: messages)
+            if let known = messages[turnStart...].firstIndex(where: { $0.tool?.id == stableToolID }) {
                 // The rows that brought this tool brought the words before
                 // it: the same words replayed after a resync aren't a live
                 // reply (issue 3216).
@@ -550,10 +561,11 @@ extension AppState {
             if name.lowercased() == "conduit_present" { Task { await syncPresentedScreens() } }
             // Hermes asked to open Apple Maps from the chat on screen.
             // Only a result seen for the first time: a replay after a
-            // reconnect finds its card already complete.
+            // reconnect finds its card already complete. The newest card
+            // under the id: an earlier turn's call numbered the same is done.
             if name.lowercased() == "conduit_maps", let promptID = Self.mapsNavigatePromptID(output),
                let callID = eventToolID?.trimmingCharacters(in: .whitespacesAndNewlines), !callID.isEmpty,
-               !messages.contains(where: { $0.role == .tool && $0.tool?.id == callID && $0.tool?.status == .complete }) {
+               messages.last(where: { $0.role == .tool && $0.tool?.id == callID })?.tool?.status != .complete {
                 noteMapsNavigateExpected(promptID)
             }
         }
@@ -763,6 +775,7 @@ extension AppState {
             // authoritative state as the resume copy.
             if let pendingClarify = snapshot.pendingClarify {
                 applyClarifyActivity(pendingClarify, source: .authoritativeSnapshot)
+                noteGPTLiveClarifyActivity(pendingClarify, sessionID: sessionID)
             }
             // Empty from current Hermes (open requests ride session.resume
             // only); applied for parity should a gateway include them.
@@ -775,6 +788,12 @@ extension AppState {
                    sessionId: sessionID
                ) {
                 applyApprovalActivity(pendingApproval, authoritative: true)
+            }
+            // The session authority's open approvals, as a resume lists them.
+            for payload in snapshot.promptApprovalPayloads {
+                if let approval = MessageNormalizer.approvalActivity(from: payload, sessionId: sessionID) {
+                    applyApprovalActivity(approval, authoritative: true)
+                }
             }
             if let running = snapshot.running {
                 setRunning(running)
@@ -836,6 +855,7 @@ extension AppState {
         case .clarify(_, let activity):
             applyClarifyActivity(activity, source: .streamEvent)
             setRunning(true)
+            noteGPTLiveClarifyActivity(activity, sessionID: streamSessionId)
             noteHermesCallChatWaiting(sessionID: streamSessionId)
             noteClarifyForClassicVoice(activity, sessionID: streamSessionId)
 

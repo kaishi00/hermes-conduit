@@ -43,6 +43,22 @@ extension AppState {
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
     }
 
+    /// How much Gemini Live thinks on this profile.
+    var geminiLiveThinking: GeminiLiveThinking {
+        loadVoiceProfilePreferences(profile: activeProfile).geminiLiveThinking ?? .standard
+    }
+
+    /// Applies from the next Gemini Live conversation. The default is kept
+    /// as nil, so it follows a later change of default.
+    func setGeminiLiveThinking(_ thinking: GeminiLiveThinking) {
+        var preferences = loadVoiceProfilePreferences(profile: activeProfile)
+        let stored: GeminiLiveThinking? = thinking == .standard ? nil : thinking
+        guard preferences.geminiLiveThinking != stored else { return }
+        objectWillChange.send()
+        preferences.geminiLiveThinking = stored
+        saveVoiceProfilePreferences(preferences, profile: activeProfile)
+    }
+
     /// Whether Gemini Live gets the Hermes host's memory on this profile.
     /// Off until the user turns it on: it sends that memory to Google.
     var geminiLiveMemoryEnabled: Bool {
@@ -236,8 +252,14 @@ extension AppState {
         if qwen { qwenLiveControllerCreated = true } else { geminiLiveControllerCreated = true }
         let tokens = qwen ? qwenLiveTokenClient : geminiLiveTokenClient
         let audio = makeLiveVoiceAudio(outputSampleRate: GeminiLiveProtocol.outputSampleRate)
+        let bridge = GeminiLiveToolBridge(supervisor: self.voiceBackgroundJobSupervisor, webSearch: tokens, memory: tokens, requestWordsWait: GeminiLiveToolBridge.phoneRequestWordsWait)
         let controller = GeminiLiveConversationController(
             makeSession: { [weak self] in
+                // A thinking model stays at work while a call is open, so a
+                // start_job is answered once the job runs and its outcome
+                // follows as an update, as on Grok.
+                let thinking = qwen ? nil : (self?.callVoicePreferences.geminiLiveThinking ?? .standard).level
+                bridge.holdsJobCalls = thinking == nil
                 let search = qwen ? (self?.qwenLiveSearchSource ?? .none) : (self?.geminiLiveSearchSource ?? .google)
                 let memory = qwen ? self?.qwenLiveMemoryContext : self?.geminiLiveMemoryContext
                 let session = GeminiLiveSession(
@@ -266,7 +288,8 @@ extension AppState {
                         jobApprovals: true
                     ) + VoiceHostTool.declarations(self?.voiceBackgroundJobSupervisor.hostTools ?? []),
                     googleSearch: search == .google,
-                    voice: qwen ? self?.callSpeakerVoicePreferences.qwenLiveVoice : self?.callSpeakerVoicePreferences.geminiLiveVoice
+                    voice: qwen ? self?.callSpeakerVoicePreferences.qwenLiveVoice : self?.callSpeakerVoicePreferences.geminiLiveVoice,
+                    thinking: thinking
                 )
                 if qwen { session.onTrace = { LiveCallTrace.shared.note($0) } }
                 return session
@@ -310,7 +333,7 @@ extension AppState {
             },
             // Fails closed: without the app state, the stored answer decides.
             missingConsent: { [weak self] in self?.requestLiveVoiceConsentIfMissing(mode) ?? LiveVoiceProviderConsent.missing(mode) },
-            tools: GeminiLiveToolBridge(supervisor: self.voiceBackgroundJobSupervisor, webSearch: tokens, memory: tokens, requestWordsWait: GeminiLiveToolBridge.phoneRequestWordsWait),
+            tools: bridge,
             input: audio.input,
             output: audio.output,
             // The same "End conversation" phrases as the classic Voice mode.
@@ -382,11 +405,8 @@ extension AppState {
         handBackEndedCallJobsNow()
         // A call started from CarPlay's chat list is attached to that chat,
         // as one started from a chat on the phone is.
-        if let thread {
-            voiceBackgroundJobSupervisor.attachLiveThread(thread)
-        } else {
-            voiceBackgroundJobSupervisor.detachLiveThread()
-        }
+        // With no chat, a long chat's call takes its home here (notifier issue 1247).
+        voiceBackgroundJobSupervisor.attachLiveThread(thread)
         beginVoiceCallRecording(engine: .geminiLive)
         await geminiLiveController.start()
     }
@@ -503,11 +523,8 @@ extension AppState {
         handBackEndedCallJobsNow()
         // A call started from CarPlay's chat list is attached to that chat,
         // as one started from a chat on the phone is.
-        if let thread {
-            voiceBackgroundJobSupervisor.attachLiveThread(thread)
-        } else {
-            voiceBackgroundJobSupervisor.detachLiveThread()
-        }
+        // With no chat, a long chat's call takes its home here (notifier issue 1247).
+        voiceBackgroundJobSupervisor.attachLiveThread(thread)
         beginVoiceCallRecording(engine: .qwenLive)
         await qwenLiveController.start()
     }

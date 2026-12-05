@@ -522,11 +522,14 @@ extension AppState {
 
     /// Whether another dashboard's group chat is talking now: a copy says
     /// so itself, a hosted room as its own runtime last read it
-    /// (`refreshCombinedRoomTilesIfDue`).
+    /// (`refreshCombinedRoomTilesIfDue`). Either only while that dashboard
+    /// is kept: one that dropped keeps its last copies on the list, and a
+    /// copy last read working would keep Talking now while offline, where a
+    /// hosted room goes quiet (issue 3873).
     func combinedRoomTalking(_ tile: CombinedRoomTile) -> Bool {
         switch tile.kind {
         case .copy(let copy):
-            return copy.state.working && !copy.isOver
+            return keptRuntime(of: tile) != nil && copy.state.working && !copy.isOver
         case .hosted(let room):
             return keptRuntime(of: tile)?.talkingRoomIDs.contains(room.roomID) == true
         }

@@ -710,10 +710,19 @@ class SmokeJobRunnerTests(unittest.TestCase):
 # A build stub for scripts/ci-build-for-testing.sh: each build invocation is
 # numbered; STUB_HANG_RUNS lists the ones that hang past the budget, and
 # STUB_HANG_ERROR makes a hanging one print a source error first.
+# STUB_FAIL_RUNS lists the ones that fail with an error in each of
+# STUB_FAIL_FILES (comma-separated, relative to the checkout).
 BUILD_STUB = """#!/usr/bin/env bash
 if [ "${1:-}" = "-help" ]; then echo "usage: xcodebuild -skipPackageUpdates"; exit 0; fi
 printf 'BUILD|%s\\n' "$*" >> "$STUB_LOG"
 count=$(grep -c '^BUILD|' "$STUB_LOG")
+case ",${STUB_FAIL_RUNS:-}," in
+  *",$count,"*)
+    IFS=',' read -r -a failing <<< "$STUB_FAIL_FILES"
+    for f in "${failing[@]}"; do echo "$PWD/$f:5:9: error: cannot find 'helper' in scope"; done
+    echo "** TEST BUILD FAILED **"
+    exit 65 ;;
+esac
 case ",$STUB_HANG_RUNS," in
   *",$count,"*)
     if [ -n "${STUB_HANG_ERROR:-}" ]; then echo "$PWD/Conduit/App.swift:3:7: error: broken"; fi
@@ -723,6 +732,7 @@ case ",$STUB_HANG_RUNS," in
 esac
 mkdir -p "$DERIVED_DATA_PATH/Build/Products"
 touch "$DERIVED_DATA_PATH/Build/Products/Conduit.xctestrun"
+if [ -n "${STUB_BUILD_OUTPUT:-}" ]; then printf '%s\\n' "$STUB_BUILD_OUTPUT"; fi
 echo "** TEST BUILD SUCCEEDED **"
 """
 
@@ -730,7 +740,8 @@ echo "** TEST BUILD SUCCEEDED **"
 class _BuildScriptRun:
     """Runs scripts/ci-build-for-testing.sh against BUILD_STUB."""
 
-    def _run(self, hang_runs, hang_error=False, project_yml=None, checkouts=None):
+    def _run(self, hang_runs, hang_error=False, project_yml=None, checkouts=None,
+             fail_runs="", fail_files="", full_tests_spec=None, output=""):
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = os.path.join(tmp, "bin")
             os.makedirs(bin_dir)
@@ -738,6 +749,10 @@ class _BuildScriptRun:
             with open(stub, "w") as fh:
                 fh.write(BUILD_STUB)
             os.chmod(stub, 0o755)
+            xcodegen = os.path.join(bin_dir, "xcodegen")
+            with open(xcodegen, "w") as fh:
+                fh.write('#!/usr/bin/env bash\nprintf \'XCODEGEN|%s\\n\' "$*" >> "$STUB_LOG"\n')
+            os.chmod(xcodegen, 0o755)
             work = os.path.join(tmp, "work")
             os.makedirs(work)
             env = dict(os.environ)
@@ -746,6 +761,10 @@ class _BuildScriptRun:
                 "STUB_LOG": os.path.join(tmp, "stub.log"),
                 "STUB_HANG_RUNS": hang_runs,
                 "STUB_HANG_ERROR": "1" if hang_error else "",
+                "STUB_FAIL_RUNS": fail_runs,
+                "STUB_FAIL_FILES": fail_files,
+                "SMOKE_FULL_TESTS_SPEC": full_tests_spec or "",
+                "STUB_BUILD_OUTPUT": output,
                 "DERIVED_DATA_PATH": os.path.join(work, "dd"),
                 "BUILD_DESTINATION": "generic/platform=iOS Simulator",
                 "BUILD_TIMEOUT_SECS": "2",
@@ -764,9 +783,10 @@ class _BuildScriptRun:
                 ["bash", os.path.join(SCRIPTS_DIR, "ci-build-for-testing.sh")],
                 cwd=work, env=env, capture_output=True, text=True, timeout=120)
             with open(env["STUB_LOG"]) as fh:
-                builds = [line for line in fh if line.startswith("BUILD|")]
+                lines = fh.readlines()
+            builds = [line for line in lines if line.startswith("BUILD|")]
+            self.generated = [line.strip() for line in lines if line.startswith("XCODEGEN|")]
             stopped = os.path.exists(os.path.join(work, "ci-lane", "build", "build-stopped.log"))
-            self.unfinished = os.path.exists(os.path.join(work, "ci-lane", "build", "budget-stopped"))
             return proc, builds, stopped
 
 
@@ -783,21 +803,83 @@ class BuildResumeTests(_BuildScriptRun, unittest.TestCase):
         self.assertIn("Build ran out of its 2s budget", proc.stdout)
         self.assertIn("with 3s more", proc.stdout)
         self.assertIn("(clean, resumed)", proc.stdout)
-        self.assertFalse(self.unfinished, "a finished build is saved the usual way")
 
     def test_a_build_stopped_twice_fails(self):
         proc, builds, _ = self._run("1,2")
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(len(builds), 2, "only one more run")
-        self.assertTrue(self.unfinished, "Smoke saves what it compiled for the rerun (#3565)")
 
     def test_a_stopped_build_with_a_source_error_is_not_resumed(self):
         proc, builds, stopped = self._run("1", hang_error=True)
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(len(builds), 1)
         self.assertFalse(stopped)
-        self.assertFalse(self.unfinished, "a build with a source error is never saved for a rerun")
         self.assertIn("error file=Conduit/App.swift,line=3,col=7::broken", proc.stdout)
+
+
+class SelectedTestsFallbackTests(_BuildScriptRun, unittest.TestCase):
+    """A PR's Smoke builds only its selected tests' files
+    (smoke-test-sources.py). A build that failed in test files alone is built
+    again with every test, since the selection may have missed a helper."""
+
+    def test_an_error_only_in_tests_builds_every_test(self):
+        proc, builds, _ = self._run("", fail_runs="1", full_tests_spec="project.yml",
+                                    fail_files="ConduitTests/ATests.swift,ConduitTests/Sub/BTests.swift")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(len(builds), 2)
+        self.assertEqual(self.generated, ["XCODEGEN|generate --spec project.yml"])
+        self.assertIn("title=Building every test", proc.stdout)
+        self.assertIn("(clean, every test)", proc.stdout)
+
+    def test_an_error_in_the_app_stands(self):
+        proc, builds, _ = self._run("", fail_runs="1", full_tests_spec="project.yml",
+                                    fail_files="ConduitTests/ATests.swift,Conduit/App.swift")
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(len(builds), 1)
+        self.assertEqual(self.generated, [])
+
+    def test_without_a_full_spec_a_test_error_stands(self):
+        # Pushes and the nightly build every test already.
+        proc, builds, _ = self._run("", fail_runs="1", fail_files="ConduitTests/ATests.swift")
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(len(builds), 1)
+        self.assertEqual(self.generated, [])
+
+    def test_a_test_error_with_every_test_fails_once_more_and_stops(self):
+        proc, builds, _ = self._run("", fail_runs="1,2", full_tests_spec="project.yml",
+                                    fail_files="ConduitTests/ATests.swift")
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(len(builds), 2)
+        self.assertIn("error file=ConduitTests/ATests.swift,line=5,col=9", proc.stdout)
+
+
+def compiled_log(count):
+    """A build log in which Conduit compiled COUNT files, all sent by one
+    changed name (one with a % in it, which a notice must escape)."""
+    src = "/w/Conduit"
+    lines = [f"remark: Incremental compilation: Traced: interface of top-level name '100%' in {src}/Root.swift"
+             f" -> implementation of source file from F{i}.swiftdeps in {src}/F{i}.swift" for i in range(count)]
+    lines += [f"SwiftCompile normal arm64 {src}/F{i}.swift (in target 'Conduit' from project 'Conduit')"
+              for i in range(count)]
+    return "\n".join(lines)
+
+
+class RebuildCausesNoticeTests(_BuildScriptRun, unittest.TestCase):
+    """A build that compiled 50+ files in a target posts what made it
+    recompile (ci-build-rebuild-causes.py); a smaller one only logs it."""
+
+    def test_fifty_files_post_the_notice(self):
+        proc, _, _ = self._run("", output=compiled_log(50))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("::group::what made this build recompile", proc.stdout)
+        self.assertIn("what made it recompile (50 Conduit)::", proc.stdout)
+        self.assertIn("Root.swift, 100%25: 50", proc.stdout)
+
+    def test_fewer_files_only_log_it(self):
+        proc, _, _ = self._run("", output=compiled_log(49))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("::group::what made this build recompile", proc.stdout)
+        self.assertNotIn("what made it recompile (", proc.stdout)
 
 
 PINNED_PACKAGES = """name: Conduit
@@ -832,6 +914,12 @@ class RestoredPackagesTests(_BuildScriptRun, unittest.TestCase):
         proc, builds, _ = self._run("", project_yml=PINNED_PACKAGES, checkouts=["WebRTC"])
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertNotIn("-skipPackageUpdates", builds[0])
+
+    def test_the_driver_says_why_it_queued_each_file(self):
+        # ci-build-rebuild-causes.py reads these remarks.
+        proc, builds, _ = self._run("")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("OTHER_SWIFT_FLAGS=$(inherited) -driver-show-incremental", builds[0])
 
     def test_no_restored_checkouts_never_skips(self):
         proc, builds, _ = self._run("", project_yml=PINNED_PACKAGES)

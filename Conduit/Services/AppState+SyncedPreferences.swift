@@ -169,6 +169,7 @@ extension AppState {
         slots.append(groupRoomOrderSlot)
         slots.append(botCategoryOrderSlot)
         slots.append(groupRoomCategoriesSlot)
+        slots.append(chatCategoriesSlot)
         return slots
     }
 

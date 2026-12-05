@@ -32,6 +32,11 @@ protocol GeminiLiveSessionControlling: AnyObject {
     /// (Grok Live's come once the user stopped), so it needn't end like a
     /// sentence to count as finished. Gemini's arrive in pieces.
     var transcribesWholeUtterances: Bool { get }
+    /// Whether the ready connection's model thinks (a Thinking level that
+    /// model takes). The tool bridge follows it: a thinking model is
+    /// answered once a job runs, a fast one holds the call. nil for
+    /// sessions that leave the bridge as it was set up (Grok, Local).
+    var connectionThinks: Bool? { get }
     func start()
     func stop()
     /// `onSent` runs once the socket took the message; `onFailure` when it
@@ -52,6 +57,7 @@ extension GeminiLiveSessionControlling {
     }
     var stateDescription: String { "" }
     var transcribesWholeUtterances: Bool { false }
+    var connectionThinks: Bool? { nil }
     /// Only Local Live has a mode of its own; every other session here is
     /// the live model itself.
     var runsAgentTurns: Bool { false }
@@ -68,4 +74,5 @@ extension GeminiLiveSessionControlling {
 
 extension GeminiLiveSession: GeminiLiveSessionControlling {
     var stateDescription: String { "\(state)" }
+    var connectionThinks: Bool? { thinkingConnection }
 }

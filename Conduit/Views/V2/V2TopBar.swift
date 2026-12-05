@@ -10,12 +10,16 @@
 //
 
 import SwiftUI
+import TipKit
 import UIKit
+import UniformTypeIdentifiers
 
 struct V2TopBar<Trailing: View, LowerLeading: View>: View {
     @EnvironmentObject private var appState: AppState
     @State private var showProfileManager = false
     @State private var showAllProfilesChooser = false
+    /// Settings > Appearance > Avatar shape's tip (AvatarShapeTip).
+    private let avatarShapeTip = AvatarShapeTip()
     /// The controls; `true` when they sit on the second row, under the
     /// profiles.
     private let trailing: (Bool) -> Trailing
@@ -35,53 +39,66 @@ struct V2TopBar<Trailing: View, LowerLeading: View>: View {
         // Read once: it walks the catalog, and the bar measures both its
         // layouts.
         let unread = V2ProfileStrip.unreadProfiles(appState)
-        Group {
-            if Trailing.self == EmptyView.self {
-                strip(scrolls: true, unread: unread)
-            } else {
-                // One row while every profile fits beside the controls
-                // (one or two, usually); otherwise the profiles get the
-                // whole width, where a cut-off one shows that they scroll.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        strip(scrolls: false, unread: unread)
-                        Spacer(minLength: 0)
-                        trailing(false)
-                    }
-                    VStack(spacing: 6) {
-                        strip(scrolls: true, unread: unread)
+        VStack(spacing: 0) {
+            Group {
+                if Trailing.self == EmptyView.self {
+                    strip(scrolls: true, unread: unread)
+                } else {
+                    // One row while every profile fits beside the controls
+                    // (one or two, usually); otherwise the profiles get the
+                    // whole width, where a cut-off one shows that they scroll.
+                    ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) {
-                            lowerLeading
+                            strip(scrolls: false, unread: unread)
                             Spacer(minLength: 0)
-                            trailing(true)
+                            trailing(false)
+                        }
+                        VStack(spacing: 6) {
+                            strip(scrolls: true, unread: unread)
+                            HStack(spacing: 10) {
+                                lowerLeading
+                                Spacer(minLength: 0)
+                                trailing(true)
+                            }
                         }
                     }
+                    // Never wider than offered: unconstrained, ViewThatFits
+                    // reports its first candidate's ideal width (the one-row
+                    // bar, 436 pt with five buttons), and the screen's safe area
+                    // bar sized the Duo's outer screen's Chats past its column:
+                    // 328 pt centered off the left, empty bands either side
+                    // (issue 2118).
+                    .frame(minWidth: 0, maxWidth: .infinity)
                 }
-                // Never wider than offered: unconstrained, ViewThatFits
-                // reports its first candidate's ideal width (the one-row
-                // bar, 436 pt with five buttons), and the screen's safe area
-                // bar sized the Duo's outer screen's Chats past its column:
-                // 328 pt centered off the left, empty bands either side
-                // (issue 2118).
-                .frame(minWidth: 0, maxWidth: .infinity)
+            }
+            // Clear of what iOS stands in the window's top corners: a Duo's
+            // inner screen puts its clock there, over the trailing controls.
+            .cornerClearingHorizontalPadding(16)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+            .frame(minHeight: 52)
+            // The avatar shape's tip, under the Chats bar whose faces it's
+            // about (AvatarShapeTip).
+            if leadsWithAllChip {
+                TipView(avatarShapeTip)
+                    .tipViewStyle(AvatarShapeTipStyle(openAppearance: {
+                        appState.settingsLinkRequest = .appearance
+                    }))
+                    .cornerClearingHorizontalPadding(16)
+                    .padding(.bottom, 8)
+                    .queuedTip(avatarShapeTip)
             }
         }
-        // Clear of what iOS stands in the window's top corners: a Duo's
-        // inner screen puts its clock there, over the trailing controls.
-        .cornerClearingHorizontalPadding(16)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
-        .frame(minHeight: 52)
         .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
         .sheet(isPresented: $showProfileManager) {
             ProfilePickerSheet(offersAllChatsRow: leadsWithAllChip)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $showAllProfilesChooser) {
             V2AllProfilesSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -182,7 +199,7 @@ struct V2LegacyEdgeBar<Bar: View>: ViewModifier {
             // backdrop goes behind it: the fade shows it, not the window.
             .backgroundPreferenceValue(ConduitBackdropBehindFade.self) { request in
                 if let request {
-                    ConduitBackdrop(drifts: request.drifts, glowTint: request.glowTint)
+                    ConduitBackdrop(drifts: request.drifts, glowTint: request.glowTint, backgroundOwner: request.backgroundOwner, everywhere: request.everywhere)
                 }
             }
     }
@@ -223,7 +240,10 @@ struct V2LegacyEdgeBar<Bar: View>: ViewModifier {
 /// Profile pictures in a row. The selected one sits in a glass capsule with
 /// its name; the others are dimmed, with a gold dot when that profile has
 /// unread conversations. Tapping the selected one opens the profile manager
-/// (photos, order); tapping another switches to it.
+/// (photos, order); tapping another switches to it. Touch and hold opens a
+/// chip's menu (its name and model, Overview, Move Earlier and Move Later),
+/// and a hold that moves drags the chip to another place in the row
+/// (issue 3524).
 ///
 /// A scrolling strip runs past the bar's side padding to the screen edges
 /// and fades out there, so a profile cut off at the edge reads as "more
@@ -252,6 +272,15 @@ struct V2ProfileStrip: View {
 
     @Namespace private var selection
 
+    /// A chip's Overview, from its menu (issue 3524): the overview Bots
+    /// Home's Info opens, a profile and its bot being one in Hermes.
+    @State private var overview: ProfileChipOverview?
+    /// Edit Bot from that overview, opened once it has closed.
+    @State private var editAfterOverview: BotProfile?
+    @State private var editedBot: BotEditorSheet.Mode?
+    @State private var editBotWarning: String?
+    @State private var pendingEditBotWarning: String?
+
     /// The All chip's scroll id; no profile is named this.
     private static let allChipID = "\u{1F}all"
 
@@ -265,6 +294,12 @@ struct V2ProfileStrip: View {
     }
 
     private let pictureSize: CGFloat = 34
+    /// The selected chip's pill, concentric with the picture 3 pt inside
+    /// it: a capsule round a circle, a rounded rectangle round a squircle,
+    /// so no corner of the face pokes past the pill.
+    private var pillRadius: CGFloat {
+        BotFaceStyleSetting.shared.style.concentricRadius(side: pictureSize, padding: 3)
+    }
     /// The bar's side padding, which the scrolling strip runs into.
     private let edgeBleed: CGFloat = 16
 
@@ -288,6 +323,33 @@ struct V2ProfileStrip: View {
     }
 
     var body: some View {
+        rows
+            .sheet(item: $overview, onDismiss: {
+                if let bot = editAfterOverview {
+                    editAfterOverview = nil
+                    editedBot = .edit(bot)
+                }
+            }) { item in
+                overviewSheet(item)
+            }
+            .sheet(item: $editedBot, onDismiss: {
+                // Shown once the sheet is gone: an alert can't come up over it.
+                editBotWarning = pendingEditBotWarning
+                pendingEditBotWarning = nil
+            }) { mode in
+                BotEditorSheet(mode: mode) { _, warning, _ in pendingEditBotWarning = warning }
+                    .environmentObject(appState)
+            }
+            .alert(AppLocalization.string("Edit Bot"), isPresented: Binding(
+                get: { editBotWarning != nil }, set: { if !$0 { editBotWarning = nil } }
+            )) {
+                Button(AppLocalization.string("OK"), role: .cancel) { editBotWarning = nil }
+            } message: {
+                Text(verbatim: editBotWarning ?? "")
+            }
+    }
+
+    @ViewBuilder private var rows: some View {
         if stripStyle != .strip {
             // No scrolling row or widest-name reservation: the user opted
             // out of the one-tap strip to give this space back to the bar.
@@ -364,6 +426,7 @@ struct V2ProfileStrip: View {
             if group.isEmpty {
                 ForEach(profiles, id: \.self) { profile in
                     chip(profile, unread: unread.contains(profile))
+                        .modifier(dragging(profile, picture: picture(profile, name: appState.profileDisplayName(profile))))
                         .id(profile)
                 }
             } else {
@@ -371,9 +434,14 @@ struct V2ProfileStrip: View {
                 ForEach(group) { item in
                     if item.isOther, let dashboardID = item.dashboardID {
                         otherChip(item.profile, in: dashboardID, avatar: avatars[item.id])
+                            .modifier(dragging(item.id, picture: ProfileAvatarView(
+                                profile: item.profile, displayName: item.profile, url: avatars[item.id],
+                                size: pictureSize, dashboardID: dashboardID
+                            )))
                             .id(item.id)
                     } else {
                         chip(item.profile, unread: unread.contains(item.profile), badge: item.dashboardID)
+                            .modifier(dragging(item.id, picture: picture(item.profile, name: appState.profileDisplayName(item.profile))))
                             .id(item.id)
                     }
                 }
@@ -382,6 +450,140 @@ struct V2ProfileStrip: View {
         .padding(.vertical, 2)
         .animation(ConduitMotion.overshoot(reduceMotion: reduceMotion), value: appState.activeProfile)
         .animation(ConduitMotion.overshoot(reduceMotion: reduceMotion), value: allSelected)
+    }
+
+    // MARK: - Arranging the row and a chip's Overview (issue 3524)
+
+    /// The chips the row arranges, by their keys in its order: this
+    /// dashboard's profiles (Settings > Profiles' order), or in a group
+    /// every chip's key (the group's one order, Bots Home's).
+    private var arrangedKeys: [String] {
+        let group = groupChips
+        return group.isEmpty ? profiles : group.map(\.id)
+    }
+
+    /// Only the scrolling or fixed row of every profile arranges: one chip
+    /// has nowhere to go.
+    private var arranges: Bool {
+        stripStyle == .strip && arrangedKeys.count > 1
+    }
+
+    /// The chip `key` dropped on `target`'s: it takes that one's place.
+    /// Not while a switch runs, when the list under it may change, nor
+    /// once the dashboard the drop, menu or action came from (`dashboard`)
+    /// is no longer the one on screen, so it never rewrites another's order.
+    private func move(_ key: String, onto target: String, from dashboard: UUID?) {
+        let keys = arrangedKeys
+        guard key != target, keys.contains(key), keys.contains(target),
+              appState.activeDashboardID == dashboard,
+              !appState.isProfileSwitching, !shell.isPickingProfile else { return }
+        Haptics.selection()
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+            if groupChips.isEmpty {
+                appState.moveProfile(key, onto: target)
+            } else {
+                appState.moveCombinedBot(key, onto: target, shown: keys)
+            }
+        }
+    }
+
+    /// Move Earlier (-1) or Move Later (1) for the chip `key`, or nil at
+    /// that end of the row.
+    private func step(_ key: String, by step: Int) -> (() -> Void)? {
+        let keys = arrangedKeys
+        guard arranges, let index = keys.firstIndex(of: key), keys.indices.contains(index + step) else { return nil }
+        let target = keys[index + step]
+        let dashboard = appState.activeDashboardID
+        return { move(key, onto: target, from: dashboard) }
+    }
+
+    /// A chip's drag and drop, while the row arranges. A drop whose text
+    /// is read late (its drag let go of the item) lands only on the
+    /// dashboard it started on.
+    private func dragging<Picture: View>(_ key: String, picture: Picture) -> ProfileChipDrag<some View> {
+        let dashboard = appState.activeDashboardID
+        return ProfileChipDrag(key: key, enabled: arranges, onDrop: { move($0, onto: key, from: dashboard) }) {
+            // A drag preview is drawn outside the view's environment: the
+            // picture gets AppState handed in (BotPortraitDrag's build 248).
+            picture.environmentObject(appState)
+        }
+    }
+
+    /// The bot a profile chip stands for: this dashboard's, or another
+    /// combined dashboard's as last read. Nil while the roster hasn't
+    /// named it (bots unavailable on that Hermes): no Overview then.
+    private func bot(_ profile: String, in dashboardID: UUID? = nil) -> BotProfile? {
+        let roster = dashboardID.map { appState.farBotRoster(in: $0) } ?? appState.shownBotRoster
+        return roster.first { appState.profilesMatch($0.name, profile) }
+    }
+
+    /// What a chip's menu says and does: its profile's name over its
+    /// model, Overview, and the moves along the row.
+    private func menuItems(_ profile: String, key: String, in dashboardID: UUID? = nil) -> ProfileChipMenuItems {
+        let bot = bot(profile, in: dashboardID)
+        let model = bot?.model?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ProfileChipMenuItems(
+            // Another dashboard's main profile goes by its own name there.
+            name: bot?.displayLabel ?? dashboardID.map { appState.farBotName(profile, on: $0) } ?? appState.profileDisplayName(profile),
+            model: model?.isEmpty == false ? model : nil,
+            onOverview: bot.map { bot -> () -> Void in { showOverview(bot, in: dashboardID) } },
+            onMoveEarlier: step(key, by: -1),
+            onMoveLater: step(key, by: 1)
+        )
+    }
+
+    /// The menu's items as VoiceOver actions, as Bots Home's portraits
+    /// offer their moves.
+    @ViewBuilder private func menuActions(_ items: ProfileChipMenuItems) -> some View {
+        if let onOverview = items.onOverview {
+            Button(AppLocalization.string("Overview"), action: onOverview)
+        }
+        if let onMoveEarlier = items.onMoveEarlier {
+            Button(AppLocalization.string("Move Earlier"), action: onMoveEarlier)
+        }
+        if let onMoveLater = items.onMoveLater {
+            Button(AppLocalization.string("Move Later"), action: onMoveLater)
+        }
+    }
+
+    private func showOverview(_ bot: BotProfile, in dashboardID: UUID?) {
+        Haptics.light()
+        guard let dashboardID else {
+            overview = ProfileChipOverview(bot: bot, dashboardID: nil)
+            return
+        }
+        // Through its kept connection, else after a switch there, as Bots
+        // Home's Info on another dashboard's bot.
+        appState.openCombinedBotOverview(bot, in: dashboardID) { shown, far in
+            overview = ProfileChipOverview(bot: shown, dashboardID: far)
+        }
+    }
+
+    private func overviewSheet(_ item: ProfileChipOverview) -> some View {
+        let far = item.dashboardID
+        let bot = item.bot
+        return BotOverviewSheet(
+            work: appState.workStore(for: far),
+            needsYou: appState.needsYou,
+            profile: bot.name,
+            farDashboardID: far,
+            // Edit Bot is its own dashboard's (Settings stay per instance).
+            onEdit: far == nil && appState.botModePhase == .available && appState.isConnected
+                ? { (edited: BotProfile) in
+                    editAfterOverview = edited
+                    overview = nil
+                } : nil,
+            onChat: {
+                overview = nil
+                if let far {
+                    appState.openCombinedBot(bot, in: far, zooms: false)
+                } else {
+                    appState.openBotChatFromHome(bot, zooms: false)
+                }
+            },
+            onClose: { overview = nil }
+        )
+        .environmentObject(appState)
     }
 
     /// Opaque except the outer `edgeBleed`, which fades to clear. Taller
@@ -458,6 +660,7 @@ struct V2ProfileStrip: View {
         let waiting = (needsYou.otherDashboards[dashboardID] ?? [])
             .filter { appState.profilesMatch($0.profile, profile) }.count
         let dashboardName = appState.combinedDashboardBadge(dashboardID)?.name ?? ""
+        let items = menuItems(profile, key: CombinedBotsHomeOrder.key(dashboardID, profile), in: dashboardID)
         return Button {
             Haptics.selection()
             // Of two far picks in a row, from any tab's strip, only the
@@ -501,6 +704,8 @@ struct V2ProfileStrip: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
+        .modifier(DashboardSwitchMenu(enabled: false, profileItems: items))
+        .accessibilityActions { menuActions(items) }
         .accessibilityIdentifier("v2.profile.\(dashboardID.uuidString).\(profile)")
         .accessibilityLabel(AppLocalization.string("\(profile) profile", table: .chat))
         .accessibilityValue(Self.spokenValue(waiting: waiting, also: dashboardName.isEmpty ? nil : dashboardName))
@@ -517,6 +722,7 @@ struct V2ProfileStrip: View {
         let unreadValue = unread
             ? AppLocalization.string(currentOnly ? "Unread in another profile" : "Unread")
             : nil
+        let items = menuItems(profile, key: badge.map { CombinedBotsHomeOrder.key($0, profile) } ?? profile)
         return Button {
             // While a switch runs, every chip is a pick the shell keeps for
             // when it ends (`V2QueuedProfilePick`), the one on screen too.
@@ -556,7 +762,7 @@ struct V2ProfileStrip: View {
                 picture(profile, name: name)
                     .opacity(isSelected ? 1 : 0.62)
                     .overlay {
-                        Circle()
+                        BotFaceShape()
                             .strokeBorder(Color.conduitAccent, lineWidth: 1.5)
                             .opacity(isSelected ? 1 : 0)
                     }
@@ -616,7 +822,7 @@ struct V2ProfileStrip: View {
             .background {
                 if isSelected {
                     Color.clear
-                        .conduitGlassControl(cornerRadius: 20, interactive: false)
+                        .conduitGlassControl(cornerRadius: pillRadius, interactive: false)
                         .matchedGeometryEffect(id: "selectedProfile", in: selection)
                 }
             }
@@ -626,7 +832,8 @@ struct V2ProfileStrip: View {
         // Tappable while a switch runs: the shell keeps the tap for when
         // it ends (`V2QueuedProfilePick`).
         .buttonStyle(PressableButtonStyle())
-        .modifier(DashboardSwitchMenu(enabled: profile == appState.activeProfile))
+        .modifier(DashboardSwitchMenu(enabled: profile == appState.activeProfile, profileItems: items))
+        .accessibilityActions { menuActions(items) }
         .accessibilityIdentifier(isSelected ? "sidebar.workspace" : "v2.profile.\(profile)")
         .accessibilityLabel(AppLocalization.string("\(name) profile", table: .chat))
         .accessibilityValue(Self.spokenValue(waiting: waiting, also: unreadValue))
@@ -710,7 +917,7 @@ struct V2ProfileStrip: View {
             .background {
                 if isSelected {
                     Color.clear
-                        .conduitGlassControl(cornerRadius: 20, interactive: false)
+                        .conduitGlassControl(cornerRadius: pillRadius, interactive: false)
                         .matchedGeometryEffect(id: "selectedProfile", in: selection)
                 }
             }
@@ -743,13 +950,18 @@ struct V2ProfileStrip: View {
     }
 }
 
-/// Long-pressing the active profile's chip (selected, or under All) lists
-/// the other saved dashboards, for moving to another Hermes without
-/// opening Settings (#288 in the notifier repo). Only with two or more
-/// saved; the Profiles sheet lists them too.
+/// A chip's long-press menu. A profile chip's starts with its own items
+/// (issue 3524): its name, Overview with its model, and the moves along the
+/// row. The active profile's chip (selected, or under All) then lists the
+/// other saved dashboards, for moving to another Hermes without opening
+/// Settings (#288 in the notifier repo). Only with two or more saved; the
+/// Profiles sheet lists them too.
 private struct DashboardSwitchMenu: ViewModifier {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.layoutDirection) private var layoutDirection
     let enabled: Bool
+    /// A profile chip's own items (issue 3524), above the saved dashboards.
+    var profileItems: ProfileChipMenuItems? = nil
     /// A switch picked during a call, waiting on the user's answer (issue 2390).
     @State private var pendingCallEndingSwitch: CallEndingSwitch?
 
@@ -759,6 +971,35 @@ private struct DashboardSwitchMenu: ViewModifier {
         // selected one, under its matched-geometry capsule. An empty menu
         // doesn't open.
         content.contextMenu {
+            if let items = profileItems, items.hasActions {
+                Section {
+                    if let onOverview = items.onOverview {
+                        Button(action: onOverview) {
+                            Label {
+                                Text(AppLocalization.string("Overview"))
+                                if let model = items.model {
+                                    Text(verbatim: model)
+                                }
+                            } icon: {
+                                Image(systemName: "info.circle")
+                            }
+                        }
+                    }
+                    // The row runs right to left there: earlier is rightward.
+                    if let onMoveEarlier = items.onMoveEarlier {
+                        Button(action: onMoveEarlier) {
+                            Label(AppLocalization.string("Move Earlier"), systemImage: layoutDirection == .rightToLeft ? "arrow.right" : "arrow.left")
+                        }
+                    }
+                    if let onMoveLater = items.onMoveLater {
+                        Button(action: onMoveLater) {
+                            Label(AppLocalization.string("Move Later"), systemImage: layoutDirection == .rightToLeft ? "arrow.left" : "arrow.right")
+                        }
+                    }
+                } header: {
+                    Text(verbatim: items.name)
+                }
+            }
             let others = appState.savedDashboardRegistry.dashboards.filter { $0.id != appState.activeDashboardID }
             if enabled && !others.isEmpty {
                 Section(AppLocalization.string("Saved Dashboards")) {
@@ -785,6 +1026,67 @@ private struct DashboardSwitchMenu: ViewModifier {
             }
         }
         .callEndingSwitchConfirmation($pendingCallEndingSwitch)
+    }
+}
+
+/// What a profile chip's menu offers (issue 3524).
+struct ProfileChipMenuItems {
+    /// Its profile's name, the menu's heading.
+    let name: String
+    /// Its bot's model, under Overview.
+    let model: String?
+    /// Its bot's overview; nil while no roster names its bot.
+    let onOverview: (() -> Void)?
+    /// The moves along the row; nil at that end, or with one chip drawn.
+    let onMoveEarlier: (() -> Void)?
+    let onMoveLater: (() -> Void)?
+
+    var hasActions: Bool { onOverview != nil || onMoveEarlier != nil || onMoveLater != nil }
+}
+
+/// A chip's Overview sheet: its bot, on this dashboard (nil) or another.
+struct ProfileChipOverview: Identifiable {
+    let bot: BotProfile
+    let dashboardID: UUID?
+
+    var id: String { CombinedBotsHomeOrder.key(dashboardID, bot.name) }
+}
+
+/// A profile chip lifted by a touch and hold that moves, and dropped on
+/// another chip, whose place it takes (issue 3524). It carries Bots Home's
+/// portrait payload, a profile and its bot being one, so text from another
+/// app is never taken for a chip. `enabled` follows only how many chips
+/// the row arranges, never a running switch (the drop refuses those), so
+/// the chip isn't rebuilt under its matched-geometry capsule mid-switch.
+struct ProfileChipDrag<Preview: View>: ViewModifier {
+    let key: String
+    let enabled: Bool
+    let onDrop: (String) -> Void
+    @ViewBuilder let preview: () -> Preview
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .onDrag {
+                    BotDragPayload.lift(key)
+                } preview: {
+                    preview()
+                }
+                .onDrop(of: [UTType.text], delegate: LiftedBotDrop(
+                    entered: { targeted = true },
+                    exited: { targeted = false },
+                    perform: { dragged in
+                        onDrop(dragged)
+                        return true
+                    }
+                ))
+                // The chip it would take the place of swells a little.
+                .scaleEffect(targeted ? 1.12 : 1)
+                .animation(.easeOut(duration: 0.15), value: targeted)
+        } else {
+            content
+        }
     }
 }
 
@@ -842,15 +1144,23 @@ struct V2Backdrop: View {
     /// or page is pushed over the root, which draws its own.
     var isTabRoot = false
     /// The profile whose color the glow takes instead of the active one: the
-    /// open chat's, so a Bot Chat glows in its bot's color.
+    /// open chat's, so a Bot Chat glows in its bot's color. Its window
+    /// background follows it (desktop#1265).
     var glowProfile: String?
+    /// The dashboard `glowProfile` is on, when it isn't the active one (a far chat).
+    var glowDashboard: UUID?
+    /// Shows the Everywhere window background: a room has no one bot.
+    var everywhere = false
 
     var body: some View {
         // A capsule tab hidden behind the selected one holds still.
         let covered = isTabRoot && shell.isRootCovered
+        let profile = glowProfile ?? appState.activeProfile
         ConduitBackdrop(
             drifts: drifts && shell.isTabActive && !covered,
-            glowTint: appState.profileGlowTint(glowProfile ?? appState.activeProfile)
+            glowTint: appState.profileGlowTint(profile),
+            backgroundOwner: ConduitBackgroundOwner(dashboard: glowDashboard ?? appState.activeDashboardID, profile: profile),
+            everywhere: everywhere
         )
     }
 }

@@ -50,7 +50,7 @@ struct ModelChooserDefault {
     var detail: String? = nil
 }
 
-/// A setting's reasoning, shown as the Model sheet's rising bars in the
+/// A setting's reasoning, shown as the Model sheet's named steps in the
 /// page's top card.
 struct ModelChooserReasoning {
     /// Hermes' effort word; empty when it follows `inheritTitle`.
@@ -60,6 +60,8 @@ struct ModelChooserReasoning {
     var inheritTitle: String? = nil
     var levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases
     var disabled = false
+    /// The level isn't read yet: the steps show a dash and no step picked.
+    var unread = false
     /// An effort word, or empty for `inheritTitle`.
     let set: (String) -> Void
 }
@@ -286,14 +288,14 @@ struct ModelChooserPage: View {
                 .accessibilityElement(children: .combine)
             }
             if let reasoning {
-                ReasoningEffortBars(
+                ReasoningEffortSteps(
                     effort: reasoning.effort,
                     disabled: reasoning.disabled,
                     levels: reasoning.levels,
-                    unsetTitle: reasoning.inheritTitle,
+                    unsetTitle: reasoning.unread ? "—" : reasoning.inheritTitle,
                     onCommit: { reasoning.set($0.rawValue) }
                 )
-                if let inheritTitle = reasoning.inheritTitle {
+                if !reasoning.unread, let inheritTitle = reasoning.inheritTitle {
                     inheritReasoningButton(inheritTitle, reasoning: reasoning)
                 }
             }
@@ -346,15 +348,32 @@ struct ModelChooserPage: View {
             excluding: ModelPickerSelection(model: pick?.model ?? "", provider: pick?.provider ?? "")
         )
         if !pinned.isEmpty || !recent.isEmpty {
-            ConduitSettingsSection(title: AppLocalization.string("Quick picks", table: .settings), symbol: "pin", tint: .conduitAccent) {
-                ForEach(pinned) { match in
-                    matchRow(match, note: nil)
-                }
-                ForEach(recent) { match in
-                    matchRow(match, note: nil)
+            ModelQuickPickGrid(title: AppLocalization.string("Pinned and recent", table: .settings)) {
+                ForEach(pinned + recent) { match in
+                    quickPickTile(match)
                 }
             }
         }
+    }
+
+    /// A quick pick as a tile, as the Model sheet draws them.
+    private func quickPickTile(_ match: ModelSearchMatch) -> some View {
+        ModelQuickPickTile(
+            title: match.model.label ?? match.model.id,
+            provider: match.provider,
+            isSelected: picked(match.provider, match.model),
+            isPinned: appState.modelQuickPicks.isPinned(model: match.model.id, provider: match.provider),
+            pickDisabled: !catalog.answered || disabled,
+            onPick: {
+                Haptics.selection()
+                onPick(match.provider, match.model)
+                if reasoning == nil { dismiss() }
+            },
+            onTogglePin: {
+                Haptics.selection()
+                appState.updateModelQuickPicks { $0.togglePin(model: match.model.id, provider: match.provider) }
+            }
+        )
     }
 
     @ViewBuilder

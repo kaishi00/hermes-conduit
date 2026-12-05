@@ -596,6 +596,77 @@ extension MessageNormalizerTests {
         XCTAssertEqual(MessageNormalizer.visibleUserText("Read this\n[screenshot]\nSee?"), "Read this\n[screenshot]")
     }
 
+    /// A history row read with `inline_images=false` has `[image]` for each
+    /// picture, then the turn's context, joined straight onto the last
+    /// `[image]` (desktop#1103). Only the typed words and the pictures stay.
+    func testImageStandInRowShowsNoTurnContext() {
+        let messages = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .number(63),
+                "role": .string("user"),
+                "content": .string("What is this?\n[image]\n[image][Conduit: sent from an iPhone.]\n<details>more</details>")
+            ])
+        ], imageScope: imageScope)
+
+        XCTAssertEqual(messages[0].content, "What is this?")
+        XCTAssertEqual(messages[0].attachments?.count, 2)
+        XCTAssertFalse(messages[0].content.contains("Conduit:"))
+    }
+
+    func testImageStandInCutOnlyInStoredRows() {
+        // One picture, its context glued on.
+        XCTAssertEqual(
+            MessageNormalizer.removingTurnContext("Look\n[image][Conduit: a plugin note.]", stored: true),
+            "Look\n[image]"
+        )
+        // Words typed after a stand-in, with punctuation, stay as typed.
+        XCTAssertEqual(MessageNormalizer.removingTurnContext("[image]: a diagram", stored: true), "[image]: a diagram")
+        for typed in ["[image]'s colors", "[image](see above)", "[image]—a sketch", "[image]… again", "[image]\"quoted\"", "[image]“quoted”", "[image]‘quoted’", "[image]-ish"] {
+            XCTAssertEqual(MessageNormalizer.removingTurnContext(typed, stored: true), typed, typed)
+        }
+        // A marker quoted inside recalled memory doesn't move the cut.
+        XCTAssertEqual(
+            MessageNormalizer.removingTurnContext("Hi\n[image]\n<memory-context>\n[image]\n</memory-context>\nA plugin note.", stored: true),
+            "Hi\n[image]"
+        )
+        // The send check compares a typed [image] line as the stored row
+        // keeps it (issue 3783).
+        let stored = MessageNormalizer.normalizeMessages([
+            .object(["id": .number(64), "role": .string("user"), "content": .string("Look\n[image]\nkeep this")])
+        ], imageScope: imageScope)
+        XCTAssertEqual(MessageNormalizer.storedUserText("Look\n[image]\nkeep this"), stored[0].content)
+        XCTAssertNotEqual(MessageNormalizer.visibleUserText("Look\n[image]\nkeep this"), stored[0].content)
+        // A row without a durable id keeps its trailing stand-in as text.
+        let undurable = MessageNormalizer.normalizeMessages([
+            .object(["role": .string("user"), "content": .string("Look\n[image]\nkeep this")])
+        ], imageScope: imageScope)
+        XCTAssertEqual(MessageNormalizer.storedUserText("Look\n[image]\nkeep this", durable: false), undurable[0].content)
+        // The user's own words outside a stored row keep an [image] line.
+        XCTAssertEqual(
+            MessageNormalizer.visibleUserText("Explain this:\n[image]\nKeep this sentence."),
+            "Explain this:\n[image]\nKeep this sentence."
+        )
+    }
+
+    /// The send check takes a stored row's cut of a typed `[image]` line
+    /// only on a row that holds its pictures (issue 3783): another prompt
+    /// that is just the words before it isn't the one sent.
+    @MainActor
+    func testSendCheckTakesTheStoredCutOnlyOnARowWithItsPictures() {
+        let typed = "Look\n[image]\nkeep this"
+        let durable = MessageNormalizer.normalizeMessages([
+            .object(["id": .number(64), "role": .string("user"), "content": .string(typed)])
+        ], imageScope: imageScope)
+        let undurable = MessageNormalizer.normalizeMessages([
+            .object(["role": .string("user"), "content": .string(typed)])
+        ], imageScope: imageScope)
+        let other = ChatMessage(id: "65", role: .user, content: "Look", rawContent: nil, timestamp: "", author: nil)
+        XCTAssertTrue(AppState.rowShowsSubmittedText(durable[0], submittedText: typed))
+        XCTAssertTrue(AppState.rowShowsSubmittedText(undurable[0], submittedText: typed))
+        XCTAssertFalse(AppState.rowShowsSubmittedText(other, submittedText: typed))
+        XCTAssertTrue(AppState.rowShowsSubmittedText(other, submittedText: "Look"))
+    }
+
     func testChatListPreviewShowsNoRecalledMemory() {
         let preview = MessageNormalizer.sessionListPreview(in: [
             "title": .string("Plugin check"),

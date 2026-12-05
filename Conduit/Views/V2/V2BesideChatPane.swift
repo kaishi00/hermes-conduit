@@ -20,6 +20,9 @@ struct V2BesideChatPane: View {
     /// What its window opened as, where this draws a chat window and not
     /// the pane.
     var windowKey: String?
+    /// A workstream in its Bot Chat's Work panel (AppState+WorkBeside.swift):
+    /// Back to the list and Open Chat in place of the pane's buttons.
+    var inWorkPanel = false
 
     var body: some View {
         // Read once per publish; the pane redraws when they change, not with
@@ -28,6 +31,7 @@ struct V2BesideChatPane: View {
         V2BesideChatPaneContent(
             chat: chat,
             windowKey: windowKey,
+            inWorkPanel: inWorkPanel,
             inputs: V2BesideChatPaneInputs(appState: appState, chat: chat),
             appState: appState
         )
@@ -79,18 +83,22 @@ struct V2BesideChatPaneInputs: Equatable {
 private struct V2BesideChatPaneContent: View, Equatable {
     var chat: BackgroundChat
     var windowKey: String?
+    var inWorkPanel: Bool
     var inputs: V2BesideChatPaneInputs
     @IdentityEquatable var appState: AppState
 
     var body: some View {
         ZStack {
             // V2Backdrop's, still: a pane or window never drifts.
-            ConduitBackdrop(drifts: false, glowTint: inputs.glowTint)
+            // The chat's own bot's background, as its glow is (desktop#1265's ruling).
+            ConduitBackdrop(drifts: false, glowTint: inputs.glowTint,
+                            backgroundOwner: ConduitBackgroundOwner(dashboard: chat.dashboardID, profile: chat.profile))
             VStack(spacing: 0) {
                 V2BesideChatPaneHeader(
                     title: inputs.title,
                     dashboardBadge: inputs.dashboardBadge,
                     windowKey: windowKey,
+                    inWorkPanel: inWorkPanel,
                     canMoveToWindow: inputs.canMoveToWindow,
                     appState: appState
                 )
@@ -117,6 +125,7 @@ private struct V2BesideChatPaneHeader: View {
     let title: String
     let dashboardBadge: V2DashboardBadge?
     let windowKey: String?
+    let inWorkPanel: Bool
     let canMoveToWindow: Bool
     /// Held for the buttons, not observed.
     let appState: AppState
@@ -129,6 +138,20 @@ private struct V2BesideChatPaneHeader: View {
 
     private var header: some View {
         HStack(spacing: 6) {
+            if inWorkPanel {
+                Button {
+                    Haptics.light()
+                    appState.closeWorkBeside()
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .scaledFont(.system(.body, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(AppLocalization.string("Back"))
+                .accessibilityHint(AppLocalization.string("Goes back to the work list."))
+                .accessibilityIdentifier("workBeside.back")
+            }
             if let dashboardBadge {
                 CombinedDashboardBadge.Mark(badge: dashboardBadge, size: 16)
                     .accessibilityHidden(true)
@@ -145,7 +168,19 @@ private struct V2BesideChatPaneHeader: View {
                 )
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            if let windowKey {
+            if inWorkPanel {
+                Button {
+                    Haptics.selection()
+                    appState.openWorkBesideInMainColumn()
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(AppLocalization.string("Open Chat"))
+                .accessibilityHint(AppLocalization.string("Opens this workstream's chat in place of the Bot Chat, with its cards and the full composer.", table: .chat))
+                .accessibilityIdentifier("workBeside.open")
+            } else if let windowKey {
                 Button {
                     Haptics.selection()
                     if appState.openWindowChatInMainWindow(windowKey) {
@@ -165,7 +200,7 @@ private struct V2BesideChatPaneHeader: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.conduitAccent)
-        .padding(.leading, 16)
+        .padding(.leading, inWorkPanel ? 4 : 16)
         .padding(.trailing, 8)
         .frame(height: 52)
     }
@@ -209,8 +244,10 @@ private struct V2BesideChatPaneHeader: View {
 }
 
 /// A plain message box under a kept chat's rows: words only, sent to the
-/// chat's own session while it's between turns. Attachments, commands and
-/// answers to cards stay with the chat's own column (Swap).
+/// chat's own session, into a running turn by the profile's busy mode, and
+/// Stop while its turn runs and the box is empty (Eric 2026-12-05, stage 1
+/// of the pane's full composer). Attachments, commands and answers to cards
+/// stay with the chat's own column (Swap).
 private struct V2KeptChatComposer: View {
     /// Moves as its chat's turn starts and ends, which `canSend` reads.
     @ObservedObject var live: BesideChatLive.Chat
@@ -222,16 +259,26 @@ private struct V2KeptChatComposer: View {
     @State private var draft = ""
     @State private var sending = false
     @State private var failed = false
+    @State private var stopFailed = false
 
     private var canSend: Bool {
-        !sending && takesMessages && !chat.isRunning
-            && draft.contains(where: { !$0.isWhitespace })
+        !sending && takesMessages && draft.contains(where: { !$0.isWhitespace })
+    }
+
+    /// The empty box's button stops the running turn, as the composer's does.
+    private var canStop: Bool {
+        !sending && takesMessages && chat.isRunning && !draft.contains(where: { !$0.isWhitespace })
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if failed {
                 Text(AppLocalization.string("Couldn't send here. Try again, or open the chat to send from there.", table: .chat))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            } else if stopFailed && chat.isRunning {
+                // Gone once the turn ends anyway (`live` moves then).
+                Text(AppLocalization.string("Couldn't stop it. Try again.", table: .chat))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -246,12 +293,12 @@ private struct V2KeptChatComposer: View {
                     // Kept as typed until the send settles, so a failed
                     // message comes back whole.
                     .disabled(sending)
-                Button(action: send) {
+                Button(action: canStop ? stop : send) {
                     Group {
                         if sending {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up")
+                            Image(systemName: canStop ? "stop.fill" : "arrow.up")
                                 .scaledFont(.system(.body, weight: .semibold))
                         }
                     }
@@ -259,13 +306,27 @@ private struct V2KeptChatComposer: View {
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(canSend ? Color.conduitAccent : Color.secondary)
-                .disabled(!canSend)
-                .accessibilityLabel(sending ? AppLocalization.string("Sending…") : AppLocalization.string("Send"))
+                .foregroundStyle(canSend || canStop ? Color.conduitAccent : Color.secondary)
+                .disabled(!canSend && !canStop)
+                .accessibilityLabel(
+                    sending ? AppLocalization.string("Sending…")
+                        : canStop ? AppLocalization.string("Stop") : AppLocalization.string("Send")
+                )
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+    }
+
+    private func stop() {
+        guard canStop else { return }
+        failed = false
+        stopFailed = false
+        Task { @MainActor in
+            // A turn that ended meanwhile needed no stop.
+            let stopped = await appState.stopKeptChatTurn(chat)
+            stopFailed = !stopped && chat.isRunning
+        }
     }
 
     private func send() {
@@ -273,6 +334,7 @@ private struct V2KeptChatComposer: View {
         let words = draft
         draft = ""
         failed = false
+        stopFailed = false
         sending = true
         Task { @MainActor in
             let sent = await appState.sendInKeptChat(chat, text: words)
@@ -289,7 +351,8 @@ private struct V2KeptChatComposer: View {
 /// closes once its chat is followed no longer: opened in the main window,
 /// deleted, a dashboard left, or any change of profile (a switch, one
 /// Hermes no longer has, one a sign-in brings). One the system brings back
-/// at a relaunch has no chat to show, and closes too.
+/// at a relaunch opens its chat again when it was kept, else closes too
+/// (AppState+ChatWindowRestore.swift, issue 931).
 struct V2ChatWindow: View {
     static let sceneID = "conduit-chat"
 
@@ -297,6 +360,9 @@ struct V2ChatWindow: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.scenePhase) private var scenePhase
     let key: String?
+    /// Opening its chat again after a relaunch (issue 931): it waits for it
+    /// rather than closing.
+    @State private var reopening = false
 
     private var chat: BackgroundChat? { key.flatMap { appState.windowChat($0) } }
 
@@ -305,12 +371,16 @@ struct V2ChatWindow: View {
             if let chat, let key {
                 V2BesideChatPane(chat: chat, windowKey: key)
             } else {
-                // Closing (`closeWithoutAChat`); this view reads AppState
-                // already, so its backdrop doesn't observe it again.
+                // Closing (`closeWithoutAChat`), or reopening its chat; this
+                // view reads AppState already, so its backdrop doesn't
+                // observe it again.
                 ConduitBackdrop(drifts: false, glowTint: appState.profileGlowTint(appState.activeProfile))
+                    .overlay {
+                        if reopening { ProgressView() }
+                    }
             }
         }
-        .onAppear { closeWithoutAChat() }
+        .onAppear { reopenOrClose() }
         .onChange(of: appState.windowChatIDs) { _, _ in closeWithoutAChat() }
         .onChange(of: appState.windowChatOwners) { _, _ in closeWithoutAChat() }
         // On screen, it keeps the app's connection live while the main
@@ -318,8 +388,22 @@ struct V2ChatWindow: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if let key, chat != nil { appState.noteScenePhase(phase, scene: "chat-window:\(key)") }
         }
+        // Kept to reopen once it shows its chat (AppState+ChatWindowRestore.swift).
+        .onChange(of: chat != nil, initial: true) { _, shows in
+            guard let key, shows else { return }
+            appState.noteChatWindowShown(key)
+            // A window that reopened its chat counts from now, as its phase
+            // may not change again.
+            appState.noteScenePhase(scenePhase, scene: "chat-window:\(key)")
+        }
         .onDisappear {
             if let key {
+                // Before its phase goes: closed while the app is active,
+                // it isn't kept to reopen.
+                appState.noteChatWindowGone(key)
+                // Closed while it waited for its chat: the reopen stops.
+                // Its own phase tells the user's close from a quit (issue 3676).
+                if reopening { appState.abandonChatWindowReopen(key, windowPhase: scenePhase) }
                 // Gone to the background first, as the main window does, so
                 // the last window closing still runs the background steps.
                 // Only a window that counted: one restored at a relaunch with
@@ -334,8 +418,24 @@ struct V2ChatWindow: View {
         }
     }
 
+    /// A window that came back at a relaunch with a kept chat opens it
+    /// again (issue 931); any other window with no chat closes.
+    private func reopenOrClose() {
+        guard chat == nil else { return }
+        guard let key, appState.canReopenChatWindow(key) else {
+            dismissWindow()
+            return
+        }
+        reopening = true
+        Task { @MainActor in
+            let opened = await appState.reopenChatWindow(key)
+            reopening = false
+            if !opened { dismissWindow() }
+        }
+    }
+
     private func closeWithoutAChat() {
-        if chat == nil { dismissWindow() }
+        if chat == nil && !reopening { dismissWindow() }
     }
 }
 

@@ -34,6 +34,8 @@ struct ComposerBar: View {
     /// every AppState publish (ComposerUpdates.swift).
     @StateObject private var updates: ComposerUpdates
     private var appState: AppState { updates.appState }
+    /// The chat it writes to (ComposerChat.swift): the chat on screen.
+    private var chat: any ComposerChat { updates.chat }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The text view's own size, which a wide column grows
@@ -87,6 +89,9 @@ struct ComposerBar: View {
     @State private var documentImportContext: AsyncAttachmentContext?
     @State private var cameraImportContext: AsyncAttachmentContext?
     @State private var attachmentGeneration: UInt64 = 0
+    /// Drops still staging their files, by where each began: Send waits
+    /// for the ones of the draft on screen (issue 3637).
+    @State private var stagingDropOrigins: [AsyncAttachmentContext] = []
     @State private var suppressNextTextChangeSuggestions = false
     /// Round 6: non-nil presents the Repair Connection wizard seeded from
     /// the failed connection.
@@ -287,9 +292,17 @@ struct ComposerBar: View {
         return slashPrefix(in: text) != nil || slashArgumentQuery(in: text) != nil
     }
 
+    /// Whether a draft reads as a slash command: a `/` first, leading
+    /// spaces and newlines aside. The chat's suggestions and the room's
+    /// note (issue 3669) both read it this way; the chat's own command
+    /// read (`slashPrefix`) is stricter on top, since it takes one word.
+    static func readsAsSlashCommand(_ text: String) -> Bool {
+        text.drop(while: \.isWhitespace).hasPrefix("/")
+    }
+
     private static func slashPrefix(in text: String) -> String? {
+        guard readsAsSlashCommand(text) else { return nil }
         let trimmed = text.replacingOccurrences(of: "^\\s+", with: "", options: .regularExpression)
-        guard trimmed.hasPrefix("/") else { return nil }
         let prefix = String(trimmed.dropFirst())
         guard !prefix.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
         return prefix.lowercased()
@@ -382,14 +395,14 @@ struct ComposerBar: View {
         guard let prefix = slashPrefix else {
             return Self.slashArgumentSuggestions(
                 for: text,
-                commands: appState.slashCommands,
-                subcommands: appState.slashSubcommands
+                commands: chat.slashCommands,
+                subcommands: chat.slashSubcommands
             )
         }
         if prefix.isEmpty {
-            return appState.slashCommands
+            return chat.slashCommands
         }
-        return appState.slashCommands.filter { cmd in
+        return chat.slashCommands.filter { cmd in
             cmd.name.lowercased().hasPrefix(prefix) ||
             cmd.aliases.contains(where: { $0.lowercased().hasPrefix(prefix) })
         }
@@ -450,29 +463,29 @@ struct ComposerBar: View {
     private var mentionCandidates: [MentionAutocomplete.Candidate] {
         guard isTyping, mentionsDismissedFor != text,
               let query = MentionAutocomplete.activeQuery(in: text) else { return [] }
-        return MentionAutocomplete.filter(appState.composerMentionCandidates, query: query)
+        return MentionAutocomplete.filter(chat.composerMentionCandidates, query: query)
     }
 
     private var action: ComposerAction {
         // A slash command runs on Hermes, so it waits for the chat itself
         // rather than being sent later.
-        if appState.composerWaitsForChat, Self.slashPrefix(in: text) != nil { return .unavailable }
+        if chat.composerWaitsForChat, Self.slashPrefix(in: text) != nil { return .unavailable }
         // A waiting screenshot rides on the next new turn only, so while
         // Hermes replies it doesn't turn the typed message into a Queue.
-        let screenshotCounts = pendingScreenshot != nil && !appState.turnState.isRunning
-        return appState.composerAction(hasText: hasText, hasAttachments: !attachments.isEmpty || screenshotCounts)
+        let screenshotCounts = pendingScreenshot != nil && !chat.turnState.isRunning
+        return chat.composerAction(hasText: hasText, hasAttachments: !attachments.isEmpty || screenshotCounts)
     }
 
     /// A screenshot from Ask Hermes About Screen waiting on this chat. It
     /// is AppState's, not the draft's, so a spoken question can carry it.
     private var pendingScreenshot: Attachment? {
-        appState.pendingScreenshot(forSession: appState.activeSessionId)
+        appState.pendingScreenshot(forSession: chat.activeSessionId)
     }
 
     /// The chat the composer types into: a saved copy's or a New Chat's
     /// while one is on screen (AppState+PendingSend.swift).
     private var activeDraftKey: ComposerDraftKey {
-        appState.composerDraftKeyOnScreen
+        chat.composerDraftKeyOnScreen
     }
 
     private var stopOnly: Bool {
@@ -507,7 +520,7 @@ struct ComposerBar: View {
         Self.showsEmptyDraftSend(
             action: lookAction,
             voiceButtonBeside: keepsVoiceButtonBeside,
-            composerIsEnabled: appState.composerIsEnabled || heldLook != nil
+            composerIsEnabled: chat.composerIsEnabled || heldLook != nil
         )
     }
 
@@ -542,7 +555,7 @@ struct ComposerBar: View {
     }
 
     private var composerStroke: Color {
-        colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)
+        return colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)
     }
 
     /// The composer with its padding and the handlers for requests from
@@ -567,11 +580,12 @@ struct ComposerBar: View {
         // Resting, or staying expanded, the voice button keeps its spot on
         // the trailing side.
         .padding(.leading, rests || keepsVoiceButtonBeside ? 16 : (restsWhenIdle ? 12 : 14))
-        // A voice message recorded while the button is held keeps it too.
+        // A voice message recorded while the button is held keeps it too,
+        // and a locked one (the button is its Send).
         .padding(.trailing, Self.trailingInset(
             keepsButtonSpot: rests || keepsVoiceButtonBeside,
             roundButtonBeside: roundButtonBeside,
-            voiceMessageHeld: voiceMessages.isHeld,
+            voiceMessageHeld: voiceMessages.isHeld || voiceMessages.isLocked,
             restsWhenIdle: restsWhenIdle
         ))
         .padding(.top, 8)
@@ -620,7 +634,7 @@ struct ComposerBar: View {
                 )
             }
             // The suggestion row folds while typing and asks once it pauses.
-            appState.predictiveDraftChanged(newValue)
+            chat.predictiveDraftChanged(newValue)
         }
         .onChange(of: updates.inputs.prefillToken) { _, _ in
             applyPendingPrefill()
@@ -629,7 +643,7 @@ struct ComposerBar: View {
             applyQuoteRequest(request)
         }
         .onChange(of: updates.inputs.dropRequest) { _, request in
-            guard let request, appState.consumeComposerDropRequest(request.id) else { return }
+            guard let request, chat.consumeComposerDropRequest(request.id) else { return }
             handleDroppedFiles(request.providers)
         }
         .onChange(of: updates.inputs.predictiveRequest) { _, request in
@@ -682,7 +696,7 @@ struct ComposerBar: View {
             applyComposerRestoreRequests()
             applyPendingPrefill()
             // A screenshot chat can open before this composer is on screen.
-            applyFocusRequest(appState.composerFocusRequest)
+            applyFocusRequest(chat.composerFocusRequest)
             focusOnOpen()
         }
         .onReceive(ComposerPaste.requests) { target in
@@ -712,7 +726,7 @@ struct ComposerBar: View {
             if !takesText { isShowingFullEditor = false }
         }
         .onChange(of: updates.inputs.isEnabled) { _, enabled in
-            if enabled { applyFocusRequest(appState.composerFocusRequest) }
+            if enabled { applyFocusRequest(chat.composerFocusRequest) }
         }
         .onChange(of: updates.inputs.restoreRequests) { _, _ in
             applyComposerRestoreRequests()
@@ -722,9 +736,9 @@ struct ComposerBar: View {
             guard inUse else { return }
             dictation.cancel()
         }
-        .task(id: appState.composerWaitsForResync) {
+        .task(id: chat.composerWaitsForResync) {
             resyncOutlastedGrace = false
-            guard appState.composerWaitsForResync else { return }
+            guard chat.composerWaitsForResync else { return }
             try? await Task.sleep(for: ResyncGrace.duration)
             guard !Task.isCancelled else { return }
             resyncOutlastedGrace = true
@@ -754,12 +768,23 @@ struct ComposerBar: View {
         // A session resume can complete before the gateway has refreshed its
         // context accounting. Recheck once the active composer is on screen,
         // rather than making the user open the context sheet to populate it.
+        // The ring's plan-limits dot reads on the chat's open, a provider change
+        // and a reply's start and end, at its own slower pace (issue 3847).
+        .task(id: PlanLimitsReadKey(
+            sessionID: updates.inputs.activeSessionId,
+            provider: updates.inputs.runtime.provider,
+            running: updates.inputs.turnState.isRunning,
+            // The chat's own connection: a far chat's kept one coming back reads again.
+            connected: updates.inputs.isConnected
+        )) {
+            await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge)
+        }
         .task(id: updates.inputs.activeSessionId) {
-            let sessionID = appState.activeSessionId
+            let sessionID = chat.activeSessionId
             guard sessionID != nil else { return }
             try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled, appState.activeSessionId == sessionID else { return }
-            await appState.refreshContextUsage()
+            guard !Task.isCancelled, chat.activeSessionId == sessionID else { return }
+            await chat.refreshContextUsage()
         }
         .fileImporter(
             isPresented: $showDocumentPicker,
@@ -772,9 +797,15 @@ struct ComposerBar: View {
             }
         )
         .fullScreenCover(isPresented: $showCamera, onDismiss: { cameraImportContext = nil }) {
-            CameraCapture { image in
-                handleCapturedPhoto(image, startedIn: cameraImportContext)
-            }
+            CameraCapture(
+                videoLimitMegabytes: attachmentLimitMegabytes,
+                onPhoto: { image in
+                    handleCapturedPhoto(image, startedIn: cameraImportContext)
+                },
+                onVideo: { recording in
+                    handleRecordedVideo(recording, startedIn: cameraImportContext)
+                }
+            )
             .ignoresSafeArea()
         }
     }
@@ -785,7 +816,7 @@ struct ComposerBar: View {
                 stateNotice
             }
 
-            if let notice = appState.composerNotice {
+            if let notice = chat.composerNotice {
                 composerNoticeLine(notice)
             }
 
@@ -796,7 +827,7 @@ struct ComposerBar: View {
                 onRetry: retryDictationClip
             )
 
-            if appState.isCompressingActiveSession {
+            if chat.isCompressingActiveSession {
                 compressingNotice
             }
 
@@ -818,7 +849,7 @@ struct ComposerBar: View {
                     .padding(.top, 8)
             }
 
-            if !attachments.isEmpty || pendingScreenshot != nil {
+            if !attachments.isEmpty || pendingScreenshot != nil || isStagingDrop {
                 attachmentStrip
             }
 
@@ -905,7 +936,7 @@ struct ComposerBar: View {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .strokeBorder(composerStroke, lineWidth: 1)
         }
-        .opacity(appState.turnState == .unsupportedGateway ? 0.7 : 1)
+        .opacity(chat.turnState == .unsupportedGateway ? 0.7 : 1)
         .animation(ConduitMotion.transition, value: action)
         // Send and the mic give way to dictation's Stop, and come back.
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: dictationHoldsSendSlot)
@@ -921,8 +952,8 @@ struct ComposerBar: View {
             let currentEditorIdentity = editorIdentity
             if text.isEmpty {
                 ComposerPlaceholderText(
-                    text: heldLook?.placeholder ?? appState.composerPlaceholder,
-                    short: heldLook?.shortPlaceholder ?? appState.composerShortPlaceholder
+                    text: heldLook?.placeholder ?? chat.composerPlaceholder,
+                    short: heldLook?.shortPlaceholder ?? chat.composerShortPlaceholder
                 )
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 14)
@@ -936,7 +967,7 @@ struct ComposerBar: View {
                 text: $text,
                 isFocused: $isFocused,
                 measuredHeight: $composerTextHeight,
-                enabled: appState.composerTakesText,
+                enabled: chat.composerTakesText,
                 onPastedImage: { pastedImage in
                     handlePastedImage(pastedImage, editorIdentity: currentEditorIdentity)
                 },
@@ -946,7 +977,7 @@ struct ComposerBar: View {
                 editorIdentity: editorIdentity,
                 // A locked composer takes no drop, as its Attach menu is
                 // off then (the chat around it doesn't either).
-                onDroppedFiles: appState.composerIsEnabled ? { providers in
+                onDroppedFiles: chat.composerIsEnabled ? { providers in
                     guard currentEditorIdentity == editorIdentity else { return }
                     handleDroppedFiles(providers)
                 } : nil,
@@ -967,7 +998,7 @@ struct ComposerBar: View {
                     // Typed here: no later change matching dictation's last
                     // write is dictation's.
                     dictatedDraft = nil
-                    appState.noteComposerUserEdit()
+                    chat.noteComposerUserEdit()
                     // Typing ends a dictation: its next result would rewrite
                     // the draft from where it began and drop the keystrokes.
                     // The words so far stay.
@@ -998,7 +1029,7 @@ struct ComposerBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(!appState.composerTakesText)
+                .disabled(!chat.composerTakesText)
                 .accessibilityLabel(Text("Expand editor"))
                 .accessibilityIdentifier("composer.expand-editor")
                 .transition(.opacity)
@@ -1020,8 +1051,8 @@ struct ComposerBar: View {
         }) {
             ComposerFullEditor(
                 text: $text,
-                placeholder: heldLook?.placeholder ?? appState.composerPlaceholder,
-                enabled: appState.composerTakesText,
+                placeholder: heldLook?.placeholder ?? chat.composerPlaceholder,
+                enabled: chat.composerTakesText,
                 onUserEdit: { edited in
                     // Dictation writing the draft is not typing.
                     // Dictation's last write can be reported after it has
@@ -1029,7 +1060,7 @@ struct ComposerBar: View {
                     guard ComposerDictation.isTyping(edited, dictationWrote: dictatedDraft) else { return }
                     // Spent: the same text typed again by hand is typing.
                     dictatedDraft = nil
-                    appState.noteComposerUserEdit()
+                    chat.noteComposerUserEdit()
                     // As inline: typing ends a dictation, keeping its words.
                     dictation.yieldToTyping()
                 },
@@ -1037,7 +1068,7 @@ struct ComposerBar: View {
                 canSubmitFromReturn: ComposerReturnKey.canSubmit(action: action) || dictationHoldsSendSlot,
                 onSubmitFromReturn: { submitFromReturnKey() },
                 // Off while the composer is locked, as on the chat itself.
-                onDropFiles: appState.composerIsEnabled ? { providers in handleDroppedFiles(providers) } : nil,
+                onDropFiles: chat.composerIsEnabled ? { providers in handleDroppedFiles(providers) } : nil,
                 onLongTextPaste: { pasted in attachLongPaste(pasted) },
                 attachments: {
                     // A drop on the editor that left files out says so here,
@@ -1050,7 +1081,7 @@ struct ComposerBar: View {
                             .padding(.horizontal, 12)
                             .padding(.top, 6)
                     }
-                    if !attachments.isEmpty || pendingScreenshot != nil {
+                    if !attachments.isEmpty || pendingScreenshot != nil || isStagingDrop {
                         attachmentStrip
                     }
                 },
@@ -1082,7 +1113,7 @@ struct ComposerBar: View {
     /// (issue 2208), but nobody is typing: the call bar shows, mentions
     /// hide and a resting composer may rest.
     private var isTyping: Bool {
-        isFocused && appState.composerTakesText
+        isFocused && chat.composerTakesText
     }
 
     /// Anything that needs the full composer: focus, a draft, an
@@ -1093,7 +1124,7 @@ struct ComposerBar: View {
             || replyReference != nil || isShowingFullEditor
         let isDictating = dictation.isDictating || dictation.isStarting || dictation.isTranscribing
         let turnControl = Self.turnControlExpandsComposer(action: action, restsWhenIdle: restsWhenIdle)
-        let hasNotice = showsStateNotice || appState.composerNotice != nil || appState.isCompressingActiveSession
+        let hasNotice = showsStateNotice || chat.composerNotice != nil || chat.isCompressingActiveSession
             || updates.inputs.isCheckingSend
             || appState.activeChatTakeover != nil || composerErrorMessage != nil
             || !dictationClips.offered(for: dictationClipIdentity, delivering: appState.dictationClipsOnTheirWay).isEmpty
@@ -1212,7 +1243,7 @@ struct ComposerBar: View {
 
     /// "42%", for the context ring's large content viewer.
     private var contextPercentLabel: String {
-        "\(Int(appState.chatRuntimeState.contextPercent.rounded()))%"
+        "\(Int(chat.chatRuntimeState.contextPercent.rounded()))%"
     }
 
     private var controlsRow: some View {
@@ -1233,7 +1264,7 @@ struct ComposerBar: View {
                     Haptics.selection()
                     appState.showContextSheet = true
                 } label: {
-                    ContextRingView(percent: appState.chatRuntimeState.contextPercent)
+                    ContextRingView(percent: chat.chatRuntimeState.contextPercent, planAlert: updates.inputs.planAlert?.alert)
                         .frame(width: Self.controlSize, height: Self.controlSize)
                         .contentShape(Self.controlHitShape)
                 }
@@ -1244,7 +1275,9 @@ struct ComposerBar: View {
                         systemImage: "chart.pie"
                     )
                 }
-                .accessibilityLabel("Context usage, \(Int(appState.chatRuntimeState.contextPercent.rounded())) percent")
+                .accessibilityLabel("Context usage, \(Int(chat.chatRuntimeState.contextPercent.rounded())) percent")
+                // The ring's dot says which provider is low and how low (issue 3847).
+                .accessibilityValue(Text(verbatim: updates.inputs.planAlert?.text ?? ""))
 
                 if appState.activeAgents > 0 {
                     Button {
@@ -1294,8 +1327,8 @@ struct ComposerBar: View {
     /// words coming back with nothing said (issue 2095).
     private var showsStateNotice: Bool {
         let hasError = !(appState.errorMessage ?? "").isEmpty
-        guard !appState.composerIsEnabled, heldLook == nil else { return hasError }
-        guard appState.composerWaitsForChat else { return true }
+        guard !chat.composerIsEnabled, heldLook == nil else { return hasError }
+        guard chat.composerWaitsForChat else { return true }
         return hasError || showsRepairConnection
     }
 
@@ -1303,7 +1336,7 @@ struct ComposerBar: View {
     /// Not through a resync shorter than `ResyncGrace.duration` (every
     /// return to the app has one): the line came and went on each return.
     private var showsSyncingLine: Bool {
-        !appState.composerIsEnabled && !appState.composerWaitsForChat && heldLook == nil
+        !chat.composerIsEnabled && !chat.composerWaitsForChat && heldLook == nil
     }
 
     private var showsRepairConnection: Bool {
@@ -1315,14 +1348,14 @@ struct ComposerBar: View {
         VStack(alignment: .leading, spacing: 4) {
             if showsSyncingLine {
                 HStack(spacing: 8) {
-                if appState.turnState != .unsupportedGateway {
+                if chat.turnState != .unsupportedGateway {
                     ProgressView()
                         .controlSize(.small)
                 } else {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
-                Text(appState.turnState == .unsupportedGateway
+                Text(chat.turnState == .unsupportedGateway
                      ? AppLocalization.string("Update this Hermes gateway to recover active turns safely.", table: .chat)
                      : AppLocalization.string("Synchronizing with Hermes before enabling chat controls", table: .chat))
                     .scaledFont(.footnote)
@@ -1459,6 +1492,9 @@ struct ComposerBar: View {
             replyingTo: replyReference
         )
         guard takeover.isRefusedMessage(outbound, hasAttachments: !attachments.isEmpty) else { return }
+        // A drop still staging holds the resend; the ready notice stays so
+        // Send can go once it's in (issue 3637).
+        guard !isStagingDrop else { return }
         appState.dismissChatTakeover()
         submit()
     }
@@ -1528,12 +1564,25 @@ struct ComposerBar: View {
     private var attachmentStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                // A drop still staging says so, since Send waits for it (issue 3637); first, so
+                // chips filling the strip never push it out of sight.
+                if isStagingDrop {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(AppLocalization.string("Attaching…"))
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 4)
+                    .accessibilityElement(children: .combine)
+                }
                 if let pendingScreenshot {
                     ComposerAttachmentChip(
                         attachment: pendingScreenshot,
-                        canRemove: appState.composerIsEnabled
+                        canRemove: chat.composerIsEnabled
                     ) {
-                        appState.discardPendingScreenshot(forSession: appState.activeSessionId)
+                        appState.discardPendingScreenshot(forSession: chat.activeSessionId)
                     }
                     if appState.canMoveComposerScreenshotToNewChat {
                         ScreenshotNewChatButton(placement: .composer, action: moveScreenshotToNewChat)
@@ -1542,8 +1591,8 @@ struct ComposerBar: View {
                 ForEach(attachments) { attachment in
                     ComposerAttachmentChip(
                         attachment: attachment,
-                        canRemove: appState.composerIsEnabled,
-                        pastedText: appState.composerIsEnabled ? pastedTextActions(for: attachment.id) : nil
+                        canRemove: chat.composerIsEnabled,
+                        pastedText: chat.composerIsEnabled ? pastedTextActions(for: attachment.id) : nil
                     ) {
                         attachments.removeAll { $0.id == attachment.id }
                         Self.discardStagedFile(attachment)
@@ -1589,7 +1638,7 @@ struct ComposerBar: View {
             }
             // The other bots, for a tag without typing `@` (the same tag
             // the @ list inserts; the chat's own bot is left out).
-            let bots = appState.composerMentionCandidates
+            let bots = chat.composerMentionCandidates
             if !bots.isEmpty {
                 Menu {
                     ForEach(bots) { candidate in
@@ -1615,7 +1664,7 @@ struct ComposerBar: View {
         // Open while Hermes replies: the files go as Queue (#1146). Through
         // a short resync it keeps its look but takes no tap.
         .disabled(!attachLooksAvailable)
-        .allowsHitTesting(appState.composerIsEnabled)
+        .allowsHitTesting(chat.composerIsEnabled)
         .conduitGlassControl(cornerRadius: Self.controlSize / 2, tint: .conduitAccent.opacity(0.08))
         .accessibilityShowsLargeContentViewer {
             Label("Attach", systemImage: "plus")
@@ -1687,8 +1736,9 @@ struct ComposerBar: View {
             Button(action: performComposerAction) {
                 composerActionFace
             }
-            // Through a short resync it keeps its look but takes no tap.
-            .disabled(lookAction == .unavailable)
+            // Through a short resync it keeps its look but takes no tap; nor
+            // while a dropped file stages, Stop aside (issue 3637).
+            .disabled(lookAction == .unavailable || (isStagingDrop && !stopOnly))
             .allowsHitTesting(action != .unavailable)
             .modifier(composerActionChrome)
             .accessibilityShowsLargeContentViewer {
@@ -1716,6 +1766,8 @@ struct ComposerBar: View {
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
+            // Its sends wait for a staging drop too, Stop aside (issue 3637).
+            .disabled(isStagingDrop && !stopOnly)
             .modifier(composerActionChrome)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityHint(AppLocalization.string("Touch and hold for other ways to send", table: .chat))
@@ -1738,7 +1790,7 @@ struct ComposerBar: View {
             endInput(keepingFocus: isFocused || isShowingFullEditor, fromFullEditor: isShowingFullEditor)
             isShowingFullEditor = false
             Haptics.warning()
-            Task { await appState.cancelCurrent(stopsWorkstream: true) }
+            Task { await chat.cancelCurrent(stopsWorkstream: true) }
         } else {
             submit()
         }
@@ -1769,12 +1821,25 @@ struct ComposerBar: View {
     /// What touch and hold on the action button offers: the busy modes the
     /// tap doesn't use and the side agents (ComposerSendChoice).
     private var sendChoices: [ComposerSendChoice] {
-        guard !appState.composerWaitsForChat, pendingScreenshot == nil else { return [] }
+        guard !chat.composerWaitsForChat, pendingScreenshot == nil else { return [] }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return ComposerSendChoice.choices(
             for: action,
             hasAttachments: !attachments.isEmpty,
             isSlashCommand: AppState.parseSlashCommand(trimmed) != nil
+        )
+    }
+
+    /// YOLO's amber: the model chip's outline and shield (issue 3729,
+    /// desktop 1061; Eric picked the warm outline, 2026-12-02).
+    static let yoloAmber = Color(red: 0.85, green: 0.51, blue: 0.17)
+
+    /// The approval mode the chat runs under, for the model chip's mark:
+    /// Off while its YOLO is on, else the profile's (Eric, 2026-12-03).
+    private var approvalMode: ApprovalMode? {
+        ApprovalMode.effective(
+            reported: chat.chatRuntimeState.approvalsMode,
+            yolo: chat.chatRuntimeState.yolo
         )
     }
 
@@ -1785,14 +1850,18 @@ struct ComposerBar: View {
                 openModelPicker()
             } label: {
                 HStack(spacing: 5) {
-                    Text(appState.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : appState.chatRuntimeState.model)
+                    if let approvalMode {
+                        // Each approval mode has its mark; Off (or the
+                        // chat's own YOLO) takes the warm amber.
+                        Image(systemName: approvalMode.symbol)
+                            .scaledFont(.caption2.weight(.bold))
+                            .foregroundStyle(approvalMode == .off ? AnyShapeStyle(Self.yoloAmber) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
+                            .contentTransition(.symbolEffect(.replace))
+                            .accessibilityHidden(true)
+                    }
+                    Text(chat.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : chat.chatRuntimeState.model)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if appState.chatRuntimeState.yolo {
-                        Image(systemName: "shield.slash.fill")
-                            .scaledFont(.caption2.weight(.bold))
-                            .foregroundStyle(Color.orange)
-                    }
                 }
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -1800,16 +1869,30 @@ struct ComposerBar: View {
             .buttonStyle(.plain)
             // The controls row is capped; touch and hold shows the model large.
             .accessibilityShowsLargeContentViewer {
-                Text(appState.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : appState.chatRuntimeState.model)
+                Text(chat.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : chat.chatRuntimeState.model)
             }
             .accessibilityLabel(modelAccessibilityLabel)
 
-            if !appState.chatRuntimeState.model.isEmpty {
+            if !chat.chatRuntimeState.model.isEmpty {
                 // The model name gives way first, then the effort.
                 reasoningMenu
                     .layoutPriority(1)
             }
         }
+        // YOLO on: a warm outline around the model and its effort, the only
+        // mark on the composer (Eric, 2026-12-02, desktop 1061).
+        .padding(.leading, approvalMode == .off ? 10 : 0)
+        .background {
+            if approvalMode == .off {
+                Capsule()
+                    .strokeBorder(Self.yoloAmber.opacity(0.7), lineWidth: 1)
+                    .frame(height: 30)
+                    .accessibilityHidden(true)
+            }
+        }
+        // /yolo or a mode picked elsewhere can change it with the composer
+        // on screen: ease, don't pop.
+        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: approvalMode)
         .scaledFont(.footnote.weight(.semibold))
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         // The rest of the chip's width still opens the sheet.
@@ -1829,7 +1912,7 @@ struct ComposerBar: View {
     /// One tap to change reasoning, the setting changed most, without opening
     /// the Model sheet. Hermes applies it to the live agent at once.
     private var reasoningMenu: some View {
-        let current = ReasoningEffortLevel(runtimeEffort: appState.chatRuntimeState.reasoningEffort)
+        let current = ReasoningEffortLevel(runtimeEffort: chat.chatRuntimeState.reasoningEffort)
         return Menu {
             Picker(
                 selection: Binding<ReasoningEffortLevel?>(
@@ -1858,7 +1941,7 @@ struct ComposerBar: View {
             }
         } label: {
             HStack(spacing: 3) {
-                Text(ReasoningEffortLevel.displayTitle(for: appState.chatRuntimeState.reasoningEffort))
+                Text(ReasoningEffortLevel.displayTitle(for: chat.chatRuntimeState.reasoningEffort))
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8, weight: .bold))
@@ -1872,10 +1955,10 @@ struct ComposerBar: View {
         // Picks land in order: the next waits for this write.
         .disabled(appState.isWritingReasoningEffort)
         .accessibilityShowsLargeContentViewer {
-            Text(ReasoningEffortLevel.displayTitle(for: appState.chatRuntimeState.reasoningEffort))
+            Text(ReasoningEffortLevel.displayTitle(for: chat.chatRuntimeState.reasoningEffort))
         }
         .accessibilityLabel(Text("Reasoning"))
-        .accessibilityValue(Text(ReasoningEffortLevel.displayTitle(for: appState.chatRuntimeState.reasoningEffort)))
+        .accessibilityValue(Text(ReasoningEffortLevel.displayTitle(for: chat.chatRuntimeState.reasoningEffort)))
     }
 
     /// Return-shortcut entry point. Invokes the exact same submission path
@@ -1907,9 +1990,15 @@ struct ComposerBar: View {
     /// `choice` is a long-press pick for this message only; nil keeps the
     /// action the button shows.
     private func submit(_ choice: ComposerSendChoice? = nil) {
+        // A dropped file still staging would be left out (issue 3637):
+        // Send waits for it; typing doesn't.
+        guard !isStagingDrop else {
+            Haptics.warning()
+            return
+        }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil else { return }
-        if appState.composerWaitsForChat {
+        if chat.composerWaitsForChat {
             queueUntilChatIsReady(trimmed)
             return
         }
@@ -1946,13 +2035,13 @@ struct ComposerBar: View {
         let submittedDraftBucket = draftStore.submissionBucket(for: submittedDraftKey)
         let submittedClearCount = draftStore.clearCount(for: submittedDraftKey.dashboard)
         // A far chat's draft is its own dashboard's, not the screen's.
-        let submittedDashboardID = submittedDraftKey.dashboard ?? appState.activeDashboardID
-        let submittedChatTitle = appState.displayedChatTitle
+        let submittedDashboardID = submittedDraftKey.dashboard ?? chat.activeDashboardID
+        let submittedChatTitle = chat.displayedChatTitle
         // The words may come back after the chat's runtime id has moved on:
         // they go back by its durable id, as a waiting message's do.
         let submittedRestoreKey = submittedDraftKey == activeDraftKey
-            ? appState.durableComposerDraftKeyOnScreen : submittedDraftKey
-        let submissionContext = appState.composerSubmissionContext()
+            ? chat.durableComposerDraftKeyOnScreen : submittedDraftKey
+        let submissionContext = chat.composerSubmissionContext()
         rotateAttachmentGeneration()
         collapseSubmittedDraft(clearingReply: submittedReply != nil, keepingFocus: wasTyping, fromFullEditor: fromFullEditor)
 
@@ -1964,11 +2053,13 @@ struct ComposerBar: View {
         }
 
         Task {
-            let didSubmit = await appState.submitComposer(
+            let didSubmit = await chat.submitComposer(
                 text: outboundText,
                 attachments: submittedAttachments,
                 context: submissionContext,
-                busyMode: choice?.busyInputMode
+                onBusy: nil,
+                busyMode: choice?.busyInputMode,
+                runsSlashCommands: true
             )
             guard didSubmit else {
                 restoreSubmittedDraftIfNeeded(
@@ -1979,7 +2070,7 @@ struct ComposerBar: View {
                     restoringTo: submittedRestoreKey,
                     dashboardID: submittedDashboardID,
                     chatTitle: submittedChatTitle,
-                    stoppedQuietly: appState.composerSubmissionStoppedQuietly(submissionContext),
+                    stoppedQuietly: chat.composerSubmissionStoppedQuietly(submissionContext),
                     clearCount: submittedClearCount
                 )
                 Haptics.error()
@@ -2002,7 +2093,7 @@ struct ComposerBar: View {
         let submittedReply = ComposerReplyReference.appliesToDraft(trimmed, hasAttachments: false)
             ? replyReference : nil
         let submittedDraftKey = loadedDraftKey ?? activeDraftKey
-        guard appState.sendWhenConnected(trimmed, replyReference: submittedReply) else {
+        guard chat.sendWhenConnected(trimmed, replyReference: submittedReply) else {
             Haptics.error()
             return
         }
@@ -2025,9 +2116,9 @@ struct ComposerBar: View {
         guard let loadedDraftKey else { return }
         var restoredIntoField = false
         // Which restores it takes: handlesRestoreRequest's rule.
-        let draftDashboardID = loadedDraftKey.dashboard ?? appState.activeDashboardID
-        for request in appState.composerRestoreRequests
-        where Self.handlesRestoreRequest(request, draftDashboard: draftDashboardID, activeDashboard: appState.activeDashboardID) {
+        let draftDashboardID = loadedDraftKey.dashboard ?? chat.activeDashboardID
+        for request in chat.composerRestoreRequests
+        where Self.handlesRestoreRequest(request, draftDashboard: draftDashboardID, activeDashboard: chat.activeDashboardID) {
             if restoreRequest(request, belongsTo: loadedDraftKey) {
                 // Only a send's own words can be the refused message: a
                 // shared draft, a dictation retry or a waiting message's
@@ -2052,12 +2143,12 @@ struct ComposerBar: View {
                 // A draft another chat's now goes back first, so the message
                 // never joins words saved for another chat (#2794 review).
                 returnDraftsToTheirOwners(near: request.key, keeping: loadedDraftKey)
-                let key = draftStore.keys.first { appState.composerDraftKeysAreSameChat($0, request.key) }
+                let key = draftStore.keys.first { chat.composerDraftKeysAreSameChat($0, request.key) }
                     ?? request.key
                 draftStore.save(draftStore.draft(for: key).restoring(request.draft), for: key,
-                                owner: appState.composerDraftOwner(for: key))
+                                owner: chat.composerDraftOwner(for: key))
             }
-            appState.consumeComposerRestoreRequest(request.id)
+            chat.consumeComposerRestoreRequest(request.id)
         }
         // A refused message can come back in the same update its takeover
         // finished in, after the ready token's change found the field empty:
@@ -2067,13 +2158,13 @@ struct ComposerBar: View {
 
     private func restoreRequest(_ request: ComposerRestoreRequest, belongsTo key: ComposerDraftKey) -> Bool {
         guard request.key.dashboard == key.dashboard, request.key.profile == key.profile else { return false }
-        return appState.composerDraftKeysAreSameChat(request.key, key)
+        return chat.composerDraftKeysAreSameChat(request.key, key)
     }
 
     /// Why a waiting message came back, until the next edit or send.
     private func composerNoticeLine(_ notice: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: appState.composerNoticeSystemImage)
+            Image(systemName: chat.composerNoticeSystemImage)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(notice)
@@ -2082,7 +2173,7 @@ struct ComposerBar: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button {
-                appState.dismissComposerNotice()
+                chat.dismissComposerNotice()
             } label: {
                 Image(systemName: "xmark")
                     .scaledFont(.caption.weight(.semibold))
@@ -2230,7 +2321,7 @@ struct ComposerBar: View {
         Task {
             _ = await appState.openVoiceConversation(
                 PendingVoiceIntent(
-                    profile: appState.activeProfile,
+                    profile: chat.activeProfile,
                     startsFreshConversation: false,
                     source: .composer
                 )
@@ -2239,17 +2330,17 @@ struct ComposerBar: View {
     }
 
     private var canOpenVoiceFromComposer: Bool {
-        appState.canStartPhoneVoiceConversation && !appState.voiceWaitsForRunningTurn && appState.composerIsEnabled
+        appState.canStartPhoneVoiceConversation && !appState.voiceWaitsForRunningTurn && chat.composerIsEnabled
     }
 
     private var canDictateFromComposer: Bool {
-        appState.composerIsEnabled && !appState.isVoiceInUse
+        chat.composerIsEnabled && !appState.isVoiceInUse
     }
 
     private var dictateLooksAvailable: Bool {
         Self.dictateLooksAvailable(
-            composerIsEnabled: appState.composerIsEnabled,
-            composerWaitsForResync: appState.composerWaitsForResync,
+            composerIsEnabled: chat.composerIsEnabled,
+            composerWaitsForResync: chat.composerWaitsForResync,
             isVoiceInUse: appState.isVoiceInUse,
             resyncOutlastedGrace: resyncOutlastedGrace
         )
@@ -2257,8 +2348,8 @@ struct ComposerBar: View {
 
     private var attachLooksAvailable: Bool {
         Self.attachLooksAvailable(
-            composerIsEnabled: appState.composerIsEnabled,
-            composerWaitsForResync: appState.composerWaitsForResync,
+            composerIsEnabled: chat.composerIsEnabled,
+            composerWaitsForResync: chat.composerWaitsForResync,
             resyncOutlastedGrace: resyncOutlastedGrace
         )
     }
@@ -2294,12 +2385,12 @@ struct ComposerBar: View {
     /// was settled in: Send, the placeholder and the syncing line stay as
     /// they were. A resync as another chat opens shows that chat's own.
     private var resyncHoldsLook: Bool {
-        appState.composerWaitsForResync && !resyncOutlastedGrace
+        chat.composerWaitsForResync && !resyncOutlastedGrace
     }
 
     private var heldLook: ComposerSettledLook? {
         guard resyncHoldsLook else { return nil }
-        return Self.heldLook(settledLook, draftKey: appState.durableComposerDraftKeyOnScreen, holds: true)
+        return Self.heldLook(settledLook, draftKey: chat.durableComposerDraftKeyOnScreen, holds: true)
     }
 
     /// The action as it looks: the held one through a short resync.
@@ -2310,16 +2401,16 @@ struct ComposerBar: View {
     private var currentLook: ComposerSettledLook {
         // By the chat's durable id: a reconnect can bind it a new runtime id.
         ComposerSettledLook(
-            draftKey: appState.durableComposerDraftKeyOnScreen,
+            draftKey: chat.durableComposerDraftKeyOnScreen,
             action: action,
-            placeholder: appState.composerPlaceholder,
-            shortPlaceholder: appState.composerShortPlaceholder
+            placeholder: chat.composerPlaceholder,
+            shortPlaceholder: chat.composerShortPlaceholder
         )
     }
 
     /// Kept only outside a resync, so it is the look from before one.
     private func keepSettledLook(_ look: ComposerSettledLook) {
-        guard !appState.composerWaitsForResync else { return }
+        guard !chat.composerWaitsForResync else { return }
         settledLook = look
     }
 
@@ -2377,18 +2468,18 @@ struct ComposerBar: View {
     /// Where this composer's dictations keep their recordings: none while
     /// it takes no text, so a locked composer offers nothing to retry.
     private var dictationClipIdentity: String? {
-        appState.composerTakesText ? appState.dictationClipIdentity : nil
+        chat.composerTakesText ? appState.dictationClipIdentity : nil
     }
 
     /// Retry on a dictation whose words never came: one more upload of
     /// its kept recording. The words go to the draft that was on screen
     /// when it was tapped, even if another chat opened meanwhile.
     private func retryDictationClip(_ clip: DictationClip) {
-        guard let gateway = appState.makeVoiceGateway(), let dashboardID = appState.activeDashboardID else {
+        guard let gateway = appState.makeVoiceGateway(), let dashboardID = chat.activeDashboardID else {
             composerErrorMessage = AppLocalization.string("Dictation with Hermes needs a connection to Hermes.")
             return
         }
-        let key = appState.durableComposerDraftKeyOnScreen
+        let key = chat.durableComposerDraftKeyOnScreen
         // A sign-out of that dashboard while Hermes transcribes clears its
         // drafts: the words don't come back into it (issue 2744).
         let clearCount = draftStore.clearCount(for: key.dashboard)
@@ -2476,7 +2567,7 @@ struct ComposerBar: View {
         if Self.draftKeysAreEquivalent(
             key,
             activeDraftKey,
-            identity: appState.activeChatScrollSessionIdentity
+            identity: chat.activeChatScrollSessionIdentity
         ) {
             restorationKey = activeDraftKey
         } else {
@@ -2490,7 +2581,7 @@ struct ComposerBar: View {
             // it into another chat (issue 2819).
             returnDraftsToTheirOwners(near: restorationKey, keeping: loadedDraftKey)
             draftStore.restoreFailedSubmission(failed, for: restorationKey,
-                                               owner: appState.composerDraftOwner(for: restorationKey))
+                                               owner: chat.composerDraftOwner(for: restorationKey))
             return
         }
         let restored = ComposerDraft(text: text, attachments: attachments, replyReference: replyReference)
@@ -2505,10 +2596,10 @@ struct ComposerBar: View {
     /// A screenshot chat opened with the keyboard: the field takes focus.
     private func applyFocusRequest(_ request: ComposerFocusRequest?) {
         // A locked composer keeps the request until it unlocks.
-        guard let request, appState.composerIsEnabled else { return }
-        appState.consumeComposerFocusRequest(request.id)
+        guard let request, chat.composerIsEnabled else { return }
+        chat.consumeComposerFocusRequest(request.id)
         // Left for another chat before it applied: dropped.
-        guard request.sessionID == appState.activeSessionId else { return }
+        guard request.sessionID == chat.activeSessionId else { return }
         // After this update: the new chat's draft load, which can land in
         // the same update, unfocuses the field.
         Task { @MainActor in
@@ -2519,9 +2610,9 @@ struct ComposerBar: View {
     /// The chat's big button asked to dictate: start, as the mic does.
     private func applyDictationRequest(_ request: ComposerDictationRequest?) {
         guard let request else { return }
-        appState.consumeComposerDictationRequest(request.id)
+        chat.consumeComposerDictationRequest(request.id)
         // Left for another chat before it applied: dropped.
-        guard request.sessionID == appState.activeSessionId else { return }
+        guard request.sessionID == chat.activeSessionId else { return }
         // Already dictating: the button's second tap does what the Stop in
         // Send's place does, a settle included (#1309).
         if dictationHoldsSendSlot {
@@ -2572,14 +2663,14 @@ struct ComposerBar: View {
     /// or put after the draft it continues (Predictive.swift).
     private func applyPredictiveRequest(_ request: PredictiveComposerRequest?) {
         guard let request else { return }
-        appState.consumePredictiveComposerRequest(request.id)
+        chat.consumePredictiveComposerRequest(request.id)
         // Left for another chat before it applied: dropped.
-        guard appState.composerIsEnabled, request.sessionID == appState.activeSessionId,
+        guard chat.composerIsEnabled, request.sessionID == chat.activeSessionId,
               Self.shouldApplyPrefill(
                   for: request.draftKey, loaded: loadedDraftKey,
-                  identity: appState.activeChatScrollSessionIdentity
+                  identity: chat.activeChatScrollSessionIdentity
               ) else { return }
-        appState.noteComposerUserEdit()
+        chat.noteComposerUserEdit()
         switch request.action {
         case .insert:
             // The draft moved on since the guess was offered.
@@ -2598,13 +2689,13 @@ struct ComposerBar: View {
 
     private func applyQuoteRequest(_ request: ComposerQuoteRequest?) {
         guard let request else { return }
-        appState.consumeComposerQuoteRequest(request.id)
+        chat.consumeComposerQuoteRequest(request.id)
         // The composer can lock in the same update that delivers the quote
         // (the connection dropped); a locked draft takes nothing.
-        guard appState.composerIsEnabled else { return }
+        guard chat.composerIsEnabled else { return }
         // Quoting is composing: a pending automatic chat resume must not
         // switch away from the draft it just changed.
-        appState.noteComposerUserEdit()
+        chat.noteComposerUserEdit()
         let announcement: String
         switch request.content {
         case .text(let quote):
@@ -2706,7 +2797,7 @@ struct ComposerBar: View {
     }
 
     private func composerDraftKey(for sessionID: String?) -> ComposerDraftKey {
-        Self.composerDraftKey(for: sessionID, profile: appState.activeProfile, dashboard: appState.activeDashboardID)
+        Self.composerDraftKey(for: sessionID, profile: chat.activeProfile, dashboard: chat.activeDashboardID)
     }
 
     private var asyncAttachmentContext: AsyncAttachmentContext {
@@ -2715,6 +2806,11 @@ struct ComposerBar: View {
             draftKey: activeDraftKey,
             attachmentGeneration: attachmentGeneration
         )
+    }
+
+    /// Whether a drop on the draft on screen is still staging its files.
+    private var isStagingDrop: Bool {
+        stagingDropOrigins.contains { shouldAcceptAsyncAttachmentCompletion(startedIn: $0) }
     }
 
     private func shouldAcceptAsyncAttachmentCompletion(startedIn origin: AsyncAttachmentContext) -> Bool {
@@ -2736,7 +2832,7 @@ struct ComposerBar: View {
     }
 
     static var cameraAccessMessage: String {
-        AppLocalization.string("Taking a photo needs camera access. You can allow it in Settings.", table: .chat)
+        AppLocalization.string("Taking a photo or video needs camera access. You can allow it in Settings.", table: .chat)
     }
 
     /// Asks for camera access first when it hasn't been decided, so a "Don't
@@ -2784,7 +2880,7 @@ struct ComposerBar: View {
         draftStore.save(
             ComposerDraft(text: text, attachments: attachments, replyReference: replyReference),
             for: key,
-            owner: loadedDraftOwner ?? appState.composerDraftOwner(for: key)
+            owner: loadedDraftOwner ?? chat.composerDraftOwner(for: key)
         )
     }
 
@@ -2794,7 +2890,7 @@ struct ComposerBar: View {
     /// chat's. `keeping`: the key the field holds, whose words it saves.
     private func returnDraftsToTheirOwners(near key: ComposerDraftKey, keeping kept: ComposerDraftKey? = nil) {
         for other in draftStore.keys where other != kept && other.dashboard == key.dashboard && other.profile == key.profile {
-            if let owner = draftStore.owner(of: other), appState.composerDraftKey(other, isNotChatOf: owner) {
+            if let owner = draftStore.owner(of: other), chat.composerDraftKey(other, isNotChatOf: owner) {
                 draftStore.returnDraft(from: other, toOwner: owner)
             }
         }
@@ -2809,12 +2905,12 @@ struct ComposerBar: View {
         // Kept under another of the chat's ids (typed over its saved copy,
         // or in the New Chat that created it): it's this chat's draft.
         if !draftStore.hasDraft(for: key),
-           let other = draftStore.keys.first(where: { $0 != key && appState.composerDraftKeysAreSameChat($0, key) }) {
+           let other = draftStore.keys.first(where: { $0 != key && chat.composerDraftKeysAreSameChat($0, key) }) {
             draftStore.migrateDraft(from: other, to: key)
         }
         // Saved for this chat under a runtime id no row lists any more:
         // the owner it was saved for says it's this chat's (#2794 review).
-        if !draftStore.hasDraft(for: key), let owner = appState.composerDraftOwner(for: key),
+        if !draftStore.hasDraft(for: key), let owner = chat.composerDraftOwner(for: key),
            let stranded = draftStore.keys.first(where: {
                $0 != key && $0.dashboard == key.dashboard && $0.profile == key.profile
                    && !$0.isNewConversation && draftStore.owner(of: $0) == owner
@@ -2829,7 +2925,7 @@ struct ComposerBar: View {
         attachments = draft.attachments
         replyReference = draft.replyReference
         loadedDraftKey = key
-        loadedDraftOwner = draftStore.owner(of: key) ?? appState.composerDraftOwner(for: key)
+        loadedDraftOwner = draftStore.owner(of: key) ?? chat.composerDraftOwner(for: key)
         loadedDraftClearCount = draftStore.clearCount(for: key.dashboard)
         composerTextHeight = restingTextHeight
         isFocused = false
@@ -2848,11 +2944,11 @@ struct ComposerBar: View {
         // The same chat under another id (a saved copy's chat opening, the
         // chat a New Chat created): the field stays as it is, focus and
         // dictation with it.
-        if let loadedDraftKey = keptKey, appState.composerDraftKeysAreSameChat(loadedDraftKey, destinationKey) {
+        if let loadedDraftKey = keptKey, chat.composerDraftKeysAreSameChat(loadedDraftKey, destinationKey) {
             // The chat the words go on in owns them from here: a fresh chat
             // replacing a lost one is another stored id (#2794 review).
             // Unknown until its row is listed: each save resolves it then.
-            loadedDraftOwner = destinationKey.isNewConversation ? nil : appState.composerDraftOwner(for: destinationKey)
+            loadedDraftOwner = destinationKey.isNewConversation ? nil : chat.composerDraftOwner(for: destinationKey)
             saveDraft(for: destinationKey)
             draftStore.removeDraft(for: loadedDraftKey)
             self.loadedDraftKey = destinationKey
@@ -2873,7 +2969,7 @@ struct ComposerBar: View {
             if Self.draftKeysAreEquivalent(
                 loadedDraftKey,
                 destinationKey,
-                identity: appState.activeChatScrollSessionIdentity
+                identity: chat.activeChatScrollSessionIdentity
             ) {
                 draftStore.migrateDraft(from: loadedDraftKey, to: destinationKey)
             }
@@ -2888,9 +2984,9 @@ struct ComposerBar: View {
         isFocused = false
         // A prefill for this chat goes in over its draft; one for a chat
         // left behind is dropped.
-        if let target = appState.composerPrefillDraftKey,
-           !Self.draftKeysAreEquivalent(target, destinationKey, identity: appState.activeChatScrollSessionIdentity) {
-            appState.consumeComposerPrefill(appState.composerPrefillToken)
+        if let target = chat.composerPrefillDraftKey,
+           !Self.draftKeysAreEquivalent(target, destinationKey, identity: chat.activeChatScrollSessionIdentity) {
+            chat.consumeComposerPrefill(chat.composerPrefillToken)
         } else {
             applyPendingPrefill()
         }
@@ -2916,7 +3012,7 @@ struct ComposerBar: View {
     /// the paste. Only the chat on screen's, and only while it takes text.
     private func pasteFromTranscript(_ target: ComposerPasteTarget) {
         guard target == .chat, returnKeysReachChat, !updates.inputs.hasRoomSurface,
-              appState.composerIsEnabled, updates.inputs.takesText else { return }
+              chat.composerIsEnabled, updates.inputs.takesText else { return }
         isFocused = true
         ReturnKeyTextView.pasteOnceFocused()
     }
@@ -2928,12 +3024,12 @@ struct ComposerBar: View {
     /// saved into the chat being left and the new chat opened blank.
     private func applyPendingPrefill() {
         guard Self.shouldApplyPrefill(
-            for: appState.composerPrefillDraftKey,
+            for: chat.composerPrefillDraftKey,
             loaded: loadedDraftKey,
-            identity: appState.activeChatScrollSessionIdentity
+            identity: chat.activeChatScrollSessionIdentity
         ) else { return }
-        appState.consumeComposerPrefill(appState.composerPrefillToken)
-        replaceComposerText(appState.composerPrefillText)
+        chat.consumeComposerPrefill(chat.composerPrefillToken)
+        replaceComposerText(chat.composerPrefillText)
         isFocused = !text.isEmpty
         isShowingSlashSuggestions = Self.shouldShowSlashSuggestions(for: text, isProgrammaticDraftRestore: false)
     }
@@ -2969,8 +3065,8 @@ struct ComposerBar: View {
     /// field.
     private func attachLongPaste(_ pasted: String) -> Bool {
         guard PastedText.chatComposerTakesPaste(
-            enabled: appState.composerIsEnabled,
-            waitsForChat: appState.composerWaitsForChat
+            enabled: chat.composerIsEnabled,
+            waitsForChat: chat.composerWaitsForChat
         ) else { return false }
         let limitMegabytes = attachmentLimitMegabytes
         // Past the attachment limit it can't go as a file: the words go in
@@ -3229,7 +3325,7 @@ struct ComposerBar: View {
     /// Attach menu is off then. A folder isn't attached; the notice names
     /// it and says to drop the files inside.
     private func handleDroppedFiles(_ dropped: [NSItemProvider]) {
-        guard appState.composerIsEnabled, !dropped.isEmpty else { return }
+        guard chat.composerIsEnabled, !dropped.isEmpty else { return }
         composerErrorMessage = nil
         let origin = asyncAttachmentContext
         // Dragged from the Folder: their paths go in the draft (issue 1438).
@@ -3252,7 +3348,13 @@ struct ComposerBar: View {
         if !files.isEmpty, !isShowingFullEditor { isFocused = true }
         let hasFolders = files.count < providers.count
         let folderNames = AttachmentDrop.folderNames(in: providers)
+        if !files.isEmpty { stagingDropOrigins.append(origin) }
         Task {
+            defer {
+                if !files.isEmpty, let staged = stagingDropOrigins.firstIndex(of: origin) {
+                    stagingDropOrigins.remove(at: staged)
+                }
+            }
             var tally = ImportTally()
             if hasFolders { tally.folders = folderNames }
             for (index, provider) in files.enumerated() {
@@ -3294,6 +3396,34 @@ struct ComposerBar: View {
             let outcome = await Task.detached(priority: .userInitiated) {
                 Self.stageCapturedPhoto(image, limitMegabytes: limitMegabytes)
             }.value
+            guard shouldAcceptAsyncAttachmentCompletion(startedIn: origin) else {
+                if case .staged(let attachment) = outcome { Self.discardStagedFile(attachment) }
+                return
+            }
+            var tally = ImportTally()
+            record(outcome, in: &tally)
+            finishImport(tally, limitMegabytes: limitMegabytes)
+        }
+    }
+
+    /// A video recorded with Camera, already moved into the staging folder:
+    /// staged like a picked video, compressed first when it's over the limit.
+    private func handleRecordedVideo(_ recording: URL?, startedIn origin: AsyncAttachmentContext?) {
+        guard let origin, shouldAcceptAsyncAttachmentCompletion(startedIn: origin) else {
+            if let recording { try? FileManager.default.removeItem(at: recording) }
+            return
+        }
+        composerErrorMessage = nil
+        let limitMegabytes = attachmentLimitMegabytes
+        Task {
+            let outcome: StagedImport
+            if let recording {
+                outcome = await Task.detached(priority: .userInitiated) {
+                    await ComposerVideoCapture.stage(recordingAt: recording, limitMegabytes: limitMegabytes)
+                }.value
+            } else {
+                outcome = .failed(AttachmentTypePolicy.filename(suggested: nil, type: .quickTimeMovie))
+            }
             guard shouldAcceptAsyncAttachmentCompletion(startedIn: origin) else {
                 if case .staged(let attachment) = outcome { Self.discardStagedFile(attachment) }
                 return
@@ -3357,10 +3487,15 @@ struct ComposerBar: View {
     }
 
     private var modelAccessibilityLabel: String {
-        let model = appState.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : appState.chatRuntimeState.model
+        let model = chat.chatRuntimeState.model.isEmpty ? AppLocalization.string("Model") : chat.chatRuntimeState.model
         // Reasoning has its own control beside the model name.
-        let approvals = appState.chatRuntimeState.yolo ? AppLocalization.string(", auto-approve enabled", table: .chat) : ""
-        let activity = appState.turnState == .running ? AppLocalization.string(", agent working", table: .chat) : ""
+        let approvals: String
+        switch approvalMode {
+        case .off: approvals = AppLocalization.string(", auto-approve enabled", table: .chat)
+        case .some(let mode): approvals = AppLocalization.string(", approvals: \(mode.title)", table: .chat)
+        case nil: approvals = ""
+        }
+        let activity = chat.turnState == .running ? AppLocalization.string(", agent working", table: .chat) : ""
         return "\(model)\(approvals)\(activity)"
     }
 }
@@ -3369,8 +3504,25 @@ struct ComposerBar: View {
 
 struct ContextRingView: View {
     let percent: Double
+    /// The chat's provider under a fifth left (orange) or limited (red): a
+    /// dot on the ring (issue 3847).
+    var planAlert: ProviderQuotaSummary.Alert? = nil
 
     var body: some View {
+        ZStack(alignment: .topTrailing) {
+            ring
+            if let planAlert {
+                Circle()
+                    .fill(planAlert.tint)
+                    .frame(width: 8, height: 8)
+                    .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                    .offset(x: 1, y: -1)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var ring: some View {
         ZStack {
             Circle()
                 .stroke(Color.secondary.opacity(0.2), lineWidth: 3)

@@ -2,7 +2,7 @@
 //  CapabilitiesStore.swift
 //  Conduit
 //
-//  Settings > Capabilities beyond the installed skills and toolsets that
+//  Settings > Skills & tools beyond the installed skills and toolsets that
 //  AppState already loads: the official skills catalog and its installs,
 //  tool call counts, a toolset's backends and keys, MCP servers (Connectors)
 //  and agent plugins. One store per Capabilities page, scoped to the active

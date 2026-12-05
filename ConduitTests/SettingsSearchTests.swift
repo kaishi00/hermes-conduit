@@ -43,6 +43,14 @@ final class SettingsSearchTests: XCTestCase {
         )
     }
 
+    func testQuoteMarksEndALabelWord() {
+        let results = [
+            result("Undo items"),
+            result("Where \"Do it\" opens"),
+        ]
+        XCTAssertEqual(SettingsSearch.search(results, query: "do").map(\.label), ["Where \"Do it\" opens", "Undo items"])
+    }
+
     func testTheSameRowIsListedOnce() {
         let row = result("Speed")
         XCTAssertEqual(SettingsSearch.search([row, row], query: "speed").count, 1)
@@ -55,7 +63,7 @@ final class SettingsSearchTests: XCTestCase {
         // A row lands on its card, then the card that changes what Voice
         // draws (another voice mode's cards).
         let pushToTalk = results.first { $0.label == AppLocalization.string("Push to talk") }
-        XCTAssertEqual(pushToTalk?.anchors.first, AppLocalization.string("Conversation"))
+        XCTAssertEqual(pushToTalk?.anchors.first, AppLocalization.string("Classic"))
         XCTAssertEqual(pushToTalk?.anchors.last, AppLocalization.string("Voice mode"))
         XCTAssertTrue(SettingsSearch.cardResults(pageTitles: [:]).isEmpty)
     }
@@ -117,13 +125,14 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(SettingsSearch.shown([SettingsSearch.FieldCard(title: nil, fields: [checkpoints])], schema: ProfileConfigSchema())[0].fields.count, 1)
     }
 
-    func testACardUnderVoicesAdvancedNamesItThenFallsBackToVoiceMode() {
+    func testVoicesPushedPagesAreRowsOnTheCardThatOpensThem() {
         let results = SettingsSearch.cardResults(pageTitles: [.voice: "Voice"])
-        let advanced = AppLocalization.string("Advanced")
-        let speech = results.first { $0.label == AppLocalization.string("Speech to text", table: .voice) }
-        XCTAssertEqual(speech?.anchors, [AppLocalization.string("Speech to text", table: .voice), advanced, AppLocalization.string("Voice mode")])
-        let readAloud = results.first { $0.label == AppLocalization.string("Read Aloud") }
-        XCTAssertEqual(readAloud?.anchors.contains(advanced), false)
+        // Speaks with is a row on Classic, landing there, then on Voice mode.
+        let speaksWith = results.first { $0.label == AppLocalization.string("Speaks with") }
+        XCTAssertEqual(speaksWith?.anchors, [AppLocalization.string("Classic"), AppLocalization.string("Voice mode")])
+        // The page it pushes has no cards of its own, and Voice has no Advanced fold.
+        XCTAssertFalse(results.contains { $0.label == AppLocalization.string("Speech to text", table: .voice) })
+        XCTAssertFalse(results.contains { $0.anchors.contains(AppLocalization.string("Advanced")) })
     }
 
     func testACardTitledLikeAnotherOnItsPageLandsOnTheCardsAroundIt() {

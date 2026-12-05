@@ -5,9 +5,11 @@
 //  One GPT-Live call: the WebRTC offer goes to the Hermes host, which
 //  starts the call on the path the profile chose (the ChatGPT subscription
 //  or the host's API key) and returns GPT-Live's answer; the session is
-//  ready once GPT-Live reports `session.started` on the data channel. A
-//  call that drops is not resumed (a new call is a new conversation): the
-//  session fails and the user can start again.
+//  ready once GPT-Live reports `session.started` on the data channel.
+//  GPT-Live can't take a new offer on a call it already answered, so a
+//  ready call whose connection is lost ends `.dropped`, and the controller
+//  opens a new session for the same call with the conversation so far as
+//  its history (issue 3874), as Grok Live reconnects as a new xAI session.
 //
 
 import Foundation
@@ -21,6 +23,10 @@ final class GPTLiveSession {
         case idle
         case connecting
         case ready
+        /// A ready call's connection was lost (WebRTC failed, or stayed
+        /// interrupted past `reconnectGrace`): the peer is closed, and the
+        /// call is the controller's to reconnect.
+        case dropped
         case failed(String)
         case stopped
     }
@@ -28,7 +34,10 @@ final class GPTLiveSession {
     /// How long GPT-Live has, after the answer, to start the session.
     nonisolated static let startTimeout: Duration = .seconds(15)
     /// How long a call may stay in WebRTC's temporary `.disconnected`
-    /// state (a network handoff) before it counts as lost.
+    /// state before it counts as lost and is reconnected as a new session.
+    /// A network handoff that changed the phone's address (a cell handoff
+    /// in a car) never comes back on its own, since GPT-Live takes no ICE
+    /// restart, so a longer wait only lengthens the gap (issue 3874).
     nonisolated static let reconnectGrace: Duration = .seconds(6)
 
     private(set) var state: State = .idle {
@@ -48,13 +57,20 @@ final class GPTLiveSession {
     /// Whether the host answered this call's session request, so `billing`
     /// is the path it confirmed rather than the default.
     private var answered = false
+    /// When the host answered, so a call ended while it connects says how
+    /// long it waited for GPT-Live (a trace that stopped at "Host answered"
+    /// read like a stall when the user had hung up a moment later).
+    private var answeredAt: Date?
+    /// WebRTC's connection came up for this call (traced once).
+    private var peerConnected = false
     /// The event set the call speaks: the GA events on the API key or on
     /// Codex's GA endpoint, else the frameless ones (issue 2236).
     private(set) var dialect: GPTLiveProtocol.Dialect = .frameless
     /// Builds the GA events' missing `turn.done`s.
-    private var turns = GPTLiveProtocol.TurnAssembler()
-    /// Closes an API turn once nobody has said anything for a moment.
-    private var quietTask: Task<Void, Never>?
+    private var turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
+    private var assistantQuietTask: Task<Void, Never>?
+    private var userQuietTask: Task<Void, Never>?
+    private let waitForUserQuiet: @MainActor () async throws -> Void
 
     var onEvent: (@MainActor (GPTLiveProtocol.ServerEvent) -> Void)?
     /// A step for the call trace (#1611): kinds, sizes and flags only,
@@ -75,6 +91,9 @@ final class GPTLiveSession {
     /// A call Hermes placed: the host makes the model open it (#544).
     private let callOpening: Bool
     private let makePeer: @MainActor () -> GPTLivePeer
+    /// A reconnect's session: its audio waits for `resumeAudio()`, while
+    /// the controller keeps what the user says until it's ready.
+    private let holdsAudio: Bool
     private let startTimeout: Duration
     private let reconnectGrace: Duration
     private var peer: GPTLivePeer?
@@ -96,8 +115,12 @@ final class GPTLiveSession {
         greeting: String? = nil,
         callOpening: Bool = false,
         makePeer: @escaping @MainActor () -> GPTLivePeer = { WebRTCGPTLivePeer() },
+        holdsAudio: Bool = false,
         startTimeout: Duration = GPTLiveSession.startTimeout,
-        reconnectGrace: Duration = GPTLiveSession.reconnectGrace
+        reconnectGrace: Duration = GPTLiveSession.reconnectGrace,
+        waitForUserQuiet: @escaping @MainActor () async throws -> Void = {
+            try await Task.sleep(for: GPTLiveProtocol.TurnAssembler.userQuietInterval)
+        }
     ) {
         self.client = client
         self.history = history
@@ -106,8 +129,10 @@ final class GPTLiveSession {
         self.greeting = greeting
         self.callOpening = callOpening
         self.makePeer = makePeer
+        self.holdsAudio = holdsAudio
         self.startTimeout = startTimeout
         self.reconnectGrace = reconnectGrace
+        self.waitForUserQuiet = waitForUserQuiet
     }
 
     var isReady: Bool { state == .ready }
@@ -117,17 +142,20 @@ final class GPTLiveSession {
     }
 
     func start(initialCaptureAuthorization: WidgetInitialCaptureAuthorization?) {
-        guard state == .idle || state == .stopped || isFailed else { return }
+        guard state == .idle || state == .stopped || state == .dropped || isFailed else { return }
         self.initialCaptureAuthorization = initialCaptureAuthorization
         sessionID = nil
         billing = .subscription
         answered = false
+        answeredAt = nil
+        peerConnected = false
         dialect = .frameless
-        turns = GPTLiveProtocol.TurnAssembler()
+        turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
         state = .connecting
         let peer = makePeer()
         self.peer = peer
         if !isMicrophoneEnabled { peer.setMicrophoneEnabled(false) }
+        if holdsAudio { peer.holdAudio() }
         peer.onMessage = { [weak self, weak peer] text in
             guard let self, let peer, self.peer === peer else { return }
             self.received(text)
@@ -139,6 +167,13 @@ final class GPTLiveSession {
         peer.onConnectionInterrupted = { [weak self, weak peer] interrupted in
             guard let self, let peer, self.peer === peer else { return }
             self.connectionInterrupted(interrupted, peer: peer)
+        }
+        peer.onConnected = { [weak self, weak peer] in
+            // Not gated on `.connecting`: session.started can land first,
+            // as both cross to the main actor in their own tasks.
+            guard let self, let peer, self.peer === peer, !self.peerConnected else { return }
+            self.peerConnected = true
+            self.onTrace?("WebRTC connected")
         }
         peer.onAudioPaused = { [weak self, weak peer] paused in
             guard let self, let peer, self.peer === peer, self.state == .ready || self.state == .connecting else { return }
@@ -153,6 +188,7 @@ final class GPTLiveSession {
     /// wait for.
     func stop() {
         guard state != .stopped else { return }
+        if state == .connecting { onTrace?(Self.endedWhileConnectingStep(answeredAt: answeredAt)) }
         if let peer, state == .ready {
             // Best effort: lets GPT-Live end its side cleanly.
             peer.send((try? GPTLiveProtocol.encode(GPTLiveProtocol.sessionCloseMessage())) ?? "")
@@ -189,6 +225,11 @@ final class GPTLiveSession {
 
     func setSpeakerEnabled(_ enabled: Bool) {
         peer?.setSpeakerEnabled(enabled)
+    }
+
+    /// Lets a held peer's audio start (see `holdsAudio`).
+    func resumeAudio() {
+        peer?.resumeAudio()
     }
 
     // MARK: Connection
@@ -228,6 +269,7 @@ final class GPTLiveSession {
             sessionID = answer.sessionID
             billing = answer.billing
             answered = true
+            answeredAt = Date()
             dialect = GPTLiveProtocol.Dialect(answer.billing, gaEvents: answer.gaEvents)
             // Codex's GA endpoint drops the instructions the request
             // carried (its session.started brings its own), so whatever the
@@ -238,6 +280,7 @@ final class GPTLiveSession {
             voiceNote = Self.voiceNote(requested: voice, applied: answer.voice)
             try await peer.acceptAnswer(answer.sdp)
             guard isCurrent(peer) else { return }
+            onTrace?("Answer applied: waiting for session.started")
         } catch {
             guard isCurrent(peer) else { return }
             // The request's own failure is already traced; this is the
@@ -314,6 +357,15 @@ final class GPTLiveSession {
             + (traceCode(answer.voice).map { ", voice \($0)" } ?? "")
     }
 
+    /// The call ended (a hang-up, or the user closed it) before GPT-Live
+    /// started the session: how long after the host answered, or that the
+    /// host never had.
+    nonisolated static func endedWhileConnectingStep(answeredAt: Date?, now: Date = Date()) -> String {
+        guard let answeredAt else { return "Ended before the host answered" }
+        let seconds = max(0, now.timeIntervalSince(answeredAt))
+        return "Ended while connecting, \(String(format: "%.1f", seconds)) s after the host answered"
+    }
+
     /// An error code or voice name fit for the trace: a short identifier,
     /// or nothing.
     nonisolated static func traceCode(_ code: String?) -> String? {
@@ -338,21 +390,39 @@ final class GPTLiveSession {
             // A close or failure tore the call down: nothing after it is heard.
             guard peer != nil, peer === current else { return }
         }
-        scheduleQuietFlush()
+        scheduleAssistantQuietFlush()
+        if case .inputTranscript = event {
+            scheduleUserQuietFlush()
+        } else if !turns.hasOpenUserTurn {
+            userQuietTask?.cancel()
+            userQuietTask = nil
+        }
     }
 
-    /// Ends the open GA turn once the talk has been quiet for a moment.
-    private func scheduleQuietFlush() {
-        quietTask?.cancel()
-        quietTask = nil
-        guard turns.hasOpenTurn, let current = peer else { return }
-        let quiet = turns.openTurnQuietInterval
-        quietTask = Task { [weak self, weak current] in
-            do { try await Task.sleep(for: quiet) } catch { return }
+    private func scheduleAssistantQuietFlush() {
+        assistantQuietTask?.cancel()
+        assistantQuietTask = nil
+        guard turns.hasOpenAssistantTurn, let current = peer else { return }
+        assistantQuietTask = Task { [weak self, weak current] in
+            do { try await Task.sleep(for: GPTLiveProtocol.TurnAssembler.quietInterval) } catch { return }
             // Replaced by a newer timer after the sleep ended: that one decides.
             guard !Task.isCancelled, let self, let current, self.peer === current else { return }
-            self.quietTask = nil
-            if let done = self.turns.flush() { self.process(done) }
+            self.assistantQuietTask = nil
+            if let done = self.turns.flushAssistantTurn() { self.process(done) }
+        }
+    }
+
+    /// Only user fragments start this timer again. Assistant speech can
+    /// overlap the question without finishing it or extending its quiet wait.
+    private func scheduleUserQuietFlush() {
+        userQuietTask?.cancel()
+        guard let current = peer else { return }
+        let wait = waitForUserQuiet
+        userQuietTask = Task { [weak self, weak current] in
+            do { try await wait() } catch { return }
+            guard !Task.isCancelled, let self, let current, self.peer === current else { return }
+            self.userQuietTask = nil
+            if let done = self.turns.flushUserTurn() { self.process(done) }
         }
     }
 
@@ -415,6 +485,12 @@ final class GPTLiveSession {
         guard state == .ready || state == .connecting else { return }
         gptLiveLogger.notice("GPT-Live connection lost")
         onTrace?("Connection lost")
+        // A call that was running is reconnected by the controller.
+        if state == .ready {
+            tearDown()
+            state = .dropped
+            return
+        }
         // A call that never started is the same failure as the start watchdog's.
         // Before the answer the billing is only the default: no voice is named.
         fail(state == .connecting && answered
@@ -434,11 +510,14 @@ final class GPTLiveSession {
         startWatchdog = nil
         reconnectWatchdog?.cancel()
         reconnectWatchdog = nil
-        quietTask?.cancel()
-        quietTask = nil
+        assistantQuietTask?.cancel()
+        assistantQuietTask = nil
+        userQuietTask?.cancel()
+        userQuietTask = nil
         peer?.onMessage = nil
         peer?.onDisconnected = nil
         peer?.onConnectionInterrupted = nil
+        peer?.onConnected = nil
         peer?.onAudioPaused = nil
         peer?.close()
         peer = nil

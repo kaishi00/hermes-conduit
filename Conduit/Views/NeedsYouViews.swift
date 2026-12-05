@@ -40,7 +40,7 @@ struct NeedsYouBanner: View {
         .animation(.snappy, value: store.banner)
         .sheet(isPresented: $showsList) {
             NeedsYouSheet(store: store)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -190,11 +190,13 @@ struct NeedsYouSheet: View {
                             .buttonStyle(.plain)
                             .accessibilityHint(appState.needsYouOpensViaSwitch(item)
                                 // Another combined dashboard's: the whole app moves there.
-                                ? (item.asked != nil
+                                ? (!item.revealsCard
                                    ? AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
                                    : AppLocalization.string("Switches to that dashboard and opens the chat at its card", table: .chat))
                                 : item.asked != nil
                                 ? AppLocalization.string("Opens the chat that asked", table: .chat)
+                                : item.kind == .workstream
+                                ? AppLocalization.string("Opens that workstream's chat", table: .chat)
                                 : item.roomID == nil
                                 ? AppLocalization.string("Opens the chat at its card", table: .chat)
                                 : AppLocalization.string("Opens this group chat."))

@@ -217,6 +217,45 @@ struct HermesCallWaiting: Equatable {
         guard !asksFirst(trimmed), let picked = pickedChoices(in: trimmed, choices: question.choices, multiSelect: question.multiSelect) else {
             return trimmed
         }
+
+        let values = picked.map { question.choices[$0].value }
+        return question.multiSelect ? ClarifyQuestion.multiSelectAnswer(values) : values[0]
+    }
+
+    /// GPT-Live cannot safely turn an unmatched spoken phrase into a free-form
+    /// answer for a choice question. Its model may paraphrase the user's words
+    /// or invent a marker, so only a unique label, ordinal/number, or the one
+    /// explicitly marked recommendation is accepted. Questions without
+    /// choices still take the user's own words.
+    static func gptLiveAnswerValue(for words: String, question: Question) -> String? {
+        let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("?"), !trimmed.contains("？") else { return nil }
+        if leavesBlank(trimmed, question: question) { return nil }
+        guard !question.choices.isEmpty else { return trimmed }
+        let said = normalizedWords(trimmed)
+        // Do not select the one label we happened to recognize in an
+        // alternative ("staging or production" even if its label is "prod").
+        if said.contains("or"), !namesOneChoice(trimmed, choices: question.choices) { return nil }
+        // The common matcher allows arbitrary surrounding words, which is
+        // useful for dictation but not for an automatic action. Require a
+        // whole label, a number, or one of a few explicit choice phrases.
+        let labels = question.choices.map { normalizedWords(strippingRecommended($0.label)) }
+        let matchesLabel = labels.contains { label in
+            [label, label + ["please"], ["please"] + label,
+             ["choose"] + label, ["pick"] + label, ["the"] + label + ["environment"]].contains(said)
+        }
+        // A label with "Recommended" in its words ("Recommended settings")
+        // is still picked by name (issue 3975).
+        if !matchesLabel, said.contains(where: { $0.hasPrefix("recommend") || $0 == "suggested" }) {
+            let exactRecommendationPhrases: Set<[String]> = [
+                ["recommended"], ["the", "recommended", "one"], ["suggested"], ["the", "suggested", "one"],
+            ]
+            guard exactRecommendationPhrases.contains(said) else { return nil }
+        }
+        let isNumber = said.allSatisfy { numberWords[$0] != nil || Int($0) != nil || numberFiller.contains($0) }
+        let isRecommendation = !matchesLabel && said.contains(where: { $0.hasPrefix("recommend") || $0 == "suggested" })
+        guard matchesLabel || isNumber || isRecommendation,
+              let picked = pickedChoices(in: trimmed, choices: question.choices, multiSelect: question.multiSelect) else { return nil }
         let values = picked.map { question.choices[$0].value }
         return question.multiSelect ? ClarifyQuestion.multiSelectAnswer(values) : values[0]
     }
@@ -232,7 +271,7 @@ struct HermesCallWaiting: Equatable {
     /// ("Pass") is picked instead; other words that leave it blank do, even
     /// with a choice's name in them ("leave it blank" beside a choice
     /// called Blank).
-    private static func leavesBlank(_ words: String, question: Question) -> Bool {
+    static func leavesBlank(_ words: String, question: Question) -> Bool {
         question.mayLeaveBlank && isSkip(words) && !namesOneChoice(words, choices: question.choices)
     }
 
@@ -256,8 +295,18 @@ struct HermesCallWaiting: Equatable {
         if let index = labels.firstIndex(of: said), labels.filter({ $0 == said }).count == 1 { return [index] }
         // Never past a negation: "not the recommended one", "not Postgres".
         guard !said.contains(where: { negations.contains($0) }) else { return nil }
-        // "The recommended one", "go with your recommendation".
-        if said.contains(where: { $0.hasPrefix("recommend") || $0 == "suggested" }) {
+        // "The recommended one", "go with your recommendation", unless the
+        // word belongs to a label said ("Recommended settings, please"). A
+        // label that is only the word ("Recommended") is said by name unless
+        // the words ask for the recommendation ("the recommended one", "your
+        // recommendation").
+        let isRecommendWord: (String) -> Bool = { $0.hasPrefix("recommend") || $0 == "suggested" }
+        let asksForTheRecommendation = said.contains { ["one", "your", "suggestion"].contains($0) || $0.hasPrefix("recommendation") }
+        let saysARecommendLabel = labels.contains {
+            $0.contains(where: isRecommendWord) && contains(said, $0)
+                && !($0.allSatisfy(isRecommendWord) && asksForTheRecommendation)
+        }
+        if !saysARecommendLabel, said.contains(where: isRecommendWord) {
             let marked = choices.indices.filter { isRecommended(choices[$0].label) }
             if marked.count == 1 { return marked }
         }
@@ -278,9 +327,18 @@ struct HermesCallWaiting: Equatable {
         }
         // A label said within a few more words ("Postgres, please"), when
         // only one choice's is.
-        let contained = labels.indices.filter { index in
+        let found = labels.indices.filter { index in
             !labels[index].isEmpty && labels[index].joined(separator: " ").count >= 3
                 && said.count <= labels[index].count + 4 && contains(said, labels[index])
+        }
+        // A label inside a longer one that was said ("Production" in
+        // "Production East, please") isn't picked too, unless it's said
+        // again on its own ("Production East and Production"; issue 3975).
+        let contained = found.filter { index in
+            let longer = found.filter { other in
+                labels[other].count > labels[index].count && contains(labels[other], labels[index])
+            }.map { labels[$0] }
+            return contains(masking(said, longer), labels[index])
         }
         if contained.count == 1 { return contained }
         if multiSelect, contained.count > 1 { return contained }
@@ -310,6 +368,18 @@ struct HermesCallWaiting: Equatable {
         text.lowercased()
             .split(whereSeparator: { !($0.isLetter || $0.isNumber) })
             .map(String.init)
+    }
+
+    /// The words with every occurrence of each part blanked out, the
+    /// occurrences all found in the words as said, so overlapping ones count.
+    private static func masking(_ words: [String], _ parts: [[String]]) -> [String] {
+        var blank = Set<Int>()
+        for part in parts where !part.isEmpty && part.count <= words.count {
+            for start in 0...(words.count - part.count) where Array(words[start..<(start + part.count)]) == part {
+                blank.formUnion(start..<(start + part.count))
+            }
+        }
+        return words.indices.map { blank.contains($0) ? "" : words[$0] }
     }
 
     private static func contains(_ words: [String], _ part: [String]) -> Bool {

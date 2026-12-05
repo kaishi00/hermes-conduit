@@ -525,11 +525,11 @@ def _nightly_only(path: str):
 def cmd_smoke(args) -> int:
     """Validate the curated smoke selection against the discovered inventory.
 
-    A PR or push run runs only these classes (docs/CI.md, CI v5): every other
+    The scheduled smoke run runs only these classes (docs/CI.md, CI v5): every other
     class runs in the nightly workflow (`cmd_hosted`). This subcommand is what
     keeps that selection honest - a class that is renamed, deleted or moved
-    between targets fails the plan job instead of silently shrinking PR
-    coverage, and the delegated counts are printed so the split is visible on
+    between targets fails the plan job instead of silently shrinking the
+    scheduled run's coverage, and the delegated counts are printed so the split is visible on
     every run.
     """
     discovery = discover_test_classes(args.repo_root)
@@ -546,6 +546,12 @@ def cmd_smoke(args) -> int:
         suite_path = _resolve_in_repo(args.repo_root, args.suite)
         unit, ui, max_unit, max_ui = load_smoke_suite(suite_path)
         contracts, changed_budget, changed_max = load_smoke_extras(suite_path)
+        if getattr(args, "changed_budget_s", None) is not None:
+            # The scheduled test run on main reads the changes of several
+            # merges at once and blocks no merge, so it gets a larger budget.
+            if args.changed_budget_s < 0:
+                raise ValueError("--changed-budget-s must be a non-negative number")
+            changed_budget = args.changed_budget_s
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"::error::smoke suite unreadable: {exc}")
         return 1
@@ -903,6 +909,10 @@ def main(argv=None) -> int:
                    help="git ref; unit classes the diff to HEAD touches join the smoke run")
     p.add_argument("--changed-files", default="",
                    help="file listing changed paths, one per line (instead of --changed-from)")
+    p.add_argument("--changed-budget-s", type=float, default=None,
+                   help="replaces the suite's changed_budget_s: 480 s on a scheduled or dispatched "
+                        "test run, no time cap on a PR (still limited by changed_max_classes), "
+                        "which only compiles the selection; a push builds every test")
     p.add_argument("--hosted-suite", default=os.path.join("scripts", "hosted-suite.json"))
     p.add_argument("--baseline", default=os.path.join("scripts", "test-timings.json"))
 

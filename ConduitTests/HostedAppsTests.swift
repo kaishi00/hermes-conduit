@@ -2,7 +2,7 @@
 //  HostedAppsTests.swift
 //  ConduitTests
 //
-//  Capabilities > Connectors > Apps: what Conduit reads from Hermes'
+//  Skills & tools > Connectors > Apps: what Conduit reads from Hermes'
 //  hosted connector calls, how it joins them into apps, and what it sends.
 //
 

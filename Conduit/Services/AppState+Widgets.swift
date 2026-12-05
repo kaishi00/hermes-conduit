@@ -12,6 +12,7 @@ extension AppState {
         return {
             WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.native)
             WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.character)
+            WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.bots)
             // Spotlight and Siri know the same chats the widget offers.
             MainActor.assumeIsolated { ConduitChatSpotlight.refresh(from: store) }
         }
@@ -29,7 +30,8 @@ extension AppState {
         guard workspaceID.isValid else { return }
         let lastReference = chatResumeWidgetReference(for: activeProfile).flatMap { reference in
             let value = Self.widgetReference(from: reference)
-            return Self.isWidgetSafe(value) ? reference : nil
+            // A bot hidden since is neither the last chat nor a choice.
+            return Self.isWidgetSafe(value) && Self.offersLastChat(botName: reference.botName, hiddenBots: Self.hiddenBotNames(botRoster)) ? reference : nil
         }
         var choices = activeProfileSessions.compactMap { session -> WidgetConversationChoice? in
             guard !session.isArchived,
@@ -127,6 +129,7 @@ extension AppState {
                 profiles: chats.profiles,
                 sessions: chats.sessions,
                 bots: combinedDashboardBots[dashboard.id]?.bots,
+                hiddenBots: combinedDashboardBots[dashboard.id]?.hiddenBots ?? [],
                 workstreamIDs: (combinedDashboardBotWork[dashboard.id] ?? [:]).values
                     .reduce(into: Set<String>()) { $0.formUnion($1.sessionIDs) },
                 botsProfile: rememberedActiveProfile(for: dashboard.id) ?? "default",
@@ -148,32 +151,65 @@ extension AppState {
     /// in use. Until its roster is read, its chats are unverified, as on
     /// screen before the roster's evidence. A chat's pin is Hermes' flag,
     /// else what the snapshot last said; the label and last chat are the
-    /// snapshot's, since only a visit there knows them.
+    /// snapshot's, since only a visit there knows them, except the Bot Chat
+    /// of a bot hidden there since (`hiddenBots`, which `bots` leaves out),
+    /// which is neither the last chat nor a choice, its own or its profile's.
     static func combinedWidgetWorkspaces(
         dashboardID: UUID,
         dashboardLabel: String,
         profiles: [String],
         sessions: [SessionSummary],
         bots: [BotProfile]?,
+        hiddenBots: [BotProfile] = [],
         workstreamIDs: Set<String> = [],
         botsProfile: String,
         unreadProfiles: Set<String> = [],
         previous: [WidgetWorkspaceID: WidgetWorkspaceSnapshot]
     ) -> [WidgetWorkspaceSnapshot] {
         let roster = bots ?? []
+        let hiddenNames = hiddenBotNames(hiddenBots)
+        // What the snapshot stored before the roster came holds a Bot Chat as
+        // a plain chat: its ids, trimmed as the hygiene rule trims them, or
+        // its title in its bot's profile, tell it apart.
+        let hiddenChats = Set(hiddenBots.flatMap { [$0.canonicalSession?.id, $0.canonicalSession?.resolvedID] }
+            .compactMap { ChatScrollIdentityNormalization.sessionID($0) })
+        func offers(_ reference: WidgetConversationReference, title: String? = nil) -> Bool {
+            guard offersLastChat(botName: reference.botName, hiddenBots: hiddenNames) else { return false }
+            if let id = ChatScrollIdentityNormalization.sessionID(reference.sessionID), hiddenChats.contains(id) { return false }
+            if title?.trimmingCharacters(in: .whitespacesAndNewlines) == BotMode.canonicalChatTitle,
+               hiddenNames.contains(reference.scopeProfile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+                return false
+            }
+            return true
+        }
         var botsHome = profiles.first { profilesMatch($0, botsProfile) } ?? profiles.first
         if roster.isEmpty { botsHome = nil }
         return profiles.compactMap { profile -> WidgetWorkspaceSnapshot? in
             let id = WidgetWorkspaceID(dashboardID: dashboardID, profile: profile)
             guard id.isValid else { return nil }
             let before = previous[id]
+            // The last chat carries no title: the stored choice for it does.
+            let lastConversation = before?.lastConversation.flatMap { last in
+                let title = ChatScrollIdentityNormalization.sessionID(last.sessionID).flatMap { id in
+                    before?.choices.first { ChatScrollIdentityNormalization.sessionID($0.reference.sessionID) == id }?.title
+                }
+                return offers(last, title: title) ? last : nil
+            }
             // Its chats couldn't be read and none were before: what the
-            // widgets stored stands, rather than an empty list over it.
-            if unreadProfiles.contains(profile), let before { return before }
+            // widgets stored stands, rather than an empty list over it,
+            // less a bot hidden there since.
+            if unreadProfiles.contains(profile), let before {
+                let choices = before.choices.filter { offers($0.reference, title: $0.title) }
+                guard lastConversation != before.lastConversation || choices.count != before.choices.count else { return before }
+                return WidgetWorkspaceSnapshot(
+                    id: id, dashboardLabel: before.dashboardLabel, profileLabel: before.profileLabel,
+                    lastConversation: lastConversation, choices: choices, recency: choices.map(\.recency).max() ?? 0
+                )
+            }
             let pinnedBefore = Set((before?.choices ?? []).filter(\.isPinned).map(\.reference.sessionID))
             var choices = sessions.compactMap { session -> WidgetConversationChoice? in
                 guard profilesMatch(session.profile ?? "", profile), !session.isArchived, session.source != .cron,
-                      !BotChatHygiene.isCanonicalBotChatRow(session, roster: roster),
+                      !BotChatHygiene.isCanonicalBotChatRow(session, roster: roster + hiddenBots),
                       workstreamIDs.isDisjoint(with: SessionContentSearch.identities(of: session)) else { return nil }
                 let durableID = session.storedSessionId?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let sessionID = (durableID?.isEmpty == false ? durableID : nil) ?? session.id
@@ -207,7 +243,7 @@ extension AppState {
                 id: id,
                 dashboardLabel: dashboardLabel,
                 profileLabel: profileLabel,
-                lastConversation: before?.lastConversation,
+                lastConversation: lastConversation,
                 choices: choices,
                 recency: choices.map(\.recency).max() ?? 0
             )
@@ -255,6 +291,19 @@ extension AppState {
         let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
         do { try publisher.retainProfiles(profiles, dashboardID: dashboardID) }
         catch { /* Keep the previous valid cache if atomic replacement fails. */ }
+    }
+
+    /// The last chat is offered unless it's the Bot Chat of a bot hidden
+    /// since, as the roster's own choices skip a hidden bot. `hiddenBots`
+    /// is `hiddenBotNames`, folded as profiles are.
+    static func offersLastChat(botName: String?, hiddenBots: Set<String>) -> Bool {
+        guard let botName else { return true }
+        return !hiddenBots.contains(botName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    /// The names of a roster's hidden bots, folded for `offersLastChat`.
+    static func hiddenBotNames(_ roster: [BotProfile]) -> Set<String> {
+        Set(roster.filter(\.isHiddenByMeta).map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
     }
 
     func chatResumeWidgetReference(for profile: String) -> SessionReference? {

@@ -1197,6 +1197,32 @@ final class AppStateDecisionFenceTests: XCTestCase {
         XCTAssertEqual(settledCard.choice, "approve")
     }
 
+    /// A live snapshot listing the session authority's open approval in its
+    /// `prompts` draws it, as a resume does; one this device already
+    /// answered keeps its answer when a stale snapshot lists it again.
+    func testSessionInfoDrawsTheAuthoritysApprovalPromptAndKeepsAnAnsweredCard() throws {
+        let appState = makeAppState()
+        appState.activeSessionId = "default"
+        let snapshot = SessionRuntimeSnapshot(object: [
+            "prompts": .array([.object([
+                "kind": .string("approval"), "prompt_id": .string("appr-info-1"),
+                "command": .string("deploy"), "description": .string("Run the deploy?"),
+                "choices": .array([.string("once"), .string("deny")])
+            ])])
+        ])
+        appState.handleStreamEvent(.sessionInfo(sessionId: "default", snapshot: snapshot))
+        XCTAssertEqual(appState.messages.compactMap(\.approval?.requestId), ["appr-info-1"])
+        XCTAssertEqual(appState.messages.first?.approval?.status, .pending)
+        var card = try XCTUnwrap(appState.messages.first)
+        card.approval?.status = .approved
+        card.approval?.choice = "once"
+        appState.messages[0] = card
+        appState.handleStreamEvent(.sessionInfo(sessionId: "default", snapshot: snapshot))
+        XCTAssertEqual(appState.messages.count, 1, "no second card")
+        XCTAssertEqual(appState.messages.first?.approval?.status, .approved, "an answered card isn't drawn back as waiting")
+        XCTAssertEqual(appState.messages.first?.approval?.choice, "once")
+    }
+
     func testAuthoritativeReplayDoesNotDowngradeTerminalApprovalStates() {
         let testCases: [(ApprovalActivity.Status, String?)] = [
             (.approved, "approve"),

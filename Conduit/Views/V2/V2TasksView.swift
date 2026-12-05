@@ -36,6 +36,16 @@ struct V2TasksView: View {
     @AppStorage("conduit.v2.tasksSegment") private var segmentRaw = Segment.board.rawValue
     /// How far a page slides: the pages' own width.
     @State private var pageWidth: CGFloat = 0
+    /// Where an iPhone Duo's fold crosses the page: half open as a book the
+    /// control and the Scheduled list stay in the leading half, clear of
+    /// the crease (issue 3593).
+    @State private var fold: WindowFold?
+
+    /// Half open as a book, the width beyond the leading half: the
+    /// control and the Scheduled list stay clear of the crease.
+    private var bookTrailingInset: CGFloat {
+        fold?.sideBySideHalves(width: pageWidth).map { $0.crease + $0.trailing } ?? 0
+    }
 
     enum Segment: String, Hashable {
         case board
@@ -66,19 +76,32 @@ struct V2TasksView: View {
             // VoiceOver.
             ZStack {
                 page(.board, selected: selected) {
-                    KanbanView(columnsLayout: true)
+                    KanbanView(columnsLayout: true, isPageShown: selected == .board)
                         .padding(.horizontal, 14)
                 }
                 page(.scheduled, selected: selected) {
+                    // Half open as a book the jobs keep to the leading
+                    // half, with the control above them, so no row or
+                    // switch spans the crease (issue 3593).
                     V2ScheduledList(isTabShown: shell.isTabActive)
+                        .padding(.trailing, bookTrailingInset)
                 }
             }
             .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: selected)
+            // The page out of sight ends at the pages' trailing edge, not
+            // the screen's: on a Duo the status strip stands beyond it, and
+            // the Scheduled page showed there over the strip. Clipped side
+            // to side only, so the pages still scroll under the header.
+            .mask {
+                Rectangle()
+                    .padding(.vertical, -2000)
+            }
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { width in
                 if abs(width - pageWidth) > 0.5 { pageWidth = width }
             }
+            .readsWindowFold($fold)
             .environmentObject(updates)
         }
         .onChange(of: shell.isTabActive, initial: true) { _, shown in
@@ -98,6 +121,7 @@ struct V2TasksView: View {
                     ]
                 )
                 .padding(.horizontal, 16)
+                .padding(.trailing, bookTrailingInset)
                 .padding(.bottom, 10)
             }
         }

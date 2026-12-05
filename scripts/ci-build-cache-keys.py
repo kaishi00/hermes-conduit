@@ -26,9 +26,9 @@ PR's own old-layout build would beat main's new push build, since the PR's
 ref is searched with every key first. Drop the old-layout keys once every
 image in use has a push build.
 
-An unfinished build (its budget stopped it, no error in a source file) is
-saved as `<key>-unfinished-<attempt>`, which the same restore keys reach, so a
-rerun goes on from it instead of compiling the same files again.
+A build its budget stopped is never saved (it was, as
+`<key>-unfinished-<attempt>`, from #3565 to 2026-12-05): restored, it rebuilt
+nearly the whole app and outranked main's last finished build.
 """
 
 import argparse

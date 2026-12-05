@@ -22,29 +22,38 @@ import UIKit
 /// (hermes-agent#161103): live with its time left and when it goes cold, or
 /// cold. Nothing while Hermes doesn't know the window, as on a host older
 /// than the feature. Judged on this phone's clock, so it turns cold on time.
-struct PromptCacheRow: View {
+/// The prompt cache's state as a pill under the window's numbers in the
+/// Context sheet (desktop issue 1158, from its layout B): live with the time
+/// left and when it goes cold, or cold; nothing while it's unknown.
+struct PromptCachePill: View {
     let warmUntil: Double?
 
     var body: some View {
         if let warmUntil {
             TimelineView(.periodic(from: .now, by: 15)) { context in
                 let live = PromptCacheState.isLive(warmUntil, now: context.date) ?? false
-                VStack(alignment: .leading, spacing: 4) {
-                    SettingsMetricRow(
-                        label: AppLocalization.string("Prompt cache", table: .settings),
-                        value: live
-                            ? AppLocalization.string("Live, \(PromptCacheState.timeLeft(warmUntil, now: context.date)) left (until \(PromptCacheState.clock(warmUntil)))", table: .settings)
-                            : AppLocalization.string("Cold", table: .settings),
-                        valueColor: live ? .green : .orange,
-                        statusDot: live ? .green : .orange
-                    )
-                    Text(live
-                         ? AppLocalization.string("Your next message reuses the cached prompt, so it costs less and starts faster.", table: .settings)
-                         : AppLocalization.string("Your next message processes the whole prompt again.", table: .settings))
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(.foreground)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    Text(verbatim: live
+                         ? AppLocalization.string("Prompt cache live · \(PromptCacheState.timeLeft(warmUntil, now: context.date)) left (until \(PromptCacheState.clock(warmUntil)))", table: .settings)
+                         : AppLocalization.string("Prompt cache cold", table: .settings))
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .scaledFont(.caption.weight(.semibold))
+                .foregroundStyle(live ? Color.conduitAccent : Color.secondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    live ? Color.conduitAccent.opacity(0.16) : Color.primary.opacity(0.06),
+                    in: Capsule()
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(Text(live
+                    ? AppLocalization.string("Your next message reuses the cached prompt, so it costs less and starts faster.", table: .settings)
+                    : AppLocalization.string("Your next message processes the whole prompt again.", table: .settings)))
             }
         }
     }
@@ -62,50 +71,37 @@ struct ContextSheet: View {
             // V2: laid out as a settings page, its cards on the profile's
             // glow and fading under the bar; compact to fit the half sheet.
             SettingsDetailContainer(compact: true) {
+                // Desktop issue 1158 (layout A, with B's cache pill): how full
+                // the window is says itself first, then the bar with its
+                // legend under it, Free last.
                 ConduitSettingsSection(title: AppLocalization.string("Context"), symbol: "circle.dotted.circle", tint: .conduitAura) {
-                    SettingsMetricRow(label: AppLocalization.string("Used", table: .settings), value: AppLocalization.string("\(Int(appState.chatRuntimeState.contextUsed)) tokens", table: .settings))
-                    SettingsMetricRow(label: AppLocalization.string("Capacity", table: .settings), value: AppLocalization.string("\(Int(appState.chatRuntimeState.contextMax)) tokens", table: .settings))
-                    // Not on a saved copy of another chat: the cache is the live chat's.
-                    PromptCacheRow(warmUntil: appState.promptCacheWarmUntilOnScreen)
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
-                            Text("Window usage")
-                                .scaledFont(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(String(Int(appState.chatRuntimeState.contextPercent.rounded())))%")
-                                .scaledFont(.caption.monospacedDigit().weight(.semibold))
-                        }
-                        ContextWindowBar(
-                            segments: segments,
-                            capacity: Double(max(Int(appState.chatRuntimeState.contextMax), breakdown?.contextMax ?? 0)),
-                            fallbackFraction: appState.chatRuntimeState.contextPercent / 100
-                        )
-                        .accessibilityElement()
-                        .accessibilityLabel(Text("Window usage"))
-                        .accessibilityValue(Text("\(String(Int(appState.chatRuntimeState.contextPercent.rounded())))%"))
+                    ContextHeadline(
+                        percent: Int(appState.chatRuntimeState.contextPercent.rounded()),
+                        used: Int(appState.chatRuntimeState.contextUsed),
+                        capacity: capacity,
+                        // Not on a saved copy of another chat: the cache is the live chat's.
+                        warmUntil: appState.promptCacheWarmUntilOnScreen
+                    )
+                    ContextWindowBar(
+                        segments: segments,
+                        capacity: Double(capacity),
+                        fallbackFraction: appState.chatRuntimeState.contextPercent / 100
+                    )
+                    .accessibilityElement()
+                    .accessibilityLabel(Text("Window usage"))
+                    .accessibilityValue(Text("\(String(Int(appState.chatRuntimeState.contextPercent.rounded())))%"))
+                    .padding(.top, 2)
+                    if !segments.isEmpty {
+                        ContextLegend(segments: segments, capacity: capacity, used: Int(appState.chatRuntimeState.contextUsed))
                     }
-                    .padding(.top, 4)
                 }
 
                 compressCard
 
-                if breakdown != nil {
-                    ConduitSettingsSection(title: AppLocalization.string("Breakdown", table: .settings), symbol: "chart.pie", tint: .conduitAccent) {
-                        ForEach(segments) { category in
-                            HStack(spacing: 10) {
-                                Circle()
-                                    .fill(category.color)
-                                    .frame(width: 9, height: 9)
-                                Text(category.label)
-                                Spacer()
-                                Text("\(category.tokens)")
-                                    .scaledFont(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.vertical, 3)
-                        }
-                    }
+                // The chat's provider's quota and the others' (issue 3847).
+                let plan = appState.planLimitsOnScreen
+                if plan.inUse != nil || !plan.others.isEmpty {
+                    PlanLimitsSection(inUse: plan.inUse, others: plan.others, showsAllUsage: appState.farChat == nil)
                 }
 
                 // The open chat's tokens and cost (issue 2699).
@@ -119,6 +115,15 @@ struct ContextSheet: View {
         .environment(\.settingsGlowTint, appState.profileGlowTint(appState.conversationIdentityProfile))
         .task { await loadBreakdown() }
         .task { usage = await appState.loadOpenChatUsage() ?? .failed }
+        // Opened to look: a quota older than half a minute is read again.
+        .task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsSheetMaxAge) }
+    }
+
+    /// The window's size: the live tick's, which the percent beside it
+    /// comes from too, or the breakdown's before the first tick.
+    private var capacity: Int {
+        let live = Int(appState.chatRuntimeState.contextMax)
+        return live > 0 ? live : breakdown?.contextMax ?? 0
     }
 
     /// Compress Now: the chat's `/compress`, from where its fullness shows.
@@ -201,6 +206,83 @@ struct ContextSheet: View {
     }
 }
 
+/// The Context sheet's first line: the window's percent as the biggest
+/// thing in the sheet, its tokens beside it, and the prompt cache's pill.
+struct ContextHeadline: View {
+    let percent: Int
+    let used: Int
+    let capacity: Int
+    let warmUntil: Double?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Text(verbatim: "\(percent)%")
+                .scaledFont(.system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(AppLocalization.string("of the window is used", table: .settings))
+                    .scaledFont(.subheadline.weight(.semibold))
+                Text(verbatim: capacity > 0
+                     ? AppLocalization.string("\(Self.number(used)) of \(Self.number(capacity)) tokens", table: .settings)
+                     : AppLocalization.string("\(Int(used)) tokens", table: .settings))
+                    .scaledFont(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                PromptCachePill(warmUntil: warmUntil)
+                    .padding(.top, 2)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    static func number(_ value: Int) -> String {
+        value.formatted(.number.locale(AppLocalization.formattingLocale))
+    }
+}
+
+/// The bar's legend in two columns: each part's colour, name and tokens,
+/// and Free, the bar's quiet end, last.
+struct ContextLegend: View {
+    let segments: [ContextWindowBar.Segment]
+    let capacity: Int
+    /// The headline's live tokens: the breakdown is read once, so Free never
+    /// claims more room than the live count leaves.
+    var used: Int = 0
+
+    var body: some View {
+        let shown = segments.filter { $0.tokens > 0 }
+        let filled = max(shown.reduce(0) { $0 + $1.tokens }, used)
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible())], alignment: .leading, spacing: 7) {
+            ForEach(shown) { segment in
+                row(label: segment.label, tokens: segment.tokens) {
+                    Circle().fill(segment.color)
+                }
+            }
+            if capacity - filled > 0 {
+                row(label: AppLocalization.string("Free", table: .settings), tokens: capacity - filled) {
+                    Circle().strokeBorder(Color.secondary, lineWidth: 1.5)
+                }
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func row<Dot: View>(label: String, tokens: Int, @ViewBuilder dot: () -> Dot) -> some View {
+        HStack(spacing: 8) {
+            dot()
+                .frame(width: 9, height: 9)
+                .accessibilityHidden(true)
+            Text(verbatim: label)
+                .scaledFont(.footnote)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(verbatim: ContextHeadline.number(tokens))
+                .scaledFont(.footnote.monospacedDigit().weight(.semibold))
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The context window as one bar: a segment per category, sized by its
 /// share of the capacity, on a quiet track for what is still free. Before
 /// the breakdown loads, one gold segment for the used share.
@@ -268,7 +350,7 @@ struct SettingsSnapshot: Identifiable {
 // MARK: - Settings home and detail routes
 
 enum SettingsDestination: Hashable {
-    case profile, model, usage, chat, voice, hermesCalls, workspace, memory, advanced, capabilities, credentialVault, people, pulse, gateway, conduitPlugin, savedDashboards, appearance, notifications, syncedPreferences, health, location, phone, shortcutInbox, screenQuestion, about, conduitDesktop
+    case profile, model, usage, chat, voice, hermesCalls, carPlayWatch, workspace, memory, advanced, capabilities, credentialVault, people, pulse, botDirectory, gateway, conduitPlugin, savedDashboards, appearance, notifications, syncedPreferences, health, location, phone, shortcutInbox, screenQuestion, about, conduitDesktop
 
     init(_ link: ConduitAppLink.SettingsLink) {
         switch link {
@@ -278,6 +360,7 @@ enum SettingsDestination: Hashable {
         case .health: self = .health
         case .location: self = .location
         case .phone: self = .phone
+        case .appearance: self = .appearance
         }
     }
 }
@@ -622,6 +705,8 @@ struct SettingsView: View {
                         setSearch: { appState.setGeminiLiveSearchMode($0) },
                         voice: appState.geminiLiveVoice,
                         setVoice: { appState.setGeminiLiveVoice($0) },
+                        thinking: appState.geminiLiveThinking,
+                        setThinking: { appState.setGeminiLiveThinking($0) },
                         memory: appState.geminiLiveMemoryEnabled,
                         setMemory: { appState.setGeminiLiveMemoryEnabled($0) },
                         personality: appState.geminiLivePersonalityEnabled,
@@ -809,7 +894,7 @@ struct SettingsView: View {
             }
         case .workspace:
             ProfileConfigSettingsPage(
-                title: AppLocalization.string("Workspace & safety", table: .settings),
+                title: AppLocalization.string("Approvals & safety", table: .settings),
                 subtitle: AppLocalization.string("Working defaults and safeguards for this profile.", table: .settings),
                 fields: [],
                 load: loadProfileSettings,
@@ -869,6 +954,8 @@ struct SettingsView: View {
             PeopleSettingsPage()
         case .pulse:
             PulseSettingsPage()
+        case .botDirectory:
+            BotDirectorySettingsPage()
         case .gateway:
             // V2's Settings names this row Connection, so its page does too.
             GatewaySettingsDetail(title: homeHeader != nil ? AppLocalization.string("Connection") : AppLocalization.string("Gateway"), snapshot: snapshot, reconnect: reconnect, disconnect: disconnect, close: { dismiss() }, saveCloudflareAccess: appState.saveCloudflareAccess, removeCloudflareAccess: appState.removeCloudflareAccess, customHeaders: appState.customHeaders(), saveCustomHeaders: appState.saveCustomHeaders)
@@ -918,6 +1005,13 @@ struct SettingsView: View {
             PhoneSettingsPage(engine: appState.phoneSync)
         case .shortcutInbox:
             ShortcutInboxSettingsPage()
+        case .carPlayWatch:
+            SettingsDetailContainer {
+                HandsFreeProfileSettingsSection()
+                CarPlaySettingsSection()
+                WatchSettingsSection()
+            }
+                .navigationTitle(AppLocalization.string("CarPlay & Watch", table: .settings))
         case .screenQuestion:
             SettingsDetailContainer {
                 ScreenQuestionSettingsSection()
@@ -935,14 +1029,14 @@ struct SettingsView: View {
 
     static var workspaceSections: [ProfileSettingSection] { [
         ProfileSettingSection(title: AppLocalization.string("Workspace"), symbol: "folder", fields: [
-            .init(key: "terminal.cwd", label: AppLocalization.string("Default working directory", table: .settings), help: AppLocalization.string("Server-side path for new workspaces.", table: .settings), control: .text(defaultValue: "")),
+            .init(key: "terminal.cwd", label: AppLocalization.string("Default working directory"), help: AppLocalization.string("Server-side path for new workspaces.", table: .settings), control: .text(defaultValue: "")),
             .init(key: "code_execution.mode", label: AppLocalization.string("Code execution mode", table: .settings), help: AppLocalization.string("Default execution boundary.", table: .settings), control: .options(["project", "strict"], defaultValue: "project")),
             .init(key: "terminal.persistent_shell", label: AppLocalization.string("Persistent shell", table: .settings), help: AppLocalization.string("SSH backend: keep exported variables between commands. The working directory always carries over.", table: .settings), control: .toggle(defaultValue: true), requiresSchema: true),
             .init(key: "terminal.env_passthrough", label: AppLocalization.string("Environment passthrough", table: .settings), help: AppLocalization.string("Environment variables passed into tool commands, one per line.", table: .settings), control: .stringList, requiresSchema: true),
             .init(key: "file_read_max_chars", label: AppLocalization.string("File read limit", table: .settings), help: AppLocalization.string("Most characters Hermes reads from a file in one request.", table: .settings), control: .number(defaultValue: 100_000), requiresSchema: true),
         ]),
         ProfileSettingSection(title: AppLocalization.string("Safety"), symbol: "checkmark.shield", fields: [
-            .init(key: "approvals.mode", label: AppLocalization.string("Approval mode", table: .settings), help: AppLocalization.string("Profile-wide default: manual asks every time; smart asks when risk warrants it; off is YOLO mode. When set to off, Hermes auto-approves everything and per-session YOLO toggles have no effect — that's a Hermes limitation, not a Conduit bug. To use per-session YOLO, set this to manual or smart.", table: .settings), control: .options(["manual", "smart", "off"], defaultValue: "smart")),
+            .init(key: "approvals.mode", label: AppLocalization.string("Approval mode", table: .settings), help: AppLocalization.string("Manual asks before every action that needs approval, Smart lets Hermes judge each action and ask when it's risky, and Off runs without asking. It applies to every chat in this profile, and the Model sheet changes it too.", table: .settings), control: .options(["manual", "smart", "off"], defaultValue: "smart")),
             .init(key: "approvals.timeout", label: AppLocalization.string("Approval timeout", table: .settings), help: AppLocalization.string("Seconds an approval request waits before it times out.", table: .settings), control: .number(defaultValue: 300), requiresSchema: true),
             .init(key: "agent.clarify_timeout", label: AppLocalization.string("Question timeout", table: .settings), help: AppLocalization.string("Seconds a question from Hermes waits for your answer before Hermes goes on without one. 0 means no limit.", table: .settings), control: .number(defaultValue: 90), requiresSchema: true),
             .init(key: "approvals.mcp_reload_confirm", label: AppLocalization.string("Confirm connector reloads", table: .settings), help: AppLocalization.string("Ask before Hermes reloads its MCP connectors.", table: .settings), control: .toggle(defaultValue: true), requiresSchema: true),
@@ -1112,7 +1206,7 @@ private struct SettingsHome: View {
         }
         .sheet(isPresented: $showProfileManager) {
             ProfilePickerSheet()
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -1283,18 +1377,58 @@ private struct SettingsHome: View {
             : AppLocalization.string("Share preferences with your other devices", table: .settings)
     }
 
-    /// The groups Settings home lists, in the layout's order.
+    /// Settings home's groups, the same in both layouts and on the desktop
+    /// (docs/FEATURE_MAP.md, Settings home): talking to Hermes, how this
+    /// profile's Hermes works, what it can see and do, people, this app,
+    /// and the server with help. Home holds links only.
     private var homeGroups: [SettingsHomeGroup] {
-        v2Layout ? v2Groups : classicGroups
-    }
-
-    /// V2's grouping: the selected profile (its connection, approvals and
-    /// profile page), then Voice, Hermes, and App, each one card of rows
-    /// with hairlines between them, as in the Scheduled list. Every page the
-    /// drawer's Settings reached stays reachable.
-    private var v2Groups: [SettingsHomeGroup] {
-        var groups: [SettingsHomeGroup] = []
-        groups.append(SettingsHomeGroup(id: "profile", title: profileDisplayName, symbol: "person.crop.circle", rows: [
+        var talk = [
+            SettingsHomeRow(.open(.chat), icon: "bubble.left.and.bubble.right", title: AppLocalization.string("Chat"), detail: AppLocalization.string("Response behavior, visibility, and timezone", table: .settings)),
+            SettingsHomeRow(.open(.voice), icon: "mic.and.signal.meter", title: AppLocalization.string("Voice"), detail: AppLocalization.string("Voice mode, who listens and speaks, Read Aloud, calls", table: .settings)),
+        ]
+        if appState.settingsListsPluginPage(appState.supportsHermesCalls, capability: "hermes-calls") {
+            talk.append(SettingsHomeRow(.open(.hermesCalls), icon: "phone.arrow.down.left", title: AppLocalization.string("Calls from Hermes"), detail: AppLocalization.string("When Hermes may phone you", table: .settings), identifier: "settings.hermes-calls"))
+        }
+        talk.append(SettingsHomeRow(.open(.carPlayWatch), icon: "car", title: AppLocalization.string("CarPlay & Watch", table: .settings), detail: AppLocalization.string("CarPlay, Apple Watch and Siri calls", table: .settings), identifier: "settings.carplay-watch"))
+        let works = [
+            SettingsHomeRow(.open(.model), icon: "cpu", title: AppLocalization.string("Models & providers", table: .settings), detail: AppLocalization.string("Default model, reasoning, and providers", table: .settings)),
+            SettingsHomeRow(.open(.profile), icon: "person.crop.circle", title: AppLocalization.string("Edit profile", table: .settings), detail: AppLocalization.string("Profile-specific preferences", table: .settings)),
+            SettingsHomeRow(.open(.memory), icon: "brain.head.profile", title: AppLocalization.string("Memory & delegation", table: .settings), detail: AppLocalization.string("Memory, compression, and child agents", table: .settings)),
+            SettingsHomeRow(.open(.capabilities), icon: "puzzlepiece.extension", title: AppLocalization.string("Skills & tools"), detail: AppLocalization.string("Skills, tools, connectors, and plugins", table: .settings), identifier: "settings.skills-tools"),
+            SettingsHomeRow(.open(.workspace), icon: "checkmark.shield", title: AppLocalization.string("Approvals & safety", table: .settings), detail: AppLocalization.string("Working directory, approvals, and privacy", table: .settings)),
+            SettingsHomeRow(.open(.credentialVault), icon: "key", title: AppLocalization.string("Passwords & logins"), detail: AppLocalization.string("Logins, cards and password managers Hermes signs in with", table: .settings), identifier: "settings.vault"),
+            SettingsHomeRow(.open(.advanced), icon: "wrench.and.screwdriver", title: AppLocalization.string("Advanced"), detail: AppLocalization.string("Turn limits, terminal, and tool output", table: .settings)),
+        ]
+        var sees: [SettingsHomeRow] = []
+        // Where the plugin serves Pulse (AppState+Pulse.swift).
+        if appState.settingsListsPluginPage(appState.showsPulseSettings, capability: PulseClient.capability) {
+            sees.append(SettingsHomeRow(.open(.pulse), icon: "waveform.path.ecg", title: AppLocalization.string("Pulse (beta)"), detail: AppLocalization.string("What Hermes would bring up on its own", table: .settings), identifier: "settings.pulse"))
+        }
+        sees += deviceRows
+        sees.append(SettingsHomeRow(.open(.screenQuestion), icon: "camera.viewfinder", title: AppLocalization.string("Ask Hermes About Screen"), detail: AppLocalization.string("Action Button shortcut for screenshots", table: .settings), identifier: "settings.screen-question"))
+        var people: [SettingsHomeRow] = []
+        if appState.settingsListsPluginPage(appState.canLinkRooms, capability: RoomLinksClient.capability) {
+            people.append(SettingsHomeRow(.open(.people), icon: "person.2", title: AppLocalization.string("Multiplayer"), detail: AppLocalization.string("Rooms with other people's agents", table: .settings), identifier: "settings.people"))
+        }
+        // Where the plugin keeps the bot directory (BotDirectory.swift).
+        if appState.settingsListsPluginPage(appState.supportsBotDirectory, capability: BotDirectoryClient.capability) {
+            people.append(SettingsHomeRow(.open(.botDirectory), icon: "person.2.badge.key", title: AppLocalization.string("Bot directory"), detail: AppLocalization.string("Who can find what your bots have", table: .settings), identifier: "settings.bot-directory"))
+        }
+        var groups = [
+            SettingsHomeGroup(id: "talk", title: AppLocalization.string("Talk to Hermes", table: .settings), symbol: "waveform", tint: .conduitAccent, rows: talk),
+            SettingsHomeGroup(id: "hermes", title: AppLocalization.string("How Hermes works", table: .settings), symbol: "gearshape.2", tint: .conduitAura, rows: works),
+            SettingsHomeGroup(id: "sees", title: AppLocalization.string("What Hermes can see & do", table: .settings), symbol: "eye", tint: .conduitAura, rows: sees),
+        ]
+        if !people.isEmpty {
+            groups.append(SettingsHomeGroup(id: "people", title: AppLocalization.string("People"), symbol: "person.2", tint: .conduitAura, rows: people))
+        }
+        groups.append(SettingsHomeGroup(id: "app", title: AppLocalization.string("This app", table: .settings), symbol: "slider.horizontal.3", tint: .conduitAccent, rows: [
+            SettingsHomeRow(.profiles, icon: "person.2.crop.square.stack", title: AppLocalization.string("Profiles"), detail: AppLocalization.string("Rename, reorder, or change profile photos", table: .settings), identifier: "settings.profiles"),
+            SettingsHomeRow(.open(.appearance), icon: "circle.lefthalf.filled", title: AppLocalization.string("Appearance"), detail: AppLocalization.string("Theme and interface preferences", table: .settings)),
+            SettingsHomeRow(.open(.notifications), icon: "bell", title: AppLocalization.string("Notifications"), detail: AppLocalization.string("Delivery status and setup", table: .settings)),
+            SettingsHomeRow(.open(.syncedPreferences), icon: "arrow.triangle.2.circlepath", title: AppLocalization.string("Sync across devices", table: .settings), detail: syncedPreferencesDetail, identifier: "settings.sync"),
+        ]))
+        groups.append(SettingsHomeGroup(id: "server", title: AppLocalization.string("Server & help", table: .settings), symbol: "server.rack", tint: .conduitAccent, rows: [
             SettingsHomeRow(
                 .open(.gateway),
                 icon: "dot.radiowaves.left.and.right",
@@ -1303,51 +1437,11 @@ private struct SettingsHome: View {
                 identifier: "settings.gateway",
                 statusDot: appState.isConnected ? Color.green : (appState.isRecoveringConnection ? Color.orange : Color.red)
             ),
-            SettingsHomeRow(.open(.workspace), icon: "checkmark.shield", title: AppLocalization.string("Approvals", table: .settings), detail: AppLocalization.string("Working directory, approvals, and privacy", table: .settings)),
-            SettingsHomeRow(.open(.profile), icon: "person.crop.circle", title: AppLocalization.string("Edit profile", table: .settings), detail: AppLocalization.string("Profile-specific preferences", table: .settings)),
-        ]))
-        var voice = [
-            SettingsHomeRow(.open(.voice), icon: "mic.and.signal.meter", title: AppLocalization.string("Voice"), detail: AppLocalization.string("Speech providers, credentials, and device opt-in", table: .settings)),
-        ]
-        if appState.settingsListsPluginPage(appState.supportsHermesCalls, capability: "hermes-calls") {
-            voice.append(SettingsHomeRow(.open(.hermesCalls), icon: "phone.arrow.down.left", title: AppLocalization.string("Calls from Hermes"), detail: AppLocalization.string("When Hermes may phone you", table: .settings), identifier: "settings.hermes-calls"))
-        }
-        groups.append(SettingsHomeGroup(id: "voice", title: AppLocalization.string("Voice"), symbol: "waveform", rows: voice))
-        var hermes = [
-            SettingsHomeRow(.open(.model), icon: "cpu", title: AppLocalization.string("Models & providers", table: .settings), detail: AppLocalization.string("Default model, reasoning, and providers", table: .settings)),
-            SettingsHomeRow(.open(.usage), icon: "chart.bar", title: AppLocalization.string("Usage", table: .settings), detail: AppLocalization.string("Tokens, cost, and provider quota", table: .settings), identifier: "settings.usage"),
-            SettingsHomeRow(.open(.chat), icon: "bubble.left.and.bubble.right", title: AppLocalization.string("Chat"), detail: AppLocalization.string("Response behavior, visibility, and timezone", table: .settings)),
-            SettingsHomeRow(.open(.memory), icon: "brain.head.profile", title: AppLocalization.string("Memory & delegation", table: .settings), detail: AppLocalization.string("Memory, compression, and child agents", table: .settings)),
-            SettingsHomeRow(.open(.advanced), icon: "wrench.and.screwdriver", title: AppLocalization.string("Advanced"), detail: AppLocalization.string("Turn limits, terminal, and tool output", table: .settings)),
-            SettingsHomeRow(.open(.capabilities), icon: "puzzlepiece.extension", title: AppLocalization.string("Capabilities"), detail: AppLocalization.string("Skills, tools, connectors, and plugins", table: .settings)),
-            SettingsHomeRow(.open(.credentialVault), icon: "key", title: AppLocalization.string("Passwords & logins"), detail: AppLocalization.string("Logins, cards and password managers Hermes signs in with", table: .settings), identifier: "settings.vault"),
-        ]
-        if appState.settingsListsPluginPage(appState.canLinkRooms, capability: RoomLinksClient.capability) {
-            hermes.append(SettingsHomeRow(.open(.people), icon: "person.2", title: AppLocalization.string("Multiplayer"), detail: AppLocalization.string("Rooms with other people's agents", table: .settings), identifier: "settings.people"))
-        }
-        // Where the plugin serves Pulse (AppState+Pulse.swift).
-        if appState.settingsListsPluginPage(appState.showsPulseSettings, capability: PulseClient.capability) {
-            hermes.append(SettingsHomeRow(.open(.pulse), icon: "waveform.path.ecg", title: AppLocalization.string("Pulse (beta)"), detail: AppLocalization.string("What Hermes would bring up on its own", table: .settings), identifier: "settings.pulse"))
-        }
-        groups.append(SettingsHomeGroup(id: "hermes", title: AppLocalization.string("Hermes"), symbol: "gearshape.2", rows: hermes))
-        groups.append(SettingsHomeGroup(id: "app", title: AppLocalization.string("App", table: .settings), symbol: "slider.horizontal.3", rows: [
-            SettingsHomeRow(.profiles, icon: "person.2.crop.square.stack", title: AppLocalization.string("Profiles"), detail: AppLocalization.string("Rename, reorder, or change profile photos", table: .settings), identifier: "settings.profiles"),
-            SettingsHomeRow(.open(.appearance), icon: "circle.lefthalf.filled", title: AppLocalization.string("Appearance"), detail: AppLocalization.string("Theme and interface preferences", table: .settings)),
-            SettingsHomeRow(.open(.notifications), icon: "bell", title: AppLocalization.string("Notifications"), detail: AppLocalization.string("Delivery status and setup", table: .settings)),
-            SettingsHomeRow(.open(.syncedPreferences), icon: "arrow.triangle.2.circlepath", title: AppLocalization.string("Sync across devices", table: .settings), detail: syncedPreferencesDetail, identifier: "settings.sync"),
-            SettingsHomeRow(.open(.screenQuestion), icon: "camera.viewfinder", title: AppLocalization.string("Ask Hermes About Screen"), detail: AppLocalization.string("Action Button shortcut for screenshots", table: .settings), identifier: "settings.screen-question"),
-        ]))
-        let device = deviceRows
-        if !device.isEmpty {
-            groups.append(SettingsHomeGroup(id: "device", title: AppLocalization.string("On this device", table: .settings), symbol: "iphone", rows: device))
-        }
-        groups.append(SettingsHomeGroup(id: "server", title: AppLocalization.string("Server", table: .settings), symbol: "server.rack", rows: [
             SettingsHomeRow(.open(.savedDashboards), icon: "server.rack", title: AppLocalization.string("Saved Dashboards"), detail: savedDashboardsDetail, identifier: "settings.saved-dashboards"),
-            SettingsHomeRow(.open(.conduitPlugin), icon: "puzzlepiece.extension", title: AppLocalization.string("Conduit plugin"), detail: NotifierPluginSummary.detail(appState.notifierPlugin, update: appState.activeNotifierPluginUpdate), identifier: "settings.conduit-plugin"),
             SettingsHomeRow(.connectionSetup, icon: "checkmark.circle", title: AppLocalization.string("Connection Setup"), detail: AppLocalization.string("Test, troubleshoot, or change your connection", table: .settings), identifier: "settings.connection-setup"),
-        ]))
-        groups.append(SettingsHomeGroup(id: "about", title: AppLocalization.string("About", table: .settings), symbol: "info.circle", rows: [
-            SettingsHomeRow(.open(.about), icon: "shield", title: AppLocalization.string("About & privacy"), detail: AppLocalization.string("App information and data handling", table: .settings)),
+            SettingsHomeRow(.open(.conduitPlugin), icon: "puzzlepiece.extension", title: AppLocalization.string("Conduit plugin"), detail: NotifierPluginSummary.detail(appState.notifierPlugin, update: appState.activeNotifierPluginUpdate), identifier: "settings.conduit-plugin"),
+            SettingsHomeRow(.open(.usage), icon: "chart.bar", title: AppLocalization.string("Usage", table: .settings), detail: AppLocalization.string("Tokens, cost, and provider quota", table: .settings), identifier: "settings.usage"),
+            SettingsHomeRow(.open(.about), icon: "shield", title: AppLocalization.string("Help & privacy"), detail: AppLocalization.string("App information and data handling", table: .settings)),
             SettingsHomeRow(.open(.conduitDesktop), icon: "desktopcomputer", title: ConduitDesktopText.title, detail: ConduitDesktopText.platforms, identifier: "settings.conduit-desktop"),
         ]))
         return groups
@@ -1370,58 +1464,6 @@ private struct SettingsHome: View {
             rows.append(SettingsHomeRow(.open(.shortcutInbox), icon: "tray.full", title: AppLocalization.string("Shortcuts inbox"), detail: AppLocalization.string("What your automations logged for Hermes", table: .settings), identifier: "settings.shortcut-inbox"))
         }
         return rows
-    }
-
-    /// The classic layout's groups: Profile, Hermes, Connection, and this
-    /// device.
-    private var classicGroups: [SettingsHomeGroup] {
-        var hermes = [
-            SettingsHomeRow(.open(.model), icon: "cpu", title: AppLocalization.string("Models & providers", table: .settings), detail: AppLocalization.string("Default model, reasoning, and providers", table: .settings)),
-            SettingsHomeRow(.open(.usage), icon: "chart.bar", title: AppLocalization.string("Usage", table: .settings), detail: AppLocalization.string("Tokens, cost, and provider quota", table: .settings), identifier: "settings.usage"),
-            SettingsHomeRow(.open(.chat), icon: "bubble.left.and.bubble.right", title: AppLocalization.string("Chat"), detail: AppLocalization.string("Response behavior, visibility, and timezone", table: .settings)),
-            SettingsHomeRow(.open(.voice), icon: "mic.and.signal.meter", title: AppLocalization.string("Voice"), detail: AppLocalization.string("Speech providers, credentials, and device opt-in", table: .settings)),
-        ]
-        if appState.settingsListsPluginPage(appState.supportsHermesCalls, capability: "hermes-calls") {
-            hermes.append(SettingsHomeRow(.open(.hermesCalls), icon: "phone.arrow.down.left", title: AppLocalization.string("Calls from Hermes"), detail: AppLocalization.string("When Hermes may phone you", table: .settings), identifier: "settings.hermes-calls"))
-        }
-        hermes += [
-            SettingsHomeRow(.open(.workspace), icon: "folder", title: AppLocalization.string("Workspace & safety", table: .settings), detail: AppLocalization.string("Working directory, approvals, and privacy", table: .settings)),
-            SettingsHomeRow(.open(.memory), icon: "brain.head.profile", title: AppLocalization.string("Memory & delegation", table: .settings), detail: AppLocalization.string("Memory, compression, and child agents", table: .settings)),
-            SettingsHomeRow(.open(.advanced), icon: "wrench.and.screwdriver", title: AppLocalization.string("Advanced"), detail: AppLocalization.string("Turn limits, terminal, and tool output", table: .settings)),
-            SettingsHomeRow(.open(.capabilities), icon: "puzzlepiece.extension", title: AppLocalization.string("Capabilities"), detail: AppLocalization.string("Skills, tools, connectors, and plugins", table: .settings)),
-            SettingsHomeRow(.open(.credentialVault), icon: "key", title: AppLocalization.string("Passwords & logins"), detail: AppLocalization.string("Logins, cards and password managers Hermes signs in with", table: .settings), identifier: "settings.vault"),
-        ]
-        if appState.settingsListsPluginPage(appState.canLinkRooms, capability: RoomLinksClient.capability) {
-            hermes.append(SettingsHomeRow(.open(.people), icon: "person.2", title: AppLocalization.string("Multiplayer"), detail: AppLocalization.string("Rooms with other people's agents", table: .settings), identifier: "settings.people"))
-        }
-        // Where the plugin serves Pulse (AppState+Pulse.swift).
-        if appState.settingsListsPluginPage(appState.showsPulseSettings, capability: PulseClient.capability) {
-            hermes.append(SettingsHomeRow(.open(.pulse), icon: "waveform.path.ecg", title: AppLocalization.string("Pulse (beta)"), detail: AppLocalization.string("What Hermes would bring up on its own", table: .settings), identifier: "settings.pulse"))
-        }
-        var device = [
-            SettingsHomeRow(.open(.appearance), icon: "circle.lefthalf.filled", title: AppLocalization.string("Appearance"), detail: AppLocalization.string("Theme and interface preferences", table: .settings)),
-            SettingsHomeRow(.open(.notifications), icon: "bell", title: AppLocalization.string("Notifications"), detail: AppLocalization.string("Delivery status and setup", table: .settings)),
-        ]
-        device += deviceRows
-        device += [
-            SettingsHomeRow(.open(.screenQuestion), icon: "camera.viewfinder", title: AppLocalization.string("Ask Hermes About Screen"), detail: AppLocalization.string("Action Button shortcut for screenshots", table: .settings), identifier: "settings.screen-question"),
-            SettingsHomeRow(.open(.about), icon: "shield", title: AppLocalization.string("About & privacy"), detail: AppLocalization.string("App information and data handling", table: .settings)),
-            SettingsHomeRow(.open(.conduitDesktop), icon: "desktopcomputer", title: ConduitDesktopText.title, detail: ConduitDesktopText.platforms, identifier: "settings.conduit-desktop"),
-        ]
-        return [
-            SettingsHomeGroup(id: "profile", title: AppLocalization.string("Profile"), symbol: "person.crop.circle", tint: .conduitAccent, rows: [
-                SettingsHomeRow(.open(.profile), icon: "person.crop.circle", title: profileDisplayName, detail: AppLocalization.string("Profile-specific preferences", table: .settings)),
-            ]),
-            SettingsHomeGroup(id: "hermes", title: "Hermes", symbol: "gearshape.2", tint: .conduitAura, rows: hermes),
-            SettingsHomeGroup(id: "connection", title: AppLocalization.string("Connection"), symbol: "gearshape.2", tint: .conduitAura, rows: [
-                SettingsHomeRow(.open(.savedDashboards), icon: "server.rack", title: AppLocalization.string("Saved Dashboards"), detail: savedDashboardsDetail, identifier: "settings.saved-dashboards"),
-                SettingsHomeRow(.open(.gateway), icon: "radio", title: AppLocalization.string("Gateway"), detail: snapshot.server ?? AppLocalization.string("Not connected"), identifier: "settings.gateway"),
-                SettingsHomeRow(.open(.conduitPlugin), icon: "puzzlepiece.extension", title: AppLocalization.string("Conduit plugin"), detail: NotifierPluginSummary.detail(appState.notifierPlugin, update: appState.activeNotifierPluginUpdate), identifier: "settings.conduit-plugin"),
-                SettingsHomeRow(.open(.syncedPreferences), icon: "arrow.triangle.2.circlepath", title: AppLocalization.string("Sync across devices", table: .settings), detail: syncedPreferencesDetail, identifier: "settings.sync"),
-                SettingsHomeRow(.connectionSetup, icon: "checkmark.circle", title: AppLocalization.string("Connection Setup"), detail: AppLocalization.string("Test, troubleshoot, or change your connection", table: .settings), identifier: "settings.connection-setup"),
-            ]),
-            SettingsHomeGroup(id: "device", title: AppLocalization.string("On this device", table: .settings), symbol: "gearshape.2", tint: .conduitAccent, rows: device),
-        ]
     }
 
     /// What a row's tap does.
@@ -1795,7 +1837,7 @@ struct ChatSettingsDetail: View {
         .init(key: ProfileTimeZone.configKey, label: AppLocalization.string("Timezone", table: .settings), help: AppLocalization.string("Used for dates, reminders, and scheduled work.", table: .settings), control: .timeZone),
         .init(key: ReasoningDisplayMode.settingKey, label: AppLocalization.string("Thinking"), help: AppLocalization.string("Show puts Hermes' thinking in every chat. On request hides it, with Show thinking in a run's menu and a reply's ⋯. Off hides it everywhere.", table: .settings), control: .labeledOptions([(value: ReasoningDisplayMode.show.rawValue, label: AppLocalization.string("Show in every chat", table: .settings)), (value: ReasoningDisplayMode.onRequest.rawValue, label: AppLocalization.string("On request", table: .settings)), (value: ReasoningDisplayMode.off.rawValue, label: AppLocalization.string("Off"))], defaultValue: ReasoningDisplayMode.show.rawValue)),
         .init(key: "display.tool_progress", label: AppLocalization.string("Tool cards", table: .settings), help: AppLocalization.string("Show tool calls and expandable details in conversations.", table: .settings), control: .textToggle(onValue: "all", offValue: "off", defaultValue: true)),
-        .init(key: "display.expand_tools", label: AppLocalization.string("Keep tool cards expanded", table: .settings), help: AppLocalization.string("Keep completed tool details open by default.", table: .settings), control: .toggle(defaultValue: false)),
+        .init(key: ToolCardsOpenMode.settingKey, label: AppLocalization.string("Open tool cards", table: .settings), help: AppLocalization.string("Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them.", table: .settings), control: .labeledOptions([(value: ToolCardsOpenMode.always.rawValue, label: AppLocalization.string("Always")), (value: ToolCardsOpenMode.running.rawValue, label: AppLocalization.string("While running", table: .settings)), (value: ToolCardsOpenMode.never.rawValue, label: AppLocalization.string("When I open them", table: .settings))], defaultValue: ToolCardsOpenMode.running.rawValue)),
         .init(key: "display.memory_notifications", label: AppLocalization.string("Self-improvement updates", table: .settings), help: AppLocalization.string("Choose whether Conduit follows Hermes, always shows, or never shows maintenance updates.", table: .settings), control: .labeledOptions([(value: "default", label: AppLocalization.string("Use Hermes default", table: .settings)), (value: "on", label: AppLocalization.string("Always show", table: .settings)), (value: "off", label: AppLocalization.string("Never show", table: .settings))], defaultValue: "default")),
         .init(key: "agent.image_input_mode", label: AppLocalization.string("Image attachments", table: .settings), help: AppLocalization.string("How Hermes supplies images to a model.", table: .settings), control: .options(["auto", "native", "text"], defaultValue: "auto")),
         .init(key: "sessions.auto_archive", label: AppLocalization.string("Auto-archive stale chats", table: .settings), help: AppLocalization.string("Archive chats nobody has touched for a while. Pinned chats stay, and nothing is deleted.", table: .settings), control: .toggle(defaultValue: false), requiresSchema: true),
@@ -3350,7 +3392,7 @@ enum ContextEngineChoice {
 
 enum ProfileConfigValueDisplay {
     static let optionValueDisplay: [String: [String: String]] = [
-        "approvals.mode": ["manual": "Manual", "smart": "Smart", "off": "YOLO mode"],
+        "approvals.mode": ["manual": "Manual", "smart": "Smart", "off": "Off"],
         "code_execution.mode": ["project": "Project", "strict": "Strict"],
         "agent.image_input_mode": ["auto": "Automatic", "native": "Native images", "text": "Text only"],
         "agent.service_tier": ["normal": "Off", "fast": "Always", "auto": "Start of each turn", "cold": "First turn only", "ultrafast": "Ultrafast"],
@@ -3941,6 +3983,8 @@ private struct AppearanceSettingsDetail: View {
     @ObservedObject private var tabLayout = V2TabLayoutStore.shared
     @State private var showsTabsOrder = false
     @AppStorage(V2ChatListPreference.key) private var chatListBeside = V2ChatListPreference.defaultValue
+    @AppStorage(SavedChatWindows.enabledKey) private var reopenChatWindows = true
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @AppStorage(V2SessionsBarPreferences.Profiles.key) private var sessionsBarProfiles = V2SessionsBarPreferences.Profiles.defaultValue
     @AppStorage(V2SessionsBarPreferences.showsProjectsKey) private var sessionsBarProjects = V2SessionsBarPreferences.showsProjectsDefault
     @AppStorage(V2SessionsBarPreferences.showsPulseKey) private var sessionsBarPulse = V2SessionsBarPreferences.showsPulseDefault
@@ -3971,10 +4015,29 @@ private struct AppearanceSettingsDetail: View {
                     .foregroundStyle(.secondary)
                 AccentColorPicker(selection: $accentChoice)
             }
+            ConduitSettingsSection(title: AppLocalization.string("Avatar shape", table: .settings), symbol: "app", tint: .conduitAccent) {
+                Text(AppLocalization.string("Choose the shape of bot and profile pictures and group chat icons. People’s own pictures stay round.", table: .settings))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                Picker(AppLocalization.string("Avatar shape", table: .settings), selection: Binding(
+                    get: { BotFaceStyleSetting.shared.style },
+                    set: {
+                        Haptics.selection()
+                        BotFaceStyleSetting.shared.style = $0
+                    }
+                )) {
+                    ForEach(BotFaceStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("settings.faceShape")
+            }
+            WindowBackgroundSettingsSection()
             ConduitSettingsSection(title: AppLocalization.string("Moving background"), symbol: "wind", tint: .conduitAccent) {
                 Toggle("Moving background", isOn: $backdropDrift)
                     .tint(.conduitAccent)
-                Text("The soft glows behind your chats drift slowly. Turn this off to keep them still, which can help a Mac or an older device stay smooth. Reduce Motion and Low Power Mode keep them still too.")
+                Text("The soft glows behind your chats drift slowly. Turn this off to keep them still, which can help a Mac or an older device stay smooth. Reduce Motion and Low Power Mode keep them still too. Only the Glow window background moves.")
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -4184,6 +4247,18 @@ private struct AppearanceSettingsDetail: View {
                     // #1487: the list's width follows the user's drag.
                     if chatListBeside {
                         Text("Drag the line beside the list to make it wider or narrower.")
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    // Issue 931: chat windows come back after a quit.
+                    if supportsMultipleWindows {
+                        Toggle("Reopen Chat Windows", isOn: Binding(get: { reopenChatWindows }, set: {
+                            Haptics.selection()
+                            // Writes the switch's own setting too, which this view follows.
+                            appState.setReopenChatWindows($0)
+                        }))
+                        .tint(.conduitAccent)
+                        Text("When Conduit opens again after you quit it, chats that had a window of their own open in it again.")
                             .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -5220,7 +5295,7 @@ private struct AboutSettingsDetail: View {
                 Text("Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Milim.")
                     .scaledFont(.footnote).foregroundStyle(.secondary)
             }
-        }.navigationTitle("About & privacy")
+        }.navigationTitle("Help & privacy")
     }
 
     private var deleteSavedChatsButton: some View {
@@ -5244,7 +5319,7 @@ private struct AboutSettingsDetail: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes the saved Chats lists, conversation copies, pictures and what each screen last showed, for every dashboard. Nothing changes on Hermes, and Conduit saves them again as you use it.")
+            Text("This deletes the saved Chats lists, conversation copies, pictures, command notes and what each screen last showed, for every dashboard. Nothing changes on Hermes, and Conduit saves them again as you use it, except the command notes, which Hermes doesn't keep.")
         }
     }
 }

@@ -1273,6 +1273,30 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(recorder.outboxRequest?.chatProfile, "coder")
     }
 
+    func testACallFromHermesNamesItsRingOnEveryChatSaveUntilItsChatIsGone() async {
+        let harness = RecorderHarness()
+        let recorder = harness.makeRecorder()
+        recorder.chatID = "st-chat"
+        recorder.ringID = "ring-1"
+        let said = [entry(.user, "Book it for six"), entry(.assistant, "Done")]
+        recorder.capture(said, unsettled: [])
+        await recorder.flush()
+        XCTAssertEqual(harness.requests.first?.ringID, "ring-1")
+        XCTAssertEqual(recorder.savedCallReplay?.ringID, "ring-1")
+        let more = said + [entry(.user, "And a table outside")]
+        recorder.capture(more, unsettled: [])
+        XCTAssertEqual(recorder.outboxRequest?.ringID, "ring-1")
+        // A reconnect goes on as the same call from Hermes.
+        let reconnect = harness.makeRecorder(continuing: recorder)
+        XCTAssertEqual(reconnect.ringID, "ring-1")
+        // The chat is gone: the call is saved on its own, with no chat to hand to.
+        harness.results = [.failure(VoiceHistoryError.rowUnavailable), .success(VoiceTranscriptSaveResult(sessionID: "row-1", written: 3))]
+        reconnect.capture(more, unsettled: [])
+        await reconnect.flush()
+        XCTAssertNil(harness.requests.last?.ringID)
+        XCTAssertNil(reconnect.ringID)
+    }
+
     func testABotChatsCallMadeIntoARowKeepsSavingToTheBotsProfile() async {
         let harness = RecorderHarness()
         let recorder = harness.makeRecorder()

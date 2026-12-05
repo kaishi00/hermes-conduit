@@ -2,7 +2,7 @@
 //  AppState+HostedApps.swift
 //  Conduit
 //
-//  Settings > Capabilities > Connectors > Apps (HostedAppsViews.swift): the
+//  Settings > Skills & tools > Connectors > Apps (HostedAppsViews.swift): the
 //  apps Hermes reaches through Nous Portal's hosted connectors, over the
 //  gateway's `connectors.*` calls for the profile's own account, as Hermes
 //  Desktop's Connectors page. What the section shows is kept so it opens

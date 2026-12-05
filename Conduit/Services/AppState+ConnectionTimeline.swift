@@ -20,9 +20,17 @@ extension AppState {
     /// Starts a fresh timeline. Used where a launch, a return to the app or
     /// a reconnect begins; every step after it lands in this one.
     func beginConnectionTimeline(_ trigger: String) {
+        keepConnectionTimelineInHistory()
         connectionTimeline = ConnectionTimeline(trigger: trigger)
         // A call from Hermes races these (#449).
         HermesCallTrace.shared.note("Connection: \(trigger)")
+    }
+
+    /// Keeps the timeline so far in the history on the phone: when the next
+    /// one starts, and when Conduit leaves the screen (iOS may end it there).
+    func keepConnectionTimelineInHistory() {
+        guard let connectionTimeline, connectionHistory.keep(connectionTimeline) else { return }
+        connectionHistoryStore?.save(connectionHistory)
     }
 
     /// Starts a timeline only when none is still recording, so a reconnect
@@ -43,6 +51,17 @@ extension AppState {
         let took = startedAt.map { " (\(Int(Date().timeIntervalSince($0) * 1_000)) ms)" } ?? ""
         let failed = error.map { " failed: \(ConnectionTimeline.summary(of: $0))" } ?? ""
         connectionStepLogger.notice("Connection step: \(label, privacy: .public)\(took, privacy: .public)\(failed, privacy: .public)")
+    }
+
+    /// A slow or failed request on the connection on screen, by its method
+    /// name alone, while the timeline records: a return whose resume or
+    /// history came back late shows what else the gateway was answering
+    /// (Gridania 2026-12-04: a resume took 1.2 to 2.5 s beside a request
+    /// the timeline didn't name).
+    func noteRequestInTimeline(_ method: String, sentAt: Date, error: Error?) {
+        guard connectionTimeline?.isRecording() == true,
+              ConnectionTimeline.listsRequest(method, took: Date().timeIntervalSince(sentAt), error: error) else { return }
+        noteConnectionStep("Request \(method)", since: sentAt, error: error)
     }
 
     /// `readsFor` names the profile the connection will open on, when it
@@ -516,6 +535,7 @@ extension AppState {
             flushPendingPresentationCache()
             // The Chats list as it shows now, for the next cold launch.
             recordSavedChatList()
+            keepConnectionTimelineInHistory()
             holdBackgroundTaskUntilCacheWritesLand()
             // A suspended socket may still look open. Invalidate incomplete
             // snapshots so foreground always obtains a fresh authoritative one.

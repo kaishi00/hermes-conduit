@@ -10,7 +10,11 @@ AppState+SlashCommands.swift: the commands it runs itself
 (`executeSlashCommand`'s cases) and the ones it hides
 (`slashCommandsWithoutConduitRoute`). This script compares them, plus
 the argument words Conduit sends for /fast, /reasoning and /approvals, with
-a Hermes checkout:
+a Hermes checkout. A name Hermes has retired (its `RETIRED_COMMANDS`) may
+stay hidden: it runs nothing on any surface, and the released Hermes most
+hosts still run may list it as a command it refuses.
+
+
 
     python3 scripts/check-hermes-slash-parity.py --hermes-root ../hermes-agent
 
@@ -22,6 +26,7 @@ issue); exit 2 when a file can't be read or parsed.
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 import sys
 from pathlib import Path
@@ -41,6 +46,12 @@ ACKNOWLEDGED_WORDS = {
     "reasoning": {"show", "hide", "on", "off", "full", "clamp", "--global"},
     "approvals": set(),
 }
+
+# Commands Conduit runs only in some forms, so they stay hidden while
+# `executeSlashCommand` has a case for them: Hermes 0.23.6's `/reload mcp`
+# and `/reload skills` run as `/reload-mcp` and `/reload-skills`, while bare
+# `/reload` (the terminal's .env) is Hermes' and stays out of the suggestions.
+PARTIAL_ROUTES = {"reload"}
 
 
 class ParseError(Exception):
@@ -71,6 +82,30 @@ def parse_registry_subcommands(text: str) -> dict[str, list[str]]:
     if not subs:
         raise ParseError(f"no subcommands in {COMMANDS_PY}")
     return subs
+
+
+def parse_retired_commands(text: str) -> set[str]:
+    """Hermes' retired names (`RETIRED_COMMANDS`' keys); none on a Hermes
+    from before the table, or when the table is empty. A table this can't
+    read is a ParseError, never a silent empty set."""
+    tree = ast.parse(text)
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign):
+            target, value = node.target, node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        else:
+            continue
+        if not (isinstance(target, ast.Name) and target.id == "RETIRED_COMMANDS"):
+            continue
+        try:
+            table = ast.literal_eval(value)
+        except (ValueError, TypeError, SyntaxError) as error:
+            raise ParseError(f"RETIRED_COMMANDS in {COMMANDS_PY} isn't a plain dict: {error}") from error
+        if not isinstance(table, dict) or not all(isinstance(k, str) for k in table):
+            raise ParseError(f"RETIRED_COMMANDS in {COMMANDS_PY} isn't a dict of names")
+        return set(table)
+    return set()
 
 
 def parse_swift_string_set(text: str, name: str) -> set[str]:
@@ -125,6 +160,7 @@ def find_drift(
     hidden: set[str],
     native: set[str],
     conduit_words: dict[str, set[str]],
+    retired: set[str] = frozenset(),
 ) -> list[str]:
     problems: list[str] = []
     verdict_of = {name: verdict for names, verdict in parity.values() for name in names}
@@ -142,13 +178,15 @@ def find_drift(
     for name in sorted(hidden):
         verdict = verdict_of.get(name)
         if verdict is None:
+            if name in retired:
+                continue
             problems.append(f"`/{name}` is no longer a Hermes command: drop it from `slashCommandsWithoutConduitRoute`.")
         elif verdict != "refused":
             problems.append(
                 f"Hermes now runs `/{name}` through slash.exec ({verdict}): take it out of "
                 "`slashCommandsWithoutConduitRoute`."
             )
-    for name in sorted(hidden & native):
+    for name in sorted((hidden & native) - PARTIAL_ROUTES):
         problems.append(f"`/{name}` is both hidden and run by Conduit: keep one.")
 
     for command, words in sorted(conduit_words.items()):
@@ -175,7 +213,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         parity = parse_parity_table((args.hermes_root / PARITY_DOC).read_text())
-        registry_subs = parse_registry_subcommands((args.hermes_root / COMMANDS_PY).read_text())
+        commands_py = (args.hermes_root / COMMANDS_PY).read_text()
+        registry_subs = parse_registry_subcommands(commands_py)
+        retired = parse_retired_commands(commands_py)
         app_state = (args.repo_root / SLASH_COMMANDS_FILE).read_text()
         picker = (args.repo_root / MODEL_PICKER).read_text()
         hidden = parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute")
@@ -185,11 +225,11 @@ def main(argv: list[str] | None = None) -> int:
             "reasoning": parse_swift_enum_raw_values(picker, "ReasoningEffortLevel"),
             "approvals": parse_approval_modes((args.repo_root / SETTINGS_VIEWS).read_text()),
         }
-    except (OSError, ParseError) as error:
+    except (OSError, ParseError, SyntaxError) as error:
         print(f"::error::{error}", file=sys.stderr)
         return 2
 
-    problems = find_drift(parity, registry_subs, hidden, native, conduit_words)
+    problems = find_drift(parity, registry_subs, hidden, native, conduit_words, retired)
     if not problems:
         print(f"OK: {len(parity)} Hermes commands, {len(native)} run by Conduit, {len(hidden)} hidden; words match.")
         return 0

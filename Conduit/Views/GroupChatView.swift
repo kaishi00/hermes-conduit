@@ -35,6 +35,17 @@ struct GroupChatView: View {
     /// The ended room someone else hosts whose Delete, from the menu,
     /// waits for its confirmation.
     @State private var copyPendingDelete: RoomCopy?
+    /// A Duo half open as a laptop: the bar under the transcript fills the
+    /// half under the crease (ChatFoldDeck).
+    @State private var foldDeck: ChatFoldDeck?
+    /// Held like a laptop: a lone approval scrolls as several do, so it
+    /// and the composer fit the deck.
+    @State private var foldLaptop = false
+    /// The strip of approvals over the composer outside a laptop's deck:
+    /// several at once scroll past this; held like a laptop with the
+    /// keyboard up, a lone one too. A chat's card in the same place stops
+    /// at `ChatView.cardOutOfDeckMaximum`, lower, as it shows one card.
+    private static let approvalsStripMaximum: CGFloat = 300
     @State private var showingInfo = false
     @State private var choosingPicture: GroupRoomPictureRequest?
     @State private var showingSettings = false
@@ -86,6 +97,8 @@ struct GroupChatView: View {
                 }
             }
         }
+        // On the room's whole area, where the bar is anchored.
+        .readsChatFoldDeck($foldDeck, laptop: $foldLaptop)
         .animation(.easeInOut(duration: 0.2), value: appState.minimisedLiveVoice)
         // Each bot's color, for its name, bubble, tags and "To" chip.
         .environment(\.groupMemberTints, appState.readingRoomRuntime { appState.groupMemberTints(members) })
@@ -155,6 +168,9 @@ struct GroupChatView: View {
                 GroupRoomComposer(members: members)
             }
         }
+        // A Duo half open as a laptop: the approvals and the composer
+        // under the crease, the transcript above it (issue 3593).
+        .chatFoldDeck(foldDeck)
     }
 
     /// A pill per member under the title, with how its turn went: the
@@ -489,13 +505,16 @@ struct GroupChatView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            if approvals.count == 1 {
+            if approvals.count == 1, !foldLaptop {
                 cards
             } else {
                 // Several members waiting at once scroll in a bounded strip,
-                // so the transcript and composer keep their room.
+                // so the transcript and composer keep their room. In the
+                // deck under a laptop's crease, a lone one too, in the room
+                // over the composer.
                 ScrollView { cards }
-                    .frame(maxHeight: 300)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: foldDeck == nil ? Self.approvalsStripMaximum : .infinity)
             }
         }
     }
@@ -1001,10 +1020,12 @@ private struct GroupMessageFiles: View {
             let more = PictureGrid.moreCount(total: pictures.count)
             PictureGridLayout {
                 ForEach(Array(pictures.prefix(shown).enumerated()), id: \.element.id) { index, picture in
-                    UserImageAttachmentPreview(attachment: picture, gatewayResolver: pictureFiles, isTile: true, onAccent: onAccent)
+                    UserImageAttachmentPreview(attachment: picture, gatewayResolver: pictureFiles, isTile: true, onAccent: onAccent,
+                                               opensGrid: more != nil && index == shown - 1)
                         .modifier(PictureGridMoreBadge(more: index == shown - 1 ? more : nil))
                 }
             }
+            .pictureMosaicClip()
         } else if let picture = pictures.first {
             UserImageAttachmentPreview(attachment: picture, gatewayResolver: pictureFiles, onAccent: onAccent, namesUnavailable: true)
         }
@@ -1036,6 +1057,8 @@ private struct GroupMessageFiles: View {
 /// The user's message: the chat's accent bubble on the trailing side, its
 /// time and a Copy button under it. `footer` carries a pending send's state.
 struct GroupUserBubble<Footer: View>: View {
+    /// Its time is said in the App Language's locale: a switch redraws it.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
     let text: String
     let members: [GroupMember]
     let timestamp: Double?
@@ -1091,6 +1114,7 @@ struct GroupUserBubble<Footer: View>: View {
                         Text(GroupBubbleTime.text(timestamp))
                             .scaledFont(.caption2)
                             .foregroundStyle(.conduitTertiary)
+                            .lineLimit(1)
                     }
                     // Like a chat, Copy takes only what the user wrote.
                     if !ownText.isEmpty {
@@ -1106,6 +1130,8 @@ struct GroupUserBubble<Footer: View>: View {
 /// A member's message: its picture, name and time (once per run) over a
 /// soft bubble, and the Copy button under it.
 struct GroupMemberBubble: View {
+    /// Its time is said in the App Language's locale: a switch redraws it.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
     let member: GroupMember?
     let name: String
     let text: String
@@ -1179,6 +1205,8 @@ struct GroupMemberBubble: View {
                             Text(GroupBubbleTime.text(timestamp))
                                 .scaledFont(.caption2)
                                 .foregroundStyle(.conduitTertiary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                     }
                 }
@@ -1235,7 +1263,7 @@ struct GroupMemberOwnerChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            BotAvatarView(name: owner, label: owner, colorString: look?.color, image: look?.image, size: 14)
+            BotAvatarView(name: owner, label: owner, colorString: look?.color, image: look?.image, size: 14, round: true)
             Text(verbatim: owner)
                 .scaledFont(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -1703,7 +1731,8 @@ private func groupMemberAvatarFace(
         }
         return groupMemberAvatarFace(
             appState: appState, bot: bot, image: image, fetchID: bot.map { "\($0.name)|\($0.hasAvatar)|far" } ?? "",
-            name: name, size: size, look: look ?? roomLooks.member(member), readsOpenRoom: readsOpenRoom,
+            name: name, size: size, look: look ?? roomLooks.member(member),
+            isPerson: member == nil && look != nil, readsOpenRoom: readsOpenRoom,
             tileDashboardID: tileDashboardID
         )
     }
@@ -1713,7 +1742,8 @@ private func groupMemberAvatarFace(
     return groupMemberAvatarFace(
         appState: appState, bot: bot, image: bot.flatMap { bot in reading { appState.botAvatarImage(for: bot) } },
         fetchID: bot.map { "\($0.name)|\($0.hasAvatar)|\(reading { appState.botAvatarGeneration })|\(reading { appState.isConnected })" } ?? "",
-        name: name, size: size, look: look ?? roomLooks.member(member), readsOpenRoom: readsOpenRoom,
+        name: name, size: size, look: look ?? roomLooks.member(member),
+        isPerson: member == nil && look != nil, readsOpenRoom: readsOpenRoom,
         tileDashboardID: tileDashboardID
     )
 }
@@ -1723,7 +1753,7 @@ private func groupMemberAvatarFace(
 @MainActor @ViewBuilder
 private func groupMemberAvatarFace(
     appState: AppState, bot: BotProfile?, image: UIImage?, fetchID: String, name: String, size: CGFloat,
-    look: RoomLook?, readsOpenRoom: Bool, tileDashboardID: UUID?
+    look: RoomLook?, isPerson: Bool = false, readsOpenRoom: Bool, tileDashboardID: UUID?
 ) -> some View {
     if let bot {
         BotAvatarView(
@@ -1750,8 +1780,9 @@ private func groupMemberAvatarFace(
         }
         .accessibilityHidden(true)
     } else {
-        // Another person's agent, or a person: as their own Conduit draws them.
-        BotAvatarView(name: name, label: name, colorString: look?.color, image: look?.image, size: size)
+        // Another person's agent (a squircle), or a person (round, their
+        // bubble comes with their look): as their own Conduit draws them.
+        BotAvatarView(name: name, label: name, colorString: look?.color, image: look?.image, size: size, round: isPerson)
             .accessibilityHidden(true)
     }
 }
@@ -1859,8 +1890,8 @@ struct GroupRoomPicturePicker: ViewModifier {
 }
 
 /// A group chat's picture: the one set for it, else up to three members'
-/// pictures packed into one circle, like a group in Messages, else a quiet
-/// gray glyph.
+/// pictures packed into one icon, like a group in Messages, else a quiet
+/// gray glyph. Drawn in the picked face shape, as a bot's face is.
 struct GroupRoomIcon: View {
     let picture: UIImage?
     let members: [GroupMember]
@@ -1885,10 +1916,10 @@ struct GroupRoomIcon: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: size, height: size)
-                    .clipShape(Circle())
+                    .clipShape(BotFaceShape())
             } else if members.isEmpty {
                 ZStack {
-                    Circle().fill(Color.primary.opacity(0.08))
+                    BotFaceShape().fill(Color.primary.opacity(0.08))
                     Image(systemName: "person.3")
                         .font(.system(size: size * 0.32))
                         .foregroundStyle(.secondary)
@@ -1908,7 +1939,7 @@ struct GroupRoomIcon: View {
                         )
                         .overlay {
                             if shown.count > 1 {
-                                Circle().strokeBorder(Color.conduitBackgroundColor, lineWidth: max(1, size * 0.03))
+                                BotFaceShape().strokeBorder(Color.conduitBackgroundColor, lineWidth: max(1, size * 0.03))
                             }
                         }
                         .offset(x: size * spot.x, y: size * spot.y)
@@ -1968,17 +1999,11 @@ struct GroupMessageCopyButton: View {
 
 /// Only view bodies format, so the shared formatter stays on the main actor.
 @MainActor
+/// A room message's time, said as a chat's are: with its day once it isn't
+/// today (issue 3855).
 enum GroupBubbleTime {
-    // A fresh DateFormatter per bubble per render is brutally expensive
-    // across a 200-event LazyVStack.
-    private static let formatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
     static func text(_ value: Double) -> String {
-        formatter.string(from: Date(timeIntervalSince1970: value))
+        MessageTimestampFormatter.displayString(for: Date(timeIntervalSince1970: value))
     }
 }
 

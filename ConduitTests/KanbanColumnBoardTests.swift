@@ -18,7 +18,7 @@ final class KanbanColumnBoardTests: XCTestCase {
         [
             "id": id, "title": "Task \(id)", "body": "Body", "assignee": "default", "status": status,
             "priority": 0, "created_by": "user", "created_at": 1_792_000_000, "started_at": NSNull(),
-            "completed_at": status == "done" ? 1_792_000_100 : NSNull(), "workspace_kind": "scratch",
+            "completed_at": status == "done" ? Int(Date().timeIntervalSince1970) - 100 : NSNull(), "workspace_kind": "scratch",
             "workspace_path": NSNull(), "tenant": NSNull(), "result": NSNull(), "skills": [String](),
             "age": ["created_age_seconds": 100, "started_age_seconds": NSNull(), "time_to_complete_seconds": NSNull()],
             "latest_summary": NSNull(), "link_counts": ["parents": 0, "children": 0],
@@ -40,6 +40,65 @@ final class KanbanColumnBoardTests: XCTestCase {
 
     static func decodedBoard(_ json: [String: Any]) throws -> KanbanBoard {
         try JSONDecoder().decode(KanbanBoard.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    // MARK: - A calmer board (desktop issue 1055)
+
+    func testBlockedTasksReadWhyTheyWaitAndGroupWhatWaitsOnYouFirst() throws {
+        var rows = (0..<6).map { Self.serverTask("b\($0)", status: "blocked") }
+        let kinds: [Any] = [NSNull(), "capability", "needs_input", "transient", "needs_input", "something_new"]
+        for index in rows.indices { rows[index]["block_kind"] = kinds[index] }
+        let board = try Self.decodedBoard(["columns": [["name": "blocked", "tasks": rows]]])
+        let tasks = try XCTUnwrap(board.columns.first).tasks
+        XCTAssertEqual(tasks.map(\.blockKind), [nil, "capability", "needs_input", "transient", "needs_input", "something_new"])
+        let groups = try XCTUnwrap(KanbanCalmBoardPolicy.blockedGroups(tasks))
+        XCTAssertEqual(groups.map(\.group), [.needsInput, .capability, .transient, .other])
+        XCTAssertEqual(groups.map { $0.tasks.map(\.id) }, [["b2", "b4"], ["b1"], ["b3"], ["b0", "b5"]])
+        // An older Hermes sends no kinds: one plain list, no lone Other heading.
+        XCTAssertNil(KanbanCalmBoardPolicy.blockedGroups([KanbanTask(id: "a", title: "A", status: "blocked")]))
+    }
+
+    func testDoneShowsItsLastWeek() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day = 86_400
+        let done = [
+            KanbanTask(id: "new", title: "New", status: "done", completedAt: 1_800_000_000 - day),
+            KanbanTask(id: "edge", title: "Edge", status: "done", completedAt: 1_800_000_000 - 7 * day),
+            KanbanTask(id: "old", title: "Old", status: "done", completedAt: 1_800_000_000 - 8 * day),
+            KanbanTask(id: "when", title: "When", status: "done")
+        ]
+        XCTAssertEqual(KanbanCalmBoardPolicy.recentDone(done, now: now).map(\.id), ["new", "edge"])
+        let column = KanbanColumn(name: "done", tasks: done)
+        XCTAssertEqual(KanbanCalmBoardPolicy.drawnTasks(column, showAllDone: false, searching: false, now: now).count, 2)
+        XCTAssertEqual(KanbanCalmBoardPolicy.drawnTasks(column, showAllDone: true, searching: false, now: now).count, 4)
+        // A search looks through all of Done.
+        XCTAssertEqual(KanbanCalmBoardPolicy.drawnTasks(column, showAllDone: false, searching: true, now: now).count, 4)
+    }
+
+    func testEmptyLanesFoldUntilOpened() throws {
+        let board = try Self.decodedBoard(Self.serverBoard())
+        let columns = KanbanBoardFilterPolicy.visibleColumns(board: board, search: "", assignee: nil, tenant: nil)
+        let folded = KanbanCalmBoardPolicy.fold(columns, opened: [])
+        XCTAssertEqual(folded.shown.map(\.name), ["blocked", "done"])
+        XCTAssertEqual(folded.folded.map(\.name), ["triage", "todo", "scheduled", "ready", "running", "review"])
+        XCTAssertEqual(KanbanCalmBoardPolicy.fold(columns, opened: ["ready"]).shown.map(\.name), ["ready", "blocked", "done"])
+        // An opened empty lane has a fold button that puts it back under
+        // Empty; a lane with cards has none.
+        let opened = KanbanCalmBoardPolicy.fold(columns, opened: ["ready", "triage"]).shown
+        XCTAssertEqual(opened.filter(KanbanCalmBoardPolicy.canFold).map(\.name), ["triage", "ready"])
+        let refolded = KanbanCalmBoardPolicy.folding("ready", opened: ["ready", "triage"])
+        XCTAssertEqual(refolded, ["triage"])
+        XCTAssertEqual(KanbanCalmBoardPolicy.fold(columns, opened: refolded).shown.map(\.name), ["triage", "blocked", "done"])
+        // New Task on the column board picks from the lanes it draws, so a
+        // task never lands in a folded lane; the chip board offers them all.
+        let drawn = KanbanCalmBoardPolicy.newTaskLanes(columns, columnsLayout: true, opened: [])
+        XCTAssertEqual(drawn.map(\.name), ["blocked", "done"])
+        XCTAssertEqual(KanbanCalmBoardPolicy.newTaskLanes(columns, columnsLayout: false, opened: []).map(\.name), Self.serverLanes)
+        // Before any scroll, the board's leading drawn lane, not folded Triage.
+        XCTAssertEqual(
+            KanbanLanePolicy.newTaskLane(columnsLayout: true, scrolledColumn: nil, selected: nil, columns: drawn),
+            "blocked"
+        )
     }
 
     // MARK: - Column set and status mapping
@@ -132,7 +191,7 @@ final class KanbanColumnBoardTests: XCTestCase {
 
     /// KanbanView(columnsLayout:) over a store answering the board above,
     /// at an iPhone 17 Pro's width with V2's side gutters.
-    func testHostedBoardReachesEveryColumnAndScrollsOnlySideways() throws {
+    func testHostedBoardDrawsItsShownLanesAndScrollsOnlySideways() throws {
         let suiteName = "KanbanColumnBoardTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -162,14 +221,16 @@ final class KanbanColumnBoardTests: XCTestCase {
         func columnLists() -> [UIScrollView] {
             scrollViews(in: host.view).filter { abs($0.bounds.width - 250) < 0.5 }
         }
-        pump(host.view, until: { board() != nil && columnLists().count == Self.serverLanes.count })
+        // The lanes with cards are columns (Blocked and Done); the six empty
+        // ones fold into the jump bar (desktop issue 1055).
+        pump(host.view, until: { board() != nil && columnLists().count == 2 })
         XCTAssertEqual(store.board?.columns.map(\.name), Self.serverLanes)
 
         let boardScroll = try XCTUnwrap(board(), "the column board did not appear")
-        // Every lane is laid out, not only those on screen.
-        XCTAssertEqual(columnLists().count, Self.serverLanes.count)
-        // Eight 250 pt columns, their padding and spacing fit in the content.
-        XCTAssertGreaterThanOrEqual(boardScroll.contentSize.width, CGFloat(Self.serverLanes.count) * 270)
+        // Both lanes with cards are laid out, not only the one on screen.
+        XCTAssertEqual(columnLists().count, 2)
+        // Two 250 pt columns, their padding and spacing fit in the content.
+        XCTAssertGreaterThanOrEqual(boardScroll.contentSize.width, 2 * 270)
         // Sideways only: no refresh control of its own and no vertical
         // bounce, so a swipe that isn't level still moves along the lanes.
         XCTAssertNil(boardScroll.refreshControl)
@@ -178,7 +239,7 @@ final class KanbanColumnBoardTests: XCTestCase {
         // Each column's list refreshes instead.
         XCTAssertTrue(columnLists().allSatisfy { $0.refreshControl != nil })
 
-        // The far end shows Done, with its 13 cards laid out.
+        // The far end shows Done, with its 13 cards (all from the last week) laid out.
         boardScroll.setContentOffset(
             CGPoint(x: boardScroll.contentSize.width - boardScroll.bounds.width, y: 0),
             animated: false
@@ -191,7 +252,7 @@ final class KanbanColumnBoardTests: XCTestCase {
         XCTAssertTrue(visible.intersects(doneList.convert(doneList.bounds, to: nil)), "Done is out of reach")
         XCTAssertGreaterThan(doneList.contentSize.height, 13 * 40)
 
-        // The jump bar above lists every lane.
+        // The jump bar above lists every lane, the empty ones under Empty.
         let jumpBar = try XCTUnwrap(scrollViews(in: host.view).first { $0 !== boardScroll && $0.bounds.height < 60 })
         XCTAssertGreaterThan(jumpBar.contentSize.width, jumpBar.bounds.width)
     }
@@ -212,5 +273,115 @@ private final class ColumnBoardRequester: DashboardJSONRequester {
         default:
             return [:]
         }
+    }
+}
+
+/// The board on an iPhone Duo's inner screen (issue 3593, mockup F1): the
+/// columns fill it fully open, and half open as a book page either side of
+/// the crease. Sizes from a Duo: the board 834 wide beside the status strip,
+/// the crease 41 wide from x 438.
+@MainActor
+final class KanbanFoldBoardLayoutTests: XCTestCase {
+    let lanes = KanbanColumnBoardTests.serverLanes
+    let crease = CGRect(x: 438, y: 0, width: 41, height: 600)
+
+    func testWithoutAFoldTheBoardKeepsItsFixedColumns() {
+        XCTAssertNil(KanbanFoldBoardLayout.make(boardWidth: 834, fold: nil, columnCount: 8))
+    }
+
+    func testFullyOpenFourColumnsShareTheBoard() throws {
+        let flat = WindowFold(frame: crease, isActive: false)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: flat, columnCount: 8))
+        XCTAssertNil(layout.book)
+        XCTAssertEqual(layout.columnWidth, 199)
+        XCTAssertLessThanOrEqual(layout.columnWidth * 4 + KanbanFoldBoardLayout.spacing * 3, 834)
+        XCTAssertEqual(layout.pages(lanes).count, 1)
+        XCTAssertEqual(layout.anchor(for: "blocked", in: lanes), "blocked")
+    }
+
+    func testAFewLanesStretchButNotWithoutLimit() throws {
+        let flat = WindowFold(frame: crease, isActive: false)
+        XCTAssertEqual(try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: flat, columnCount: 3)).columnWidth, 270)
+        XCTAssertEqual(try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: flat, columnCount: 2)).columnWidth, 320)
+    }
+
+    func testHalfOpenAsABookNoColumnSpansTheCrease() throws {
+        let book = WindowFold(frame: crease, isActive: true)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 8))
+        let halves = try XCTUnwrap(layout.book)
+        XCTAssertEqual(halves.leadingCount, 2)
+        XCTAssertEqual(halves.trailingCount, 2)
+        XCTAssertEqual(halves.leadingWidth, 438)
+        XCTAssertEqual(halves.crease, 41)
+        XCTAssertEqual(halves.trailingWidth, 355)
+        // Each group fits its half.
+        XCTAssertLessThanOrEqual(halves.leadingColumnWidth * 2 + KanbanFoldBoardLayout.spacing, halves.leadingWidth)
+        XCTAssertLessThanOrEqual(halves.trailingColumnWidth * 2 + KanbanFoldBoardLayout.spacing, halves.trailingWidth)
+        XCTAssertGreaterThanOrEqual(halves.trailingColumnWidth, KanbanFoldBoardLayout.minimumColumn)
+
+        let pages = layout.pages(lanes)
+        XCTAssertEqual(pages.map { Array($0.leading) }, [["triage", "todo"], ["running", "blocked"]])
+        XCTAssertEqual(pages.map { Array($0.trailing) }, [["scheduled", "ready"], ["review", "done"]])
+        // A lane's chip turns to the page that holds it.
+        XCTAssertEqual(layout.anchor(for: "ready", in: lanes), "triage")
+        XCTAssertEqual(layout.anchor(for: "done", in: lanes), "running")
+        XCTAssertEqual(layout.anchor(for: "running", in: lanes), "running")
+    }
+
+    func testTheTappedLaneStaysMarkedWhileItsPageShows() {
+        // A book's page from Running holds Running, Blocked, Review and Done.
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "running", perPage: 4, in: lanes), "done")
+        // Swiped back a page: the scrolled lane again.
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "triage", perPage: 4, in: lanes), "triage")
+        // Fully open the board scrolls to the tapped lane itself.
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "done", perPage: nil, in: lanes), "done")
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: "done", scrolled: "ready", perPage: nil, in: lanes), "ready")
+        XCTAssertEqual(KanbanFoldBoardLayout.markedLane(tapped: nil, scrolled: "ready", perPage: 4, in: lanes), "ready")
+    }
+
+    func testFoldingKeepsTheMarkedLaneInView() throws {
+        let book = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: WindowFold(frame: crease, isActive: true), columnCount: 8))
+        let flat = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: WindowFold(frame: crease, isActive: false), columnCount: 8))
+        // Book to flat: page 2 with Done tapped scrolls to Done itself.
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: "done", scrolled: "running", oldPerPage: 4, new: flat, in: lanes), "done")
+        // Book to flat, nothing tapped on the page: the page's first lane.
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: "todo", scrolled: "running", oldPerPage: 4, new: flat, in: lanes), "running")
+        // Flat to book: the lane scrolled to turns to the page that holds it.
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: nil, scrolled: "blocked", oldPerPage: nil, new: book, in: lanes), "running")
+        XCTAssertEqual(KanbanFoldBoardLayout.laneAfterFold(tapped: "ready", scrolled: "ready", oldPerPage: nil, new: book, in: lanes), "triage")
+        // Never scrolled: nothing to keep.
+        XCTAssertNil(KanbanFoldBoardLayout.laneAfterFold(tapped: nil, scrolled: nil, oldPerPage: 4, new: flat, in: lanes))
+    }
+
+    func testABooksNewTaskLandsOnThePageInView() throws {
+        let book = WindowFold(frame: crease, isActive: true)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 8))
+        // Page 2 starts with Running, which only Hermes moves tasks into.
+        let lane = layout.newTaskLane(tapped: nil, scrolled: "running", in: lanes)
+        XCTAssertEqual(lane, "blocked")
+        XCTAssertEqual(KanbanLanePolicy.newTaskInitialStatus(effectiveLane: lane), "blocked")
+        // The tapped lane, while its page shows and it takes new tasks.
+        XCTAssertEqual(layout.newTaskLane(tapped: "done", scrolled: "running", in: lanes), "done")
+        XCTAssertEqual(layout.newTaskLane(tapped: "review", scrolled: "running", in: lanes), "blocked")
+        XCTAssertEqual(layout.newTaskLane(tapped: "done", scrolled: "triage", in: lanes), "triage")
+        // Fully open the scrolled lane is the target, as before.
+        let flat = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: WindowFold(frame: crease, isActive: false), columnCount: 8))
+        XCTAssertNil(flat.newTaskLane(tapped: nil, scrolled: "running", in: lanes))
+    }
+
+    func testABooksLastPageMayBeShort() throws {
+        let book = WindowFold(frame: crease, isActive: true)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 834, fold: book, columnCount: 5))
+        let pages = layout.pages(Array(lanes.prefix(5)))
+        XCTAssertEqual(pages.count, 2)
+        XCTAssertEqual(Array(pages[1].leading), ["running"])
+        XCTAssertTrue(pages[1].trailing.isEmpty)
+    }
+
+    func testHalfOpenAsALaptopTheColumnsFitTheWidth() throws {
+        let laptop = WindowFold(frame: CGRect(x: 0, y: 380, width: 641, height: 41), isActive: true)
+        let layout = try XCTUnwrap(KanbanFoldBoardLayout.make(boardWidth: 641, fold: laptop, columnCount: 8))
+        XCTAssertNil(layout.book)
+        XCTAssertEqual(layout.columnWidth, 205)
     }
 }

@@ -13,8 +13,8 @@
 
 import Foundation
 
-struct ConnectionTimeline: Equatable {
-    struct Event: Equatable {
+struct ConnectionTimeline: Equatable, Codable {
+    struct Event: Equatable, Codable {
         /// Seconds since the timeline began.
         let offset: TimeInterval
         let label: String
@@ -41,6 +41,23 @@ struct ConnectionTimeline: Equatable {
 
     func isRecording(at date: Date = Date()) -> Bool {
         date.timeIntervalSince(startedAt) <= Self.recordingWindow
+    }
+
+    /// A request has a step of its own only when it was slow or failed:
+    /// each return sends dozens, and the timeline holds 60 steps. The
+    /// resume has its step already ("Chat resume"), the keepalive's ping
+    /// its own report, and a request cancelled here never ran to an answer.
+    /// Any other step keeps its line beside its requests': a step may be
+    /// several requests (the bot roster) or carry no time of its own
+    /// (running chats, whose request other reads send too), and the
+    /// request's line says which was slow.
+    static let slowRequest: TimeInterval = 0.3
+    static let requestsWithTheirOwnStep: Set<String> = ["session.resume", "ping"]
+
+    static func listsRequest(_ method: String, took: TimeInterval, error: Error?) -> Bool {
+        if requestsWithTheirOwnStep.contains(method) { return false }
+        if error is CancellationError { return false }
+        return error != nil || took >= slowRequest
     }
 
     /// Records a step. With `since`, the label gains the step's own duration;
@@ -87,6 +104,68 @@ struct ConnectionTimeline: Equatable {
         return lines.joined(separator: "\n")
     }
 
+    /// When the chat was usable again: the first step that says so, or nil
+    /// when the timeline never got there (it failed, or Conduit left first).
+    var chatReadyOffset: TimeInterval? {
+        events.first { event in Self.chatReadyLabels.contains { event.label.hasPrefix($0) } }?.offset
+    }
+
+    /// The steps that failed, as recorded.
+    var failedSteps: [String] {
+        events.map(\.label).filter { $0.contains(" failed") || $0.hasPrefix("Socket refused") }
+    }
+
+    /// How many errors the app put on screen while this was recording. A
+    /// chat that failed to open is one of them, with its own step before.
+    var errorsShown: Int {
+        events.filter { $0.label.hasPrefix(Self.errorShownLabel) }.count
+    }
+
+    /// Whether a socket was opened: a return over the socket that held
+    /// opens none, and one that failed to open is a failed step.
+    var openedSocket: Bool {
+        events.contains { $0.label.hasPrefix("Socket open (") }
+    }
+
+    /// Whether the socket that was open answered the return's check.
+    var keptSocket: Bool {
+        events.contains { $0.label.hasPrefix("Connection check (") }
+    }
+
+    static let chatReadyLabels = ["Chat ready", "New chat ready", chatCurrentLabel]
+    /// A return over the socket that held found the chat as it was left,
+    /// or brought it up to date without opening it again.
+    static let chatCurrentLabel = "Chat current"
+    static let errorShownLabel = "Error shown"
+    static let chatOpenFailedLabel = "Chat open failed"
+
+    /// One formatter for every line: the sheet reads the list each second.
+    /// Only the main thread writes a summary.
+    private static let summaryClock: DateFormatter = {
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.dateFormat = "MM-dd HH:mm:ss"
+        return clock
+    }()
+
+    /// One line for the list of recent connections: when, what started it,
+    /// how long until the chat was usable, and what went wrong on the way.
+    func summaryLine(timeZone: TimeZone = .current) -> String {
+        let clock = Self.summaryClock
+        clock.timeZone = timeZone
+        var parts = [chatReadyOffset.map { "chat ready +\(Self.seconds($0))" } ?? "chat not ready"]
+        if openedSocket {
+            parts.append("new socket")
+        } else if keptSocket {
+            parts.append("socket kept")
+        }
+        let failed = failedSteps.count
+        if failed > 0 { parts.append(failed == 1 ? "1 step failed" : "\(failed) steps failed") }
+        let errors = errorsShown
+        if errors > 0 { parts.append(errors == 1 ? "1 error shown" : "\(errors) errors shown") }
+        return "\(clock.string(from: startedAt))  \(trigger): " + parts.joined(separator: ", ")
+    }
+
     static func seconds(_ interval: TimeInterval) -> String {
         String(format: "%.2f s", locale: Locale(identifier: "en_US_POSIX"), max(0, interval))
     }
@@ -117,10 +196,196 @@ struct ConnectionTimeline: Equatable {
         case is CancellationError:
             return "cancelled"
         case let error as URLError:
-            return "network error \(error.code.rawValue)"
+            return "network error \(error.code.rawValue)" + named(urlErrorNames[error.code.rawValue])
         default:
             let nsError = error as NSError
-            return "\(nsError.domain) \(nsError.code)"
+            let name = nsError.domain == NSPOSIXErrorDomain ? posixErrorNames[Int32(nsError.code)] : nil
+            return "\(nsError.domain) \(nsError.code)" + named(name)
         }
+    }
+
+    private static func named(_ name: String?) -> String {
+        name.map { " (\($0))" } ?? ""
+    }
+
+    /// The network errors a dropped socket reports, named so a pasted
+    /// report reads without a lookup table.
+    private static let urlErrorNames: [Int: String] = [
+        URLError.Code.timedOut.rawValue: "timed out",
+        URLError.Code.networkConnectionLost.rawValue: "connection lost",
+        URLError.Code.notConnectedToInternet.rawValue: "offline",
+        URLError.Code.cannotConnectToHost.rawValue: "can't connect",
+        URLError.Code.dnsLookupFailed.rawValue: "name lookup failed",
+        URLError.Code.secureConnectionFailed.rawValue: "TLS failed"
+    ]
+
+    private static let posixErrorNames: [Int32: String] = [
+        ENETDOWN: "network down",
+        ENETUNREACH: "network unreachable",
+        ECONNABORTED: "connection aborted",
+        ECONNRESET: "connection reset",
+        ENOTCONN: "socket not connected",
+        ETIMEDOUT: "timed out",
+        EHOSTUNREACH: "host unreachable"
+    ]
+}
+
+/// The chat socket's drops since launch, newest last, shown under the
+/// connection timeline in Diagnostics & logs. A drop every few minutes on
+/// a path that looks fine is a pattern one timeline can't show: each
+/// reconnect starts its own.
+struct ConnectionDropHistory: Equatable {
+    struct Drop: Equatable {
+        let at: Date
+        /// How long the socket had been open, when known.
+        let connectedFor: TimeInterval?
+        /// `HermesClient.dropDescription`, or nil when the drop was found
+        /// before its socket said why (a send meeting it closed).
+        let cause: String?
+    }
+
+    static let maximumDrops = 10
+
+    private(set) var drops: [Drop] = []
+    /// Every drop since launch, the ones no longer listed included.
+    private(set) var total = 0
+
+    mutating func record(connectedFor: TimeInterval?, cause: String?, at date: Date = Date()) {
+        total += 1
+        drops.append(Drop(at: date, connectedFor: connectedFor, cause: cause))
+        if drops.count > Self.maximumDrops { drops.removeFirst(drops.count - Self.maximumDrops) }
+    }
+
+    /// The socket said why after the drop was recorded without a reason.
+    /// False when the last drop already has one (or there is none).
+    @discardableResult
+    mutating func addCauseToLastDrop(_ cause: String) -> Bool {
+        guard let last = drops.last, last.cause == nil else { return false }
+        drops[drops.count - 1] = Drop(at: last.at, connectedFor: last.connectedFor, cause: cause)
+        return true
+    }
+
+    /// Nil before the first drop. Times are the phone's clock, so the
+    /// lines can be matched against the host's logs.
+    func report(timeZone: TimeZone = .current) -> String? {
+        guard !drops.isEmpty else { return nil }
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = timeZone
+        clock.dateFormat = "HH:mm:ss"
+        var lines = ["Conduit connection drops since launch: \(total)"]
+        lines += drops.map { drop -> String in
+            let open = drop.connectedFor.map { ", open \(Self.duration($0))" } ?? ""
+            return "\(clock.string(from: drop.at))\(open): \(drop.cause ?? "cause not reported")"
+        }
+        if total > drops.count {
+            lines.append("(only the last \(Self.maximumDrops) listed)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Minutes and seconds, the scale drops come at.
+    static func duration(_ interval: TimeInterval) -> String {
+        let whole = Int(max(0, interval).rounded())
+        return whole < 60 ? "\(whole)s" : "\(whole / 60)m \(whole % 60)s"
+    }
+}
+
+/// The last launches, returns and reconnects, kept on the phone across
+/// launches and shown under the timeline in Diagnostics & logs. One
+/// timeline shows one return; whether returns are slow or fail as a rule
+/// takes the ones before it. Like the timeline, it holds no hosts, ids,
+/// titles or server text.
+struct ConnectionTimelineHistory: Equatable, Codable {
+    static let maximumTimelines = 20
+
+    /// Oldest first.
+    private(set) var timelines: [ConnectionTimeline] = []
+
+    /// Keeps a timeline, in place of the copy kept earlier of the same one
+    /// (it is kept when Conduit leaves the screen and again when the next
+    /// one starts, with whatever steps landed between). False when nothing
+    /// changed. A timeline with no steps says nothing and isn't kept.
+    @discardableResult
+    mutating func keep(_ timeline: ConnectionTimeline) -> Bool {
+        guard !timeline.events.isEmpty else { return false }
+        if let index = timelines.lastIndex(where: { $0.startedAt == timeline.startedAt && $0.trigger == timeline.trigger }) {
+            guard timelines[index] != timeline else { return false }
+            timelines[index] = timeline
+            return true
+        }
+        timelines.append(timeline)
+        if timelines.count > Self.maximumTimelines {
+            timelines.removeFirst(timelines.count - Self.maximumTimelines)
+        }
+        return true
+    }
+
+    /// The timelines before `current`, newest first: one line each.
+    func earlier(than current: ConnectionTimeline?) -> [ConnectionTimeline] {
+        timelines.reversed().filter { $0.startedAt != current?.startedAt || $0.trigger != current?.trigger }
+    }
+
+    /// Nil when there is nothing before `current`.
+    func report(excluding current: ConnectionTimeline?, timeZone: TimeZone = .current) -> String? {
+        let earlier = earlier(than: current)
+        guard !earlier.isEmpty else { return nil }
+        return (["Conduit earlier connections, newest first:"] + earlier.map { $0.summaryLine(timeZone: timeZone) })
+            .joined(separator: "\n")
+    }
+
+    /// Every earlier timeline's steps, newest first, for Copy.
+    func steps(excluding current: ConnectionTimeline?) -> String? {
+        let earlier = earlier(than: current)
+        guard !earlier.isEmpty else { return nil }
+        return earlier.map(\.report).joined(separator: "\n\n")
+    }
+}
+
+/// Reads and writes the history's file. Writes go through one serial queue,
+/// off the main thread: a return to the app is what it measures.
+final class ConnectionTimelineHistoryStore: @unchecked Sendable {
+    static let shared = ConnectionTimelineHistoryStore(url: defaultURL)
+
+    private let url: URL?
+    private let queue = DispatchQueue(label: "com.milim.relay.connection-history", qos: .utility)
+
+    init(url: URL?) {
+        self.url = url
+    }
+
+    static var defaultURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("connection-history.json")
+    }
+
+    func load() -> ConnectionTimelineHistory {
+        guard let url, let data = try? Data(contentsOf: url),
+              let history = try? JSONDecoder().decode(ConnectionTimelineHistory.self, from: data) else {
+            return ConnectionTimelineHistory()
+        }
+        return history
+    }
+
+    func save(_ history: ConnectionTimelineHistory) {
+        guard let url else { return }
+        queue.async {
+            guard let data = try? JSONEncoder().encode(history) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Calls back once the writes asked for so far have landed: the hold
+    /// taken as Conduit leaves the screen ends on it.
+    func notifyWhenPendingWritesLand(_ completion: @escaping @MainActor () -> Void) {
+        queue.async {
+            DispatchQueue.main.async { completion() }
+        }
+    }
+
+    /// For tests: returns once the writes asked for so far have landed.
+    func waitForWrites() {
+        queue.sync {}
     }
 }

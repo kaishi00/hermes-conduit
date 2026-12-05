@@ -540,6 +540,12 @@ struct V2ChatsView: View {
     /// All grouped by profile: the sections showing every chat after
     /// "Show more", by name, until the app closes.
     @State private var profilesShowingAll = Set<String>()
+    /// Chat categories (issue 3658): the folded headings, by key, on this
+    /// device only.
+    @State private var collapsedCategories = Set(
+        (UserDefaults.standard.string(forKey: ChatCategories.foldedKey) ?? "")
+            .split(separator: "\n").map(String.init)
+    )
 
     init(appState: AppState) {
         self.appState = appState
@@ -571,12 +577,11 @@ struct V2ChatsView: View {
     private var sessionsBar: V2SessionsBarControls {
         V2SessionsBarControls.resolve(
             defaults: updates.defaults,
-            pulseAvailable: appState.showsPulseScreen,
-            allProfilesChatsOn: appState.isAllProfilesChatsOn
+            pulseAvailable: appState.showsPulseScreen
         )
     }
 
-    /// Hidden Projects and All profiles both keep the list on Sessions.
+    /// Hidden Projects keeps the list on Sessions.
     private var showingProjects: Bool { sessionsBar.presentation == .projects }
 
     /// All's rows carry their profile's picture, unless the list groups by
@@ -752,7 +757,7 @@ struct V2ChatsView: View {
         }
         .sheet(isPresented: $showNeedsYou) {
             NeedsYouSheet(store: appState.needsYou)
-                .presentationDetents([.medium, .large])
+                .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .environmentObject(appState)
         }
@@ -774,9 +779,9 @@ struct V2ChatsView: View {
         // then has no client, so Projects loads once it connects, and again
         // each time Projects is shown. The session catalog's own load keeps
         // the project list fresh behind Sessions.
-        .task(id: "\(appState.activeProfile)|\(appState.isConnected)|\(showingProjects)|\(shell.isTabActive)") {
+        .task(id: "\(appState.activeProfile)|\(appState.isConnected)|\(showingProjects)|\(shell.isTabActive)|\(projectsProfilesKey)") {
             guard appState.isConnected, showingProjects, shell.isTabActive else { return }
-            await appState.refreshProjects()
+            await refreshShownProjects()
         }
         // The list's first read once the connection is up (a sign-in lands
         // here before its catalog sync has published anything): when that
@@ -889,7 +894,6 @@ struct V2ChatsView: View {
                         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showingProjects)
                 }
                 .buttonStyle(PressableButtonStyle())
-                .disabled(appState.isAllProfilesChatsOn)
                 .accessibilityLabel(showingProjects ? AppLocalization.string("Show sessions") : AppLocalization.string("Browse projects", table: .chat))
                 .macTooltip(showingProjects ? AppLocalization.string("Show sessions") : AppLocalization.string("Browse projects", table: .chat))
             }
@@ -1697,7 +1701,11 @@ struct V2ChatsView: View {
         let byProfile = layout.liveSections && appState.allProfilesGroupsByProfile
         let profiles = byProfile ? profileGroups(sections) : []
         let dashboards = byProfile ? combinedDashboardGroups(sections) : []
-        let dateGroups = byProfile ? [] : ChatListSection.byDate(sections.recent)
+        // Chat categories (issue 3658): once a chat is filed, a heading
+        // per category under Pinned, and the rest by day under them.
+        let categorized: (headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) =
+            byProfile ? ([], sections.recent) : categoryGroups(sections.recent)
+        let dateGroups = byProfile ? [] : ChatListSection.byDate(categorized.unfiled)
         // Every row's id, section after section in the order the list
         // draws them (rows a collapsed section or a profile's "Show more"
         // hides included): a chat with a new message moving into Today,
@@ -1706,7 +1714,7 @@ struct V2ChatsView: View {
         let motionOrder = V2ChatsListItem.order(
             byProfile
                 ? profiles.map(\.items) + dashboards.map(\.items)
-                : [sections.pinned] + dateGroups.map(\.nodes),
+                : [sections.pinned] + categorized.headings.map(\.items) + dateGroups.map(\.nodes),
             expanded: expanded,
             scope: rowScope
         )
@@ -1795,6 +1803,10 @@ struct V2ChatsView: View {
                 }
 
                 if layout.liveSections {
+                    let shown = categorized.headings.compactMap(\.name)
+                    ForEach(categorized.headings) { heading in
+                        categorySection(heading, shown: shown, expanded: expanded)
+                    }
                     ForEach(dateGroups) { group in
                         collapsibleSection(group.section, nodes: group.nodes, expanded: expanded)
                     }
@@ -1864,6 +1876,13 @@ struct V2ChatsView: View {
             revealActiveSection()
         }
         .onChange(of: appState.pinnedSessionIDs) { _, _ in revealActiveNestAncestors() }
+        // A renamed category stays folded under its new name (AppState+ChatCategories).
+        .onChange(of: appState.chatCategories) { _, _ in
+            collapsedCategories = Set(
+                (UserDefaults.standard.string(forKey: ChatCategories.foldedKey) ?? "")
+                    .split(separator: "\n").map(String.init)
+            )
+        }
         .onChange(of: appState.voiceSessionTagsByKey) { _, _ in revealActiveNestAncestors() }
         .onChange(of: appState.voiceCallChatLinksRevision) { _, _ in revealActiveNestAncestors() }
         .onChange(of: appState.activeProfile) { _, _ in
@@ -2084,7 +2103,7 @@ struct V2ChatsView: View {
 
     /// "Show 12 more" under a profile's newest chats, "Show fewer" once
     /// they're all listed.
-    private func profileShowMoreRow(_ profile: String, hiddenCount: Int) -> some View {
+    private func profileShowMoreRow(_ profile: String, hiddenCount: Int, isCategory: Bool = false) -> some View {
         let showsAll = profilesShowingAll.contains(profile)
         return Button {
             Haptics.selection()
@@ -2109,9 +2128,159 @@ struct V2ChatsView: View {
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .moveDisabled(true)
-        .accessibilityHint(AppLocalization.string(showsAll
-            ? "Lists only this profile's newest chats."
-            : "Lists every chat of this profile."))
+        .accessibilityHint(isCategory
+            ? AppLocalization.string(showsAll
+                ? "Lists only this category's newest chats."
+                : "Lists every chat in this category.", table: .chat)
+            : AppLocalization.string(showsAll
+                ? "Lists only this profile's newest chats."
+                : "Lists every chat of this profile."))
+    }
+
+    // MARK: - Chat categories (issue 3658)
+
+    /// The recent roots under their categories' headings and the rest, in
+    /// list order. A search or a status filter is a lookup and lists every
+    /// match by day, as does a list with nothing filed.
+    private func categoryGroups(
+        _ recent: [SessionNesting.Node]
+    ) -> (headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) {
+        guard sectionsCollapsible, !appState.chatCategories.chats.isEmpty else { return ([], recent) }
+        return appState.chatCategories.sections(recent) { appState.chatCategory($0.session) }
+    }
+
+    private func isCategoryCollapsed(_ name: String) -> Bool {
+        sectionsCollapsible && collapsedCategories.contains(BotCategories.key(name))
+    }
+
+    private func toggleCategory(_ name: String, rows: Int, haptic: Bool = true) {
+        if haptic { Haptics.selection() }
+        var collapsed = collapsedCategories
+        let key = BotCategories.key(name)
+        if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
+        UserDefaults.standard.set(collapsed.sorted().joined(separator: "\n"), forKey: ChatCategories.foldedKey)
+        withSectionToggleAnimation(rows: rows) {
+            collapsedCategories = collapsed
+        }
+    }
+
+    /// One category's chats, newest first, its newest few until "Show
+    /// more", under a heading that folds and, held, renames, moves or
+    /// deletes it. Pinned chats stay in Pinned.
+    private func categorySection(
+        _ heading: BotCategorySection<SessionNesting.Node>,
+        shown: [String],
+        expanded: Set<String>
+    ) -> some View {
+        let name = heading.name ?? ""
+        let key = "category\u{1F}" + BotCategories.key(name)
+        let preview = AllProfilesChats.preview(
+            heading.items,
+            showsAll: false,
+            isPinned: { _ in false },
+            isOpen: holdsOpenChat,
+            activity: ChatListSection.latestActivity(in:)
+        )
+        let showsAll = profilesShowingAll.contains(key)
+        let items = V2ChatsListItem.items(showsAll ? heading.items : preview.shown, expanded: expanded, scope: rowScope)
+        return Section {
+            if !isCategoryCollapsed(name) {
+                listRows(items)
+                if preview.hidden > 0 {
+                    profileShowMoreRow(key, hiddenCount: preview.hidden, isCategory: true)
+                }
+            }
+        } header: {
+            categoryHeader(name, count: heading.items.count, rows: items.count, shown: shown)
+        }
+    }
+
+    private func categoryHeader(_ name: String, count: Int, rows: Int, shown: [String]) -> some View {
+        let collapsed = isCategoryCollapsed(name)
+        let index = shown.firstIndex { BotCategories.same($0, name) } ?? 0
+        return HStack(spacing: 4) {
+            Button {
+                toggleCategory(name, rows: rows)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder")
+                        .scaledFont(.caption.weight(.semibold))
+                        .conduitFixedGlyph()
+                    Text(verbatim: name)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .scaledFont(.caption2.weight(.bold))
+                        .conduitFixedGlyph()
+                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    Spacer(minLength: 6)
+                    if collapsed {
+                        Text(count, format: .number)
+                            .monospacedDigit()
+                    }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 4)
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: name))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityValue(collapsed
+                ? Text(AppLocalization.string("Collapsed")) + Text(verbatim: ", ") + Text(count, format: .number)
+                : Text(AppLocalization.string("Expanded")))
+            .accessibilityActions { categoryMenu(name, index: index, shown: shown) }
+
+            Menu {
+                categoryMenu(name, index: index, shown: shown)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .scaledFont(.footnote.weight(.semibold))
+                    .conduitFixedGlyph()
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 4)
+            .accessibilityLabel(Text(verbatim: name) + Text(verbatim: ", ") + Text(AppLocalization.string("More")))
+            .accessibilityIdentifier("chats.category.more.\(BotCategories.key(name))")
+        }
+        .scaledFont(.footnote.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .textCase(nil)
+        .listRowInsets(EdgeInsets())
+        .contextMenu { categoryMenu(name, index: index, shown: shown) }
+    }
+
+    @ViewBuilder
+    private func categoryMenu(_ name: String, index: Int, shown: [String]) -> some View {
+        Button {
+            appState.chatCategoryPrompt = .rename(name)
+        } label: {
+            Label(AppLocalization.string("Rename…"), systemImage: "pencil")
+        }
+        if index > 0 {
+            Button {
+                appState.moveChatCategory(name, by: -1, shown: shown)
+            } label: {
+                Label(AppLocalization.string("Move Earlier"), systemImage: "arrow.up")
+            }
+        }
+        if index < shown.count - 1 {
+            Button {
+                appState.moveChatCategory(name, by: 1, shown: shown)
+            } label: {
+                Label(AppLocalization.string("Move Later"), systemImage: "arrow.down")
+            }
+        }
+        Divider()
+        Button(role: .destructive) {
+            appState.chatCategoryPrompt = .delete(name)
+        } label: {
+            Label(AppLocalization.string("Delete Category"), systemImage: "trash")
+        }
     }
 
     private func profileSectionHeader(_ profile: String, count: Int, rows: Int) -> some View {
@@ -2244,10 +2413,20 @@ struct V2ChatsView: View {
             return
         }
         let sections = nestedSections(displayedSessions)
+        let categorized = categoryGroups(sections.recent)
+        if let heading = categorized.headings.first(where: { $0.items.contains(where: holdsOpenChat) }) {
+            pendingSectionReveal = nil
+            let name = heading.name ?? ""
+            if collapsedCategories.contains(BotCategories.key(name)) {
+                // A reveal isn't a tap on the header: it lands at once.
+                toggleCategory(name, rows: .max, haptic: false)
+            }
+            return
+        }
         guard let section = ChatListSection.section(
             of: active,
             pinned: sections.pinned,
-            recent: ChatListSection.byDate(sections.recent)
+            recent: ChatListSection.byDate(categorized.unfiled)
         ) else { return }
         pendingSectionReveal = nil
         if collapsedSections.contains(section) {
@@ -2577,8 +2756,9 @@ struct V2ChatsView: View {
 
     private var displayedProjects: [ProjectSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return appState.projects }
-        return appState.projects.filter { project in
+        let projects = shownProjects
+        guard !query.isEmpty else { return projects }
+        return projects.filter { project in
             project.title.matchesChatSearch(query)
                 || project.previewSessions.contains { $0.title.matchesChatSearch(query) }
         }
@@ -2591,7 +2771,7 @@ struct V2ChatsView: View {
             isPinned: appState.isSessionPinned,
             matches: sessionMatches
         ), session: { $0 })
-        let unreadProjects = appState.projectsWithUnread()
+        let unreadProjects = appState.projectsWithUnread(in: shownProjects)
         return List {
             if barStacked == false {
                 searchField
@@ -2603,7 +2783,7 @@ struct V2ChatsView: View {
             if !pinned.isEmpty {
                 Section {
                     if !isCollapsed(.pinned) {
-                        listRows(pinned.map(V2ChatsListItem.leaf), movesPinned: dragsPinned)
+                        listRows(pinned.map { V2ChatsListItem.leaf($0, scope: rowScope($0)) }, movesPinned: dragsPinned)
                     }
                 } header: {
                     pinnedHeader(pinned, rows: pinned.count)
@@ -2612,19 +2792,22 @@ struct V2ChatsView: View {
 
             // Before the gateway connects the list hasn't loaded yet, which
             // isn't "no projects".
-            if (appState.projectsLoading || !appState.isConnected) && displayedProjects.isEmpty && !isSearching {
+            // Under All, until every listed profile's read settles.
+            let loading = appState.isAllProfilesChatsOn ? appState.allProfilesProjectsLoading : appState.projectsLoading
+            let loadFailed = appState.isAllProfilesChatsOn ? appState.allProfilesProjectsLoadFailed : appState.projectsLoadFailed
+            if (loading || !appState.isConnected) && displayedProjects.isEmpty && !isSearching {
                 ProgressView(AppLocalization.string("Loading projects…"))
                     .frame(maxWidth: .infinity, minHeight: 140)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-            } else if displayedProjects.isEmpty && !isSearching && appState.projectsLoadFailed {
+            } else if displayedProjects.isEmpty && !isSearching && loadFailed {
                 ContentUnavailableView {
                     Label(AppLocalization.string("Couldn’t Load Projects", table: .chat), systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(AppLocalization.string("Hermes didn’t answer. Pull down or try again.", table: .chat))
                 } actions: {
                     Button(AppLocalization.string("Try Again")) {
-                        Task { await appState.refreshProjects() }
+                        Task { await refreshShownProjects() }
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -2650,8 +2833,8 @@ struct V2ChatsView: View {
                 .listRowSeparator(.hidden)
             } else if !displayedProjects.isEmpty {
                 Section {
-                    ForEach(displayedProjects) { project in
-                        projectRow(project, isUnread: unreadProjects.contains(project.id))
+                    ForEach(displayedProjects, id: \.listID) { project in
+                        projectRow(project, isUnread: unreadProjects.contains(project.listID))
                     }
                 } header: {
                     projectsHeader
@@ -2663,12 +2846,33 @@ struct V2ChatsView: View {
         // Scrolling the list puts the keyboard away; the search stays.
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
-        // Pinned chats glide when their order changes, as in Chats.
-        .reorderMotion(pinned.map(\.id), reduceMotion: reduceMotion, holds: listMoving || isSearching)
+        // Pinned chats glide when their order changes, as in Chats, under
+        // the ids their rows draw with (profile-scoped under All, issue 3894).
+        .reorderMotion(pinned.map { V2ChatsListItem.leaf($0, scope: rowScope($0)).id },
+                       reduceMotion: reduceMotion, holds: listMoving || isSearching)
         .v2HoldsUpdatesWhileScrolling(updates)
         .modifier(V2SectionListRecovery(moving: $listMoving, generation: $listGeneration))
         .id(listGeneration)
         .refreshable {
+            await refreshShownProjects()
+        }
+    }
+
+    /// Under All, Projects lists every profile All lists (desktop issue
+    /// 1165); otherwise the profile in use's.
+    private var shownProjects: [ProjectSummary] {
+        appState.isAllProfilesChatsOn ? appState.allProfilesProjectListing : appState.projects
+    }
+
+    /// What Projects lists from: the profiles All lists, while All is on.
+    private var projectsProfilesKey: String {
+        appState.isAllProfilesChatsOn ? appState.allProfilesIncluded.joined(separator: "\u{1F}") : ""
+    }
+
+    private func refreshShownProjects() async {
+        if appState.isAllProfilesChatsOn {
+            await appState.refreshAllProfilesProjects()
+        } else {
             await appState.refreshProjects()
         }
     }
@@ -2698,7 +2902,8 @@ struct V2ChatsView: View {
 
     private func projectRow(_ project: ProjectSummary, isUnread: Bool) -> some View {
         NavigationLink(value: V2Route.project(project)) {
-            V2ProjectRow(project: project, runningCount: runningCount(project), isUnread: isUnread)
+            V2ProjectRow(project: project, runningCount: runningCount(project), isUnread: isUnread,
+                         profiles: appState.isAllProfilesChatsOn ? project.listedProfiles : nil)
         }
         .accessibilityHint(appState.isProjectEditable(project)
             ? AppLocalization.string("Opens the conversations in this project. Swipe or touch and hold to rename or delete it.", table: .chat)
@@ -2781,8 +2986,10 @@ struct V2ChatsListItem: Identifiable, Equatable {
     let kind: Kind
 
     /// A row with nothing nested under it (the pinned chats over Projects).
-    static func leaf(_ session: SessionSummary) -> V2ChatsListItem {
-        V2ChatsListItem(id: session.id, kind: .session(SessionNesting.Node(session: session, children: [])))
+    /// `scope` leads its id, as `items` does, since under All two profiles
+    /// can each hold a chat with the same id.
+    static func leaf(_ session: SessionSummary, scope: String = "") -> V2ChatsListItem {
+        V2ChatsListItem(id: scope + session.id, kind: .session(SessionNesting.Node(session: session, children: [])))
     }
 
     /// The rows of `nodes` in list order: each node, its "3 jobs" line
@@ -3309,7 +3516,7 @@ private struct V2SessionTrailingSwipes: View {
     let onChanged: () -> Void
 
     var body: some View {
-        let busy = appState.isSessionMutationInFlight(session)
+        let busy = appState.isSessionMutationInFlight
         Button {
             Task {
                 let archived = await appState.archiveSession(session)
@@ -3345,6 +3552,8 @@ struct V2ProjectRow: View {
     let project: ProjectSummary
     let runningCount: Int
     var isUnread = false
+    /// Under All, the profiles that have the project, on a line of their own.
+    var profiles: [String]? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -3378,6 +3587,9 @@ struct V2ProjectRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                if let profiles, !profiles.isEmpty {
+                    V2ProjectProfilesLine(profiles: profiles)
+                }
                 if runningCount > 0 {
                     HStack(spacing: 5) {
                         V2StatusGlyph(status: .running)
@@ -3406,6 +3618,36 @@ struct V2ProjectRow: View {
         ]
         .compactMap { $0 }
         .joined(separator: ", ")
+    }
+}
+
+/// Under All, the profiles a Projects row lists, below its name (desktop
+/// issue 1165): one profile's picture and name, or several pictures and
+/// their names.
+struct V2ProjectProfilesLine: View {
+    @EnvironmentObject private var appState: AppState
+    @ScaledMetric(relativeTo: .footnote) private var avatarSize: CGFloat = 16
+    let profiles: [String]
+
+    var body: some View {
+        let names = profiles.map { appState.profileDisplayName($0) }
+        HStack(spacing: 5) {
+            HStack(spacing: -4) {
+                ForEach(Array(profiles.prefix(3).enumerated()), id: \.offset) { index, profile in
+                    ProfileAvatarView(
+                        profile: profile,
+                        displayName: names[index],
+                        url: appState.profileAvatarURL(for: profile),
+                        size: avatarSize
+                    )
+                }
+            }
+            .accessibilityHidden(true)
+            Text(verbatim: ListFormatter.localizedString(byJoining: names))
+                .scaledFont(.footnote)
+                .foregroundStyle(Color.primary.opacity(0.58))
+                .lineLimit(1)
+        }
     }
 }
 

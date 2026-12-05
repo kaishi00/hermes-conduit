@@ -26,8 +26,9 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A freeze saves what the chat did just before (#1533).
         MainThreadHangWatchdog.shared.start()
         UNUserNotificationCenter.current().delegate = self
-        // A "Hermes wants to talk" notification's Talk button (#449), and a
-        // Pulse push's Quiet for today.
+        // A "Hermes wants to talk" notification's Talk button (#449), a
+        // Pulse push's Quiet for today, and an approval's Approve, Reject
+        // and Review (issue 3548).
         NotificationCategories.register()
         // Bots Home's tip (BotsHomeGesturesTip), hidden in UI tests and
         // the App Store screenshots.
@@ -190,6 +191,39 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             }
             return
         }
+        // Approve or Reject on an approval push (issue 3548): answered in the
+        // background, on the dashboard the push came from. One that didn't
+        // go says why, and that notification's tap opens the approval.
+        if ApprovalNotifications.isAnswerAction(response.actionIdentifier) {
+            let userInfo = request.content.userInfo
+            let approve = response.actionIdentifier == ApprovalNotifications.approveActionIdentifier
+            Task { @MainActor in
+                let target = PushNotificationService.shared.approvalAnswerTarget(userInfo, approve: approve)
+                var outcome = ApprovalAnswerOutcome.unavailable
+                if let target {
+                    // The connection's wait and the host's wait for Hermes
+                    // fit the time iOS gives a tap, with room left to post.
+                    outcome = await AppStateRuntimeRegistry.shared.appState.answerApprovalFromNotification(
+                        target, approve: approve, wait: .seconds(6), timeoutMilliseconds: 14_000)
+                }
+                if let notSent = ApprovalNotifications.notSentRequest(outcome, approve: approve,
+                                                                      sessionID: target?.sessionID, push: userInfo) {
+                    try? await UNUserNotificationCenter.current().add(notSent)
+                }
+                completionHandler()
+            }
+            return
+        }
+        if request.identifier.hasPrefix(ApprovalNotifications.notSentIdentifierPrefix),
+           !(request.trigger is UNPushNotificationTrigger) {
+            let push = ApprovalNotifications.notSentPush(request.content.userInfo)
+            Task { @MainActor in
+                // Opens the approval as a tap on its push would.
+                if let push { PushNotificationService.shared.receiveNotificationPayload(push) }
+                completionHandler()
+            }
+            return
+        }
         if request.identifier == PulseNotifications.retryIdentifier, !(request.trigger is UNPushNotificationTrigger) {
             let target = PulseNotifications.retryTarget(request.content.userInfo)
             Task { @MainActor in
@@ -236,7 +270,10 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                 // A calendar change Hermes asked for: its card shows once fetched.
                 await AppStateRuntimeRegistry.shared.appState.handlePhoneChangesPush(request.content.userInfo)
             } else if request.trigger is UNPushNotificationTrigger {
-                PushNotificationService.shared.receiveNotificationPayload(request.content.userInfo)
+                // Reply's words (issue 3607) ride the route that opens the chat.
+                let reply = response.actionIdentifier == ChatReplyNotifications.replyActionIdentifier
+                    ? ChatReplyNotifications.replyText((response as? UNTextInputNotificationResponse)?.userText) : nil
+                PushNotificationService.shared.receiveNotificationPayload(request.content.userInfo, reply: reply)
             } else {
                 // Conduit posts only "Hermes wants to talk" and missed calls
                 // itself (#449). A missed call's Open Chat opens its chat
@@ -288,8 +325,10 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             completionHandler([.banner, .list, .sound])
             return
         }
-        // Quiet for today that couldn't be done in the background says so wherever the user is.
-        if notification.request.identifier == PulseNotifications.retryIdentifier,
+        // Quiet for today, or an approval's answer, that couldn't be done in
+        // the background says so wherever the user is.
+        if notification.request.identifier == PulseNotifications.retryIdentifier
+            || notification.request.identifier.hasPrefix(ApprovalNotifications.notSentIdentifierPrefix),
            !(notification.request.trigger is UNPushNotificationTrigger) {
             completionHandler([.banner, .list])
             return
@@ -393,6 +432,7 @@ struct ConduitApp: App {
     private func chatWindowContent(_ key: String?) -> some View {
         V2ChatWindow(key: key)
             .environmentObject(appState)
+            .environment(\.conduitBackgroundOwner, ConduitBackgroundOwner(dashboard: appState.activeDashboardID, profile: appState.activeProfile))
             .environment(\.locale, appLanguage.resolvedLocale)
             .preferredColorScheme(appState.themePreference.colorScheme)
             .tint(.conduitAccent)
@@ -426,6 +466,9 @@ struct ConduitApp: App {
             // The accent colours resolve the choice from this trait, so a
             // new pick redraws in place: no view is rebuilt.
             .environment(\.conduitAccent, accentChoice)
+            // Every backdrop shows the profile in use's window background
+            // unless its screen names another bot (desktop#1265).
+            .environment(\.conduitBackgroundOwner, ConduitBackgroundOwner(dashboard: appState.activeDashboardID, profile: appState.activeProfile))
             .background(WindowAccentTint(choice: accentChoice))
             // Notes touches app-wide so the backdrop can rest when idle.
             .background(InteractionIdleTouchProbe())
@@ -471,6 +514,7 @@ struct ConduitApp: App {
 #if DEBUG
             .modifier(WidgetLaunchUITestFixture.modifier(appState: appState))
             .modifier(ScreenshotCallFixtureModifier(appState: appState))
+            .modifier(VoiceMessageUITestFixtureModifier())
 #endif
             // A Hermes call in the Phone app's Recents, tapped: the bot's
             // voice starts (issue 3421).
@@ -551,6 +595,13 @@ struct ConduitApp: App {
             // and Spotlight and Siri the chats, as the app last saw them (a
             // snapshot write only refreshes them when it changed something).
             .task { ConduitChatSpotlight.refresh(from: WidgetSnapshotStore.production) }
+            // A Reply a newer tap replaced, its route running or not
+            // (offline, between retries): its words wait in its chat's draft.
+            .onChange(of: notifications.replacedReplies, initial: true) {
+                for target in notifications.takeReplacedReplies() {
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
+                }
+            }
             .task(id: notificationRouteKey) {
                 guard let target = notifications.pendingTarget else { return }
                 if notifications.pendingRouteAwaitsCall {
@@ -583,6 +634,7 @@ struct ConduitApp: App {
                     // another chat): its retry stands down rather than take
                     // the screen back, saying nothing (issue 3587).
                     appState.discardNotificationRouteFailure(for: target)
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     notifications.clearPendingTarget(target)
                     return
                 }
@@ -594,6 +646,7 @@ struct ConduitApp: App {
                     if target.call != nil {
                         HermesNativeCalls.shared.routedAnswerFailed(target)
                     }
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     return
                 }
                 let outcome = await appState.openNotificationTargetOutcome(target)
@@ -610,6 +663,11 @@ struct ConduitApp: App {
                     // this task.
                     if let call = target.call, notifications.pendingTarget == target, !appState.answerHermesCall(call) {
                         HermesNativeCalls.shared.routedAnswerFailed(target)
+                    }
+                    // A Reply's words go in the chat it opened, as if typed
+                    // and sent there (issue 3607).
+                    if let reply = target.reply, notifications.pendingTarget == target {
+                        appState.sendNotificationReply(reply, for: target)
                     }
                     notifications.clearPendingTarget(target)
                 case .retry, .unverified:
@@ -630,10 +688,15 @@ struct ConduitApp: App {
                         if target.call != nil {
                             HermesNativeCalls.shared.routedAnswerFailed(target)
                         }
+                        // A Reply whose chat never opened keeps its words in that chat's draft.
+                        if let reply = target.reply {
+                            appState.keepNotificationReply(reply, for: target)
+                        }
                     }
                 case .failed:
                     // The open already said why it can't; another try would
                     // only say it again.
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     notifications.clearPendingTarget(target)
                     if target.call != nil {
                         HermesNativeCalls.shared.routedAnswerFailed(target)
@@ -646,6 +709,7 @@ struct ConduitApp: App {
                     // The user went somewhere while it opened: the screen is
                     // theirs, so it isn't tried again (issue 3587).
                     appState.discardNotificationRouteFailure(for: target)
+                    if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                     notifications.clearPendingTarget(target)
                 }
             }

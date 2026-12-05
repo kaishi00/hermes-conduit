@@ -8,7 +8,8 @@
 //
 //  The chats are the launcher widget's: the snapshot the app writes for
 //  the widget and the Share extension (pinned and recent chats and the Bot
-//  Chats of each workspace the app has shown, up to 20 a workspace). Only
+//  Chats of each workspace the app has shown: up to 20 a workspace, plus
+//  up to 40 Bot Chats past those for the Bots widget). Only
 //  their titles and where they live are indexed, on the phone; no message
 //  is. Opening one goes through the widget's own launch, so a chat on
 //  another dashboard or profile switches there first, as a widget tap does.

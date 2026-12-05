@@ -17,6 +17,29 @@ import WebKit
 extension AppState {
     // MARK: - GPT-Live
 
+    /// Retains the exact clarify activity for a GPT-Live call's bound chat.
+    /// The call may be minimised or the user may navigate away before the
+    /// model emits its answer delegation, so a later answer cannot look up a
+    /// current visible card or send chat text as a substitute.
+    func noteGPTLiveClarifyActivity(_ activity: ClarifyActivity, sessionID: String) {
+        captureGPTLiveClarifyActivity(activity, sessionID: sessionID, starting: false)
+    }
+
+    func captureGPTLiveClarifyActivity(_ activity: ClarifyActivity, sessionID: String, starting: Bool) {
+        let profile = voiceBackgroundJobSupervisor.liveThread?.profile ?? callProfileOffScreen ?? voiceCallProfile
+        guard (starting || isGPTLiveActive),
+              openChatWaitingApprovals.isEmpty, openChatWaitingQuestions.count == 1,
+              !activity.requestId.hasPrefix(PendingDecisionPayload.relayRequestPrefix) else { return }
+        let ownsSession = voiceBackgroundJobSupervisor.liveThread?.owns(sessionID: sessionID) == true
+            || liveHermesCall?.sessionIDs.contains(sessionID) == true
+        guard ownsSession else { return }
+        voiceBackgroundJobSupervisor.noteCallChatQuestion(
+            activity,
+            sessionID: sessionID,
+            profile: profile
+        )
+    }
+
     func setGPTLiveEnabled(_ enabled: Bool) {
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         guard preferences.gptLiveEnabled != enabled || (enabled && (preferences.qwenLiveEnabled || preferences.geminiLiveEnabled || preferences.grokLiveEnabled || preferences.localLiveEnabled)) else { return }
@@ -237,6 +260,9 @@ extension AppState {
                 + (gptLiveWebLookUps ? GPTLiveConversationController.webLookUpRule : "")
                 + LiveVoiceStyle.askFirstInstructions(on: voiceBackgroundJobSupervisor.asksBeforeSending)
                 + liveCallStyle.instructions
+                + (voiceBackgroundJobSupervisor.liveThread != nil
+                    ? "\n[When Conduit says it will handle a question in the chat this call is attached to, do not delegate its answer as a chat message or say it was sent before Conduit confirms. If Conduit reports no clear choice, ask again.]"
+                    : "")
         )
     }
 
@@ -289,11 +315,8 @@ extension AppState {
         handBackEndedCallJobsNow()
         // A call started from CarPlay's chat list is attached to that chat,
         // as one started from a chat on the phone is.
-        if let thread {
-            voiceBackgroundJobSupervisor.attachLiveThread(thread)
-        } else {
-            voiceBackgroundJobSupervisor.detachLiveThread()
-        }
+        // With no chat, a long chat's call takes its home here (notifier issue 1247).
+        voiceBackgroundJobSupervisor.attachLiveThread(thread)
         beginVoiceCallRecording(engine: .gptLive)
         await gptLiveController.start()
     }
@@ -335,6 +358,7 @@ extension AppState {
     /// Personal text (the host's memory and persona) isn't kept around
     /// between conversations, nor once nothing presents one.
     private func dropGPTLiveHostContext() {
+        invalidateGPTLiveMemorySetup()
         gptLiveMemoryContext = nil
         gptLiveWebLookUps = false
         gptLivePersonality = nil

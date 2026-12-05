@@ -37,8 +37,8 @@ network.
 
 ## Step 1: tell Hermes where the server is
 
-In Conduit, open **Settings > Voice**. Under **Private voice**, tap **Your
-speech server** and enter its address, for example
+In Conduit, open **Settings > Voice** and, under **Classic**, tap **Listens
+with**. Pick **Your speech server** and enter its address, for example
 `ws://192.168.1.20:8765/v1/realtime` (a bare host gets `/v1/realtime`
 added). Tap **Test connection**. The host dials the server and reports what
 it found.
@@ -105,7 +105,7 @@ and names the switch.
 
 ## Step 2: let the server speak the replies too (Classic)
 
-Under **Private voice**, tap **Your speech server speaks too**. Conduit then
+Under **Classic**, tap **Speaks with** and pick **Your speech server**. Conduit then
 shows a **Model address** and a **Key**. The server speaks Hermes' replies
 in its own voice by asking that address for the words.
 

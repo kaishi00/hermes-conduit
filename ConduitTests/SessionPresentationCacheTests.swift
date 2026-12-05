@@ -1206,6 +1206,191 @@ final class SessionPresentationCacheTests: XCTestCase {
         XCTAssertEqual(merged.last?.tool?.status, .running)
     }
 
+    /// A provider that numbers its calls per turn gives the running turn's
+    /// call an earlier turn's id: the earlier turn's completion doesn't
+    /// resolve the running card (issue 3765). One from before the cache's
+    /// last prompt still does.
+    func testMergeKeepsTheRunningTurnsToolWhenAnEarlierTurnUsedItsID() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids"
+        let sessionID = "per-turn-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        let earlier = ChatMessage(
+            id: "tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let reply = ChatMessage(id: "a1", role: .assistant, content: "Found it.", timestamp: "3")
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        let running = ChatMessage(
+            id: "tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "web_search", input: "second", output: nil, status: .running)
+        )
+        cache.save([first, earlier, reply, second, running], profile: profile, sessionIDs: [sessionID])
+
+        let merged = cache.merge(
+            [first, earlier, reply, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertEqual(merged.map(\.id), ["u1", "tool-1", "a1", "u2", "tool-2"])
+        XCTAssertEqual(merged.last?.tool?.status, .running)
+    }
+
+    /// The earlier turn's row is gone from the cache (past its window), so
+    /// nothing matches the gateway's completion by row id: it still mustn't
+    /// take the running turn's side record by their shared tool id (issue 3913).
+    func testAnEarlierTurnsCompletionNeverTakesTheRunningSideRecordByToolID() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-evicted"
+        let sessionID = "per-turn-evicted-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        cache.save([second], profile: profile, sessionIDs: [sessionID])
+        let running = ChatMessage(
+            id: "tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "web_search", input: "second", output: nil, status: .running)
+        )
+        cache.recordPendingToolStart(running, profile: profile, sessionIDs: [sessionID])
+
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        let earlier = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let reply = ChatMessage(id: "a1", role: .assistant, content: "Found it.", timestamp: "3")
+        let merged = cache.merge(
+            [first, earlier, reply, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertEqual(merged.map(\.id), ["u1", "gateway-tool-1", "a1", "u2", "tool-2"])
+        XCTAssertEqual(merged.last?.tool?.status, .running)
+        XCTAssertEqual(merged[1].tool?.input, "first")
+    }
+
+    /// The same, once a save folded the side record into the cached session.
+    func testAnEarlierTurnsCompletionNeverTakesASavedRunningCardByToolID() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-folded"
+        let sessionID = "per-turn-folded-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        cache.save([second], profile: profile, sessionIDs: [sessionID])
+        let running = ChatMessage(
+            id: "tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "web_search", input: "second", output: nil, status: .running)
+        )
+        cache.recordPendingToolStart(running, profile: profile, sessionIDs: [sessionID])
+        cache.save([second], profile: profile, sessionIDs: [sessionID])
+
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        let earlier = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let reply = ChatMessage(id: "a1", role: .assistant, content: "Found it.", timestamp: "3")
+        let merged = cache.merge(
+            [first, earlier, reply, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertEqual(merged.map(\.id), ["u1", "gateway-tool-1", "a1", "u2", "tool-2"])
+        XCTAssertEqual(merged.last?.tool?.status, .running)
+    }
+
+    /// A call recorded in the cached turn that Hermes finished, with a new
+    /// turn started, while Conduit was away still takes its side record.
+    func testACompletionFromTheSideRecordsOwnTurnTakesItAfterTheGatewayMovedOn() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-away"
+        let sessionID = "per-turn-away-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        cache.save([first], profile: profile, sessionIDs: [sessionID])
+        let running = ChatMessage(
+            id: "tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: nil, status: .running)
+        )
+        cache.recordPendingToolStart(running, profile: profile, sessionIDs: [sessionID])
+
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertFalse(merged.contains { $0.tool?.status == .running })
+    }
+
+    func testMergeStillDropsARunningCardFromBeforeTheLastPromptThatHistoryCompleted() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-stale"
+        let sessionID = "per-turn-stale-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        let staleRunning = ChatMessage(
+            id: "cached-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: nil, status: .running)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        cache.save([first, staleRunning, second], profile: profile, sessionIDs: [sessionID])
+
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertFalse(merged.contains { $0.tool?.status == .running })
+    }
+
+    /// The gateway moved on past the cache's last turn: that turn's
+    /// completion, now before the gateway's latest prompt, still resolves
+    /// the cache's running card from that turn.
+    func testMergeDropsTheCachedTurnsRunningCardOnceTheGatewayMovedOn() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-moved-on"
+        let sessionID = "per-turn-moved-on-" + UUID().uuidString
+        let first = ChatMessage(id: "u1", role: .user, content: "Read it", timestamp: "1")
+        let running = ChatMessage(
+            id: "cached-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: nil, name: "read_file", input: "a.txt", output: nil, status: .running)
+        )
+        cache.save([first, running], profile: profile, sessionIDs: [sessionID])
+
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: "call_1", name: "read_file", input: "a.txt", output: "text", status: .complete)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "Now the next one", timestamp: "3")
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertFalse(merged.contains { $0.tool?.status == .running })
+    }
+
     func testMergeKeepsPendingOnlyCacheWhenGatewayHasHistoricalSameNameCompletion() throws {
         let (cache, _, _, _) = try makeIsolatedCache()
         let profile = "pending-tool-only"
@@ -2528,6 +2713,57 @@ final class SessionPresentationCacheTests: XCTestCase {
             snapshot: SessionRuntimeSnapshot(object: [:])
         ))
         XCTAssertTrue(appState.messages.contains { $0.clarify?.requestId == "req-kept" })
+    }
+
+    /// The session authority's resume carries no `pending_approval`: an
+    /// approval asked while Conduit was in the background is listed in its
+    /// `prompts`, and shows as the chat lands, by its prompt id, once
+    /// (Eric 2026-12-03: Furina's calendar approval showed only after the
+    /// next message).
+    func testApplyChatResumeDrawsTheAuthoritysOpenApprovals() {
+        let suiteName = "conduit.tests.session-presentation-prompt-approval-\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create isolated UserDefaults suite")
+            return
+        }
+        let cache = SessionPresentationCache(defaults: defaults)
+        let sessionId = "test-apply-resume-prompt-approval-\(UUID().uuidString)"
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: { cache.clear() },
+            sessionPresentationCache: cache
+        )
+        defer {
+            cache.clear()
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+        let resume = SessionResumeResult(
+            sessionId: sessionId,
+            messages: [ChatMessage(id: "a1", role: .assistant, content: "Want me to add it?", timestamp: "2024-01-01")],
+            snapshot: SessionRuntimeSnapshot(object: [
+                "running": .bool(true),
+                "prompts": .array([
+                    .object([
+                        "kind": .string("approval"), "prompt_id": .string("appr-1"), "execution_generation": .number(4),
+                        "command": .string("gws calendar events insert"), "description": .string("Add a calendar event"),
+                        "choices": .array([.string("once"), .string("deny")])
+                    ]),
+                    .object(["kind": .string("clarify"), "prompt_id": .string("q-1"), "question": .string("Which?"),
+                             "choices": .array([.string("A")])])
+                ])
+            ])
+        )
+        XCTAssertEqual(resume.snapshot.promptApprovalPayloads.count, 1, "only the approval prompts")
+
+        XCTAssertTrue(appState.applyChatResume(resume))
+        let approvals = appState.messages.compactMap(\.approval)
+        XCTAssertEqual(approvals.map(\.requestId), ["appr-1"])
+        XCTAssertEqual(approvals.first?.command, "gws calendar events insert")
+        XCTAssertEqual(approvals.first?.status, .pending)
+
+        XCTAssertTrue(appState.applyChatResume(resume))
+        XCTAssertEqual(appState.messages.compactMap(\.approval).count, 1, "a second resume draws it once")
     }
 
     func testApplyChatResumeRestoresPendingApprovalWhenRunningIsNil() {

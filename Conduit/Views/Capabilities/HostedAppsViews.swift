@@ -2,7 +2,7 @@
 //  HostedAppsViews.swift
 //  Conduit
 //
-//  Settings > Capabilities > Connectors > Apps: the apps Hermes reaches
+//  Settings > Skills & tools > Connectors > Apps: the apps Hermes reaches
 //  through Nous Portal's hosted connectors, as Hermes Desktop's Connectors
 //  page draws them, each with its own logo. Your apps sit at the top of
 //  the Connectors tab; Browse Apps lists the whole catalog by category; an
@@ -743,7 +743,7 @@ private struct HostedAccountNameSheet: View {
         .onAppear { name = account?.alias ?? "" }
         .disabled(working)
         .interactiveDismissDisabled(working)
-        .presentationDetents([.medium, .large])
+        .foldAwareDetents([.medium, .large])
     }
 
     private func submit() {

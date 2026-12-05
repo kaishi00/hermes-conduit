@@ -158,6 +158,69 @@ extension CarPlayTransportRecoveryTests {
         }
     }
 
+    /// The timeline a new one replaces is kept for Diagnostics & logs, with
+    /// the errors the app showed while it recorded and which open failed,
+    /// by where it said so, never by its text.
+    func testTheTimelineBeforeIsKeptWithTheErrorsItShowed() {
+        let appState = makeBackoffAppState(BackoffRecorder())
+        appState.beginConnectionTimeline("back in the app after 90.00 s away")
+        appState.showChatOpenFailure("Could not open Furina's Bot Chat.")
+        appState.errorMessage = "Could not open Furina's Bot Chat."
+        let labels = appState.connectionTimeline?.events.map(\.label) ?? []
+        XCTAssertEqual(labels.count, 2, "The same text again is not another error")
+        XCTAssertTrue(labels.first?.hasPrefix("Chat open failed (ReconnectBackoffTests.swift:") == true)
+        XCTAssertEqual(labels.last, ConnectionTimeline.errorShownLabel)
+        XCTAssertFalse(labels.joined().contains("Furina"))
+
+        appState.beginConnectionTimeline("reconnect")
+        XCTAssertEqual(appState.connectionHistory.timelines.map(\.trigger), ["back in the app after 90.00 s away"])
+        XCTAssertEqual(appState.connectionHistory.timelines.first?.errorsShown, 1)
+        XCTAssertNotNil(appState.connectionHistory.report(excluding: appState.connectionTimeline))
+    }
+
+    /// A slow request lands in the timeline by its method name while the
+    /// timeline records, and not after its window or when it was quick.
+    func testASlowRequestIsListedWhileTheTimelineRecords() {
+        let appState = makeBackoffAppState(BackoffRecorder())
+        appState.beginConnectionTimeline("reconnect")
+        appState.noteRequestInTimeline("session.context_breakdown", sentAt: Date().addingTimeInterval(-1.4), error: nil)
+        appState.noteRequestInTimeline("commands.catalog", sentAt: Date().addingTimeInterval(-0.05), error: nil)
+        appState.noteRequestInTimeline("commands.catalog", sentAt: Date().addingTimeInterval(-0.05), error: HermesError.timeout("commands.catalog"))
+        let labels = appState.connectionTimeline?.events.map(\.label) ?? []
+        XCTAssertEqual(labels.count, 2)
+        XCTAssertTrue(labels.first?.hasPrefix("Request session.context_breakdown (1.") == true, "\(labels)")
+        XCTAssertTrue(labels.last?.hasPrefix("Request commands.catalog failed after ") == true, "\(labels)")
+
+        appState.connectionTimeline = ConnectionTimeline(
+            trigger: "cold launch",
+            startedAt: Date().addingTimeInterval(-ConnectionTimeline.recordingWindow - 60)
+        )
+        appState.noteRequestInTimeline("session.context_breakdown", sentAt: Date().addingTimeInterval(-2), error: nil)
+        XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
+        XCTAssertEqual(appState.connectionTimeline?.stepsAfterWindow, false, "A request after the window isn't counted as a step")
+    }
+
+    /// A drop minutes into use starts the timeline the reconnect continues,
+    /// so Last connection shows why the socket went, and counts in the
+    /// drops since launch. The socket's own report after a send already
+    /// reported the drop adds nothing new.
+    func testADropMinutesInStartsTheTimelineAndCountsOnce() {
+        let recorder = BackoffRecorder()
+        let appState = makeBackoffAppState(recorder)
+        appState.connectionTimeline = ConnectionTimeline(trigger: "cold launch", startedAt: Date().addingTimeInterval(-600))
+        appState.isConnected = true
+        appState.connectedAt = Date().addingTimeInterval(-300)
+        appState.handleDisconnectForTesting()
+
+        XCTAssertEqual(appState.connectionTimeline?.trigger, "connection dropped")
+        XCTAssertEqual(appState.connectionTimeline?.events.first?.label, "Socket closed after 5m 0s open")
+        XCTAssertEqual(appState.connectionDrops.total, 1)
+        XCTAssertEqual(appState.connectionDrops.drops.first?.connectedFor ?? 0, 300, accuracy: 1)
+
+        appState.handleDisconnectForTesting()
+        XCTAssertEqual(appState.connectionDrops.total, 1, "A second report of the same drop isn't another drop")
+    }
+
     func testAPathChangeSkipsTheRestOfALongBackoff() async {
         let recorder = BackoffRecorder()
         let appState = makeBackoffAppState(recorder)

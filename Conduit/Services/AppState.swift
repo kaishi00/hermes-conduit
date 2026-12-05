@@ -26,6 +26,63 @@ let lifecycleLog = Logger(subsystem: "com.milim.relay", category: "TurnLifecycle
 /// never prompt text, credentials, or speech content.
 let speechOwnershipLog = Logger(subsystem: "com.milim.relay", category: "SpeechOwnership")
 
+/// A voice lookup keeps the call's actual dashboard, consent owner and bot
+/// speaker. Moving the UI to another profile/dashboard does not move a call.
+/// Each request pins the current authenticated bridge for this dashboard.
+@MainActor
+final class GPTLiveAutomaticMemoryBinding {
+    let dashboardID: UUID?
+    let profile: String
+    let speakerProfile: String
+    private let setupID: UUID
+    private let speakerStart: UUID
+    private let baseURL: String
+    private let bridgeDashboardID: UUID?
+    private weak var setupBridge: DashboardTicketBridge?
+    let client: GeminiLiveTokenClient
+
+    init?(_ state: AppState) {
+        guard let bridge = state.callBridge else { return nil }
+        self.dashboardID = state.voiceCallDashboardID
+        self.profile = state.voiceCallProfile
+        let speaker = state.voiceCallSpeakerProfile
+        self.speakerProfile = speaker
+        self.setupID = state.gptLiveMemorySetup
+        self.speakerStart = state.liveCallSpeakerStart
+        self.baseURL = bridge.baseURL
+        self.bridgeDashboardID = bridge.dashboardID
+        self.setupBridge = bridge
+        self.client = GeminiLiveTokenClient(bridge: bridge, profile: { speaker })
+    }
+
+    private func matchesScope(_ state: AppState) -> Bool {
+        state.callIsConnected
+            && state.voiceCallDashboardID == dashboardID
+            && state.voiceCallProfile == profile
+            && state.voiceCallSpeakerProfile == speakerProfile
+            && state.liveCallSpeakerStart == speakerStart
+            && state.gptLiveMemorySetup == setupID
+    }
+
+    func matchesCall(_ state: AppState) -> Bool {
+        guard let setupBridge else { return false }
+        return matchesScope(state) && state.callBridge === setupBridge
+    }
+
+    func recallBridge(_ state: AppState) -> DashboardTicketBridge? {
+        guard matchesScope(state), let bridge = state.callBridge,
+              bridge.baseURL == baseURL, bridge.dashboardID == bridgeDashboardID,
+              state.callVoicePreferences.gptLiveMemory == true,
+              state.gptLiveMemoryContext?.canRecall == true,
+              LiveVoiceProviderConsent.missing(.gptLive) == nil else { return nil }
+        return bridge
+    }
+
+    func mayRecall(_ state: AppState) -> Bool {
+        recallBridge(state) != nil
+    }
+}
+
 @MainActor
 final class AppState: ObservableObject {
 
@@ -288,6 +345,7 @@ final class AppState: ObservableObject {
                 composerNotice = nil
                 botsListNotice = nil
                 widgetSettledCatalogOwner = nil
+                chatCategoryPrompt = nil
                 let selectedDashboard = savedDashboardRegistry.activeDashboardID
                 let selectedProfile = selectedDashboard.flatMap { rememberedActiveProfile(for: $0) } ?? "default"
                 publishWidgetCurrentWorkspace(dashboardID: selectedDashboard, profile: selectedProfile)
@@ -763,6 +821,13 @@ final class AppState: ObservableObject {
     @Published var botCategoryOrder = BotOrder()
     /// Group chats filed under a category, room id to name (BotCategories).
     @Published var groupRoomCategories: [String: String] = [:]
+    /// Chats filed under a category, across profiles, and the headings'
+    /// order (ChatCategories, issue 3658), per dashboard, synced as
+    /// `chats.categories`.
+    @Published var chatCategories = ChatCategories()
+    /// New Category…, Rename… or Delete Category for the Chats list's
+    /// categories, asked from RootView.
+    @Published var chatCategoryPrompt: ChatCategoryPrompt?
     /// The group chats' order on Bots Home and every list of rooms, by room
     /// id (AppState+BotOrder).
     @Published var groupRoomOrder = BotOrder.rooms
@@ -874,6 +939,22 @@ final class AppState: ObservableObject {
     var lastVisibleFailureLogged: Bool {
         get { shownRuntime.lastVisibleFailureLogged }
         set { shownRuntime.lastVisibleFailureLogged = newValue }
+    }
+    var chatLatestPreviews: ChatLatestPreviews {
+        get { shownRuntime.chatLatestPreviews }
+        set { shownRuntime.chatLatestPreviews = newValue }
+    }
+    var latestPreviewsInFlight: Set<String> {
+        get { shownRuntime.latestPreviewsInFlight }
+        set { shownRuntime.latestPreviewsInFlight = newValue }
+    }
+    var latestPreviewsFailedAt: [String: Date] {
+        get { shownRuntime.latestPreviewsFailedAt }
+        set { shownRuntime.latestPreviewsFailedAt = newValue }
+    }
+    var latestPreviewsFailureLogged: Set<String> {
+        get { shownRuntime.latestPreviewsFailureLogged }
+        set { shownRuntime.latestPreviewsFailureLogged = newValue }
     }
     var desktopViewsCursor: [String: TimeInterval] {
         get { shownRuntime.desktopViewsCursor }
@@ -1007,12 +1088,27 @@ final class AppState: ObservableObject {
     @Published var besideChatOwner: FarChatOwner?
     /// Tells the pane beside the chat that its chat's rows or reply moved.
     let besideChatLive = BesideChatLive()
+    /// A workstream's chat shown live in its Bot Chat's Work panel, where
+    /// the panel sits beside the chat (issue 3771, mockup A;
+    /// AppState+WorkBeside.swift). Followed like the pane's chat.
+    @Published var workBeside: WorkBesideChat?
+    /// A workstream's Back beside the list asked for its Bot Chat's Work
+    /// list (AppState+WorkBeside.swift); not published, read as it lands.
+    var botChatOpensWithWork: BotChatOpensWithWork?
     /// The chats shown in windows of their own (AppState+ChatWindows.swift),
     /// each by the ids it answers to. Followed like the pane's chat.
     @Published var windowChatIDs: [Set<String>] = []
     /// Owning dashboard and profile for chat windows holding another
     /// combined dashboard's chat, keyed by the window's scene key.
     @Published var windowChatOwners: [String: FarChatOwner] = [:]
+    /// The chat windows showing their chat now, by scene key, and those
+    /// opening their chat again after a relaunch
+    /// (AppState+ChatWindowRestore.swift, issue 931).
+    var shownChatWindowKeys: Set<String> = []
+    var reopeningChatWindowKeys: Set<String> = []
+    /// A Mac's main window opened the kept chat windows the system didn't
+    /// bring back, once a launch (RootView).
+    var reopenedKeptChatWindows = false
     /// The id each kept chat's events came under last, by its key
     /// (AppState+KeptChatSend.swift): where its next message goes.
     var keptChatEventIDs: [String: String] = [:]
@@ -1673,6 +1769,11 @@ final class AppState: ObservableObject {
     var botChatLatestMark: String?
     @Published var showModelPicker = false
     @Published var showContextSheet = false
+    /// The provider quota the context ring and the Context sheet's Plan
+    /// limits draw (issue 3847), by the dashboard and profile each was read
+    /// for, so a read for one never takes another's place
+    /// (AppState+PlanLimits.swift).
+    @Published var planLimits: [PlanLimitsOwner: PlanLimitsRead] = [:]
     /// The listed chat whose Usage Details sheet is open (issue 2699),
     /// from any chat list's long-press menu.
     @Published var sessionUsageTarget: SessionSummary?
@@ -1696,7 +1797,15 @@ final class AppState: ObservableObject {
     /// way (a widget's New Chat or Talk); MainView owns the sheet.
     @Published var settingsDismissRequest: UInt64 = 0
     @Published var errorMessage: String? {
-        didSet { errorMessageWrites &+= 1 }
+        didSet {
+            errorMessageWrites &+= 1
+            // In the connection timeline, so a return that put an error on
+            // screen says so beside the step that failed. Never its text:
+            // it can name a chat or quote the server.
+            if errorMessage != nil, errorMessage != oldValue {
+                noteConnectionStep(ConnectionTimeline.errorShownLabel)
+            }
+        }
     }
     /// Counts every write to `errorMessage`, the same text again included,
     /// so an open can tell whether it said why it failed (issue 2079).
@@ -1705,6 +1814,10 @@ final class AppState: ObservableObject {
     /// a chat that couldn't be opened, or is no longer there. A chat opening
     /// fine afterwards takes it down (issue 3317).
     var chatOpenFailureShown: String?
+    /// The chat that open would have opened, by its ids, when the open
+    /// knew them: that chat landing by another way (a return to the app's
+    /// own reload) makes the failure old news too. Empty when unknown.
+    var chatOpenFailureSessionIDs: Set<String> = []
     /// The open chat's sync error, raised while a room covers the chat. A
     /// room's banner shows `errorMessage`, so a chat that fails to resume
     /// behind it (a return to the app) would put its error in the room
@@ -1959,6 +2072,15 @@ final class AppState: ObservableObject {
     /// recording a step must not re-render every AppState observer in the
     /// middle of the very launch it measures. The sheet reads it when shown.
     var connectionTimeline: ConnectionTimeline?
+    /// The connections before this one, kept on the phone so a slow or
+    /// failed return can be read after the fact, and after a relaunch.
+    /// Read from its file the first time it's needed; tests keep no file.
+    lazy var connectionHistory: ConnectionTimelineHistory = connectionHistoryStore?.load() ?? ConnectionTimelineHistory()
+    var connectionHistoryStore: ConnectionTimelineHistoryStore? =
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? .shared : nil
+    /// The chat socket's drops since launch, under the timeline in
+    /// Diagnostics & logs. Not @Published, like the timeline.
+    var connectionDrops = ConnectionDropHistory()
     /// When the newest screenshot routed or parked was taken: an older one
     /// superseded by it is dropped.
     var newestScreenQuestionAt: Date?
@@ -2142,6 +2264,27 @@ final class AppState: ObservableObject {
     /// starts and dropped when it closes.
     var gptLivePersonality: String?
     var gptLiveMemoryContext: GeminiLiveMemoryContext?
+    fileprivate var gptLiveMemorySetup = UUID()
+    private var gptLiveAutomaticMemoryBinding: GPTLiveAutomaticMemoryBinding?
+
+    /// Retire pending host reads as well as future automatic lookups. A
+    /// dashboard may stay connected after the voice call has ended.
+    func invalidateGPTLiveMemorySetup() {
+        gptLiveMemorySetup = UUID()
+        gptLiveAutomaticMemoryBinding = nil
+    }
+
+    /// Commit the private host text only while the call that asked for it
+    /// still owns this setup. Both reads may have outlived a hangup.
+    @discardableResult
+    func applyGPTLiveHostContext(memory: GeminiLiveMemoryContext?, personality: String?,
+                                 binding: GPTLiveAutomaticMemoryBinding) -> Bool {
+        guard binding.matchesCall(self) else { return false }
+        gptLiveMemoryContext = callVoicePreferences.gptLiveMemory == true ? memory : nil
+        gptLivePersonality = callVoicePreferences.gptLivePersonality == true ? personality : nil
+        gptLiveAutomaticMemoryBinding = gptLiveMemoryContext?.canRecall == true ? binding : nil
+        return true
+    }
     /// Whether the next GPT-Live call does its own web lookups ("Look up:")
     /// on the host's search backend, read when it starts.
     var gptLiveWebLookUps = false
@@ -2161,16 +2304,24 @@ final class AppState: ObservableObject {
         // Memory and persona come from the same host routes Gemini Live reads.
         let hostContext = geminiLiveTokenClient
         let controller = GPTLiveConversationController(
-            makeSession: { [weak self] in
+            makeSession: { [weak self] recap in
+                // A reconnect after a drop (issue 3874) gives the new
+                // session the call so far, after the chat it was seeded with.
+                let seed = self?.liveVoiceResumeContext
+                let history = recap.map { VoiceResumeContext.reconnecting(seed: seed, call: $0).gptLiveHistory }
                 let session = GPTLiveSession(
                     client: client,
-                    history: self?.liveVoiceResumeContext?.gptLiveHistory ?? [],
+                    history: history ?? seed?.gptLiveHistory ?? [],
                     voice: self?.gptLiveCallVoice,
                     briefing: self?.gptLiveBriefing() ?? GPTLiveConversationController.briefing(),
                     // A call Hermes made opens with its brief instead (#449),
                     // spoken first rather than waiting for the user (#544).
-                    greeting: self?.liveHermesCall == nil ? self?.liveCallStyle.greeting : nil,
-                    callOpening: self?.liveHermesCall != nil
+                    // A reconnect's session opens with the rejoin note alone.
+                    greeting: recap == nil && self?.liveHermesCall == nil ? self?.liveCallStyle.greeting : nil,
+                    callOpening: recap == nil && self?.liveHermesCall != nil,
+                    // A reconnect's audio waits while the controller keeps
+                    // what the user says until it's ready (issue 3874).
+                    holdsAudio: recap != nil
                 )
                 // The session's own setup steps in the call trace (#1611).
                 session.onTrace = { LiveCallTrace.shared.note($0) }
@@ -2180,19 +2331,36 @@ final class AppState: ObservableObject {
                 // A Bot Chat's call speaks as its bot; one the bot can't start
                 // (no key for this mode on its profile) runs as the workspace.
                 guard let self else { return try await client.availability() }
-                return try await self.availabilityAsCallSpeaker({ $0.isAvailable }) { [weak self] in
-                    let status = try await client.availability()
-                    if status.isAvailable, let self {
-                        // Off only when the user turned web lookups off.
-                        let wantsLookUps = (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off
-                        async let lookUps = wantsLookUps ? hostContext.webSearchAvailable() : false
-                        self.gptLiveMemoryContext = self.callVoicePreferences.gptLiveMemory == true ? await hostContext.memoryContext() : nil
-                        self.gptLivePersonality = self.callVoicePreferences.gptLivePersonality == true ? await hostContext.personality() : nil
-                        await self.prepareVoiceHostTools(for: .gptLive)
-                        self.gptLiveWebLookUps = await lookUps
-                    }
-                    return status
+                self.invalidateGPTLiveMemorySetup()
+                let setup = self.gptLiveMemorySetup
+                self.gptLiveMemoryContext = nil
+                self.gptLivePersonality = nil
+                self.gptLiveWebLookUps = false
+                let status = try await self.availabilityAsCallSpeaker({ $0.isAvailable }) {
+                    try await client.availability()
                 }
+                guard status.isAvailable else { return status }
+                guard self.gptLiveMemorySetup == setup,
+                      let binding = GPTLiveAutomaticMemoryBinding(self) else {
+                    throw DashboardTicketBridgeError.answeredAfterSwitch
+                }
+                // Capture after the bot/workspace availability fallback. Both
+                // reads overlap, but neither can change its source mid-flight.
+                let wantsMemory = self.callVoicePreferences.gptLiveMemory == true
+                let wantsPersona = self.callVoicePreferences.gptLivePersonality == true
+                let wantsLookUps = (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off
+                async let memory = wantsMemory ? binding.client.memoryContext() : nil
+                async let persona = wantsPersona ? binding.client.personality() : nil
+                async let lookUps = wantsLookUps ? binding.client.webSearchAvailable() : false
+                let (readMemory, readPersona, readsLookUps) = await (memory, persona, lookUps)
+                guard self.applyGPTLiveHostContext(memory: readMemory, personality: readPersona,
+                                                   binding: binding) else {
+                    throw DashboardTicketBridgeError.answeredAfterSwitch
+                }
+                await self.prepareVoiceHostTools(for: .gptLive)
+                guard binding.matchesCall(self) else { throw DashboardTicketBridgeError.answeredAfterSwitch }
+                self.gptLiveWebLookUps = readsLookUps
+                return status
             },
             // Fails closed: without the app state, the stored answer decides.
             missingConsent: { [weak self] in self?.requestLiveVoiceConsentIfMissing(.gptLive) ?? LiveVoiceProviderConsent.missing(.gptLive) },
@@ -2200,6 +2368,30 @@ final class AppState: ObservableObject {
             openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt },
             supervisor: self.voiceBackgroundJobSupervisor,
             webSearch: hostContext,
+            memoryLookup: { [weak self] query, maxUTF8Bytes, maySend in
+                // The gate's refusal is a cancellation, not an empty answer, so
+                // the recall's outcome tells them apart (issue 3938).
+                guard let state = self, let binding = state.gptLiveAutomaticMemoryBinding,
+                      let bridge = binding.recallBridge(state) else { throw CancellationError() }
+                let allowed: GPTLiveMemoryCoordinator.Permission = { [weak self, weak bridge] in
+                    guard let self, let bridge else { return false }
+                    return maySend() && self.gptLiveAutomaticMemoryBinding === binding
+                        && binding.recallBridge(self) === bridge
+                }
+                let client = GeminiLiveTokenClient(profile: { binding.speakerProfile }) { path, method, body, timeout in
+                    try await bridge.requestJSON(path: path, method: method, body: body,
+                                                 timeoutMilliseconds: timeout, readsOnly: true) {
+                        guard allowed() else { throw CancellationError() }
+                    }
+                }
+                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes)
+                guard allowed() else { throw CancellationError() }
+                return text
+            },
+            memoryAllowed: { [weak self] in
+                guard let self, let binding = self.gptLiveAutomaticMemoryBinding else { return false }
+                return binding.mayRecall(self)
+            },
             // The same "End conversation" phrases as the other voice modes.
             endConversationPhrases: { [weak self] in
                 guard let self else { return [] }
@@ -2383,7 +2575,10 @@ final class AppState: ObservableObject {
                 attached: self.voiceBackgroundJobSupervisor.liveThread ?? self.voiceBackgroundJobSupervisor.deletedLiveThread,
                 own: own,
                 runtime: { try await self.localLiveChatRuntime($0) },
-                create: { profile in
+                create: { asked in
+                    // A call from a long chat makes its side chat on that
+                    // chat's bot (notifier issue 1247).
+                    let profile = asked ?? self.voiceBackgroundJobSupervisor.sideChatHome?.profile
                     // No profile asked is the call's, as of the ask: the
                     // active one, unless the call went on across a switch.
                     let expected = profile ?? self.voiceCallProfile
@@ -2409,7 +2604,13 @@ final class AppState: ObservableObject {
                 }
             )
             // Not after the call ended meanwhile: a new call has its own.
-            if resolved.own != own, self.voiceBackgroundJobSupervisor.liveCallID == call { self.localLiveOwnChat = resolved.own }
+            if resolved.own != own, self.voiceBackgroundJobSupervisor.liveCallID == call {
+                self.localLiveOwnChat = resolved.own
+                // Made for a call from a long chat: its side chat.
+                if let made = resolved.own, self.voiceBackgroundJobSupervisor.sideChatHome != nil {
+                    self.noteVoiceCallSideChat(made)
+                }
+            }
             return resolved.chat
         },
         isBusy: { [weak self] chat in
@@ -2447,8 +2648,13 @@ final class AppState: ObservableObject {
                 throw VoiceAudioError.unavailable(self.callRefusalMessageForOpenChat()
                     ?? AppLocalization.string("Hermes could not send this to the chat."))
             }
+            // A side chat's first turn carries its chat's latest turns.
+            let homeContext = self.voiceBackgroundJobSupervisor.sideChatContext
+            let contextHome = self.voiceBackgroundJobSupervisor.sideChatHome
+            let sent = chat.runtimeID == self.localLiveOwnChat?.runtimeSessionID
+                ? text + self.voiceBackgroundJobSupervisor.takeSideChatContextForTurn() : text
             let reportedOn = self.activeDashboardID
-            await self.reportTurnSurface(self.messageTurnSurface(spoken: true), runtimeSessionID: chat.runtimeID, text: text)?.value
+            await self.reportTurnSurface(self.messageTurnSurface(spoken: true), runtimeSessionID: chat.runtimeID, text: sent)?.value
             let outcome: PromptSubmissionOutcome
             // The client as of now: a profile switch during the report
             // handed the socket to a new one, and the call goes on there.
@@ -2459,10 +2665,12 @@ final class AppState: ObservableObject {
                     runtimeID: chat.runtimeID, otherSessionIDs: [], profile: chat.profile ?? self.callProfileOffScreen,
                     stillWanted: self.localLiveTurns.currentTurnCheck()
                 ) {
-                    try await client.sendPrompt(chat.runtimeID, text: text, surface: AppState.spokenPromptSurface, voiceTurn: true)
+                    try await client.sendPrompt(chat.runtimeID, text: sent, surface: AppState.spokenPromptSurface, voiceTurn: true)
                 }
             } catch {
-                self.discardTurnSurface(runtimeSessionID: chat.runtimeID, text: text, after: error, reportedOn: reportedOn)
+                self.discardTurnSurface(runtimeSessionID: chat.runtimeID, text: sent, after: error, reportedOn: reportedOn)
+                // Not sent: the next turn carries the home's turns instead.
+                self.voiceBackgroundJobSupervisor.putBackSideChatContext(homeContext, from: contextHome)
                 throw error
             }
             switch outcome {
@@ -2828,6 +3036,12 @@ final class AppState: ObservableObject {
             }
         ))
         supervisor.callbacks = self.makeHermesCallbackBackend()
+        supervisor.respondToCallChatQuestion = { [weak self] clarify, questionID, answer, sessionID, profile in
+            guard let self else { throw HermesError.notConnected }
+            return try await self.respondToClarifyByVoice(
+                clarify, questionID: questionID, answer: answer, sessionID: sessionID, profile: profile ?? self.callProfileOffScreen, requireReceipt: true
+            )
+        }
         supervisor.callDecisions = VoiceCallDecisions(
             waitsOn: { [weak self] in self?.hermesCallWaitsOn },
             approve: { [weak self] choice in await self?.answerHermesCallApproval(choice: choice) ?? .failed },
@@ -3088,6 +3302,10 @@ final class AppState: ObservableObject {
     /// Test-only seam: runs once a voice start's capability refresh ends,
     /// so a test can change the chat in that await (issue 2797).
     var voiceStartRefreshEndedForTesting: (@MainActor () -> Void)?
+    /// Test-only seam: answers the open chat's usage read a new call's
+    /// side chat check sends (`callWantsSideChat`), so a test can answer
+    /// within or past its wait and change the chat meanwhile (issue 3808).
+    var openChatUsageForTesting: (@MainActor () async -> SessionUsageReadout?)?
 
     // MARK: - Cron
 
@@ -3193,6 +3411,10 @@ final class AppState: ObservableObject {
     var lastNotificationOpenAttempt: (target: ConduitNotificationTarget, navigation: UInt64)?
     /// The attempt under way and `chatNavigationGeneration` as it began.
     var notificationOpenAttemptStart: (id: UUID, navigation: UInt64)?
+    /// A route closed the room's screen itself (closeRoomSurface in its
+    /// scope): the pop that follows is the route's, not the user's, so
+    /// `noteChatScreenLeft` lets it pass once (issue 3621).
+    var routeClosesChatScreen = false
     var activeAutomaticSyncOperation: AutomaticSyncOperation?
     var activeAutomaticReconnectOperation: AutomaticReconnectOperation?
     var reconnectTask: ChatResumeReconnectCancellation?
@@ -3450,6 +3672,17 @@ final class AppState: ObservableObject {
     /// from `runtime.yolo`, which also folds in the profile floor and the
     /// stored override.
     var lastReportedSessionYolo: Bool?
+    /// The chat ids that report came from, so a mode picked in another chat
+    /// before its own snapshot lands never resolves from this one's flag.
+    var lastReportedSessionYoloSessionIDs: Set<String> = []
+    /// Orders the approval modes the chat takes: a read takes its place
+    /// when it's sent, a write's answer or Settings' save when it lands.
+    /// A read answering behind a later one never puts the older mode back,
+    /// and an earlier read never stops a later one
+    /// (AppState+YoloAndReasoning.swift).
+    var approvalModeOrder = 0
+    /// The place of the mode the chat shows now.
+    var approvalModeShownOrder = 0
 
     // MARK: - Saved chat list (AppState+ChatList.swift)
 

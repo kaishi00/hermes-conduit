@@ -195,6 +195,9 @@ final class ChatState {
     /// so reconnect scheduling skips it instead of looping on the same
     /// contradiction. Main-actor state, valid for the current reconcile only.
     var reconciliationWasIdentityRejected = false
+    /// The open chat's resume beside the chat list got an answer only the
+    /// fresh list can judge, and the list read failed: nothing was taken.
+    var reconciliationAwaitsTheList = false
     /// Set only when the currently owned resume RPC definitively reports
     /// that its requested session no longer exists. Callers use this to
     /// retire a saved automatic-return target instead of retrying it forever.

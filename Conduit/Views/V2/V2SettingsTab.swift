@@ -56,7 +56,7 @@ struct V2SettingsTab: View {
         var fresh = appState.makeSettingsSnapshot()
         switch page {
         case .calls: fresh.opensAt = appState.supportsHermesCalls ? page : nil
-        case .voice, .plugin: fresh.opensAt = page
+        case .voice, .plugin, .appearance: fresh.opensAt = page
         case .health: fresh.opensAt = appState.showsHealthSettings ? page : nil
         case .location: fresh.opensAt = appState.showsLocationSettings ? page : nil
         case .phone: fresh.opensAt = appState.showsPhoneSettings ? page : nil

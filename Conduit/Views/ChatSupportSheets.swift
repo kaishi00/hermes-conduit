@@ -162,8 +162,19 @@ struct GatewayDiagnosticsSheet: View {
     /// last Grok Live, Qwen Live or Local Live call's steps and the last
     /// Read Aloud reading's (issue 1641), so one Copy takes them all.
     private var lastConnectionReport: String? {
-        let reports = [appState.connectionTimeline?.report, HermesCallTrace.shared.timeline?.report, LiveCallTrace.shared.report, LiveCallTrace.readAloud.report].compactMap { $0 }
+        let reports = [
+            appState.connectionTimeline?.report,
+            appState.connectionHistory.report(excluding: appState.connectionTimeline),
+            appState.connectionDrops.report(), HermesCallTrace.shared.timeline?.report, LiveCallTrace.shared.report, LiveCallTrace.readAloud.report
+        ].compactMap { $0 }
         return reports.isEmpty ? nil : reports.joined(separator: "\n\n")
+    }
+
+    /// What Copy takes: what shows, then each earlier connection's steps,
+    /// which would be too long to show (up to 20 timelines).
+    private func copiedConnectionReport(_ shown: String) -> String {
+        guard let steps = appState.connectionHistory.steps(excluding: appState.connectionTimeline) else { return shown }
+        return shown + "\n\nEarlier connections' steps:\n\n" + steps
     }
 
     @ViewBuilder
@@ -177,7 +188,7 @@ struct GatewayDiagnosticsSheet: View {
             }
             HStack(spacing: 8) {
                 Button {
-                    UIPasteboard.general.string = report
+                    UIPasteboard.general.string = copiedConnectionReport(report)
                     copiedTimelineReport = report
                 } label: {
                     Label("Copy", systemImage: copiedTimelineReport == report ? "checkmark" : "doc.on.doc")

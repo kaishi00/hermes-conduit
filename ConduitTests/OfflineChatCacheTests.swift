@@ -2141,6 +2141,41 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(appState.chatListPredatesBackground)
     }
 
+    /// Issue 3607's review: a Pulse reply answered with Reply opens Pulse's
+    /// chat, not its screen, and the words go only to the push's own chat.
+    func testANotificationReplyOpensPulsesChatAndSendsOnlyThere() async throws {
+        let (appState, _, _) = makeAppState()
+        appState.pulseHomeChatID = "pulse-home"
+        var answered = ConduitNotificationTarget(profile: nil, sessionId: "pulse-home", type: "response.ready")
+        answered.reply = "Yes, book it"
+        let replyOpensScreen = await appState.opensPulseScreen(for: answered)
+        XCTAssertFalse(replyOpensScreen, "a Reply opens Pulse's chat, where its words go")
+        XCTAssertFalse(appState.isShowingNotificationChat(answered), "no chat on screen: the words aren't sent")
+        appState.sendNotificationReply("Yes, book it", for: answered)
+        let key = ComposerBar.composerDraftKey(for: "pulse-home", profile: appState.activeProfile,
+                                               dashboard: appState.activeDashboardID)
+        let kept = appState.composerRestoreRequests.last.map { $0.key == key && $0.draft.text == "Yes, book it" }
+            ?? (appState.composerDraftStore.draft(for: key).text == "Yes, book it")
+        XCTAssertTrue(kept, "kept for its chat's composer")
+        let tapOpensScreen = await appState.opensPulseScreen(for: ConduitNotificationTarget(profile: nil, sessionId: "pulse-home", type: "response.ready"))
+        XCTAssertTrue(tapOpensScreen, "a plain tap still opens the Pulse screen")
+    }
+
+    /// Issue 3607's review: a Reply a newer tap replaces keeps its words
+    /// for its chat, even with no route running (offline, between
+    /// retries); an identical tap carries them on.
+    func testAReplyANewerTapReplacesIsKeptForItsChat() {
+        let service = PushNotificationService(retryDelay: .zero)
+        var replied = ConduitNotificationTarget(profile: "default", sessionId: "st-1", type: "reply")
+        replied.reply = "Yes, book it"
+        service.routeChatLink(replied)
+        service.routeChatLink(replied)
+        XCTAssertTrue(service.replacedReplies.isEmpty, "the same tap again carries its words on")
+        service.routeChatLink(ConduitNotificationTarget(profile: "default", sessionId: "st-2", type: "reply"))
+        XCTAssertEqual(service.takeReplacedReplies(), [replied])
+        XCTAssertTrue(service.replacedReplies.isEmpty)
+    }
+
     /// Issue 2706: another profile's read left running after a switch
     /// says nothing over this scope's list, and a scope with no rows yet
     /// leaves the saying to "Loading chats…".
@@ -4066,6 +4101,91 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.mergedScenePhase, .active, "The main window on screen keeps the app active")
     }
 
+    /// Runs `body` with the kept chat windows list put back afterwards: the
+    /// list lives in the standard defaults (SavedChatWindows).
+    private func keepingSavedChatWindows(_ body: () async throws -> Void) async rethrows {
+        let standard = UserDefaults.standard
+        let list = standard.data(forKey: SavedChatWindows.listKey)
+        let enabled = standard.object(forKey: SavedChatWindows.enabledKey)
+        standard.removeObject(forKey: SavedChatWindows.enabledKey)
+        defer {
+            standard.set(list, forKey: SavedChatWindows.listKey)
+            standard.set(enabled, forKey: SavedChatWindows.enabledKey)
+        }
+        try await body()
+    }
+
+    /// A window still waiting to reopen never counts in the merged phase,
+    /// so its close reads its own phase (issue 3676): active, the user
+    /// closed it and it's forgotten, even with the merged phase stale in the
+    /// background (the main window gone); in the background, a quit, and
+    /// it stays kept even with a stale active merged phase.
+    func testAWaitingChatWindowsCloseReadsItsOwnPhase() async {
+        await keepingSavedChatWindows {
+            let (state, _, dashboard) = makeAppState()
+            let saved = SavedChatWindow(
+                key: "chat-window-a", dashboardID: dashboard, profile: "default",
+                sessionIDs: ["a"], durableSessionID: "a", title: "Chat A"
+            )
+            state.noteScenePhase(.active, scene: AppState.mainWindowScene)
+            state.noteScenePhase(.background, scene: AppState.mainWindowScene)
+            XCTAssertEqual(state.mergedScenePhase, .background)
+            SavedChatWindows.write([saved])
+            state.reopeningChatWindowKeys.insert(saved.key)
+            state.abandonChatWindowReopen(saved.key, windowPhase: .active)
+            XCTAssertFalse(state.reopeningChatWindowKeys.contains(saved.key), "The reopen stops")
+            XCTAssertEqual(SavedChatWindows.read(), [], "The user's close forgets it")
+
+            state.noteScenePhase(.active, scene: AppState.mainWindowScene)
+            XCTAssertEqual(state.mergedScenePhase, .active)
+            SavedChatWindows.write([saved])
+            state.reopeningChatWindowKeys.insert(saved.key)
+            state.abandonChatWindowReopen(saved.key, windowPhase: .background)
+            XCTAssertFalse(state.reopeningChatWindowKeys.contains(saved.key))
+            XCTAssertEqual(SavedChatWindows.read(), [saved], "A quit's window stays kept")
+        }
+    }
+
+    /// A waiting window closed while its chat resumes says nothing about
+    /// the chat not reopening (issue 3676); the same failure with the
+    /// window still there says so and keeps it for the next launch.
+    func testAChatWindowClosedDuringItsResumeShowsNoNotice() async {
+        await keepingSavedChatWindows {
+            final class Hook { var duringResume: (() -> Void)? }
+            let hook = Hook()
+            let operations = ChatResumeLifecycleOperations(
+                openSessionWithProfile: { _, _, _, _ in
+                    hook.duringResume?()
+                    throw HermesError.connectionClosed
+                }
+            )
+            let (state, _, dashboard) = makeAppState(lifecycleOperations: operations)
+            state.client = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "default"
+            )
+            state.isConnected = true
+            let saved = SavedChatWindow(
+                key: "chat-window-a", dashboardID: dashboard, profile: "default",
+                sessionIDs: ["a"], durableSessionID: "a", title: "Chat A"
+            )
+
+            SavedChatWindows.write([saved])
+            hook.duringResume = { state.abandonChatWindowReopen(saved.key, windowPhase: .active) }
+            let closed = await state.reopenChatWindow(saved.key)
+            XCTAssertFalse(closed)
+            XCTAssertNil(state.pinSyncNotice, "A window the user closed meanwhile says nothing")
+            XCTAssertEqual(SavedChatWindows.read(), [], "The user's close forgets it")
+
+            SavedChatWindows.write([saved])
+            hook.duringResume = nil
+            let failed = await state.reopenChatWindow(saved.key)
+            XCTAssertFalse(failed)
+            XCTAssertNotNil(state.pinSyncNotice, "A window still there says its chat didn't reopen")
+            XCTAssertEqual(SavedChatWindows.read(), [saved], "A dropped connection keeps it for the next launch")
+        }
+    }
+
     /// A left chat's tool result resolves only its own crash-recovery
     /// record: a same-named tool still running in the chat on screen keeps
     /// its record, so a relaunch restores it as running.
@@ -4617,6 +4737,135 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.composerRestoreRequests.last?.draft.text, "Quick one", "the words aren't lost with the pane")
     }
 
+    /// A kept chat's box sends into its running turn by the profile's busy
+    /// mode, as the composer does, and its Stop interrupts the turn (Eric
+    /// 2026-12-05: a workstream pane's message mid-turn never went).
+    func testAKeptChatsBoxSendsIntoItsRunningTurnByTheBusyMode() async throws {
+        let sent = SentPrompts()
+        let queuedSends = SentPrompts()
+        var steers: [(sessionID: String, text: String)] = []
+        var redirects: [(sessionID: String, text: String)] = []
+        var redirectOutcome = SessionRedirectOutcome.redirected
+        var redirectError: Error?
+        var steerError: Error?
+        var interrupts: [String] = []
+        var operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, sessionID, text in
+                sent.prompts.append((sessionID, text))
+                return .queued
+            },
+            steer: { _, sessionID, text in
+                if let steerError { throw steerError }
+                steers.append((sessionID, text))
+            },
+            redirect: { _, sessionID, text in
+                if let redirectError { throw redirectError }
+                redirects.append((sessionID, text))
+                return redirectOutcome
+            },
+            interrupt: { _, sessionID in interrupts.append(sessionID) }
+        )
+        var queuedWordFirst: (() -> Void)?
+        var queuedError: Error?
+        operations.sendQueuedPrompt = { _, sessionID, text in
+            queuedSends.prompts.append((sessionID, text))
+            queuedWordFirst?()
+            if let queuedError { throw queuedError }
+            return .queued
+        }
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        state.act(on: kept) { state.setRunning(true) }
+        XCTAssertTrue(kept.isRunning)
+        XCTAssertTrue(state.canSendInKeptChat(kept))
+
+        // Steer joins the reply, shown as a steer row.
+        state.busyInputMode = .steer
+        let steered = await state.sendInKeptChat(kept, text: " Also check the tests ")
+        XCTAssertTrue(steered)
+        XCTAssertEqual(steers.map(\.sessionID), ["a"])
+        XCTAssertEqual(steers.map(\.text), ["Also check the tests"])
+        XCTAssertEqual(kept.state.messages.last?.content, "Also check the tests")
+        XCTAssertTrue(kept.state.messages.last?.isSteer == true)
+        XCTAssertTrue(sent.prompts.isEmpty, "a steer is no new prompt")
+
+        // Interrupt turns the reply to it.
+        state.busyInputMode = .interrupt
+        let redirected = await state.sendInKeptChat(kept, text: "i want #1334 in this")
+        XCTAssertTrue(redirected)
+        XCTAssertEqual(redirects.map(\.text), ["i want #1334 in this"])
+        XCTAssertEqual(kept.state.messages.last?.content, "i want #1334 in this")
+        XCTAssertFalse(kept.state.messages.last?.isSteer == true)
+        XCTAssertTrue(sent.prompts.isEmpty)
+
+        // A redirect the ended turn rejects goes as the next turn.
+        redirectOutcome = .rejected
+        let afterEnd = await state.sendInKeptChat(kept, text: "Then this")
+        XCTAssertTrue(afterEnd)
+        XCTAssertEqual(sent.prompts.map(\.text), ["Then this"])
+
+        // A Hermes without redirect: the turn stops, then the words go.
+        redirectError = RpcError(code: -32601, message: "unknown method: session.redirect")
+        let legacy = await state.sendInKeptChat(kept, text: "Instead this")
+        XCTAssertTrue(legacy)
+        XCTAssertEqual(interrupts, ["a"])
+        XCTAssertEqual(sent.prompts.map(\.text), ["Then this", "Instead this"])
+        redirectError = nil
+
+        // Queue has Hermes keep it as the next turn.
+        state.busyInputMode = .queue
+        let queued = await state.sendInKeptChat(kept, text: "Later")
+        XCTAssertTrue(queued)
+        XCTAssertEqual(queuedSends.prompts.map(\.text), ["Later"])
+        XCTAssertEqual(sent.prompts.map(\.text), ["Then this", "Instead this"], "a queued send is no plain prompt")
+        XCTAssertEqual(kept.state.messages.last?.content, "Later")
+        XCTAssertTrue(kept.isRunning, "its turn still runs")
+
+        // A send that didn't go takes its row off again.
+        state.busyInputMode = .steer
+        steerError = HermesError.timeout("session.steer")
+        let rowsBefore = kept.state.messages.count
+        let failed = await state.sendInKeptChat(kept, text: "Lost")
+        XCTAssertFalse(failed)
+        XCTAssertEqual(kept.state.messages.count, rowsBefore)
+        XCTAssertFalse(kept.state.messages.contains { $0.content == "Lost" })
+        steerError = nil
+
+        // One whose echo from Hermes came before the failure stays.
+        state.busyInputMode = .queue
+        queuedError = HermesError.timeout("prompt.submit")
+        queuedWordFirst = {
+            state.handleStreamEvent(.userMessage(sessionId: "a", rowId: 41, text: "Taken anyway", origin: nil))
+        }
+        let echoed = await state.sendInKeptChat(kept, text: "Taken anyway")
+        XCTAssertTrue(echoed)
+        XCTAssertEqual(kept.state.messages.last?.content, "Taken anyway")
+        XCTAssertEqual(kept.state.messages.last?.rowId, 41)
+        XCTAssertEqual(kept.state.messages.filter { $0.content == "Taken anyway" }.count, 1)
+        // The seam's closure holds this one, which holds the state.
+        queuedWordFirst = nil
+        queuedError = nil
+
+        // Stop interrupts the kept chat's own turn, not the chat on screen's.
+        let stopped = await state.stopKeptChatTurn(kept)
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(interrupts, ["a", "a"])
+        state.act(on: kept) { state.setRunning(false) }
+        let idle = await state.stopKeptChatTurn(kept)
+        XCTAssertFalse(idle, "nothing runs to stop")
+        XCTAssertEqual(interrupts, ["a", "a"])
+    }
+
     func testAKeptChatTakesAMessageFromItsBox() async throws {
         let sent = SentPrompts()
         var fails = false
@@ -4659,7 +4908,7 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(kept.state.messages.last?.content, "Quick one")
         XCTAssertTrue(kept.isRunning)
         XCTAssertGreaterThan(notice.revision, before, "the box reads the turn from the notice")
-        XCTAssertFalse(state.canSendInKeptChat(kept), "Not while its turn runs")
+        XCTAssertTrue(state.canSendInKeptChat(kept), "Mid-turn too, by the busy mode")
         XCTAssertTrue(state.keptChatTakesMessages(kept), "the turn is the box's to read, not the pane's")
         XCTAssertEqual(V2BesideChatPaneInputs(appState: state, chat: kept), shown)
 
@@ -4731,6 +4980,153 @@ final class OfflineChatCacheTests: XCTestCase {
     /// Closing the pane lets go of a chat with no reply running, and goes
     /// on following one whose reply still comes; a chat that couldn't be
     /// followed as it was left (a saved copy still opening) isn't beside.
+    /// A workstream in its Bot Chat's Work panel (issue 3771) is followed
+    /// as the pane's chat is: kept with no reply running, live from its
+    /// events, let go on Back unless a reply still runs, and closed with
+    /// the other kept chats on a switch.
+    func testAWorkstreamInTheWorkPanelIsKeptLikeThePanesChat() throws {
+        let (state, _, dashboard) = makeAppState()
+        state.isConnected = true
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        let copy = BackgroundChat(sessionIDs: ["w1", "rt-w1"], durableSessionID: "w1", title: "Fix it",
+                                  dashboardID: dashboard, profile: state.runtimeOnScreen.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        state.workBeside = WorkBesideChat(ids: copy.sessionIDs, owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.backgroundChats = BackgroundChat.adding(copy, to: [], keeping: state.keptChatIDs)
+        XCTAssertEqual(state.keptChatIDs, ["w1", "rt-w1"])
+        XCTAssertNotNil(state.workBesideChat)
+        XCTAssertTrue(state.isKeptChat(copy))
+        XCTAssertTrue(state.applyBackgroundChatEvent(.sessionBusy(sessionId: "rt-w1", busy: true)))
+        XCTAssertEqual(state.workBesideChat?.isRunning, true, "Its turns reach the copy the panel draws")
+
+        state.closeWorkBeside()
+        XCTAssertNil(state.workBeside)
+        XCTAssertEqual(state.backgroundChats.count, 1, "A reply still coming is followed as any left chat's")
+        state.stopFollowingChats(dashboardID: nil)
+        state.backgroundChats = []
+
+        let idle = BackgroundChat(sessionIDs: ["w1"], durableSessionID: "w1", title: "Fix it",
+                                  dashboardID: dashboard, profile: state.runtimeOnScreen.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.backgroundChats = BackgroundChat.adding(idle, to: [], keeping: state.keptChatIDs)
+        state.closeKeptChats()
+        XCTAssertNil(state.workBeside, "A switch closes it with the pane and the windows")
+        XCTAssertTrue(state.backgroundChats.isEmpty, "An idle copy is let go")
+
+        // Its copy gone (opened in the chat's own column, deleted): the
+        // panel goes back to the list.
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNil(state.workBeside)
+        // Still opening, it waits for its resume.
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: true)
+        state.closeBesideChatWithoutItsChat()
+        XCTAssertNotNil(state.workBeside)
+    }
+
+    /// A chat window (or the pane) whose copy the Work panel adopted closes:
+    /// the copy stays followed for the panel, which never sits on its
+    /// opening spinner; Back then lets it go (Yelan audit, issue 3815).
+    func testClosingAWindowKeepsTheCopyTheWorkPanelAdopted() throws {
+        let (state, _, dashboard) = makeAppState()
+        state.isConnected = true
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        let copy = BackgroundChat(sessionIDs: ["w1", "rt-w1"], durableSessionID: "w1", title: "Fix it",
+                                  dashboardID: dashboard, profile: state.runtimeOnScreen.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        state.windowChatIDs = [copy.sessionIDs]
+        state.workBeside = WorkBesideChat(ids: copy.sessionIDs, owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        state.backgroundChats = BackgroundChat.adding(copy, to: [], keeping: state.keptChatIDs)
+
+        state.closeChatWindow("w1")
+        XCTAssertTrue(state.windowChatIDs.isEmpty)
+        XCTAssertNotNil(state.workBeside)
+        XCTAssertNotNil(state.workBesideChat, "The panel still draws the copy, not an opening spinner")
+
+        state.besideChatIDs = copy.sessionIDs
+        state.closeBesideChat()
+        XCTAssertNotNil(state.workBesideChat, "The pane closing doesn't take it either")
+
+        state.closeWorkBeside()
+        XCTAssertTrue(state.backgroundChats.isEmpty, "Back lets the idle copy go")
+    }
+
+    /// Where its bot isn't the profile on screen here, a workstream tapped
+    /// in the Work panel opens as before, in the chat's own column.
+    func testAWorkstreamOffTheProfileOnScreenOpensInTheChatsColumn() throws {
+        let (state, _, _) = makeAppState()
+        state.isConnected = true
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        state.openWorkstreamBeside(item, profile: "not-\(state.runtimeOnScreen.activeProfile)")
+        XCTAssertNil(state.workBeside)
+        state.isConnected = false
+        state.openWorkstreamBeside(item, profile: state.runtimeOnScreen.activeProfile)
+        XCTAssertNil(state.workBeside, "Disconnected, nothing can follow it")
+    }
+
+    /// The same workstream id tapped from another dashboard is another
+    /// workstream: it opens rather than reading as the one already shown.
+    func testTheSameWorkstreamIDFromAnotherDashboardOpensInThePanel() throws {
+        let (state, _, _) = makeAppState()
+        state.isConnected = true
+        let profile = state.runtimeOnScreen.activeProfile
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "w1", "title": "Fix it"]))
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: profile, item: item,
+                                          farDashboardID: UUID(), isOpening: false)
+        state.openWorkstreamBeside(item, profile: profile)
+        XCTAssertNil(state.workBeside?.farDashboardID, "The one on this dashboard opens in its place")
+        XCTAssertEqual(state.workBeside?.isOpening, true)
+        state.closeWorkBeside()
+    }
+
+    /// A followed copy resumed mid-reply starts from the words already
+    /// written, so its next deltas carry on from them.
+    func testAFollowedCopyResumedMidReplyKeepsTheWordsSoFar() {
+        let (state, _, _) = makeAppState()
+        let live = SessionResumeResult(
+            sessionId: "rt-w1", messages: [ChatMessage(id: "u1", role: .user, content: "Go", timestamp: "1")],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)], inflight: .object(["assistant": .string("Hello")])))
+        let copy = state.followedChatState(from: live)
+        XCTAssertEqual(copy.turnState, .running)
+        XCTAssertEqual(copy.streamingBuffer, "Hello")
+        let idle = SessionResumeResult(sessionId: "rt-w1", messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
+        XCTAssertEqual(state.followedChatState(from: idle).streamingBuffer, "")
+        // No running state but words in flight: a reply still being written.
+        let unsaid = SessionResumeResult(sessionId: "rt-w1", messages: [],
+                                         snapshot: SessionRuntimeSnapshot(object: [:], inflight: .object(["assistant": .string("Hi")])))
+        XCTAssertEqual(state.followedChatState(from: unsaid).turnState, .running)
+    }
+
+    /// The Work panel's waiting line follows its bot's work list: answered
+    /// or gone from the list, the workstream waits on nothing.
+    func testTheWorkPanelsWaitingLineFollowsTheWorkList() throws {
+        let (state, _, _) = makeAppState()
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "needs_you",
+                                                   "session_id": "w1", "title": "Sign in"]))
+        XCTAssertTrue(item.needsYou)
+        state.workBeside = WorkBesideChat(ids: ["w1"], owner: nil, botProfile: "carl", item: item,
+                                          farDashboardID: nil, isOpening: false)
+        let work = BotWorkStore()
+        func list(_ rows: [[String: Any]]) throws -> BotWorkSnapshot {
+            try XCTUnwrap(BotWorkSnapshot(response: ["ok": true, "policy": "open", "work": rows], profile: "carl"))
+        }
+        work.set(try list([["ref": "W1", "kind": "workstream", "status": "needs_you", "session_id": "w1", "title": "Sign in"]]))
+        XCTAssertTrue(state.workBesideWaitsOnUser(in: work))
+        work.set(try list([["ref": "W1", "kind": "workstream", "status": "running", "session_id": "w1", "title": "Sign in"]]))
+        XCTAssertFalse(state.workBesideWaitsOnUser(in: work), "Answered, the line goes")
+        XCTAssertEqual(state.workBesideItem(in: work)?.status, "running")
+        work.set(try list([]))
+        XCTAssertFalse(state.workBesideWaitsOnUser(in: work), "Gone from the list, it waits on nothing")
+        XCTAssertEqual(state.workBesideItem(in: work)?.ref, "W1", "The panel keeps the one it opened as")
+        state.workBeside = nil
+    }
+
     func testClosingThePaneKeepsFollowingOnlyAReplyStillComing() {
         let (state, _, _) = makeAppState()
         state.sessions = [session("a"), session("b")]

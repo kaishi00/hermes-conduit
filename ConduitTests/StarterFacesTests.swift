@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Conduit
 
 /// Starter faces (StarterFaces). An extension rather than its own class:
@@ -102,5 +103,89 @@ extension BotModeTests {
 
         directory.updateOthers([:])
         XCTAssertNil(directory.look(for: "default", on: far), "a dashboard that left the group is dropped")
+    }
+
+    /// Tips take turns (TipQueue): the Bots Home gestures' tip before the
+    /// avatar shape's, the next once the first is gone, and none while a
+    /// banner lies over the main screen (Eric, 2026-12-05: the shape's tip
+    /// never showed under the plugin update notice).
+    func testTipsTakeTurnsAndWaitForBanners() {
+        let gestures = BotsHomeGesturesTip().id
+        let shape = AvatarShapeTip().id
+        XCTAssertEqual(TipQueue.order, [gestures, shape])
+        XCTAssertEqual(TipQueue.turn(ready: [shape, gestures]), gestures)
+        XCTAssertEqual(TipQueue.turn(ready: [shape]), shape)
+        XCTAssertNil(TipQueue.turn(ready: []))
+        XCTAssertEqual(TipQueue.turn(ready: ["SomeNewTip"]), "SomeNewTip")
+        // A place is ready only while TipKit would show its tip, its tab is
+        // shown, nothing is pushed over it and nothing covers its window.
+        XCTAssertTrue(TipQueue.placeReady(shouldDisplay: true, tabActive: true, rootCovered: false, screenCovered: false))
+        XCTAssertFalse(TipQueue.placeReady(shouldDisplay: false, tabActive: true, rootCovered: false, screenCovered: false))
+        XCTAssertFalse(TipQueue.placeReady(shouldDisplay: true, tabActive: false, rootCovered: false, screenCovered: false), "a hidden tab")
+        XCTAssertFalse(TipQueue.placeReady(shouldDisplay: true, tabActive: true, rootCovered: true, screenCovered: false), "a screen pushed over it")
+        XCTAssertFalse(TipQueue.placeReady(shouldDisplay: true, tabActive: true, rootCovered: false, screenCovered: true), "a banner or a call")
+    }
+
+    /// A place counts toward its tip's turn only while it says it's ready
+    /// (TipKit would show it and its tab is the one shown): two places
+    /// for one tip each count, and a place leaving gives the turn on.
+    @MainActor
+    func testATipsTurnFollowsItsShownPlaces() {
+        let queue = TipQueue()
+        let gestures = BotsHomeGesturesTip().id
+        let shape = AvatarShapeTip().id
+        queue.setReady(shape, true)
+        XCTAssertTrue(queue.shows(shape))
+        queue.setReady(gestures, true)
+        queue.setReady(gestures, true)
+        XCTAssertTrue(queue.shows(gestures))
+        XCTAssertFalse(queue.shows(shape))
+        queue.setReady(gestures, false)
+        XCTAssertTrue(queue.shows(gestures), "another place still holds it")
+        queue.setReady(gestures, false)
+        XCTAssertTrue(queue.shows(shape))
+    }
+
+    /// Settings > Appearance > Avatar shape: the squircle until a pick, a
+    /// pick kept across launches, and the Sessions bar's pill concentric
+    /// with the picture in each shape (a capsule round the circle).
+    func testTheAvatarShapeIsKeptAndThePillFollowsIt() throws {
+        let suite = "BotFaceStyleTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let setting = BotFaceStyleSetting(defaults: defaults)
+        XCTAssertEqual(setting.style, .squircle, "the squircle before a pick")
+        setting.style = .circle
+        XCTAssertEqual(BotFaceStyleSetting(defaults: defaults).style, .circle, "a pick is kept")
+
+        XCTAssertEqual(BotFaceStyle.circle.concentricRadius(side: 34, padding: 3), 20, "a capsule round a 34 pt circle")
+        XCTAssertEqual(BotFaceStyle.squircle.concentricRadius(side: 34, padding: 3), 34 * 0.2857 + 3, accuracy: 0.001)
+
+        let rect = CGRect(x: 0, y: 0, width: 40, height: 40)
+        let corner = CGPoint(x: 2, y: 2)
+        XCTAssertFalse(BotFaceShape(style: .circle).path(in: rect).contains(corner))
+        XCTAssertTrue(BotFaceShape(style: .squircle).path(in: rect).contains(CGPoint(x: 5, y: 5)))
+        // A ring 4 pt outside a 44 pt face stays 4 pt away all round: the
+        // frame grows by the inset, and so does the corner, not by the ratio.
+        let face = CGRect(x: 0, y: 0, width: 44, height: 44)
+        XCTAssertEqual(BotFaceShape(style: .squircle).inset(by: -4).path(in: face).boundingRect.width, 52, accuracy: 0.01)
+        let ringRect = face.insetBy(dx: -4, dy: -4)
+        XCTAssertEqual(
+            BotFaceShape(style: .squircle).inset(by: -4).path(in: face),
+            RoundedRectangle(cornerRadius: BotFaceStyle.squircle.concentricRadius(side: 44, padding: 4), style: .continuous).path(in: ringRect),
+            "the ring's corner is the face's plus the 4 pt"
+        )
+        // A ring padded 4 pt out from a 44 pt face, as Edit Bot and Bots
+        // Home draw them, has the same corner.
+        XCTAssertEqual(
+            BotFaceShape(style: .squircle, ringGap: 4).path(in: ringRect.offsetBy(dx: 4, dy: 4)),
+            RoundedRectangle(cornerRadius: BotFaceStyle.squircle.concentricRadius(side: 44, padding: 4), style: .continuous).path(in: ringRect.offsetBy(dx: 4, dy: 4))
+        )
+        // strokeBorder's inset: the inner edge is the face's corner less the inset.
+        XCTAssertEqual(
+            BotFaceShape(style: .squircle).inset(by: 1).path(in: face),
+            RoundedRectangle(cornerRadius: BotFaceStyle.squircle.cornerRadius(side: 44) - 1, style: .continuous).path(in: face.insetBy(dx: 1, dy: 1))
+        )
     }
 }

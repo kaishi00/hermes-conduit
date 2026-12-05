@@ -311,6 +311,17 @@ final class GeminiLiveSession {
     private let usesGoogleSearch: Bool
     /// The prebuilt voice Gemini speaks with; nil is Gemini's default.
     private let voice: String?
+    /// Gemini 4 Live's thinking level; nil is its fast mode. Qwen has none.
+    private let thinking: GeminiLiveProtocol.ThinkingLevel?
+    /// Whether the current connection runs with a thinking level: its tool
+    /// answers go without scheduling, and its turn ends on IDLE.
+    private(set) var thinkingConnection = false
+    /// Thinking: the model is still working (IN_PROGRESS), and a
+    /// turnComplete that came meanwhile was reported as `.replyPaused`.
+    private var modelWorking = false
+    private var pausedReply = false
+    /// Whether the connection being set up asked for thinking.
+    private var setupThinks = false
     /// MainActor like the session: a nonisolated delay would hop to the
     /// cooperative pool and back on every retry, which tests' fixed
     /// `Task.yield` settles cannot always cover on a loaded runner.
@@ -361,6 +372,7 @@ final class GeminiLiveSession {
         functions: [GeminiLiveProtocol.FunctionDeclaration],
         googleSearch: Bool = true,
         voice: String? = nil,
+        thinking: GeminiLiveProtocol.ThinkingLevel? = nil,
         openSocket: @escaping @MainActor (URLRequest) -> GeminiLiveSocket = { URLSessionGeminiLiveSocket(request: $0) },
         reconnectDelay: @escaping @MainActor @Sendable (Int) async throws -> Void = { attempt in
             try await Task.sleep(for: .seconds(min(8, 1 << attempt)))
@@ -372,6 +384,7 @@ final class GeminiLiveSession {
         self.usesGoogleSearch = googleSearch
         self.googleSearch = googleSearch
         self.voice = voice
+        self.thinking = thinking
         self.openSocket = openSocket
         self.reconnectDelay = reconnectDelay
     }
@@ -434,7 +447,7 @@ final class GeminiLiveSession {
         let payload: LiveVoiceSocketWriter.Payload
         if case .audio(let pcm16) = message {
             payload = .audio(pcm16, encode: { try GeminiLiveProtocol.encode(GeminiLiveProtocol.audioMessage(pcm16: $0)) })
-        } else if let text = try? GeminiLiveProtocol.encode(GeminiLiveProtocol.message(for: message)) {
+        } else if let text = try? GeminiLiveProtocol.encode(GeminiLiveProtocol.message(for: withoutSchedulingIfThinking(message))) {
             payload = .texts([text])
         } else {
             onFailure?()
@@ -506,12 +519,15 @@ final class GeminiLiveSession {
             socket = openSocket(URLRequest(url: token.connectURL))
         }
         let id = UUID()
+        let thinks = thinking != nil && !token.isQwen && GeminiLiveProtocol.modelThinks(token.model)
+        setupThinks = thinks
         let setup = GeminiLiveProtocol.setupMessage(
             model: token.model,
             systemInstruction: systemInstruction,
             functions: functions,
             googleSearch: googleSearch,
             voice: voice,
+            thinking: thinks ? thinking : nil,
             resumptionHandle: resumptionHandle
         )
         do {
@@ -577,8 +593,34 @@ final class GeminiLiveSession {
         }
     }
 
+    /// Thinking refuses function response scheduling.
+    private func withoutSchedulingIfThinking(_ message: LiveVoiceClientMessage) -> LiveVoiceClientMessage {
+        guard thinkingConnection, case .toolResponse(let id, let name, let result, .some(_)) = message else { return message }
+        return .toolResponse(id: id, name: name, result: result, scheduling: nil)
+    }
+
     private func handle(_ event: GeminiLiveProtocol.ServerEvent, connection id: UUID) {
         switch event {
+        case .interactionIdle(let idle):
+            guard thinkingConnection, id == connectionID else { return }
+            modelWorking = !idle
+            // Consumers hold stall prompts and queued updates while it works,
+            // including a silent thinking start before any output.
+            onEvent?(.interactionIdle(idle))
+            // The work a paused reply was waiting on is done: its turn ends.
+            if idle, pausedReply {
+                pausedReply = false
+                onEvent?(.turnComplete)
+            }
+            return
+        case .turnComplete where thinkingConnection && modelWorking && id == connectionID:
+            pausedReply = true
+            onEvent?(.replyPaused)
+            return
+        case .turnComplete:
+            // A barge-in leaves a paused reply waiting: the work goes on
+            // until IDLE, and that ends the turn.
+            pausedReply = false
         case .setupComplete:
             if id == handoffID, let next = handoffSocket {
                 // The handoff connection takes over; the old one closes.
@@ -592,6 +634,11 @@ final class GeminiLiveSession {
                 handoffID = nil
             }
             isHandingOff = false
+            // A new connection starts idle; one that resumed a session hears
+            // its status again.
+            thinkingConnection = setupThinks
+            modelWorking = false
+            pausedReply = false
             let replaced = hasConnectedOnce
             hasConnectedOnce = true
             awaitingSetup = nil
