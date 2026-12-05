@@ -119,7 +119,7 @@ private struct BotsWidgetView: View {
                 // A tinted or clear Home Screen keeps the face's detail
                 // rather than filling it with the tint, as the launchers'
                 // artwork does.
-                if #available(iOS 18.0, *), renderingMode == .accented {
+                if renderingMode == .accented {
                     Image(uiImage: image)
                         .resizable()
                         .widgetAccentedRenderingMode(.accentedDesaturated)

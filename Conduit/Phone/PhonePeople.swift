@@ -179,7 +179,7 @@ protocol PhoneContactsSource: Sendable {
 struct SystemContactsSource: PhoneContactsSource {
     var access: PhoneContactsAccess {
         let status = CNContactStore.authorizationStatus(for: .contacts)
-        if #available(iOS 18.0, *), status == .limited { return .limited }
+        if status == .limited { return .limited }
         switch status {
         case .authorized: return .full
         case .notDetermined: return .notAsked

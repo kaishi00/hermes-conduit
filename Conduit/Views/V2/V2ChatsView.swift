@@ -3880,8 +3880,7 @@ struct V2ConnectionRepairCard: View {
 
 /// Tells the Chats list whether it scrolls, so a section's toggle lands at
 /// once while it does, and builds the list again when it rests past its
-/// end showing nothing, as a relaunch did (issue 1583). iOS 18; earlier
-/// systems toggle without knowing and never rebuild.
+/// end showing nothing, as a relaunch did (issue 1583).
 struct V2SectionListRecovery: ViewModifier {
     @Binding var moving: Bool
     @Binding var generation: Int
@@ -3890,35 +3889,31 @@ struct V2SectionListRecovery: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content
-                .onScrollPhaseChange { _, phase in
-                    moving = phase != .idle
-                }
-                .onScrollGeometryChange(for: Bool.self) { geometry in
-                    ChatListSectionToggle.restsPastEnd(
-                        visibleMinY: geometry.visibleRect.minY,
-                        contentHeight: geometry.contentSize.height
-                    )
-                } action: { _, past in
-                    pastEnd = past
-                }
-                // A list that clamps itself does so within a frame or a
-                // slide: only one still past its end after that is built
-                // again.
-                .task(id: pastEnd && !moving) {
-                    guard pastEnd, !moving else { return }
-                    try? await Task.sleep(for: .milliseconds(600))
-                    guard !Task.isCancelled, pastEnd, !moving else { return }
-                    generation += 1
-                }
-                .onDisappear { moving = false }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase != .active { moving = false }
-                }
-        } else {
-            content
-        }
+        content
+            .onScrollPhaseChange { _, phase in
+                moving = phase != .idle
+            }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                ChatListSectionToggle.restsPastEnd(
+                    visibleMinY: geometry.visibleRect.minY,
+                    contentHeight: geometry.contentSize.height
+                )
+            } action: { _, past in
+                pastEnd = past
+            }
+            // A list that clamps itself does so within a frame or a
+            // slide: only one still past its end after that is built
+            // again.
+            .task(id: pastEnd && !moving) {
+                guard pastEnd, !moving else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled, pastEnd, !moving else { return }
+                generation += 1
+            }
+            .onDisappear { moving = false }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { moving = false }
+            }
     }
 }
 

@@ -41,9 +41,9 @@ struct LogToHermesIntent: AppIntent {
         "Keep what an automation hands over, such as a notification, a message, an email or a payment, for Hermes to look up later. Hermes doesn't reply, and sign-in codes are never kept."
     )
 
-    /// iOS 17–25 declaration; see `StartVoiceConversationIntent`. Must stay
+    /// iOS 18–25 declaration; see `StartVoiceConversationIntent`. Must stay
     /// a boolean literal for the App Intents metadata processor.
-    @available(iOS, deprecated: 26.0, message: "Use supportedModes on iOS 26+; retained for iOS 17–25.")
+    @available(iOS, deprecated: 26.0, message: "Use supportedModes on iOS 26+; retained for iOS 18–25.")
     static let openAppWhenRun: Bool = false
 
     @available(iOS 26.0, *)

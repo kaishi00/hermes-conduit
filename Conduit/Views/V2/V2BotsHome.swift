@@ -2348,7 +2348,7 @@ struct BotZoomSource: ViewModifier {
     func body(content: Content) -> some View {
         // Read here, where SwiftUI follows it, not in the source's closure.
         let style = BotFaceStyleSetting.shared.style
-        if #available(iOS 18.0, *), let namespace, let name, !reduceMotion {
+        if let namespace, let name, !reduceMotion {
             // The source is a copy behind the portrait, not the portrait:
             // iOS hides a zoom's source while it runs, and on a phone a
             // source sometimes stayed hidden afterwards, leaving empty rings
@@ -2399,7 +2399,7 @@ struct BotZoomDestination: ViewModifier {
             open?.caseInsensitiveCompare(source) == .orderedSame ? source : nil
         }
         Group {
-            if #available(iOS 18.0, *), let source = armed ?? held {
+            if let source = armed ?? held {
                 content
                     .navigationTransition(.zoom(sourceID: source, in: namespace))
                     .environment(\.botChatZoomed, true)
