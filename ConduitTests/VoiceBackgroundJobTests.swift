@@ -318,6 +318,61 @@ extension VoiceConversationControllerTests {
         return (VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600)), fake)
     }
 
+    func testGPTLiveBoundQuestionUsesOffscreenReceiptAndDoesNotSendAmbiguousWords() async {
+        var receipts: [(String, String?, String?, String?, String?)] = []
+        var alreadyResolved = false
+        let question = ClarifyQuestion(
+            id: "environment", question: "Which environment?",
+            choices: [ClarifyChoice(label: "staging (Recommended)", value: "staging"), ClarifyChoice(label: "prod", value: "prod")]
+        )
+        let activity = ClarifyActivity(requestId: "clarify-1", questions: [question])
+        let backend = VoiceBackgroundJobBackend(
+            createSession: { _, _ in throw HermesError.notConnected },
+            setTitle: { _, _ in },
+            submit: { _, _ in },
+            cancel: { _ in },
+            liveSessions: { _ in [] },
+            respondToClarify: { clarify, questionID, answer, sessionID, profile in
+                if alreadyResolved { return nil }
+                receipts.append((clarify.requestId, questionID, answer, sessionID, profile))
+                var after = clarify
+                after.questions[0].status = .answered
+                after.questions[0].answer = answer
+                return after
+            }
+        )
+        let supervisor = VoiceBackgroundJobSupervisor(backend: backend, pollInterval: .seconds(3_600))
+        supervisor.beginLiveCall()
+        supervisor.noteCallChatQuestion(activity, sessionID: "runtime-reviewer", profile: "reviewer")
+        guard let target = supervisor.callChatQuestionID else { return XCTFail("missing bound question") }
+
+        let ambiguous = await supervisor.answerCallChatQuestion("staging or production", target: target)
+        XCTAssertEqual(ambiguous, .unclearQuestionAnswer)
+        XCTAssertTrue(receipts.isEmpty, "ambiguous speech must not send or steer the chat")
+
+        let answered = await supervisor.answerCallChatQuestion("the prod environment", target: target)
+        guard case .answered(let choice, _) = answered else {
+            return XCTFail("the unique paraphrase should answer the captured card")
+        }
+        XCTAssertEqual(choice, "prod")
+        XCTAssertEqual(receipts.map { $0.0 }, ["clarify-1"])
+        XCTAssertEqual(receipts.first?.1, "environment")
+        XCTAssertEqual(receipts.first?.2, "prod")
+        XCTAssertEqual(receipts.first?.3, "runtime-reviewer")
+
+        XCTAssertEqual(receipts.first?.4, "reviewer")
+        XCTAssertNil(supervisor.callChatQuestionID)
+
+        alreadyResolved = true
+        supervisor.beginLiveCall()
+        supervisor.noteCallChatQuestion(ClarifyActivity(requestId: "clarify-2", questions: [question]), sessionID: "runtime-reviewer", profile: "reviewer")
+        let stale = await supervisor.answerCallChatQuestion("prod", target: target)
+        XCTAssertEqual(stale, .nothingPending, "speech from the prior call cannot answer the replacement")
+        guard let next = supervisor.callChatQuestionID else { return XCTFail("missing replacement question") }
+        let alreadyResolvedOutcome = await supervisor.answerCallChatQuestion("prod", target: next)
+        XCTAssertEqual(alreadyResolvedOutcome, .nothingPending, "an already-resolved receipt is not a successful answer")
+    }
+
     func testStartingAJobCreatesATitledSessionAndSubmitsTheTask() async {
         let (supervisor, fake) = makeSupervisor()
         var createdIDs: [String] = []

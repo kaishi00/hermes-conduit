@@ -217,6 +217,43 @@ struct HermesCallWaiting: Equatable {
         guard !asksFirst(trimmed), let picked = pickedChoices(in: trimmed, choices: question.choices, multiSelect: question.multiSelect) else {
             return trimmed
         }
+
+        let values = picked.map { question.choices[$0].value }
+        return question.multiSelect ? ClarifyQuestion.multiSelectAnswer(values) : values[0]
+    }
+
+    /// GPT-Live cannot safely turn an unmatched spoken phrase into a free-form
+    /// answer for a choice question. Its model may paraphrase the user's words
+    /// or invent a marker, so only a unique label, ordinal/number, or the one
+    /// explicitly marked recommendation is accepted. Questions without
+    /// choices still take the user's own words.
+    static func gptLiveAnswerValue(for words: String, question: Question) -> String? {
+        let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("?"), !trimmed.contains("？") else { return nil }
+        if leavesBlank(trimmed, question: question) { return nil }
+        guard !question.choices.isEmpty else { return trimmed }
+        let said = normalizedWords(trimmed)
+        // Do not select the one label we happened to recognize in an
+        // alternative ("staging or production" even if its label is "prod").
+        if said.contains("or"), !namesOneChoice(trimmed, choices: question.choices) { return nil }
+        if said.contains(where: { $0.hasPrefix("recommend") || $0 == "suggested" }) {
+            let exactRecommendationPhrases: Set<[String]> = [
+                ["recommended"], ["the", "recommended", "one"], ["suggested"], ["the", "suggested", "one"],
+            ]
+            guard exactRecommendationPhrases.contains(said) else { return nil }
+        }
+        // The common matcher allows arbitrary surrounding words, which is
+        // useful for dictation but not for an automatic action. Require a
+        // whole label, a number, or one of a few explicit choice phrases.
+        let labels = question.choices.map { normalizedWords(strippingRecommended($0.label)) }
+        let matchesLabel = labels.contains { label in
+            [label, label + ["please"], ["please"] + label,
+             ["choose"] + label, ["pick"] + label, ["the"] + label + ["environment"]].contains(said)
+        }
+        let isNumber = said.allSatisfy { numberWords[$0] != nil || Int($0) != nil || numberFiller.contains($0) }
+        let isRecommendation = said.contains(where: { $0.hasPrefix("recommend") || $0 == "suggested" })
+        guard matchesLabel || isNumber || isRecommendation,
+              let picked = pickedChoices(in: trimmed, choices: question.choices, multiSelect: question.multiSelect) else { return nil }
         let values = picked.map { question.choices[$0].value }
         return question.multiSelect ? ClarifyQuestion.multiSelectAnswer(values) : values[0]
     }
@@ -232,7 +269,7 @@ struct HermesCallWaiting: Equatable {
     /// ("Pass") is picked instead; other words that leave it blank do, even
     /// with a choice's name in them ("leave it blank" beside a choice
     /// called Blank).
-    private static func leavesBlank(_ words: String, question: Question) -> Bool {
+    static func leavesBlank(_ words: String, question: Question) -> Bool {
         question.mayLeaveBlank && isSkip(words) && !namesOneChoice(words, choices: question.choices)
     }
 
