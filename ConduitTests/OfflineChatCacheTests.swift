@@ -5147,6 +5147,26 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(composer.planAlertOnScreen?.text.hasPrefix("Provider B: ") == true)
         state.planLimits = [PlanLimitsOwner(dashboardID: kept.dashboardID, profile: kept.profile + "-other"): PlanLimitsRead(quotas: quotas, askedAt: Date())]
         XCTAssertNil(composer.planAlertOnScreen)
+
+        // Counts alone against the window the chat already has (a zero in
+        // the snapshot is no window): the percent follows them.
+        state.handleStreamEvent(.sessionInfo(
+            sessionId: "a",
+            snapshot: SessionRuntimeSnapshot(object: ["context_used": .number(500), "context_max": .number(0)])
+        ))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 50, accuracy: 0.001)
+        XCTAssertEqual(composer.chatRuntimeState.contextMax, 1000)
+        // Counts with no window known anywhere can't move the percent: the
+        // last reading stands rather than dropping to 0%.
+        var noWindow = RuntimeState()
+        noWindow.contextPercent = 40
+        kept.state.followedRuntime = noWindow
+        state.handleStreamEvent(.sessionInfo(
+            sessionId: "a",
+            snapshot: SessionRuntimeSnapshot(object: ["context_used": .number(900)])
+        ))
+        XCTAssertEqual(composer.chatRuntimeState.contextPercent, 40, accuracy: 0.001)
+        XCTAssertEqual(composer.chatRuntimeState.contextUsed, 900)
     }
 
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
