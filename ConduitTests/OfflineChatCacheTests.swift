@@ -5136,6 +5136,17 @@ final class OfflineChatCacheTests: XCTestCase {
         ))
         XCTAssertEqual(composer.chatRuntimeState.contextPercent, 90, accuracy: 0.001)
         XCTAssertEqual(state.runtime.contextPercent, 5, accuracy: 0.001)
+
+        // Its plan dot: its own provider's quota as last read for its
+        // dashboard and profile, never another profile's read.
+        let quotas = ProviderQuota.list(from: ["providers": [
+            ["slug": "provider-b", "name": "Provider B", "usage": ["windows": [["label": "Session", "used_percent": 84] as [String: Any]]]] as [String: Any],
+        ] as [[String: Any]]])
+        state.planLimits = [PlanLimitsOwner(dashboardID: kept.dashboardID, profile: kept.profile): PlanLimitsRead(quotas: quotas, askedAt: Date())]
+        XCTAssertEqual(composer.planAlertOnScreen?.alert, .low)
+        XCTAssertTrue(composer.planAlertOnScreen?.text.hasPrefix("Provider B: ") == true)
+        state.planLimits = [PlanLimitsOwner(dashboardID: kept.dashboardID, profile: kept.profile + "-other"): PlanLimitsRead(quotas: quotas, askedAt: Date())]
+        XCTAssertNil(composer.planAlertOnScreen)
     }
 
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
