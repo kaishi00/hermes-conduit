@@ -8,7 +8,11 @@
 //  chat filed the Chats list is as before, newest first by day; once one
 //  is, each category is a heading under Pinned, its chats newest first,
 //  and the chats in none keep their day sections under it (Eric,
-//  2026-12-01: "just group into categories if categories exist").
+//  2026-12-01: "just group into categories if categories exist"), today's
+//  over the headings so a new chat isn't listed below them all (Eric,
+//  2026-12-05, over chips above the list, desktop#1337). A folded heading,
+//  or one past Show more, marks an unread chat and an approval waiting in
+//  what it hides (`hiddenMarks`).
 //
 //  A category is its name, matched in any case, as Bot categories are, and
 //  exists while a chat is in it. Hermes keeps no field for it on a chat, so
@@ -164,5 +168,20 @@ struct ChatCategories: Equatable {
             $0.key.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) != .orderedSame
         }
         return ChatCategories(order: order, chats: chats)
+    }
+
+    /// What a heading hides, every chat when folded and else those past
+    /// Show more: how many are unread and how many wait on the person, so
+    /// a folded heading never hides a reply or an approval.
+    static func hiddenMarks<Item: Identifiable>(
+        all: [Item],
+        shown: [Item],
+        collapsed: Bool,
+        isUnread: (Item) -> Bool,
+        isWaiting: (Item) -> Bool
+    ) -> (unread: Int, waiting: Int) {
+        let listed = Set(shown.map(\.id))
+        let hidden = collapsed ? all : all.filter { !listed.contains($0.id) }
+        return (hidden.filter(isUnread).count, hidden.filter(isWaiting).count)
     }
 }
