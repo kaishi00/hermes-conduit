@@ -487,6 +487,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         // A bar giving back height: the room under a sent message grows
         // for it, and is laid out, before UIKit takes the inset and pulls
         // an offset past the old end back to it (the jump after a send).
+        // The raw inset is the adjusted one here: the collection view's
+        // contentInsetAdjustmentBehavior is .never.
         if attached, scroller.bottomInsetWillShrink(to: content.bottom) {
             collectionView.layoutIfNeeded()
         }

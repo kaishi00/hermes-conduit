@@ -1890,6 +1890,37 @@ final class TranscriptScrollerTests: XCTestCase {
         XCTAssertTrue(surface.sets.isEmpty)
     }
 
+    /// A message taller than a third of the screen stops with its last
+    /// third showing, so the stop moves up as the bar under it gives back
+    /// height. The room is made for that stop, and UIKit's pull back to the
+    /// end lands there: the hold stays armed, rather than taking the reader
+    /// for one who came back down past it (#3962 review).
+    func testATallMessageKeepsItsStopAsTheBarShrinks() {
+        let (scroller, surface) = makeScroller()
+        scroller.holdsRepliesAtStart = { true }
+        surface.applyBottomInset(120)
+        scroller.transcriptChanged(
+            messages: Self.messages(0..<11),
+            transcriptRevision: 2,
+            viewportTransitionGeneration: 1
+        )
+        scroller.explicitLatestRequested(animated: false, armsReplyHold: true)
+        surface.append("m10", height: 600)
+        surface.layOut()
+        surface.layOut()
+        finishLandingAnimation()
+        // 4600 - (800 - 120) / 3
+        XCTAssertEqual(surface.contentOffsetY, 4373.33, accuracy: 0.01)
+        surface.applyBottomInset(0)
+        XCTAssertEqual(scroller.replyRoomHeight, 5134)
+        surface.layOut()
+        // 4600 - 800 / 3
+        XCTAssertEqual(surface.contentOffsetY, 4333.33, accuracy: 0.01)
+        XCTAssertTrue(scroller.replyHoldArmed)
+        XCTAssertEqual(scroller.replyRoomHeight, 5134)
+        XCTAssertTrue(scroller.isFollowingLatest)
+    }
+
     /// Issue 1546: a reader who scrolls up from the stop until none of the
     /// room shows takes it away, without anything on screen moving; back
     /// down, the end is the reply's last row, and a reply still streaming

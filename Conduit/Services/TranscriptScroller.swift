@@ -1229,9 +1229,12 @@ final class TranscriptScroller: ObservableObject {
             if replyRoomArmed, replyRoomHeight > 0, surface.contentHeight >= replyRoomHeight - 0.5 {
                 replyRoomLaidOut = true
             }
-            if surface.contentOffsetY > hold + 0.5 {
+            if surface.contentOffsetY > hold + 1 {
                 // Already below the reply's start (the reader came back down
-                // to its end): following goes on to the end.
+                // to its end): following goes on to the end. Within a point
+                // is still the stop: the room is rounded up to whole points,
+                // so UIKit's pull back to the end as a bar shrinks can leave
+                // the offset that far past it.
                 replyHoldArmed = false
             } else if replyRoomArmed, replyRoomLaidOut,
                       surface.contentHeight <= max(replyRoomHeight, surface.reservedContentHeight) + 0.5 {
@@ -1307,7 +1310,9 @@ final class TranscriptScroller: ObservableObject {
     /// last third there. In a group room it's the new member message
     /// itself that goes there. Nil while unarmed, switched off, or for a
     /// message the transcript doesn't draw (following then pins the end).
-    private func replyHoldOffset(on surface: TranscriptScrollSurface) -> CGFloat? {
+    /// `insetBottom` stands in for the surface's while a smaller one is
+    /// about to apply (`bottomInsetWillShrink`).
+    private func replyHoldOffset(on surface: TranscriptScrollSurface, insetBottom: CGFloat? = nil) -> CGFloat? {
         guard replyHoldArmed, holdsRepliesAtStart() else { return nil }
         // A group room's member message: its own start at the top.
         if let id = roomReplyStartID {
@@ -1315,7 +1320,7 @@ final class TranscriptScroller: ObservableObject {
             return max(surface.minOffsetY, frame.minY - surface.insetTop - Self.replyStartTopGap)
         }
         guard let id = latestUserRowID, let frame = surface.frame(ofRow: id) else { return nil }
-        let visibleHeight = surface.viewportHeight - surface.insetTop - surface.insetBottom
+        let visibleHeight = surface.viewportHeight - surface.insetTop - (insetBottom ?? surface.insetBottom)
         let messageTop = frame.minY - surface.insetTop - Self.replyStartTopGap
         let messageTail = frame.maxY - surface.insetTop - visibleHeight / 3
         return max(surface.minOffsetY, messageTop, messageTail)
@@ -1329,8 +1334,12 @@ final class TranscriptScroller: ObservableObject {
     private func refreshReplyRoom() {
         var height: CGFloat = 0
         if replyRoomArmed, holdsRepliesAtStart() {
-            guard let surface, let hold = replyHoldOffset(on: surface) else { return }
+            // A smaller inset about to apply: the room is made for it, at
+            // the stop it moves to (a tall message's last third shows
+            // more of the screen's height).
+            guard let surface else { return }
             let insetBottom = min(surface.insetBottom, upcomingInsetBottom ?? surface.insetBottom)
+            guard let hold = replyHoldOffset(on: surface, insetBottom: insetBottom) else { return }
             height = (hold + surface.viewportHeight - insetBottom).rounded(.up)
         }
         guard height != replyRoomHeight else { return }
