@@ -460,7 +460,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn(
             f"group: ci-${{{{ github.workflow }}}}-${{{{ ({tests_run}) && format('tests-{{0}}', github.ref)"
             f" || ({same_repo}) && format('run-{{0}}', github.run_id)"
-            " || github.event.pull_request.number || github.ref) }}", text,
+            " || github.event.pull_request.number || github.ref }}", text,
             "a scheduled test run has a group of its own, never cancelling a waiting push")
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text,
                       "a fork PR cancels its older run; a push's run under way finishes")
