@@ -31,6 +31,45 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
 
     private enum TestWaitError: Error { case expired }
 
+    @MainActor private final class UserQuietWait {
+        private(set) var pending: [CheckedContinuation<Void, Error>] = []
+
+        func wait() async throws {
+            try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { reply.resume(throwing: CancellationError()) }
+                else { pending.append(reply) }
+            }
+        }
+
+        func releaseNext() {
+            guard !pending.isEmpty else { return XCTFail("No user quiet timer is waiting") }
+            pending.removeFirst().resume()
+        }
+
+        func finish() {
+            let remaining = pending
+            pending.removeAll()
+            remaining.forEach { $0.resume(throwing: CancellationError()) }
+        }
+    }
+
+    private func makeGACall(lookup: @escaping GPTLiveConversationController.AutomaticMemoryLookup)
+        -> (controller: GPTLiveConversationController, peer: FakeGPTLivePeer, quiet: UserQuietWait) {
+        let client = FakeGPTLiveClient()
+        client.answerResult = .success(GPTLiveSessionAnswer(sessionID: "ga", sdp: "v=0 answer", gaEvents: true))
+        let peer = FakeGPTLivePeer()
+        let quiet = UserQuietWait()
+        let session = GPTLiveSession(client: client, makePeer: { peer }, waitForUserQuiet: { try await quiet.wait() })
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in session }, availability: { try await client.availability() },
+            briefing: { "[rules]" }, supervisor: supervisor,
+            memoryLookup: lookup, memoryAllowed: { true }, memoryDebounceSeconds: 0,
+            requestPermission: { true }, headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        return (controller, peer, quiet)
+    }
+
     private func settle(until done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while !done(), ContinuousClock.now < deadline { await Task.yield() }
@@ -80,16 +119,51 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
 
     func testInterleavedAssistantSpeechDoesNotSplitTheUserRecallQuery() async throws {
         var queries: [String] = []
-        let h = Harness { query, _, _ in queries.append(query); return "I am allergic to peanuts." }
-        await h.controller.start()
-        defer { h.controller.stop() }
-        h.session.becomeReady()
-        h.session.onEvent?(.inputTranscript("Am I aller"))
-        h.session.onEvent?(.outputTranscript("Let me check."))
-        h.session.onEvent?(.inputTranscript("gic to peanuts?"))
-        h.session.onEvent?(.turnDone(role: "user", transcript: ""))
+        let (controller, peer, quiet) = makeGACall { query, _, _ in
+            queries.append(query)
+            return "I am allergic to peanuts."
+        }
+        await controller.start()
+        defer { controller.stop(); quiet.finish() }
+        try await settle { !peer.acceptedAnswers.isEmpty }
+        peer.deliver(["type": "session.started"])
+        peer.deliver(["type": "session.input_transcript.delta", "delta": "Am I aller"])
+        try await settle { quiet.pending.count == 1 }
+        peer.deliver(["type": "session.output_transcript.delta", "delta": "Let me check."])
+        await drain()
+        XCTAssertTrue(queries.isEmpty, "GA assistant speech must not search a user prefix")
+        peer.deliver(["type": "session.input_transcript.delta", "delta": "gic to peanuts?"])
+        try await settle { quiet.pending.count == 2 }
+        quiet.releaseNext()
+        await drain()
+        XCTAssertTrue(queries.isEmpty, "The cancelled quiet timer must not finish the newer revision")
+        quiet.releaseNext()
         try await settle { queries.count == 1 }
         XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
+    }
+
+    func testInterruptedGAReadBackStaysLocal() async throws {
+        var queries: [String] = []
+        let (controller, peer, quiet) = makeGACall { query, _, _ in
+            queries.append(query)
+            return ""
+        }
+        await controller.start()
+        defer { controller.stop(); quiet.finish() }
+        try await settle { !peer.acceptedAnswers.isEmpty }
+        peer.deliver(["type": "session.started"])
+        peer.deliver(["type": "session.input_transcript.delta", "delta": "Could you read"])
+        try await settle { quiet.pending.count == 1 }
+        peer.deliver(["type": "session.output_transcript.delta", "delta": "Of course."])
+        peer.deliver(["type": "session.input_transcript.delta", "delta": " the last reply?"])
+        try await settle { quiet.pending.count == 2 }
+        quiet.releaseNext()
+        quiet.releaseNext()
+        try await settle { controller.finishedTurn?.text == "Could you read the last reply?" }
+        // A subsequent real question can still use the first lookup slot.
+        peer.deliver(["type": "turn.done", "turn": ["role": "user", "transcript": "What is my email?"]])
+        try await settle { queries.count == 1 }
+        XCTAssertEqual(queries, ["What is my email?"])
     }
 
     func testFinalTranscriptReplacesTheAccumulatedFragments() async throws {

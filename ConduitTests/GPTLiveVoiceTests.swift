@@ -5180,7 +5180,9 @@ extension HermesVoiceGatewayTimeoutTests {
 
         peer.deliver(["type": "session.input_transcript.delta", "delta": "hola"])
         peer.deliver(["type": "session.output_transcript.delta", "delta": "Hola."])
-        XCTAssertTrue(events.contains(.turnDone(role: "user", transcript: "hola")), "Turns are made from the deltas: \(events)")
+        XCTAssertFalse(events.contains(.turnDone(role: "user", transcript: "hola")), "Assistant speech leaves the user's turn open")
+        peer.deliver(["type": "session.delegation.created", "delegation": ["id": "dlg_1"]])
+        XCTAssertTrue(events.contains(.turnDone(role: "user", transcript: "hola")), "A delegation ends the user turn before it is handled")
         session.stop()
     }
 
@@ -5224,11 +5226,13 @@ extension HermesVoiceGatewayTimeoutTests {
 
         peer.deliver(["type": "session.input_transcript.delta", "delta": "what's up"])
         peer.deliver(["type": "session.output_transcript.delta", "delta": "Not much."])
-        XCTAssertTrue(events.contains(.turnDone(role: "user", transcript: "what's up")), "\(events)")
+        XCTAssertFalse(events.contains(.turnDone(role: "user", transcript: "what's up")), "Assistant speech is not a user completion")
 
         // The model goes quiet: its turn ends on its own.
         try await Task.sleep(for: GPTLiveProtocol.TurnAssembler.quietInterval + .milliseconds(300))
         XCTAssertEqual(events.last, .turnDone(role: "assistant", transcript: "Not much."))
+        peer.deliver(["type": "session.delegation.created", "delegation": ["id": "dlg_1"]])
+        XCTAssertTrue(events.contains(.turnDone(role: "user", transcript: "what's up")))
 
         XCTAssertTrue(session.appendContext("Hermes says hi.", channel: .speakable, delegationID: "dlg_1"))
         XCTAssertEqual(peer.sent.last?["type"] as? String, "session.commentary.append")

@@ -1252,7 +1252,9 @@ final class GPTLiveConversationController: ObservableObject {
                 let recallText = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? memoryTranscript : text
                 memoryUtteranceID = nil
                 memoryTranscript = ""
-                let finished = finishTurn(userTurnEntries, speaker: .user, text: text)
+                // Frameless can finish with an empty transcript. Classify
+                // the same whole collected turn that recall would search.
+                let finished = finishTurn(userTurnEntries, speaker: .user, text: recallText ?? text)
                 openUserEntry = nil
                 userTurnEntries = []
                 let handledLocally = finished.map { finished in
