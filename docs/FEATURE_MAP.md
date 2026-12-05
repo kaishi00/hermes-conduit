@@ -714,7 +714,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 - Native Apple build/XCTest, real phone audio and model utilization for the proposed automatic path still need validation.
 - Local Live's agent mode has no memory switch: its fast model gets no Hermes memory.
 
-**Checked:** 2026-12-05, issue #3938 (phone GA recall waits for the user's whole question across assistant speech); 2026-12-04, #3936 carrying #3853 (phone automatic recall after completed turns, read-back exclusion and eligibility checks before the authenticated send, with notifier #1315 (carrying #1300) and Nyx #47); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
+**Checked:** 2026-12-05, #3944 (issue #3938) (phone GA recall waits for the user's whole question across assistant speech); 2026-12-04, #3936 carrying #3853 (phone automatic recall after completed turns, read-back exclusion and eligibility checks before the authenticated send, with notifier #1315 (carrying #1300) and Nyx #47); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
 
 ## What a GPT-Live call is told
 
@@ -1778,7 +1778,7 @@ saved transcript (see Ending a call and what gets saved)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-05, issue #3938 (phone GA assembles overlapping speech without ending the user turn when the assistant starts); 2026-11-12, #2304 (paths the AppState split missed, issue 828); 2026-11-07, #1977 (a growing line publishes at most ten times a second, issue 1960); 2026-10-28, #1424 (Grok and Local Live sessions trace turns; transcripts unchanged); 2026-10-27, #1347.
+**Checked:** 2026-12-05, #3944 (issue #3938) (phone GA assembles overlapping speech without ending the user turn when the assistant starts); 2026-11-12, #2304 (paths the AppState split missed, issue 828); 2026-11-07, #1977 (a growing line publishes at most ten times a second, issue 1960); 2026-10-28, #1424 (Grok and Local Live sessions trace turns; transcripts unchanged); 2026-10-27, #1347.
 
 ## The Watch call log
 
