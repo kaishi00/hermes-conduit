@@ -89,6 +89,7 @@ extension VoiceConversationControllerTests {
         let bare = [HermesCallWaiting.Choice(label: "Defaults (Recommended)", value: "Defaults (Recommended)"),
                     .init(label: "Recommended", value: "Recommended")]
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the recommended one", choices: bare, multiSelect: false), [0])
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "Recommended please", choices: bare, multiSelect: false), [1])
         let presets = HermesCallWaiting.Question(
             id: "q1", text: "Which preset?",
             choices: [.init(label: "Defaults (Recommended)", value: "Defaults (Recommended)"),

@@ -81,7 +81,9 @@ extension AppState {
     func liveCallAttachment(from thread: VoiceThreadTarget?, source: PendingVoiceIntent.Source) async -> VoiceThreadTarget? {
         voiceBackgroundJobSupervisor.pendingSideChat = nil
         guard let thread, CallSideChat.applies(to: source), pendingScreenshot(forThread: thread) == nil,
-              await callWantsSideChat(thread), pendingScreenshot(forThread: thread) == nil else { return thread }
+              await callWantsSideChat(thread),
+              // Again after the usage read: a picture staged during it keeps the call too.
+              pendingScreenshot(forThread: thread) == nil else { return thread }
         voiceBackgroundJobSupervisor.pendingSideChat = thread
         return nil
     }

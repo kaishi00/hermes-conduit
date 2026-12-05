@@ -297,11 +297,14 @@ struct HermesCallWaiting: Equatable {
         guard !said.contains(where: { negations.contains($0) }) else { return nil }
         // "The recommended one", "go with your recommendation", unless the
         // word belongs to a label said ("Recommended settings, please"). A
-        // label that is only the word ("Recommended") is taken by name only
-        // when said whole, above.
+        // label that is only the word ("Recommended") is said by name unless
+        // the words ask for the recommendation ("the recommended one", "your
+        // recommendation").
         let isRecommendWord: (String) -> Bool = { $0.hasPrefix("recommend") || $0 == "suggested" }
+        let asksForTheRecommendation = said.contains { ["one", "your", "suggestion"].contains($0) || $0.hasPrefix("recommendation") }
         let saysARecommendLabel = labels.contains {
-            $0.contains(where: isRecommendWord) && !$0.allSatisfy(isRecommendWord) && contains(said, $0)
+            $0.contains(where: isRecommendWord) && contains(said, $0)
+                && !($0.allSatisfy(isRecommendWord) && asksForTheRecommendation)
         }
         if !saysARecommendLabel, said.contains(where: isRecommendWord) {
             let marked = choices.indices.filter { isRecommended(choices[$0].label) }
