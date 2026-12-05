@@ -34,7 +34,7 @@ The same script starts ci.yml's smoke tests every 3 hours
 `scheduled: true` so a run whose head was already tested (passed or failed)
 skips its Mac job. GitHub's own cron for it (41 */3) never fired in the 6 hours
 after #3956 merged; it stays as the backup and skips the same way. A failed
-run opens a `smoke-red` issue (`.github/workflows/ci-red-issues.yml`).
+smoke job opens a `smoke-red` issue (`.github/workflows/ci-red-issues.yml`).
 `journalctl -u conduit-smoke-tests.service` shows each start.
 
 ## Install (on the host, as root)

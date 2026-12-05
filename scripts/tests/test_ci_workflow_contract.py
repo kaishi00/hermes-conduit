@@ -676,9 +676,17 @@ class WorkflowContractTests(unittest.TestCase):
                         # passed or was skipped: only the job tells them apart.
                         listed.append({"id": run_id, "conclusion": "failure" if c == "failure" else "success",
                                        "created_at": t, "head_sha": shas.get(k, k)})
+                        # "timeout": a Smoke stopped at its timeout-minutes,
+                        # which GitHub reports as cancelled with an annotation.
+                        smoke = {"name": "Smoke", "id": 100 + run_id,
+                                 "conclusion": "cancelled" if c == "timeout" else c,
+                                 "runner_id": 7 if c in ("timeout", "cancelled") else None}
                         with open(os.path.join(tmp, f".jobs-{run_id}.json"), "w") as f:
-                            json.dump({"jobs": [{"name": "Plan", "conclusion": "success"},
-                                                {"name": "Smoke", "conclusion": c}]}, f)
+                            json.dump({"jobs": [{"name": "Plan", "conclusion": "success"}, smoke]}, f)
+                        with open(os.path.join(tmp, f".notes-{100 + run_id}.json"), "w") as f:
+                            json.dump([{"message": "The job running on runner X has exceeded the maximum "
+                                                   "execution time of 75 minutes." if c == "timeout"
+                                        else "The operation was canceled."}], f)
                     with open(os.path.join(tmp, f".runs-{ev}.json"), "w") as f:
                         json.dump({"workflow_runs": listed}, f)
                 with open(os.path.join(bindir, "gh"), "w") as f:
@@ -697,6 +705,8 @@ class WorkflowContractTests(unittest.TestCase):
                         case "$path" in
                           */actions/runs/*/jobs*) id=${{path#*/actions/runs/}}; id=${{id%%/*}}
                             file={tmp}/.jobs-$id.json;;
+                          */check-runs/*/annotations) id=${{path#*/check-runs/}}; id=${{id%%/*}}
+                            file={tmp}/.notes-$id.json;;
                           *) file={tmp}/.runs-$ev.json;;
                         esac
                         [ -f "$file" ] || file=/dev/null
@@ -743,6 +753,10 @@ class WorkflowContractTests(unittest.TestCase):
         got, shas = run("schedule", {"schedule": [("cancelled", "2026-12-05T06:00:00Z", "head"),
                                                   ("success", "2026-12-05T03:00:00Z", "old")]})
         self.assertEqual((got["fresh"], got["since"]), ("true", shas["old"]))
+        # ...but a Smoke stopped at its timeout (reported as cancelled) did test it.
+        got, _ = run("schedule", {"schedule": [("timeout", "2026-12-05T06:00:00Z", "head"),
+                                               ("success", "2026-12-05T03:00:00Z", "old")]})
+        self.assertEqual(got["fresh"], "false")
         # A run that skipped Smoke (it passes) is neither tested nor a range start.
         got, shas = run("schedule", {"schedule": [("skipped", "2026-12-05T06:00:00Z", "head"),
                                                   ("success", "2026-12-05T03:00:00Z", "old")]})

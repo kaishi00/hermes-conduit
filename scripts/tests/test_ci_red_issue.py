@@ -1,6 +1,9 @@
 """ci-red-issue.py: which of main's test runs open or close a red issue."""
 
+import re
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from _util import load_module
 
@@ -92,6 +95,99 @@ class ActionTests(unittest.TestCase):
         self.assertIn("... and 2 more", body)
         self.assertIn("closes itself", body)
         self.assertNotIn("Merges since", mod.failure_body("Nightly", nightly_run(), [], []))
+
+
+
+class TimeoutTests(unittest.TestCase):
+    def notes(self, message):
+        return lambda args: [{"message": message}]
+
+    def test_a_smoke_stopped_at_its_timeout_is_a_failure(self):
+        jobs = [{"name": "Smoke", "id": 5, "conclusion": "cancelled", "runner_id": 7, "steps": [{}]}]
+        mod.mark_timeouts("o/r", jobs, self.notes(
+            "The job running on runner X has exceeded the maximum execution time of 75 minutes."))
+        self.assertEqual("timed_out", jobs[0]["conclusion"])
+        self.assertEqual("failure", mod.outcome(ci_run(conclusion="cancelled"), jobs))
+
+    def test_a_smoke_cancelled_by_hand_or_never_started_says_nothing(self):
+        by_hand = [{"name": "Smoke", "id": 5, "conclusion": "cancelled", "runner_id": 7, "steps": [{}]}]
+        mod.mark_timeouts("o/r", by_hand, self.notes("The operation was canceled."))
+        self.assertIsNone(mod.outcome(ci_run(conclusion="cancelled"), by_hand))
+        unacquired = [{"name": "Smoke", "id": 5, "conclusion": "cancelled", "runner_id": 0, "steps": []}]
+        mod.mark_timeouts("o/r", unacquired, lambda args: self.fail("asked for annotations"))
+        self.assertIsNone(mod.outcome(ci_run(conclusion="cancelled"), unacquired))
+
+
+class RetryTests(unittest.TestCase):
+    def test_a_github_call_is_tried_three_times_with_the_payload_each_time(self):
+        calls = []
+
+        def fake_run(cmd, input=None, **kw):
+            calls.append(input)
+            if len(calls) < 3:
+                raise mod.subprocess.CalledProcessError(1, cmd, stderr="502")
+            return mod.subprocess.CompletedProcess(cmd, 0, stdout='{"number": 4}')
+        with mock.patch.object(mod.subprocess, "run", fake_run), \
+                mock.patch.object(mod.time, "sleep") as sleep:
+            self.assertEqual({"number": 4}, mod.gh(["repos/o/r/issues"], {"title": "t"}))
+        self.assertEqual(3, len(calls))
+        self.assertTrue(all('"title"' in c for c in calls))
+        self.assertEqual([mock.call(10), mock.call(20)], sleep.call_args_list)
+
+    def test_the_last_failure_is_raised(self):
+        def fake_run(cmd, input=None, **kw):
+            raise mod.subprocess.CalledProcessError(1, cmd, stderr="502")
+        with mock.patch.object(mod.subprocess, "run", fake_run), \
+                mock.patch.object(mod.time, "sleep"), mock.patch.object(mod.sys, "stderr"):
+            with self.assertRaises(mod.subprocess.CalledProcessError):
+                mod.gh(["repos/o/r/issues"], tries=2)
+
+
+class LastPassingTests(unittest.TestCase):
+    """The baseline the issue's merge list starts from."""
+
+    def lookup(self, run, runs, jobs_by_id):
+        def fake_gh(args, payload=None, tries=3):
+            path = next(a for a in args if a.startswith("repos/"))
+            if path.endswith("/runs"):
+                ev = next(a for a in args if a.startswith("event=")).split("=", 1)[1]
+                return {"workflow_runs": [r for r in runs if r["event"] == ev]}
+            run_id = int(re.search(r"/runs/(\d+)/jobs", path).group(1))
+            return {"jobs": jobs_by_id[run_id]}
+        with mock.patch.object(mod, "gh", fake_gh):
+            return mod.last_passing_sha("o/r", run)
+
+    def test_takes_the_newest_earlier_run_whose_tests_passed(self):
+        run = ci_run(id=10, workflow_id=1, created_at="2026-12-05T12:00:00Z")
+        runs = [
+            {"id": 10, "event": "schedule", "created_at": "2026-12-05T12:00:00Z", "head_sha": "now"},
+            {"id": 11, "event": "workflow_dispatch", "created_at": "2026-12-05T13:00:00Z", "head_sha": "later"},
+            {"id": 9, "event": "schedule", "created_at": "2026-12-05T09:00:00Z", "head_sha": "skipped"},
+            {"id": 8, "event": "workflow_dispatch", "created_at": "2026-12-05T08:00:00Z", "head_sha": "cancelled-run"},
+            {"id": 7, "event": "schedule", "created_at": "2026-12-05T06:00:00Z", "head_sha": "older"},
+        ]
+        jobs = {11: SMOKE_PASSED, 9: [{"name": "Smoke", "conclusion": "skipped"}],
+                8: SMOKE_PASSED, 7: SMOKE_PASSED}
+        self.assertEqual("cancelled-run", self.lookup(run, runs, jobs))
+
+    def test_a_nightly_baseline_is_never_a_release_candidate(self):
+        run = nightly_run(id=10, workflow_id=2, created_at="2026-12-05T12:00:00Z")
+        runs = [
+            {"id": 9, "event": "workflow_dispatch", "display_title": "Nightly",
+             "created_at": "2026-12-05T10:00:00Z", "head_sha": "rc"},
+            {"id": 8, "event": "workflow_dispatch", "display_title": "Nightly (overnight)",
+             "created_at": "2026-12-05T08:00:00Z", "head_sha": "overnight"},
+        ]
+        passed = [{"name": "Unit (1)", "conclusion": "success"}]
+        self.assertEqual("overnight", self.lookup(run, runs, {9: passed, 8: passed}))
+
+
+class RerunCapTests(unittest.TestCase):
+    def test_the_last_attempt_matches_nightly_rerun(self):
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/nightly-rerun.yml").read_text()
+        cap = re.search(r"workflow_run\.run_attempt < (\d+)", text)
+        self.assertIsNotNone(cap)
+        self.assertEqual(mod.LAST_NIGHTLY_ATTEMPT, int(cap.group(1)))
 
 
 if __name__ == "__main__":
