@@ -785,6 +785,15 @@ struct V2NewChatButton: View {
         return nil
     }
 
+    /// Under All, a project only another profile has starts in that profile,
+    /// after switching to it, matching `V2VoiceButton` (issue 3910).
+    static func targetProfile(for context: V2VoiceContext, activeProfile: String) -> String {
+        if case .project(let project) = context, let owner = project.listedProfile {
+            return owner
+        }
+        return activeProfile
+    }
+
     private var label: String {
         if case .project(let project) = context, folder != nil {
             return AppLocalization.string("New conversation in \(project.title)")
@@ -794,9 +803,10 @@ struct V2NewChatButton: View {
 
     var body: some View {
         Button {
+            let target = Self.targetProfile(for: context, activeProfile: appState.activeProfile)
             guard let path = folder else {
                 Haptics.medium()
-                appState.startNewChat()
+                appState.startNewChat(inProfile: target)
                 return
             }
             guard !isCreating else { return }
@@ -805,7 +815,7 @@ struct V2NewChatButton: View {
             appState.dismissSidebarDrawer()
             Task { @MainActor in
                 defer { isCreating = false }
-                await appState.createNewSession(cwd: path)
+                await appState.createNewSessionSwitchingIfNeeded(cwd: path, inProfile: target)
             }
         } label: {
             Image(systemName: "square.and.pencil")
