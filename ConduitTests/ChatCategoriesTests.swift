@@ -86,4 +86,42 @@ final class ChatCategoriesTests: XCTestCase {
         XCTAssertEqual(categories.forgetting(profile: "coder").chats, ["default": ["a": "Work"]])
         XCTAssertEqual(categories.forgetting(profile: " Coder ").chats, ["default": ["a": "Work"]])
     }
+
+    /// Manage Categories… covers categories with no visible heading (such as
+    /// pinned-only chats): names still list them, and renaming/deleting updates
+    /// filings and folded state cleanly (issue 3939).
+    @MainActor
+    func testManageCategoriesPromptAndPinnedOnlyRenameDelete() {
+        XCTAssertEqual(ChatCategoryPrompt.manage.id, "manage")
+        XCTAssertEqual(ChatCategoryPrompt.manage, .manage)
+
+        let defaults = UserDefaults(suiteName: "ChatCategoriesTests.\(UUID().uuidString)")!
+        let appState = AppState(defaults: defaults)
+        let savedFolded = UserDefaults.standard.string(forKey: ChatCategories.foldedKey)
+        defer {
+            if let savedFolded {
+                UserDefaults.standard.set(savedFolded, forKey: ChatCategories.foldedKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: ChatCategories.foldedKey)
+            }
+        }
+        UserDefaults.standard.set(BotCategories.key("PinnedCat"), forKey: ChatCategories.foldedKey)
+
+        appState.setChatCategories(ChatCategories(
+            order: BotOrder(names: ["PinnedCat"]),
+            chats: ["default": ["p1": "PinnedCat"]]
+        ))
+        XCTAssertEqual(appState.chatCategories.names, ["PinnedCat"])
+
+        appState.renameChatCategory("PinnedCat", to: "RenamedCat")
+        XCTAssertEqual(appState.chatCategories.names, ["RenamedCat"])
+        XCTAssertEqual(
+            UserDefaults.standard.string(forKey: ChatCategories.foldedKey),
+            BotCategories.key("RenamedCat")
+        )
+
+        appState.deleteChatCategory("RenamedCat")
+        XCTAssertTrue(appState.chatCategories.names.isEmpty)
+        XCTAssertTrue(appState.chatCategories.isEmpty)
+    }
 }

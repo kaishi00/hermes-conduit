@@ -255,7 +255,9 @@ extension AppState {
                             sessions: sessionCatalogCache.sessions(forKey: cacheKey).filter {
                                 sessionBelongsToProfile($0, profile: profile)
                             },
-                            olderPagesDeferred: false,
+                            // Not proof the list is whole: a deferring
+                            // read takes them as its newest page only.
+                            olderPagesDeferred: shouldLoadHistory && deferringOlderPages,
                             cronFromCache: true
                         )
                     }

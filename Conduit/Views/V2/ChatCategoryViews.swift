@@ -26,6 +26,10 @@ struct ChatCategoryPrompts: ViewModifier {
         return nil
     }
 
+    private var managing: Bool {
+        appState.chatCategoryPrompt == .manage
+    }
+
     func body(content: Content) -> some View {
         content
             .alert(
@@ -60,6 +64,27 @@ struct ChatCategoryPrompts: ViewModifier {
             } message: { _ in
                 Text(AppLocalization.string("Its chats go back to the list by date.", table: .chat))
             }
+            .sheet(
+                isPresented: Binding(
+                    get: { managing },
+                    set: { if !$0 && appState.chatCategoryPrompt == .manage { appState.chatCategoryPrompt = nil } }
+                )
+            ) {
+                ManageCategoriesSheet(
+                    names: appState.chatCategories.names,
+                    deleteMessage: AppLocalization.string("Its chats go back to the list by date.", table: .chat),
+                    onRename: { old, to in
+                        appState.renameChatCategory(old, to: to)
+                        return nil
+                    },
+                    onDelete: { name in
+                        appState.deleteChatCategory(name)
+                        return nil
+                    }
+                )
+                .foldAwareDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
             .onChange(of: appState.chatCategoryPrompt) { _, prompt in
                 if case .rename(let old) = prompt { name = old } else { name = "" }
             }
@@ -82,7 +107,7 @@ struct ChatCategoryPrompts: ViewModifier {
             appState.fileChat(session, under: name)
         case .rename(let old):
             appState.renameChatCategory(old, to: name)
-        case .delete:
+        case .delete, .manage:
             break
         }
     }

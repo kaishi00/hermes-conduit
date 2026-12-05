@@ -1568,6 +1568,65 @@ extension AppState {
         return !catalogListsSession(durable, in: catalog)
     }
 
+    /// How a notification's open read the chat list before it.
+    enum NotificationOpenListRead: Equatable {
+        /// The list on hand had the chat: nothing read.
+        case onHand
+        /// The newest page had it (a chat new since the list was read).
+        case newestPage
+        /// The whole list was read.
+        case fullList
+        /// A read failed, or the open was overtaken meanwhile.
+        case failed
+    }
+
+    /// The chat list a notification's open reads first, when the list on
+    /// hand lacks its chat: the newest page, where a chat just started or
+    /// just written in sits, and the whole list only when that page doesn't
+    /// have it either or its read failed. A failed newest page says nothing
+    /// in the composer: the whole list's read after it reports, if it fails
+    /// too. The whole list was read every time: 4303 rows in
+    /// 42 to 75 s on one host, 200 to a page, so a call from a chat started
+    /// moments before sat on "Opening conversation" past a minute and its
+    /// voice never came (a support report's retest, 2026-12-05). The open
+    /// reads the rest after it, as a list on hand's does.
+    func notificationOpenListRead(
+        _ target: ConduitNotificationTarget,
+        transitionGeneration: UInt64,
+        attemptIsCurrent: () -> Bool = { true }
+    ) async -> NotificationOpenListRead {
+        let isWorkstream = isWorkstreamSession(target.sessionId)
+        func needsRead() -> Bool {
+            Self.notificationOpenNeedsAuthoritativeRead(
+                target: target,
+                catalog: sessions + cronSessions,
+                isWorkstream: isWorkstream
+            )
+        }
+        guard needsRead() else { return .onHand }
+        // Unconfirmed until a listing says the newest page was the whole
+        // list: a read that a later one beat lists nothing of its own.
+        var olderPagesDeferred = true
+        let newestListed = await loadSessions(
+            forceRefresh: true,
+            requiredViewportTransitionGeneration: transitionGeneration,
+            reportsFailure: false,
+            deferringOlderPages: true,
+            listedNewestPageOnly: { olderPagesDeferred = $0 }
+        )
+        // A newer open took over meanwhile: it reads its own list.
+        guard attemptIsCurrent(), chatViewportTransitionIsCurrent(generation: transitionGeneration) else { return .failed }
+        if newestListed {
+            // The whole list fit on that page: nothing more to read.
+            guard olderPagesDeferred else { return .fullList }
+            if !needsRead() { return .newestPage }
+        }
+        return await loadSessions(
+            forceRefresh: true,
+            requiredViewportTransitionGeneration: transitionGeneration
+        ) ? .fullList : .failed
+    }
+
     /// Whether `sessionID` is a row's stored (durable) id.
     nonisolated static func catalogListsStoredSession(_ sessionID: String, in catalog: [SessionSummary]) -> Bool {
         guard let wanted = ChatScrollIdentityNormalization.sessionID(sessionID) else { return false }
@@ -1956,6 +2015,8 @@ extension AppState {
         // has since rotated its runtime id, and the read after the open
         // brings the row up to date (issue 1724).
         var readsListAfterOpen = false
+        // The list on hand had the chat: the list is read again after an
+        // open that landed or that Hermes refused.
         var openedFromListOnHand = false
         defer {
             if readsListAfterOpen {
@@ -1970,22 +2031,24 @@ extension AppState {
                 }
             }
         }
-        if !Self.notificationOpenNeedsAuthoritativeRead(
-            target: target,
-            catalog: sessions + cronSessions,
-            isWorkstream: isWorkstreamSession(target.sessionId)
-        ) {
+        switch await notificationOpenListRead(target, transitionGeneration: transitionGeneration, attemptIsCurrent: {
+            notificationOpenAttemptIsCurrent(id: notificationAttemptID, transitionGeneration: transitionGeneration)
+        }) {
+        case .onHand:
             traceStage = "session list (on hand)"
             openedFromListOnHand = true
-        } else {
+        case .newestPage:
+            traceStage = "session list (newest page)"
+            // The older pages weren't read: they are after it, whatever the
+            // open's outcome or route (a Bot Chat's returns before the
+            // check below).
+            readsListAfterOpen = true
+        case .fullList:
             traceStage = "session list"
-            guard await loadSessions(
-                forceRefresh: true,
-                requiredViewportTransitionGeneration: transitionGeneration
-            ) else {
-                return notificationOpenAttemptIsCurrent(id: notificationAttemptID, transitionGeneration: transitionGeneration)
-                    ? .retry : notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID)
-            }
+        case .failed:
+            traceStage = "session list"
+            return notificationOpenAttemptIsCurrent(id: notificationAttemptID, transitionGeneration: transitionGeneration)
+                ? .retry : notificationOpenOvertakenOutcome(for: target, attempt: notificationAttemptID)
         }
         traceStage = "bot chat check"
         guard notificationOpenAttemptIsCurrent(
@@ -2076,7 +2139,7 @@ extension AppState {
         // An open that landed, or one Hermes refused (the chat is gone, so
         // the list drops its row), reads the list after it; a superseded or
         // passing failure leaves it to the list's poll.
-        readsListAfterOpen = openedFromListOnHand && (opened || refused)
+        if openedFromListOnHand { readsListAfterOpen = opened || refused }
         traceStage = "session open, \(outcome)"
         // Commit the payload's dual identity as positive evidence only once
         // the open actually succeeded — a failed resume (e.g. the durable
