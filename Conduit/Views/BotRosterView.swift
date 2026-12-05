@@ -297,6 +297,9 @@ struct BotRosterView: View {
             managementNotice = nil
             presentedDesktopGroup = nil
             pendingDesktopRemoval = nil
+            showingCategoryManager = false
+            categoryPrompt = nil
+            pendingCategoryDelete = nil
         }
         .onChange(of: appState.activeProfile) { _, _ in managementNotice = nil }
         // "Connect to Hermes" is over once it's connected (Eric, 2026-11-16:
