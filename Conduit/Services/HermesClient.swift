@@ -6217,7 +6217,7 @@ enum MessageNormalizer {
             isAuto: isAuto,
             sessionCount: count,
             previewSessions: previewSessions,
-            lastActive: (object["lastActive"]?.doubleValue ?? object["last_active"]?.doubleValue).flatMap { $0 > 0 ? $0 : nil }
+            lastActive: (object["lastActive"]?.doubleValue ?? object["last_active"]?.doubleValue).flatMap { normalizedSessionTimestamp($0) }
         )
     }
 

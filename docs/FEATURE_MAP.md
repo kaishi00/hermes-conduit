@@ -8913,7 +8913,8 @@ button, a row's drag, its touch-and-hold menu and VoiceOver actions) · the
 iPad and Mac list (same view) · the classic drawer's Projects list (follows
 the order, no controls) · Projects under All (the merged rows) · Sync across
 devices · Unread dot on projects and the Running line (they ride on the rows)
-· New project (a new project goes first in Custom) · README.md
+· New project (a new project goes first in Custom) · README.md · the
+Settings caption (not needed: it names no list's order)
 
 **Desktop app:** has it: the sort button on the Projects heading with Recent, Name and Custom, a project dragged in place (dnd kit) or moved with Move Earlier and Move Later in its right-click menu, Home first, kept per host and synced as `projects.order` (desktop#1362).
 

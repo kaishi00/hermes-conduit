@@ -48,7 +48,8 @@ enum ProjectAcrossProfiles {
     /// profiles that have it. A row opens the profile in use's project when
     /// it has one, else the first profile's in `reads`' order (All's). Its
     /// count and previews add every profile's up. Ordered as one profile's
-    /// list: Home, then the most chats, then by name.
+    /// list: Home, then the most chats, then by name; the Projects views then
+    /// show it in the order the person picked (ProjectOrder).
     static func listing(_ reads: [ProfileProjects], inUse: String) -> [ProjectSummary] {
         let order = reads.map(\.profile)
         let ownFirst = reads.filter { AppState.profilesMatch($0.profile, inUse) }
