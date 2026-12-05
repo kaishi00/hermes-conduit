@@ -276,7 +276,8 @@ private struct V2KeptChatComposer: View {
                 Text(AppLocalization.string("Couldn't send here. Try again, or open the chat to send from there.", table: .chat))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
-            } else if stopFailed {
+            } else if stopFailed && chat.isRunning {
+                // Gone once the turn ends anyway (`live` moves then).
                 Text(AppLocalization.string("Couldn't stop it. Try again.", table: .chat))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)

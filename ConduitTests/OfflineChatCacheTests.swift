@@ -4765,8 +4765,12 @@ final class OfflineChatCacheTests: XCTestCase {
             },
             interrupt: { _, sessionID in interrupts.append(sessionID) }
         )
+        var queuedWordFirst: (() -> Void)?
+        var queuedError: Error?
         operations.sendQueuedPrompt = { _, sessionID, text in
             queuedSends.prompts.append((sessionID, text))
+            queuedWordFirst?()
+            if let queuedError { throw queuedError }
             return .queued
         }
         let (state, _, _) = makeAppState(lifecycleOperations: operations)
@@ -4836,6 +4840,21 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(kept.state.messages.count, rowsBefore)
         XCTAssertFalse(kept.state.messages.contains { $0.content == "Lost" })
         steerError = nil
+
+        // One whose echo from Hermes came before the failure stays.
+        state.busyInputMode = .queue
+        queuedError = HermesError.timeout("prompt.submit")
+        queuedWordFirst = {
+            state.handleStreamEvent(.userMessage(sessionId: "a", rowId: 41, text: "Taken anyway", origin: nil))
+        }
+        let echoed = await state.sendInKeptChat(kept, text: "Taken anyway")
+        XCTAssertTrue(echoed)
+        XCTAssertEqual(kept.state.messages.last?.content, "Taken anyway")
+        XCTAssertEqual(kept.state.messages.last?.rowId, 41)
+        XCTAssertEqual(kept.state.messages.filter { $0.content == "Taken anyway" }.count, 1)
+        // The seam's closure holds this one, which holds the state.
+        queuedWordFirst = nil
+        queuedError = nil
 
         // Stop interrupts the kept chat's own turn, not the chat on screen's.
         let stopped = await state.stopKeptChatTurn(kept)
