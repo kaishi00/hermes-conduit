@@ -134,8 +134,16 @@ extension AppState {
               let targetRuntime = keptChatRuntime(for: chat) else { return false }
         // Held until the prompt goes: Hermes hands the chat's staged images
         // to the next message sent there, which must be this one.
-        if !attachments.isEmpty { chat.state.keptSendStagesFiles = true }
-        defer { if !attachments.isEmpty { chat.state.keptSendStagesFiles = false } }
+        if !attachments.isEmpty {
+            chat.state.keptSendStagesFiles = true
+            chat.state.keptSendStagesFilesMidTurn = chat.isRunning
+        }
+        defer {
+            if !attachments.isEmpty {
+                chat.state.keptSendStagesFiles = false
+                chat.state.keptSendStagesFilesMidTurn = false
+            }
+        }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
             // Where its words go back if its pane goes, settled now: a sign-out
@@ -152,7 +160,10 @@ extension AppState {
                 // A Hermes that refuses Queue takes no files mid-turn: they
                 // never go up, as on screen (files staged as files have no
                 // taking back).
-                if !attachments.isEmpty, (self.client ?? client).refusesQueuedPrompts { return false }
+                if !attachments.isEmpty, (self.client ?? client).refusesQueuedPrompts {
+                    chat.state.composerNotice = HermesClient.QueueUnsupportedError.attachmentsMessage
+                    return false
+                }
                 return await sendIntoKeptChatTurn(
                     chat, words: words, attachments: attachments, target: target, client: self.client ?? client,
                     mode: attachments.isEmpty ? busyMode ?? keptChatBusyInputMode(chat) : .queue, back: wordsBack

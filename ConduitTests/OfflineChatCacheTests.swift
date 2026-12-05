@@ -4996,6 +4996,93 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(state.composerRestoreRequests.contains { $0.draft.text == "Back" && $0.key == key })
     }
 
+    func testAKeptChatsComposerSendsFilesBetweenTurns() async throws {
+        let sent = SentPrompts()
+        var uploadFails = false
+        var whileUploading: (() -> Void)?
+        var operations = ChatResumeLifecycleOperations(sendPrompt: { _, sessionID, text in
+            sent.prompts.append((sessionID, text))
+            return .accepted
+        })
+        operations.uploadAttachment = { _, _, attachment in
+            whileUploading?()
+            if uploadFails { throw HermesError.timeout("file.attach") }
+            return "@file:/uploads/\(attachment.name)"
+        }
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        let composer = KeptComposerChat(kept, appState: state)
+        let file = Attachment(id: "f1", name: "notes.pdf", uri: "file:///tmp/notes.pdf", mimeType: "application/pdf", kind: .document)
+
+        // Between turns: "Sending…" and nothing to stop while it goes up,
+        // then the references ahead of the words, the row showing both.
+        var actionWhileUploading: ComposerAction?
+        var sendingWhileUploading = false
+        whileUploading = {
+            actionWhileUploading = composer.composerAction(hasText: true, hasAttachments: false)
+            sendingWhileUploading = composer.composerSendIsChecking
+        }
+        let went = await composer.submitComposer(
+            text: "Read this", attachments: [file], context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true
+        )
+        XCTAssertTrue(went)
+        XCTAssertEqual(actionWhileUploading, .unavailable, "no Stop for a turn not started yet")
+        XCTAssertTrue(sendingWhileUploading)
+        XCTAssertFalse(composer.composerSendIsChecking)
+        XCTAssertEqual(sent.prompts.map(\.sessionID), ["a"])
+        XCTAssertEqual(sent.prompts.last?.text, AppState.promptText("Read this", fileReferences: ["@file:/uploads/notes.pdf"]))
+        let row = try XCTUnwrap(kept.state.messages.last)
+        XCTAssertEqual(row.content, "Read this")
+        XCTAssertEqual(row.attachments?.map(\.id), ["f1"])
+        // Its echo, references first, takes that row rather than adding one.
+        let rowsBefore = kept.state.messages.count
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: 41, text: sent.prompts.last?.text ?? "")
+        XCTAssertEqual(kept.state.messages.count, rowsBefore)
+        XCTAssertEqual(kept.state.messages.last?.rowId, 41)
+
+        // An upload that fails takes the row off and the turn with it.
+        state.act(on: kept) { state.setRunning(false) }
+        uploadFails = true
+        whileUploading = nil
+        let failed = await composer.submitComposer(
+            text: "And this", attachments: [file], context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true
+        )
+        XCTAssertFalse(failed)
+        XCTAssertFalse(kept.state.messages.contains { $0.content == "And this" })
+        XCTAssertFalse(kept.isRunning)
+        XCTAssertFalse(composer.composerSendIsChecking)
+        XCTAssertEqual(sent.prompts.count, 1)
+    }
+
+    func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
+        let (state, _, _) = makeAppState()
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        let file = Attachment(id: "f1", name: "a.png", uri: "file:///tmp/a.png", mimeType: "image/png", kind: .image)
+        kept.state.messages.append(ChatMessage(id: "first", role: .user, content: "", timestamp: "2", attachments: [file]))
+        kept.state.messages.append(ChatMessage(id: "second", role: .user, content: "", timestamp: "3", attachments: [file]))
+        // Echoes come in the order the messages went: each takes its own.
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: 7, text: "@file:/uploads/a.png")
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: 8, text: "@file:/uploads/a.png")
+        XCTAssertEqual(kept.state.messages.first { $0.id == "first" }?.rowId, 7)
+        XCTAssertEqual(kept.state.messages.first { $0.id == "second" }?.rowId, 8)
+        XCTAssertEqual(kept.state.messages.filter { $0.role == .user }.count, 3, "no row added for either echo")
+    }
+
     func testAKeptChatTakesAMessageFromItsBox() async throws {
         let sent = SentPrompts()
         var fails = false
