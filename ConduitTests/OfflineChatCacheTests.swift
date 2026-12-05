@@ -4932,6 +4932,17 @@ final class OfflineChatCacheTests: XCTestCase {
         )
         XCTAssertEqual(kept.state.composerRestoreRequests.last?.draft.text, "Back")
         XCTAssertFalse(state.composerRestoreRequests.contains { $0.draft.text == "Back" })
+        // ... and its box says so.
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string(
+            "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
+        ))
+
+        // The pane closing before its box took them back: they go to the
+        // chat's draft by the composer on screen, not with the chat.
+        state.act(on: kept) { state.setRunning(false) }
+        state.closeBesideChat()
+        XCTAssertFalse(state.backgroundChats.contains { $0.sessionIDs.contains("a") })
+        XCTAssertTrue(state.composerRestoreRequests.contains { $0.draft.text == "Back" && $0.key == key })
     }
 
     func testAKeptChatTakesAMessageFromItsBox() async throws {

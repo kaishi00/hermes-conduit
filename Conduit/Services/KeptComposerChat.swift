@@ -148,6 +148,9 @@ final class KeptComposerChat: ComposerChat {
             state.composerRestoreRequests.append(ComposerRestoreRequest(
                 dashboardID: dashboardID, key: key, draft: draft, focuses: false, pending: nil
             ))
+            state.composerNotice = AppLocalization.string(
+                "Couldn't send here. Try again, or open the chat to send from there.", table: .chat
+            )
             return
         }
         appState.returnFailedComposerSubmission(

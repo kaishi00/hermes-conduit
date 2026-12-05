@@ -409,13 +409,20 @@ extension AppState {
     /// panel lets it go (`closeWorkBeside` clears `workBeside` first).
     func letGoOfIdleFollowedChat(answering ids: Set<String>, dashboardID: UUID? = nil, profile: String? = nil) {
         let targetDashboard = dashboardID ?? activeDashboardID
-        backgroundChats.removeAll {
-            $0.dashboardID == targetDashboard
-                && (profile == nil || $0.profile == profile)
-                && !$0.sessionIDs.isDisjoint(with: ids)
-                && !$0.isRunning
-                && !isWorkBesideChat($0)
+        func goes(_ chat: BackgroundChat) -> Bool {
+            chat.dashboardID == targetDashboard
+                && (profile == nil || chat.profile == profile)
+                && !chat.sessionIDs.isDisjoint(with: ids)
+                && !chat.isRunning
+                && !isWorkBesideChat(chat)
         }
+        // Words a failed send put back in the pane's composer that it hadn't
+        // taken yet go to the chat's draft, as when the pane went mid-send.
+        for chat in backgroundChats where goes(chat) && !chat.state.composerRestoreRequests.isEmpty {
+            composerRestoreRequests.append(contentsOf: chat.state.composerRestoreRequests)
+            chat.state.composerRestoreRequests.removeAll()
+        }
+        backgroundChats.removeAll(where: goes)
     }
 
     private func isWorkBesideChat(_ chat: BackgroundChat) -> Bool {

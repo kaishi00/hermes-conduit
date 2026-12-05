@@ -664,7 +664,8 @@ struct ComposerBar: View {
         }
         .onChange(of: updates.inputs.activeSessionId) { _, sessionID in
             // Another chat: a voice message for the last one is dropped.
-            if voiceMessages.isActive, !voiceMessages.isSending, voiceMessages.sessionID != sessionID {
+            // Only the on-screen composer records, so only it lets go.
+            if writesToChatOnScreen, voiceMessages.isActive, !voiceMessages.isSending, voiceMessages.sessionID != sessionID {
                 voiceMessages.cancel()
             }
         }
@@ -758,7 +759,9 @@ struct ComposerBar: View {
             dictation.cancel()
             // A transcript paste still waiting for focus belongs to this chat.
             ReturnKeyTextView.cancelPendingPaste()
-            if voiceMessages.isActive, !voiceMessages.isSending { voiceMessages.cancel() }
+            // The recorder is shared: a pane's composer closing leaves the
+            // chat on screen's recording alone.
+            if writesToChatOnScreen, voiceMessages.isActive, !voiceMessages.isSending { voiceMessages.cancel() }
             collapseTask?.cancel()
             collapseTask = nil
             // Dependable second hook: whether this view leaves for a room
@@ -910,7 +913,7 @@ struct ComposerBar: View {
                     // Resting, the plain mic stays in reach: dictating needs no
                     // tap on the field first. Starting it expands the composer,
                     // whose controls row has the same button.
-                    if rests && showsRestingDictateButton {
+                    if rests && showsRestingDictateButton && writesToChatOnScreen {
                         // Spaced like the controls row, so its widened hit
                         // shape stays clear of the field and Stop.
                         dictateButton
@@ -988,7 +991,7 @@ struct ComposerBar: View {
                 editorIdentity: editorIdentity,
                 // A locked composer takes no drop, as its Attach menu is
                 // off then (the chat around it doesn't either).
-                onDroppedFiles: chat.composerIsEnabled ? { providers in
+                onDroppedFiles: takesAttachments ? { providers in
                     guard currentEditorIdentity == editorIdentity else { return }
                     handleDroppedFiles(providers)
                 } : nil,
@@ -1079,7 +1082,7 @@ struct ComposerBar: View {
                 canSubmitFromReturn: ComposerReturnKey.canSubmit(action: action) || dictationHoldsSendSlot,
                 onSubmitFromReturn: { submitFromReturnKey() },
                 // Off while the composer is locked, as on the chat itself.
-                onDropFiles: chat.composerIsEnabled ? { providers in handleDroppedFiles(providers) } : nil,
+                onDropFiles: takesAttachments ? { providers in handleDroppedFiles(providers) } : nil,
                 onLongTextPaste: { pasted in attachLongPaste(pasted) },
                 attachments: {
                     // A drop on the editor that left files out says so here,
@@ -1097,7 +1100,7 @@ struct ComposerBar: View {
                     }
                 },
                 dictateButton: {
-                    if !dictationHoldsSendSlot { dictateButton }
+                    if writesToChatOnScreen, !dictationHoldsSendSlot { dictateButton }
                 },
                 actionButton: {
                     if dictationHoldsSendSlot {
@@ -1317,7 +1320,7 @@ struct ComposerBar: View {
                     .accessibilityLabel(AppLocalization.string("Delegate agents, \(Int(appState.activeAgents)) active", table: .chat))
                 }
 
-                if Self.controlsRowShowsDictate(
+                if writesToChatOnScreen, Self.controlsRowShowsDictate(
                     holdsSendSlot: dictationHoldsSendSlot,
                     voiceButtonBeside: keepsVoiceButtonBeside,
                     showsRestingDictateButton: showsRestingDictateButton
@@ -1361,6 +1364,10 @@ struct ComposerBar: View {
     }
 
     /// The app's error line and a takeover are the chat on screen's.
+    /// Files come in (drop, image paste, a long paste as a file) only where
+    /// they can go: a pane's composer sends words alone for now.
+    private var takesAttachments: Bool { writesToChatOnScreen && chat.composerIsEnabled }
+
     private var shownError: String? { writesToChatOnScreen ? appState.errorMessage : nil }
     private var shownTakeover: ChatTakeoverState? { writesToChatOnScreen ? appState.activeChatTakeover : nil }
 
@@ -1844,11 +1851,14 @@ struct ComposerBar: View {
     private var sendChoices: [ComposerSendChoice] {
         guard !chat.composerWaitsForChat, pendingScreenshot == nil else { return [] }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ComposerSendChoice.choices(
+        let choices = ComposerSendChoice.choices(
             for: action,
             hasAttachments: !attachments.isEmpty,
             isSlashCommand: AppState.parseSlashCommand(trimmed) != nil
         )
+        // A pane's composer runs no slash commands yet, so a side agent
+        // would go as plain words: it offers the busy modes alone.
+        return writesToChatOnScreen ? choices : choices.filter { $0.slashCommand == nil }
     }
 
     /// YOLO's amber: the model chip's outline and shield (issue 3729,
@@ -2354,13 +2364,15 @@ struct ComposerBar: View {
         appState.canStartPhoneVoiceConversation && !appState.voiceWaitsForRunningTurn && chat.composerIsEnabled
     }
 
+    /// Dictation transcribes through the chat on screen's Hermes, so a
+    /// pane's composer doesn't offer it yet.
     private var canDictateFromComposer: Bool {
-        chat.composerIsEnabled && !appState.isVoiceInUse
+        writesToChatOnScreen && chat.composerIsEnabled && !appState.isVoiceInUse
     }
 
     private var dictateLooksAvailable: Bool {
         Self.dictateLooksAvailable(
-            composerIsEnabled: chat.composerIsEnabled,
+            composerIsEnabled: writesToChatOnScreen && chat.composerIsEnabled,
             composerWaitsForResync: chat.composerWaitsForResync,
             isVoiceInUse: appState.isVoiceInUse,
             resyncOutlastedGrace: resyncOutlastedGrace
@@ -2441,6 +2453,7 @@ struct ComposerBar: View {
     }
 
     private func beginDictation() {
+        guard canDictateFromComposer else { return }
         // Reserved first: it ends a dictation still settling, whose
         // callbacks must not be the new ones.
         guard let token = dictation.reserveStart() else { return }
@@ -2489,7 +2502,7 @@ struct ComposerBar: View {
     /// Where this composer's dictations keep their recordings: none while
     /// it takes no text, so a locked composer offers nothing to retry.
     private var dictationClipIdentity: String? {
-        chat.composerTakesText ? appState.dictationClipIdentity : nil
+        writesToChatOnScreen && chat.composerTakesText ? appState.dictationClipIdentity : nil
     }
 
     /// Retry on a dictation whose words never came: one more upload of
@@ -3067,7 +3080,7 @@ struct ComposerBar: View {
     }
 
     private func handlePastedImage(_ pastedImage: PastedImage, editorIdentity callbackEditorIdentity: UUID) {
-        guard callbackEditorIdentity == editorIdentity else { return }
+        guard callbackEditorIdentity == editorIdentity, takesAttachments else { return }
         composerErrorMessage = nil
         let metadata = Self.pastedImageAttachmentMetadata(
             for: pastedImage.typeIdentifier
@@ -3086,6 +3099,7 @@ struct ComposerBar: View {
     /// (`PastedText.chatComposerTakesPaste`). False leaves the paste to the
     /// field.
     private func attachLongPaste(_ pasted: String) -> Bool {
+        guard takesAttachments else { return false }
         guard PastedText.chatComposerTakesPaste(
             enabled: chat.composerIsEnabled,
             waitsForChat: chat.composerWaitsForChat
