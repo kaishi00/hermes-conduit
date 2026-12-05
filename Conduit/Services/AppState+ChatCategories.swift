@@ -11,18 +11,20 @@
 import Foundation
 
 /// The name asked for by a chat's New Category… or a heading's Rename…,
-/// and a heading's Delete Category, presented from RootView.
+/// a heading's Delete Category, or Manage Categories…, presented from RootView.
 enum ChatCategoryPrompt: Identifiable, Equatable {
     /// A new category, filing the chat whose menu asked.
     case new(SessionSummary)
     case rename(String)
     case delete(String)
+    case manage
 
     var id: String {
         switch self {
         case .new(let session): return "new|\(session.id)"
         case .rename(let name): return "rename|\(name)"
         case .delete(let name): return "delete|\(name)"
+        case .manage: return "manage"
         }
     }
 }

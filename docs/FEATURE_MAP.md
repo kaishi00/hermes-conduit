@@ -3819,10 +3819,10 @@ Desktop calls them sections.
 **Siblings:** Bots Home's grid and its list (both draw the headings; with no
 bot filed the layout is as before; with some but not all bots pinned, the grid's
 headings sort only the unpinned ones, under the Pinned band, see Bots Home, #3741) · a heading's tap (folds it; folded, its
-faces small and the count of what its bots wait on you for) · its long press
-(Rename…, Move Earlier, Move Later, Delete Category) · a bot dropped on a
+faces small and the count of what its bots wait on you for) · its visible `⋯` menu button and long press
+(Rename…, Move Earlier, Move Later, Delete Category; none on Other) · a bot dropped on a
 heading (files it) · a bot's menu, its Category submenu (the categories, New
-Category…, Remove from Category), on other combined dashboards' bots too ·
+Category…, Remove from Category, Manage Categories…), on other combined dashboards' bots too ·
 Edit Bot's and New Bot's Category (None, a category shown, New Category…) ·
 group chats (a room's tile menu has the same Category submenu, a room's
 tile dropped on a heading files it, and a filed room shows under its heading
@@ -3835,12 +3835,12 @@ dashboard-scoped) · VoiceOver (a heading is a header with its menu as
 actions, its value Collapsed or Expanded and Needs you) · README.md's Bots Home line · Watch,
 CarPlay and widgets (not needed: no bots list by category)
 
-**Desktop app:** has it: the Bots sidebar draws the same headings, folds them, files a bot from its right-click menu or by dropping it on a heading, renames, moves and deletes from a heading's right-click menu, other combined dashboards' bots included, the order synced as `bots.categories`; Edit Bot has the Category field, and this host's group chats are filed from their right-click menu (a Category entry that opens the names, New Category… and Remove from Category, kaishi00/hermes-conduit-desktop#1210) or a drop on a heading, synced as `groups.categories` (desktop#708, #713 and #716: `desktop/src/renderer/src/state/botCategories.ts`, the headings in `desktop/src/renderer/src/components/BotsHome.tsx`, the field in `desktop/src/renderer/src/components/BotEditor.tsx`).
+**Desktop app:** has it: the Bots sidebar draws the same headings, folds them, files a bot from its right-click menu or by dropping it on a heading, renames, moves and deletes from a heading's `⋯` button or right-click menu (and renames/deletes any category from `Manage Categories…` in a bot's or group chat's Category menu), other combined dashboards' bots included, the order synced as `bots.categories`; Edit Bot has the Category field, and this host's group chats are filed from their right-click menu (a Category entry that opens the names, New Category…, Remove from Category and Manage Categories…, kaishi00/hermes-conduit-desktop#1210, desktop#1294) or a drop on a heading, synced as `groups.categories` (desktop#708, #713 and #716: `desktop/src/renderer/src/state/botCategories.ts`, the headings in `desktop/src/renderer/src/components/BotsHome.tsx`, the field in `desktop/src/renderer/src/components/BotEditor.tsx`, and `ManageCategoriesSheet`).
 
 **Code**
 - Model: `Conduit/Models/BotCategories.swift` (BotCategoryTag, BotCategorySection, BotCategories: tag, patch, tag(named:among:), sections, moving, renaming), `Conduit/Services/BotModeModels.swift` (BotProfile.category, read in decodeRow and kept in the roster copy)
 - State and writes: `Conduit/Services/AppState+BotCategories.swift` (botCategoryOrderSlot, setBotCategoryOrder, moveBotCategory, botCategorySections, shownBotCategoryNames, fileBot, renameBotCategory, deleteBotCategory, writeBotCategory, botsHomeItem(dragged:)), `Conduit/Services/AppState+PinnedChatOrder.swift` (loadDashboardLists, forgetDashboardLists, dashboardScopedSyncKeys), `Conduit/Services/AppState+SyncedPreferences.swift`
-- Views: `Conduit/Views/V2/BotCategoryViews.swift` (BotCategoryHeading, BotCategoryMenu, BotCategoryPrompt), `Conduit/Views/BotRosterView.swift` (categorizedGrid, filedRooms, botRows' headings, groupRows and homeRoomTiles leaving filed rooms out, roomActions' category, the name prompt and the delete confirmation), `Conduit/Views/V2/V2BotsHome.swift` (BotPortraitGrid's sizedFor, GroupRoomTileActions' category), `Conduit/Views/V2/CombinedDashboardBotsView.swift` (categoryMenu)
+- Views: `Conduit/Views/V2/BotCategoryViews.swift` (BotCategoryHeading with trailing `⋯` menu, BotCategoryMenu with Manage Categories…, ManageCategoriesSheet, BotCategoryPrompt), `Conduit/Views/BotRosterView.swift` (categorizedGrid, filedRooms, botRows' headings, groupRows and homeRoomTiles leaving filed rooms out, roomActions' category, showingCategoryManager sheet, the name prompt and the delete confirmation), `Conduit/Views/V2/V2BotsHome.swift` (BotPortraitGrid's sizedFor, GroupRoomTileActions' category), `Conduit/Views/V2/CombinedDashboardBotsView.swift` (categoryMenu)
 - Edit Bot and New Bot: `Conduit/Views/BotEditorSheet.swift` (categorySection), `Conduit/Services/BotManagement.swift` (BotEditorDraft.category), `Conduit/Services/AppState+BotMode.swift` (createBot writes BotCategories.editPatch over a fresh roster read; updateBot checks it and writes through writeBotCategory)
 - Group chats: `Conduit/Services/AppState+BotCategories.swift` (groupRoomCategoriesSlot, setGroupRoomCategories, fileGroupRoom, groupRoomCategory, shownGroupRoomCategoryNames)
 - Docs: `README.md` (Bots Home)
@@ -3863,7 +3863,7 @@ CarPlay and widgets (not needed: no bots list by category)
 - Hermes Desktop's order of sections and its empty sections are its own local storage, so its order and Conduit's can differ.
 - A rename or delete from a combined grid re-files other dashboards' bots, but not those dashboards' own `bots.categories` order or `groups.categories` filings (phone and desktop): there, a renamed heading drops out of the saved order, and a deleted one can come back holding only that dashboard's filed rooms.
 
-**Checked:** 2026-12-04, #3871 (Bots Home's list view, #3852, draws the headings and the rooms filed under them as the grid does; no change to categories themselves); 2026-12-02, #3754 (#3749's reviews: a heading's grid steps among its own bots, passed directly; the Tests line names the step test; the desktop unchanged, not needed); 2026-12-02, #3749 with desktop#1086 (issue 3743: a combined grid's Move Earlier and Later step within the bot's heading, tested on both apps); 2026-12-02, #3741 (with the Pinned band on Bots Home, the grid's headings sort only the unpinned bots; a pinned bot shows once, in the band); 2026-12-01, #3706 (issue 3444: Edit Bot's category write tested; createBot's fresh-read id still needs a client double); 2026-11-27, #3437 (issue 3433: the fold-key rewrite on a rename is BotCategories.refolding, tested; desktop's category-only check moved to botEditor.ts in desktop#727); 2026-11-27, #3431 (a merged rename's fold keys deduplicated, the far-prefs gap recorded; #3430: a room dropped on a heading files after the drag ends, Edit Bot settles the id on a fresh read, a rename merge keeps its place, the delete prompt names group chats; #3426 added it with desktop#708).
+**Checked:** 2026-12-04, issue 3939 with desktop#1294 (desktop issue 1287: both iOS and desktop add a visible `⋯` menu button on named category headings and `Manage Categories…` / `ManageCategoriesSheet` in Category menus for bots and group chats); 2026-12-04, #3871 (Bots Home's list view, #3852, draws the headings and the rooms filed under them as the grid does; no change to categories themselves); 2026-12-02, #3754 (#3749's reviews: a heading's grid steps among its own bots, passed directly; the Tests line names the step test; the desktop unchanged, not needed); 2026-12-02, #3749 with desktop#1086 (issue 3743: a combined grid's Move Earlier and Later step within the bot's heading, tested on both apps); 2026-12-02, #3741 (with the Pinned band on Bots Home, the grid's headings sort only the unpinned bots; a pinned bot shows once, in the band); 2026-12-01, #3706 (issue 3444: Edit Bot's category write tested; createBot's fresh-read id still needs a client double); 2026-11-27, #3437 (issue 3433: the fold-key rewrite on a rename is BotCategories.refolding, tested; desktop's category-only check moved to botEditor.ts in desktop#727); 2026-11-27, #3431 (a merged rename's fold keys deduplicated, the far-prefs gap recorded; #3430: a room dropped on a heading files after the drag ends, Edit Bot settles the id on a fresh read, a rename merge keeps its place, the delete prompt names group chats; #3426 added it with desktop#708).
 
 ## Bots: create and edit
 
@@ -8924,8 +8924,8 @@ categories exist, otherwise sort by recency").
 **Siblings:** the V2 Chats list (iPhone, iPad and the Mac, one view: the
 headings between Pinned and the day sections) · a row's touch-and-hold menu
 and the open chat's title and ⋯ menus, which share it (Category: the
-categories, New Category…, Remove from Category, as Bot categories' menu) ·
-a heading's tap (folds it, on this device) and its touch-and-hold menu
+categories, New Category…, Remove from Category, Manage Categories…, as Bot categories' menu) ·
+a heading's tap (folds it, on this device) and its visible `⋯` button and touch-and-hold menu
 (Rename…, Move Earlier, Move Later, Delete Category) · All profiles (the
 ungrouped list gathers every profile's filed chats under one heading; grouped
 by profile, the profile sections win) · search, the status, Starred, Unread
@@ -8942,16 +8942,20 @@ widgets and the chat pickers (they pick a chat from every chat), the notifier
 (Sync across devices stores any key)
 
 **Desktop app:** has it: the chat list draws the same headings, folds them
-with the day sections, files a chat from its right-click menu's Category ›,
-renames, moves and deletes from a heading's right-click menu, synced as
+with the day sections, files a chat from its row menu's or open chat `⋯`
+menu's Category › (main window, Projects view and pop-out windows,
+desktop#1248), renames, moves and deletes from a heading's visible `⋯`
+button or right-click menu, and offers `Manage Categories…` in Category ›
+(desktop#1294: `ManageCategoriesSheet`, covering categories with no
+visible heading such as pinned-only or grouped-by-profile lists), synced as
 `chats.categories` (desktop#989)
 
 **Code**
 - Model: `Conduit/Models/ChatCategories.swift` (filing, name(of:profile:), names, sections, moving, refiling, forgetting; the synced value)
-- State: `Conduit/Services/AppState+ChatCategories.swift` (chatCategoriesSlot, setChatCategories, canFileChat, chatCategory, fileChat, renameChatCategory, deleteChatCategory, moveChatCategory, changeChatCategories, unfileDeletedChat, ChatCategoryPrompt), `Conduit/Services/AppState+PinnedChatOrder.swift` (loadDashboardLists, forgetDashboardLists, dashboardScopedSyncKeys), `Conduit/Services/AppState+SyncedPreferences.swift`
+- State: `Conduit/Services/AppState+ChatCategories.swift` (chatCategoriesSlot, setChatCategories, canFileChat, chatCategory, fileChat, renameChatCategory, deleteChatCategory, moveChatCategory, changeChatCategories, unfileDeletedChat, ChatCategoryPrompt including .manage), `Conduit/Services/AppState+PinnedChatOrder.swift` (loadDashboardLists, forgetDashboardLists, dashboardScopedSyncKeys), `Conduit/Services/AppState+SyncedPreferences.swift`
 - Forgotten: `Conduit/Services/AppState+FarChatMarks.swift` (dropDeletedChatStar, a deleted chat), `Conduit/Services/AppState+Profiles.swift` (a deleted profile), `Conduit/Services/AppState+BotMode.swift` (a deleted bot)
-- List: `Conduit/Views/V2/V2ChatsView.swift` (categoryGroups, categorySection, categoryHeader, categoryMenu, toggleCategory, revealActiveSection, profileShowMoreRow's isCategory)
-- Menu and prompts: `Conduit/Views/SidebarView.swift` (ChatCategoryMenu in SessionActionMenuItems), `Conduit/Views/V2/ChatCategoryViews.swift` (ChatCategoryPrompts), `Conduit/Views/RootView.swift`
+- List: `Conduit/Views/V2/V2ChatsView.swift` (categoryGroups, categorySection, categoryHeader with trailing `⋯` menu, categoryMenu, toggleCategory, revealActiveSection, profileShowMoreRow's isCategory)
+- Menu and prompts: `Conduit/Views/SidebarView.swift` (ChatCategoryMenu in SessionActionMenuItems), `Conduit/Views/V2/ChatCategoryViews.swift` (ChatCategoryPrompts presenting ManageCategoriesSheet), `Conduit/Views/V2/BotCategoryViews.swift` (ManageCategoriesSheet), `Conduit/Views/RootView.swift`
 - Docs: `README.md` (Features)
 - Tests: `ConduitTests/ChatCategoriesTests.swift`, `ConduitTests/AppStateMultiDashboardTests.swift` (testAFarChatsDeleteLeavesTheScreensChatUnderItsIdAlone: a far chat's delete unfiles it on its own dashboard only)
 
@@ -8967,7 +8971,7 @@ renames, moves and deletes from a heading's right-click menu, synced as
 - Another combined dashboard's chats can't be filed, from their row or their open chat's menus.
 - Hermes Desktop has no chat categories, so a chat filed in Conduit shows unfiled there.
 
-**Checked:** 2026-12-01, #3693 (the far-delete test and the category helpers in Code; #3691 added it, issue 3658, with desktop#989)
+**Checked:** 2026-12-04, issue 3939 with desktop#1294 (desktop issue 1287: both iOS and desktop add a visible `⋯` menu button on category headings and `Manage Categories…` / `ManageCategoriesSheet` in Category menus, covering categories with no visible heading); 2026-12-01, #3693 (the far-delete test and the category helpers in Code; #3691 added it, issue 3658, with desktop#989)
 
 ## Done chats
 

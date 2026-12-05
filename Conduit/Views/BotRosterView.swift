@@ -82,6 +82,8 @@ struct BotRosterView: View {
     @State private var categoryName = ""
     /// A category whose Delete waits for its confirmation.
     @State private var pendingCategoryDelete: String?
+    /// Manage Categories sheet, reached from a bot's or room's Category › menu (issue 3939).
+    @State private var showingCategoryManager = false
     /// Folded category headings, by key, one per line (this device only).
     @AppStorage(BotCategories.foldedKey) private var foldedCategories = ""
     /// Bots Home's grid or list (issue 3845), set by the title bar's switch.
@@ -186,6 +188,25 @@ struct BotRosterView: View {
         .sheet(isPresented: $showingRoomReorder) {
             GroupRoomReorderSheet()
                 .environmentObject(appState)
+        }
+        .sheet(isPresented: $showingCategoryManager) {
+            ManageCategoriesSheet(
+                names: appState.shownBotCategoryNames(),
+                deleteMessage: AppLocalization.string("Its bots move to Other, and its group chats back to Group Chats.", table: .bots),
+                onRename: { old, to in
+                    guard let clean = BotCategories.clean(to) else { return nil }
+                    let notice = await appState.renameBotCategory(old, to: clean, items: categoryItems)
+                    if notice == nil {
+                        foldedCategories = BotCategories.refolding(foldedCategories, old, to: clean)
+                    }
+                    return notice
+                },
+                onDelete: { name in
+                    await appState.deleteBotCategory(name, items: categoryItems)
+                }
+            )
+            .foldAwareDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .modifier(GroupRoomPicturePicker(request: $roomPictureRequest, target: pictureRoom))
         .confirmationDialog(
@@ -1133,6 +1154,9 @@ struct BotRosterView: View {
             onNew: {
                 categoryName = ""
                 categoryPrompt = .new(item)
+            },
+            onManage: {
+                showingCategoryManager = true
             }
         )
     }
@@ -1866,7 +1890,7 @@ struct BotRosterView: View {
 
     /// One of this screen's sheets is up over the grid.
     private var coveredBySheet: Bool {
-        overviewBot != nil || showingReorder || showingRoomReorder || presentedDesktopGroup != nil
+        overviewBot != nil || showingReorder || showingRoomReorder || showingCategoryManager || presentedDesktopGroup != nil
             || roomPictureRequest != nil
             || repairContext != nil || editorMode != nil || showingGroupCreateSheet || groupSheetBot != nil
     }
@@ -2394,7 +2418,10 @@ struct BotRosterView: View {
                 onNew: {
                     categoryName = ""
                     categoryPrompt = .newForRoom(room.roomID)
-                }
+                },
+                onManage: canManageBots ? {
+                    showingCategoryManager = true
+                } : nil
             ),
             disband: capabilities?.supports("groups.disband") == true ? { pendingDisbandRoom = room } : nil,
             onDrop: { dropRoom($0, onto: room.roomID) }
