@@ -612,7 +612,7 @@ struct MainView: View {
         // Settings opens at its start.
         switch page {
         case .calls: settingsOpensAt = appState.supportsHermesCalls ? page : nil
-        case .voice, .plugin: settingsOpensAt = page
+        case .voice, .plugin, .appearance: settingsOpensAt = page
         case .health: settingsOpensAt = appState.showsHealthSettings ? page : nil
         case .location: settingsOpensAt = appState.showsLocationSettings ? page : nil
         case .phone: settingsOpensAt = appState.showsPhoneSettings ? page : nil

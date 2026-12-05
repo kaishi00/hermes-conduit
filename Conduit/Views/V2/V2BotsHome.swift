@@ -148,9 +148,9 @@ struct BotRoomPortraitLabel<Icon: View>: View {
             icon(size)
                 .frame(width: size, height: size)
                 .padding(4)
-                .modifier(BotZoomSource(name: zoomSource, round: true))
+                .modifier(BotZoomSource(name: zoomSource))
                 .overlay {
-                    Circle().strokeBorder(
+                    BotFaceShape().strokeBorder(
                         gold ? Color.conduitAccent.opacity(0.85) : Color.primary.opacity(0.14),
                         style: StrokeStyle(lineWidth: 2, dash: dashed ? [5, 4] : [])
                     )
@@ -634,7 +634,7 @@ struct NewRoomPortrait: View {
         let spots = GroupRoomIcon.layout(count: shown.count)
         return ZStack {
             // Brighter under a bot that can join, Reduce Motion too.
-            Circle().fill(Color.conduitAccent.opacity(isTargeted ? 0.30 : 0.10))
+            BotFaceShape().fill(Color.conduitAccent.opacity(isTargeted ? 0.30 : 0.10))
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, bot in
                 let spot = spots[index]
                 BotAvatarView(
@@ -2338,17 +2338,16 @@ extension EnvironmentValues {
     }
 }
 
-/// The portrait the chat grows from: a bot's squircle, or a room's circle
-/// (`round`), keyed by its bot, or by its room (`BotZoomArm.roomKey`). No
-/// key: no source.
+/// The portrait the chat grows from, in the picked face shape, keyed by its
+/// bot, or by its room (`BotZoomArm.roomKey`). No key: no source.
 struct BotZoomSource: ViewModifier {
     let name: String?
-    /// A room's icon, which is round; a bot's face is a squircle.
-    var round = false
     @Environment(\.botZoomNamespace) private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        // Read here, where SwiftUI follows it, not in the source's closure.
+        let style = BotFaceStyleSetting.shared.style
         if #available(iOS 18.0, *), let namespace, let name, !reduceMotion {
             // The source is a copy behind the portrait, not the portrait:
             // iOS hides a zoom's source while it runs, and on a phone a
@@ -2360,13 +2359,11 @@ struct BotZoomSource: ViewModifier {
                     content
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .matchedTransitionSource(id: name, in: namespace) { source in
-                            // Only a RoundedRectangle may clip a source: half
-                            // the side is a room's circle, BotFaceShape's
-                            // ratio a bot's squircle.
+                            // Only a RoundedRectangle may clip a source: the
+                            // face shape's own corner (half the side is a circle).
                             source.clipShape(RoundedRectangle(
-                                cornerRadius: min(proxy.size.width, proxy.size.height)
-                                    * (round ? 0.5 : BotFaceShape.cornerRatio),
-                                style: round ? .circular : .continuous))
+                                cornerRadius: style.cornerRadius(side: min(proxy.size.width, proxy.size.height)),
+                                style: style.cornerStyle))
                         }
                 }
             }

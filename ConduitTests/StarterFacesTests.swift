@@ -103,4 +103,26 @@ extension BotModeTests {
         directory.updateOthers([:])
         XCTAssertNil(directory.look(for: "default", on: far), "a dashboard that left the group is dropped")
     }
+
+    /// Settings > Appearance > Avatar shape: the squircle until a pick, a
+    /// pick kept across launches, and the Sessions bar's pill concentric
+    /// with the picture in each shape (a capsule round the circle).
+    func testTheAvatarShapeIsKeptAndThePillFollowsIt() throws {
+        let suite = "BotFaceStyleTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let setting = BotFaceStyleSetting(defaults: defaults)
+        XCTAssertEqual(setting.style, .squircle, "the squircle before a pick")
+        setting.style = .circle
+        XCTAssertEqual(BotFaceStyleSetting(defaults: defaults).style, .circle, "a pick is kept")
+
+        XCTAssertEqual(BotFaceStyle.circle.concentricRadius(side: 34, padding: 3), 20, "a capsule round a 34 pt circle")
+        XCTAssertEqual(BotFaceStyle.squircle.concentricRadius(side: 34, padding: 3), 34 * 0.2857 + 3, accuracy: 0.001)
+
+        let rect = CGRect(x: 0, y: 0, width: 40, height: 40)
+        let corner = CGPoint(x: 2, y: 2)
+        XCTAssertFalse(BotFaceShape(style: .circle).path(in: rect).contains(corner))
+        XCTAssertTrue(BotFaceShape(style: .squircle).path(in: rect).contains(CGPoint(x: 5, y: 5)))
+    }
 }

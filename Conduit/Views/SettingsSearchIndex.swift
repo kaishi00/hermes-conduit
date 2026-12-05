@@ -107,6 +107,7 @@ extension SettingsSearch {
         Card(page: .savedDashboards, title: .key("Saved Dashboards"), within: [], rows: []),
         Card(page: .appearance, title: .key("Theme"), within: [], rows: [.key("Theme")], choices: [.key("Theme"): [.key("Dark"), .key("Light"), .key("System")]]),
         Card(page: .appearance, title: .key("Accent color", .settings), within: [], rows: []),
+        Card(page: .appearance, title: .key("Avatar shape", .settings), within: [], rows: [.key("Avatar shape", .settings)]),
         Card(page: .appearance, title: .key("Moving background"), within: [], rows: [.key("Moving background")]),
         Card(page: .appearance, title: .key("App language"), within: [], rows: [.key("App language"), .key("Language")]),
         Card(page: .appearance, title: .key("App icon", .settings), within: [], rows: []),
