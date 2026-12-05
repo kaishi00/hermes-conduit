@@ -1702,10 +1702,11 @@ struct V2ChatsView: View {
         let profiles = byProfile ? profileGroups(sections) : []
         let dashboards = byProfile ? combinedDashboardGroups(sections) : []
         // Chat categories (issue 3658): once a chat is filed, a heading
-        // per category under Pinned, and the rest by day under them.
+        // per category under Pinned; today's unfiled chats over the
+        // headings and the older days under them.
         let categorized: (headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) =
             byProfile ? ([], sections.recent) : categoryGroups(sections.recent)
-        let dateGroups = byProfile ? [] : ChatListSection.byDate(categorized.unfiled)
+        let dateGroups = ChatListSection.aroundHeadings(byProfile ? [] : ChatListSection.byDate(categorized.unfiled))
         // Every row's id, section after section in the order the list
         // draws them (rows a collapsed section or a profile's "Show more"
         // hides included): a chat with a new message moving into Today,
@@ -1714,7 +1715,7 @@ struct V2ChatsView: View {
         let motionOrder = V2ChatsListItem.order(
             byProfile
                 ? profiles.map(\.items) + dashboards.map(\.items)
-                : [sections.pinned] + categorized.headings.map(\.items) + dateGroups.map(\.nodes),
+                : [sections.pinned] + dateGroups.above.map(\.nodes) + categorized.headings.map(\.items) + dateGroups.below.map(\.nodes),
             expanded: expanded,
             scope: rowScope
         )
@@ -1804,10 +1805,13 @@ struct V2ChatsView: View {
 
                 if layout.liveSections {
                     let shown = categorized.headings.compactMap(\.name)
+                    ForEach(dateGroups.above) { group in
+                        collapsibleSection(group.section, nodes: group.nodes, expanded: expanded)
+                    }
                     ForEach(categorized.headings) { heading in
                         categorySection(heading, shown: shown, expanded: expanded)
                     }
-                    ForEach(dateGroups) { group in
+                    ForEach(dateGroups.below) { group in
                         collapsibleSection(group.section, nodes: group.nodes, expanded: expanded)
                     }
                 }
@@ -2182,7 +2186,17 @@ struct V2ChatsView: View {
             activity: ChatListSection.latestActivity(in:)
         )
         let showsAll = profilesShowingAll.contains(key)
-        let items = V2ChatsListItem.items(showsAll ? heading.items : preview.shown, expanded: expanded, scope: rowScope)
+        let listed = showsAll ? heading.items : preview.shown
+        let items = V2ChatsListItem.items(listed, expanded: expanded, scope: rowScope)
+        // A folded heading, or one past Show more, never hides an unread
+        // reply or an approval waiting.
+        let marks = ChatCategories.hiddenMarks(
+            all: heading.items,
+            shown: listed,
+            collapsed: isCategoryCollapsed(name),
+            isUnread: { signals($0).isUnread },
+            isWaiting: { signals($0).liveStatus == .needsInput }
+        )
         return Section {
             if !isCategoryCollapsed(name) {
                 listRows(items)
@@ -2191,11 +2205,21 @@ struct V2ChatsView: View {
                 }
             }
         } header: {
-            categoryHeader(name, count: heading.items.count, rows: items.count, shown: shown)
+            categoryHeader(name, count: heading.items.count, rows: items.count, shown: shown, marks: marks)
         }
     }
 
-    private func categoryHeader(_ name: String, count: Int, rows: Int, shown: [String]) -> some View {
+    private func signals(_ node: SessionNesting.Node) -> (isUnread: Bool, liveStatus: SessionLiveStatus?) {
+        SessionNesting.signals(node, isUnread: appState.isSessionUnread, liveStatus: appState.sessionLiveStatus)
+    }
+
+    private func categoryHeader(
+        _ name: String,
+        count: Int,
+        rows: Int,
+        shown: [String],
+        marks: (unread: Int, waiting: Int) = (0, 0)
+    ) -> some View {
         let collapsed = isCategoryCollapsed(name)
         let index = shown.firstIndex { BotCategories.same($0, name) } ?? 0
         return HStack(spacing: 4) {
@@ -2212,6 +2236,16 @@ struct V2ChatsView: View {
                         .scaledFont(.caption2.weight(.bold))
                         .conduitFixedGlyph()
                         .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    if marks.unread > 0 {
+                        Circle()
+                            .fill(Color.conduitAccent)
+                            .frame(width: 8, height: 8)
+                    }
+                    if marks.waiting > 0 {
+                        Text(AppLocalization.string("\(marks.waiting) to approve", table: .chat))
+                            .foregroundStyle(Color.orange)
+                            .lineLimit(1)
+                    }
                     Spacer(minLength: 6)
                     if collapsed {
                         Text(count, format: .number)
@@ -2228,9 +2262,11 @@ struct V2ChatsView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: name))
             .accessibilityAddTraits(.isHeader)
-            .accessibilityValue(collapsed
+            .accessibilityValue((collapsed
                 ? Text(AppLocalization.string("Collapsed")) + Text(verbatim: ", ") + Text(count, format: .number)
                 : Text(AppLocalization.string("Expanded")))
+                + (marks.unread > 0 ? Text(verbatim: ", ") + Text(AppLocalization.string("Unread")) : Text(verbatim: ""))
+                + (marks.waiting > 0 ? Text(verbatim: ", ") + Text(AppLocalization.string("\(marks.waiting) to approve", table: .chat)) : Text(verbatim: "")))
             .accessibilityActions { categoryMenu(name, index: index, shown: shown) }
 
             Menu {
