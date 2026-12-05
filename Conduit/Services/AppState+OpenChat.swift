@@ -1604,7 +1604,9 @@ extension AppState {
             )
         }
         guard needsRead() else { return .onHand }
-        var olderPagesDeferred = false
+        // Unconfirmed until a listing says the newest page was the whole
+        // list: a read that a later one beat lists nothing of its own.
+        var olderPagesDeferred = true
         let newestListed = await loadSessions(
             forceRefresh: true,
             requiredViewportTransitionGeneration: transitionGeneration,
