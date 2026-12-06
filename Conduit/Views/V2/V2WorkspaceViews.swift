@@ -1275,6 +1275,7 @@ struct WorkspaceFileSheet: View {
         var text: String
         let original: String
         let readAt: Date?
+        let resolvedPath: String
         var changed: Bool { text != original }
     }
 
@@ -1375,7 +1376,7 @@ struct WorkspaceFileSheet: View {
         // and one with changes says the file moved on.
         .onChange(of: shown.path) { revealedConfigPath = nil }
         .onChange(of: explorer.viewed) { followHost() }
-        .onChange(of: explorer.preview?.text) { followHost() }
+        .onChange(of: explorer.preview) { followHost() }
         .alert(AppLocalization.string("Replace this file?", table: .chat), isPresented: Binding(
             get: { configToReplace != nil }, set: { if !$0 { configToReplace = nil } }
         )) {
@@ -1443,16 +1444,19 @@ struct WorkspaceFileSheet: View {
     /// file changed on the host.
     private func followHost() {
         guard let viewed = explorer.viewed, let edited = drafts[viewed.path], let preview = explorer.preview else { return }
-        let moved = viewed.modified != edited.readAt
+        let moved = preview.resolvedPath != edited.resolvedPath || viewed.modified != edited.readAt
             || (viewed.modified == nil && edited.readAt == nil && preview.text != edited.original)
         guard moved else { return }
         if edited.changed {
             changedOnHost.insert(viewed.path)
-        } else if preview.binary || preview.truncated {
-            drafts[viewed.path] = nil
-            changedOnHost.remove(viewed.path)
         } else {
-            drafts[viewed.path] = Draft(text: preview.text, original: preview.text, readAt: viewed.modified)
+            if !preview.binary, !preview.truncated, let resolvedPath = preview.resolvedPath,
+               WorkspaceDocumentPolicy.canEditOriginal(at: resolvedPath) {
+                drafts[viewed.path] = Draft(text: preview.text, original: preview.text, readAt: viewed.modified,
+                                           resolvedPath: resolvedPath)
+            } else {
+                drafts[viewed.path] = nil
+            }
             changedOnHost.remove(viewed.path)
         }
     }
@@ -1622,12 +1626,13 @@ struct WorkspaceFileSheet: View {
                 }
                 if canEdit && !hidesConfiguration {
                     Button(AppLocalization.string("Edit")) {
-                        let text = explorer.preview?.text ?? ""
+                        guard let preview = explorer.preview, let resolvedPath = preview.resolvedPath else { return }
                         changedOnHost.remove(shown.path)
                         // A file opened from search has no date of its own:
                         // its folder's listing gives the one the save checks.
-                        drafts[shown.path] = Draft(text: text, original: text,
-                                                   readAt: shown.modified ?? explorer.listed(shown.path)?.modified)
+                        drafts[shown.path] = Draft(text: preview.text, original: preview.text,
+                                                   readAt: shown.modified ?? explorer.listed(shown.path)?.modified,
+                                                   resolvedPath: resolvedPath)
                     }
                 }
             }
@@ -1717,6 +1722,10 @@ struct WorkspaceFileSheet: View {
 
     private func save(_ file: WorkspaceEntry, force: Bool) async {
         guard !saving, let edited = drafts[file.path] else { return }
+        guard let startedScope = explorer.scope, let owner = explorer.runtimeOwner() else {
+            failure = AppLocalization.string("Couldn't save the file. Try again.")
+            return
+        }
         guard force || !WorkspaceDocumentPolicy.isConfiguration(file.path) || edited.readAt != nil else {
             failure = AppLocalization.string("This file couldn't be opened for editing.", table: .chat)
             return
@@ -1731,9 +1740,16 @@ struct WorkspaceFileSheet: View {
         var took = false
         // The folder and host the save writes to: once the tab shows
         // another, the saved text isn't put on its file of the same path.
-        let startedScope = explorer.scope
         let startedFar = explorer.far
         let error = await explorer.change { client, root in
+            let resolvedPath = try await AppState.resolvedWorkspaceFilePath(file.path, profile: startedScope.profile,
+                                                                          bridge: owner.bridge)
+            guard explorer.scope == startedScope, explorer.far == startedFar, explorer.owns(owner) else {
+                throw DashboardTicketBridgeError.notReady
+            }
+            guard WorkspaceDocumentPolicy.matchesEditableTarget(resolvedPath, expected: edited.resolvedPath) else {
+                throw DashboardTicketBridgeError.requestFailed(AppLocalization.string("This file couldn't be opened for editing.", table: .chat))
+            }
             saved = try await client.save(root: root, path: file.path, content: text, readAt: force ? nil : edited.readAt)
             took = true
         }
@@ -1762,7 +1778,7 @@ struct WorkspaceFileSheet: View {
         if let typed = drafts[file.path]?.text, typed != text {
             let readAt = WorkspaceDocumentPolicy.versionAfterSave(path: file.path, readAt: edited.readAt,
                                                                  savedAt: saved?.modified)
-            drafts[file.path] = Draft(text: typed, original: text, readAt: readAt)
+            drafts[file.path] = Draft(text: typed, original: text, readAt: readAt, resolvedPath: edited.resolvedPath)
         } else {
             drafts[file.path] = nil
         }

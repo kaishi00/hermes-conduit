@@ -336,6 +336,25 @@ extension AppState {
         "text_to_speech", "browser_screenshot",
     ]
 
+    /// Ask the same file authority as the preview for the resolved target.
+    /// Older Hermes installations can echo it through their text route.
+    static func resolvedWorkspaceFilePath(_ path: String, profile: String, bridge: DashboardTicketBridge,
+                                          explicitProfile: Bool = false) async throws -> String? {
+        guard let encoded = DashboardPath.encodedQueryComponent(path) else { return nil }
+        func endpoint(_ action: String) -> String {
+            let route = "/api/fs/\(action)?path=\(encoded)"
+            return explicitProfile ? DashboardPath.withExplicitProfile(route, profile: profile)
+                : DashboardPath.withProfile(route, profile: profile)
+        }
+        let result: [String: Any]
+        do {
+            result = try await bridge.requestJSON(path: endpoint("stat"))
+        } catch DashboardTicketBridgeError.http(status: 404, _) {
+            result = try await bridge.requestJSON(path: endpoint("read-text"))
+        }
+        return (result["path"] as? String).flatMap { Self.isAbsoluteWorkspacePath($0) ? $0 : nil }
+    }
+
     /// A text file's first part, for the Folder tab's viewer.
     func readWorkspaceText(_ path: String, profile: String, far: FarChatOwner? = nil) async throws -> WorkspaceFilePreview {
         guard let bridge = workspaceBridge(farDashboard: workspaceFarDashboardID(far)) else { throw DashboardTicketBridgeError.notReady }

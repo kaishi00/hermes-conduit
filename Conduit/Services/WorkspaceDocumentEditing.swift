@@ -3,11 +3,13 @@ import Foundation
 enum WorkspaceDocumentPolicy {
     static func canEditOriginal(at path: String) -> Bool {
         guard !isEnvironmentFile(path), !GroupRoomFilesClient.isStoredFile(at: path) else { return false }
-        guard path.hasPrefix("/") || path.hasPrefix("~/") else { return true }
-        // This runs on the phone. Resolve spelling lexically and leave
-        // symlinks and host-specific path mappings to Hermes.
+        let windowsPath = path.range(of: #"^[A-Za-z]:[\\/]"#, options: .regularExpression) != nil
+            || path.hasPrefix("\\\\")
+        guard windowsPath || path.hasPrefix("/") || path.hasPrefix("~/") else { return true }
+        // Resolve spelling lexically; leave symlinks and host mappings to Hermes.
+        let spelling = windowsPath ? path.replacingOccurrences(of: "\\", with: "/").lowercased() : path
         var components: [Substring] = []
-        for component in path.split(separator: "/") {
+        for component in spelling.split(separator: "/") {
             switch component {
             case ".": continue
             case "..": _ = components.popLast()
@@ -16,6 +18,11 @@ enum WorkspaceDocumentPolicy {
         }
         let normalized = "/" + components.joined(separator: "/")
         return !isEnvironmentFile(normalized) && !GroupRoomFilesClient.isStoredFile(at: normalized)
+    }
+
+    static func matchesEditableTarget(_ resolvedPath: String?, expected: String) -> Bool {
+        guard let resolvedPath, resolvedPath == expected else { return false }
+        return canEditOriginal(at: resolvedPath)
     }
 
     static func isEnvironmentFile(_ path: String) -> Bool {
@@ -84,8 +91,8 @@ struct WorkspaceDocumentEditing {
 
     @discardableResult
     func save(_ draft: Draft, replacingChangedFile: Bool = false) async throws -> Date? {
-        guard let resolvedPath = try await resolvePath(), resolvedPath == draft.resolvedPath,
-              WorkspaceDocumentPolicy.canEditOriginal(at: resolvedPath) else {
+        let resolvedPath = try await resolvePath()
+        guard WorkspaceDocumentPolicy.matchesEditableTarget(resolvedPath, expected: draft.resolvedPath) else {
             throw DashboardTicketBridgeError.requestFailed(AppLocalization.string("This file couldn't be opened for editing.", table: .chat))
         }
         let saved = try await client.save(root: root, path: path, content: draft.text,

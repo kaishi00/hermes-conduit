@@ -61,6 +61,11 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/conduit-room-attachments/room/file/notes.md"))
         XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/home/bot/.hermes/conduit/room-files/upload/./notes.md"))
         XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "~/conduit/room-files/upload//notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: #"C:\hermes\conduit\room-files\upload\.\notes.md"#))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "C:/hermes/Conduit/ROOM-FILES/upload/notes.md"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.canEditOriginal(at: #"C:\project\notes.md"#))
+        XCTAssertFalse(WorkspaceDocumentPolicy.matchesEditableTarget("/elsewhere/notes.md", expected: "/project/notes.md"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.matchesEditableTarget("/project/notes.md", expected: "/project/notes.md"))
         XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/project/.env"))
         XCTAssertTrue(WorkspaceDocumentPolicy.canEditOriginal(at: "/project/notes.md"))
     }
