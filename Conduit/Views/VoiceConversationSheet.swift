@@ -274,7 +274,7 @@ struct VoiceConversationSheet: View {
                 }
 
                 if callSpeaker.isShown {
-                    Button { VoiceAudioSessionCoordinator.shared.setNativeCallSpeaker(!callSpeaker.isOn) } label: {
+                    Button { _ = VoiceAudioSessionCoordinator.shared.setNativeCallSpeaker(!callSpeaker.isOn) } label: {
                         Label(AppLocalization.string("Speaker"), systemImage: "speaker.wave.3.fill")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6).frame(minHeight: 48)

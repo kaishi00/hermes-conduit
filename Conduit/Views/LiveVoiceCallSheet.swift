@@ -1218,7 +1218,7 @@ struct NativeCallSpeakerButton: View {
             title: AppLocalization.string("Speaker"),
             style: speaker.isOn ? .selected : .normal,
             voiceOverHint: AppLocalization.string("Plays the call on the loudspeaker"),
-            action: { VoiceAudioSessionCoordinator.shared.setNativeCallSpeaker(!speaker.isOn) }
+            action: { _ = VoiceAudioSessionCoordinator.shared.setNativeCallSpeaker(!speaker.isOn) }
         )
         .accessibilityValue(speaker.isOn ? Text("On") : Text("Off"))
         .accessibilityAddTraits(speaker.isOn ? .isSelected : [])

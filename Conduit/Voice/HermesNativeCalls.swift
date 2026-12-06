@@ -556,8 +556,7 @@ final class HermesNativeCalls: NSObject {
     private static func moveToSpeakerBeforeAudio(_ note: String?) {
         let audio = VoiceAudioSessionCoordinator.shared
         guard let step = earlySpeakerMoveNote(note, onEarpiece: audio.isNativeCallOnEarpiece) else { return }
-        audio.setNativeCallSpeaker(true)
-        HermesCallTrace.shared.note(step)
+        HermesCallTrace.shared.note(audio.setNativeCallSpeaker(true) ? step : step + " failed")
     }
 
     /// The early move's trace step, or nil for no move: only a call that

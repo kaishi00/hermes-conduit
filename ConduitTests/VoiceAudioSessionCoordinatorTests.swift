@@ -669,9 +669,10 @@ extension VoiceAudioSessionCoordinatorTests {
     }
 
     func testReadAloudOnTheSpeakerIsNotConversationSpeech() throws {
-        try session.overrideOutputToSpeaker()
         _ = try coordinator.acquire(.standalonePlayback)
+        try session.overrideOutputToSpeaker()
 
+        XCTAssertTrue(session.isOutputOnBuiltInSpeaker)
         XCTAssertFalse(coordinator.conversationPlaysOnBuiltInSpeaker)
     }
 

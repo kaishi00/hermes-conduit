@@ -498,8 +498,11 @@ final class VoiceAudioSessionCoordinator {
     /// same override CallKit's button makes; a category change in the
     /// call keeps it (see applyDominantPolicy), and the session stays
     /// CallKit's, never re-activated here.
-    func setNativeCallSpeaker(_ on: Bool) {
-        guard isInNativeCall else { return }
+    /// Whether the move was made.
+    @discardableResult
+    func setNativeCallSpeaker(_ on: Bool) -> Bool {
+        guard isInNativeCall else { return false }
+        var moved = true
         do {
             if on {
                 try session.overrideOutputToSpeaker()
@@ -507,10 +510,12 @@ final class VoiceAudioSessionCoordinator {
                 try session.clearOutputOverride()
             }
         } catch {
+            moved = false
             audioSessionLogger.error("call speaker \(on ? "on" : "off", privacy: .public) failed: \(LogRedaction.describing(error), privacy: .public)")
         }
         // The route change follows, and updates it again.
         nativeCallRouteChanged()
+        return moved
     }
 
     /// CallKit took the call's audio back (an interruption, the call
