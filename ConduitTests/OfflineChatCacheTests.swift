@@ -5506,11 +5506,13 @@ final class OfflineChatCacheTests: XCTestCase {
         // The call waits for that chat on screen, its open settled: by any
         // of its ids, or the stored id of the one open.
         let ids: Set<String> = ["a", "stored-a"]
-        XCTAssertTrue(AppState.chatOnScreenIsKeptChat(activeSessionID: "a", canonicalID: nil, openInFlight: false, keptIDs: ids))
-        XCTAssertTrue(AppState.chatOnScreenIsKeptChat(activeSessionID: "runtime-2", canonicalID: "stored-a", openInFlight: false, keptIDs: ids))
-        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: "a", canonicalID: nil, openInFlight: true, keptIDs: ids), "still opening")
-        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: "b", canonicalID: "stored-b", openInFlight: false, keptIDs: ids), "another chat")
-        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: nil, canonicalID: nil, openInFlight: false, keptIDs: ids))
+        let home = UUID()
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: "a", canonicalID: nil, openInFlight: false, keptIDs: ids, dashboardOnScreen: UUID(), keptDashboard: home), "the same id on another dashboard")
+        XCTAssertTrue(AppState.chatOnScreenIsKeptChat(activeSessionID: "a", canonicalID: nil, openInFlight: false, keptIDs: ids, dashboardOnScreen: home, keptDashboard: home))
+        XCTAssertTrue(AppState.chatOnScreenIsKeptChat(activeSessionID: "runtime-2", canonicalID: "stored-a", openInFlight: false, keptIDs: ids, dashboardOnScreen: home, keptDashboard: home))
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: "a", canonicalID: nil, openInFlight: true, keptIDs: ids, dashboardOnScreen: home, keptDashboard: home), "still opening")
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: "b", canonicalID: "stored-b", openInFlight: false, keptIDs: ids, dashboardOnScreen: home, keptDashboard: home), "another chat")
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: nil, canonicalID: nil, openInFlight: false, keptIDs: ids, dashboardOnScreen: home, keptDashboard: home))
 
         // The pane's chat opens by Swap; a chat no longer kept opens nothing.
         let (state, _, _) = makeAppState()
