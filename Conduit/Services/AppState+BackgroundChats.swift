@@ -630,6 +630,7 @@ extension AppState {
         left.queuedSendOrder = screen.queuedSendOrder
         left.ownSendRowIDs = screen.ownSendRowIDs
         left.startedAdmissionIDs = screen.startedAdmissionIDs
+        left.startedAdmissionAnchors = screen.startedAdmissionAnchors
         if let queueSessionID = screen.authorityQueue.sessionID {
             left.authorityQueue.apply(screen.authorityQueue.rows, for: queueSessionID, readOnly: screen.authorityQueue.readOnly)
         }
