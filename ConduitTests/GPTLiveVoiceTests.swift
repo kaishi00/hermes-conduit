@@ -5567,7 +5567,7 @@ extension VoiceConversationControllerTests {
             headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
             reconnectDelay: { _ in }
         )
-        controller.makeGapInput = { FakeGeminiLiveAudioInput() }
+        controller.makeGapInput = { FakeGeminiLiveInput() }
         controller.playDropCue = {}
 
         await controller.start()
