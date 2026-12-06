@@ -3429,7 +3429,7 @@ several repos).
 **Open gaps**
 - The bot isn't told which repos it works in beyond its default folder; a list of a bot's repos for `work_start` to pick from was left out of this design (Eric picked the pill, the ⋯ menu and Edit Bot, 2026-12-03).
 
-**Checked:** 2026-12-05, #4022 with desktop#1363 (a user's report: Add to Project did nothing; every move clears a filing Hermes keeps by id, Move to Project says it landed, tested on both apps; siblings: the far chat's move clears on its own dashboard, Edit Bot's default and Settings' key move no chat, not needed; the notifier's `work_start` starts a new chat, not needed; README names no move, not needed); 2026-12-03, #3824 (a refusal shows only over its own chat); #3821 (added, with desktop#1167).
+**Checked:** 2026-12-06, #4031 (wording: the clear runs for any string project_id, detached included; only the filing read fails the move); 2026-12-05, #4022 with desktop#1363 (a user's report: Add to Project did nothing; every move clears a filing Hermes keeps by id, Move to Project says it landed, tested on both apps; siblings: the far chat's move clears on its own dashboard, Edit Bot's default and Settings' key move no chat, not needed; the notifier's `work_start` starts a new chat, not needed; README names no move, not needed); 2026-12-03, #3824 (a refusal shows only over its own chat); #3821 (added, with desktop#1167).
 
 ## Coding workspace
 
