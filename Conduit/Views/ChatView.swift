@@ -1596,7 +1596,16 @@ struct MessageBubble: View, Equatable {
                 // A workstream's brief from the bot coordinating it, or what
                 // the bot passed on after it: a card, not something the user
                 // typed (Bot workstreams).
-                WorkstreamBriefCard(brief: brief, timestamp: message.timestamp, disclosureID: message.id)
+                VStack(spacing: 4) {
+                    WorkstreamBriefCard(brief: brief, timestamp: message.timestamp, disclosureID: message.id)
+                    // The worker can react to it like any user turn.
+                    if !message.reactions.isEmpty {
+                        MessageReactionChips(
+                            reactions: message.reactions,
+                            agentName: rowState.agentIdentity.name
+                        )
+                    }
+                }
             } else if let inbound = BotTeammateMessages.inbound(message.content) {
                 // A teammate bot's delivery is an event in the chat, not
                 // something the user said (Desktop's agent message note).
