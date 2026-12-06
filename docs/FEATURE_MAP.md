@@ -11330,7 +11330,7 @@ CarPlay (not applicable: their own looks)
 - Sync across devices (issue 3792 asked for it): picks stay on each device on both apps for now; pictures would need a copy of their own on each device.
 - Gradient angle: the phone draws it in unit space, so on a tall window a 45° gradient leans steeper than the desktop's CSS one.
 
-**Checked:** 2026-12-04, #3929 (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
+**Checked:** 2026-12-05, #4058 (a picture's preview no longer takes the taps of the card around it); 2026-12-04, #3929 (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
 ## Profile names
 
 What Conduit calls a profile, and where it is renamed. A bot is a Hermes
