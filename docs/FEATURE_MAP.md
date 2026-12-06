@@ -1335,7 +1335,7 @@ captions, the feature map's own "Settings > …" paths, README.md, docs/)
 - The merges the map lists (stages 4, 5).
 - Help & privacy holds different things on each app: the phone's has the app's information, data handling and links, the desktop's its call traces and device reports (the phone's traces are on Voice). One page for both is stage 6's.
 
-**Checked:** 2026-12-02, #3732 (stage 2b: Skills & tools, Approvals & safety, Help & privacy on the phone; the desktop's renames in desktop#1067); 2026-12-02, #3730 (added: the six groups on the phone, one list for both layouts, and the CarPlay & Watch page; the desktop's home followed in desktop#1062).
+**Checked:** 2026-12-06, #4048 (the This app ruling names Updates on the desktop, desktop#1369); 2026-12-02, #3732 (stage 2b: Skills & tools, Approvals & safety, Help & privacy on the phone; the desktop's renames in desktop#1067); 2026-12-02, #3730 (added: the six groups on the phone, one list for both layouts, and the CarPlay & Watch page; the desktop's home followed in desktop#1062).
 
 ## Settings search
 
