@@ -1338,6 +1338,9 @@ struct WorkstreamBrief: Equatable {
     /// The user's message the coordinator was answering, when the brief
     /// quotes it.
     let userWords: String?
+    /// What the coordinator passed on after the brief (the plugin's
+    /// `FOLLOW_UP`, read by `parseFollowUp`), not the brief itself.
+    var isFollowUp = false
 
     static let wordsMark = "\n\nThe user's message that "
 
@@ -1373,6 +1376,38 @@ struct WorkstreamBrief: Equatable {
             words = said.isEmpty ? nil : said
         }
         return WorkstreamBrief(bot: bot, task: trimmed, userWords: words)
+    }
+
+    static let followUpHead = ", who coordinates this work, passes on:"
+
+    /// What the coordinator passes on to its workstream after the brief
+    /// (the plugin's `FOLLOW_UP`: "Zhongli, who coordinates this work,
+    /// passes on:" and its words), with the user's message it quotes last.
+    /// A hand-off's brief holds only the user's ask, so the coordinator
+    /// follows it with the task in its own words: the bot's note, drawn as
+    /// its card, not something the user typed. Desktop reads it the same
+    /// (`coordinatorFollowUp`).
+    static func parseFollowUp(_ text: String) -> WorkstreamBrief? {
+        let text = text.replacingOccurrences(of: "\r\n", with: "\n")
+        guard let newline = text.firstIndex(of: "\n") else { return nil }
+        let head = text[..<newline]
+        guard head.hasSuffix(followUpHead) else { return nil }
+        let bot = head.dropLast(followUpHead.count).trimmingCharacters(in: .whitespaces)
+        var body = String(text[text.index(after: newline)...])
+        while let last = body.last, last.isWhitespace { body.removeLast() }
+        var words: String?
+        // The plugin quotes the user's message last, in «»: one earlier in
+        // the text is the coordinator's own.
+        if body.hasSuffix("»"), let quoted = body.range(of: wordsMark, options: .backwards),
+           let open = body[quoted.upperBound...].range(of: "«") {
+            let said = body[open.upperBound..<body.index(before: body.endIndex)]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            words = said.isEmpty ? nil : said
+            body = String(body[..<quoted.lowerBound])
+        }
+        let task = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bot.isEmpty, !task.isEmpty else { return nil }
+        return WorkstreamBrief(bot: bot, task: task, userWords: words, isFollowUp: true)
     }
 }
 
