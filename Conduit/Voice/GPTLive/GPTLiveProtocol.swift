@@ -47,6 +47,10 @@ enum GPTLiveProtocol {
     static let dataChannelLabel = "oai-events"
     /// The most UTF-8 bytes one context append may carry.
     static let contextAppendMaxBytes = 500
+    /// Prepended to each chunk when a briefing must fall back to frameless
+    /// commentary appends, where the model can otherwise answer each piece out
+    /// loud (#4091). Kept short so every chunk stays within `contextAppendMaxBytes`.
+    static let framelessBriefingChunkPrefix = "[Background instructions only. Don't respond.] "
 
     /// Which event set a call speaks, from the path the host billed and the
     /// events it reported.
@@ -170,11 +174,13 @@ enum GPTLiveProtocol {
         case .frameless:
             let delegationID = channel == .instructions ? nil : delegationID
             let wireChannel: Channel = channel == .instructions ? .commentary : channel
-            return chunks(text).map { chunk in
+            let prefix = channel == .instructions ? framelessBriefingChunkPrefix : ""
+            let chunkLimit = contextAppendMaxBytes - prefix.utf8.count
+            return chunks(text, limit: chunkLimit).map { chunk in
                 var message: [String: Any] = [
                     "type": delegationID == nil ? "session.context.append" : "delegation.context.append",
                     "channel": wireChannel.rawValue,
-                    "content": [["type": "input_text", "text": chunk]],
+                    "content": [["type": "input_text", "text": prefix + chunk]],
                 ]
                 if let delegationID { message["delegation_item_id"] = delegationID }
                 return message

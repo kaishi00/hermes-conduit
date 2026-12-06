@@ -3777,6 +3777,46 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
         controller.stop()
     }
+
+    /// Issue 4091: leftover background job notices from an earlier call stay
+    /// pending on a new Gemini/Qwen/Grok/Local Live call until the user has
+    /// spoken and the conversation goes quiet; hanging up first keeps them pending.
+    func testGeminiLiveNewCallHoldsEarlierCallsJobNoticesUntilAfterTheUserSpeaks() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, output, supervisor) = makeGeminiController(clock: { current })
+        _ = await supervisor.startJob(instructions: "check the server")
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All green.", reasoning: nil))
+
+        await controller.start()
+        session.becomeReady()
+        current += 10
+        controller.flushPendingTextIfIdle()
+        XCTAssertTrue(session.textTurns.isEmpty, "Earlier call's job notice must not fire before the user speaks")
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+
+        // Hanging up before speaking leaves the notice pending cleanly.
+        controller.stop()
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+
+        // Start a fresh call; once the user speaks and the exchange goes quiet,
+        // the carried-over notice is delivered.
+        await controller.start()
+        session.becomeReady()
+        current += 10
+        controller.flushPendingTextIfIdle()
+        XCTAssertTrue(session.textTurns.isEmpty)
+
+        session.onEvent?(.inputTranscription("Hey there"))
+        session.onEvent?(.audio(Data([0, 0]), sampleRate: 24_000))
+        session.onEvent?(.turnComplete)
+        output.isPlaying = false
+        current += max(GeminiLiveConversationController.userQuietInterval, GeminiLiveConversationController.modelQuietInterval) + 0.5
+        controller.flushPendingTextIfIdle()
+
+        XCTAssertEqual(session.textTurns.count, 1)
+        XCTAssertTrue(session.textTurns[0].contains("All green."))
+        controller.stop()
+    }
 }
 
 // MARK: - CarPlay
