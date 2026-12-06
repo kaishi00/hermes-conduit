@@ -484,6 +484,7 @@ final class TranscriptScroller: ObservableObject {
         surfaceCallbackDepth += 1
         defer { surfaceCallbackDepth -= 1 }
         guard let surface, !isPaused else { return }
+        let wasFollowing = mode == .following
         let previousOffsetY = lastObservedOffsetY
         lastObservedOffsetY = surface.contentOffsetY
         // Momentum carrying the content toward older messages. A flick can
@@ -512,10 +513,19 @@ final class TranscriptScroller: ObservableObject {
             setMode(.browsing)
             emit(.persistSnapshot(renderedSessionKey))
         }
+        // An unasked upward move while already following (no scroller write, no
+        // finger, fling or animated move): mark the pin owed so the reader is
+        // put back now instead of staying stranded until a later layout pass
+        // (#3872).
+        if wasFollowing, writeDepth == 0, !isDragging, canPinWhileFollowing(surface),
+           previousOffsetY.map({ surface.contentOffsetY < $0 - 0.5 }) == true {
+            pinOwed = true
+        }
         // Not an else: a reader who relatched above may have done it past
         // the end. At rest, a following reader a finger or a fling kept from
-        // the end, or one over empty space under the last message (the
-        // content shrank, and UIKit never clamps), is put back now.
+        // the end, one moved away with nothing asking, or one over empty space
+        // under the last message (the content shrank, and UIKit never clamps),
+        // is put back now.
         if writeDepth == 0, !isDragging, canPinWhileFollowing(surface),
            pinOwed || surface.distanceFromBottom < -0.5 {
             pin(surface)

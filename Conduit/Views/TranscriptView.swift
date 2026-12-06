@@ -461,6 +461,13 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             snapshot.reconfigureItems(redrawn)
         }
         dataSource.apply(snapshot, animatingDifferences: false)
+        // Diffable snapshot updates can apply layout and `contentSize` inside
+        // `_endItemAnimationsWithInvalidationContext:` without triggering
+        // `layoutSubviews()`; tell the scroller now so it places the offset in
+        // the same frame (#3872).
+        if attached {
+            collectionViewDidLayout()
+        }
         ResponsivenessSignposts.signposter.emitEvent(
             "Transcript rows",
             "\(rows.count, privacy: .public) rows, \(redrawn.count + changes.inserted.count, privacy: .public) drawn, all \(redrawingAll, privacy: .public)"
@@ -766,10 +773,56 @@ final class TranscriptCollectionView: UICollectionView, TranscriptScrollSurface 
     var didLayout: (() -> Void)?
 
     private var transcriptLayout: TranscriptLayout? { collectionViewLayout as? TranscriptLayout }
+    /// True while UIKit is applying a new `contentSize`: UIScrollView's
+    /// `_adjustContentOffsetIfNecessary` otherwise clamps or starts an
+    /// animated scroll (`performWhileAnimatingAutomaticContentOffsetAdjustments:`)
+    /// before TranscriptScroller places the offset (#3872).
+    private var isUpdatingContentSize = false
+    private var isInLayoutSubviews = false
 
     override func layoutSubviews() {
+        let wasInLayout = isInLayoutSubviews
+        isInLayoutSubviews = true
         super.layoutSubviews()
+        isInLayoutSubviews = wasInLayout
         didLayout?()
+    }
+
+    override var contentSize: CGSize {
+        get { super.contentSize }
+        set {
+            let wasUpdating = isUpdatingContentSize
+            isUpdatingContentSize = true
+            defer { isUpdatingContentSize = wasUpdating }
+            super.contentSize = newValue
+        }
+    }
+
+    override var contentOffset: CGPoint {
+        get { super.contentOffset }
+        set {
+            // TranscriptScroller owns the offset when content shrinks: UIKit's
+            // automatic clamp from `setContentSize:` would move the offset
+            // before the scroller's pass and corrupt a browsing reader's anchor.
+            if isUpdatingContentSize, didLayout != nil {
+                if !isInLayoutSubviews { setNeedsLayout() }
+                return
+            }
+            super.contentOffset = newValue
+        }
+    }
+
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        // Inside `layoutSubviews()`, UIKit wraps `setContentSize:` in
+        // `performWhileAnimatingAutomaticContentOffsetAdjustments:`, starting a
+        // `UIScrollViewScrollAnimation` toward the shrunk end (#3872). Ignore
+        // it so the scroller's pass right after `super.layoutSubviews()` owns
+        // placement cleanly.
+        if isUpdatingContentSize, didLayout != nil {
+            if !isInLayoutSubviews { setNeedsLayout() }
+            return
+        }
+        super.setContentOffset(contentOffset, animated: animated)
     }
 
     var contentOffsetY: CGFloat { contentOffset.y }
@@ -784,9 +837,15 @@ final class TranscriptCollectionView: UICollectionView, TranscriptScrollSurface 
         let target = CGPoint(x: contentOffset.x, y: y)
         if animated {
             setContentOffset(target, animated: true)
-        } else {
+        } else if isTracking || isDecelerating {
             // Not setContentOffset(_:animated: false), which stops a fling.
             contentOffset = target
+        } else {
+            // Cancels any in-flight scroll animation (UIKit's or a cancelled
+            // animated move): assigning `contentOffset` directly leaves a
+            // `UIScrollViewScrollAnimation` running and shifts its endpoints
+            // by the delta (#3872).
+            setContentOffset(target, animated: false)
         }
     }
 
