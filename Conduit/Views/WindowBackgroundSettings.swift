@@ -145,11 +145,12 @@ struct WindowBackgroundSettingsSection: View {
     }
 
     private func update(_ change: (inout ConduitBackground) -> Void) {
-        guard var next = background else { return }
+        guard let current = background else { return }
+        var next = current
         change(&next)
         // A control reporting the value it already shows isn't a change.
         // Publishing it rebuilt the card, and the control reported it again.
-        guard next != background else { return }
+        guard next != current else { return }
         save(next)
     }
 

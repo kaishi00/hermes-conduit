@@ -709,8 +709,10 @@ struct ConduitBackgroundFill: View {
             // The picture is scaled to fill and then blurred, so it draws
             // past the frame it's given. Clipping only hides that, and the
             // spill still takes taps (as the backdrop's glows did). A fill
-            // is never a control. The settings preview sits in the Window
-            // background card, and the spill covered that card.
+            // is never a control. ConduitBackdrop and the settings preview
+            // already ignore taps; the fill does too, so dropping either of
+            // those later can't uncover the spill. The preview sits in the
+            // Window background card, and the spill covered that card.
             .allowsHitTesting(false)
     }
 
