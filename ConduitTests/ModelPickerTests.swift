@@ -110,16 +110,46 @@ final class ModelPickerTests: XCTestCase {
         let kept = ProviderInfo(name: "openai", models: [ModelInfo(id: "gpt-5", label: nil, reasoningCapable: false)])
         var catalog = KeptModelCatalog()
 
-        catalog.showKept(modelProvidersIncludingCurrentSelection(
+        catalog.showKept([kept], display: modelProvidersIncludingCurrentSelection(
             [kept], model: "gemini-3.8-flash", provider: "antigravity-subscription-directsdk"))
 
         XCTAssertEqual(catalog.state, .ready)
         XCTAssertEqual(catalog.providers.map(\.name), ["antigravity-subscription-directsdk", "openai"])
+        XCTAssertEqual(catalog.listed, [kept], "The folded row is shown, not listed as Hermes'")
         XCTAssertFalse(catalog.answered, "The folded row can't be picked until Hermes answers")
         catalog.readStarted()
         catalog.readFailed()
         XCTAssertEqual(catalog.providers.map(\.name), ["antigravity-subscription-directsdk", "openai"], "A failed read keeps it")
         XCTAssertTrue(catalog.keptRowsFailed)
+    }
+
+    /// A folded row gives the Add provider sheet no catalog: with nothing
+    /// kept, the chat's model alone shows a row, but a new endpoint's key
+    /// still waits for Hermes' answer (issue 3595).
+    func testAFoldedRowIsNoCatalogToReserveNamesFrom() {
+        let kept = ProviderInfo(name: "openai", models: [ModelInfo(id: "gpt-5", label: nil, reasoningCapable: false)])
+        let answer = ProviderInfo(name: "anthropic", models: [ModelInfo(id: "opus", label: nil, reasoningCapable: true)])
+        let selection = (model: "gemini-3.8-flash", provider: "antigravity-subscription-directsdk")
+        var catalog = KeptModelCatalog()
+
+        catalog.showKept(
+            [], display: modelProvidersIncludingCurrentSelection([kept], model: selection.model, provider: selection.provider))
+        XCTAssertNil(catalog.listed, "Nothing kept is no catalog, folded row or not")
+        XCTAssertTrue(catalog.providers.isEmpty, "Nothing kept still opens on the loading state, as before")
+        XCTAssertEqual(catalog.state, .loading)
+
+        catalog.showKept(
+            [kept], display: modelProvidersIncludingCurrentSelection([kept], model: selection.model, provider: selection.provider))
+        XCTAssertEqual(catalog.listed, [kept])
+        catalog.readStarted()
+        catalog.readFailed()
+        XCTAssertEqual(catalog.listed, [kept], "A failed read keeps the kept catalog, the folded row aside")
+
+        catalog.hermesAnswered(
+            [answer], display: modelProvidersIncludingCurrentSelection([answer], model: selection.model, provider: selection.provider))
+        XCTAssertEqual(catalog.listed, [answer])
+        catalog.hermesAnswered([], display: modelProvidersIncludingCurrentSelection([], model: selection.model, provider: selection.provider))
+        XCTAssertEqual(catalog.listed?, [], "An empty answer is still Hermes' catalog")
     }
 
     // MARK: - Model switch

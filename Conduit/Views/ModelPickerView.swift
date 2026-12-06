@@ -283,6 +283,11 @@ struct KeptModelCatalog: Equatable {
     /// picked: a list that didn't load is never picked from.
     private(set) var answered = false
     private(set) var failed = false
+    /// The rows as Hermes or the kept answer gave them, without the chat's
+    /// model folded in (issue 3595). A new endpoint's key is kept clear of
+    /// these, so a folded row never stands in for Hermes' catalog. Nil until
+    /// one is kept or Hermes answers.
+    private(set) var listed: [ProviderInfo]?
 
     var state: ModelCatalogState { .of(providers: loaded ? providers : nil, failed: failed) }
     /// A read failed under the rows shown, kept or from an earlier answer
@@ -292,9 +297,10 @@ struct KeptModelCatalog: Equatable {
 
     /// The models Hermes gave last, before the first frame. Nothing kept,
     /// or none, leaves the picker loading.
-    mutating func showKept(_ kept: [ProviderInfo]) {
+    mutating func showKept(_ kept: [ProviderInfo], display: [ProviderInfo]? = nil) {
         guard !loaded, !kept.isEmpty else { return }
-        providers = kept
+        listed = kept
+        providers = display ?? kept
         loaded = true
     }
 
@@ -302,8 +308,9 @@ struct KeptModelCatalog: Equatable {
         failed = false
     }
 
-    mutating func hermesAnswered(_ providers: [ProviderInfo]) {
-        self.providers = providers
+    mutating func hermesAnswered(_ providers: [ProviderInfo], display: [ProviderInfo]? = nil) {
+        listed = providers
+        self.providers = display ?? providers
         loaded = true
         answered = true
     }
@@ -473,10 +480,10 @@ struct ModelPickerView: View {
                     profile: appState.conversationIdentityProfile,
                     profileName: appState.profileDisplayName(appState.conversationIdentityProfile),
                     answers: appState.screenAnswers(profile: appState.conversationIdentityProfile),
-                    catalog: catalog.loaded ? catalog.providers : nil,
+                    catalog: catalog.listed,
                     loadCatalog: {
                         await loadModels()
-                        return catalog.loaded ? catalog.providers : nil
+                        return catalog.listed
                     },
                     profiles: { appState.profiles }
                 )
@@ -496,8 +503,9 @@ struct ModelPickerView: View {
             // follows (#1533). Hermes' kept answer leaves out a provider it
             // can't detect the credentials of, so the chat's model is folded
             // in here too (issue 3595).
-            catalog.showKept(modelProvidersIncludingCurrentSelection(
-                appState.keptChatModelProviders(),
+            let kept = appState.keptChatModelProviders()
+            catalog.showKept(kept, display: modelProvidersIncludingCurrentSelection(
+                kept,
                 model: appState.chatRuntimeState.model,
                 provider: appState.chatRuntimeState.provider
             ))
@@ -1361,7 +1369,7 @@ struct ModelPickerView: View {
         let before = searchMatches
         let held = before.indices.contains(highlightedMatch) ? before[highlightedMatch].id : nil
         let runtime = appState.chatRuntimeState
-        catalog.hermesAnswered(modelProvidersIncludingCurrentSelection(
+        catalog.hermesAnswered(loaded, display: modelProvidersIncludingCurrentSelection(
             loaded, model: runtime.model, provider: runtime.provider
         ))
         if let held {
