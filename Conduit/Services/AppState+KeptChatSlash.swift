@@ -14,7 +14,7 @@ extension AppState {
         "new", "reset", "clear", "branch", "fork", "agents", "tasks",
         "undo", "retry", "rollback", "compress", "compact",
         "background", "bg", "btw",
-        "reload", "reload-mcp", "reload_mcp", "reload-skills", "reload_skills",
+        "reload-mcp", "reload_mcp", "reload-skills", "reload_skills",
     ]
 
     /// The commands a kept chat's composer suggests: its own dashboard's.
@@ -45,7 +45,9 @@ extension AppState {
         case "help":
             appendKeptChatNote(chat, Self.formatSlashHelp())
             return true
-        case "model" where command.argument.isEmpty, "yolo" where command.argument.isEmpty:
+        case "model" where command.argument.isEmpty, "yolo" where command.argument.isEmpty,
+             // `/reload mcp` and `/reload skills`; bare `/reload` is Hermes'.
+             "reload" where Self.reloadSubcommand(command.argument) != nil:
             chat.state.composerNotice = AppLocalization.string("Open the chat to run /\(name).", table: .chat)
             return true
         default:
@@ -59,7 +61,7 @@ extension AppState {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
             do {
                 let result = try await executeGatewaySlash(client: client, sessionID: target, command: command.cleaned)
-                await applyKeptChatSlashResult(result, chat: chat, aliasArgument: command.argument, client: client, target: target, depth: 0)
+                try await applyKeptChatSlashResult(result, chat: chat, aliasArgument: command.argument, client: client, depth: 0)
             } catch {
                 // Cancelled before Hermes answered: the box keeps the words.
                 if error is CancellationError { return false }
@@ -72,14 +74,14 @@ extension AppState {
     /// What a command Hermes ran answered, for `chat`: printed under its
     /// rows, a prompt sent to it, words put in its own box, or an alias run
     /// again, as the chat on screen takes them (`handleSlashResult`).
+    /// Throws only a cancellation, so the box keeps the command.
     private func applyKeptChatSlashResult(
         _ result: AnyCodable,
         chat: BackgroundChat,
         aliasArgument: String,
         client: HermesClient,
-        target: String,
         depth: Int
-    ) async {
+    ) async throws {
         guard isKeptChat(chat) else {
             if let printed = Self.printedSlashOutput(result) { appendKeptChatNote(chat, printed) }
             return
@@ -94,7 +96,9 @@ extension AppState {
         switch type {
         case "send", "skill":
             let message = obj["message"]?.stringValue ?? output
-            if !message.isEmpty, !(await sendInKeptChat(chat, text: message, returnsWordsIfItsPaneWent: false)) {
+            // No composer puts these words back, so a pane gone meanwhile
+            // returns them to the chat's draft.
+            if !message.isEmpty, !(await sendInKeptChat(chat, text: message, returnsWordsIfItsPaneWent: true)), isKeptChat(chat) {
                 // The command answered but its message didn't go: put it in
                 // the chat's box rather than lose it.
                 prefillKeptChatComposer(chat, message)
@@ -113,11 +117,14 @@ extension AppState {
                 return
             }
             let nestedCommand = aliasArgument.isEmpty ? aliasTarget : "\(aliasTarget) \(aliasArgument)"
+            // Read again after the await: a rebound id is never a target.
+            guard let target = keptChatSendTarget(chat) else { return }
             do {
                 let nested = try await executeGatewaySlash(client: client, sessionID: target, command: nestedCommand)
-                await applyKeptChatSlashResult(nested, chat: chat, aliasArgument: "", client: client, target: target, depth: depth + 1)
+                // Each hop keeps the typed argument, as on screen.
+                try await applyKeptChatSlashResult(nested, chat: chat, aliasArgument: aliasArgument, client: client, depth: depth + 1)
             } catch {
-                if error is CancellationError { return }
+                if error is CancellationError { throw error }
                 appendKeptChatNote(chat, Self.slashFailureNote(command: aliasTarget, error: error))
             }
         default:

@@ -4907,7 +4907,7 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(composer.composerDraftKeyOnScreen.sessionID, ComposerBar.composerDraftKey(for: "a", profile: kept.profile, dashboard: kept.dashboardID).sessionID)
         XCTAssertNotEqual(composer.composerDraftKeyOnScreen, state.composerDraftKeyOnScreen)
         XCTAssertTrue(composer.composerIsEnabled)
-        XCTAssertTrue(composer.slashCommands.isEmpty, "no slash commands in the pane yet")
+        XCTAssertEqual(composer.slashCommands.map(\.name), state.slashCommands.map(\.name), "its dashboard's commands")
         // Files staged in the chat's own column: no Send that would refuse.
         XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: true), .send)
         XCTAssertEqual(composer.composerAction(hasText: true, hasAttachments: false), .send)
@@ -5278,6 +5278,10 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(ranReload)
         XCTAssertEqual(composer.composerNotice, AppLocalization.string("Open the chat to run /\("reload").", table: .chat))
         XCTAssertEqual(executed.count, executedBeforeReload)
+        // Bare /reload is Hermes', as on screen: it goes to slash.exec.
+        let ranBareReload = await run("/reload")
+        XCTAssertTrue(ranBareReload)
+        XCTAssertEqual(executed.last?.command, "reload")
 
         // /stop stops the chat's background processes too, and says so.
         let ranStop = await run("/stop")
