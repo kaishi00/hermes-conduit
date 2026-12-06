@@ -468,6 +468,13 @@ final class GeminiLiveConversationController: ObservableObject {
     private let provider: DirectLiveProvider
     private let openingPrompt: @MainActor () -> String?
     private var hasSentOpening = false
+    /// True once the user has spoken (or a tool call ran) on this call.
+    /// Until then, carried-over background job notices from earlier calls stay
+    /// pending in the supervisor rather than speaking before the user (#4091).
+    private var hasUserInteracted = false
+    /// A pending-updates check ran before the user interacted, so carried-over
+    /// job notices wait until the conversation is idle after the user speaks (#4091).
+    private var deferredJobNoticeCheck = false
 
     init(
         makeSession: @escaping @MainActor () -> GeminiLiveSessionControlling,
@@ -553,6 +560,8 @@ final class GeminiLiveConversationController: ObservableObject {
         transcript = []
         finishedTurn = nil
         hasSentOpening = false
+        hasUserInteracted = false
+        deferredJobNoticeCheck = false
         // A retry after a failure mid-goodbye starts clean: the old end
         // must not close this conversation or keep its microphone shut.
         endTask?.cancel()
@@ -771,8 +780,17 @@ final class GeminiLiveConversationController: ObservableObject {
         // updates stay pending and go out when the session is ready again.
         // Paused: updates wait for the audio (the resume sends them).
         guard isActive, endRequestedAt == nil, !audioPaused, session?.isReady == true else { return }
-        dispatch(tools.pendingUpdates(), holdingOutcomes: true)
+        dispatch(collectPendingUpdates(), holdingOutcomes: true)
         flushPendingTextIfIdle()
+    }
+
+    private func collectPendingUpdates() -> [GeminiLiveToolBridge.Outgoing] {
+        if hasUserInteracted {
+            deferredJobNoticeCheck = false
+        } else {
+            deferredJobNoticeCheck = true
+        }
+        return tools.pendingUpdates(includeCarriedOverJobs: hasUserInteracted)
     }
 
     // MARK: Hands-free end
@@ -1031,7 +1049,7 @@ final class GeminiLiveConversationController: ObservableObject {
         if phase == .paused { phase = .listening }
         sendOpeningIfNeeded()
         // Job outcomes that settled during the pause go out now.
-        dispatch(tools.pendingUpdates(), holdingOutcomes: true)
+        dispatch(collectPendingUpdates(), holdingOutcomes: true)
         scheduleIdleFlush()
         // A reconnect that became ready during the pause: its gap ends now,
         // so the microphone's chunks go to the model again.
@@ -1126,7 +1144,7 @@ final class GeminiLiveConversationController: ObservableObject {
             // unless the conversation is ending: then it stays pending. A
             // job result still waits for quiet: the model may pick its
             // answer back up.
-            if endRequestedAt == nil { dispatch(tools.pendingUpdates(), holdingOutcomes: true) }
+            if endRequestedAt == nil { dispatch(collectPendingUpdates(), holdingOutcomes: true) }
             scheduleIdleFlush()
             deliverGap()
         case .reconnecting:
@@ -1193,6 +1211,10 @@ final class GeminiLiveConversationController: ObservableObject {
             appendTranscript(text, speaker: .assistant)
             stopSpokenToolMarkup()
         case .inputTranscription(let text):
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                hasUserInteracted = true
+                if deferredJobNoticeCheck { scheduleIdleFlush() }
+            }
             lastUserSpeechAt = now()
             appendTranscript(text, speaker: .user)
             noteSendToHermesIfSaid()
@@ -1238,6 +1260,8 @@ final class GeminiLiveConversationController: ObservableObject {
             if endRequestedAt == nil { phase = restingPhase }
             scheduleIdleFlush()
         case .toolCall(let calls):
+            hasUserInteracted = true
+            if deferredJobNoticeCheck { scheduleIdleFlush() }
             // Which connection the calls arrived on, read now: a handoff
             // can complete before the tasks below first run.
             let calledOn = session
@@ -1376,6 +1400,7 @@ final class GeminiLiveConversationController: ObservableObject {
                 return
             }
             self.trace("Words said while reconnecting sent: \(words.unicodeScalars.count) characters")
+            self.hasUserInteracted = true
             self.publishFinished(self.openUserEntry)
             self.publishFinished(self.openAssistantEntry)
             self.closeOpenEntries()
@@ -1504,7 +1529,7 @@ final class GeminiLiveConversationController: ObservableObject {
             // Results handed back above go out as text updates on a live
             // connection; otherwise they wait for the next one.
             if reissued, isActive, endRequestedAt == nil, session?.isReady == true {
-                dispatch(tools.pendingUpdates(), holdingOutcomes: true)
+                dispatch(collectPendingUpdates(), holdingOutcomes: true)
             }
         }
         for item in outgoing {
@@ -1577,7 +1602,10 @@ final class GeminiLiveConversationController: ObservableObject {
         if hasPendingIdleSends { scheduleIdleFlush() }
     }
 
-    private var hasPendingIdleSends: Bool { !pendingTextTurns.isEmpty || !pendingContextNotes.isEmpty || !heldOutcomes.isEmpty }
+    private var hasPendingIdleSends: Bool {
+        !pendingTextTurns.isEmpty || !pendingContextNotes.isEmpty || !heldOutcomes.isEmpty
+            || (deferredJobNoticeCheck && hasUserInteracted)
+    }
 
     /// Whether Conduit may start a turn of its own right now: connected,
     /// the model silent (and done playing), and the user quiet.
@@ -1612,6 +1640,11 @@ final class GeminiLiveConversationController: ObservableObject {
     /// reply to it ends a turn, which schedules the next check.
     func flushPendingTextIfIdle() {
         guard hasPendingIdleSends, endRequestedAt == nil, isConversationIdle, let session else { return }
+        if deferredJobNoticeCheck, hasUserInteracted {
+            deferredJobNoticeCheck = false
+            dispatch(tools.pendingUpdates(includeCarriedOverJobs: true), holdingOutcomes: true)
+            guard isConversationIdle else { return }
+        }
         sendPendingContextNotes(on: session)
         if sendHeldOutcome(on: session) { return }
         // A held result re-issued above may already have started a turn.
@@ -1794,7 +1827,7 @@ final class GeminiLiveConversationController: ObservableObject {
     private func reissueAsTextUpdates(_ jobIDs: [UUID?]) {
         for jobID in jobIDs { tools.returnNotice(jobID: jobID) }
         guard isActive, endRequestedAt == nil, session?.isReady == true else { return }
-        dispatch(tools.pendingUpdates(), holdingOutcomes: true)
+        dispatch(collectPendingUpdates(), holdingOutcomes: true)
         flushPendingTextIfIdle()
     }
 

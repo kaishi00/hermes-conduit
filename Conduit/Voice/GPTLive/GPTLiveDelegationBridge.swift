@@ -1445,17 +1445,22 @@ final class GPTLiveDelegationBridge {
 
     /// Everything deliverable now: settled delegations first, then any other
     /// pending job notice as idle session context.
-    func pendingUpdates() -> [Outgoing] {
+    /// `includeCarriedOverJobs`: false at the start of a new call until the
+    /// user interacts, so leftover background jobs from earlier calls aren't
+    /// spoken before the user says anything (#4091).
+    func pendingUpdates(includeCarriedOverJobs: Bool = true) -> [Outgoing] {
         var outgoing = settleOpenDelegations()
         guard !isEnding else { return outgoing }
-        while let item = supervisor.takePendingNoticeForJob() {
-            let text: String
-            switch item.notice {
-            case .speak(let spoken): text = Self.relay(spoken)
-            case .submit(let prompt, _): text = prompt
+        if includeCarriedOverJobs {
+            while let item = supervisor.takePendingNoticeForJob() {
+                let text: String
+                switch item.notice {
+                case .speak(let spoken): text = Self.relay(spoken)
+                case .submit(let prompt, _): text = prompt
+                }
+                queuedNotices[item.jobID, default: 0] += 1
+                outgoing.append(.sessionContext(text: text, channel: .speakable, whenIdle: true, jobID: item.jobID))
             }
-            queuedNotices[item.jobID, default: 0] += 1
-            outgoing.append(.sessionContext(text: text, channel: .speakable, whenIdle: true, jobID: item.jobID))
         }
         // The chat of a call from Hermes waits on the user anew: said now.
         while let prompt = supervisor.takePendingCallPrompt() {

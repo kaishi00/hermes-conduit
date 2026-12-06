@@ -1292,17 +1292,22 @@ final class GeminiLiveToolBridge {
     /// Everything that became deliverable since the last call: finished
     /// start_job calls (WHEN_IDLE), then any other pending job notice as a
     /// text update.
-    func pendingUpdates() -> [Outgoing] {
+    /// `includeCarriedOverJobs`: false at the start of a new call until the
+    /// user interacts, so leftover background jobs from earlier calls aren't
+    /// spoken before the user says anything (#4091).
+    func pendingUpdates(includeCarriedOverJobs: Bool = true) -> [Outgoing] {
         var outgoing = settleOpenCalls()
         guard !isEnding else { return outgoing }
-        while let item = supervisor.takePendingNoticeForJob() {
-            let text: String
-            switch item.notice {
-            case .speak(let spoken): text = Self.relayPrompt(spoken)
-            case .submit(let prompt, _): text = prompt
+        if includeCarriedOverJobs {
+            while let item = supervisor.takePendingNoticeForJob() {
+                let text: String
+                switch item.notice {
+                case .speak(let spoken): text = Self.relayPrompt(spoken)
+                case .submit(let prompt, _): text = prompt
+                }
+                queuedNotices.append((text, item.jobID))
+                outgoing.append(.textWhenIdle(text))
             }
-            queuedNotices.append((text, item.jobID))
-            outgoing.append(.textWhenIdle(text))
         }
         while let prompt = supervisor.takePendingCallPrompt() {
             outgoing.append(.textWhenIdle(prompt))

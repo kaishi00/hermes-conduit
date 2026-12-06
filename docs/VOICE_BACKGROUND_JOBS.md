@@ -131,7 +131,12 @@ a job. At most three jobs run at once.
 ## Hand-back
 
 Updates are delivered only in a quiet listening window (nobody speaking, no
-reply pending or playing):
+reply pending or playing). On a new live call (Gemini, Qwen, Grok, GPT-Live,
+or Local Live agent mode), leftover background job notices from earlier calls
+wait until the user has interacted (spoken or started work on the call) and the
+conversation goes quiet, rather than speaking unprompted before the user says
+anything; a reconnect during a call where the user already spoke still delivers
+mid-call job notices as soon as it is back and quiet:
 
 - A finished job's final message is submitted to the voice conversation's own
   session with a request to summarize it aloud, so follow-up questions have the
