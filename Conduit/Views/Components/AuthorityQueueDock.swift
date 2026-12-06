@@ -18,6 +18,10 @@ struct AuthorityQueueDock: View {
     let appState: AppState
     /// The open chat: passed so the dock redraws when another opens.
     let openChatID: String?
+    /// A chat beside the open one (the pane, the Work panel's workstream,
+    /// a chat window): its own queue, acted on in that chat (Eric
+    /// 2026-12-05, the pane's full composer). Nil: the chat on screen's.
+    var keptChat: BackgroundChat? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing: QueuedPrompt?
     @State private var editText = ""
@@ -27,7 +31,8 @@ struct AuthorityQueueDock: View {
     private static let maxRowsHeight: CGFloat = 240
 
     private var shows: Bool {
-        openChatID != nil && appState.authorityQueueIsOpenChat(store.sessionID) && !store.isEmpty
+        if keptChat != nil { return store.sessionID != nil && !store.isEmpty }
+        return openChatID != nil && appState.authorityQueueIsOpenChat(store.sessionID) && !store.isEmpty
     }
 
     var body: some View {
@@ -70,7 +75,9 @@ struct AuthorityQueueDock: View {
             Button("Save") {
                 guard let row = editing else { return }
                 let text = editText
-                Task { await appState.editQueuedPrompt(row, text: text) }
+                Task {
+                    if let keptChat { await appState.editKeptChatQueuedPrompt(keptChat, row, text: text) } else { await appState.editQueuedPrompt(row, text: text) }
+                }
             }
             .disabled(editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) {}
@@ -121,7 +128,9 @@ struct AuthorityQueueDock: View {
         Menu {
             if row.canSendNow {
                 Button {
-                    Task { await appState.sendQueuedPromptNow(row) }
+                    Task {
+                        if let keptChat { await appState.sendKeptChatQueuedPromptNow(keptChat, row) } else { await appState.sendQueuedPromptNow(row) }
+                    }
                 } label: {
                     Label("Send now", systemImage: "arrow.up.circle")
                 }
@@ -136,7 +145,9 @@ struct AuthorityQueueDock: View {
                 }
             }
             Button(role: .destructive) {
-                Task { await appState.cancelQueuedPrompt(row) }
+                Task {
+                    if let keptChat { await appState.cancelKeptChatQueuedPrompt(keptChat, row) } else { await appState.cancelQueuedPrompt(row) }
+                }
             } label: {
                 Label("Remove from queue", systemImage: "xmark.circle")
             }
@@ -191,7 +202,9 @@ struct AuthorityQueueDock: View {
                 } else {
                     if hasWordsToResend(row) {
                         Button {
-                            Task { await appState.resendLostPrompt(row) }
+                            Task {
+                                if let keptChat { await appState.resendKeptChatLostPrompt(keptChat, row) } else { await appState.resendLostPrompt(row) }
+                            }
                         } label: {
                             Text("Resend")
                                 .scaledFont(.subheadline.weight(.semibold))
@@ -203,7 +216,9 @@ struct AuthorityQueueDock: View {
                         .accessibilityHint(Text("Sends these words again as a new message, without any files it had."))
                     }
                     Button {
-                        Task { await appState.discardLostPrompt(row) }
+                        Task {
+                            if let keptChat { await appState.discardKeptChatLostPrompt(keptChat, row) } else { await appState.discardLostPrompt(row) }
+                        }
                     } label: {
                         Text("Discard")
                             .scaledFont(.subheadline.weight(.semibold))

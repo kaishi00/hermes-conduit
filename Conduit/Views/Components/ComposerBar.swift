@@ -37,9 +37,9 @@ struct ComposerBar: View {
     /// The chat it writes to (ComposerChat.swift): the chat on screen.
     private var chat: any ComposerChat { updates.chat }
     /// The chat on screen's composer, with everything; one beside it
-    /// leaves out what it doesn't have yet: the model chip, the context
-    /// breakdown (its ring only reads), delegate agents, voice and a
-    /// takeover (stage 3).
+    /// leaves out what it doesn't have yet: the model picker (its model
+    /// only reads), the context breakdown (its ring only reads), delegate
+    /// agents, voice and a takeover (stage 3).
     private var writesToChatOnScreen: Bool { chat === appState }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
