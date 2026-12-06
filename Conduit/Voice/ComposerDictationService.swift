@@ -13,6 +13,61 @@ import AVFAudio
 import Foundation
 import os
 import Speech
+import UIKit
+
+/// Single app-wide owner of `UIApplication.shared.isIdleTimerDisabled`
+/// (#3900). Holds auto-lock off while either the main window's voice
+/// conversation setting+sheet asks for it or any `ComposerDictationService`
+/// (in the main window, a beside pane, a group room, the full editor, or a
+/// standalone chat window) has its microphone open. Closing one window
+/// never clears another window's hold.
+@MainActor
+final class ScreenAwakeCoordinator {
+    static let shared = ScreenAwakeCoordinator()
+
+    private let applyIdleTimerDisabled: (Bool) -> Void
+    private var voiceSettingsEnabled = false
+    private var voiceSheetShown = false
+    private var liveSheetShown = false
+    private var dictatingHolders: Set<UUID> = []
+
+    /// Whether any composer dictation currently has its microphone open.
+    var isDictating: Bool { !dictatingHolders.isEmpty }
+    /// Whether auto-lock is currently held off for any reason.
+    private(set) var holdsScreenAwake = false
+
+    init(applyIdleTimerDisabled: @escaping (Bool) -> Void = { UIApplication.shared.isIdleTimerDisabled = $0 }) {
+        self.applyIdleTimerDisabled = applyIdleTimerDisabled
+    }
+
+    func setVoiceConversation(enabled: Bool, voiceSheetShown: Bool, liveSheetShown: Bool) {
+        self.voiceSettingsEnabled = enabled
+        self.voiceSheetShown = voiceSheetShown
+        self.liveSheetShown = liveSheetShown
+        recompute()
+    }
+
+    func setDictating(_ capturing: Bool, for holder: UUID) {
+        if capturing {
+            dictatingHolders.insert(holder)
+        } else {
+            dictatingHolders.remove(holder)
+        }
+        recompute()
+    }
+
+    private func recompute() {
+        let holds = VoiceScreenAwake.holdsScreenAwake(
+            enabled: voiceSettingsEnabled,
+            voiceSheetShown: voiceSheetShown,
+            liveSheetShown: liveSheetShown,
+            dictating: !dictatingHolders.isEmpty
+        )
+        guard holds != holdsScreenAwake else { return }
+        holdsScreenAwake = holds
+        applyIdleTimerDisabled(holds)
+    }
+}
 
 @MainActor
 final class ComposerDictationService: ObservableObject {
@@ -20,8 +75,14 @@ final class ComposerDictationService: ObservableObject {
     /// Permission or the microphone is still coming up.
     @Published private(set) var isStarting = false
     /// The microphone is open. A dictation still settling its last words
-    /// after the release is dictating but no longer capturing.
-    @Published private(set) var isCapturing = false
+    /// after the release is dictating but no longer capturing. The screen
+    /// stays on while it is (#3900).
+    @Published private(set) var isCapturing = false {
+        didSet {
+            guard isCapturing != oldValue else { return }
+            screenAwake.setDictating(isCapturing, for: screenAwakeKey)
+        }
+    }
     /// Stopped, and the words are still on their way (a Hermes upload).
     /// A new dictation waits for them rather than dropping them.
     @Published private(set) var isTranscribing = false
@@ -45,6 +106,9 @@ final class ComposerDictationService: ObservableObject {
     var onFailure: ((String) -> Void)?
 
     private let audioCoordinator: VoiceAudioSessionCoordinator
+    /// Holds off auto-lock while the microphone is open (#3900).
+    private let screenAwake: ScreenAwakeCoordinator
+    private let screenAwakeKey = UUID()
     /// Where a Hermes dictation keeps its recording until its words land.
     private let clipInbox: DictationClipInbox
     private let audioSink = DictationAudioSink()
@@ -74,11 +138,20 @@ final class ComposerDictationService: ObservableObject {
     init(
         audioCoordinator: VoiceAudioSessionCoordinator? = nil,
         clipInbox: DictationClipInbox? = nil,
+        screenAwake: ScreenAwakeCoordinator? = nil,
         maximumDuration: Duration = ComposerDictationService.maximumDuration
     ) {
         self.audioCoordinator = audioCoordinator ?? .shared
         self.clipInbox = clipInbox ?? .shared
+        self.screenAwake = screenAwake ?? .shared
         self.maximumDuration = maximumDuration
+    }
+
+    deinit {
+        // A composer torn down mid-dictation lets the screen sleep again.
+        let screenAwake = screenAwake
+        let key = screenAwakeKey
+        Task { @MainActor in screenAwake.setDictating(false, for: key) }
     }
 
     /// Reserves a start, synchronously: a `cancel()` that lands before
@@ -144,17 +217,33 @@ final class ComposerDictationService: ObservableObject {
             clearCallbacks()
             throw DictationError.message(AppLocalization.string("The microphone is not available right now.", table: .voice))
         }
-        let input: any DictationAudioInput
         do {
-            input = try recognizer.begin(format: format) { [weak self] update in
-                self?.receive(update, generation: generation)
-            }
+            try beginCaptureSession(recognizer: recognizer, format: format, generation: generation)
         } catch {
             recognizer.cancel()
             stopAudio()
             releaseAudio()
             clearCallbacks()
             throw error
+        }
+    }
+
+    /// Starts a capture against an injected recognizer and audio format
+    /// without opening hardware audio or requesting permissions. Internal
+    /// for unit tests exercising the service's capture lifecycle.
+    func startCapturingForTesting(recognizer: any DictationRecognizer, format: AVAudioFormat) throws {
+        generation &+= 1
+        producedText = false
+        try beginCaptureSession(recognizer: recognizer, format: format, generation: generation)
+    }
+
+    private func beginCaptureSession(
+        recognizer: any DictationRecognizer,
+        format: AVAudioFormat,
+        generation: UInt64
+    ) throws {
+        let input = try recognizer.begin(format: format) { [weak self] update in
+            self?.receive(update, generation: generation)
         }
         self.recognizer = recognizer
         audioSink.replace(with: input)

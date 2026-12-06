@@ -366,11 +366,13 @@ enum GeminiLiveSearchMode: String, Codable, Equatable, CaseIterable {
 enum VoiceScreenAwake {
     static let preferenceKey = "conduit.voice.keepScreenAwake"
 
-    /// Auto-lock is held off only while the setting is on and a voice
+    /// Auto-lock is held off while the setting is on and a voice
     /// conversation (classic, or a live mode: Gemini Live or GPT-Live) is
-    /// on screen.
-    static func holdsScreenAwake(enabled: Bool, voiceSheetShown: Bool, liveSheetShown: Bool) -> Bool {
-        enabled && (voiceSheetShown || liveSheetShown)
+    /// on screen. Composer dictation holds it too while its microphone is
+    /// open, setting or not (#3900): the person is talking to the phone,
+    /// not touching it, and a lock mid-sentence ends the dictation.
+    static func holdsScreenAwake(enabled: Bool, voiceSheetShown: Bool, liveSheetShown: Bool, dictating: Bool) -> Bool {
+        dictating || (enabled && (voiceSheetShown || liveSheetShown))
     }
 }
 

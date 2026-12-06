@@ -122,6 +122,38 @@ class ReturnKeyTextView: UITextView {
         if window != nil { scheduleFocusIntent() }
     }
 
+    // MARK: Following words put in from elsewhere
+
+    /// Words put in from elsewhere with the cursor after them (dictation,
+    /// a picked suggestion) wait for the next layout to scroll the cursor
+    /// into view, as typing does (#3901). Without it a long dictation
+    /// filled the box and its newest words went on out of sight below.
+    private(set) var revealsCaretOnLayout = false
+
+    func revealCaretAfterLayout() {
+        revealsCaretOnLayout = true
+        setNeedsLayout()
+    }
+
+    /// Cancels a pending caret reveal when a later replacement supersedes it
+    /// without asking to scroll to the end.
+    func clearPendingCaretReveal() {
+        revealsCaretOnLayout = false
+    }
+
+    override var isScrollEnabled: Bool {
+        // A field that only now grew past its cap scrolls from here.
+        didSet { if revealsCaretOnLayout, isScrollEnabled, !oldValue { setNeedsLayout() } }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Not laid out yet, or not scrolling yet: the next pass reveals it.
+        guard revealsCaretOnLayout, isScrollEnabled, bounds.height > 0 else { return }
+        revealsCaretOnLayout = false
+        scrollRangeToVisible(selectedRange)
+    }
+
     // MARK: Focus
 
     /// The composer wants the field focused: taken once it's in a window.
@@ -854,6 +886,8 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
             textView.text = text
             textView.selectedRange = NSRange(location: (text as NSString).length, length: 0)
             textView.invalidateIntrinsicContentSize()
+            // The newest words stay in view, as typing keeps them (#3901).
+            (textView as? ReturnKeyTextView)?.revealCaretAfterLayout()
         }
 
         func textViewDidChange(_ textView: UITextView) {

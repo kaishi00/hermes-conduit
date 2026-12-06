@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFAudio
 import XCTest
 @testable import Conduit
@@ -596,6 +597,70 @@ extension VoiceAudioSessionCoordinatorTests {
         XCTAssertEqual(AVSpeechPlaybackService.speakerBoostNote(decibels: 8, applied: false), "Speech boost unavailable")
     }
 
+    /// Off the speaker a conversation's limiter steps aside, so its ceiling
+    /// never touches speech the boost doesn't raise; on it, it limits the
+    /// raised speech. Both at a fresh graph and after a route change that
+    /// keeps the engine running (#4042, from #4039).
+    func testAConversationsLimiterIsBypassedOnlyOffTheSpeaker() throws {
+        let session = SpeakerRouteSession()
+        let service = AVSpeechPlaybackService(
+            coordinator: VoiceAudioSessionCoordinator(session: session),
+            makeEngine: { OfflineRenderingEngine.make() }
+        )
+        service.ownershipIntent = .conversationPlayback
+        defer { service.stop() }
+        let chunk = Data(count: 480)
+
+        // A fresh graph off the speaker (the earpiece, a headset).
+        func preGain(of limiter: AVAudioUnitEffect) -> Float {
+            var value: AudioUnitParameterValue = .nan
+            let status = AudioUnitGetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, &value)
+            XCTAssertEqual(status, noErr)
+            return value
+        }
+
+        session.isOutputOnBuiltInSpeaker = false
+        _ = try service.enqueuePCM16(chunk, sampleRate: 24_000)
+        let limiter = try XCTUnwrap(service.speakerLimiter)
+        XCTAssertTrue(limiter.bypass, "off the speaker the limiter steps aside")
+        XCTAssertEqual(preGain(of: limiter), 0, accuracy: 0.01)
+
+        // The Speaker button: the route changes, the engine runs on (what
+        // the service's route observer runs).
+        session.isOutputOnBuiltInSpeaker = true
+        service.applySpeakerBoost()
+        XCTAssertTrue(service.speakerLimiter === limiter, "the same graph")
+        XCTAssertFalse(limiter.bypass, "on the speaker the limiter holds the raised speech")
+        XCTAssertEqual(preGain(of: limiter), AVSpeechPlaybackService.speakerBoostGain, accuracy: 0.01)
+
+        // And back off it.
+        session.isOutputOnBuiltInSpeaker = false
+        service.applySpeakerBoost()
+        XCTAssertTrue(limiter.bypass, "off the speaker again, the limiter steps aside")
+        XCTAssertEqual(preGain(of: limiter), 0, accuracy: 0.01)
+
+        // A fresh graph already on the speaker.
+        service.stop()
+        session.isOutputOnBuiltInSpeaker = true
+        _ = try service.enqueuePCM16(chunk, sampleRate: 24_000)
+        let freshLimiter = try XCTUnwrap(service.speakerLimiter)
+        XCTAssertFalse(freshLimiter.bypass, "a stream started on the speaker is limited")
+        XCTAssertEqual(preGain(of: freshLimiter), AVSpeechPlaybackService.speakerBoostGain, accuracy: 0.01)
+    }
+
+    /// Read Aloud's stream has no limiter at all.
+    func testReadAloudHasNoSpeakerLimiter() throws {
+        let session = SpeakerRouteSession()
+        session.isOutputOnBuiltInSpeaker = true
+        let service = AVSpeechPlaybackService(
+            coordinator: VoiceAudioSessionCoordinator(session: session),
+            makeEngine: { OfflineRenderingEngine.make() }
+        )
+        defer { service.stop() }
+        _ = try service.enqueuePCM16(Data(count: 480), sampleRate: 24_000)
+        XCTAssertNil(service.speakerLimiter)
+    }
+
     // MARK: - Read Aloud speed
 
     func testPlaybackRateNeverSlowsBelowNormalSpeed() {
@@ -949,6 +1014,20 @@ extension VoiceAudioSessionCoordinatorTests {
 @MainActor
 private final class InertVoiceAudioSession: VoiceAudioSessionControlling {
     var isOtherAudioPlaying = true
+    func setCategory(
+        _ category: AVAudioSession.Category,
+        mode: AVAudioSession.Mode,
+        options: AVAudioSession.CategoryOptions
+    ) throws {}
+
+    func setActive(_ active: Bool, options: AVAudioSession.SetActiveOptions) throws {}
+}
+
+/// An inert session whose loudspeaker route a test sets.
+@MainActor
+private final class SpeakerRouteSession: VoiceAudioSessionControlling {
+    var isOtherAudioPlaying = false
+    var isOutputOnBuiltInSpeaker = false
     func setCategory(
         _ category: AVAudioSession.Category,
         mode: AVAudioSession.Mode,

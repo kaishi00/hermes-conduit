@@ -443,6 +443,32 @@ final class ComposerReturnKeyTests: XCTestCase {
         XCTAssertEqual(field.selectedRange, NSRange(location: 8, length: 0))
     }
 
+    /// A group-room or full-editor field starts non-scrolling until it hits
+    /// its line cap; a dictation write waits for scrolling to turn on and
+    /// then scrolls the newest words into view (#3901).
+    func testFieldScrollsToTheEndWhenTextFromElsewhereOverflows() {
+        var stored = ""
+        let coordinator = editorCoordinator(text: Binding(get: { stored }, set: { stored = $0 }))
+        let field = ReturnKeyTextView(frame: CGRect(x: 0, y: 0, width: 220, height: 80))
+        field.font = .preferredFont(forTextStyle: .body)
+        field.isScrollEnabled = false
+
+        let longDictation = (1...20).map { "Dictated line \($0)" }.joined(separator: "\n")
+        coordinator.apply(text: longDictation, to: field, hasMarkedText: false)
+        XCTAssertTrue(field.revealsCaretOnLayout)
+
+        // Still capped/non-scrolling: the scroll waits.
+        field.layoutIfNeeded()
+        XCTAssertTrue(field.revealsCaretOnLayout)
+
+        // Once the field crosses maxLines and turns scrolling on, layout
+        // reveals the newest words.
+        field.isScrollEnabled = true
+        field.layoutIfNeeded()
+        XCTAssertFalse(field.revealsCaretOnLayout)
+        XCTAssertGreaterThan(field.contentOffset.y, 0)
+    }
+
     func testTypingReachesTheBinding() {
         var stored = ""
         let coordinator = editorCoordinator(text: Binding(get: { stored }, set: { stored = $0 }))

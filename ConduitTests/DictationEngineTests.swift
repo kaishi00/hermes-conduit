@@ -6,6 +6,7 @@
 //  existing class, so CI plans no new test class.
 //
 
+import AVFAudio
 import XCTest
 @testable import Conduit
 
@@ -130,4 +131,53 @@ extension ComposerFullEditorTests {
     func testSettleGraceOutlastsTheAppleSettles() {
         XCTAssertGreaterThan(ComposerDictationService.settleGrace, .seconds(3))
     }
+
+    /// A live `ComposerDictationService` holds `ScreenAwakeCoordinator` while
+    /// capturing and releases it on stop and on deinit (#3900).
+    @MainActor
+    func testComposerDictationServiceHoldsScreenAwakeWhileCapturing() async throws {
+        var applied: [Bool] = []
+        let awake = ScreenAwakeCoordinator { applied.append($0) }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+
+        let service = ComposerDictationService(screenAwake: awake)
+        try service.startCapturingForTesting(recognizer: StubDictationRecognizer(), format: format)
+        XCTAssertTrue(service.isCapturing)
+        XCTAssertTrue(awake.isDictating)
+        XCTAssertEqual(applied, [true])
+
+        service.stop()
+        XCTAssertFalse(service.isCapturing)
+        XCTAssertFalse(awake.isDictating)
+        XCTAssertEqual(applied, [true, false])
+
+        // Tearing down a composer mid-dictation also releases the hold via deinit.
+        do {
+            let tornDown = ComposerDictationService(screenAwake: awake)
+            try tornDown.startCapturingForTesting(recognizer: StubDictationRecognizer(), format: format)
+            XCTAssertTrue(awake.isDictating)
+        }
+        await Task.yield()
+        XCTAssertFalse(awake.isDictating, "deinit releases the screen-awake hold")
+        XCTAssertEqual(applied, [true, false, true, false])
+    }
+}
+
+private final class StubDictationAudioInput: DictationAudioInput {
+    func append(_ buffer: AVAudioPCMBuffer) {}
+    func end() {}
+}
+
+@MainActor
+private final class StubDictationRecognizer: DictationRecognizer {
+    var settleTimeout: Duration { .milliseconds(100) }
+    var holdsWordsWhileSettling: Bool { false }
+    func begin(
+        format: AVAudioFormat,
+        onUpdate: @escaping @MainActor (DictationUpdate) -> Void
+    ) throws -> any DictationAudioInput {
+        StubDictationAudioInput()
+    }
+    func endAudio() {}
+    func cancel() {}
 }

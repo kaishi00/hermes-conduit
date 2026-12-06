@@ -102,8 +102,9 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
     /// The time stretch of the current stream, when it has one.
     private var timePitch: AVAudioUnitTimePitch?
     /// The current conversation stream's limiter, whose gain follows the
-    /// route (see `applySpeakerBoost`).
-    private var speakerLimiter: AVAudioUnitEffect?
+    /// route (see `applySpeakerBoost`). Readable so ConduitTests can check
+    /// its bypass (#4042).
+    private(set) var speakerLimiter: AVAudioUnitEffect?
     /// The last speaker-boost step traced in this call: a step when it
     /// changes, not one per reply, and a fresh start for each call.
     private var tracedSpeakerBoost: (call: UInt64, note: String)?
@@ -259,8 +260,10 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
 
     /// Sets the limiter's gain for where speech plays now: raised on the
     /// built-in speaker, bypassed elsewhere. A gain that won't set is logged
-    /// and traced as unavailable, never as raised.
-    private func applySpeakerBoost() {
+    /// and traced as unavailable, never as raised. Runs on every route
+    /// change; internal so ConduitTests can drive one without posting the
+    /// app-wide route notification (#4042).
+    func applySpeakerBoost() {
         guard let limiter = speakerLimiter else { return }
         let boost = Self.speakerBoostDecibels(
             intent: ownershipIntent,

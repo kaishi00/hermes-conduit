@@ -358,27 +358,38 @@ struct MainView: View {
                 .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        // "Keep phone awake during voice conversations": hold off auto-lock
-        // only while a voice conversation is on screen.
+        // "Keep phone awake during voice conversations": report the main
+        // window's voice-sheet state to `ScreenAwakeCoordinator`, which also
+        // owns composer-dictation holds across all windows (#3900).
         .onChange(
-            of: VoiceScreenAwake.holdsScreenAwake(
-                enabled: keepScreenAwake,
-                voiceSheetShown: appState.showVoiceSheet,
-                liveSheetShown: appState.showQwenLiveSheet || appState.showGeminiLiveSheet || appState.showGPTLiveSheet || appState.showGrokLiveSheet
+            of: [
+                keepScreenAwake,
+                appState.showVoiceSheet,
+                appState.showQwenLiveSheet || appState.showGeminiLiveSheet || appState.showGPTLiveSheet || appState.showGrokLiveSheet
                     || appState.showLocalLiveSheet
-            ),
+            ],
             initial: true
-        ) { _, holds in
-            UIApplication.shared.isIdleTimerDisabled = holds
+        ) { _, state in
+            ScreenAwakeCoordinator.shared.setVoiceConversation(
+                enabled: state[0],
+                voiceSheetShown: state[1],
+                liveSheetShown: state[2]
+            )
         }
         // A voice conversation on screen keeps the backdrop drifting, as a
         // running turn does (InteractionIdleState).
         .onChange(of: isVoiceConversationShown, initial: true) { _, shown in
             InteractionIdleState.shared.setVoiceConversationShown(shown)
         }
-        // Sign-out swaps this view out with a sheet possibly still up.
+        // Sign-out swaps this view out with a sheet possibly still up;
+        // release only the main window's voice-sheet hold so an active
+        // dictation in another chat window stays awake (#3900).
         .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
+            ScreenAwakeCoordinator.shared.setVoiceConversation(
+                enabled: false,
+                voiceSheetShown: false,
+                liveSheetShown: false
+            )
             InteractionIdleState.shared.setVoiceConversationShown(false)
         }
         // Swiping a running call away minimises it; End hangs up.
