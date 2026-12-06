@@ -288,6 +288,32 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         )
     }
 
+    func testASlashSlashInAStringDoesNotEndTheLine() {
+        // `.help("https://…")` with the label after it on the same line: the
+        // URL's `//` is text, not a comment, so the label still names the
+        // control.
+        let source = """
+            Button { open() } label: {
+                Image(systemName: "link")
+            }
+            .help("https://example.com/docs") .accessibilityLabel("Link")
+        """
+        XCTAssertEqual(Self.unnamedIconButtons(in: source, path: "A.swift"), [])
+    }
+
+    func testARawStringKeepsItsQuotesAndCommentMarkers() {
+        // A raw literal's inner quotes don't end it and its `/*` is text, so
+        // the labeled button below it is still named.
+        let source = """
+            let pattern = #"say "hi" at /* once"#
+            Button { open() } label: {
+                Image(systemName: "globe")
+            }
+            .accessibilityLabel("Open")
+        """
+        XCTAssertEqual(Self.unnamedIconButtons(in: source, path: "A.swift"), [])
+    }
+
     func testAOneLineSiblingLabelDoesNotNameAnEarlierButton() {
         // The one-line form issue #4077 names: the sibling's own label is
         // chained on its line, at the owner's depth. It must still end the
@@ -363,23 +389,28 @@ final class AccessibilityLabelAuditTests: XCTestCase {
     ///
     /// String literals are read whole, so a `//` or `/*` inside one is text, not
     /// a comment: a `"https://…"` or a `"/*"` can't hide the rest of the file.
-    /// Interpolation's own quotes and raw strings (`#"…"#`) aren't modelled;
-    /// both are rare in view code, and neither appears in `Conduit/Views`.
+    /// That includes raw literals (`#"…"#`, `##"""…"""##`), whose closing run
+    /// must carry the same number of `#`s.
+    ///
+    /// Interpolation isn't modelled: a quote inside `\(…)` closes the literal
+    /// early and the next one reopens it. A comment marker inside a nested
+    /// string there could shift what follows; nothing in `Conduit/Views` does
+    /// that today, and the audit's own real-tree assertion is the guard.
     private static func strippingComments(from lines: [String]) -> [String] {
         var blockDepth = 0
-        var inMultilineString = false
+        // An open literal: its raw-string hash count (0 for a plain one) and
+        // whether it runs over more than one line.
+        var openString: (hashes: Int, multiline: Bool)?
         return lines.map { line in
             let characters = Array(line)
             var code: [Character] = []
             var i = 0
             while i < characters.count {
-                let quoteRun = i + 2 < characters.count
-                    && characters[i] == "\"" && characters[i + 1] == "\"" && characters[i + 2] == "\""
                 if blockDepth > 0 {
-                    if characters[i] == "*", i + 1 < characters.count, characters[i + 1] == "/" {
+                    if starts(characters, at: i, "*/") {
                         blockDepth -= 1
                         i += 2
-                    } else if characters[i] == "/", i + 1 < characters.count, characters[i + 1] == "*" {
+                    } else if starts(characters, at: i, "/*") {
                         blockDepth += 1
                         i += 2
                     } else {
@@ -387,43 +418,45 @@ final class AccessibilityLabelAuditTests: XCTestCase {
                     }
                     continue
                 }
-                if inMultilineString {
-                    if quoteRun {
-                        code.append(contentsOf: "\"\"\"")
-                        inMultilineString = false
-                        i += 3
+                if let open = openString {
+                    if open.multiline, starts(characters, at: i, "\"\"\""),
+                       hashes(characters, at: i + 3) >= open.hashes {
+                        code.append(contentsOf: "\"\"\"" + String(repeating: "#", count: open.hashes))
+                        openString = nil
+                        i += 3 + open.hashes
+                    } else if !open.multiline, open.hashes > 0, characters[i] == "\"",
+                              hashes(characters, at: i + 1) >= open.hashes {
+                        code.append(contentsOf: "\"" + String(repeating: "#", count: open.hashes))
+                        openString = nil
+                        i += 1 + open.hashes
+                    } else if !open.multiline, open.hashes == 0, characters[i] == "\\",
+                              i + 1 < characters.count {
+                        code.append(characters[i])
+                        code.append(characters[i + 1])
+                        i += 2
                     } else {
+                        if !open.multiline, open.hashes == 0, characters[i] == "\"" {
+                            openString = nil
+                        }
                         code.append(characters[i])
                         i += 1
                     }
                     continue
                 }
-                if characters[i] == "/", i + 1 < characters.count, characters[i + 1] == "/" { break }
-                if characters[i] == "/", i + 1 < characters.count, characters[i + 1] == "*" {
+                if starts(characters, at: i, "//") { break }
+                if starts(characters, at: i, "/*") {
                     blockDepth += 1
                     i += 2
                     continue
                 }
-                if quoteRun {
-                    code.append(contentsOf: "\"\"\"")
-                    inMultilineString = true
-                    i += 3
-                    continue
-                }
-                if characters[i] == "\"" {
-                    code.append(characters[i])
-                    i += 1
-                    while i < characters.count {
-                        let character = characters[i]
-                        code.append(character)
-                        i += 1
-                        if character == "\\", i < characters.count {
-                            code.append(characters[i])
-                            i += 1
-                        } else if character == "\"" {
-                            break
-                        }
-                    }
+                let prefix = hashes(characters, at: i)
+                let quote = i + prefix
+                if quote < characters.count, characters[quote] == "\"" {
+                    let multiline = starts(characters, at: quote, "\"\"\"")
+                    code.append(contentsOf: String(repeating: "#", count: prefix))
+                    code.append(contentsOf: multiline ? "\"\"\"" : "\"")
+                    openString = (prefix, multiline)
+                    i = quote + (multiline ? 3 : 1)
                     continue
                 }
                 code.append(characters[i])
@@ -431,6 +464,20 @@ final class AccessibilityLabelAuditTests: XCTestCase {
             }
             return String(code)
         }
+    }
+
+    /// Whether `token` sits at `index` in `characters`.
+    private static func starts(_ characters: [Character], at index: Int, _ token: String) -> Bool {
+        let wanted = Array(token)
+        guard index >= 0, index + wanted.count <= characters.count else { return false }
+        return Array(characters[index..<(index + wanted.count)]) == wanted
+    }
+
+    /// How many `#`s run from `index`.
+    private static func hashes(_ characters: [Character], at index: Int) -> Int {
+        var count = 0
+        while index + count < characters.count, characters[index + count] == "#" { count += 1 }
+        return count
     }
 
     /// What a continuation of the control's own expression starts with once
