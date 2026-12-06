@@ -10712,7 +10712,7 @@ Keyboard shortcuts) · the tray count and App icon badge (every window's waits)
 **Open gaps**
 - Served HTML pages (host pages) are the main window's Hermes' only.
 
-**Checked:** 2026-12-06, #MAPPR (stage 2c, desktop#1384); 2026-12-06, #4063 (stage 2b, desktop#1382, desktop#1383); 2026-12-06, #4062 (stage 2a, desktop#1380).
+**Checked:** 2026-12-06, #4064 (stage 2c, desktop#1384); 2026-12-06, #4063 (stage 2b, desktop#1382, desktop#1383); 2026-12-06, #4062 (stage 2a, desktop#1380).
 
 ## App Store screenshots and showcase clips
 
