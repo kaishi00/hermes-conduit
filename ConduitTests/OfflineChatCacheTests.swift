@@ -5371,6 +5371,60 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(kept.state.queuedSendRows["adm-2"])
     }
 
+    func testAKeptChatsComposerTagsItsOwnBotsAndDictatesIntoItsOwnField() async throws {
+        let sent = SentPrompts()
+        let (state, _, _) = makeAppState(
+            lifecycleOperations: ChatResumeLifecycleOperations(sendPrompt: { _, sessionID, text in
+                sent.prompts.append((sessionID, text))
+                return .accepted
+            })
+        )
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        func bot(_ name: String) -> BotProfile {
+            BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
+                       provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+                       appearanceColor: nil, canonicalSession: nil, lastActive: nil)
+        }
+        state.botModePhase = .available
+        state.botRoster = [bot("raiden"), bot("furina")]
+        // The pane's chat is Furina's Bot Chat: she listens, so isn't offered.
+        state.noteBotChatSessionForTesting("a", profile: "furina")
+        let composer = KeptComposerChat(kept, appState: state)
+        XCTAssertEqual(composer.composerMentionCandidates.map(\.title), ["Raiden"], "the @ list and Mention a Bot")
+
+        // A tag goes with its note, as the composer's sends do; the row
+        // shows the words alone, and the echo carrying the note is its own.
+        let went = await state.sendInKeptChat(kept, text: "Ask @raiden about it")
+        XCTAssertTrue(went)
+        let prompt = try XCTUnwrap(sent.prompts.last?.text)
+        XCTAssertTrue(prompt.hasPrefix("Ask @raiden about it\n\n[@mentions resolved"), prompt)
+        XCTAssertEqual(kept.state.messages.last?.content, "Ask @raiden about it")
+        let rows = kept.state.messages.count
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: 9, text: prompt)
+        XCTAssertEqual(kept.state.messages.count, rows, "no second row for its echo")
+        XCTAssertEqual(kept.state.messages.last?.rowId, 9)
+
+        // A retried dictation's words come back to the pane's own field,
+        // and the recording goes once they're in.
+        let clip = UUID()
+        composer.restoreRetriedDictation("Spoken", clipID: clip, dashboardID: kept.dashboardID, key: composer.durableComposerDraftKeyOnScreen)
+        XCTAssertEqual(kept.state.composerRestoreRequests.map(\.dictationClipID), [clip])
+        XCTAssertTrue(composer.dictationClipsOnTheirWay.contains(clip))
+        XCTAssertTrue(state.composerRestoreRequests.isEmpty, "never the chat on screen's")
+        composer.consumeComposerRestoreRequest(try XCTUnwrap(kept.state.composerRestoreRequests.first?.id))
+        XCTAssertTrue(kept.state.composerRestoreRequests.isEmpty)
+    }
+
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
         let (state, _, _) = makeAppState()
         // Connected, as a chat is kept beside only then (`followChatOnScreen`).

@@ -8,7 +8,8 @@ import Foundation
 /// mode and Stop stops its own turn (Eric 2026-12-05, the pane's full
 /// composer, stage 3; files since stage 3b; its context ring, read-only,
 /// its slash commands and its model, read-only, since stage 3c). What the
-/// pane doesn't have yet (the model picker, voice) the composer leaves out for it
+/// pane doesn't have yet (the model picker, voice) the composer leaves out for it;
+/// dictation and @ mentions since stage 4a
 /// (`ComposerBar.writesToChatOnScreen`).
 @MainActor
 final class KeptComposerChat: ComposerChat {
@@ -193,7 +194,10 @@ final class KeptComposerChat: ComposerChat {
     /// Its own dashboard's commands.
     var slashCommands: [SlashCommand] { appState?.keptChatSlashCommands(chat) ?? [] }
     var slashSubcommands: [String: [String]] { [:] }
-    var composerMentionCandidates: [MentionAutocomplete.Candidate] { [] }
+    /// Its own dashboard's bots, less its own (Eric 2026-12-05, stage 4).
+    var composerMentionCandidates: [MentionAutocomplete.Candidate] {
+        appState?.keptChatMentionCandidates(chat) ?? []
+    }
     var planAlertOnScreen: PlanAlertShown? {
         appState?.planAlert(dashboardID: chat.dashboardID, profile: chat.profile, provider: state.followedRuntime.provider)
     }
@@ -203,6 +207,35 @@ final class KeptComposerChat: ComposerChat {
         if state.composerNotice != nil { state.composerNotice = nil }
     }
     func predictiveDraftChanged(_ text: String) {}
+
+    // MARK: Dictation, by its own Hermes and profile
+
+    func makeDictationGateway() -> HermesVoiceGateway? {
+        guard let appState, appState.keptChatTakesMessages(chat) else { return nil }
+        return appState.readingKeptChatRuntime(chat) { appState.makeVoiceGateway(profile: chat.profile) }
+    }
+
+    var dictationClipsOnTheirWay: Set<UUID> {
+        Set(state.composerRestoreRequests.compactMap(\.dictationClipID))
+            .union(appState?.dictationClipsOnTheirWay ?? [])
+    }
+
+    /// Into its own field while the pane stands; else to the chat's draft,
+    /// by AppState, as a failed send's words go.
+    func restoreRetriedDictation(_ words: String, clipID: UUID, dashboardID: UUID, key: ComposerDraftKey) {
+        guard let appState, !appState.isKeptChat(chat) else {
+            state.composerRestoreRequests.append(ComposerRestoreRequest(
+                dashboardID: dashboardID,
+                key: key,
+                draft: ComposerDraft(text: words, attachments: []),
+                focuses: false,
+                pending: nil,
+                dictationClipID: clipID
+            ))
+            return
+        }
+        appState.restoreRetriedDictation(words, clipID: clipID, dashboardID: dashboardID, key: key)
+    }
 
     // MARK: Requests for the composer, from the chat's own state
 
@@ -241,7 +274,10 @@ final class KeptComposerChat: ComposerChat {
 
     var composerRestoreRequests: [ComposerRestoreRequest] { state.composerRestoreRequests }
     func consumeComposerRestoreRequest(_ id: UUID) {
-        state.composerRestoreRequests.removeAll { $0.id == id }
+        guard let index = state.composerRestoreRequests.firstIndex(where: { $0.id == id }) else { return }
+        let request = state.composerRestoreRequests.remove(at: index)
+        // A retried recording goes once its words are in, as on screen.
+        if let clipID = request.dictationClipID { DictationClipInbox.shared.delivered(clipID) }
     }
 
     var predictiveComposerRequest: PredictiveComposerRequest? { state.predictiveComposerRequest }
