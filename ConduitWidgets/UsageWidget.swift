@@ -44,11 +44,9 @@ struct UsageWidgetTimelineProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<UsageWidgetEntry>) -> Void) {
         Task {
             let snapshot = await Self.read()
-            let now = Date()
-            let entries = UsageWidgetFeed.timelineDates(at: now, snapshot: snapshot, refresh: Self.refresh)
-                .map { UsageWidgetEntry(date: $0, snapshot: snapshot) }
-            completion(Timeline(entries: entries,
-                                policy: .after(UsageWidgetFeed.nextRead(after: now, snapshot: snapshot, refresh: Self.refresh))))
+            let plan = UsageWidgetFeed.timeline(at: Date(), snapshot: snapshot, refresh: Self.refresh)
+            let entries = plan.dates.map { UsageWidgetEntry(date: $0, snapshot: snapshot) }
+            completion(Timeline(entries: entries, policy: .after(plan.nextRead)))
         }
     }
 

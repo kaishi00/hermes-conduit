@@ -231,17 +231,28 @@ enum UsageWidgetFeed {
         return min(regular, soonest.addingTimeInterval(60))
     }
 
-    /// Dates for one timeline: now, then each reset that falls before the
-    /// next read. The view filters by the entry's date, so a kept snapshot
-    /// drops a window at its reset without asking Hermes again.
-    static func timelineDates(at now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval) -> [Date] {
+    /// One timeline: the entry dates, and when to read again. Computed once
+    /// so the entries and the reload policy share the same next read.
+    struct Timeline {
+        let dates: [Date]
+        let nextRead: Date
+    }
+
+    static func timeline(at now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval) -> Timeline {
         let next = nextRead(after: now, snapshot: snapshot, refresh: refresh)
         let resets = (snapshot?.providers ?? []).flatMap { provider -> [Date] in
             provider.windows.compactMap(\.resetsAt) + (provider.limitedUntil.map { [$0] } ?? [])
         }
         var seen = Set<Date>([now])
         let upcoming = resets.filter { $0 > now && $0 < next && seen.insert($0).inserted }
-        return [now] + upcoming.sorted()
+        return Timeline(dates: [now] + upcoming.sorted(), nextRead: next)
+    }
+
+    /// Dates for one timeline: now, then each reset that falls before the
+    /// next read. The view filters by the entry's date, so a kept snapshot
+    /// drops a window at its reset without asking Hermes again.
+    static func timelineDates(at now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval) -> [Date] {
+        timeline(at: now, snapshot: snapshot, refresh: refresh).dates
     }
 
     /// Hermes' plan limits for the profile in use, read with the pass
