@@ -571,7 +571,7 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(own.current(at: now)?.windows.map(\.label), ["Session"])
 
         let soon = now.addingTimeInterval(10 * 60)
-        let kept = UsageWidgetSnapshot(
+        let reading = UsageWidgetSnapshot(
             dashboardID: UUID(), profile: "default", appLanguage: "en",
             providers: [UsageWidgetProvider(
                 slug: "openai-codex", title: "ChatGPT", account: nil,
@@ -580,7 +580,7 @@ final class WidgetSnapshotTests: XCTestCase {
             )],
             readAt: now
         )
-        XCTAssertEqual(UsageWidgetFeed.timelineDates(at: now, snapshot: kept, refresh: 30 * 60), [now, soon])
+        XCTAssertEqual(UsageWidgetFeed.timelineDates(at: now, snapshot: reading, refresh: 30 * 60), [now, soon])
 
         // One account still limited, another rolled over: the row stays
         // limited until the one still ahead, and its window was borrowed.
