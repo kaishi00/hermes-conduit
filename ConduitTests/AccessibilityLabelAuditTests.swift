@@ -16,9 +16,9 @@ import XCTest
 /// does a separate control's image nested 5 or more lines below its owner. A
 /// `.accessibilityLabel(` or `.accessibilityHidden(true)` anywhere in that
 /// span names it; `Text(` or `Label(` name it only inside the label closure
-/// itself. Comments are not view code: the scan skips `//` lines and a block
-/// comment's body, so neither names nor ends the span. `.help(` doesn't count:
-/// on iOS it is a hint, not a name.
+/// itself. Comments are not view code: the scan reads comment-free source, so
+/// a commented-out label doesn't name a control and a comment's body doesn't
+/// end its span. `.help(` doesn't count: on iOS it is a hint, not a name.
 ///
 /// A control the heuristic can't see is named elsewhere (a helper whose call
 /// sites add the label) goes in `allowed`, keyed by file and trimmed line text
@@ -224,6 +224,33 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         XCTAssertEqual(Self.unnamedIconButtons(in: source, path: "A.swift"), [])
     }
 
+    func testANestedBlockCommentStillHidesItsBody() {
+        // Swift nests block comments, so the first `*/` isn't the end: the
+        // outer comment's remaining body isn't a sibling view either.
+        let source = """
+            Button { clear() } label: {
+                Image(systemName: "xmark")
+            }
+            /* outer
+               /* inner */
+               still the outer comment's body
+            */
+            .accessibilityLabel("Clear")
+        """
+        XCTAssertEqual(Self.unnamedIconButtons(in: source, path: "A.swift"), [])
+    }
+
+    func testALabelAfterABlockCommentOnItsLineNamesTheButton() {
+        // The code after a comment's close on the same line still counts.
+        let source = """
+            Button { clear() } label: {
+                Image(systemName: "xmark")
+            }
+            /* explanation */ .accessibilityLabel("Clear")
+        """
+        XCTAssertEqual(Self.unnamedIconButtons(in: source, path: "A.swift"), [])
+    }
+
     func testASiblingViewsOwnLabelDoesNotNameAnEarlierButton() {
         // A sibling view at the owner's depth ends the span even when it
         // carries its own `.accessibilityLabel` 26+ lines below the button, so
@@ -295,11 +322,52 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         }
     }
 
+    /// `lines` with its comments blanked out: `//` to the end of its line, and
+    /// `/* … */` across lines, nested as Swift allows. Code after a comment's
+    /// close on the same line is kept, so `/* note */ .accessibilityLabel("X")`
+    /// still names its control. A comment is never view code, so it neither
+    /// names one nor ends its span.
+    ///
+    /// A `//` or `/*` inside a string literal is treated as a comment too; that
+    /// only shortens the line for the prefix and `contains` checks below, which
+    /// look at the code before any such text.
+    private static func strippingComments(from lines: [String]) -> [String] {
+        var depth = 0
+        return lines.map { line in
+            var code = ""
+            var i = line.startIndex
+            while i < line.endIndex {
+                let next = line.index(after: i)
+                let pair = next < line.endIndex ? String(line[i...next]) : ""
+                if depth > 0 {
+                    if pair == "/*" {
+                        depth += 1
+                        i = line.index(after: next)
+                    } else if pair == "*/" {
+                        depth -= 1
+                        i = line.index(after: next)
+                    } else {
+                        i = next
+                    }
+                } else if pair == "//" {
+                    break
+                } else if pair == "/*" {
+                    depth += 1
+                    i = line.index(after: next)
+                } else {
+                    code.append(line[i])
+                    i = next
+                }
+            }
+            return code
+        }
+    }
+
     /// What a continuation of the control's own expression starts with once
     /// its label closure has closed: a chained modifier, a closer, a `#if`, or
     /// a multi-line string's quotes. Anything else at the owner's depth is a
-    /// sibling view. Comments never reach this: the scan skips them, including
-    /// a block comment's body lines.
+    /// sibling view. Comments never reach this: the scan reads comment-free
+    /// code, so a blank or comment-only line is skipped.
     private static let chainContinuations = [".", "}", ")", "]", "#", "\""]
 
     private static func continuesTheChain(_ trimmed: String) -> Bool {
@@ -308,46 +376,37 @@ final class AccessibilityLabelAuditTests: XCTestCase {
 
     static func unnamedIconButtons(in source: String, path: String) -> [Site] {
         let lines = source.components(separatedBy: "\n")
+        let code = strippingComments(from: lines)
         var flagged: [Site] = []
-        for (i, line) in lines.enumerated() where line.contains("Image(systemName:") {
-            guard let owner = ownerLine(above: i, in: lines) else { continue }
+        for (i, line) in lines.enumerated() where code[i].contains("Image(systemName:") {
+            guard let owner = ownerLine(above: i, in: code) else { continue }
             let ownerIndent = indent(lines[owner])
+            let imageLine = code[i]
 
             // A name on the image's own line, or label content before it.
-            var named = naming.contains(where: { line.contains($0) })
-                || labelContent.contains(where: { line.contains($0) })
-            if lines[owner..<i].contains(where: { l in
+            var named = naming.contains(where: { imageLine.contains($0) })
+                || labelContent.contains(where: { imageLine.contains($0) })
+            if code[owner..<i].contains(where: { l in
                 labelContent.contains { l.contains($0) } && !owners.contains { l.contains($0) }
             }) {
                 named = true
             }
 
             var inLabelClosure = true
-            var inBlockComment = false
             var k = i + 1
             while !named, k < lines.count, k <= i + 40 {
                 let current = k
-                let l = lines[k]
+                let l = code[k]
                 let trimmed = l.trimmingCharacters(in: .whitespaces)
                 k += 1
+                // A blank line or a comment-only line says nothing about the
+                // span; code after a comment's close is still read.
                 guard !trimmed.isEmpty else { continue }
-                // A comment's body is not view code: it neither names this
-                // control nor ends its span. A block comment runs until `*/`,
-                // wherever its lines start.
-                if inBlockComment {
-                    if trimmed.contains("*/") { inBlockComment = false }
-                    continue
-                }
-                if trimmed.hasPrefix("//") { continue }
-                if trimmed.hasPrefix("/*") {
-                    inBlockComment = !trimmed.contains("*/")
-                    continue
-                }
-                let lineIndent = indent(l)
+                let lineIndent = indent(lines[current])
                 if lineIndent < ownerIndent { break }
                 // Another control's image ends the span; an image with no
                 // owner of its own (a large content viewer's icon) doesn't.
-                if !inLabelClosure, l.contains("Image(systemName:"), ownerLine(above: current, in: lines) != nil {
+                if !inLabelClosure, l.contains("Image(systemName:"), ownerLine(above: current, in: code) != nil {
                     break
                 }
                 if lineIndent <= ownerIndent, trimmed.hasPrefix("Button") || trimmed.hasPrefix("Menu") { break }
