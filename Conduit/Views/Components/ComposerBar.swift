@@ -1264,7 +1264,7 @@ struct ComposerBar: View {
             if writesToChatOnScreen {
                 modelButton
             } else {
-                Spacer(minLength: 0)
+                keptChatModelChip
             }
 
             // The round controls stand further apart than the chip and
@@ -1870,6 +1870,23 @@ struct ComposerBar: View {
             reported: chat.chatRuntimeState.approvalsMode,
             yolo: chat.chatRuntimeState.yolo
         )
+    }
+
+    /// A chat beside the open one: its model reads, as on the desktop pane
+    /// (desktop#1336); picking one, its effort and the approval mode are
+    /// its own column's (Eric 2026-12-05, the pane's full composer). The
+    /// approval mark stays off: the mode is its profile's, which this
+    /// phone reads only for the chat on screen.
+    private var keptChatModelChip: some View {
+        Text(chat.chatRuntimeState.model)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .scaledFont(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .accessibilityHidden(chat.chatRuntimeState.model.isEmpty)
+            .accessibilityShowsLargeContentViewer { Text(chat.chatRuntimeState.model) }
+            .accessibilityIdentifier("composer.modelChip.readOnly")
     }
 
     /// The model and effort, truncating first when the row is crowded.
