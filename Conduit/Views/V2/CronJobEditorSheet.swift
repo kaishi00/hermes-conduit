@@ -353,11 +353,14 @@ struct CronJobEditorSheet: View {
                     try await appState.updateCronJob(job, updates: draft.updates(from: original))
                     jobID = job.id
                 } else if let body = draft.createBody {
+                    // Both from the form as it was asked to save: the Advanced
+                    // rows stay editable while Hermes answers.
+                    let followUp = draft.createFollowUpUpdates
                     let created = try await appState.createCronJob(body)
                     jobID = created?.id
                     // Hermes' create takes no reasoning or monitor; the new
                     // job gets both as one edit.
-                    if let followUp = draft.createFollowUpUpdates {
+                    if let followUp {
                         do {
                             guard let created else { throw HermesError.invalidResponse }
                             try await appState.updateCronJob(created, updates: followUp)
@@ -598,12 +601,15 @@ private struct CronSkillsPicker: View {
     @EnvironmentObject private var appState: AppState
     @State private var installed: [CapabilitySkill]?
     @State private var read = false
+    /// The job's skills as the picker opened: a row stays to switch back on
+    /// after it's turned off, even when the list doesn't have it.
+    @State private var attached: [String]?
     @State private var query = ""
 
     private var choices: [String] {
         var seen = Set<String>()
         let listed = (installed ?? []).map(\.name)
-        return (listed + selection).filter { !$0.isEmpty && seen.insert($0).inserted }
+        return (listed + (attached ?? []) + selection).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     private var shown: [String] {
@@ -622,9 +628,14 @@ private struct CronSkillsPicker: View {
                         .autocorrectionDisabled()
                 }
                 if shown.isEmpty {
-                    // Nothing to filter from isn't a search that found none.
-                    Text(AppLocalization.string(choices.isEmpty ? "No skills installed." : "No skills match.", table: choices.isEmpty ? .bots : nil))
-                        .foregroundStyle(.secondary)
+                    // A list that didn't load asks again; nothing to filter
+                    // from isn't a search that found none.
+                    if choices.isEmpty, installed == nil {
+                        Button(AppLocalization.string("Try Again")) { Task { await load() } }
+                    } else {
+                        Text(AppLocalization.string(choices.isEmpty ? "No skills installed." : "No skills match.", table: choices.isEmpty ? .bots : nil))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 ForEach(shown, id: \.self) { name in
                     Toggle(isOn: binding(name)) {
@@ -637,16 +648,20 @@ private struct CronSkillsPicker: View {
         .navigationTitle(AppLocalization.string("Skills"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            guard installed == nil else { return }
-            installed = appState.keptBotSkillDetails(profile: profile)
+            if installed == nil { installed = appState.keptBotSkillDetails(profile: profile) }
+            if attached == nil { attached = selection }
         }
-        .task {
-            guard !read else { return }
-            let answer = await appState.loadBotSkillDetails(profile: profile)
-            guard !Task.isCancelled else { return }
-            if let answer { installed = answer }
-            read = true
-        }
+        .task { await load() }
+    }
+
+    /// The profile's skills; a read that fails is asked again by Try Again
+    /// or by reopening the picker.
+    private func load() async {
+        guard !read else { return }
+        let answer = await appState.loadBotSkillDetails(profile: profile)
+        guard !Task.isCancelled else { return }
+        if let answer { installed = answer }
+        read = answer != nil
     }
 
     private func binding(_ name: String) -> Binding<Bool> {

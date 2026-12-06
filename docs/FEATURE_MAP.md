@@ -4510,7 +4510,7 @@ New job and Edit job (`desktop/src/renderer/src/components/ScheduledJobs.tsx`,
 **Rulings**
 - Continuity is Hermes' reserved `"self"` entry in `context_from`, not a field of its own; the toggle preserves any other job refs it finds.
 - A script-only job takes no prompt and no monitor: switching to it clears the monitor in the same update, as Hermes refuses that pairing.
-- A new job's monitor (and reasoning) cannot go in Hermes' create body; both follow as one edit, and one banner names whatever didn't save if that edit fails.
+- A new job's monitor (and reasoning) cannot go in Hermes' create body; both follow as one edit, and if that edit fails, one banner says the job is saved but not its advanced settings, with the error.
 - Change monitors and continuity appear only on Hermes 0.21.6 or later, read from `/api/health`; older hosts keep script, run mode and skills.
 - Only changed advanced fields are sent, so a prompt-only edit preserves every setting the form shows (and the ones it doesn't).
 
