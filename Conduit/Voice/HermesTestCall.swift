@@ -24,7 +24,8 @@ struct HermesTestCallResult: Equatable {
         case notRung = "not_rung"
         /// The device turned off this kind of notification.
         case muted
-        /// Neither the ring nor the notification reached Apple (`reason`).
+        /// Neither the ring nor the notification reached Apple (`reason`;
+        /// `ringRefused` too when the ring itself was refused).
         case appleRefused = "apple_refused"
         /// The relay knows none of the profile's devices.
         case refused
@@ -43,7 +44,8 @@ struct HermesTestCallResult: Equatable {
     var deviceName: String?
     /// The first 8 characters of its relay installation id.
     var deviceInstallation: String?
-    /// Why it didn't ring: `no_ring_token`, or Apple's reason.
+    /// Why it didn't ring (with `notRung` or `appleRefused`): `no_ring_token`,
+    /// `no_call`, `apns_unreachable`, or Apple's reason.
     var ringRefused: String?
     /// Apple's reason for refusing it outright.
     var reason: String?
