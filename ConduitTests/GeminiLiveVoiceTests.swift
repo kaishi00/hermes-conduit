@@ -3808,34 +3808,50 @@ extension VoiceConversationControllerTests {
 @MainActor
 extension VoiceConversationControllerTests {
     func testKeepPhoneAwakeHoldsAutoLockOnlyWhileAVoiceConversationIsOpen() {
-        XCTAssertFalse(VoiceScreenAwake.holdsScreenAwake(enabled: false, voiceSheetShown: true, liveSheetShown: true))
-        XCTAssertFalse(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: false, liveSheetShown: false))
-        XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: true, liveSheetShown: false))
-        XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: false, liveSheetShown: true))
+        XCTAssertFalse(VoiceScreenAwake.holdsScreenAwake(enabled: false, voiceSheetShown: true, liveSheetShown: true, dictating: false))
+        XCTAssertFalse(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: false, liveSheetShown: false, dictating: false))
+        XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: true, liveSheetShown: false, dictating: false))
+        XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: false, liveSheetShown: true, dictating: false))
     }
 
     /// Composer dictation keeps the screen awake while the microphone is
-    /// open, setting or not, and lets it sleep again once every active
-    /// dictation stops (#3900).
+    /// open, setting or not, even when `MainView` is not mounted or
+    /// disappears (a standalone chat window), and lets it sleep again once
+    /// every active dictation stops (#3900).
     func testKeepPhoneAwakeHoldsAutoLockWhileDictating() {
         XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: false, voiceSheetShown: false, liveSheetShown: false, dictating: true))
         XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: false, liveSheetShown: false, dictating: true))
         XCTAssertFalse(VoiceScreenAwake.holdsScreenAwake(enabled: false, voiceSheetShown: false, liveSheetShown: false, dictating: false))
 
-        let awake = DictationScreenAwake()
+        var applied: [Bool] = []
+        let coordinator = ScreenAwakeCoordinator { applied.append($0) }
         let first = UUID()
         let second = UUID()
-        XCTAssertFalse(awake.isCapturing)
+        XCTAssertFalse(coordinator.isDictating)
+        XCTAssertFalse(coordinator.holdsScreenAwake)
 
-        awake.set(capturing: true, for: first)
-        XCTAssertTrue(awake.isCapturing)
+        // Dictation in a standalone chat window without MainView holds awake.
+        coordinator.setDictating(true, for: first)
+        XCTAssertTrue(coordinator.isDictating)
+        XCTAssertTrue(coordinator.holdsScreenAwake)
+        XCTAssertEqual(applied, [true])
 
-        awake.set(capturing: true, for: second)
-        awake.set(capturing: false, for: first)
-        XCTAssertTrue(awake.isCapturing, "a second active dictation still holds the screen awake")
+        // MainView appearing with voice awake and then disappearing must not
+        // clear an active dictation hold from another window.
+        coordinator.setVoiceConversation(enabled: true, voiceSheetShown: true, liveSheetShown: false)
+        coordinator.setVoiceConversation(enabled: false, voiceSheetShown: false, liveSheetShown: false)
+        XCTAssertTrue(coordinator.holdsScreenAwake)
+        XCTAssertEqual(applied, [true])
 
-        awake.set(capturing: false, for: second)
-        XCTAssertFalse(awake.isCapturing, "the screen can sleep again once dictation stops")
+        coordinator.setDictating(true, for: second)
+        coordinator.setDictating(false, for: first)
+        XCTAssertTrue(coordinator.isDictating, "a second active dictation still holds the screen awake")
+        XCTAssertTrue(coordinator.holdsScreenAwake)
+
+        coordinator.setDictating(false, for: second)
+        XCTAssertFalse(coordinator.isDictating, "the screen can sleep again once dictation stops")
+        XCTAssertFalse(coordinator.holdsScreenAwake)
+        XCTAssertEqual(applied, [true, false])
     }
 }
 

@@ -135,6 +135,12 @@ class ReturnKeyTextView: UITextView {
         setNeedsLayout()
     }
 
+    /// Cancels a pending caret reveal when a later replacement supersedes it
+    /// without asking to scroll to the end.
+    func clearPendingCaretReveal() {
+        revealsCaretOnLayout = false
+    }
+
     override var isScrollEnabled: Bool {
         // A field that only now grew past its cap scrolls from here.
         didSet { if revealsCaretOnLayout, isScrollEnabled, !oldValue { setNeedsLayout() } }

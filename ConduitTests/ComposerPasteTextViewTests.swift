@@ -83,6 +83,15 @@ final class ComposerPasteTextViewTests: XCTestCase {
         XCTAssertFalse(textView.revealsCaretOnLayout)
         XCTAssertGreaterThan(textView.contentSize.height, textView.bounds.height)
         XCTAssertGreaterThan(textView.contentOffset.y, 0, "dictation must scroll the box down to the newest words")
+
+        // A pending caret reveal (while the view has zero height) is cleared
+        // when a later replacement keeps the cursor in place rather than
+        // asking to scroll to the end.
+        let unmeasured = ImagePasteTextView(frame: .zero)
+        coordinator.apply(text: "dictated", programmaticRevision: 3, cursorAtEnd: true, editorIdentity: identity, to: unmeasured)
+        XCTAssertTrue(unmeasured.revealsCaretOnLayout)
+        coordinator.apply(text: "restored draft", programmaticRevision: 4, cursorAtEnd: false, editorIdentity: identity, to: unmeasured)
+        XCTAssertFalse(unmeasured.revealsCaretOnLayout, "a cursorAtEnd:false replacement must clear a stale caret reveal")
     }
 
     /// ⌘V in a transcript on a Mac goes to the composer's field once it has

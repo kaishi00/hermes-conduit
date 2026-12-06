@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFAudio
 import XCTest
 @testable import Conduit
@@ -611,10 +612,18 @@ extension VoiceAudioSessionCoordinatorTests {
         let chunk = Data(count: 480)
 
         // A fresh graph off the speaker (the earpiece, a headset).
+        func preGain(of limiter: AVAudioUnitEffect) -> Float {
+            var value: AudioUnitParameterValue = .nan
+            let status = AudioUnitGetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, &value)
+            XCTAssertEqual(status, noErr)
+            return value
+        }
+
         session.isOutputOnBuiltInSpeaker = false
         _ = try service.enqueuePCM16(chunk, sampleRate: 24_000)
         let limiter = try XCTUnwrap(service.speakerLimiter)
         XCTAssertTrue(limiter.bypass, "off the speaker the limiter steps aside")
+        XCTAssertEqual(preGain(of: limiter), 0, accuracy: 0.01)
 
         // The Speaker button: the route changes, the engine runs on (what
         // the service's route observer runs).
@@ -622,17 +631,21 @@ extension VoiceAudioSessionCoordinatorTests {
         service.applySpeakerBoost()
         XCTAssertTrue(service.speakerLimiter === limiter, "the same graph")
         XCTAssertFalse(limiter.bypass, "on the speaker the limiter holds the raised speech")
+        XCTAssertEqual(preGain(of: limiter), AVSpeechPlaybackService.speakerBoostGain, accuracy: 0.01)
 
         // And back off it.
         session.isOutputOnBuiltInSpeaker = false
         service.applySpeakerBoost()
         XCTAssertTrue(limiter.bypass, "off the speaker again, the limiter steps aside")
+        XCTAssertEqual(preGain(of: limiter), 0, accuracy: 0.01)
 
         // A fresh graph already on the speaker.
         service.stop()
         session.isOutputOnBuiltInSpeaker = true
         _ = try service.enqueuePCM16(chunk, sampleRate: 24_000)
-        XCTAssertFalse(try XCTUnwrap(service.speakerLimiter).bypass, "a stream started on the speaker is limited")
+        let freshLimiter = try XCTUnwrap(service.speakerLimiter)
+        XCTAssertFalse(freshLimiter.bypass, "a stream started on the speaker is limited")
+        XCTAssertEqual(preGain(of: freshLimiter), AVSpeechPlaybackService.speakerBoostGain, accuracy: 0.01)
     }
 
     /// Read Aloud's stream has no limiter at all.
