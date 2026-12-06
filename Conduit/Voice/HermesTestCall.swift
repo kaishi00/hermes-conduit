@@ -133,12 +133,19 @@ enum HermesTestCallFailure: Error, Equatable {
     case unreachable
     /// The host answered in a way this build can't read.
     case notUnderstood
+    /// The dashboard turned the request down for a sign-in that ran out.
+    case signInNeeded
 
     /// A failed test-call request, told apart: an answer this build can't
     /// read (a newer plugin's outcome, or a body that isn't JSON, which
     /// JSONSerialization throws as Cocoa error 3840) went out; only a
-    /// failed request is the connection's fault.
+    /// failed request is the connection's fault, unless the dashboard
+    /// asked for a fresh sign-in.
     init(_ error: Error) {
+        if case DashboardTicketBridgeError.signInRequired = error {
+            self = .signInNeeded
+            return
+        }
         let ns = error as NSError
         let unreadable = error as? HermesCallsError == .malformed || error is DecodingError
             || (ns.domain == NSCocoaErrorDomain && ns.code == 3840)
@@ -151,6 +158,8 @@ enum HermesTestCallFailure: Error, Equatable {
             return AppLocalization.string("Couldn't reach Hermes to ring. Check your connection and try again.", table: .voice)
         case .notUnderstood:
             return AppLocalization.string("Hermes answered in a way this version of Conduit doesn't understand. Update Conduit and try again.", table: .voice)
+        case .signInNeeded:
+            return AppLocalization.string("Your sign-in to this dashboard ran out, so nothing rang. Sign in again and try once more.", table: .voice)
         }
     }
 }
