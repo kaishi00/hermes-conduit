@@ -123,6 +123,13 @@ extension AppState {
             return session.isPinned ?? kept
         }
         if pinnedSessionIDs.contains(where: { ids.contains($0) }) { return true }
+        // Hermes' flag on this row can stand in for a pin a read left out of
+        // the phone's list (a read that never reconciled, or a row another
+        // dashboard handed us). It cannot repaint a value one of our writes
+        // is still waiting to land (issue 4081).
+        if session.isPinned == true,
+           let host = dashboardTicketBridge?.baseURL,
+           sessionPinSync.canTrustHostPinnedFlag(for: session, profile: owner, host: host) { return true }
         guard let saved = savedChatListForActiveScope else { return false }
         // A kept row is listed only because it is pinned.
         if saved.isKeptRow(session) { return true }
@@ -152,6 +159,10 @@ extension AppState {
             persistHostPinSyncState()
         }
         let generation = sessionPinSync.recordWrite(pinID: pinID, profile: profile, pinned: pinned)
+        // The snapshot goes out with the pending write in place, so a row
+        // still carrying the old host flag can't put an unpin back in it
+        // (issue 4081).
+        publishWidgetSnapshot()
         enqueueHostPinWrite { [weak self] in
             guard let self, self.sessionPinSync.host == bridge.baseURL else { return }
             do {
@@ -180,6 +191,10 @@ extension AppState {
         } else {
             let ids = SessionPinSync.pinIDs(for: session)
             pins.removeAll { ids.contains($0) }
+            // A host-only pin isn't in the ledger, so `storePins` has
+            // nothing to drop. Lose its saved place anyway, or pinning it
+            // again would keep the old rank (issue 4081).
+            dropFromPinnedChatOrder(ids, profile: profile)
         }
         storePins(pins, profile: profile)
         publishWidgetSnapshot()
