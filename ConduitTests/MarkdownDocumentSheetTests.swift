@@ -51,6 +51,8 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         XCTAssertTrue(WorkspaceDocumentPolicy.isConfiguration(#"C:\project\settings.toml"#))
         XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/.ENV.production"))
         XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/.envrc"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/notes.txt", resolvedPath: "/project/.env"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/.envrc", resolvedPath: "/project/notes.txt"))
         XCTAssertTrue(WorkspacePathLinks.isPathShaped(".env", needsFolder: false))
         XCTAssertFalse(WorkspaceDocumentPolicy.isEnvironmentFile("/project/env.swift"))
         XCTAssertFalse(WorkspaceDocumentPolicy.isConfiguration("/project/notes.md"))

@@ -3241,16 +3241,19 @@ private struct GatewayMediaFileCard: View {
     /// URL ceiling still opens (#569); the data URL when the download is
     /// unavailable (an older Hermes, or no sign-in yet).
     private func fetchAndPresent() async -> OpenOutcome {
-        if WorkspaceDocumentPolicy.isEnvironmentFile(path), gatewayMediaFiles?.source == .hermes {
-            markdown = MarkdownDocument(name: displayName, path: path, text: "",
-                                        gatewayMediaDataURL: nil, gatewayMediaFiles: nil)
-            return .presented
-        }
         let fileKind = WorkspaceFileKind(name: AppState.workspaceName(path))
-        let resolvedPath = if kind == .document, fileKind == .text || fileKind == .markdown {
-            await gatewayMediaFiles?.resolvedDocumentPath(for: path)
-        } else {
-            nil as String?
+        let hermesText = kind == .document && (fileKind == .text || fileKind == .markdown)
+            && gatewayMediaFiles?.source == .hermes && !GroupRoomFilesClient.isStoredFile(at: path)
+        var resolvedPath: String?
+        if hermesText, !WorkspaceDocumentPolicy.isEnvironmentFile(path) {
+            resolvedPath = await gatewayMediaFiles?.resolvedDocumentPath(for: path)
+            guard resolvedPath != nil, !Task.isCancelled else { return .failed }
+        }
+        if gatewayMediaFiles?.source == .hermes,
+           WorkspaceDocumentPolicy.isEnvironmentFile(path, resolvedPath: resolvedPath) {
+            markdown = MarkdownDocument(name: displayName, path: path, text: "", gatewayMediaDataURL: nil,
+                                        gatewayMediaFiles: nil, resolvedPath: resolvedPath)
+            return .presented
         }
         if kind == .document, let document = await textDocument(resolvedPath: resolvedPath) {
             guard !Task.isCancelled else { return .failed }

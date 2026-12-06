@@ -1040,8 +1040,19 @@ struct WorkspaceFolderView: View {
                 let entry = WorkspaceEntry(name: name, path: path, isDirectory: false)
                 let token = startOpening(entry)
                 Task {
-                    let resolvedPath = try? await editor.resolvePath()
+                    let resolved = try? await editor.resolvePath()
                     guard isOpening(token) else { return }
+                    guard let resolvedPath = resolved else {
+                        guard finishOpening(token) else { return }
+                        open(entry, line: reveal.line)
+                        return
+                    }
+                    if WorkspaceDocumentPolicy.isEnvironmentFile(path, resolvedPath: resolvedPath) {
+                        guard finishOpening(token) else { return }
+                        linkedDocument = MarkdownDocument(name: name, path: path, text: "", gatewayMediaDataURL: nil,
+                                                          gatewayMediaFiles: nil, resolvedPath: resolvedPath)
+                        return
+                    }
                     let read = { (_: String) in await editor.dataURL() }
                     let text = if kind == .markdown {
                         await MarkdownArtifact.load(path: path, allowEmpty: true, dataURL: read)
@@ -1302,7 +1313,9 @@ struct WorkspaceFileSheet: View {
     @State private var changedOnHost: Set<String> = []
 
     private var shown: WorkspaceEntry { explorer.viewed ?? entry }
-    private var isEnvironmentFile: Bool { WorkspaceDocumentPolicy.isEnvironmentFile(shown.path) }
+    private var isEnvironmentFile: Bool {
+        WorkspaceDocumentPolicy.isEnvironmentFile(configIdentity.path, resolvedPath: configIdentity.resolvedPath)
+    }
     private struct ConfigFileIdentity: Equatable {
         let path: String
         let resolvedPath: String?
@@ -1342,7 +1355,7 @@ struct WorkspaceFileSheet: View {
             Group {
                 if isEnvironmentFile {
                     WorkspaceEnvironmentFileNotice()
-                } else if hidesConfiguration && (editing || explorer.preview != nil) {
+                } else if hidesConfiguration && (editing || explorer.preview?.resolvedPath != nil) {
                     ConfigurationFileNotice(reveal: { revealedConfig = configIdentity })
                 } else if editing {
                     VStack(spacing: 0) {
@@ -1664,7 +1677,11 @@ struct WorkspaceFileSheet: View {
                 Text(verbatim: error)
             }
         } else if let preview = explorer.preview {
-            if preview.binary {
+            if !preview.binary && preview.resolvedPath == nil {
+                ContentUnavailableView {
+                    Label(AppLocalization.string("Couldn't open this file"), systemImage: "exclamationmark.triangle")
+                }
+            } else if preview.binary {
                 ContentUnavailableView {
                     Label(AppLocalization.string("Not a text file", table: .chat), systemImage: "doc.fill")
                 } description: {

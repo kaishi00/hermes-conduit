@@ -25,9 +25,12 @@ enum WorkspaceDocumentPolicy {
         return canEditOriginal(at: resolvedPath)
     }
 
-    static func isEnvironmentFile(_ path: String) -> Bool {
-        let name = AppState.workspaceName(path).lowercased()
-        return name == ".env" || name.hasPrefix(".env.") || name == ".envrc"
+    static func isEnvironmentFile(_ path: String, resolvedPath: String? = nil) -> Bool {
+        func isEnvironmentName(_ path: String) -> Bool {
+            let name = AppState.workspaceName(path).lowercased()
+            return name == ".env" || name.hasPrefix(".env.") || name == ".envrc"
+        }
+        return isEnvironmentName(path) || resolvedPath.map(isEnvironmentName) == true
     }
 
     static func isConfiguration(_ path: String, resolvedPath: String? = nil) -> Bool {

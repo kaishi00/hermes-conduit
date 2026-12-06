@@ -119,7 +119,7 @@ struct MarkdownDocumentSheet: View {
     @State private var editFailure: String?
 
     private var formatted: Bool { MarkdownArtifact.isMarkdown(path) }
-    private var isEnvironmentFile: Bool { WorkspaceDocumentPolicy.isEnvironmentFile(path) }
+    private var isEnvironmentFile: Bool { WorkspaceDocumentPolicy.isEnvironmentFile(path, resolvedPath: resolvedPath) }
     private var isConfiguration: Bool { WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath) }
     private var isHidden: Bool { isConfiguration && !revealsConfiguration }
     private var shareText: String? { isEnvironmentFile || isHidden || draft != nil || revealFallback != nil ? nil : text }

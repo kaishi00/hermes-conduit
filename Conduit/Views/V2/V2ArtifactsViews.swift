@@ -1087,9 +1087,18 @@ private struct ArtifactsList: View {
             }
             let trusted = item.source != .attached
             let editor = item.exists && trusted ? resolver.documentEditor(for: path) : nil
-            let resolvedPath = await resolver.resolvedDocumentPath(for: path)
-            let isConfiguration = WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath)
+            let resolved = await resolver.resolvedDocumentPath(for: path)
             guard !Task.isCancelled, stillOwns(key) else { return }
+            guard let resolvedPath = resolved else {
+                openFailed(item, key: key)
+                return
+            }
+            if WorkspaceDocumentPolicy.isEnvironmentFile(path, resolvedPath: resolvedPath) {
+                markdown = MarkdownDocument(name: item.name, path: path, text: "", gatewayMediaDataURL: nil,
+                                            gatewayMediaFiles: nil, resolvedPath: resolvedPath)
+                return
+            }
+            let isConfiguration = WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath)
             let read = { (path: String) in
                 if let editor { return await editor.dataURL() }
                 return await resolver.dataURL(for: path)
