@@ -10689,7 +10689,7 @@ Window beside each other Hermes) · every dashboard switch (a switch to a
 Hermes with a window brings that window forward) · Sign Out, lock, Remove
 Dashboard (close its window) · chat windows and Bot's Screen windows opened
 from it (on its Hermes) · Reopen Chat Windows (dashboard windows
-reopen too, desktop#1382) · Quick Ask and the Live Call shortcuts (the window with a call running, else the window used last, desktop#1384) · the phone's
+reopen too, desktop#1382) · Quick Ask (the Hermes of the window used last) and the Live Call shortcuts (the window with a call running, else the window used last, desktop#1384) · the phone's
 iPad and Mac app (not needed: one main window with chat windows; a scene per
 dashboard there is a separate call) · the desktop's README (New Window and its keys, desktop#1382; Quick Ask and the Live Call shortcuts, desktop#1384) · Open in Conduit and a chat window's Open in Main Window (a chat on a Hermes with a window opens there, desktop#1384) · New
 Window (the tray, the Mac's File menu, Ctrl/Cmd+Shift+N, the shortcuts sheet;
@@ -10712,7 +10712,7 @@ Keyboard shortcuts) · the tray count and App icon badge (every window's waits)
 **Open gaps**
 - Served HTML pages (host pages) are the main window's Hermes' only.
 
-**Checked:** 2026-12-06, #4065 (#4064's review: the Siblings summary for Quick Ask and the Live Call shortcuts gives the call-running rule first); 2026-12-06, #4064 (stage 2c, desktop#1384); 2026-12-06, #4063 (stage 2b, desktop#1382, desktop#1383); 2026-12-06, #4062 (stage 2a, desktop#1380).
+**Checked:** 2026-12-06, #4065 (#4064's review: the Siblings summary gives the Live Call shortcuts' call-running rule, Quick Ask following the window used last alone); 2026-12-06, #4064 (stage 2c, desktop#1384); 2026-12-06, #4063 (stage 2b, desktop#1382, desktop#1383); 2026-12-06, #4062 (stage 2a, desktop#1380).
 
 ## App Store screenshots and showcase clips
 
