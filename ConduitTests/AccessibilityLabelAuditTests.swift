@@ -10,7 +10,7 @@ import XCTest
 /// the image it scans forward until a line indented less than the owner, the
 /// next `Button`/`Menu` at the owner's depth, another control's
 /// `Image(systemName:` (one with its own owner within 4 lines above) once the
-/// label closure has closed, or 25 lines. An image without an owner, like a
+/// label closure has closed, or 40 lines. An image without an owner, like a
 /// large content viewer's icon, belongs to the same control; so does a
 /// separate control's image nested 5 or more lines below its owner. A
 /// `.accessibilityLabel(` or `.accessibilityHidden(true)` anywhere in that
@@ -125,6 +125,45 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         XCTAssertEqual(Self.unnamedIconButtons(in: source, path: "A.swift"), [])
     }
 
+    func testALabelAfterALongModifierStackAndLargeContentViewerNamesTheButton() {
+        // Multi-line label modifiers plus a large content viewer can push
+        // `.accessibilityLabel` past 25 lines while still belonging to the
+        // same button (issue 4066).
+        let source = """
+            Button {
+                dictate()
+            } label: {
+                Image(systemName: isCapturing ? "mic.fill" : "mic")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    // Pulses from the tap, so a start still waiting on
+                    // permission or the microphone shows it's in flight.
+                    .symbolEffect(.pulse, isActive: isActive)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 32, height: 32)
+                    .conduitGlassControl(
+                        cornerRadius: 16,
+                        tint: .primary.opacity(0.025),
+                        interactive: false
+                    )
+                    .padding(6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // A tap through a short resync does nothing.
+            .disabled(!looksAvailable && !isActive)
+            .accessibilityShowsLargeContentViewer {
+                Label {
+                    Text("Dictate")
+                } icon: {
+                    Image(systemName: isCapturing ? "mic.fill" : "mic")
+                }
+            }
+            .accessibilityLabel(Text("Dictate"))
+        """
+        XCTAssertEqual(Self.unnamedIconButtons(in: source, path: "A.swift"), [])
+    }
+
     func testANestedNextControlsImageEndsTheSpan() {
         // The next control sits deeper than the owner, so only its image can
         // end the earlier control's span before its label.
@@ -232,7 +271,7 @@ final class AccessibilityLabelAuditTests: XCTestCase {
 
             var inLabelClosure = true
             var k = i + 1
-            while !named, k < lines.count, k <= i + 25 {
+            while !named, k < lines.count, k <= i + 40 {
                 let current = k
                 let l = lines[k]
                 let trimmed = l.trimmingCharacters(in: .whitespaces)
