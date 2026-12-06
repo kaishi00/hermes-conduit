@@ -296,10 +296,12 @@ struct KeptModelCatalog: Equatable {
     var keptRowsFailed: Bool { failed && state == .ready }
 
     /// The models Hermes gave last, before the first frame. Nothing kept,
-    /// or none, leaves the picker loading.
+    /// or none, leaves the picker loading, unless the chat's model is folded
+    /// in: then that row shows alone, with no catalog listed until Hermes
+    /// answers (issue 3595).
     mutating func showKept(_ kept: [ProviderInfo], display: [ProviderInfo]? = nil) {
-        guard !loaded, !kept.isEmpty else { return }
-        listed = kept
+        guard !loaded, !(display ?? kept).isEmpty else { return }
+        listed = kept.isEmpty ? nil : kept
         providers = display ?? kept
         loaded = true
     }
