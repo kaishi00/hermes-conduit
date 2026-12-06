@@ -14,7 +14,7 @@ import Foundation
 struct ChatBackgroundWorkLine: Equatable {
     /// The bold words: what the chat is doing, or that its work finished.
     let headline: String
-    /// Each kind still going, counted: "5 Kanban tasks in progress",
+    /// Each kind still going, counted: "Kanban · 2 of 10 running",
     /// "1 background process".
     let details: [String]
     /// Something still runs: the line spins and can't be dismissed.

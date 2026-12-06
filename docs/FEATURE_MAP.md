@@ -8164,9 +8164,10 @@ desktop#796, desktop issue 779, Eric 2026-11-29: the tasks share one line with
 the chat's background processes, and on the desktop its delegate agents:
 "Working in the background · 5 Kanban tasks in progress · 1 background
 process", spinning while any runs, "Background work finished" with × once
-nothing is open; it opens to a section per kind)
+nothing is open; it opens to a section per kind; the iPhone and iPad now
+show "Kanban · 2 of 10 running" in the line and the sheet, issue #3912)
 
-**Desktop app:** has it: a section of the background work line, with the agents and processes; a row opens the board's task panel over the chat, with Open in Tasks from the main window (`desktop/src/renderer/src/components/BackgroundWorkDock.tsx`, `desktop/src/renderer/src/components/ChatTaskPanel.tsx`, desktop#559, desktop#796, desktop issue 593).
+**Desktop app:** has it: a section of the background work line, with the agents and processes; a row opens the board's task panel over the chat, with Open in Tasks from the main window (`desktop/src/renderer/src/components/BackgroundWorkDock.tsx`, `desktop/src/renderer/src/components/ChatTaskPanel.tsx`, desktop#559, desktop#796, desktop issue 593). Gap: the desktop still counts open, unblocked cards together and has no running-out-of-total label.
 
 **Code**
 - The route: `notifier/dashboard/api/chat_tasks.py` (chat_tasks, `_chain_ids` through session_usage's `_chain`, `_boards`, `_board_tasks`), `notifier/dashboard/api/capabilities.py` (`chat-kanban-tasks`); tests `notifier/tests/test_chat_tasks.py`
@@ -8176,6 +8177,7 @@ nothing is open; it opens to a section per kind)
 **Rulings**
 - The line shows above the composer, on phone and desktop, for the open chat's own tasks only: not cron jobs or other chats' (Eric 2026-11-25, desktop issue 553).
 - A chat's background work is one line, never a bar per kind: "Working in the background" while any of it runs (a task open and not blocked, a background process running, or on the desktop an agent), each kind counted after it, with a spinner; "Waiting for 2 background agents" on the desktop once the chat's turn has ended and its agents still work; a blocked task alone names itself in red; "Background work finished" once nothing is open, with ×, until new work starts; no line when there is none. The Chats list's rows stay out (Eric 2026-11-29, desktop issue 779, #3503). On the phone the agents keep their waiting line in the transcript and aren't counted on this line.
+- On iPhone and iPad the Kanban count uses Hermes' `running` lane out of the cards the sheet shows, including waiting cards and those seen open before finishing. It can say "0 of 10 running" while cards wait. Blocked counts and the finished line keep their separate states. The count can wrap above the composer and has its own line when background processes also run (issue #3912).
 - The chat's background processes are read with its tasks: as the chat opens, at each turn's end, and every 15 s while anything on the line still runs and the chat shows; a side (tasks or processes) whose first read failed tries again for a minute after the line settles (reads at 0, 15, 30, 45 and 60 s, `ChatKanbanTasks.shouldKeepReading`), and a later failed read keeps what the chat last saw. A Hermes without `process.list` adds none, and that read counts as answered, so it doesn't hold the line reading (issue 3509). An exited process shows only once the chat saw it running while it showed, as a finished task does. The line belongs to the chat on its own dashboard: a far chat or another combined dashboard's chat under the same id starts with none (#3503, desktop#800).
 - A chat's tasks are those stamped with any of its sessions through its compressions, on every board but archived ones; archived tasks never show (desktop issue 553).
 - It is read as the chat opens, at each turn's end, and every 15 s while a task is still open and the chat shows (see Reads while a screen shows); a saved copy of another chat reads nothing.
