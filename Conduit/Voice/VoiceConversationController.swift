@@ -988,7 +988,11 @@ final class VoiceConversationController: ObservableObject {
                     // playback counts as delivered, so an empty payload
                     // cannot turn the test into a false pass.
                     guard !data.isEmpty else { return }
-                    try self.playback.playEncodedAudioData(data)
+                    try await self.playback.playEncodedAudioData(data)
+                    guard self.isCurrent(generation) else {
+                        self.playback.stop()
+                        throw CancellationError()
+                    }
                     deliveredAudio = true
                     self.state = .speaking
                 }
@@ -2362,7 +2366,12 @@ final class VoiceConversationController: ObservableObject {
                         guard let self,
                               self.isSpeechDrainCurrent(operation: operation, revision: revision),
                               !self.isOutputMuted else { return }
-                        try self.playback.playEncodedAudioData(data)
+                        try await self.playback.playEncodedAudioData(data)
+                        guard self.isSpeechDrainCurrent(operation: operation, revision: revision),
+                              !self.isOutputMuted else {
+                            self.playback.stop()
+                            throw CancellationError()
+                        }
                         self.state = .speaking
                         self.applyPlaybackCapturePolicy()
                     }

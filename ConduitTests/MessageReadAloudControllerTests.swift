@@ -1400,7 +1400,7 @@ private final class MockReadAloudPlayback: SpeechPlaybackService {
         return data.count - (data.count % 2)
     }
 
-    func playEncodedAudioData(_ data: Data) throws {
+    func playEncodedAudioData(_ data: Data) async throws {
         encodedFrames.append(data)
         isPlaying = true
     }
@@ -1479,7 +1479,7 @@ private final class MockReadAloudStream: VoiceSpeechStream {
     private let blocksCancelDelivery: Bool
     private let onStart: @MainActor (Double) throws -> Void
     private let onPCM16: @MainActor (Data, Double) throws -> Void
-    private let onEncodedAudio: @MainActor (Data) throws -> Void
+    private let onEncodedAudio: @MainActor (Data) async throws -> Void
     private var isCancelled = false
     private var appendContinuation: CheckedContinuation<Void, Error>?
     private var finishContinuation: CheckedContinuation<Bool, Error>?
@@ -1494,7 +1494,7 @@ private final class MockReadAloudStream: VoiceSpeechStream {
         blocksCancelDelivery: Bool,
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) {
         self.emitsPCM = emitsPCM
         self.emitsEncoded = emitsEncoded
@@ -1519,7 +1519,7 @@ private final class MockReadAloudStream: VoiceSpeechStream {
             try onPCM16(Data(repeating: 1, count: 8), sampleRate)
         }
         if emitsEncoded {
-            try onEncodedAudio(Data([0x01, 0x02, 0x03]))
+            try await onEncodedAudio(Data([0x01, 0x02, 0x03]))
         }
         guard pauseAfterEmission else { return }
         try await withCheckedThrowingContinuation { continuation in
@@ -1620,7 +1620,7 @@ private final class MockReadAloudGateway: VoiceGatewayService {
     func openSpeechStream(
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream {
         openCount += 1
         let stream = MockReadAloudStream(

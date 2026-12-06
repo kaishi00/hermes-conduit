@@ -883,7 +883,7 @@ protocol SpeechPlaybackService: AnyObject {
     var playbackRate: Float { get set }
     func start(sampleRate: Double) throws
     func enqueuePCM16(_ data: Data, sampleRate: Double) throws -> Int
-    func playEncodedAudioData(_ data: Data) throws
+    func playEncodedAudioData(_ data: Data) async throws
     func finish() throws
     func drain() async
     func stop()
@@ -962,7 +962,7 @@ protocol VoiceGatewayService: AnyObject {
     func openSpeechStream(
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream
 }
 

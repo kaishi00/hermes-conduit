@@ -424,15 +424,68 @@ final class VoiceAudioSessionCoordinatorTests: XCTestCase {
     /// the coordinator — the same acquire/rollback contract the engine paths
     /// rely on. Engine-dependent paths (natural PCM completion, interruption,
     /// configuration change) remain manual/device verification.
-    func testEncodedPlaybackStartupFailureReleasesAcquiredLease() throws {
+    func testEncodedPlaybackStartupFailureReleasesAcquiredLease() async throws {
         let service = AVSpeechPlaybackService(coordinator: coordinator)
 
-        XCTAssertThrowsError(try service.playEncodedAudioData(Data()))
+        do {
+            try await service.playEncodedAudioData(Data())
+            XCTFail("Expected invalid audio data to throw")
+        } catch {}
 
         XCTAssertEqual(session.categoryCalls.count, 1, "ownership was acquired before the player was built")
         XCTAssertEqual(session.categoryCalls.last?.category, .playback)
         XCTAssertEqual(session.deactivationCount, 1, "the failure must release the acquired lease")
         XCTAssertNil(coordinator.appliedPolicy)
+    }
+
+    func testEncodedOggVorbisThrowsAndReleasesAcquiredLease() async throws {
+        let service = AVSpeechPlaybackService(coordinator: coordinator)
+        var vorbisBOS = Data("OggS".utf8)
+        vorbisBOS.append(0) // version
+        vorbisBOS.append(0x02) // BOS
+        vorbisBOS.append(contentsOf: [UInt8](repeating: 0, count: 20)) // granule + serial + seq + crc
+        let payload = Data([0x01]) + Data("vorbis".utf8) + Data(repeating: 0, count: 23)
+        vorbisBOS.append(1) // 1 segment
+        vorbisBOS.append(UInt8(payload.count))
+        vorbisBOS.append(payload)
+
+        do {
+            try await service.playEncodedAudioData(vorbisBOS)
+            XCTFail("Expected unsupported Ogg Vorbis stream to throw")
+        } catch {}
+
+        XCTAssertEqual(session.categoryCalls.count, 1)
+        XCTAssertEqual(session.deactivationCount, 1)
+        XCTAssertNil(coordinator.appliedPolicy)
+        XCTAssertFalse(service.isPlaying)
+    }
+
+    func testEncodedPlaybackAbortsWhenCancelledDuringDetachedRemux() async throws {
+        let service = AVSpeechPlaybackService(coordinator: coordinator)
+        var ogg = Data("OggS".utf8)
+        ogg.append(0)
+        ogg.append(0x02)
+        ogg.append(contentsOf: [UInt8](repeating: 0, count: 20))
+        ogg.append(1)
+        ogg.append(30)
+        ogg.append(Data([0x01]) + Data("vorbis".utf8) + Data(repeating: 0, count: 23))
+
+        let task = Task { @MainActor in
+            try await service.playEncodedAudioData(ogg)
+        }
+        task.cancel()
+
+        do {
+            try await task.value
+            XCTFail("Expected cancelled encoded playback to throw")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
+
+        XCTAssertTrue(session.categoryCalls.isEmpty, "cancelled detached remux must not acquire session lease")
+        XCTAssertNil(coordinator.appliedPolicy)
+        XCTAssertFalse(service.isPlaying)
     }
 
     // MARK: Interruptions (issue 826)

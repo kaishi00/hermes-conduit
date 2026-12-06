@@ -725,7 +725,11 @@ final class MessageReadAloudController: ObservableObject {
             onEncodedAudio: { [weak self] data in
                 guard let self, self.isCurrent(generation) else { return }
                 try self.yieldToHeldMicrophone()
-                try self.playback.playEncodedAudioData(data)
+                try await self.playback.playEncodedAudioData(data)
+                guard self.isCurrent(generation) else {
+                    self.playback.stop()
+                    throw CancellationError()
+                }
                 self.transitionToPlaying(generation: generation)
             }
         )
