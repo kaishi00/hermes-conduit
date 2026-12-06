@@ -76,6 +76,8 @@ protocol ComposerChat: AnyObject, Sendable {
     @discardableResult
     func refreshContextUsage() async -> ContextBreakdown?
     func noteComposerUserEdit()
+    /// The chat's Predictive guesses, which its composer's draft and staged files feed.
+    var predictive: PredictiveStore { get }
     func predictiveDraftChanged(_ text: String)
 
     // Dictation: transcribed by the chat's own Hermes and profile, its

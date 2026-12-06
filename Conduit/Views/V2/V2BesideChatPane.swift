@@ -13,6 +13,7 @@
 //
 
 import SwiftUI
+import Combine
 
 struct V2BesideChatPane: View {
     @EnvironmentObject private var appState: AppState
@@ -109,11 +110,31 @@ private struct V2BesideChatPaneContent: View, Equatable {
                 // when another dashboard or profile owns the same session ids.
                 // Its own queue on the Webapp's listener, acted on here.
                 AuthorityQueueDock(store: chat.state.authorityQueue, appState: appState, openChatID: nil, keptChat: chat)
+                // Its own Predictive guesses, over its own composer (stage 4c).
+                KeptChatPredictiveRow(chat: chat, appState: appState)
                 // The chat's own composer, writing to this chat (stage 3).
                 ComposerBar(appState: appState, chat: KeptComposerChat(chat, appState: appState))
                     .id(KeptChatComposerIdentity(dashboardID: chat.dashboardID, profile: chat.profile, sessionIDs: chat.sessionIDs))
             }
         }
+    }
+}
+
+/// A kept chat's Predictive row (stage 4c): it follows the chat's last row,
+/// its turn and the scene, so a reply that settles is asked about, and
+/// redraws on its own rather than the whole pane (#3180).
+private struct KeptChatPredictiveRow: View {
+    let chat: BackgroundChat
+    let appState: AppState
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        PredictiveRow(store: chat.state.predictive, appState: appState, keptChat: chat)
+            .onAppear { appState.updateKeptChatPredictive(chat) }
+            .onDisappear { appState.keptChatPredictiveLeft(chat) }
+            .onChange(of: chat.state.messages.last?.id) { _, _ in appState.updateKeptChatPredictive(chat) }
+            .onChange(of: scenePhase) { _, _ in appState.updateKeptChatPredictive(chat) }
+            .onReceive(chat.state.turnStateValues) { _ in appState.updateKeptChatPredictive(chat) }
     }
 }
 
