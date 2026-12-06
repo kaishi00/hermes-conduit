@@ -3279,7 +3279,7 @@ README.md
 **Open gaps**
 - Not tried on a device: the read with Conduit not running, a token that expires, the medium size with long window names.
 
-**Checked:** 2026-12-05 (a reset that has passed is left out of the rows and of a kept read, tested); 2026-12-04, #3860 (the shared quota helpers gain ProviderQuota.planLimits and the summary's alert, and loadProviderQuotas tells Plan limits beside the chat its answer; the widget's read and drawing unchanged); 2026-11-20, #2928 (issue 2902: a retry failing with a 502 or 404 keeps the last read, tested; renewed twice with nothing read yet is recorded; the Pulse widget's retry); 2026-11-20, #2898 (a renewed sign-in read once more; #2892 added the entry: issue 2796)
+**Checked:** 2026-12-05, #4054 (a reset that has passed is left out of the rows and of a kept read, tested); 2026-12-04, #3860 (the shared quota helpers gain ProviderQuota.planLimits and the summary's alert, and loadProviderQuotas tells Plan limits beside the chat its answer; the widget's read and drawing unchanged); 2026-11-20, #2928 (issue 2902: a retry failing with a 502 or 404 keeps the last read, tested; renewed twice with nothing read yet is recorded; the Pulse widget's retry); 2026-11-20, #2898 (a renewed sign-in read once more; #2892 added the entry: issue 2796)
 
 ## Artifacts
 
@@ -5305,7 +5305,7 @@ Hermes serves `model.options`) · README.md's context meter line (done)
 - Not tried on a device: the dot's size beside the ring's percent, and the sheet with a pool's accounts.
 - The desktop still shows a window and a rate limit after their reset has passed (`desktop/src/renderer/src/state/usage.ts`, `desktop/src/renderer/src/components/UsagePage.tsx`).
 
-**Checked:** 2026-12-05 (a reset that has passed is not a limit, on the sheet, the ring, Settings > Usage, a provider row and the Plan limits widget; tested); 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
+**Checked:** 2026-12-05, #4054 (a reset that has passed is not a limit, on the sheet, the ring, Settings > Usage, a provider row and the Plan limits widget; tested); 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
 
 ## Context ring before the first message
 
