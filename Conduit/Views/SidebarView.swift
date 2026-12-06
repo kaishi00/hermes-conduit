@@ -775,8 +775,10 @@ struct SessionList: View {
 
     private var displayedProjects: [ProjectSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return appState.projects }
-        return appState.projects.filter { project in
+        // In the order the V2 Projects heading picks (ProjectOrder).
+        let projects = appState.arrangedProjects(appState.projects)
+        guard !query.isEmpty else { return projects }
+        return projects.filter { project in
             project.title.matchesChatSearch(query)
                 || project.previewSessions.contains { $0.title.matchesChatSearch(query) }
         }

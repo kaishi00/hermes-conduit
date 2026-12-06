@@ -1092,6 +1092,36 @@ extension AppState {
     /// Hermes' slash.exec refuses /steer and /queue for a chat like this one;
     /// they are the composer's own Steer and Queue, for this message. Returns
     /// whether the composer may clear its draft: a failed send keeps it.
+    /// What a typed /steer or /queue sends, or the note it answers with
+    /// instead (its usage, or that Conduit only adds to the queue): the
+    /// chat on screen's composer and a kept chat's take it the same way.
+    enum SteerOrQueueSlash: Equatable {
+        case message(String)
+        case note(String)
+    }
+
+    static func steerOrQueueMessage(name: String, argument rawArgument: String) -> SteerOrQueueSlash {
+        let isSteer = name == "steer" || name == "s"
+        let argument = rawArgument.trimmingCharacters(in: .whitespacesAndNewlines)
+        let queueUsage = AppLocalization.string("Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.")
+        guard !argument.isEmpty else {
+            return .note(isSteer
+                ? AppLocalization.string("Usage: /steer <message>. Sends the message into the running reply without stopping it.")
+                : queueUsage)
+        }
+        var message = argument
+        if !isSteer, let word = argument.split(separator: " ").first.map({ $0.lowercased() }) {
+            if word == "add" {
+                message = argument.dropFirst(word.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if word == argument.lowercased(), hermesQueueManagementWords.contains(word) {
+                // `/queue list` alone is Hermes' queue management;
+                // `/queue list the files` is a message to queue.
+                return .note(AppLocalization.string("Conduit can only add to the queue. Use /queue <message> to queue one."))
+            }
+        }
+        return message.isEmpty ? .note(queueUsage) : .message(message)
+    }
+
     func submitSteerOrQueueSlash(
         name: String,
         argument rawArgument: String,
@@ -1099,34 +1129,13 @@ extension AppState {
     ) async -> Bool {
         cancelChatResumeRestoration()
         let isSteer = name == "steer" || name == "s"
-        let argument = rawArgument.trimmingCharacters(in: .whitespacesAndNewlines)
-        let queueUsage = AppLocalization.string("Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.")
-        guard !argument.isEmpty else {
-            appendSlashOutput(
-                isSteer
-                    ? AppLocalization.string("Usage: /steer <message>. Sends the message into the running reply without stopping it.")
-                    : queueUsage,
-                context: submissionContext
-            )
+        let message: String
+        switch Self.steerOrQueueMessage(name: name, argument: rawArgument) {
+        case .note(let note):
+            appendSlashOutput(note, context: submissionContext)
             return true
-        }
-        var message = argument
-        if !isSteer, let word = argument.split(separator: " ").first.map({ $0.lowercased() }) {
-            if word == "add" {
-                message = argument.dropFirst(word.count).trimmingCharacters(in: .whitespacesAndNewlines)
-            } else if word == argument.lowercased(), Self.hermesQueueManagementWords.contains(word) {
-                // `/queue list` alone is Hermes' queue management;
-                // `/queue list the files` is a message to queue.
-                appendSlashOutput(
-                    AppLocalization.string("Conduit can only add to the queue. Use /queue <message> to queue one."),
-                    context: submissionContext
-                )
-                return true
-            }
-        }
-        guard !message.isEmpty else {
-            appendSlashOutput(queueUsage, context: submissionContext)
-            return true
+        case .message(let words):
+            message = words
         }
         // The message goes as typed: `/steer /compact` steers with that text
         // rather than running it as a command.
@@ -1555,7 +1564,7 @@ extension AppState {
         return "\(header)\n\(text)"
     }
 
-    private static func formatSlashHelp() -> String {
+    static func formatSlashHelp() -> String {
         AppLocalization.string("**Slash Commands**\n\nType `/` followed by a command name.\n\n**Built-in:**\n• `/new` — Start a new conversation\n• `/model` — Open the model picker\n• `/yolo` — Toggle auto-approve mode\n• `/help` — Show this help\n\nUse the suggestions list to discover gateway commands.")
     }
 }

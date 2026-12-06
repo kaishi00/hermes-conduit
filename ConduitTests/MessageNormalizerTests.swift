@@ -1769,6 +1769,22 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(project?.primaryPath, "/work/primary")
     }
 
+    /// A project's last activity reads in seconds whatever unit the gateway sent, as a chat's does.
+    func testProjectLastActiveReadsInSeconds() {
+        for raw in [1_700_000_000.0, 1_700_000_000_000, 1_700_000_000_000_000, 1_700_000_000_000_000_000] {
+            let project = MessageNormalizer.normalizeProject(
+                .object(["id": .string("p_app"), "label": .string("App"), "last_active": .number(raw)]),
+                profile: "default"
+            )
+            XCTAssertEqual(project?.lastActive ?? 0, 1_700_000_000, accuracy: 1)
+        }
+        let unset = MessageNormalizer.normalizeProject(
+            .object(["id": .string("p_app"), "label": .string("App"), "lastActive": .number(0)]),
+            profile: "default"
+        )
+        XCTAssertNil(unset?.lastActive)
+    }
+
     func testProjectSessionNormalizationKeepsWorkspaceLanes() {
         let detail = MessageNormalizer.normalizeProjectSessions(
             .object([

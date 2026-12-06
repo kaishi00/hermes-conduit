@@ -1854,8 +1854,8 @@ struct ComposerBar: View {
             hasAttachments: !attachments.isEmpty,
             isSlashCommand: AppState.parseSlashCommand(trimmed) != nil
         )
-        // A pane's composer runs no slash commands yet, so a side agent
-        // would go as plain words: it offers the busy modes alone.
+        // A pane's composer sends /btw and /background to the chat's own
+        // column (AppState+KeptChatSlash.swift): it offers the busy modes alone.
         return writesToChatOnScreen ? choices : choices.filter { $0.slashCommand == nil }
     }
 

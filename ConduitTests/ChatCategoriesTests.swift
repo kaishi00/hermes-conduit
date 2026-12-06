@@ -144,7 +144,12 @@ final class ChatCategoriesTests: XCTestCase {
         appState.fileChat(chat, under: "Work")
         XCTAssertEqual(appState.chatCategory(chat), "Work")
         XCTAssertFalse(appState.isSessionPinned(chat), "filed, it leaves Pinned")
-        XCTAssertEqual(appState.pinSyncNotice?.message, "“Atlas” moved from Pinned to Work.")
+        // The catalog's own wording, whatever language the runner uses.
+        let title = "Atlas", category = "Work"
+        XCTAssertEqual(
+            appState.pinSyncNotice?.message,
+            AppLocalization.string("“\(title)” moved from Pinned to \(category).", table: .chat)
+        )
 
         // Out of its category: the pin isn't touched.
         appState.toggleSessionPinned(chat)

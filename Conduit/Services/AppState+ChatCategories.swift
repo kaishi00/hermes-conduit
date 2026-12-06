@@ -78,9 +78,15 @@ extension AppState {
     func fileChat(_ session: SessionSummary, under name: String?) {
         guard canFileChat(session) else { return }
         fileChat(session, profile: rowProfile(session), under: name)
+        // Only where Unpin acts (toggleSessionPinned's own guard), so the
+        // notice never claims a move that didn't happen.
         guard let category = BotCategories.clean(name),
-              isSessionPinned(session) else { return }
+              isSessionPinned(session),
+              sessionBelongsToProfile(session, profile: rowProfile(session)) else { return }
         toggleSessionPinned(session)
+        // A row the saved list keeps only because it was pinned can still
+        // read as pinned: say nothing rather than claim a move.
+        guard !isSessionPinned(session) else { return }
         let title = session.title.isEmpty ? session.id : session.title
         showNotice(
             AppLocalization.string("“\(title)” moved from Pinned to \(category).", table: .chat),
