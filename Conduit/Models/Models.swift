@@ -1344,6 +1344,9 @@ struct ProjectSummary: Identifiable, Equatable, Codable {
     var isAuto: Bool = false
     var sessionCount: Int
     var previewSessions: [SessionSummary]
+    /// When its newest chat was last active (Hermes' `lastActive`), for the
+    /// list's Recent order; nil from a host that doesn't send it.
+    var lastActive: TimeInterval? = nil
     /// Under All, the profile whose project a tap opens (the one in use's
     /// when it has it), and every listed profile with the same project, in
     /// All's order. Nil outside All (`ProjectAcrossProfiles.listing`).

@@ -8900,6 +8900,47 @@ glass one) · README.md
 
 **Checked:** 2026-12-04, #3892 (under All the new project joins All's Projects list (review follow-up to #3887)); 2026-11-28, #3481 (Code line names the picker helpers #3479 added); 2026-11-28, #3479 with desktop#776 (issue 3473: an empty home folder says why nothing can be chosen, on both apps; the phone gets Type a Folder Path); 2026-11-28, #3472 (#3470's reviews: the rule that keeps Choose and New Folder off at `~` is isSettledPickerFolder, tested, and a far chat with no folder opening at its host's home is tested; no behavior change); 2026-11-28, #3470 (desktop issue 763: the picker opens at the host's home folder when no chat or Home names a folder, on the phone and the desktop, with desktop#765, where a name that resolves back to this computer counts as this computer; the Folder tab's Open Folder shares the picker and opens there too; the notifier and README needed no change); 2026-11-27, #3376 (desktop#652: the desktop's device picker ruling and the phone's new-chat project gap, issue 605); 2026-11-15, #2560 (the moved-on rule is one tested decision, afterFailedNewFolder's openedSince; the ruling says a folder tapped while New Folder is out counts as moved on); 2026-11-15, #2553 (the picker drops a late listing and keeps a failed New Folder's words to the folder it was made in; the Folder tab's Open Folder uses the same sheet); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-05, #1793 (New Project built from Settings' pieces; its folders take a remove button instead of a swipe); 2026-11-05, #1787 (the heading's + is the shared glass one); 2026-11-03, #1693.
 
+## Projects list order
+
+How Chats › Projects orders its projects: Recent (by each project's latest
+chat), Name, or Custom, picked from the sort button on the Projects heading
+(a user with many projects on a self-hosted gateway, by email to Eric,
+2026-12-05). Custom is the person's own order: a project dragged in place,
+or moved with Move Earlier or Move Later.
+
+**Siblings:** the V2 Projects list (Chats › Projects: the heading's sort
+button, a row's drag, its touch-and-hold menu and VoiceOver actions) · the
+iPad and Mac list (same view) · the classic drawer's Projects list (follows
+the order, no controls) · Projects under All (the merged rows) · Sync across
+devices · Unread dot on projects and the Running line (they ride on the rows)
+· New project (a new project goes first in Custom) · README.md · the
+Settings caption (not needed: it names no list's order)
+
+**Desktop app:** has it: the sort button on the Projects heading with Recent, Name and Custom, a project dragged in place (dnd kit) or moved with Move Earlier and Move Later in its right-click menu, Home first, kept per host and synced as `projects.order` (desktop#1362).
+
+**Code**
+- Order: `Conduit/Models/ProjectOrder.swift` (ProjectSort, arranged, key, lastActivity, moving, canMove), `Conduit/Models/BotOrder.swift` (the custom order, rooms kind: names it doesn't hold first)
+- State and sync: `Conduit/Services/AppState+ProjectOrder.swift` (projectOrderSlot, setProjectOrder, arrangedProjects, setProjectSort, moveProject, moveProjects), `Conduit/Services/AppState+PinnedChatOrder.swift` (loadDashboardLists, forgetDashboardLists, dashboardScopedSyncKeys)
+- Activity time: `Conduit/Services/HermesClient.swift` (normalizeProject's lastActive), `Conduit/Models/ProjectAcrossProfiles.swift` (listing keeps the newest under All)
+- List: `Conduit/Views/V2/V2ChatsView.swift` (shownProjects, projectSortMenu, moveProjects, projectMoveActions, projectRow), `Conduit/Views/SidebarView.swift` (displayedProjects)
+- Docs: `README.md` (Features)
+- Tests: `ConduitTests/ProjectOrderTests.swift`
+
+**Rulings**
+- One sort menu in place, not a Settings row: Recent, Name and Custom, Recent by default (Eric, 2026-12-05, picked over a drag order with a one-time Sort A to Z, and over a Name switch alone). Recent replaces the phone's most-chats-first order and the desktop's Hermes order, so both apps start the same.
+- Recent is each project's latest chat: Hermes' `lastActive` on the project, else its newest preview's time; projects with no chat follow, by name. Name compares titles as Finder does, in any case, numbers by value.
+- Home leads every order and never moves: it holds the chats in no project rather than being a project someone made.
+- A drag or Move Earlier or Later picks Custom from the order on screen, so nothing else moves on the first move. A project Custom doesn't name yet (one just made, or a folder Hermes found) goes first, newest first, where it's looked for; one gone keeps its place for when it's back.
+- A project is its main folder, as a project's page gathers one folder across profiles (Whose project page), else its id: under All one order covers every profile, and the desktop's per-profile rows of one folder sit together.
+- Kept per dashboard and synced as `projects.order`, `{"sort": "custom", "order": ["/srv/app", "p_1a2b"]}`; Hermes keeps no order for projects. Moves stay off while searching, whose rows are a lookup.
+
+**Open gaps**
+- Hermes Desktop keeps its own project order, and Hermes has no field for one, so the two never match.
+- Filter ▸ Projects and Move to Project still list projects in Hermes' order.
+- The desktop reads and writes the main profile's synced copy, while the phone writes the profile in use's, as chats.categories does; the two meet when the phone's profile in use is the main one.
+
+**Checked:** 2026-12-05, #4021 (new entry; desktop#1362).
+
 ## Pinned chats order
 
 The Pinned section in the order the person sets (issue 1354): a pinned chat

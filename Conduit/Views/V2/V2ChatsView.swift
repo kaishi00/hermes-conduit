@@ -2869,10 +2869,16 @@ struct V2ChatsView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             } else if !displayedProjects.isEmpty {
+                let shown = displayedProjects
                 Section {
-                    ForEach(displayedProjects, id: \.listID) { project in
-                        projectRow(project, isUnread: unreadProjects.contains(project.listID))
+                    ForEach(shown, id: \.listID) { project in
+                        projectRow(project, isUnread: unreadProjects.contains(project.listID), shown: shown)
+                            // Home leads every order; a search's rows are a lookup.
+                            .moveDisabled(project.isHome || isSearching)
                     }
+                    .onMove(perform: isSearching ? nil : { source, destination in
+                        moveProjects(shown, fromOffsets: source, toOffset: destination)
+                    })
                 } header: {
                     projectsHeader
                 }
@@ -2897,8 +2903,9 @@ struct V2ChatsView: View {
 
     /// Under All, Projects lists every profile All lists (desktop issue
     /// 1165); otherwise the profile in use's.
+    /// In the order the heading's sort button picks (ProjectOrder).
     private var shownProjects: [ProjectSummary] {
-        appState.isAllProfilesChatsOn ? appState.allProfilesProjectListing : appState.projects
+        appState.arrangedProjects(appState.isAllProfilesChatsOn ? appState.allProfilesProjectListing : appState.projects)
     }
 
     /// What Projects lists from: the profiles All lists, while All is on.
@@ -2925,6 +2932,7 @@ struct V2ChatsView: View {
     private var projectsHeader: some View {
         HStack(spacing: 0) {
             sectionHeader(AppLocalization.string("Projects"))
+            projectSortMenu
             // Bots Home's glass +, as New Group Chat's heading has it.
             V2AddButton(title: AppLocalization.string("New Project")) {
                 Haptics.selection()
@@ -2937,7 +2945,68 @@ struct V2ChatsView: View {
         .listRowInsets(EdgeInsets())
     }
 
-    private func projectRow(_ project: ProjectSummary, isUnread: Bool) -> some View {
+    /// Recent, Name or Custom (Reinhard's request, Eric 2026-12-05): a
+    /// menu in place rather than a Settings row. A drag or Move Earlier or
+    /// Later picks Custom too.
+    private var projectSortMenu: some View {
+        Menu {
+            Picker(AppLocalization.string("Sort Projects", table: .chat), selection: Binding(
+                get: { appState.projectOrder.sort },
+                set: { sort in
+                    Haptics.selection()
+                    withAnimation(reduceMotion ? nil : .snappy) { appState.setProjectSort(sort) }
+                }
+            )) {
+                ForEach(ProjectSort.allCases) { sort in
+                    Text(sort.title).tag(sort)
+                }
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .scaledFont(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text(AppLocalization.string("Sort Projects", table: .chat)))
+        .accessibilityValue(Text(appState.projectOrder.sort.title))
+        .macTooltip(AppLocalization.string("Sort Projects", table: .chat))
+        .padding(.trailing, 4)
+    }
+
+    /// A project dragged in place: the List's offsets count Home, which leads.
+    private func moveProjects(_ shown: [ProjectSummary], fromOffsets source: IndexSet, toOffset destination: Int) {
+        let homes = shown.prefix { $0.isHome }.count
+        let offsets = IndexSet(source.compactMap { $0 >= homes ? $0 - homes : nil })
+        guard offsets.count == source.count, !offsets.isEmpty else { return }
+        Haptics.selection()
+        appState.moveProjects(fromOffsets: offsets, toOffset: max(0, destination - homes), shown: shown)
+    }
+
+    private func moveProject(_ project: ProjectSummary, by step: Int, shown: [ProjectSummary]) {
+        Haptics.selection()
+        withAnimation(reduceMotion ? nil : .snappy) { appState.moveProject(project, by: step, shown: shown) }
+    }
+
+    @ViewBuilder
+    private func projectMoveActions(_ project: ProjectSummary, shown: [ProjectSummary]) -> some View {
+        if !isSearching, ProjectOrder.canMove(project, by: -1, shown: shown) {
+            Button {
+                moveProject(project, by: -1, shown: shown)
+            } label: {
+                Label(AppLocalization.string("Move Earlier"), systemImage: "arrow.up")
+            }
+        }
+        if !isSearching, ProjectOrder.canMove(project, by: 1, shown: shown) {
+            Button {
+                moveProject(project, by: 1, shown: shown)
+            } label: {
+                Label(AppLocalization.string("Move Later"), systemImage: "arrow.down")
+            }
+        }
+    }
+
+    private func projectRow(_ project: ProjectSummary, isUnread: Bool, shown: [ProjectSummary]) -> some View {
         NavigationLink(value: V2Route.project(project)) {
             V2ProjectRow(project: project, runningCount: runningCount(project), isUnread: isUnread,
                          profiles: appState.isAllProfilesChatsOn ? project.listedProfiles : nil)
@@ -2946,9 +3015,13 @@ struct V2ChatsView: View {
             ? AppLocalization.string("Opens the conversations in this project. Swipe or touch and hold to rename or delete it.", table: .chat)
             : AppLocalization.string("Opens the conversations in this project.", table: .chat))
         .contextMenu {
+            projectMoveActions(project, shown: shown)
             if appState.isProjectEditable(project) {
                 projectActions(project)
             }
+        }
+        .accessibilityActions {
+            projectMoveActions(project, shown: shown)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if appState.isProjectEditable(project) {

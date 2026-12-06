@@ -825,6 +825,9 @@ final class AppState: ObservableObject {
     /// order (ChatCategories, issue 3658), per dashboard, synced as
     /// `chats.categories`.
     @Published var chatCategories = ChatCategories()
+    /// How the Projects list is ordered, Recent, Name or Custom
+    /// (ProjectOrder), per dashboard, synced as `projects.order`.
+    @Published var projectOrder = ProjectOrder()
     /// New Category…, Rename… or Delete Category for the Chats list's
     /// categories, asked from RootView.
     @Published var chatCategoryPrompt: ChatCategoryPrompt?
