@@ -371,7 +371,12 @@ extension AppState {
         // A chat beside the open one whose message waited in its dock: it
         // takes its place in that chat's rows.
         // Its own ids, or one Hermes bound to it while it was away.
-        let holds: (BackgroundChat) -> Bool = { $0.dashboardID == self.activeDashboardID && $0.state.queuedSendRows[admissionID] != nil }
+        // Held in its dock, or a send of its own whose queue read hasn't
+        // come yet: the start is that chat's, so the read can't dock it later.
+        let holds: (BackgroundChat) -> Bool = {
+            $0.dashboardID == self.activeDashboardID
+                && ($0.state.queuedSendRows[admissionID] != nil || $0.state.ownSendRowIDs[admissionID] != nil)
+        }
         if !eventBelongsToActiveSession(sessionID),
            let kept = backgroundChats.first(where: { holds($0) && $0.answers(to: sessionID) })
                ?? followedChatIndex(reboundTo: sessionID).map({ backgroundChats[$0] }).flatMap({ holds($0) ? $0 : nil }) {

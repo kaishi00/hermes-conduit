@@ -180,6 +180,9 @@ extension AppState {
                 attachments: attachments.isEmpty ? nil : attachments
             ))
             act(on: chat) { setRunning(true) }
+            // A lifecycle edge after this (a turn that started meanwhile)
+            // wins over a lost turn's hold, as on screen.
+            let preSendRevision = chat.state.turnLifecycleEvidence.revision
             besideChatLive.moved(chat)
             let ids = chat.sessionIDs.union([target])
             let reportedOn = activeDashboardID
@@ -247,7 +250,7 @@ extension AppState {
                                 moveQueuedSendToDock(rowID: rowID, sessionID: target)
                             }
                             heldByLostTurn = true
-                            setRunning(false)
+                            if shownChat.turnLifecycleEvidence.revision == preSendRevision { setRunning(false) }
                         }
                     }
                     if heldByLostTurn {

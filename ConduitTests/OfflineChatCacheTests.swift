@@ -5355,6 +5355,20 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(kept.state.messages.last?.id, "q1")
         XCTAssertTrue(kept.state.authorityQueue.isEmpty)
         XCTAssertFalse(state.messages.contains { $0.id == "q1" }, "never the chat on screen's")
+
+        // A start that lands before its queue read: the message stays in
+        // its rows, and the read that lists it late doesn't dock it.
+        kept.state.messages.append(ChatMessage(id: "q2", role: .user, content: "Then", timestamp: "3"))
+        kept.state.ownSendRowIDs["adm-2"] = "q2"
+        state.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-2")
+        XCTAssertTrue(kept.state.startedAdmissionIDs.contains("adm-2"), "the start is that chat's")
+        XCTAssertFalse(state.shownChat.startedAdmissionIDs.contains("adm-2"))
+        let late: AnyCodable = .array([.object([
+            "admission_id": .string("adm-2"), "status": .string("queued"), "text": .string("Then"),
+        ])])
+        state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": late])))
+        XCTAssertTrue(kept.state.messages.contains { $0.id == "q2" }, "its bubble stays in its rows")
+        XCTAssertNil(kept.state.queuedSendRows["adm-2"])
     }
 
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
