@@ -20,25 +20,44 @@ struct ProviderQuotaDetail: View {
     var note: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                ProviderLogoView(slug: quota.slug, title: quota.title)
-                Text(verbatim: quota.title)
-                    .scaledFont(.subheadline.weight(.semibold))
-                if let note {
-                    Text(verbatim: note)
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+        // A reset that has passed has rolled over. Draw what's still in
+        // force, and redraw at the next reset, so a sheet left open doesn't
+        // keep a limit after it lifts.
+        let now = Date()
+        let pending = quota.pendingResets(after: now)
+        if pending.isEmpty {
+            detail(at: now)
+        } else {
+            TimelineView(.explicit(pending)) { context in
+                detail(at: context.date)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detail(at now: Date) -> some View {
+        let shown = quota.current(at: now)
+        if shown.limit != nil || !shown.windows.isEmpty || !shown.accounts.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    ProviderLogoView(slug: shown.slug, title: shown.title)
+                    Text(verbatim: shown.title)
+                        .scaledFont(.subheadline.weight(.semibold))
+                    if let note {
+                        Text(verbatim: note)
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-            }
-            if let limit = quota.limit {
-                limitView(limit)
-            }
-            ForEach(quota.windows) { window in
-                windowView(window)
-            }
-            ForEach(Array(quota.accounts.enumerated()), id: \.element.id) { index, account in
-                accountView(account, number: index + 1)
+                if let limit = shown.limit {
+                    limitView(limit)
+                }
+                ForEach(shown.windows) { window in
+                    windowView(window)
+                }
+                ForEach(Array(shown.accounts.enumerated()), id: \.element.id) { index, account in
+                    accountView(account, number: index + 1)
+                }
             }
         }
     }
@@ -151,20 +170,7 @@ struct PlanLimitsSection: View {
             if let inUse {
                 ProviderQuotaDetail(quota: inUse, note: AppLocalization.string("In this chat", table: .settings))
             }
-            ForEach(others) { quota in
-                HStack(spacing: 8) {
-                    ProviderLogoView(slug: quota.slug, title: quota.title)
-                    Text(verbatim: quota.title)
-                        .scaledFont(.subheadline)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    if let summary = quota.summary {
-                        ProviderQuotaLine(summary: summary)
-                    }
-                }
-                .padding(.vertical, 2)
-                .accessibilityElement(children: .combine)
-            }
+            otherRows
             if showsAllUsage {
                 NavigationLink {
                     UsageSettingsDetail()
@@ -174,6 +180,38 @@ struct PlanLimitsSection: View {
                 }
                 .accessibilityIdentifier("context.planLimits.allUsage")
             }
+        }
+    }
+
+    /// The other providers' lines, redrawn at each of their resets. The
+    /// chat's provider has its own timeline inside `ProviderQuotaDetail`.
+    @ViewBuilder
+    private var otherRows: some View {
+        let now = Date()
+        let resets = Array(Set(others.flatMap { $0.pendingResets(after: now) })).sorted()
+        if resets.isEmpty {
+            otherRows(at: now)
+        } else {
+            TimelineView(.explicit(resets)) { context in
+                otherRows(at: context.date)
+            }
+        }
+    }
+
+    private func otherRows(at now: Date) -> some View {
+        ForEach(others) { quota in
+            HStack(spacing: 8) {
+                ProviderLogoView(slug: quota.slug, title: quota.title)
+                Text(verbatim: quota.title)
+                    .scaledFont(.subheadline)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let summary = quota.summary(at: now) {
+                    ProviderQuotaLine(summary: summary, now: now)
+                }
+            }
+            .padding(.vertical, 2)
+            .accessibilityElement(children: .combine)
         }
     }
 }

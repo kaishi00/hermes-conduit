@@ -472,7 +472,10 @@ final class WidgetSnapshotTests: XCTestCase {
             ["slug": "zai", "name": "Z.ai", "models": ["glm-5"]] as [String: Any],
         ] as [[String: Any]]]
 
-        let rows = UsageWidgetFeed.providers(from: ProviderQuota.list(from: options))
+        // The fixture's resets are in November 2026. Read them as of then, so a
+        // later run doesn't treat the window as already rolled over.
+        let beforeReset = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-20T07:00:00Z"))
+        let rows = UsageWidgetFeed.providers(from: ProviderQuota.list(from: options), now: beforeReset)
 
         XCTAssertEqual(rows.map(\.slug), ["openai-codex", "anthropic", "nous"])
         let codex = rows[0]
@@ -495,10 +498,206 @@ final class WidgetSnapshotTests: XCTestCase {
             ["id": "a", "label": "Work", "state": "limited", "resets_at": "2026-11-21T00:00:00+00:00",
              "windows": [["label": "Weekly", "used_percent": 100] as [String: Any]]] as [String: Any],
             ["id": "b", "state": "limited", "resets_at": reset] as [String: Any],
-        ] as [[String: Any]]] as [String: Any]]))])
+        ] as [[String: Any]]] as [String: Any]]))], now: beforeReset)
         XCTAssertEqual(spent.first?.isLimited, true)
         XCTAssertEqual(spent.first?.limitedUntil, ISO8601DateFormatter().date(from: "2026-11-20T08:00:00Z"))
         XCTAssertEqual(spent.first?.account, "Work")
+    }
+
+    /// A session at 100% and a rate limit whose reset has passed aren't a
+    /// row's limit. The weekly window, still ahead, is. A read kept from
+    /// before the reset clears the same way once that time has passed.
+    func testAPassedResetIsNotAPlanLimitOnTheWidget() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let past = now.addingTimeInterval(-13 * 3600)
+        let future = now.addingTimeInterval(5 * 24 * 3600)
+        let quota = ProviderQuota(
+            slug: "openai-codex", title: "ChatGPT", windows: [
+                QuotaWindow(label: "Session", usedPercent: 100, resetsAt: past, modelScoped: false),
+                QuotaWindow(label: "Weekly", usedPercent: 53, resetsAt: future, modelScoped: false),
+            ],
+            accounts: [], limit: .account(resetsAt: past)
+        )
+        let rows = UsageWidgetFeed.providers(from: [quota], now: now)
+        XCTAssertEqual(rows.map(\.slug), ["openai-codex"])
+        XCTAssertEqual(rows[0].windows.map(\.label), ["Weekly"])
+        XCTAssertEqual(rows[0].windows[0].usedPercent, 53, accuracy: 0.0001)
+        XCTAssertFalse(rows[0].isLimited)
+        XCTAssertNil(rows[0].limitedUntil)
+
+        let kept = UsageWidgetProvider(
+            slug: "openai-codex", title: "ChatGPT", account: nil,
+            windows: [
+                UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: past),
+                UsageWidgetWindow(label: "Weekly", usedPercent: 53, resetsAt: future),
+            ],
+            isLimited: true, limitedUntil: past
+        )
+        let live = kept.current(at: now)
+        XCTAssertEqual(live?.windows.map(\.label), ["Weekly"])
+        XCTAssertEqual(live?.isLimited, false)
+        XCTAssertNil(live?.limitedUntil)
+
+        let onlyExpired = UsageWidgetProvider(
+            slug: "nous", title: "Nous", account: nil,
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: past)],
+            isLimited: true, limitedUntil: past
+        )
+        XCTAssertNil(onlyExpired.current(at: now))
+
+        // A limit with no time, and a window with no time, stay.
+        let untimed = UsageWidgetProvider(
+            slug: "nous", title: "Nous", account: nil,
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: nil)],
+            isLimited: true, limitedUntil: nil
+        )
+        XCTAssertEqual(untimed.current(at: now)?.isLimited, true)
+        XCTAssertEqual(untimed.current(at: now)?.windows.map(\.label), ["Session"])
+
+        // A window borrowed from a limited pool account goes when that limit
+        // does. The provider's own untimed window stays.
+        let borrowed = UsageWidgetProvider(
+            slug: "openai-codex", title: "ChatGPT", account: "Work",
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: nil)],
+            isLimited: true, limitedUntil: past, borrowedWhileLimited: true
+        )
+        XCTAssertNil(borrowed.current(at: now))
+        let own = UsageWidgetProvider(
+            slug: "openai-codex", title: "ChatGPT", account: nil,
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 40, resetsAt: nil)],
+            isLimited: true, limitedUntil: past
+        )
+        XCTAssertEqual(own.current(at: now)?.isLimited, false)
+        XCTAssertEqual(own.current(at: now)?.windows.map(\.label), ["Session"])
+
+        let soon = now.addingTimeInterval(10 * 60)
+        let reading = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "ChatGPT", account: nil,
+                windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: soon)],
+                isLimited: false, limitedUntil: nil
+            )],
+            readAt: now
+        )
+        let plan = UsageWidgetFeed.timeline(at: now, snapshot: reading, refresh: 30 * 60)
+        XCTAssertEqual(plan.dates, [now, soon])
+        XCTAssertEqual(plan.nextRead, soon.addingTimeInterval(60))
+
+        // One account still limited, another rolled over: the row stays
+        // limited until the one still ahead, and its window was borrowed.
+        let pool = ProviderQuota(
+            slug: "openai-codex", title: "Codex", windows: [],
+            accounts: [
+                QuotaAccount(id: "a", label: "Still", windows: [
+                    QuotaWindow(label: "Session", usedPercent: 100, resetsAt: nil, modelScoped: false),
+                ], state: .limited, resetsAt: future),
+                QuotaAccount(id: "b", label: "Done", windows: [
+                    QuotaWindow(label: "Session", usedPercent: 100, resetsAt: past, modelScoped: false),
+                ], state: .limited, resetsAt: past),
+            ],
+            limit: nil
+        )
+        let pooled = UsageWidgetFeed.providers(from: [pool], now: now)
+        XCTAssertEqual(pooled.first?.isLimited, true)
+        XCTAssertEqual(pooled.first?.limitedUntil, future)
+        XCTAssertEqual(pooled.first?.borrowedWhileLimited, true)
+        XCTAssertEqual(pooled.first?.windows.map(\.label), ["Session"])
+        XCTAssertNil(pooled.first?.current(at: future))
+
+        // Two windowless accounts: the first freeing does not clear the pool.
+        let first = now.addingTimeInterval(3600)
+        let second = now.addingTimeInterval(3 * 3600)
+        let both = ProviderQuota(
+            slug: "openai-codex", title: "Codex", windows: [],
+            accounts: [
+                QuotaAccount(id: "a", label: "Early", windows: [], state: .limited, resetsAt: first),
+                QuotaAccount(id: "b", label: "Late", windows: [], state: .limited, resetsAt: second),
+            ],
+            limit: nil
+        )
+        let pair = try XCTUnwrap(UsageWidgetFeed.providers(from: [both], now: now).first)
+        XCTAssertEqual(pair.limitedUntil, first)
+        XCTAssertEqual(pair.poolResets, [first, second])
+        let afterFirst = try XCTUnwrap(pair.current(at: first))
+        XCTAssertTrue(afterFirst.isLimited)
+        XCTAssertEqual(afterFirst.limitedUntil, second)
+        XCTAssertNil(pair.current(at: second))
+
+        // A borrowed window leaves with its account. The other account keeps the row limited.
+        let shown = ProviderQuota(
+            slug: "openai-codex", title: "Codex", windows: [],
+            accounts: [
+                QuotaAccount(id: "a", label: "Shown", windows: [
+                    QuotaWindow(label: "Session", usedPercent: 100, resetsAt: nil, modelScoped: false),
+                ], state: .limited, resetsAt: first),
+                QuotaAccount(id: "b", label: "Other", windows: [], state: .limited, resetsAt: second),
+            ],
+            limit: nil
+        )
+        let row = try XCTUnwrap(UsageWidgetFeed.providers(from: [shown], now: now).first)
+        let midway = try XCTUnwrap(row.current(at: first))
+        XCTAssertTrue(midway.windows.isEmpty)
+        XCTAssertTrue(midway.isLimited)
+        XCTAssertEqual(midway.limitedUntil, second)
+
+        // A saved read from before borrowing was recorded is not treated as the provider's own window.
+        let legacy = UsageWidgetProvider(
+            slug: "openai-codex", title: "Codex", account: "Work",
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: nil)],
+            isLimited: true, limitedUntil: past
+        )
+        var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as! [String: Any]
+        object.removeValue(forKey: "borrowedWhileLimited")
+        let decoded = try JSONDecoder().decode(UsageWidgetProvider.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(decoded.current(at: now))
+
+        // A legacy read that was not limited keeps its own untimed window.
+        let open = UsageWidgetProvider(
+            slug: "openai-codex", title: "Codex", account: nil,
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 40, resetsAt: nil)],
+            isLimited: false, limitedUntil: nil
+        )
+        var openObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(open)) as! [String: Any]
+        openObject.removeValue(forKey: "borrowedWhileLimited")
+        let openDecoded = try JSONDecoder().decode(UsageWidgetProvider.self, from: JSONSerialization.data(withJSONObject: openObject))
+        XCTAssertEqual(openDecoded.current(at: now)?.windows.map(\.label), ["Session"])
+
+        // An account with no reset keeps the pool limited after the timed one frees.
+        let forever = ProviderQuota(
+            slug: "openai-codex", title: "Codex", windows: [],
+            accounts: [
+                QuotaAccount(id: "a", label: "Timed", windows: [], state: .limited, resetsAt: first),
+                QuotaAccount(id: "b", label: "Open", windows: [], state: .limited, resetsAt: nil),
+            ],
+            limit: nil
+        )
+        let held = try XCTUnwrap(UsageWidgetFeed.providers(from: [forever], now: now).first)
+        XCTAssertTrue(held.poolHasUntimedLimit)
+        let afterTimed = try XCTUnwrap(held.current(at: first))
+        XCTAssertTrue(afterTimed.isLimited)
+        XCTAssertNil(afterTimed.limitedUntil)
+
+        // A borrowed window's own reset is on the timeline, even when the
+        // account-wide limit ends later.
+        let soonBorrowed = now.addingTimeInterval(10 * 60)
+        let borrowedRow = UsageWidgetProvider(
+            slug: "openai-codex", title: "Codex", account: "Shown",
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: nil)],
+            isLimited: true, limitedUntil: second,
+            borrowedWhileLimited: true, borrowedUntil: soonBorrowed
+        )
+        let borrowedRead = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [borrowedRow], readAt: now
+        )
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: now, snapshot: borrowedRead, refresh: 30 * 60).dates,
+            [now, soonBorrowed]
+        )
+        let borrowedGone = try XCTUnwrap(borrowedRow.current(at: soonBorrowed))
+        XCTAssertTrue(borrowedGone.windows.isEmpty)
+        XCTAssertEqual(borrowedGone.limitedUntil, second)
     }
 
     /// The widget's last read is kept per dashboard and profile, and a

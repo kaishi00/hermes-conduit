@@ -164,9 +164,12 @@ struct ProviderLogoView: View {
 struct ProviderQuotaLine: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let summary: ProviderQuotaSummary
+    /// When the line is drawn for a scheduled redraw, so the reset reads
+    /// against that moment rather than a second clock read.
+    var now: Date = Date()
 
     var body: some View {
-        Text(Self.text(summary))
+        Text(Self.text(summary, now: now))
             .scaledFont(.caption.monospacedDigit())
             .foregroundStyle(Self.tint(summary))
             .lineLimit(1)

@@ -45,8 +45,123 @@ struct UsageWidgetProvider: Codable, Equatable, Identifiable {
     let windows: [UsageWidgetWindow]
     /// The whole sign-in is rate limited (or every account of a pool is).
     let isLimited: Bool
+    /// The soonest reset still ahead when this was read. A pool's real
+    /// expiry is `poolResets`: the first account freeing does not free the rest.
     let limitedUntil: Date?
+    /// Every still-limited account's reset. Empty for a single sign-in and
+    /// for a read saved before the pool kept them. An account with no reset
+    /// is `poolHasUntimedLimit`, not an entry here.
+    let poolResets: [Date]
+    /// A limited account Hermes gave no reset for. The pool stays limited.
+    let poolHasUntimedLimit: Bool
+    /// These windows were copied from a limited pool account, to show why
+    /// the pool is limited. They leave when that account's reset passes,
+    /// not when some other account's does.
+    let borrowedWhileLimited: Bool
+    /// That account's reset, when the windows were borrowed from one.
+    let borrowedUntil: Date?
+    /// False when a saved read predates `borrowedWhileLimited`, so a missing
+    /// field is not proof the windows belong to the provider.
+    let borrowingKnown: Bool
     var id: String { slug }
+
+    init(slug: String, title: String, account: String?, windows: [UsageWidgetWindow],
+         isLimited: Bool, limitedUntil: Date?, borrowedWhileLimited: Bool = false,
+         borrowedUntil: Date? = nil, poolResets: [Date] = [], poolHasUntimedLimit: Bool = false) {
+        self.slug = slug
+        self.title = title
+        self.account = account
+        self.windows = windows
+        self.isLimited = isLimited
+        self.limitedUntil = limitedUntil
+        self.poolResets = poolResets
+        self.poolHasUntimedLimit = poolHasUntimedLimit
+        self.borrowedWhileLimited = borrowedWhileLimited
+        self.borrowedUntil = borrowedUntil
+        self.borrowingKnown = true
+    }
+
+    /// Resets the timeline and the next read both have to know about.
+    var resetInstants: [Date] {
+        windows.compactMap(\.resetsAt) + poolResets + [limitedUntil, borrowedUntil].compactMap { $0 }
+    }
+
+    /// What's still in force at `now`, or nil when the reset has passed and
+    /// nothing else is left. A read the widget kept from before the reset
+    /// clears itself the same way the sheet does, without waiting for Hermes.
+    /// A borrowed window leaves with its own account. The pool stays limited
+    /// while any stored account reset is still ahead, and does not fill the
+    /// gap with another account's last reading.
+    func current(at now: Date) -> UsageWidgetProvider? {
+        let futurePool = poolResets.filter { $0 > now }
+        let poolApplies = !poolResets.isEmpty || poolHasUntimedLimit
+        let stillLimited = isLimited && (poolApplies
+            ? (poolHasUntimedLimit || !futurePool.isEmpty)
+            : (limitedUntil.map { $0 > now } ?? true))
+        let shownUntil = poolApplies ? futurePool.min() : (stillLimited ? limitedUntil : nil)
+        var liveWindows = windows.filter { $0.resetsAt.map { $0 > now } ?? true }
+        let borrowedOver = borrowedWhileLimited && (borrowedUntil.map { $0 <= now } ?? !stillLimited)
+        if borrowedOver {
+            liveWindows = []
+        } else if isLimited, !stillLimited, !borrowingKnown {
+            liveWindows = liveWindows.filter { $0.resetsAt != nil }
+        }
+        guard !liveWindows.isEmpty || stillLimited else { return nil }
+        return UsageWidgetProvider(
+            slug: slug,
+            title: title,
+            account: account,
+            windows: liveWindows,
+            isLimited: stillLimited,
+            limitedUntil: shownUntil,
+            borrowedWhileLimited: borrowedWhileLimited && !borrowedOver && stillLimited,
+            borrowedUntil: borrowedOver ? nil : borrowedUntil,
+            poolResets: futurePool,
+            poolHasUntimedLimit: poolHasUntimedLimit
+        )
+    }
+}
+
+extension UsageWidgetProvider {
+    private enum CodingKeys: String, CodingKey {
+        case slug, title, account, windows, isLimited, limitedUntil, borrowedWhileLimited, borrowedUntil, poolResets, poolHasUntimedLimit
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        slug = try container.decode(String.self, forKey: .slug)
+        title = try container.decode(String.self, forKey: .title)
+        account = try container.decodeIfPresent(String.self, forKey: .account)
+        windows = try container.decode([UsageWidgetWindow].self, forKey: .windows)
+        isLimited = try container.decode(Bool.self, forKey: .isLimited)
+        limitedUntil = try container.decodeIfPresent(Date.self, forKey: .limitedUntil)
+        poolResets = try container.decodeIfPresent([Date].self, forKey: .poolResets) ?? []
+        poolHasUntimedLimit = try container.decodeIfPresent(Bool.self, forKey: .poolHasUntimedLimit) ?? false
+        borrowedUntil = try container.decodeIfPresent(Date.self, forKey: .borrowedUntil)
+        if container.contains(.borrowedWhileLimited) {
+            borrowedWhileLimited = try container.decode(Bool.self, forKey: .borrowedWhileLimited)
+            borrowingKnown = true
+        } else {
+            // An older read has no provenance. A missing field is not proof
+            // the windows are the provider's own.
+            borrowedWhileLimited = false
+            borrowingKnown = false
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(slug, forKey: .slug)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(account, forKey: .account)
+        try container.encode(windows, forKey: .windows)
+        try container.encode(isLimited, forKey: .isLimited)
+        try container.encodeIfPresent(limitedUntil, forKey: .limitedUntil)
+        try container.encode(poolResets, forKey: .poolResets)
+        try container.encode(poolHasUntimedLimit, forKey: .poolHasUntimedLimit)
+        try container.encodeIfPresent(borrowedUntil, forKey: .borrowedUntil)
+        try container.encode(borrowedWhileLimited, forKey: .borrowedWhileLimited)
+    }
 }
 
 /// What the Plan limits widget shows: the plan limits Hermes reports for
@@ -103,8 +218,9 @@ enum UsageWidgetFeed {
     /// account Hermes would use (the usable one with the most left), and
     /// whether the sign-in is limited outright. A provider reporting none
     /// of these is left out.
-    static func providers(from quotas: [ProviderQuota]) -> [UsageWidgetProvider] {
-        quotas.compactMap { quota -> UsageWidgetProvider? in
+    static func providers(from quotas: [ProviderQuota], now: Date = Date()) -> [UsageWidgetProvider] {
+        quotas.compactMap { raw -> UsageWidgetProvider? in
+            let quota = raw.current(at: now)
             var limitedUntil: Date?
             var isLimited = false
             if case .account(let resetsAt) = quota.limit {
@@ -113,23 +229,40 @@ enum UsageWidgetFeed {
             }
             var windows = quota.windows
             var account: String?
+            var borrowedWhileLimited = false
+            var borrowedUntil: Date?
+            var poolResets: [Date] = []
+            var poolHasUntimedLimit = false
             if windows.isEmpty, !quota.accounts.isEmpty {
                 let signedIn = quota.accounts.filter { $0.state != .unavailable }
-                let allLimited = !signedIn.isEmpty && signedIn.allSatisfy { $0.state == .limited }
+                let stillLimited = signedIn.filter { $0.state == .limited }
+                // An account whose limit has passed is unknown and windowless.
+                // It doesn't free a sibling that is still limited. A ready
+                // account with no windows isn't a block.
+                let blocked = !stillLimited.isEmpty && signedIn.allSatisfy { account in
+                    account.state == .limited || (account.state == .unknown && account.windows.isEmpty)
+                }
                 let usable = quota.accounts.filter { ($0.state == .ready || $0.state == .unknown) && !$0.windows.isEmpty }
-                // A limited account's windows only when the whole pool is
-                // limited (its full window is why); never a signed-out
+                // A limited account's windows only when the pool is still
+                // blocked (its full window is why); never a signed-out
                 // account's last numbers, which Settings > Usage doesn't
                 // count either.
-                let best = usable.max { mostLeft($0.windows) < mostLeft($1.windows) }
-                    ?? (allLimited ? signedIn.first { !$0.windows.isEmpty } : nil)
-                if let best {
+                if let best = usable.max(by: { mostLeft($0.windows) < mostLeft($1.windows) }) {
                     windows = best.windows
                     account = best.label.isEmpty ? nil : best.label
+                } else if blocked, let best = stillLimited.first(where: { !$0.windows.isEmpty }) {
+                    // This account's windows only. When they reset, the row
+                    // does not switch to another account's last reading.
+                    windows = best.windows
+                    account = best.label.isEmpty ? nil : best.label
+                    borrowedWhileLimited = true
+                    borrowedUntil = best.resetsAt
                 }
-                if !isLimited, allLimited {
+                if !isLimited, blocked {
                     isLimited = true
-                    limitedUntil = signedIn.compactMap(\.resetsAt).min()
+                    poolResets = stillLimited.compactMap(\.resetsAt).sorted()
+                    poolHasUntimedLimit = stillLimited.contains { $0.resetsAt == nil }
+                    limitedUntil = poolResets.first
                 }
             }
             guard !windows.isEmpty || isLimited else { return nil }
@@ -139,7 +272,11 @@ enum UsageWidgetFeed {
                 account: account,
                 windows: windows.map { UsageWidgetWindow(label: $0.label, usedPercent: $0.usedPercent, resetsAt: $0.resetsAt) },
                 isLimited: isLimited,
-                limitedUntil: limitedUntil
+                limitedUntil: limitedUntil,
+                borrowedWhileLimited: borrowedWhileLimited,
+                borrowedUntil: borrowedUntil,
+                poolResets: poolResets,
+                poolHasUntimedLimit: poolHasUntimedLimit
             )
         }
     }
@@ -149,9 +286,24 @@ enum UsageWidgetFeed {
     /// doesn't stay up as full.
     static func nextRead(after now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval) -> Date {
         let regular = now.addingTimeInterval(refresh)
-        let resets = (snapshot?.providers ?? []).flatMap { $0.windows.compactMap(\.resetsAt) + [$0.limitedUntil].compactMap { $0 } }
+        let resets = (snapshot?.providers ?? []).flatMap(\.resetInstants)
         guard let soonest = resets.filter({ $0 > now }).min() else { return regular }
         return min(regular, soonest.addingTimeInterval(60))
+    }
+
+    /// One timeline: the entry dates, and when to read again. Computed once
+    /// so the entries and the reload policy share the same next read.
+    struct Timeline {
+        let dates: [Date]
+        let nextRead: Date
+    }
+
+    static func timeline(at now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval) -> Timeline {
+        let next = nextRead(after: now, snapshot: snapshot, refresh: refresh)
+        let resets = (snapshot?.providers ?? []).flatMap(\.resetInstants)
+        var seen = Set<Date>([now])
+        let upcoming = resets.filter { $0 > now && $0 < next && seen.insert($0).inserted }
+        return Timeline(dates: [now] + upcoming.sorted(), nextRead: next)
     }
 
     /// Hermes' plan limits for the profile in use, read with the pass
