@@ -10,9 +10,10 @@ import XCTest
 /// the image it scans forward until a line indented less than the owner, the
 /// next `Button`/`Menu` at the owner's depth, another control's
 /// `Image(systemName:` (one with its own owner within 4 lines above) once the
-/// label closure has closed, or 40 lines. An image without an owner, like a
-/// large content viewer's icon, belongs to the same control; so does a
-/// separate control's image nested 5 or more lines below its owner. A
+/// label closure has closed, a sibling view at the owner's depth that doesn't
+/// continue this control's modifier chain, or 40 lines. An image without an
+/// owner, like a large content viewer's icon, belongs to the same control; so
+/// does a separate control's image nested 5 or more lines below its owner. A
 /// `.accessibilityLabel(` or `.accessibilityHidden(true)` anywhere in that
 /// span names it; `Text(` or `Label(` name it only inside the label closure
 /// itself. `.help(` doesn't count: on iOS it is a hint, not a name.
@@ -204,6 +205,28 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         )
     }
 
+    func testASiblingViewsOwnLabelDoesNotNameAnEarlierButton() {
+        // A sibling view at the owner's depth ends the span even when it
+        // carries its own `.accessibilityLabel` 26+ lines below the button, so
+        // it still sits inside the 40-line window (#4077).
+        var lines = [
+            "VStack {",
+            "    Button { clear() } label: {",
+            "        Image(systemName: \"xmark\")",
+            "    }",
+        ]
+        lines += (0..<25).map { "    // padding \($0)" }
+        lines += [
+            "    Text(\"Status\")",
+            "        .accessibilityLabel(\"Status\")",
+            "}",
+        ]
+        XCTAssertEqual(
+            Self.unnamedIconButtons(in: lines.joined(separator: "\n"), path: "A.swift").map(\.line),
+            [3]
+        )
+    }
+
     func testFlagsAnIconOnlyLiteralMenuWithoutALabel() {
         // The literal `Menu {` owner, not only a helper whose name ends in it.
         let source = """
@@ -253,6 +276,16 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         }
     }
 
+    /// What a continuation of the control's own expression starts with once
+    /// its label closure has closed: a chained modifier, a closer, a comment,
+    /// a `#if`, or a multi-line string's quotes. Anything else at the owner's
+    /// depth is a sibling view.
+    private static let chainContinuations = [".", "}", ")", "]", "//", "/*", "*", "#", "\""]
+
+    private static func continuesTheChain(_ trimmed: String) -> Bool {
+        chainContinuations.contains { trimmed.hasPrefix($0) }
+    }
+
     static func unnamedIconButtons(in source: String, path: String) -> [Site] {
         let lines = source.components(separatedBy: "\n")
         var flagged: [Site] = []
@@ -289,10 +322,16 @@ final class AccessibilityLabelAuditTests: XCTestCase {
                 if inLabelClosure {
                     if lineIndent <= ownerIndent, trimmed.hasPrefix("}") {
                         inLabelClosure = false
-                    } else if labelContent.contains(where: { l.contains($0) }) {
-                        named = true
+                        continue
                     }
+                    if labelContent.contains(where: { l.contains($0) }) { named = true }
+                    continue
                 }
+                // Past the label closure, a line at the owner's depth that
+                // doesn't continue this control's modifier chain is a sibling
+                // view: its own `.accessibilityLabel` names itself, not this
+                // control (#4077).
+                if lineIndent == ownerIndent, !continuesTheChain(trimmed) { break }
             }
             if !named {
                 let text = line.trimmingCharacters(in: .whitespaces)
