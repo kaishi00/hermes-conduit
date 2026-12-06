@@ -170,7 +170,7 @@ class RetryTests(unittest.TestCase):
 class MainTests(unittest.TestCase):
     """What the report posts, with a fake GitHub."""
 
-    def report(self, run, jobs, open_issues, fail_create=False, fail_close=()):
+    def report(self, run, jobs, open_issues, fail_create=False, fail_close=(), fail_comment=()):
         import json
         import os
         import tempfile
@@ -185,6 +185,8 @@ class MainTests(unittest.TestCase):
             if fail_create and path.endswith("/issues") and method == "POST":
                 open_issues.append(9)  # landed, but its answer was lost
                 raise mod.subprocess.CalledProcessError(1, ["gh"])
+            if method == "POST" and path.endswith("/comments") and int(path.split("/")[-2]) in fail_comment:
+                raise mod.subprocess.CalledProcessError(1, ["gh"])
             if method == "PATCH" and int(path.rsplit("/", 1)[1]) in fail_close:
                 raise mod.subprocess.CalledProcessError(1, ["gh"])
             return {"number": 9}
@@ -197,7 +199,7 @@ class MainTests(unittest.TestCase):
             with mock.patch.object(mod, "gh", fake_gh), mock.patch.object(mod, "last_passing_sha", lambda *a: ""), \
                     mock.patch.object(mod.time, "sleep"), mock.patch("builtins.print"), \
                     mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
-                if fail_close:
+                if fail_close or fail_comment:
                     with self.assertRaises(RuntimeError):
                         mod.main(["--run-json", rj, "--jobs-json", jj])
                 else:
@@ -213,6 +215,12 @@ class MainTests(unittest.TestCase):
         posted = self.report(ci_run(conclusion="success"), SMOKE_PASSED, [3, 5], fail_close=(3,))
         closed = [path for method, path, _ in posted if method == "PATCH"]
         self.assertEqual(["repos/o/r/issues/3", "repos/o/r/issues/5"], closed)
+
+    def test_a_comment_that_fails_still_closes_the_issue_and_fails_the_step(self):
+        """The PATCH still goes; the step fails after, so the lost comment is seen."""
+        posted = self.report(ci_run(conclusion="success"), SMOKE_PASSED, [3], fail_comment=(3,))
+        closed = [path for method, path, _ in posted if method == "PATCH"]
+        self.assertEqual(["repos/o/r/issues/3"], closed)
 
     def test_a_create_whose_answer_was_lost_is_not_posted_again(self):
         posted = self.report(ci_run(), SMOKE_FAILED, [], fail_create=True)
