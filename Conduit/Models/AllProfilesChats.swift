@@ -207,7 +207,15 @@ enum AllProfilesChats {
         isOpen(node.session) || node.children.contains { holdsOpen($0, isOpen: isOpen) }
     }
 
-    private static func identity(_ session: SessionSummary, fallback: String) -> String {
+    /// The identity a row is one chat under: its profile, compared without
+    /// case, and its id. Every list that keeps one row per chat reads this,
+    /// so two rows tagged "Default" and "default" are never two rows
+    /// (issue 4081).
+    static func rowIdentity(_ session: SessionSummary, fallback: String) -> String {
         (session.profile?.lowercased() ?? fallback.lowercased()) + "\u{1F}" + session.id
+    }
+
+    private static func identity(_ session: SessionSummary, fallback: String) -> String {
+        rowIdentity(session, fallback: fallback)
     }
 }

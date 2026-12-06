@@ -199,6 +199,39 @@ extension SidebarLayoutTests {
         XCTAssertEqual(sourceRowIDs(.chat, pinned: ["brief"]), ["chat"])
     }
 
+    /// A run and a chat row that are the same session, and two rows whose
+    /// profile tags differ only in case, are one chat each: two rows with one
+    /// id draw as one row in the list (issue 4081).
+    func testAllListsOneRowPerChat() {
+        let run = sourceRowsSession("same", source: .cron)
+        let chat = sourceRowsSession("same", source: .chat)
+        let upper = SessionSummary(
+            id: "tagged",
+            alternateIds: [],
+            title: "tagged",
+            model: "Hermes",
+            updatedLabel: "now",
+            profile: "Default",
+            source: .chat,
+            isActive: false,
+            isArchived: false,
+            lineageRootId: nil
+        )
+        let lower = sourceRowsSession("tagged", source: .chat)
+
+        let rows = SidebarSourceRows.rows(
+            sessions: [chat, upper, lower],
+            cronSessions: [run],
+            source: nil,
+            category: \.source,
+            isPinned: { $0.id == "same" }
+        )
+        XCTAssertEqual(rows.map(\.id), ["same", "tagged"])
+        // The first row of a pair stays, as `uniqueSessions` keeps the first.
+        XCTAssertEqual(rows.first?.source, .cron)
+        XCTAssertEqual(SidebarSourceRows.oneRowPerChat([upper, lower, chat]).map(\.id), ["tagged", "same"])
+    }
+
     @MainActor
     func testCronFilterJoinsASavedOrderBeforeOther() {
         XCTAssertEqual(

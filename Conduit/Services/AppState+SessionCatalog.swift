@@ -821,7 +821,10 @@ extension AppState {
     func uniqueSessions(_ values: [SessionSummary]) -> [SessionSummary] {
         var seen = Set<String>()
         return values.filter { session in
-            seen.insert("\(session.profile ?? activeProfile):\(session.id)").inserted
+            // All's own identity, so a row tagged "Default" and one tagged
+            // "default" are one chat: two rows with one id draw as one row
+            // in the list (issue 4081).
+            seen.insert(AllProfilesChats.rowIdentity(session, fallback: activeProfile)).inserted
         }
     }
 

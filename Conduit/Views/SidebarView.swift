@@ -3113,7 +3113,10 @@ enum SidebarSourceRows {
         let runs = cronSessions.filter { !$0.isArchived }
         switch source {
         case nil:
-            return runs.filter(isPinned) + chats
+            // One row per chat: a run and a chat row can be the same session
+            // listed twice, and two rows with one id draw as one row
+            // (issue 4081).
+            return oneRowPerChat(runs.filter(isPinned) + chats)
         case .cron?:
             return runs
         case .voice?:
@@ -3122,6 +3125,15 @@ enum SidebarSourceRows {
             return chats.filter { category($0) == .voice || hasVoiceCalls($0) }
         case let source?:
             return chats.filter { category($0) == source }
+        }
+    }
+
+    /// The rows of a combined list, one per chat: the first row of each
+    /// (profile, id) stays, as `uniqueSessions` keeps the first of a pair.
+    static func oneRowPerChat(_ rows: [SessionSummary]) -> [SessionSummary] {
+        var seen = Set<String>()
+        return rows.filter { row in
+            seen.insert(AllProfilesChats.rowIdentity(row, fallback: "")).inserted
         }
     }
 
