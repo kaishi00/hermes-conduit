@@ -273,6 +273,39 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         )
     }
 
+    func testCommentMarkersInStringsDoNotStartAComment() {
+        // A `/*` inside a string is text: it can't swallow the rest of the
+        // file and hide the unlabeled button below it.
+        let source = """
+            let marker = "/*"
+            Button { clear() } label: {
+                Image(systemName: "xmark")
+            }
+        """
+        XCTAssertEqual(
+            Self.unnamedIconButtons(in: source, path: "A.swift").map(\.line),
+            [3]
+        )
+    }
+
+    func testAOneLineSiblingLabelDoesNotNameAnEarlierButton() {
+        // The one-line form issue #4077 names: the sibling's own label is
+        // chained on its line, at the owner's depth. It must still end the
+        // span before its label is read.
+        let source = """
+            VStack {
+                Button { clear() } label: {
+                    Image(systemName: "xmark")
+                }
+                Text("Status").accessibilityLabel("Status")
+            }
+        """
+        XCTAssertEqual(
+            Self.unnamedIconButtons(in: source, path: "A.swift").map(\.line),
+            [3]
+        )
+    }
+
     func testFlagsAnIconOnlyLiteralMenuWithoutALabel() {
         // The literal `Menu {` owner, not only a helper whose name ends in it.
         let source = """
@@ -328,38 +361,75 @@ final class AccessibilityLabelAuditTests: XCTestCase {
     /// still names its control. A comment is never view code, so it neither
     /// names one nor ends its span.
     ///
-    /// A `//` or `/*` inside a string literal is treated as a comment too; that
-    /// only shortens the line for the prefix and `contains` checks below, which
-    /// look at the code before any such text.
+    /// String literals are read whole, so a `//` or `/*` inside one is text, not
+    /// a comment: a `"https://…"` or a `"/*"` can't hide the rest of the file.
+    /// Interpolation's own quotes and raw strings (`#"…"#`) aren't modelled;
+    /// both are rare in view code, and neither appears in `Conduit/Views`.
     private static func strippingComments(from lines: [String]) -> [String] {
-        var depth = 0
+        var blockDepth = 0
+        var inMultilineString = false
         return lines.map { line in
-            var code = ""
-            var i = line.startIndex
-            while i < line.endIndex {
-                let next = line.index(after: i)
-                let pair = next < line.endIndex ? String(line[i...next]) : ""
-                if depth > 0 {
-                    if pair == "/*" {
-                        depth += 1
-                        i = line.index(after: next)
-                    } else if pair == "*/" {
-                        depth -= 1
-                        i = line.index(after: next)
+            let characters = Array(line)
+            var code: [Character] = []
+            var i = 0
+            while i < characters.count {
+                let quoteRun = i + 2 < characters.count
+                    && characters[i] == "\"" && characters[i + 1] == "\"" && characters[i + 2] == "\""
+                if blockDepth > 0 {
+                    if characters[i] == "*", i + 1 < characters.count, characters[i + 1] == "/" {
+                        blockDepth -= 1
+                        i += 2
+                    } else if characters[i] == "/", i + 1 < characters.count, characters[i + 1] == "*" {
+                        blockDepth += 1
+                        i += 2
                     } else {
-                        i = next
+                        i += 1
                     }
-                } else if pair == "//" {
-                    break
-                } else if pair == "/*" {
-                    depth += 1
-                    i = line.index(after: next)
-                } else {
-                    code.append(line[i])
-                    i = next
+                    continue
                 }
+                if inMultilineString {
+                    if quoteRun {
+                        code.append(contentsOf: "\"\"\"")
+                        inMultilineString = false
+                        i += 3
+                    } else {
+                        code.append(characters[i])
+                        i += 1
+                    }
+                    continue
+                }
+                if characters[i] == "/", i + 1 < characters.count, characters[i + 1] == "/" { break }
+                if characters[i] == "/", i + 1 < characters.count, characters[i + 1] == "*" {
+                    blockDepth += 1
+                    i += 2
+                    continue
+                }
+                if quoteRun {
+                    code.append(contentsOf: "\"\"\"")
+                    inMultilineString = true
+                    i += 3
+                    continue
+                }
+                if characters[i] == "\"" {
+                    code.append(characters[i])
+                    i += 1
+                    while i < characters.count {
+                        let character = characters[i]
+                        code.append(character)
+                        i += 1
+                        if character == "\\", i < characters.count {
+                            code.append(characters[i])
+                            i += 1
+                        } else if character == "\"" {
+                            break
+                        }
+                    }
+                    continue
+                }
+                code.append(characters[i])
+                i += 1
             }
-            return code
+            return String(code)
         }
     }
 
@@ -404,12 +474,21 @@ final class AccessibilityLabelAuditTests: XCTestCase {
                 guard !trimmed.isEmpty else { continue }
                 let lineIndent = indent(lines[current])
                 if lineIndent < ownerIndent { break }
-                // Another control's image ends the span; an image with no
-                // owner of its own (a large content viewer's icon) doesn't.
-                if !inLabelClosure, l.contains("Image(systemName:"), ownerLine(above: current, in: code) != nil {
-                    break
+                if !inLabelClosure {
+                    // Another control's image ends the span; an image with no
+                    // owner of its own (a large content viewer's icon) doesn't.
+                    if l.contains("Image(systemName:"), ownerLine(above: current, in: code) != nil {
+                        break
+                    }
+                    if lineIndent <= ownerIndent, trimmed.hasPrefix("Button") || trimmed.hasPrefix("Menu") {
+                        break
+                    }
+                    // A sibling view at the owner's depth that doesn't continue
+                    // this control's chain ends the span before its own label is
+                    // read, whether that label is on the next line or chained on
+                    // this one: it names itself, not the control above (#4077).
+                    if lineIndent == ownerIndent, !continuesTheChain(trimmed) { break }
                 }
-                if lineIndent <= ownerIndent, trimmed.hasPrefix("Button") || trimmed.hasPrefix("Menu") { break }
                 if naming.contains(where: { l.contains($0) }) { named = true; break }
                 if inLabelClosure {
                     if lineIndent <= ownerIndent, trimmed.hasPrefix("}") {
@@ -419,11 +498,6 @@ final class AccessibilityLabelAuditTests: XCTestCase {
                     if labelContent.contains(where: { l.contains($0) }) { named = true }
                     continue
                 }
-                // Past the label closure, a line at the owner's depth that
-                // doesn't continue this control's modifier chain is a sibling
-                // view: its own `.accessibilityLabel` names itself, not this
-                // control (#4077).
-                if lineIndent == ownerIndent, !continuesTheChain(trimmed) { break }
             }
             if !named {
                 let text = line.trimmingCharacters(in: .whitespaces)
