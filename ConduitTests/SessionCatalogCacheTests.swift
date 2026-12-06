@@ -335,6 +335,143 @@ final class SessionCatalogCacheTests: XCTestCase {
         )
     }
 
+    /// A host with more chats than the 25-page budget never confirms its
+    /// end. A walk that stopped at the budget is remembered, so the next
+    /// read takes only the newest page until the cache lifetime passes; a
+    /// pull still reads every page (issue 4081).
+    func testAWalkToThePageBudgetHoldsTheFullReadForItsLifetime() {
+        var cache = SessionCatalogCache()
+        let walkedAt = Date(timeIntervalSince1970: 100)
+
+        XCTAssertTrue(
+            cache.commit(
+                liveSessions: [session(id: "newest", title: "Newest")],
+                liveKey: "default:exclude",
+                cronSessions: [],
+                cronKey: "default:cron",
+                historyMarkers: [:],
+                budgetWalks: ["default:exclude": walkedAt],
+                at: cache.mutationGeneration
+            )
+        )
+        XCTAssertFalse(
+            cache.shouldLoadFullHistory(forKey: "default:exclude", forceRefresh: false, now: walkedAt.addingTimeInterval(5))
+        )
+        XCTAssertFalse(
+            cache.shouldLoadFullHistory(forKey: "default:exclude", forceRefresh: false, now: walkedAt.addingTimeInterval(10 * 60))
+        )
+        XCTAssertTrue(
+            cache.shouldLoadFullHistory(
+                forKey: "default:exclude",
+                forceRefresh: false,
+                now: walkedAt.addingTimeInterval(SessionCatalogCache.fullHistoryRefreshInterval + 1)
+            )
+        )
+        XCTAssertTrue(
+            cache.shouldLoadFullHistory(forKey: "default:exclude", forceRefresh: true, now: walkedAt.addingTimeInterval(5)),
+            "a pull still reads every page"
+        )
+        XCTAssertEqual(SessionCatalogCache.pageBudget(fullHistoryDue: false, deferringOlderPages: false), 1)
+    }
+
+    /// A walk to the budget still marks the key when every row it returned
+    /// was dropped, so an empty result isn't re-walked on every change
+    /// (issue 4081).
+    func testABudgetWalkIsRememberedEvenWithNoKeptRows() {
+        var cache = SessionCatalogCache()
+        let walkedAt = Date(timeIntervalSince1970: 100)
+        XCTAssertTrue(
+            cache.commit(
+                liveSessions: [],
+                liveKey: "default:exclude",
+                cronSessions: [],
+                cronKey: "default:cron",
+                historyMarkers: [:],
+                budgetWalks: ["default:exclude": walkedAt],
+                at: cache.mutationGeneration
+            )
+        )
+        XCTAssertEqual(cache.walkedToBudgetAt["default:exclude"], walkedAt)
+        XCTAssertFalse(
+            cache.shouldLoadFullHistory(forKey: "default:exclude", forceRefresh: false, now: walkedAt.addingTimeInterval(60))
+        )
+    }
+
+    /// A host that was once read whole keeps that old marker after it grows
+    /// past the page budget: the budget walk's clock is the later one, so
+    /// the deep read isn't due again on every change (issue 4081).
+    func testABudgetWalkAfterAWholeReadStartsTheWaitAgain() {
+        var cache = SessionCatalogCache()
+        let wholeReadAt = Date(timeIntervalSince1970: 100)
+        // The budget walk lands after the old whole-read marker has already
+        // aged past the lifetime: checking right after it is what catches
+        // the old code, which kept using the whole-read date.
+        let walkedAt = wholeReadAt.addingTimeInterval(SessionCatalogCache.fullHistoryRefreshInterval + 1)
+        XCTAssertTrue(
+            cache.commit(
+                liveSessions: [session(id: "stored", title: "Stored")],
+                liveKey: "default:exclude",
+                cronSessions: [],
+                cronKey: "default:cron",
+                historyMarkers: ["default:exclude": wholeReadAt],
+                at: cache.mutationGeneration
+            )
+        )
+        XCTAssertTrue(
+            cache.commit(
+                liveSessions: [session(id: "newest", title: "Newest")],
+                liveKey: "default:exclude",
+                cronSessions: [],
+                cronKey: "default:cron",
+                historyMarkers: [:],
+                budgetWalks: ["default:exclude": walkedAt],
+                at: cache.mutationGeneration
+            )
+        )
+        XCTAssertFalse(
+            cache.shouldLoadFullHistory(forKey: "default:exclude", forceRefresh: false, now: walkedAt.addingTimeInterval(1)),
+            "the later budget walk decides, not the stale whole-read date"
+        )
+        XCTAssertTrue(
+            cache.shouldLoadFullHistory(
+                forKey: "default:exclude",
+                forceRefresh: false,
+                now: walkedAt.addingTimeInterval(SessionCatalogCache.fullHistoryRefreshInterval + 1)
+            )
+        )
+    }
+
+    /// A whole read settles what a walk to the budget left open, as does
+    /// removing the key's cached rows (issue 4081).
+    func testAWholeReadClearsTheBudgetWalk() {
+        var cache = SessionCatalogCache()
+        let walkedAt = Date(timeIntervalSince1970: 100)
+        XCTAssertTrue(
+            cache.commit(
+                liveSessions: [session(id: "newest", title: "Newest")],
+                liveKey: "default:exclude",
+                cronSessions: [],
+                cronKey: "default:cron",
+                historyMarkers: [:],
+                budgetWalks: ["default:exclude": walkedAt],
+                at: cache.mutationGeneration
+            )
+        )
+        XCTAssertEqual(cache.walkedToBudgetAt["default:exclude"], walkedAt)
+
+        XCTAssertTrue(
+            cache.commit(
+                liveSessions: [session(id: "newest", title: "Newest")],
+                liveKey: "default:exclude",
+                cronSessions: [],
+                cronKey: "default:cron",
+                historyMarkers: ["default:exclude": walkedAt.addingTimeInterval(1)],
+                at: cache.mutationGeneration
+            )
+        )
+        XCTAssertTrue(cache.walkedToBudgetAt.isEmpty)
+    }
+
     func testChatSyncReadsOnlyTheNewestPageWhenAFullReadIsDue() {
         XCTAssertEqual(
             SessionCatalogCache.pageBudget(fullHistoryDue: true, deferringOlderPages: true),
