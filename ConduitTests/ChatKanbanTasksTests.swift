@@ -49,15 +49,35 @@ final class ChatKanbanTasksTests: XCTestCase {
         XCTAssertEqual(ChatKanbanTasks.shown([done, finished], seenOpen: [running.id]), [finished])
     }
 
-    func testTheLineCountsWhatsInProgressAndWhatsBlocked() {
+    func testTheLineCountsWhatsRunningAndWhatsBlocked() {
         let running = ChatKanbanTask(taskID: "a", title: "a", status: "running")
         let queued = ChatKanbanTask(taskID: "b", title: "b", status: "todo")
         let blocked = ChatKanbanTask(taskID: "c", title: "c", status: "blocked")
         let done = ChatKanbanTask(taskID: "d", title: "d", status: "done")
-        XCTAssertEqual(ChatKanbanTasks.label([running, queued]), "2 Kanban tasks in progress")
-        XCTAssertEqual(ChatKanbanTasks.label([running, blocked]), "1 Kanban task in progress · 1 blocked")
+        XCTAssertEqual(ChatKanbanTasks.label([running, queued]), "Kanban · 1 of 2 running")
+        XCTAssertEqual(ChatKanbanTasks.label([running, blocked]), "Kanban · 1 of 2 running · 1 blocked")
         XCTAssertEqual(ChatKanbanTasks.label([blocked, done]), "1 Kanban task blocked")
         XCTAssertEqual(ChatKanbanTasks.label([done]), "Kanban tasks finished")
+    }
+
+    func testBackgroundWorkShowsRunningOutOfVisibleKanbanCardsUntilTheyFinish() {
+        let tasks = ["running", "running", "ready", "todo", "scheduled",
+                     "triage", "review", "done", "done", "done"].enumerated().map { index, status in
+            ChatKanbanTask(taskID: "\(index)", title: "Card \(index)", status: status)
+        }
+        let running = ChatBackgroundWorkLine(tasks: tasks, runningProcessCount: 0)
+        XCTAssertEqual(running.details, ["Kanban · 2 of 10 running"])
+        XCTAssertTrue(running.working)
+
+        let waiting = ChatBackgroundWorkLine(tasks: [tasks[2]], runningProcessCount: 0)
+        XCTAssertEqual(waiting.details, ["Kanban · 0 of 1 running"])
+        XCTAssertFalse(waiting.settled)
+
+        let done = tasks.map { ChatKanbanTask(taskID: $0.taskID, title: $0.title, status: "done") }
+        let finished = ChatBackgroundWorkLine(tasks: done, runningProcessCount: 0)
+        XCTAssertTrue(finished.settled)
+        XCTAssertFalse(finished.working)
+        XCTAssertEqual(finished.headline, "Background work finished")
     }
 
     /// One line says the chat still works in the background, counting each
@@ -70,7 +90,7 @@ final class ChatKanbanTasksTests: XCTestCase {
 
         let both = ChatBackgroundWorkLine(tasks: [running, done], runningProcessCount: 1)
         XCTAssertEqual(both.headline, "Working in the background")
-        XCTAssertEqual(both.details, ["1 Kanban task in progress", "1 background process"])
+        XCTAssertEqual(both.details, ["Kanban · 1 of 2 running", "1 background process"])
         XCTAssertTrue(both.working)
         XCTAssertFalse(both.settled)
 

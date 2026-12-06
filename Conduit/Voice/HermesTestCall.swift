@@ -24,7 +24,8 @@ struct HermesTestCallResult: Equatable {
         case notRung = "not_rung"
         /// The device turned off this kind of notification.
         case muted
-        /// Neither the ring nor the notification reached Apple (`reason`).
+        /// Neither the ring nor the notification reached Apple (`reason`;
+        /// `ringRefused` too when the ring itself was refused).
         case appleRefused = "apple_refused"
         /// The relay knows none of the profile's devices.
         case refused
@@ -43,7 +44,8 @@ struct HermesTestCallResult: Equatable {
     var deviceName: String?
     /// The first 8 characters of its relay installation id.
     var deviceInstallation: String?
-    /// Why it didn't ring: `no_ring_token`, or Apple's reason.
+    /// Why it didn't ring (with `notRung` or `appleRefused`): `no_ring_token`,
+    /// `no_call`, `apns_unreachable`, or Apple's reason.
     var ringRefused: String?
     /// Apple's reason for refusing it outright.
     var reason: String?
@@ -131,6 +133,17 @@ enum HermesTestCallFailure: Error, Equatable {
     case unreachable
     /// The host answered in a way this build can't read.
     case notUnderstood
+
+    /// A failed test-call request, told apart: an answer this build can't
+    /// read (a newer plugin's outcome, or a body that isn't JSON, which
+    /// JSONSerialization throws as Cocoa error 3840) went out; only a
+    /// failed request is the connection's fault.
+    init(_ error: Error) {
+        let ns = error as NSError
+        let unreadable = error as? HermesCallsError == .malformed || error is DecodingError
+            || (ns.domain == NSCocoaErrorDomain && ns.code == 3840)
+        self = unreadable ? .notUnderstood : .unreachable
+    }
 
     var message: String {
         switch self {

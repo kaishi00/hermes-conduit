@@ -142,7 +142,7 @@ extension AppState {
             hermesCallsStateLogger.notice("Test call not asked for: \(LogRedaction.message(error), privacy: .public)")
             // An answer this build can't read (a newer plugin's outcome) went
             // out; only a failed request is the connection's fault.
-            return .failure(error as? HermesCallsError == .malformed ? .notUnderstood : .unreachable)
+            return .failure(HermesTestCallFailure(error))
         }
     }
 

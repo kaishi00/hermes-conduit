@@ -93,6 +93,13 @@ final class HermesTestCallTests: XCTestCase {
         XCTAssertFalse(HermesTestCall.isTest(nil))
     }
 
+    func testAFailedRingIsToldFromAnUnreadableAnswer() {
+        XCTAssertEqual(HermesTestCallFailure(HermesCallsError.malformed), .notUnderstood)
+        XCTAssertEqual(HermesTestCallFailure(NSError(domain: NSCocoaErrorDomain, code: 3840)), .notUnderstood, "a body that isn't JSON")
+        XCTAssertEqual(HermesTestCallFailure(URLError(.notConnectedToInternet)), .unreachable)
+        XCTAssertEqual(HermesTestCallFailure(NSError(domain: NSCocoaErrorDomain, code: 4)), .unreachable)
+    }
+
     func testAnAnswerThisBuildCantReadIsNotBlamedOnTheConnection() {
         XCTAssertNotEqual(HermesTestCallFailure.notUnderstood.message, HermesTestCallFailure.unreachable.message)
         XCTAssertEqual(HermesTestCallFailure.notUnderstood.message,
