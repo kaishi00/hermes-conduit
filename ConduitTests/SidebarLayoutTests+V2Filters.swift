@@ -853,7 +853,7 @@ extension SidebarLayoutTests {
             loadSavedConnection: false,
             dashboardRegistry: SavedDashboardRegistry(activeDashboardID: id, dashboards: [home]),
             clearSessionPresentationCache: {},
-            reconnectScheduler: { _, _ in },
+            reconnectScheduler: { _, _ in {} },
             sessionPresentationCache: SessionPresentationCache(defaults: defaults))
         XCTAssertEqual(appState.chatReadState.ledger, legacy,
                        "the dashboard's launch seeds from it")
@@ -936,7 +936,7 @@ extension SidebarLayoutTests {
             dashboardRegistry: SavedDashboardRegistry(
                 activeDashboardID: homeID, dashboards: [home, away]),
             clearSessionPresentationCache: {},
-            reconnectScheduler: { _, _ in },
+            reconnectScheduler: { _, _ in {} },
             sessionPresentationCache: SessionPresentationCache(defaults: defaults))
         XCTAssertEqual(appState.chatReadStateDashboardID, homeID)
 
