@@ -580,7 +580,9 @@ final class WidgetSnapshotTests: XCTestCase {
             )],
             readAt: now
         )
-        XCTAssertEqual(UsageWidgetFeed.timelineDates(at: now, snapshot: reading, refresh: 30 * 60), [now, soon])
+        let plan = UsageWidgetFeed.timeline(at: now, snapshot: reading, refresh: 30 * 60)
+        XCTAssertEqual(plan.dates, [now, soon])
+        XCTAssertEqual(plan.nextRead, soon.addingTimeInterval(60))
 
         // One account still limited, another rolled over: the row stays
         // limited until the one still ahead, and its window was borrowed.

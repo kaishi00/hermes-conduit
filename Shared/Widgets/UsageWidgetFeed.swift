@@ -248,13 +248,6 @@ enum UsageWidgetFeed {
         return Timeline(dates: [now] + upcoming.sorted(), nextRead: next)
     }
 
-    /// Dates for one timeline: now, then each reset that falls before the
-    /// next read. The view filters by the entry's date, so a kept snapshot
-    /// drops a window at its reset without asking Hermes again.
-    static func timelineDates(at now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval) -> [Date] {
-        timeline(at: now, snapshot: snapshot, refresh: refresh).dates
-    }
-
     /// Hermes' plan limits for the profile in use, read with the pass
     /// Conduit keeps for the widget and kept as the last good read; that
     /// read when the host can't be reached, and nothing when Conduit hasn't
