@@ -173,7 +173,7 @@ final class GatewayMediaDataURLResolver {
                                                        timeoutMilliseconds: max(45_000, body.count / 64))
         })
         let endpoint = DashboardPath.withExplicitProfile("/api/fs/read-data-url?path=\(encoded)", profile: profile)
-        return WorkspaceDocumentEditing(path: path, root: root, client: client, resolvePath: {
+        return WorkspaceDocumentEditing(path: path, root: root, client: client, resolvePath: { [profile] in
             guard isCurrent() else { throw DashboardTicketBridgeError.notReady }
             let resolvedPath = try await AppState.resolvedWorkspaceFilePath(path, profile: profile, bridge: bridge,
                                                                          explicitProfile: true)
