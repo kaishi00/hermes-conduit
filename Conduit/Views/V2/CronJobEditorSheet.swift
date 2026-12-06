@@ -604,6 +604,9 @@ private struct CronSkillsPicker: View {
     /// The job's skills as the picker opened: a row stays to switch back on
     /// after it's turned off, even when the list doesn't have it.
     @State private var attached: [String]?
+    /// The last read of the installed skills failed.
+    @State private var failed = false
+    @State private var loadInFlight = false
     @State private var query = ""
 
     private var choices: [String] {
@@ -639,8 +642,9 @@ private struct CronSkillsPicker: View {
                     }
                 }
                 // The list didn't load: the job's own skills still show, and
-                // the installed ones are asked for again.
-                if installed == nil {
+                // the installed ones are asked for again. While a read is in
+                // flight, there is nothing to ask again for yet.
+                if failed {
                     Button(AppLocalization.string("Try Again")) { Task { await load() } }
                 }
                 ForEach(shown, id: \.self) { name in
@@ -663,11 +667,16 @@ private struct CronSkillsPicker: View {
     /// The profile's skills; a read that fails is asked again by Try Again
     /// or by reopening the picker.
     private func load() async {
-        guard !read else { return }
+        // Try Again tapped twice runs one read.
+        guard !read, !loadInFlight else { return }
+        loadInFlight = true
+        failed = false
+        defer { loadInFlight = false }
         let answer = await appState.loadBotSkillDetails(profile: profile)
         guard !Task.isCancelled else { return }
         if let answer { installed = answer }
         read = answer != nil
+        failed = answer == nil
     }
 
     private func binding(_ name: String) -> Binding<Bool> {
