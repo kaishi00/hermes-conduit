@@ -3328,10 +3328,12 @@ final class HermesClient: ObservableObject {
         // `workspace` mutation of the session's folder.
         if !speaksSessionAuthority {
             do {
-                result = try await rpc("session.workspace.move", params: [
-                    "session_key": sessionKey,
-                    "cwd": cwd
-                ])
+                // A Bot Chat opened under another profile moves in that one,
+                // as the authority's mutation does (`scopeParams` goes by
+                // `session_id`, which this verb doesn't send).
+                var params: [String: Any] = ["session_key": sessionKey, "cwd": cwd]
+                if let owner = sessionProfiles[sessionKey] { params["profile"] = owner }
+                result = try await rpc("session.workspace.move", params: params)
             } catch let error as RpcError where speaksSessionAuthority && error.refusesShape {}
         }
         if result == nil {

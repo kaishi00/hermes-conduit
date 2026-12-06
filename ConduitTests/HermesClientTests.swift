@@ -451,6 +451,7 @@ final class HermesClientTests: XCTestCase {
 
         let sent = Gate()
         socket.onSend = { sent.signal() }
+        client.noteSessionProfile("atlas", for: ["stored-1"])
         let moveTask = Task<String, Error> {
             try await client.moveSessionWorkspace("stored-1", cwd: "/work/skunkworks")
         }
@@ -463,6 +464,7 @@ final class HermesClientTests: XCTestCase {
         let params = try XCTUnwrap(request["params"] as? [String: Any])
         XCTAssertEqual(params["session_key"] as? String, "stored-1")
         XCTAssertEqual(params["cwd"] as? String, "/work/skunkworks")
+        XCTAssertEqual(params["profile"] as? String, "atlas", "a Bot Chat opened under another profile moves in that one")
 
         let id = try XCTUnwrap(request["id"] as? Int)
         let response: [String: Any] = [

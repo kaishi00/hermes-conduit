@@ -396,9 +396,27 @@ extension AppState {
             // `session_key` is the DURABLE stored key: a live catalog row's
             // `id` is its runtime session id, which the gateway's state.db
             // lookup would not find.
-            try await client.moveSessionWorkspace(session.storedSessionId ?? session.id, cwd: path)
+            let sessionKey = session.storedSessionId ?? session.id
+            // Read before the move suspends: the move goes to this profile.
+            let filingScope = filingProfile(for: sessionKey, client: client)
+            try await client.moveSessionWorkspace(sessionKey, cwd: path)
             guard profile == activeProfile, self.client === client else { return false }
+            // A chat Hermes filed in another project by id stays there
+            // whatever its folder, until the filing is cleared.
+            if let bridge = dashboardTicketBridge {
+                do {
+                    try await releaseProjectFiling(sessionKey, profile: filingScope, bridge: bridge)
+                } catch {
+                    guard profile == activeProfile, self.client === client else { return false }
+                    await loadProjects(using: client, profile: profile)
+                    showSessionMutationNotice(AppLocalization.string("Could not move this conversation to \(project.title): \(UserFacingError.message(for: error))"))
+                    return false
+                }
+                guard profile == activeProfile, self.client === client else { return false }
+            }
             await loadProjects(using: client, profile: profile)
+            // The row stays where it is in Chats, so the move says it landed.
+            showNotice(AppLocalization.string("Moved to \(project.title).", table: .chat), systemImage: "folder")
             return true
         } catch {
             guard profile == activeProfile, self.client === client else { return false }
@@ -419,6 +437,14 @@ extension AppState {
     var canMoveOpenChatFolder: Bool {
         guard let open = activeSessionId, !open.isEmpty else { return false }
         return supportsSessionWorkspaceMove && sessionMutationID == nil
+    }
+
+    /// The profile a chat's folder move goes to, and so where its project
+    /// filing is cleared: a Bot Chat opened under another profile is moved
+    /// in that one (`moveSessionWorkspace` names it for the stored key, as
+    /// `scopeParams` does), any other chat in the profile on screen.
+    func filingProfile(for sessionKey: String, client: HermesClient) -> String {
+        client.sessionProfile(for: sessionKey) ?? activeProfile
     }
 
     /// Makes `folder` the open chat's working folder, as Hermes Desktop's
@@ -450,6 +476,8 @@ extension AppState {
             }
         let sessionKey = row.map { $0.storedSessionId ?? $0.id } ?? open
         let profile = activeProfile
+        // Read before the move suspends: the move goes to this profile.
+        let filingScope = filingProfile(for: sessionKey, client: client)
         sessionMutationID = open
         defer { sessionMutationID = nil }
         do {
@@ -466,6 +494,21 @@ extension AppState {
                 var updated = runtime
                 updated.cwd = moved
                 setRuntime(updated)
+            }
+            // The chat's project follows the folder, as Move to Project's
+            // does: an explicit filing Hermes keeps by id is cleared, on the
+            // chat's own dashboard (a far chat runs in its runtime's scope).
+            if let bridge = dashboardTicketBridge {
+                do {
+                    try await releaseProjectFiling(
+                        sessionKey, profile: filingScope, bridge: bridge
+                    )
+                } catch {
+                    guard profile == activeProfile, self.client === client else { return .superseded }
+                    if reloadsProjects, supportsProjects { await loadProjects(using: client, profile: profile) }
+                    return .failed(UserFacingError.message(for: error))
+                }
+                guard profile == activeProfile, self.client === client else { return .superseded }
             }
             if reloadsProjects, supportsProjects {
                 await loadProjects(using: client, profile: profile)
