@@ -54,6 +54,9 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         XCTAssertTrue(WorkspacePathLinks.isPathShaped(".env", needsFolder: false))
         XCTAssertFalse(WorkspaceDocumentPolicy.isEnvironmentFile("/project/env.swift"))
         XCTAssertFalse(WorkspaceDocumentPolicy.isConfiguration("/project/notes.md"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isConfiguration("/project/notes.txt", resolvedPath: "/project/config.toml"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isConfiguration("/project/config.toml", resolvedPath: "/project/notes.txt"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.isConfiguration("/project/notes.txt", resolvedPath: "/project/notes.md"))
     }
 
     func testRoomUploadsAndEnvironmentFilesAreIneligibleForWorkspaceEditing() {
@@ -77,6 +80,8 @@ final class MarkdownDocumentSheetTests: XCTestCase {
                                                                readAt: readAt, savedAt: nil), readAt)
         XCTAssertNil(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/notes.md",
                                                               readAt: readAt, savedAt: nil))
+        XCTAssertEqual(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/notes.txt", resolvedPath: "/project/settings.toml",
+                                                               readAt: readAt, savedAt: nil), readAt)
         XCTAssertEqual(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/settings.toml",
                                                                readAt: readAt, savedAt: savedAt), savedAt)
     }

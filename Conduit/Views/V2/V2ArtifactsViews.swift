@@ -1030,7 +1030,6 @@ private struct ArtifactsList: View {
         let isMarkdown = MarkdownArtifact.isMarkdown(path)
         let mayBeText = (item.kind == .document || item.kind == .file)
             && WorkspaceFileKind(name: AppState.workspaceName(path)) == .text
-            && ((item.size ?? 0) <= Int64(DataURLLimits.maxDecodedBytes) || WorkspaceDocumentPolicy.isConfiguration(path))
         if isMarkdown || mayBeText {
             openText(item, path: path, formatted: isMarkdown)
             return
@@ -1088,6 +1087,9 @@ private struct ArtifactsList: View {
             }
             let trusted = item.source != .attached
             let editor = item.exists && trusted ? resolver.documentEditor(for: path) : nil
+            let resolvedPath = await resolver.resolvedDocumentPath(for: path)
+            let isConfiguration = WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath)
+            guard !Task.isCancelled, stillOwns(key) else { return }
             let read = { (path: String) in
                 if let editor { return await editor.dataURL() }
                 return await resolver.dataURL(for: path)
@@ -1097,16 +1099,16 @@ private struct ArtifactsList: View {
                 text = await MarkdownArtifact.load(path: path, knownSize: item.size,
                                                    allowEmpty: editor != nil, dataURL: read)
             } else if (item.size ?? 0) <= Int64(DataURLLimits.maxDecodedBytes),
-                      editor != nil || WorkspaceDocumentPolicy.isConfiguration(path) {
+                      editor != nil || isConfiguration {
                 text = await MarkdownArtifact.loadPlainText(path: path, dataURL: read)
             } else {
                 text = nil
             }
             guard !Task.isCancelled, stillOwns(key) else { return }
             guard let text else {
-                if WorkspaceDocumentPolicy.isConfiguration(path) {
+                if isConfiguration {
                     markdown = MarkdownDocument(name: item.name, path: path, text: "",
-                                                gatewayMediaDataURL: nil, gatewayMediaFiles: nil,
+                                                gatewayMediaDataURL: nil, gatewayMediaFiles: nil, resolvedPath: resolvedPath,
                                                 revealFallback: {
                         await presentAsFile(item, path: path, resolver: resolver, key: key, showFailure: false)
                     })
@@ -1119,7 +1121,7 @@ private struct ArtifactsList: View {
             markdown = MarkdownDocument(name: item.name, path: path, text: text,
                                         gatewayMediaDataURL: trusted && formatted ? { await resolver.dataURL(for: $0) } : nil,
                                         gatewayMediaFiles: trusted && formatted ? resolver : nil,
-                                        editor: editor)
+                                        editor: editor, resolvedPath: resolvedPath)
         }
     }
 

@@ -83,6 +83,7 @@ struct MarkdownDocument: Identifiable {
     let gatewayMediaFiles: GatewayMediaDataURLResolver?
     var editor: WorkspaceDocumentEditing?
     var line: Int?
+    var resolvedPath: String?
     var revealFallback: (() async -> Bool)?
 }
 
@@ -98,6 +99,7 @@ struct MarkdownDocumentSheet: View {
     let name: String
     let path: String
     @State private var text: String
+    @State private var resolvedPath: String?
     /// Where the file's own `MEDIA:` pictures and file cards load from.
     let gatewayMediaDataURL: ((String) async -> String?)?
     /// Downloads a large file card's file; nil keeps cards on data URLs.
@@ -118,7 +120,7 @@ struct MarkdownDocumentSheet: View {
 
     private var formatted: Bool { MarkdownArtifact.isMarkdown(path) }
     private var isEnvironmentFile: Bool { WorkspaceDocumentPolicy.isEnvironmentFile(path) }
-    private var isConfiguration: Bool { WorkspaceDocumentPolicy.isConfiguration(path) }
+    private var isConfiguration: Bool { WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath) }
     private var isHidden: Bool { isConfiguration && !revealsConfiguration }
     private var shareText: String? { isEnvironmentFile || isHidden || draft != nil || revealFallback != nil ? nil : text }
 
@@ -138,6 +140,7 @@ struct MarkdownDocumentSheet: View {
         name = document.name
         path = document.path
         _text = State(initialValue: document.text)
+        _resolvedPath = State(initialValue: document.resolvedPath)
         gatewayMediaDataURL = document.gatewayMediaDataURL
         gatewayMediaFiles = document.gatewayMediaFiles
         editor = document.editor
@@ -358,6 +361,8 @@ struct MarkdownDocumentSheet: View {
                     return
                 }
                 // The preview may be older than the live file being edited.
+                if resolvedPath != fresh.resolvedPath { revealsConfiguration = false }
+                resolvedPath = fresh.resolvedPath
                 text = fresh.original
                 draft = fresh
             } catch {

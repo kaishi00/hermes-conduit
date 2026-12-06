@@ -142,6 +142,18 @@ final class GatewayMediaDataURLResolver {
         return bridge(in: appState)
     }
 
+    /// Describe a text preview on the same host and profile as its bytes.
+    func resolvedDocumentPath(for path: String) async -> String? {
+        guard source == .hermes, let appState = currentAppState, let bridge = bridge(in: appState),
+              bridge.dashboardID == dashboardID else { return nil }
+        let visit = appState.dashboardSwitchGeneration
+        let resolved = try? await AppState.resolvedWorkspaceFilePath(path, profile: profile, bridge: bridge,
+                                                                     explicitProfile: true)
+        guard !Task.isCancelled, visit == appState.dashboardSwitchGeneration, self.bridge(in: appState) === bridge
+        else { return nil }
+        return resolved
+    }
+
     /// Grants an edit only for an original path on a workspace-capable host.
     /// Every request rechecks the captured bridge, including a large save
     /// that yields while its body is encoded.

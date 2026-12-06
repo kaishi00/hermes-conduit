@@ -30,16 +30,19 @@ enum WorkspaceDocumentPolicy {
         return name == ".env" || name.hasPrefix(".env.") || name == ".envrc"
     }
 
-    static func isConfiguration(_ path: String) -> Bool {
-        let name = AppState.workspaceName(path).lowercased()
-        let ext = (name as NSString).pathExtension
-        return isEnvironmentFile(path) || ["config", "conf", "cfg", "ini", "json", "jsonc", "properties", "toml", "yaml", "yml"].contains(ext)
+    static func isConfiguration(_ path: String, resolvedPath: String? = nil) -> Bool {
+        func isConfigName(_ path: String) -> Bool {
+            let name = AppState.workspaceName(path).lowercased()
+            let ext = (name as NSString).pathExtension
+            return isEnvironmentFile(path) || ["config", "conf", "cfg", "ini", "json", "jsonc", "properties", "toml", "yaml", "yml"].contains(ext)
+        }
+        return isConfigName(path) || resolvedPath.map(isConfigName) == true
     }
 
     /// Keep the old config version if the host acknowledges a save without
     /// a date. A later save can then detect a conflict and offer replacement.
-    static func versionAfterSave(path: String, readAt: Date?, savedAt: Date?) -> Date? {
-        savedAt ?? (isConfiguration(path) ? readAt : nil)
+    static func versionAfterSave(path: String, resolvedPath: String? = nil, readAt: Date?, savedAt: Date?) -> Date? {
+        savedAt ?? (isConfiguration(path, resolvedPath: resolvedPath) ? readAt : nil)
     }
 
     static func editVersion(path: String, root: String, listing: WorkspaceListing) -> Date? {

@@ -3246,16 +3246,22 @@ private struct GatewayMediaFileCard: View {
                                         gatewayMediaDataURL: nil, gatewayMediaFiles: nil)
             return .presented
         }
-        if kind == .document, let document = await textDocument() {
+        let fileKind = WorkspaceFileKind(name: AppState.workspaceName(path))
+        let resolvedPath = if kind == .document, fileKind == .text || fileKind == .markdown {
+            await gatewayMediaFiles?.resolvedDocumentPath(for: path)
+        } else {
+            nil as String?
+        }
+        if kind == .document, let document = await textDocument(resolvedPath: resolvedPath) {
             guard !Task.isCancelled else { return .failed }
             markdown = document
             return .presented
         }
         guard !Task.isCancelled else { return .failed }
         if kind == .document, gatewayMediaFiles?.source == .hermes,
-           WorkspaceDocumentPolicy.isConfiguration(path) {
+           WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath) {
             markdown = MarkdownDocument(name: displayName, path: path, text: "",
-                                        gatewayMediaDataURL: nil, gatewayMediaFiles: nil,
+                                        gatewayMediaDataURL: nil, gatewayMediaFiles: nil, resolvedPath: resolvedPath,
                                         revealFallback: { await fetchAndPresentAsFile() == .presented })
             return .presented
         }
@@ -3283,7 +3289,7 @@ private struct GatewayMediaFileCard: View {
     }
 
     /// The file's text for the document sheet, or nil for the usual viewer.
-    private func textDocument() async -> MarkdownDocument? {
+    private func textDocument(resolvedPath: String?) async -> MarkdownDocument? {
         let files = gatewayMediaFiles
         var read = gatewayMediaDataURL
         if read == nil, let files {
@@ -3300,7 +3306,7 @@ private struct GatewayMediaFileCard: View {
         let text: String?
         if formatted {
             text = await MarkdownArtifact.load(path: path, allowEmpty: editor != nil, dataURL: readOriginal)
-        } else if plain && files?.source == .hermes && (editor != nil || WorkspaceDocumentPolicy.isConfiguration(path)) {
+        } else if plain && files?.source == .hermes && (editor != nil || WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath)) {
             text = await MarkdownArtifact.loadPlainText(path: path, dataURL: readOriginal)
         } else {
             return nil
@@ -3308,7 +3314,7 @@ private struct GatewayMediaFileCard: View {
         guard let text else { return nil }
         return MarkdownDocument(name: displayName, path: path, text: text,
                                 gatewayMediaDataURL: formatted ? read : nil,
-                                gatewayMediaFiles: formatted ? files : nil, editor: editor)
+                                gatewayMediaFiles: formatted ? files : nil, editor: editor, resolvedPath: resolvedPath)
     }
 }
 
