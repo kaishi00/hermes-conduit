@@ -2310,6 +2310,28 @@ extension AppStateMultiDashboardTests {
         XCTAssertTrue(appState.sessionStars.isStarred(vpsChat, profile: "helper"), "and its stars")
     }
 
+    /// Stage 4c (#4059 review): a kept chat on another combined dashboard
+    /// asks its guesses of that dashboard's bridge, under its own profile,
+    /// never the dashboard on screen's.
+    func testAFarKeptChatsGuessesGoToItsOwnDashboard() throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.releaseAll() }
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        appState.keptDashboardRuntimes[vps.id] = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge, connection: connection, keptAt: Date())
+        let far = BackgroundChat(sessionIDs: ["far-1"], durableSessionID: "far-1", title: "On the VPS", dashboardID: vps.id,
+                                 profile: "helper", isBotChat: false, rows: [], streamingText: "")
+
+        let kept = appState.predictiveTarget(profile: far.profile, keptChat: far)
+        XCTAssertTrue(kept.bridge === farHeld.bridge, "its own dashboard's bridge")
+        XCTAssertFalse(kept.bridge === held.bridge)
+        XCTAssertTrue(kept.path.contains("helper"), kept.path)
+        let onScreen = appState.predictiveTarget(profile: appState.activeProfile)
+        XCTAssertTrue(onScreen.bridge === held.bridge, "the chat on screen's stays the screen's")
+    }
+
     /// Issue 3147: another combined dashboard's chat deleted in place, on
     /// its own runtime, with a chat under the same id on the dashboard on
     /// screen. Only the far chat goes: the screen's keeps its row, its YOLO

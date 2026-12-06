@@ -208,13 +208,19 @@ extension AppState {
     /// Asks the plugin. It throws when it can't answer (no connection, an
     /// error, too slow): guesses then show nothing, and a follow-up check
     /// reads the error (checkPredictiveFollowUp).
+    /// Where a question goes: the dashboard on screen's bridge and path, or
+    /// a kept chat's own dashboard's (stage 4c), read before any await.
+    func predictiveTarget(profile: String, keptChat: BackgroundChat? = nil) -> (bridge: DashboardTicketBridge?, path: String) {
+        let read = { (bridge: self.dashboardTicketBridge,
+                      path: DashboardPath.withProfile(Predictive.path, profile: profile, parameter: self.notifierPlugin.dashboardProfileParameter)) }
+        return keptChat.map { readingKeptChatRuntime($0, read) } ?? read()
+    }
+
     /// `keptChat`: asked of that kept chat's own dashboard (stage 4c).
     func askPredictive(_ body: [String: Any], profile: String, wait: TimeInterval,
                        keptChat: BackgroundChat? = nil) async throws -> [String: Any] {
         if let predictiveSender { return try await predictiveSender(body) }
-        let read = { (bridge: self.dashboardTicketBridge,
-                      path: DashboardPath.withProfile(Predictive.path, profile: profile, parameter: self.notifierPlugin.dashboardProfileParameter)) }
-        let target = keptChat.map { readingKeptChatRuntime($0, read) } ?? read()
+        let target = predictiveTarget(profile: profile, keptChat: keptChat)
         guard let bridge = target.bridge else { throw DashboardTicketBridgeError.notReady }
         let path = target.path
         return try await bridge.requestJSON(
