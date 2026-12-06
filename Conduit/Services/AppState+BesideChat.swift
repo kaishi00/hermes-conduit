@@ -137,7 +137,7 @@ extension AppState {
         if let own = rows[sinceReply...].indices.first(where: { index in
             rows[index].role == .user
                 && (rowId == nil || rows[index].rowId == nil)
-                && OpenChatSync.wordsOnly(MessageNormalizer.visibleUserText(rows[index].content)) == words
+                && OpenChatSync.wordsOnly(BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(rows[index].content))) == words
         }) {
             if rows[own].rowId == nil, let rowId {
                 chat.state.messages[own].rowId = rowId
