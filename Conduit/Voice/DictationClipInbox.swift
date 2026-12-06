@@ -186,9 +186,12 @@ extension AppState {
         makeVoiceGateway()?.identity
     }
 
-    /// Recordings whose words a Retry got and a composer hasn't taken yet.
+    /// Recordings whose words a Retry got and a composer hasn't taken yet:
+    /// the chat on screen's, and a kept chat's (its pane's composer may be
+    /// out of sight), so no composer offers the same recording again.
     var dictationClipsOnTheirWay: Set<UUID> {
         Set(composerRestoreRequests.compactMap(\.dictationClipID))
+            .union(backgroundChats.lazy.flatMap { $0.state.composerRestoreRequests.compactMap(\.dictationClipID) })
     }
 
     /// A Retry's words, for the draft on screen when it was tapped: into

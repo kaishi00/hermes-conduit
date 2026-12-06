@@ -47,6 +47,8 @@ struct ComposerBar: View {
     /// (`ComposerPasteTextView.bodyFont`).
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
+    /// A chat window's voice button opens the main window when it's closed.
+    @Environment(\.openWindow) private var openWindow
     @State private var text = ""
     @State private var composerTextHeight = ComposerPasteTextView.minimumHeight
     @State private var attachments: [Attachment] = []
@@ -838,7 +840,7 @@ struct ComposerBar: View {
             UndeliveredDictationNotice(
                 inbox: dictationClips,
                 identity: dictationClipIdentity,
-                delivering: appState.dictationClipsOnTheirWay,
+                delivering: chat.dictationClipsOnTheirWay,
                 onRetry: retryDictationClip
             )
 
@@ -914,7 +916,7 @@ struct ComposerBar: View {
                     // Resting, the plain mic stays in reach: dictating needs no
                     // tap on the field first. Starting it expands the composer,
                     // whose controls row has the same button.
-                    if rests && showsRestingDictateButton && writesToChatOnScreen {
+                    if rests && showsRestingDictateButton {
                         // Spaced like the controls row, so its widened hit
                         // shape stays clear of the field and Stop.
                         dictateButton
@@ -1101,7 +1103,7 @@ struct ComposerBar: View {
                     }
                 },
                 dictateButton: {
-                    if writesToChatOnScreen, !dictationHoldsSendSlot { dictateButton }
+                    if !dictationHoldsSendSlot { dictateButton }
                 },
                 actionButton: {
                     if dictationHoldsSendSlot {
@@ -1142,7 +1144,7 @@ struct ComposerBar: View {
         let hasNotice = showsStateNotice || chat.composerNotice != nil || chat.isCompressingActiveSession
             || updates.inputs.isCheckingSend
             || shownTakeover != nil || composerErrorMessage != nil
-            || !dictationClips.offered(for: dictationClipIdentity, delivering: appState.dictationClipsOnTheirWay).isEmpty
+            || !dictationClips.offered(for: dictationClipIdentity, delivering: chat.dictationClipsOnTheirWay).isEmpty
         let pickerUp = showAttachmentMenu || showDocumentPicker || showCamera
         let sheetUp = appState.showModelPicker || appState.showContextSheet || appState.showAgentsSheet
         return hasDraft || isDictating || turnControl || hasNotice || pickerUp || sheetUp || showsVoiceMessage
@@ -1317,7 +1319,7 @@ struct ComposerBar: View {
                     .accessibilityLabel(AppLocalization.string("Delegate agents, \(Int(appState.activeAgents)) active", table: .chat))
                 }
 
-                if writesToChatOnScreen, Self.controlsRowShowsDictate(
+                if Self.controlsRowShowsDictate(
                     holdsSendSlot: dictationHoldsSendSlot,
                     voiceButtonBeside: keepsVoiceButtonBeside,
                     showsRestingDictateButton: showsRestingDictateButton
@@ -1725,7 +1727,8 @@ struct ComposerBar: View {
     private var trailingSlot: some View {
         let control = Self.trailingControl(
             action: lookAction,
-            showsVoiceButton: writesToChatOnScreen && appState.showsComposerVoiceButton && !keepsVoiceButtonBeside,
+            // Beside the open one too: its button opens the chat, then calls.
+            showsVoiceButton: appState.showsComposerVoiceButton && !keepsVoiceButtonBeside,
             holdsDictation: dictationHoldsSendSlot
         )
         if #available(iOS 26.0, *) {
@@ -2293,7 +2296,9 @@ struct ComposerBar: View {
         }
         .accessibilityLabel(Text("Start voice conversation"))
         .accessibilityHint(appState.phoneVoiceUnavailableReason
-            ?? AppLocalization.string("Starts a voice call; in a chat with messages, the call works in that chat", table: .chat))
+            ?? (writesToChatOnScreen
+                ? AppLocalization.string("Starts a voice call; in a chat with messages, the call works in that chat", table: .chat)
+                : AppLocalization.string("Opens this chat, then starts a voice call in it", table: .chat)))
     }
 
     /// Tap to dictate into the draft, tap again to stop; the words are
@@ -2364,6 +2369,15 @@ struct ComposerBar: View {
     private func openVoiceFromComposer() {
         dismissComposer()
         Haptics.selection()
+        // A chat beside the open one: a call runs in the chat on screen, so
+        // its chat opens there first, then the call starts (Eric 2026-12-06).
+        if let kept = chat as? KeptComposerChat {
+            let opening = appState.openKeptChatForCall(kept.chat)
+            guard opening != .refused else { return }
+            if opening == .opensMainWindow { openWindow(id: "conduit-primary") }
+            Task { await appState.callInKeptChatOnceOpen(kept.chat) }
+            return
+        }
         Task {
             _ = await appState.openVoiceConversation(
                 PendingVoiceIntent(
@@ -2376,18 +2390,24 @@ struct ComposerBar: View {
     }
 
     private var canOpenVoiceFromComposer: Bool {
-        appState.canStartPhoneVoiceConversation && !appState.voiceWaitsForRunningTurn && chat.composerIsEnabled
+        guard appState.canStartPhoneVoiceConversation, chat.composerIsEnabled else { return false }
+        if writesToChatOnScreen { return !appState.voiceWaitsForRunningTurn }
+        // Its own turn, by its own profile's engine.
+        return !AppState.voiceWaitsForRunningTurn(
+            isBusy: chat.isBusy,
+            liveEngine: appState.configuredLiveVoiceEngine(profile: chat.activeProfile)
+        )
     }
 
-    /// Dictation transcribes through the chat on screen's Hermes, so a
-    /// pane's composer doesn't offer it yet.
+    /// Dictation transcribes through the chat's own Hermes and profile
+    /// (`makeDictationGateway`), a pane's too since stage 4a.
     private var canDictateFromComposer: Bool {
-        writesToChatOnScreen && chat.composerIsEnabled && !appState.isVoiceInUse
+        chat.composerIsEnabled && !appState.isVoiceInUse
     }
 
     private var dictateLooksAvailable: Bool {
         Self.dictateLooksAvailable(
-            composerIsEnabled: writesToChatOnScreen && chat.composerIsEnabled,
+            composerIsEnabled: chat.composerIsEnabled,
             composerWaitsForResync: chat.composerWaitsForResync,
             isVoiceInUse: appState.isVoiceInUse,
             resyncOutlastedGrace: resyncOutlastedGrace
@@ -2507,7 +2527,7 @@ struct ComposerBar: View {
         }
         Task {
             do {
-                try await dictation.start(token: token, hermesGateway: { appState.makeVoiceGateway() })
+                try await dictation.start(token: token, hermesGateway: { chat.makeDictationGateway() })
             } catch {
                 composerErrorMessage = UserFacingError.message(for: error)
             }
@@ -2517,14 +2537,14 @@ struct ComposerBar: View {
     /// Where this composer's dictations keep their recordings: none while
     /// it takes no text, so a locked composer offers nothing to retry.
     private var dictationClipIdentity: String? {
-        writesToChatOnScreen && chat.composerTakesText ? appState.dictationClipIdentity : nil
+        chat.composerTakesText ? chat.makeDictationGateway()?.identity : nil
     }
 
     /// Retry on a dictation whose words never came: one more upload of
     /// its kept recording. The words go to the draft that was on screen
     /// when it was tapped, even if another chat opened meanwhile.
     private func retryDictationClip(_ clip: DictationClip) {
-        guard let gateway = appState.makeVoiceGateway(), let dashboardID = chat.activeDashboardID else {
+        guard let gateway = chat.makeDictationGateway(), let dashboardID = chat.activeDashboardID else {
             composerErrorMessage = AppLocalization.string("Dictation with Hermes needs a connection to Hermes.")
             return
         }
@@ -2544,7 +2564,7 @@ struct ComposerBar: View {
                     return
                 }
                 // A far chat's words name its own dashboard, as its draft does.
-                appState.restoreRetriedDictation(words, clipID: clip.id, dashboardID: key.dashboard ?? dashboardID, key: key)
+                chat.restoreRetriedDictation(words, clipID: clip.id, dashboardID: key.dashboard ?? dashboardID, key: key)
             } catch is CancellationError {
                 return
             } catch is DictationClipUnreadable {
@@ -2685,7 +2705,8 @@ struct ComposerBar: View {
     /// The resting bar's mic, unless the big button beside the composer
     /// already dictates.
     private var showsRestingDictateButton: Bool {
-        Self.showsRestingDictateButton(
+        // Beside the open one no big button dictates: the pane keeps its mic.
+        !writesToChatOnScreen || Self.showsRestingDictateButton(
             chatVoiceButton: ChatVoiceButtonAction.resolved(
                 profile: updates.inputs.chatVoiceButtonOverride,
                 app: appChatVoiceButton

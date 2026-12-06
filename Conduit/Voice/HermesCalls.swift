@@ -779,6 +779,8 @@ final class HermesCallsClient {
     static let watchesPath = "/api/plugins/conduit_push/calls/watches"
     static let presencePath = "/api/plugins/conduit_push/calls/presence"
     static let outcomesPath = "/api/plugins/conduit_push/calls/outcomes"
+    /// Settings' Try a test call (plugin 0.239+, `call-test`).
+    static let testPath = "/api/plugins/conduit_push/calls/test"
 
     typealias Request = @MainActor (_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any]
 
@@ -792,6 +794,14 @@ final class HermesCallsClient {
         let response = try await request(DashboardPath.withProfile(Self.path, profile: profile), "GET", nil)
         guard let status = HermesCallsStatus.parse(response) else { throw HermesCallsError.malformed }
         return status
+    }
+
+    /// Rings the device the profile's calls go to, at once, and returns
+    /// where it went or where it stopped.
+    func testCall(profile: String) async throws -> HermesTestCallResult {
+        let response = try await request(DashboardPath.withProfile(Self.testPath, profile: profile), "POST", [:])
+        guard let result = HermesTestCallResult.parse(response) else { throw HermesCallsError.malformed }
+        return result
     }
 
     /// Saves every setting and returns them as the host kept them.

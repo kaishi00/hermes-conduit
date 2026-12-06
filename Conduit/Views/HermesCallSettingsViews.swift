@@ -104,11 +104,19 @@ struct HermesCallsSettingsPage: View {
     let startTestCall: () -> Void
     /// Opens a chat asking Hermes to watch for what the note describes.
     let startWatch: (String) -> Void
+    /// The host rings a test call itself (plugin 0.239+): Test a call
+    /// replaces the chat Try a test call opened.
+    var ringsTestCall = false
     @ObservedObject var appLanguage = AppLanguageStore.shared
 
     var body: some View {
         SettingsDetailContainer {
-            HermesCallSettingsSection(model: model, startTestCall: startTestCall, startWatch: startWatch)
+            if ringsTestCall {
+                HermesTestCallSection(profile: model.profile)
+                    // A pending ring answers to the section that asked.
+                    .id(model.owner)
+            }
+            HermesCallSettingsSection(model: model, startTestCall: ringsTestCall ? nil : startTestCall, startWatch: startWatch)
                 // Another profile's or server's settings start their own
                 // draft rather than take this one's (issue 1974).
                 .id(model.owner)

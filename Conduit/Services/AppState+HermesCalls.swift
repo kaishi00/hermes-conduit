@@ -126,9 +126,29 @@ extension AppState {
         }
     }
 
-    /// Settings' Try a test call: a new chat with the test request in the
-    /// composer, for the user to send. The phone rings when Hermes's reply
-    /// ends, like any call they ask for.
+    /// Whether the host rings a test call itself (plugin 0.239+): Settings'
+    /// Try a test call rings at once and says where it went.
+    var supportsHermesTestRing: Bool { notifierPlugin.reports("call-test") }
+
+    /// Settings' Try a test call: the host rings the device `profile`'s
+    /// calls go to, now; a failure says whether the host couldn't be asked
+    /// or answered in a way this build can't read.
+    func ringHermesTestCall(profile: String) async -> Result<HermesTestCallResult, HermesTestCallFailure> {
+        do {
+            let result = try await hermesCallsClient.testCall(profile: profile)
+            hermesCallsStateLogger.notice("Test call: \(result.outcome.rawValue, privacy: .public) \(result.ringRefused ?? result.reason ?? "", privacy: .public)")
+            return .success(result)
+        } catch {
+            hermesCallsStateLogger.notice("Test call not asked for: \(LogRedaction.message(error), privacy: .public)")
+            // An answer this build can't read (a newer plugin's outcome) went
+            // out; only a failed request is the connection's fault.
+            return .failure(HermesTestCallFailure(error))
+        }
+    }
+
+    /// Settings' Try a test call with a plugin older than 0.239: a new chat
+    /// with the test request in the composer, for the user to send. The
+    /// phone rings when Hermes's reply ends, like any call they ask for.
     func startHermesTestCall() async {
         await startHermesCallsChat(prefill: HermesCallSettingsFormat.testCallPrompt)
     }

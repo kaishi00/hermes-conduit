@@ -994,7 +994,8 @@ struct SettingsView: View {
                 startWatch: { note in
                     dismiss()
                     Task { await appState.startHermesWatch(for: note) }
-                }
+                },
+                ringsTestCall: appState.supportsHermesTestRing
             )
                 .navigationTitle("Calls from Hermes")
         case .health:

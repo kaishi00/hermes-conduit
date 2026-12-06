@@ -5355,6 +5355,109 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(kept.state.messages.last?.id, "q1")
         XCTAssertTrue(kept.state.authorityQueue.isEmpty)
         XCTAssertFalse(state.messages.contains { $0.id == "q1" }, "never the chat on screen's")
+
+        // A start that lands before its queue read: the message stays in
+        // its rows, and the read that lists it late doesn't dock it.
+        kept.state.messages.append(ChatMessage(id: "q2", role: .user, content: "Then", timestamp: "3"))
+        kept.state.ownSendRowIDs["adm-2"] = "q2"
+        state.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-2")
+        XCTAssertTrue(kept.state.startedAdmissionIDs.contains("adm-2"), "the start is that chat's")
+        XCTAssertFalse(state.shownChat.startedAdmissionIDs.contains("adm-2"))
+        let late: AnyCodable = .array([.object([
+            "admission_id": .string("adm-2"), "status": .string("queued"), "text": .string("Then"),
+        ])])
+        state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": late])))
+        XCTAssertTrue(kept.state.messages.contains { $0.id == "q2" }, "its bubble stays in its rows")
+        XCTAssertNil(kept.state.queuedSendRows["adm-2"])
+    }
+
+    func testAKeptChatsComposerTagsItsOwnBotsAndDictatesIntoItsOwnField() async throws {
+        let sent = SentPrompts()
+        let (state, _, _) = makeAppState(
+            lifecycleOperations: ChatResumeLifecycleOperations(sendPrompt: { _, sessionID, text in
+                sent.prompts.append((sessionID, text))
+                return .accepted
+            })
+        )
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        func bot(_ name: String) -> BotProfile {
+            BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
+                       provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+                       appearanceColor: nil, canonicalSession: nil, lastActive: nil)
+        }
+        state.botModePhase = .available
+        state.botRoster = [bot("raiden"), bot("furina")]
+        // The pane's chat is Furina's Bot Chat: she listens, so isn't offered.
+        state.noteBotChatSessionForTesting("a", profile: "furina")
+        let composer = KeptComposerChat(kept, appState: state)
+        XCTAssertEqual(composer.composerMentionCandidates.map(\.title), ["Raiden"], "the @ list and Mention a Bot")
+
+        // A tag goes with its note, as the composer's sends do; the row
+        // shows the words alone, and the echo carrying the note is its own.
+        let went = await state.sendInKeptChat(kept, text: "Ask @raiden about it")
+        XCTAssertTrue(went)
+        let prompt = try XCTUnwrap(sent.prompts.last?.text)
+        XCTAssertTrue(prompt.hasPrefix("Ask @raiden about it\n\n[@mentions resolved"), prompt)
+        XCTAssertEqual(kept.state.messages.last?.content, "Ask @raiden about it")
+        let rows = kept.state.messages.count
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: 9, text: prompt)
+        XCTAssertEqual(kept.state.messages.count, rows, "no second row for its echo")
+        XCTAssertEqual(kept.state.messages.last?.rowId, 9)
+        // A tagged message from another device, told twice with no row id:
+        // one row, its note matched on both sides.
+        kept.state.messages.append(ChatMessage(id: "r1", role: .assistant, content: "Sure", timestamp: "3"))
+        let elsewhere = prompt.replacingOccurrences(of: "Ask", with: "Then ask")
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: nil, text: elsewhere)
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: nil, text: elsewhere)
+        XCTAssertEqual(kept.state.messages.filter { $0.role == .user && $0.content.hasPrefix("Then ask") }.count, 1)
+
+        // A retried dictation's words come back to the pane's own field,
+        // and the recording goes once they're in.
+        let clip = UUID()
+        composer.restoreRetriedDictation("Spoken", clipID: clip, dashboardID: kept.dashboardID, key: composer.durableComposerDraftKeyOnScreen)
+        XCTAssertEqual(kept.state.composerRestoreRequests.map(\.dictationClipID), [clip])
+        XCTAssertTrue(composer.dictationClipsOnTheirWay.contains(clip))
+        XCTAssertTrue(state.dictationClipsOnTheirWay.contains(clip), "the chat on screen's composer doesn't offer it again")
+        XCTAssertTrue(state.composerRestoreRequests.isEmpty, "never the chat on screen's")
+        composer.consumeComposerRestoreRequest(try XCTUnwrap(kept.state.composerRestoreRequests.first?.id))
+        XCTAssertTrue(kept.state.composerRestoreRequests.isEmpty)
+    }
+
+    func testAKeptChatsVoiceButtonOpensItsChatThenCallsThere() throws {
+        // The call waits for that chat on screen, its open settled: by any
+        // of its ids, or the stored id of the one open.
+        let ids: Set<String> = ["a", "stored-a"]
+        XCTAssertTrue(AppState.chatOnScreenIsKeptChat(activeSessionID: "a", canonicalID: nil, openInFlight: false, keptIDs: ids))
+        XCTAssertTrue(AppState.chatOnScreenIsKeptChat(activeSessionID: "runtime-2", canonicalID: "stored-a", openInFlight: false, keptIDs: ids))
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: "a", canonicalID: nil, openInFlight: true, keptIDs: ids), "still opening")
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: "b", canonicalID: "stored-b", openInFlight: false, keptIDs: ids), "another chat")
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: nil, canonicalID: nil, openInFlight: false, keptIDs: ids))
+
+        // The pane's chat opens by Swap; a chat no longer kept opens nothing.
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        state.closeBesideChat()
+        XCTAssertEqual(state.openKeptChatForCall(kept), .refused)
+        XCTAssertNil(state.besideChatIDs, "nothing opened, nothing swapped")
     }
 
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {

@@ -43,6 +43,36 @@ extension AppState {
         keptChatTakesMessages(chat)
     }
 
+    /// The profile `chat` talks to: its bot's in a Bot Chat, else its own.
+    /// That bot is the listener, never one of its @ mentions.
+    private func keptChatConversationProfile(_ chat: BackgroundChat) -> String {
+        readingKeptChatRuntime(chat) {
+            chat.sessionIDs.lazy.compactMap { self.botChatSessionProfiles[$0] }
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty } ?? chat.profile
+        }
+    }
+
+    /// What `chat`'s composer's @ list offers: its own dashboard's bots,
+    /// less the one it talks to (Eric 2026-12-05, the pane's full composer,
+    /// stage 4a).
+    func keptChatMentionCandidates(_ chat: BackgroundChat) -> [MentionAutocomplete.Candidate] {
+        let listener = keptChatConversationProfile(chat)
+        return readingKeptChatRuntime(chat) {
+            MentionAutocomplete.botCandidates(shownBotRoster, activeProfileName: listener)
+        }
+    }
+
+    /// Words for `chat` as Hermes gets them: a bot they name gets its note,
+    /// as the composer's sends do (`mentionAnnotatedOutboundText`). Its row
+    /// shows the words alone.
+    func keptChatMentionAnnotated(_ chat: BackgroundChat, _ words: String) -> String {
+        let listener = keptChatConversationProfile(chat)
+        return readingKeptChatRuntime(chat) {
+            BotMentions.middlewareAnnotation(text: words, roster: shownBotRoster, activeProfileName: listener) ?? words
+        }
+    }
+
     /// The busy mode a message to `chat` goes with while its turn runs:
     /// the dashboard on screen's for its own profile, else what its
     /// dashboard's profile last had here (`keptFarChatSettings`).
@@ -180,6 +210,9 @@ extension AppState {
                 attachments: attachments.isEmpty ? nil : attachments
             ))
             act(on: chat) { setRunning(true) }
+            // A lifecycle edge after this (a turn that started meanwhile)
+            // wins over a lost turn's hold, as on screen.
+            let preSendRevision = chat.state.turnLifecycleEvidence.revision
             besideChatLive.moved(chat)
             let ids = chat.sessionIDs.union([target])
             let reportedOn = activeDashboardID
@@ -197,7 +230,7 @@ extension AppState {
                 if let wordsBack { returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack) }
                 return false
             }
-            let prompt = Self.promptText(words, fileReferences: staged.fileReferences)
+            let prompt = Self.promptText(keptChatMentionAnnotated(chat, words), fileReferences: staged.fileReferences)
             await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: prompt)?.value
             let paneStillValid: Bool
             if chat.dashboardID == dashboardIDOnScreen {
@@ -247,7 +280,7 @@ extension AppState {
                                 moveQueuedSendToDock(rowID: rowID, sessionID: target)
                             }
                             heldByLostTurn = true
-                            setRunning(false)
+                            if shownChat.turnLifecycleEvidence.revision == preSendRevision { setRunning(false) }
                         }
                     }
                     if heldByLostTurn {
@@ -298,11 +331,13 @@ extension AppState {
             sender.noteSessionProfile(chat.profile, for: [target])
         }
         let rowID = appendKeptChatRow(chat, words, attachments: attachments, steer: mode == .steer)
+        // Hermes gets a named bot's note; the row shows the words alone.
+        let outbound = keptChatMentionAnnotated(chat, words)
         // Set once a send that starts a turn has said where it was sent from.
         var surfaceReportedOn: UUID??
         // What went as the prompt (the files' references ahead of the words)
         // and the images staged for it, taken back if it didn't go.
-        var prompt = words
+        var prompt = outbound
         var stagedImagePaths: [String] = []
         // Set once a send goes as a new turn after the running one ended.
         var freshTurnReplyWasSettled = false
@@ -313,7 +348,7 @@ extension AppState {
             if !attachments.isEmpty {
                 let staged = try await stageAttachments(attachments, client: sender, sessionId: target) { true }
                 stagedImagePaths = staged.stagedImagePaths
-                prompt = Self.promptText(words, fileReferences: staged.fileReferences)
+                prompt = Self.promptText(outbound, fileReferences: staged.fileReferences)
             }
             surfaceReportedOn = .some(activeDashboardID)
             await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: prompt)?.value
@@ -343,17 +378,17 @@ extension AppState {
             switch mode {
             case .steer:
                 if let steer = chatResumeLifecycleOperations.steer {
-                    try await steer(sender, target, words)
+                    try await steer(sender, target, outbound)
                 } else {
-                    try await sender.steer(target, text: words, profile: chat.profile)
+                    try await sender.steer(target, text: outbound, profile: chat.profile)
                 }
             case .interrupt:
                 do {
                     let outcome: SessionRedirectOutcome
                     if let redirect = chatResumeLifecycleOperations.redirect {
-                        outcome = try await redirect(sender, target, words)
+                        outcome = try await redirect(sender, target, outbound)
                     } else {
-                        outcome = try await sender.redirect(target, text: words, profile: chat.profile)
+                        outcome = try await sender.redirect(target, text: outbound, profile: chat.profile)
                     }
                     // Turned down: the turn won the race to its end, so the
                     // words go as the next turn, which Hermes starts or queues.

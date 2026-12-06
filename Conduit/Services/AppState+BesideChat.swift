@@ -130,12 +130,14 @@ extension AppState {
         // order the messages went (two file-only sends both read as no
         // words). The row shows the words alone; a file send's echo leads
         // with its references (#4006).
-        let words = OpenChatSync.wordsOnly(MessageNormalizer.visibleUserText(text))
+        // A named bot's note went with it (`keptChatMentionAnnotated`); the
+        // row has the words alone.
+        let words = OpenChatSync.wordsOnly(BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(text)))
         let sinceReply = rows.lastIndex(where: { $0.role == .assistant }).map { $0 + 1 } ?? rows.startIndex
         if let own = rows[sinceReply...].indices.first(where: { index in
             rows[index].role == .user
                 && (rowId == nil || rows[index].rowId == nil)
-                && OpenChatSync.wordsOnly(MessageNormalizer.visibleUserText(rows[index].content)) == words
+                && OpenChatSync.wordsOnly(BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(rows[index].content))) == words
         }) {
             if rows[own].rowId == nil, let rowId {
                 chat.state.messages[own].rowId = rowId

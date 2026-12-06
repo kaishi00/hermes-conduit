@@ -52608,6 +52608,1728 @@
           }
         }
       }
+    },
+    "The paired device" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das gekoppelte Gerät"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dispositivo vinculado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appareil jumelé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perangkat yang dipasangkan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il dispositivo abbinato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペアリング済みのデバイス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페어링된 기기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sparowane urządzenie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O dispositivo pareado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Связанное устройство"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleştirilen cihaz"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配对的设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配對的裝置"
+          }
+        }
+      }
+    },
+    "A development build of Conduit can't be rung through the relay. Install Conduit from TestFlight or the App Store." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Entwicklungsversion von Conduit kann über das Relay nicht angerufen werden. Installiere Conduit über TestFlight oder den App Store."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una versión de desarrollo de Conduit no puede recibir llamadas a través del relé. Instala Conduit desde TestFlight o el App Store."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une version de développement de Conduit ne peut pas sonner via le relais. Installez Conduit depuis TestFlight ou l’App Store."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build pengembangan Conduit tidak bisa dipanggil lewat relay. Pasang Conduit dari TestFlight atau App Store."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una build di sviluppo di Conduit non può squillare tramite il relay. Installa Conduit da TestFlight o dall’App Store."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開発用ビルドの Conduit はリレー経由で着信できません。TestFlight または App Store から Conduit をインストールしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발용 빌드의 Conduit는 릴레이로 전화를 받을 수 없습니다. TestFlight나 App Store에서 Conduit를 설치하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wersja deweloperska Conduit nie może dzwonić przez przekaźnik. Zainstaluj Conduit z TestFlight lub App Store."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma versão de desenvolvimento do Conduit não pode tocar pelo relay. Instale o Conduit pelo TestFlight ou pela App Store."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сборка Conduit для разработки не может принимать звонки через ретранслятор. Установите Conduit из TestFlight или App Store."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit’in geliştirme sürümü aktarıcı üzerinden çalamaz. Conduit’i TestFlight’tan veya App Store’dan yükleyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开发版 Conduit 无法通过中继响铃。请从 TestFlight 或 App Store 安装 Conduit。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發版 Conduit 無法透過中繼響鈴。請從 TestFlight 或 App Store 安裝 Conduit。"
+          }
+        }
+      }
+    },
+    "Rang this iPhone. Answer it to hear that calls work." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses iPhone klingelt. Nimm ab, um zu hören, dass Anrufe funktionieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha sonado este iPhone. Contesta para oír que las llamadas funcionan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet iPhone sonne. Répondez pour entendre que les appels fonctionnent."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone ini berdering. Angkat untuk mendengar bahwa panggilan berfungsi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo iPhone sta squillando. Rispondi per sentire che le chiamate funzionano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この iPhone を呼び出しました。応答すると、通話が使えることを確認できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 iPhone으로 전화를 걸었습니다. 받으면 전화가 작동한다는 안내를 들을 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zadzwoniono na ten iPhone. Odbierz, aby usłyszeć, że połączenia działają."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone tocou. Atenda para ouvir que as ligações funcionam."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонок на этот iPhone. Ответьте, чтобы услышать, что звонки работают."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone çaldırıldı. Aramaların çalıştığını duymak için açın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已呼叫这台 iPhone。接听即可听到通话正常的提示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已呼叫這支 iPhone。接聽即可聽到通話正常的提示。"
+          }
+        }
+      }
+    },
+    "Rang %@. Calls from this profile go to that device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ klingelt. Anrufe dieses Profils gehen an dieses Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha sonado %@. Las llamadas de este perfil van a ese dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sonne. Les appels de ce profil vont vers cet appareil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ berdering. Panggilan dari profil ini masuk ke perangkat itu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sta squillando. Le chiamate di questo profilo vanno a quel dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を呼び出しました。このプロフィールの通話はそのデバイスに届きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(으)로 전화를 걸었습니다. 이 프로필의 전화는 그 기기로 갑니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zadzwoniono na %@. Połączenia z tego profilu trafiają na to urządzenie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tocou. As ligações deste perfil vão para esse dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонок на %@. Звонки этого профиля идут на это устройство."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ çaldırıldı. Bu profilin aramaları o cihaza gider."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已呼叫 %@。此配置文件的来电会打到那台设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已呼叫 %@。此設定檔的來電會打到那台裝置。"
+          }
+        }
+      }
+    },
+    "Rang Conduit on your computer. No iPhone is paired with this profile." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit auf deinem Computer klingelt. Mit diesem Profil ist kein iPhone gekoppelt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha sonado Conduit en tu ordenador. Ningún iPhone está vinculado a este perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit sonne sur votre ordinateur. Aucun iPhone n’est jumelé à ce profil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit di komputer Anda berdering. Tidak ada iPhone yang dipasangkan dengan profil ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit sta squillando sul computer. Nessun iPhone è abbinato a questo profilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータの Conduit を呼び出しました。このプロフィールとペアリングされた iPhone はありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터의 Conduit로 전화를 걸었습니다. 이 프로필과 페어링된 iPhone이 없습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zadzwoniono do Conduit na komputerze. Żaden iPhone nie jest sparowany z tym profilem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit no seu computador tocou. Nenhum iPhone está pareado com este perfil."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонок в Conduit на компьютере. С этим профилем не связан ни один iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilgisayarınızdaki Conduit çaldırıldı. Bu profille eşleştirilmiş iPhone yok."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已呼叫电脑上的 Conduit。此配置文件没有配对的 iPhone。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已呼叫電腦上的 Conduit。此設定檔沒有配對的 iPhone。"
+          }
+        }
+      }
+    },
+    "%@ got a notification instead of a ring." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat statt eines Anrufs eine Mitteilung erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recibió una notificación en lugar de una llamada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a reçu une notification au lieu d’un appel."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ menerima pemberitahuan, bukan dering."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ha ricevuto una notifica invece di uno squillo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ には着信ではなく通知が届きました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에는 전화 대신 알림이 갔습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ dostał powiadomienie zamiast połączenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recebeu uma notificação em vez de tocar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ получил уведомление вместо звонка."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ çalmak yerine bildirim aldı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 收到的是通知，而不是来电。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 收到的是通知，而不是來電。"
+          }
+        }
+      }
+    },
+    "Apple refused its call token (%@)." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple hat seinen Anruf-Token abgelehnt (%@)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple rechazó su token de llamada (%@)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple a refusé son jeton d’appel (%@)."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple menolak token panggilannya (%@)."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple ha rifiutato il suo token di chiamata (%@)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple が通話用トークンを拒否しました（%@）。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple이 전화 토큰을 거부했습니다(%@)."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple odrzuciło jego token połączeń (%@)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Apple recusou o token de chamada dele (%@)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple отклонила его токен звонков (%@)."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple arama belirtecini reddetti (%@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 拒绝了它的来电令牌（%@）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 拒絕了它的來電權杖（%@）。"
+          }
+        }
+      }
+    },
+    "Nothing rang: %@ turned off this kind of notification." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts hat geklingelt: %@ hat diese Art von Mitteilung ausgeschaltet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sonó nada: %@ desactivó este tipo de notificación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a sonné : %@ a désactivé ce type de notification."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada yang berdering: %@ mematikan jenis pemberitahuan ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ha squillato nulla: %@ ha disattivato questo tipo di notifica."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "着信はありませんでした：%@ はこの種類の通知をオフにしています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아무것도 울리지 않았습니다: %@에서 이 종류의 알림을 껐습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nie zadzwoniło: %@ wyłączył ten rodzaj powiadomień."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada tocou: %@ desativou esse tipo de notificação."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не зазвонило: на %@ отключён этот тип уведомлений."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir şey çalmadı: %@ bu tür bildirimleri kapattı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有响铃：%@ 关闭了这类通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有響鈴：%@ 關閉了這類通知。"
+          }
+        }
+      }
+    },
+    "Nothing reached %@: Apple refused it (%@)." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts hat %1$@ erreicht: Apple hat es abgelehnt (%2$@)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No llegó nada a %1$@: Apple lo rechazó (%2$@)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’est arrivé sur %1$@ : Apple l’a refusé (%2$@)."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada yang sampai ke %1$@: Apple menolaknya (%2$@)."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è arrivato nulla a %1$@: Apple l’ha rifiutato (%2$@)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ には何も届きませんでした：Apple が拒否しました（%2$@）。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@에 아무것도 전달되지 않았습니다: Apple이 거부했습니다(%2$@)."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nie dotarło do %1$@: Apple to odrzuciło (%2$@)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada chegou a %1$@: a Apple recusou (%2$@)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "До %1$@ ничего не дошло: Apple отклонила (%2$@)."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ cihazına hiçbir şey ulaşmadı: Apple reddetti (%2$@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有送达 %1$@：Apple 拒绝了（%2$@）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有送達 %1$@：Apple 拒絕了（%2$@）。"
+          }
+        }
+      }
+    },
+    "Nothing rang: the relay no longer knows this profile's devices. Pair this profile again in Settings > Notifications." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts hat geklingelt: Das Relay kennt die Geräte dieses Profils nicht mehr. Kopple dieses Profil unter Einstellungen > Mitteilungen erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sonó nada: el relé ya no conoce los dispositivos de este perfil. Vuelve a vincular este perfil en Ajustes > Notificaciones."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a sonné : le relais ne connaît plus les appareils de ce profil. Jumelez à nouveau ce profil dans Réglages > Notifications."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada yang berdering: relay tidak lagi mengenali perangkat profil ini. Pasangkan lagi profil ini di Pengaturan > Pemberitahuan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ha squillato nulla: il relay non conosce più i dispositivi di questo profilo. Abbina di nuovo questo profilo in Impostazioni > Notifiche."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "着信はありませんでした：リレーはこのプロフィールのデバイスを認識しなくなっています。「設定」>「通知」でこのプロフィールをもう一度ペアリングしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아무것도 울리지 않았습니다: 릴레이가 이 프로필의 기기를 더 이상 알지 못합니다. 설정 > 알림에서 이 프로필을 다시 페어링하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nie zadzwoniło: przekaźnik nie zna już urządzeń tego profilu. Sparuj ten profil ponownie w Ustawieniach > Powiadomieniach."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada tocou: o relay não reconhece mais os dispositivos deste perfil. Pareie este perfil de novo em Ajustes > Notificações."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не зазвонило: ретранслятор больше не знает устройства этого профиля. Снова свяжите профиль в Настройках > Уведомлениях."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir şey çalmadı: aktarıcı bu profilin cihazlarını artık tanımıyor. Bu profili Ayarlar > Bildirimler’de yeniden eşleştirin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有响铃：中继已不再认识此配置文件的设备。请在“设置”>“通知”中重新配对此配置文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有響鈴：中繼已不再認得此設定檔的裝置。請在「設定」>「通知」中重新配對此設定檔。"
+          }
+        }
+      }
+    },
+    "Nothing rang: something in front of the push relay, such as a firewall or blocklist, refused your Hermes host." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts hat geklingelt: Etwas vor dem Push-Relay, etwa eine Firewall oder Sperrliste, hat deinen Hermes-Host abgewiesen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sonó nada: algo delante del relé de notificaciones, como un cortafuegos o una lista de bloqueo, rechazó tu servidor de Hermes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a sonné : quelque chose devant le relais de notifications, comme un pare-feu ou une liste de blocage, a refusé votre hôte Hermes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada yang berdering: sesuatu di depan relay push, misalnya firewall atau daftar blokir, menolak host Hermes Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ha squillato nulla: qualcosa davanti al relay push, come un firewall o una blocklist, ha rifiutato il tuo host Hermes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "着信はありませんでした：プッシュリレーの手前にあるもの（ファイアウォールやブロックリストなど）が Hermes ホストを拒否しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아무것도 울리지 않았습니다: 방화벽이나 차단 목록 같은 푸시 릴레이 앞단의 무언가가 Hermes 호스트를 거부했습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nie zadzwoniło: coś przed przekaźnikiem powiadomień, np. zapora lub lista blokad, odrzuciło Twój host Hermes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada tocou: algo na frente do relay de push, como um firewall ou lista de bloqueio, recusou seu host Hermes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не зазвонило: что-то перед push-ретранслятором, например файрвол или чёрный список, отклонило ваш хост Hermes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir şey çalmadı: anlık bildirim aktarıcısının önündeki bir şey, örneğin güvenlik duvarı veya engel listesi, Hermes sunucunuzu reddetti."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有响铃：推送中继前面的某些东西（如防火墙或拦截列表）拒绝了你的 Hermes 主机。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有響鈴：推播中繼前面的某些東西（如防火牆或封鎖清單）拒絕了你的 Hermes 主機。"
+          }
+        }
+      }
+    },
+    "Nothing rang: the push relay couldn't take the call. Try again in a moment." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts hat geklingelt: Das Push-Relay konnte den Anruf nicht annehmen. Versuche es gleich noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sonó nada: el relé de notificaciones no pudo aceptar la llamada. Vuelve a intentarlo en un momento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a sonné : le relais de notifications n’a pas pu prendre l’appel. Réessayez dans un instant."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada yang berdering: relay push tidak bisa menerima panggilan. Coba lagi sebentar lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ha squillato nulla: il relay push non ha potuto prendere la chiamata. Riprova tra poco."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "着信はありませんでした：プッシュリレーが通話を受け付けられませんでした。少ししてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아무것도 울리지 않았습니다: 푸시 릴레이가 전화를 받지 못했습니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nie zadzwoniło: przekaźnik powiadomień nie przyjął połączenia. Spróbuj ponownie za chwilę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada tocou: o relay de push não conseguiu receber a chamada. Tente de novo em instantes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не зазвонило: push-ретранслятор не принял звонок. Попробуйте ещё раз через минуту."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir şey çalmadı: anlık bildirim aktarıcısı aramayı alamadı. Birazdan yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有响铃：推送中继无法接收这次呼叫。请稍后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有響鈴：推播中繼無法接收這次呼叫。請稍後再試。"
+          }
+        }
+      }
+    },
+    "Nothing rang: no device is paired with this profile, and no computer running Conduit is asking for its calls." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts hat geklingelt: Mit diesem Profil ist kein Gerät gekoppelt, und kein Computer mit Conduit fragt nach seinen Anrufen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sonó nada: ningún dispositivo está vinculado a este perfil y ningún ordenador con Conduit está pidiendo sus llamadas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a sonné : aucun appareil n’est jumelé à ce profil, et aucun ordinateur avec Conduit ne demande ses appels."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada yang berdering: tidak ada perangkat yang dipasangkan dengan profil ini, dan tidak ada komputer dengan Conduit yang meminta panggilannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ha squillato nulla: nessun dispositivo è abbinato a questo profilo e nessun computer con Conduit chiede le sue chiamate."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "着信はありませんでした：このプロフィールとペアリングされたデバイスがなく、通話を待っている Conduit のコンピュータもありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아무것도 울리지 않았습니다: 이 프로필과 페어링된 기기가 없고, 전화를 받으려는 Conduit 컴퓨터도 없습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nie zadzwoniło: z tym profilem nie jest sparowane żadne urządzenie i żaden komputer z Conduit nie czeka na jego połączenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada tocou: nenhum dispositivo está pareado com este perfil, e nenhum computador com o Conduit está pedindo as ligações dele."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не зазвонило: с этим профилем не связано ни одно устройство, и ни один компьютер с Conduit не ждёт его звонков."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir şey çalmadı: bu profille eşleştirilmiş cihaz yok ve aramalarını bekleyen Conduit çalışan bir bilgisayar da yok."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有响铃：此配置文件没有配对的设备，也没有运行 Conduit 的电脑在等待它的来电。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有響鈴：此設定檔沒有配對的裝置，也沒有執行 Conduit 的電腦在等待它的來電。"
+          }
+        }
+      }
+    },
+    "This is a test call from %@. Calls from Hermes ring this iPhone. Goodbye." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist ein Testanruf von %@. Anrufe von Hermes klingeln auf diesem iPhone. Auf Wiederhören."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta es una llamada de prueba de %@. Las llamadas de Hermes suenan en este iPhone. Adiós."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceci est un appel test de %@. Les appels de Hermes sonnent sur cet iPhone. Au revoir."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ini panggilan uji dari %@. Panggilan dari Hermes berdering di iPhone ini. Sampai jumpa."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa è una chiamata di prova da %@. Le chiamate di Hermes squillano su questo iPhone. Arrivederci."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ からのテスト通話です。Hermes からの通話はこの iPhone に届きます。それでは。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 테스트 전화입니다. Hermes의 전화는 이 iPhone으로 옵니다. 안녕히 계세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To połączenie testowe od %@. Połączenia od Hermes dzwonią na tym iPhonie. Do usłyszenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta é uma ligação de teste de %@. As ligações do Hermes tocam neste iPhone. Tchau."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это тестовый звонок от %@. Звонки от Hermes приходят на этот iPhone. До свидания."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu, %@ tarafından yapılan bir test araması. Hermes aramaları bu iPhone’da çalar. Hoşça kalın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是来自 %@ 的测试来电。Hermes 的来电会打到这台 iPhone。再见。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是來自 %@ 的測試來電。Hermes 的來電會打到這支 iPhone。再見。"
+          }
+        }
+      }
+    },
+    "Test a call" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anruf testen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar una llamada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tester un appel"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uji panggilan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prova una chiamata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話をテスト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전화 테스트"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przetestuj połączenie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testar uma ligação"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить звонок"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aramayı test et"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试来电"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測試來電"
+          }
+        }
+      }
+    },
+    "This is a development build of Conduit. Apple only rings TestFlight and App Store builds, so calls from Hermes can't ring this iPhone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dies ist eine Entwicklungsversion von Conduit. Apple lässt nur TestFlight- und App-Store-Versionen klingeln, daher können Anrufe von Hermes dieses iPhone nicht erreichen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta es una versión de desarrollo de Conduit. Apple solo hace sonar las versiones de TestFlight y del App Store, así que las llamadas de Hermes no pueden sonar en este iPhone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceci est une version de développement de Conduit. Apple ne fait sonner que les versions TestFlight et App Store, donc les appels de Hermes ne peuvent pas sonner sur cet iPhone."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ini build pengembangan Conduit. Apple hanya membuat build TestFlight dan App Store berdering, jadi panggilan dari Hermes tidak bisa berdering di iPhone ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa è una build di sviluppo di Conduit. Apple fa squillare solo le build di TestFlight e dell’App Store, quindi le chiamate di Hermes non possono squillare su questo iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これは開発用ビルドの Conduit です。Apple が着信させるのは TestFlight と App Store のビルドだけなので、Hermes からの通話はこの iPhone に届きません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발용 빌드의 Conduit입니다. Apple은 TestFlight와 App Store 빌드만 울리게 하므로 Hermes의 전화가 이 iPhone에서 울릴 수 없습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To wersja deweloperska Conduit. Apple dzwoni tylko do wersji z TestFlight i App Store, więc połączenia od Hermes nie zadzwonią na tym iPhonie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta é uma versão de desenvolvimento do Conduit. A Apple só faz tocar versões do TestFlight e da App Store, então as ligações do Hermes não podem tocar neste iPhone."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это сборка Conduit для разработки. Apple доставляет звонки только сборкам из TestFlight и App Store, поэтому звонки от Hermes не придут на этот iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu, Conduit’in bir geliştirme sürümü. Apple yalnızca TestFlight ve App Store sürümlerini çaldırır, bu yüzden Hermes aramaları bu iPhone’da çalamaz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是开发版 Conduit。Apple 只会让 TestFlight 和 App Store 版本响铃，所以 Hermes 的来电无法打到这台 iPhone。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是開發版 Conduit。Apple 只會讓 TestFlight 和 App Store 版本響鈴，所以 Hermes 的來電無法打到這支 iPhone。"
+          }
+        }
+      }
+    },
+    "Ringing…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klingelt …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamando…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel en cours…"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memanggil…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiamata in corso…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呼び出し中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거는 중…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dzwonienie…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chamando…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вызов…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çaldırılıyor…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在呼叫…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在呼叫…"
+          }
+        }
+      }
+    },
+    "Rings the device calls go to right away, with no chat. Answer it to hear that calls work." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lässt sofort das Gerät klingeln, an das Anrufe gehen, ohne Chat. Nimm ab, um zu hören, dass Anrufe funktionieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hace sonar al momento el dispositivo al que van las llamadas, sin chat. Contesta para oír que las llamadas funcionan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fait sonner tout de suite l’appareil qui reçoit les appels, sans conversation. Répondez pour entendre que les appels fonctionnent."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Langsung membuat perangkat penerima panggilan berdering, tanpa chat. Angkat untuk mendengar bahwa panggilan berfungsi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fa squillare subito il dispositivo che riceve le chiamate, senza chat. Rispondi per sentire che le chiamate funzionano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話が届くデバイスをすぐに呼び出します。チャットは開きません。応答すると、通話が使えることを確認できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전화가 가는 기기를 채팅 없이 바로 울립니다. 받으면 전화가 작동한다는 안내를 들을 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Od razu dzwoni na urządzenie, które odbiera połączenia, bez czatu. Odbierz, aby usłyszeć, że połączenia działają."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faz tocar na hora o dispositivo que recebe as ligações, sem conversa. Atenda para ouvir que as ligações funcionam."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сразу звонит на устройство, куда приходят звонки, без чата. Ответьте, чтобы услышать, что звонки работают."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aramaların gittiği cihazı sohbet açmadan hemen çaldırır. Aramaların çalıştığını duymak için açın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即呼叫接收来电的设备，不会打开聊天。接听即可听到通话正常的提示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即呼叫接收來電的裝置，不會開啟聊天。接聽即可聽到通話正常的提示。"
+          }
+        }
+      }
+    },
+    "Couldn't reach Hermes to ring. Check your connection and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes war zum Klingeln nicht erreichbar. Prüfe deine Verbindung und versuche es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo contactar con Hermes para llamar. Comprueba tu conexión y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre Hermes pour sonner. Vérifiez votre connexion et réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak bisa menghubungi Hermes untuk memanggil. Periksa koneksi Anda dan coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile raggiungere Hermes per chiamare. Controlla la connessione e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呼び出しのために Hermes に接続できませんでした。接続を確認してもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전화를 걸기 위해 Hermes에 연결하지 못했습니다. 연결을 확인하고 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się połączyć z Hermes, aby zadzwonić. Sprawdź połączenie i spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível falar com o Hermes para tocar. Verifique sua conexão e tente de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось связаться с Hermes для звонка. Проверьте подключение и попробуйте ещё раз."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çaldırmak için Hermes’e ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接 Hermes 来呼叫。请检查网络连接后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線 Hermes 來呼叫。請檢查網路連線後再試一次。"
+          }
+        }
+      }
+    },
+    "Hermes answered in a way this version of Conduit doesn't understand. Update Conduit and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes hat so geantwortet, dass diese Version von Conduit es nicht versteht. Aktualisiere Conduit und versuche es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes respondió de una forma que esta versión de Conduit no entiende. Actualiza Conduit y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes a répondu d’une façon que cette version de Conduit ne comprend pas. Mettez Conduit à jour et réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menjawab dengan cara yang tidak dipahami versi Conduit ini. Perbarui Conduit lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ha risposto in un modo che questa versione di Conduit non capisce. Aggiorna Conduit e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes の応答をこのバージョンの Conduit では理解できません。Conduit をアップデートしてもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes의 응답을 이 버전의 Conduit가 이해하지 못했습니다. Conduit를 업데이트하고 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes odpowiedział w sposób, którego ta wersja Conduit nie rozumie. Zaktualizuj Conduit i spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes respondeu de um jeito que esta versão do Conduit não entende. Atualize o Conduit e tente de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ответил так, что эта версия Conduit не может это понять. Обновите Conduit и попробуйте снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, Conduit’in bu sürümünün anlamadığı bir yanıt verdi. Conduit’i güncelleyip yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的回应这个版本的 Conduit 无法理解。请更新 Conduit 后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的回應這個版本的 Conduit 無法理解。請更新 Conduit 後再試。"
+          }
+        }
+      }
+    },
+    "It gave the relay no call token. Turn on Ring like a phone call in Settings > Calls from Hermes on that device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es hat dem Relay keinen Anruf-Token gegeben. Aktiviere auf diesem Gerät „Wie ein Telefonanruf klingeln“ unter Einstellungen > Anrufe von Hermes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No dio al relé ningún token de llamada. Activa «Sonar como una llamada telefónica» en Ajustes > Llamadas de Hermes en ese dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’a donné aucun jeton d’appel au relais. Activez « Sonner comme un appel téléphonique » dans Réglages > Appels d'Hermes sur cet appareil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perangkat itu tidak memberi relay token panggilan. Nyalakan Berdering seperti panggilan telepon di Pengaturan > Panggilan dari Hermes di perangkat itu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ha dato al relay alcun token di chiamata. Attiva «Squilla come una telefonata» in Impostazioni > Chiamate da Hermes su quel dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのデバイスはリレーに通話用トークンを渡していません。そのデバイスの「設定」>「Hermesからの通話」で「通常の電話のように着信」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그 기기가 릴레이에 전화 토큰을 주지 않았습니다. 그 기기의 설정 > Hermes의 전화에서 ‘일반 전화처럼 울리기’를 켜세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie przekazało przekaźnikowi tokenu połączeń. Włącz „Dzwoń jak zwykłe połączenie” w Ustawieniach > Połączenia od Hermesa na tym urządzeniu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ele não deu ao relay nenhum token de chamada. Ative Tocar como uma ligação telefônica em Ajustes > Chamadas do Hermes nesse dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оно не передало ретранслятору токен звонков. Включите «Звонить как обычный телефон» в Настройках > Звонки от Hermes на этом устройстве."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktarıcıya arama belirteci vermedi. O cihazda Ayarlar > Hermes'ten aramalar bölümünde Telefon araması gibi çalsın’ı açın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它没有向中继提供来电令牌。请在那台设备的“设置”>“Hermes 来电”中打开“像普通来电一样响铃”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它沒有向中繼提供來電權杖。請在那台裝置的「設定」>「Hermes 來電」中開啟「像一般來電一樣響鈴」。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

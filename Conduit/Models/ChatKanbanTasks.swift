@@ -109,17 +109,19 @@ struct ChatKanbanTasks: Equatable {
         return tasks.filter { $0.isOpen || seenOpen.contains($0.id) }
     }
 
-    /// "2 Kanban tasks in progress", then how many are blocked; "Kanban
-    /// tasks finished" once none is open.
+    /// Running workers out of the cards shown in this chat, including cards
+    /// that are waiting or finished. Blocked cards are called out separately.
     static func label(_ tasks: [ChatKanbanTask]) -> String {
         let blockedCount = tasks.filter(\.isBlocked).count
-        let inProgressCount = tasks.filter(\.isOpen).count - blockedCount
-        if inProgressCount > 0, blockedCount > 0 {
-            return AppLocalization.string("\(inProgressCount) Kanban tasks in progress", table: .chat)
-                + " · " + AppLocalization.string("\(blockedCount) blocked", table: .chat)
+        if tasks.contains(where: { $0.isOpen && !$0.isBlocked }) {
+            let format = IntegerFormatStyle<Int>.number.locale(AppLocalization.formattingLocale)
+            let running = tasks.filter { $0.status == "running" }.count.formatted(format)
+            let totalText = tasks.count.formatted(format)
+            let progress = AppLocalization.string("Kanban · \(running) of \(totalText) running", table: .chat)
+            guard blockedCount > 0 else { return progress }
+            return progress + " · " + AppLocalization.string("\(blockedCount) blocked", table: .chat)
         }
         if blockedCount > 0 { return AppLocalization.string("\(blockedCount) Kanban tasks blocked", table: .chat) }
-        if inProgressCount > 0 { return AppLocalization.string("\(inProgressCount) Kanban tasks in progress", table: .chat) }
         return AppLocalization.string("Kanban tasks finished", table: .chat)
     }
 }

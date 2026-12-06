@@ -655,6 +655,17 @@ final class HermesNativeCalls: NSObject {
         await waitForAudio()
         HermesCallTrace.shared.note(audioActive ? "Call audio ready" : "Call audio not ready, going on", since: audioWait)
         guard calls[id] != nil, !Task.isCancelled else { return }
+        // Settings' Try a test call: no chat to open and nothing for Hermes
+        // to hear. It says calls work, then hangs up.
+        if HermesTestCall.isTest(target) {
+            HermesCallTrace.shared.note("Test call: saying calls work")
+            // No voice opens, so the connecting tone stops here, for good.
+            HermesCallConnectingTone.shared.voiceOpening()
+            await HermesTestCallSpeaker.shared.say(HermesTestCall.spokenLine(callerName: calls[id]?.callerName ?? HermesCallerName.fallback))
+            guard calls[id] != nil, !Task.isCancelled else { return }
+            finish(id, reason: .remoteEnded, notice: .none)
+            return
+        }
         // Opening the chat and its voice can take seconds: the call isn't
         // silent meanwhile (openVoiceConversation stops it).
         if audioActive { HermesCallConnectingTone.shared.start() }
@@ -1086,11 +1097,16 @@ final class HermesNativeCalls: NSObject {
         call.work?.cancel()
         endOnWatch(call)
         provider?.reportCall(with: id, endedAt: Date(), reason: reason)
-        post(notice, for: call.target)
+        // A test call missed or declined leaves no missed call and tells
+        // Hermes nothing: no chat has it.
+        let test = HermesTestCall.isTest(call.target)
+        post(test ? .none : notice, for: call.target)
         // Its notice is posted (or it was taken): not again for a later stop.
         if call.answered || notice != .none { noticed(call.ring?.id) }
         // It rang out, or stopped ringing, before the user picked up.
-        report(HermesCallOutcome.of(end ?? .finished(notice), answered: call.answered), for: call.target, sentAt: call.sentAt)
+        if !test {
+            report(HermesCallOutcome.of(end ?? .finished(notice), answered: call.answered), for: call.target, sentAt: call.sentAt)
+        }
         settle()
     }
 
@@ -1631,6 +1647,9 @@ final class HermesNativeCalls: NSObject {
     /// when the relay sent it: one that reached an offline phone hours
     /// later was placed then, not now.
     private func report(_ outcome: HermesCallOutcome?, for target: ConduitNotificationTarget?, sentAt: Date?) {
+        // A test call (Settings' Try a test call) tells Hermes nothing, on
+        // every path: decline, reset, busy, late or CallKit refusing it.
+        guard !HermesTestCall.isTest(target) else { return }
         guard let outcome, let target,
               let entry = HermesCallOutcomeOutbox.Entry(outcome, target: target, at: sentAt ?? Date()) else { return }
         HermesCallOutcomeOutbox.record(entry, in: .standard)
@@ -1638,6 +1657,9 @@ final class HermesNativeCalls: NSObject {
     }
 
     private func post(_ notice: HermesNativeCallPlan.Notice, for target: ConduitNotificationTarget?) {
+        // Nor does it leave a missed call: its chat doesn't exist, and
+        // Settings already says what happened.
+        guard !HermesTestCall.isTest(target) else { return }
         let request: UNNotificationRequest?
         switch notice {
         case .none: request = nil
