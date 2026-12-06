@@ -48,7 +48,9 @@ extension AppState {
         case "model" where command.argument.isEmpty, "yolo" where command.argument.isEmpty,
              // `/reload mcp` and `/reload skills`; bare `/reload` is Hermes'.
              "reload" where Self.reloadSubcommand(command.argument) != nil:
-            chat.state.composerNotice = AppLocalization.string("Open the chat to run /\(name).", table: .chat)
+            // Names what was typed: bare `/reload` is another command.
+            let typed = Self.reloadSubcommand(command.argument).map { "reload \($0.verb)" } ?? name
+            chat.state.composerNotice = AppLocalization.string("Open the chat to run /\(typed).", table: .chat)
             return true
         default:
             if Self.keptChatSlashNamesForTheChatsColumn.contains(name) {
@@ -118,7 +120,8 @@ extension AppState {
             }
             let nestedCommand = aliasArgument.isEmpty ? aliasTarget : "\(aliasTarget) \(aliasArgument)"
             // Read again after the await: a rebound id is never a target.
-            guard let target = keptChatSendTarget(chat) else { return }
+            // None left: the box keeps the command, as for a cancellation.
+            guard let target = keptChatSendTarget(chat) else { throw CancellationError() }
             do {
                 let nested = try await executeGatewaySlash(client: client, sessionID: target, command: nestedCommand)
                 // Each hop keeps the typed argument, as on screen.

@@ -5179,6 +5179,8 @@ final class OfflineChatCacheTests: XCTestCase {
         var answer: AnyCodable = .object(["type": .string("exec"), "output": .string("Goal set.")])
         var fails = false
         var sendFails = false
+        var answers: [AnyCodable] = []
+        var cancelOnceAnswered = false
         var processStops: [String] = []
         var operations = ChatResumeLifecycleOperations(sendPrompt: { _, sessionID, text in
             sent.prompts.append((sessionID, text))
@@ -5192,6 +5194,8 @@ final class OfflineChatCacheTests: XCTestCase {
         operations.executeSlash = { _, sessionID, command in
             executed.append((sessionID, command))
             if fails { throw HermesError.timeout("slash.exec") }
+            if !answers.isEmpty { return answers.removeFirst() }
+            if cancelOnceAnswered { throw CancellationError() }
             return answer
         }
         let (state, _, _) = makeAppState(lifecycleOperations: operations)
@@ -5276,12 +5280,30 @@ final class OfflineChatCacheTests: XCTestCase {
         let executedBeforeReload = executed.count
         let ranReload = await run("/reload mcp")
         XCTAssertTrue(ranReload)
-        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Open the chat to run /\("reload").", table: .chat))
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Open the chat to run /\("reload mcp").", table: .chat))
         XCTAssertEqual(executed.count, executedBeforeReload)
         // Bare /reload is Hermes', as on screen: it goes to slash.exec.
         let ranBareReload = await run("/reload")
         XCTAssertTrue(ranBareReload)
         XCTAssertEqual(executed.last?.command, "reload")
+
+        // An alias runs its target with the typed argument, at each hop.
+        answers = [
+            .object(["type": .string("alias"), "target": .string("second")]),
+            .object(["type": .string("alias"), "target": .string("third")]),
+            .object(["type": .string("exec"), "output": .string("Third ran.")]),
+        ]
+        let ranAlias = await run("/first topic")
+        XCTAssertTrue(ranAlias)
+        XCTAssertEqual(executed.suffix(3).map(\.command), ["first topic", "second topic", "third topic"])
+        XCTAssertEqual(executed.suffix(3).map(\.sessionID), ["a", "a", "a"])
+        XCTAssertEqual(kept.state.messages.last?.content, "Third ran.")
+        // A hop cancelled before Hermes answered: the box keeps the command.
+        answers = [.object(["type": .string("alias"), "target": .string("second")])]
+        cancelOnceAnswered = true
+        let ranCancelledAlias = await run("/first topic")
+        XCTAssertFalse(ranCancelledAlias)
+        cancelOnceAnswered = false
 
         // /stop stops the chat's background processes too, and says so.
         let ranStop = await run("/stop")
