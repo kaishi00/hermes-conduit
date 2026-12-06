@@ -21,6 +21,7 @@ struct WindowBackgroundSettingsSection: View {
     @State private var scope: Scope = .everywhere
     @State private var editing: ConduitBackground.Mode = .dark
     @State private var pickedPicture: PhotosPickerItem?
+    @State private var choosingPicture = false
     @State private var problem: String?
     /// The newest photo pick: an older one that finishes later is dropped.
     @State private var pictureRequest = 0
@@ -66,9 +67,16 @@ struct WindowBackgroundSettingsSection: View {
             store.dropMissingPictures()
         }
         .onChange(of: appState.activeProfile) { _, _ in problem = nil }
+        // On the card, not on the Choose button: the button is rebuilt when
+        // the picture lands, and a picker attached there was dismissed into
+        // a card that no longer took a tap.
+        .photosPicker(isPresented: $choosingPicture, selection: $pickedPicture, matching: .images)
         .onChange(of: pickedPicture) { _, item in
             guard let item else { return }
-            pickedPicture = nil
+            // Leave the selection set until Choose is tapped again. Clearing
+            // it here, while the picker is still dismissing, rebuilt the card
+            // under that dismissal and left it unable to take a tap: the
+            // picture stayed, and it couldn't be changed or removed.
             pictureRequest += 1
             let request = pictureRequest
             Task { await keepPicture(item, request: request) }
@@ -139,6 +147,9 @@ struct WindowBackgroundSettingsSection: View {
     private func update(_ change: (inout ConduitBackground) -> Void) {
         guard var next = background else { return }
         change(&next)
+        // A control reporting the value it already shows isn't a change.
+        // Publishing it rebuilt the card, and the control reported it again.
+        guard next != background else { return }
         save(next)
     }
 
@@ -268,7 +279,13 @@ struct WindowBackgroundSettingsSection: View {
                 .foregroundStyle(.secondary)
         }
         HStack(spacing: 16) {
-            PhotosPicker(selection: $pickedPicture, matching: .images) {
+            Button {
+                // A cleared selection is what makes picking the same photo
+                // again report a change. Done as Choose opens, not while the
+                // picker dismisses.
+                pickedPicture = nil
+                choosingPicture = true
+            } label: {
                 Text("Choose Picture…")
             }
             .buttonStyle(.bordered)
@@ -442,6 +459,11 @@ struct WindowBackgroundPreview: View {
         .frame(maxWidth: small ? nil : .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1))
+        // A picture scaled to fill, then blurred, draws past this clip. The
+        // clip only hides that: the spill stayed tappable and covered the
+        // card, so with a picture set the kind, Remove and the sliders
+        // couldn't be used. The miniature isn't a control.
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }

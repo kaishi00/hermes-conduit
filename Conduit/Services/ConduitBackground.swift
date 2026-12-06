@@ -705,6 +705,16 @@ struct ConduitBackgroundFill: View {
     let image: UIImage?
 
     var body: some View {
+        drawn
+            // The picture is scaled to fill and then blurred, so it draws
+            // past the frame it's given. Clipping only hides that, and the
+            // spill still takes taps (as the backdrop's glows did). A fill
+            // is never a control. The settings preview sits in the Window
+            // background card, and the spill covered that card.
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder private var drawn: some View {
         switch background.kind {
         case .solid:
             Color(rgb: ConduitBackgroundReadability.rgb(background.solidPick(mode).color))
@@ -720,14 +730,19 @@ struct ConduitBackgroundFill: View {
             ZStack {
                 ground
                 if let image {
-                    GeometryReader { proxy in
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: proxy.size.width, height: proxy.size.height)
-                            .clipped()
-                            .blur(radius: background.picture.blur, opaque: true)
-                    }
+                    // In the frame we're given. A GeometryReader let a tall
+                    // photo lay out at its own point size (a stored copy is
+                    // up to 2560px on a scale of 1), which is what spilled
+                    // out of the preview.
+                    ground
+                        .overlay {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                        }
+                        .clipped()
+                        .blur(radius: background.picture.blur, opaque: true)
+                        .clipped()
                 }
                 ground.opacity(background.picture.dim / 100)
             }
