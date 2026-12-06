@@ -4,7 +4,7 @@
 //
 //  What the open chat still has running in the background, on one line
 //  above the composer (desktop issue 779, Eric 2026-11-29): "Working in the
-//  background · 5 Kanban tasks in progress · 1 background process",
+//  background" with "Kanban · 2 of 10 running" and "1 background process",
 //  spinning while any of it runs, so a chat whose turn has ended never looks
 //  idle. It opens a sheet with the commands Hermes left running for the chat
 //  (each with Stop) and the cards it put on the Kanban board (desktop issue
@@ -149,11 +149,11 @@ struct ChatBackgroundWorkDock: View {
                             .scaledFont(.subheadline.weight(.semibold))
                             .foregroundStyle(line.blocked && !line.working ? Color.red : Color.primary)
                             .lineLimit(1)
-                        if !line.details.isEmpty {
-                            Text(verbatim: line.details.joined(separator: " · "))
+                        ForEach(line.details, id: \.self) { detail in
+                            Text(verbatim: detail)
                                 .scaledFont(.caption)
                                 .foregroundStyle(line.blocked ? Color.red : Color.secondary)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     Spacer(minLength: 4)
