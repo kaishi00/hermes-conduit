@@ -5169,6 +5169,133 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(composer.chatRuntimeState.contextUsed, 900)
     }
 
+    /// A slash command typed in the pane runs on its chat, never the one
+    /// on screen: Hermes' commands in its session, printed under its rows;
+    /// a prompt or words they give back go to it; /steer and /queue send by
+    /// that mode; what needs the chat's own column says so (stage 3c).
+    func testAKeptChatsComposerRunsItsOwnSlashCommands() async throws {
+        let sent = SentPrompts()
+        var executed: [(sessionID: String, command: String)] = []
+        var answer: AnyCodable = .object(["type": .string("exec"), "output": .string("Goal set.")])
+        var fails = false
+        var sendFails = false
+        var processStops: [String] = []
+        var operations = ChatResumeLifecycleOperations(sendPrompt: { _, sessionID, text in
+            sent.prompts.append((sessionID, text))
+            if sendFails { throw HermesError.timeout("prompt.submit") }
+            return .accepted
+        })
+        operations.stopProcesses = { _, sessionID in
+            processStops.append(sessionID)
+            return 2
+        }
+        operations.executeSlash = { _, sessionID, command in
+            executed.append((sessionID, command))
+            if fails { throw HermesError.timeout("slash.exec") }
+            return answer
+        }
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        let composer = KeptComposerChat(kept, appState: state)
+        let screenRows = state.messages.count
+        func run(_ text: String) async -> Bool {
+            await composer.submitComposer(text: text, attachments: [], context: nil, onBusy: nil, busyMode: nil, runsSlashCommands: true)
+        }
+
+        // Its dashboard's commands are suggested.
+        XCTAssertEqual(composer.slashCommands.map(\.name), state.slashCommands.map(\.name))
+
+        // Hermes' own command: run in its session, printed under its rows.
+        let ranGoal = await run("/goal ship it")
+        XCTAssertTrue(ranGoal)
+        XCTAssertEqual(executed.map(\.sessionID), ["a"])
+        XCTAssertEqual(executed.last?.command, "goal ship it")
+        XCTAssertEqual(kept.state.messages.last?.role, .system)
+        XCTAssertEqual(kept.state.messages.last?.content, "Goal set.")
+        XCTAssertEqual(state.messages.count, screenRows, "the chat on screen gets nothing")
+        XCTAssertTrue(sent.prompts.isEmpty)
+
+        // A prompt it gives back goes to that chat.
+        answer = .object(["type": .string("skill"), "message": .string("Run the skill")])
+        let ranSkill = await run("/myskill")
+        XCTAssertTrue(ranSkill)
+        XCTAssertEqual(sent.prompts.map(\.sessionID), ["a"])
+        XCTAssertEqual(sent.prompts.last?.text, "Run the skill")
+        state.act(on: kept) { state.setRunning(false) }
+
+        // Words it gives back go in that chat's own box.
+        answer = .object(["type": .string("prefill"), "message": .string("Draft words")])
+        let ranPrefill = await run("/draft")
+        XCTAssertTrue(ranPrefill)
+        XCTAssertEqual(composer.composerPrefillText, "Draft words")
+        XCTAssertEqual(composer.composerPrefillDraftKey, composer.composerDraftKeyOnScreen)
+
+        // A failure says so under its rows.
+        fails = true
+        let ranFailing = await run("/goal again")
+        XCTAssertTrue(ranFailing)
+        XCTAssertTrue(kept.state.messages.last?.content.hasPrefix("⚠️") == true, kept.state.messages.last?.content ?? "")
+        fails = false
+
+        // What needs the chat's own column says to open the chat, and runs nothing.
+        let executedBefore = executed.count
+        let ranNew = await run("/new")
+        XCTAssertTrue(ranNew)
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Open the chat to run /\("new").", table: .chat))
+        let ranModel = await run("/model")
+        XCTAssertTrue(ranModel)
+        XCTAssertEqual(executed.count, executedBefore)
+        XCTAssertFalse(state.showModelPicker, "the chat on screen's Model sheet doesn't open")
+
+        // /help prints under its rows; /queue with nothing says how.
+        let ranHelp = await run("/help")
+        XCTAssertTrue(ranHelp)
+        XCTAssertEqual(kept.state.messages.last?.content, AppState.formatSlashHelp())
+        let ranEmptyQueue = await run("/queue")
+        XCTAssertTrue(ranEmptyQueue)
+        XCTAssertEqual(kept.state.messages.last?.content, AppLocalization.string("Usage: /queue <message>. Sends the message as the next turn once the running reply finishes."))
+        // /queue with words sends them, between turns as a turn of their own.
+        let queued = await run("/queue add Next thing")
+        XCTAssertTrue(queued)
+        XCTAssertEqual(sent.prompts.last?.text, "Next thing")
+        XCTAssertEqual(sent.prompts.last?.sessionID, "a")
+        XCTAssertEqual(state.messages.count, screenRows)
+        state.act(on: kept) { state.setRunning(false) }
+
+        // /reload mcp says to open the chat too, as /reload-mcp does.
+        let executedBeforeReload = executed.count
+        let ranReload = await run("/reload mcp")
+        XCTAssertTrue(ranReload)
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Open the chat to run /\("reload").", table: .chat))
+        XCTAssertEqual(executed.count, executedBeforeReload)
+
+        // /stop stops the chat's background processes too, and says so.
+        let ranStop = await run("/stop")
+        XCTAssertTrue(ranStop)
+        XCTAssertEqual(processStops, ["a"])
+        XCTAssertEqual(kept.state.messages.last?.content, AppLocalization.string("Background processes stopped: \(2)"))
+
+        // A skill's message that doesn't go waits in the chat's box.
+        sendFails = true
+        answer = .object(["type": .string("skill"), "message": .string("Run it again")])
+        let ranFailedSkill = await run("/myskill")
+        XCTAssertTrue(ranFailedSkill)
+        XCTAssertEqual(composer.composerPrefillText, "Run it again")
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Couldn't send here. Try again, or open the chat to send from there.", table: .chat))
+        XCTAssertEqual(state.messages.count, screenRows)
+    }
+
+
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
         let (state, _, _) = makeAppState()
         // Connected, as a chat is kept beside only then (`followChatOnScreen`).
