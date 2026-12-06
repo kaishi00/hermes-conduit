@@ -8143,8 +8143,8 @@ a squad's fan-out counts too. The chat's subagents are Delegate agents a
 chat started.
 
 **Siblings:** the phone's line above the composer and its sheet (done,
-#3304: "2 Kanban tasks in progress", "· 1 blocked", the line red while
-one is; the sheet's row per task opens the task's own screen over the chat, with Open in Tasks in its toolbar for the full board, desktop issue 593; since #3503 the chat's background work line, below) in chats,
+#3304: the Kanban count with a separate blocked count and red styling;
+the sheet's row per task opens the task's own screen over the chat, with Open in Tasks in its toolbar for the full board, desktop issue 593; since #3503 the chat's background work line, below) in chats,
 project chats, a Bot Chat and a workstream's own chat · the notifier's
 `GET /sessions/kanban-tasks` (done, notifier #1083, 0.197.0: every board,
 through the chat's compressions, `supported: false` from a Hermes that

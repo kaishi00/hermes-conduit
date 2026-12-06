@@ -54577,7 +54577,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kanban · %@ из %@ выполняются"
+            "value" : "Kanban · В работе: %@ из %@"
           }
         },
         "tr" : {
