@@ -20,8 +20,14 @@ final class ComposerDictationService: ObservableObject {
     /// Permission or the microphone is still coming up.
     @Published private(set) var isStarting = false
     /// The microphone is open. A dictation still settling its last words
-    /// after the release is dictating but no longer capturing.
-    @Published private(set) var isCapturing = false
+    /// after the release is dictating but no longer capturing. The screen
+    /// stays on while it is (#3900).
+    @Published private(set) var isCapturing = false {
+        didSet {
+            guard isCapturing != oldValue else { return }
+            screenAwake.set(capturing: isCapturing, for: screenAwakeKey)
+        }
+    }
     /// Stopped, and the words are still on their way (a Hermes upload).
     /// A new dictation waits for them rather than dropping them.
     @Published private(set) var isTranscribing = false
@@ -45,6 +51,9 @@ final class ComposerDictationService: ObservableObject {
     var onFailure: ((String) -> Void)?
 
     private let audioCoordinator: VoiceAudioSessionCoordinator
+    /// Holds off auto-lock while the microphone is open (#3900).
+    private let screenAwake: DictationScreenAwake
+    private let screenAwakeKey = UUID()
     /// Where a Hermes dictation keeps its recording until its words land.
     private let clipInbox: DictationClipInbox
     private let audioSink = DictationAudioSink()
@@ -74,11 +83,20 @@ final class ComposerDictationService: ObservableObject {
     init(
         audioCoordinator: VoiceAudioSessionCoordinator? = nil,
         clipInbox: DictationClipInbox? = nil,
+        screenAwake: DictationScreenAwake? = nil,
         maximumDuration: Duration = ComposerDictationService.maximumDuration
     ) {
         self.audioCoordinator = audioCoordinator ?? .shared
         self.clipInbox = clipInbox ?? .shared
+        self.screenAwake = screenAwake ?? .shared
         self.maximumDuration = maximumDuration
+    }
+
+    deinit {
+        // A composer torn down mid-dictation lets the screen sleep again.
+        let screenAwake = screenAwake
+        let key = screenAwakeKey
+        Task { @MainActor in screenAwake.set(capturing: false, for: key) }
     }
 
     /// Reserves a start, synchronously: a `cancel()` that lands before

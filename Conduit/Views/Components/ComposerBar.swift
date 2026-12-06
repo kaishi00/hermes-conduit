@@ -930,10 +930,10 @@ struct ComposerBar: View {
                     if rests && looksStopOnly {
                         // Without the mic beside it, its 6 pt hit padding
                         // ends at the field's edge, so a tap in the field
-                        // never stops the turn (#2657).
+                        // never stops the turn (#2657); beside the mic, the
+                        // two controls' hit paddings make the 12 pt gap.
                         trailingSlot
                             .conduitFixedGlyph()
-                            .padding(.leading, Self.restingStopLeadingPadding(micBeside: showsRestingDictateButton))
                             .transition(.opacity)
                     }
                 }
@@ -1251,13 +1251,6 @@ struct ComposerBar: View {
     /// The resting row's gap between the field and its controls (each control
     /// already carries `controlHitPadding` around its 32 pt face).
     static let restingRowSpacing: CGFloat = 0
-    /// Extra leading clearance before a resting Stop: none beside the mic
-    /// (their two `controlHitPadding` aprons already make the 12 pt visual
-    /// gap) or beside the field (its own `controlHitPadding` apron already
-    /// ends at the field's edge, #2657).
-    static func restingStopLeadingPadding(micBeside: Bool) -> CGFloat {
-        0
-    }
     /// A notice's 28 pt dismiss glyph taps at 44 pt (issue 2525).
     static var dismissHitShape: some Shape { Rectangle().inset(by: -8) }
 

@@ -418,6 +418,9 @@ struct ComposerPasteTextView: UIViewRepresentable {
             textView.text = text
             textView.selectedRange = clampedSelection
             textView.setNeedsLayout()
+            // Dictation's words keep the newest in view, as typing does
+            // (#3901).
+            if cursorAtEnd { (textView as? ReturnKeyTextView)?.revealCaretAfterLayout() }
             appliedProgrammaticRevision = revision
             lastTextReportedByUIKit = text
             // In the deferred flow the user's (now replaced) composition may

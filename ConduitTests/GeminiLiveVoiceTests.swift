@@ -3813,6 +3813,30 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: true, liveSheetShown: false))
         XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: false, liveSheetShown: true))
     }
+
+    /// Composer dictation keeps the screen awake while the microphone is
+    /// open, setting or not, and lets it sleep again once every active
+    /// dictation stops (#3900).
+    func testKeepPhoneAwakeHoldsAutoLockWhileDictating() {
+        XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: false, voiceSheetShown: false, liveSheetShown: false, dictating: true))
+        XCTAssertTrue(VoiceScreenAwake.holdsScreenAwake(enabled: true, voiceSheetShown: false, liveSheetShown: false, dictating: true))
+        XCTAssertFalse(VoiceScreenAwake.holdsScreenAwake(enabled: false, voiceSheetShown: false, liveSheetShown: false, dictating: false))
+
+        let awake = DictationScreenAwake()
+        let first = UUID()
+        let second = UUID()
+        XCTAssertFalse(awake.isCapturing)
+
+        awake.set(capturing: true, for: first)
+        XCTAssertTrue(awake.isCapturing)
+
+        awake.set(capturing: true, for: second)
+        awake.set(capturing: false, for: first)
+        XCTAssertTrue(awake.isCapturing, "a second active dictation still holds the screen awake")
+
+        awake.set(capturing: false, for: second)
+        XCTAssertFalse(awake.isCapturing, "the screen can sleep again once dictation stops")
+    }
 }
 
 // MARK: - Lag and handoff

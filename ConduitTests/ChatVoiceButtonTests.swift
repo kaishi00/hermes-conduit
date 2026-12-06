@@ -143,12 +143,10 @@ extension ComposerFullEditorTests {
         XCTAssertEqual(visualGap, ComposerBar.controlSpacing)
         // The resting Stop with no mic beside it: its own 6 pt hit padding
         // ends at the field's edge (#2657); beside the mic, both controls'
-        // hit paddings already make the 12 pt visual gap.
-        let stopVisualClearance = ComposerBar.restingRowSpacing
-            + ComposerBar.restingStopLeadingPadding(micBeside: false)
-            + ComposerBar.controlHitPadding
+        // hit paddings already make the 12 pt visual gap, with no extra
+        // leading padding (#4070).
+        let stopVisualClearance = ComposerBar.restingRowSpacing + ComposerBar.controlHitPadding
         XCTAssertGreaterThanOrEqual(stopVisualClearance, ComposerBar.controlSpacing / 2)
-        XCTAssertEqual(ComposerBar.restingStopLeadingPadding(micBeside: true), 0)
         let glyph = CGRect(x: 0, y: 0, width: 28, height: 28)
         let dismiss = ComposerBar.dismissHitShape.path(in: glyph).boundingRect
         XCTAssertGreaterThanOrEqual(dismiss.width, 44)
@@ -231,23 +229,79 @@ extension ComposerFullEditorTests {
         XCTAssertNotEqual(attachButton, sendButton)
 
         // All four outer aprons (5 pt outside the 32 pt visual circle) must
-        // hit-test directly to the Send UIButton, not fall through.
-        let apronPoints = [
-            CGPoint(x: sendFrame.midX, y: sendFrame.minY + 1),
-            CGPoint(x: sendFrame.midX, y: sendFrame.maxY - 1),
-            CGPoint(x: sendFrame.minX + 1, y: sendFrame.midY),
-            CGPoint(x: sendFrame.maxX - 1, y: sendFrame.midY),
-        ]
-        for point in apronPoints {
-            let hit = window.hitTest(point, with: nil)
-            XCTAssertTrue(
-                hit === sendButton || (hit?.isDescendant(of: sendButton) ?? false),
-                "expected Send button at outer apron \(point) (frame \(sendFrame)), hit \(String(describing: hit))"
-            )
+        // hit-test directly to their own UIButton, not fall through: Send's
+        // and Attach's alike (#4070).
+        for (name, button, frame) in [("Send", sendButton, sendFrame), ("Attach", attachButton, attachFrame)] {
+            let apronPoints = [
+                CGPoint(x: frame.midX, y: frame.minY + 1),
+                CGPoint(x: frame.midX, y: frame.maxY - 1),
+                CGPoint(x: frame.minX + 1, y: frame.midY),
+                CGPoint(x: frame.maxX - 1, y: frame.midY),
+            ]
+            for point in apronPoints {
+                let hit = window.hitTest(point, with: nil)
+                XCTAssertTrue(
+                    hit === button || (hit?.isDescendant(of: button) ?? false),
+                    "expected \(name) button at outer apron \(point) (frame \(frame)), hit \(String(describing: hit))"
+                )
+            }
         }
 
         // No interactive Liquid Glass flex interaction or gesture recognizer
         // should be attached by the composer's controls.
+        let allViews = collectViews(in: window)
+        let flexInteractions = allViews.flatMap(\.interactions).map { String(describing: type(of: $0)) }.filter {
+            $0.contains("FlexInteraction")
+        }
+        XCTAssertTrue(flexInteractions.isEmpty, "unexpected Liquid Glass flex interactions: \(flexInteractions)")
+        let flexRecognizers = allViews.flatMap { $0.gestureRecognizers ?? [] }.map { String(describing: type(of: $0)) }.filter {
+            $0.contains("FlexInteraction")
+        }
+        XCTAssertTrue(flexRecognizers.isEmpty, "unexpected Liquid Glass flex gesture recognizers: \(flexRecognizers)")
+    }
+
+    /// Dictation's Stop in Send's place lays out at the 44 pt the round
+    /// controls tap at, with no Liquid Glass flex interaction (#4070, from
+    /// #4056 / issue 3933).
+    @MainActor
+    func testDictationStopHasA44PointHitFrameWithoutFlexGesture() {
+        var measuredFrame: CGRect = .zero
+        let host = UIHostingController(
+            rootView: ComposerDictationStopButton(dictation: ComposerDictationService())
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.onAppear { measuredFrame = proxy.frame(in: .global) }
+                            .onChange(of: proxy.frame(in: .global)) { _, frame in measuredFrame = frame }
+                    }
+                )
+        )
+        host.safeAreaRegions = []
+        let window: UIWindow
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 200)
+        } else {
+            window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 200))
+        }
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        let size = host.sizeThatFits(in: CGSize(width: 393, height: 200))
+        XCTAssertGreaterThanOrEqual(size.height, 44, "dictation Stop height clipped: \(size)")
+        XCTAssertEqual(size.height, ComposerBar.controlHitSize, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(size.width, 44, "dictation Stop width clipped: \(size)")
+        XCTAssertEqual(measuredFrame.height, ComposerBar.controlHitSize, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(measuredFrame.width, 112 + ComposerBar.controlHitPadding * 2)
+
+        func collectViews(in root: UIView) -> [UIView] {
+            [root] + root.subviews.flatMap { collectViews(in: $0) }
+        }
         let allViews = collectViews(in: window)
         let flexInteractions = allViews.flatMap(\.interactions).map { String(describing: type(of: $0)) }.filter {
             $0.contains("FlexInteraction")

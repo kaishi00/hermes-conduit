@@ -366,11 +366,34 @@ enum GeminiLiveSearchMode: String, Codable, Equatable, CaseIterable {
 enum VoiceScreenAwake {
     static let preferenceKey = "conduit.voice.keepScreenAwake"
 
-    /// Auto-lock is held off only while the setting is on and a voice
+    /// Auto-lock is held off while the setting is on and a voice
     /// conversation (classic, or a live mode: Gemini Live or GPT-Live) is
-    /// on screen.
-    static func holdsScreenAwake(enabled: Bool, voiceSheetShown: Bool, liveSheetShown: Bool) -> Bool {
-        enabled && (voiceSheetShown || liveSheetShown)
+    /// on screen. Composer dictation holds it too while its microphone is open,
+    /// setting or not (#3900): the person is talking to the phone, not
+    /// touching it, and a lock mid-sentence ends the dictation.
+    static func holdsScreenAwake(enabled: Bool, voiceSheetShown: Bool, liveSheetShown: Bool, dictating: Bool = false) -> Bool {
+        dictating || (enabled && (voiceSheetShown || liveSheetShown))
+    }
+}
+
+/// Which composer dictations have their microphone open now, app-wide, so
+/// the root view can hold off auto-lock while one does (#3900). Each
+/// `ComposerDictationService` reports its own capture under its own key.
+@MainActor
+final class DictationScreenAwake: ObservableObject {
+    static let shared = DictationScreenAwake()
+
+    @Published private(set) var isCapturing = false
+    private var capturing: Set<UUID> = []
+
+    func set(capturing: Bool, for holder: UUID) {
+        if capturing {
+            self.capturing.insert(holder)
+        } else {
+            self.capturing.remove(holder)
+        }
+        let held = !self.capturing.isEmpty
+        if isCapturing != held { isCapturing = held }
     }
 }
 

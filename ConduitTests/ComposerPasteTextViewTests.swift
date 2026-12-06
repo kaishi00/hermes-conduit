@@ -51,6 +51,40 @@ final class ComposerPasteTextViewTests: XCTestCase {
         XCTAssertEqual(textView.selectedRange, NSRange(location: 11, length: 0))
     }
 
+    /// Long dictation writes put the cursor at the end and scroll the box to
+    /// keep the newest words in view, as typing does (#3901).
+    func testDictationScrollsTheNewestWordsIntoView() {
+        var value = ""
+        let identity = UUID()
+        let editor = ComposerPasteTextView(
+            text: Binding(get: { value }, set: { value = $0 }),
+            isFocused: .constant(false),
+            measuredHeight: .constant(120),
+            enabled: true,
+            onPastedImage: { _ in },
+            onPastedImageError: { _ in },
+            editorIdentity: identity
+        )
+        let coordinator = ComposerPasteTextView.Coordinator(editor)
+        let textView = ImagePasteTextView(frame: CGRect(x: 0, y: 0, width: 220, height: 120))
+        textView.font = .preferredFont(forTextStyle: .body)
+        textView.isScrollEnabled = true
+
+        // A replacement that keeps the cursor in place does not schedule a
+        // scroll to the end.
+        coordinator.apply(text: "short", programmaticRevision: 1, cursorAtEnd: false, editorIdentity: identity, to: textView)
+        XCTAssertFalse(textView.revealsCaretOnLayout)
+
+        let longDictation = (1...30).map { "Dictated sentence number \($0) keeps going." }.joined(separator: "\n")
+        coordinator.apply(text: longDictation, programmaticRevision: 2, cursorAtEnd: true, editorIdentity: identity, to: textView)
+        XCTAssertTrue(textView.revealsCaretOnLayout)
+
+        textView.layoutIfNeeded()
+        XCTAssertFalse(textView.revealsCaretOnLayout)
+        XCTAssertGreaterThan(textView.contentSize.height, textView.bounds.height)
+        XCTAssertGreaterThan(textView.contentOffset.y, 0, "dictation must scroll the box down to the newest words")
+    }
+
     /// ⌘V in a transcript on a Mac goes to the composer's field once it has
     /// focus, and only to one that takes text (issue 1692).
     func testTranscriptPasteReachesOnlyAComposerFieldThatTakesText() {

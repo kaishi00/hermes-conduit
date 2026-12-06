@@ -218,6 +218,7 @@ struct MainView: View {
     /// after it ended Conduit in the background (V2ReopenedConversation).
     @SceneStorage(V2ReopenedConversation.sceneStorageKey) private var conversationOnLeave = ""
     @AppStorage(VoiceScreenAwake.preferenceKey) private var keepScreenAwake = false
+    @ObservedObject private var dictationScreenAwake = DictationScreenAwake.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var availableWindowWidth: CGFloat = 0
     /// A banner is over the main screen's top (TipQueue).
@@ -359,13 +360,15 @@ struct MainView: View {
                 .presentationDragIndicator(.visible)
         }
         // "Keep phone awake during voice conversations": hold off auto-lock
-        // only while a voice conversation is on screen.
+        // only while a voice conversation is on screen, and while a
+        // composer dictation has the microphone open (#3900).
         .onChange(
             of: VoiceScreenAwake.holdsScreenAwake(
                 enabled: keepScreenAwake,
                 voiceSheetShown: appState.showVoiceSheet,
                 liveSheetShown: appState.showQwenLiveSheet || appState.showGeminiLiveSheet || appState.showGPTLiveSheet || appState.showGrokLiveSheet
-                    || appState.showLocalLiveSheet
+                    || appState.showLocalLiveSheet,
+                dictating: dictationScreenAwake.isCapturing
             ),
             initial: true
         ) { _, holds in
