@@ -346,6 +346,7 @@ extension AppState {
             path: DashboardPath.withProfile("/api/fs/read-text?path=\(encoded)", profile: profile)
         )
         return WorkspaceFilePreview(
+            resolvedPath: (result["path"] as? String).flatMap { Self.isAbsoluteWorkspacePath($0) ? $0 : nil },
             binary: result["binary"] as? Bool ?? false,
             byteSize: result["byteSize"] as? Int ?? 0,
             language: result["language"] as? String ?? "text",

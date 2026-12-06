@@ -375,7 +375,8 @@ struct MarkdownDocumentSheet: View {
                 let savedVersion = try await editor.save(draft, replacingChangedFile: replacingChangedFile)
                 text = draft.text
                 if let newerText = self.draft?.text, newerText != draft.text {
-                    self.draft = .init(original: draft.text, version: savedVersion ?? draft.version, text: newerText)
+                    self.draft = .init(original: draft.text, version: savedVersion ?? draft.version,
+                                       resolvedPath: draft.resolvedPath, text: newerText)
                 } else {
                     self.draft = nil
                 }

@@ -2,7 +2,20 @@ import Foundation
 
 enum WorkspaceDocumentPolicy {
     static func canEditOriginal(at path: String) -> Bool {
-        !isEnvironmentFile(path) && !GroupRoomFilesClient.isStoredFile(at: path)
+        guard !isEnvironmentFile(path), !GroupRoomFilesClient.isStoredFile(at: path) else { return false }
+        guard path.hasPrefix("/") || path.hasPrefix("~/") else { return true }
+        // This runs on the phone. Resolve spelling lexically and leave
+        // symlinks and host-specific path mappings to Hermes.
+        var components: [Substring] = []
+        for component in path.split(separator: "/") {
+            switch component {
+            case ".": continue
+            case "..": _ = components.popLast()
+            default: components.append(component)
+            }
+        }
+        let normalized = "/" + components.joined(separator: "/")
+        return !isEnvironmentFile(normalized) && !GroupRoomFilesClient.isStoredFile(at: normalized)
     }
 
     static func isEnvironmentFile(_ path: String) -> Bool {
@@ -44,6 +57,7 @@ struct WorkspaceDocumentEditing {
     struct Draft {
         let original: String
         let version: Date
+        let resolvedPath: String
         var text: String
         var hasChanges: Bool { text != original }
     }
@@ -51,22 +65,29 @@ struct WorkspaceDocumentEditing {
     let path: String
     let root: String
     let client: WorkspaceFilesClient
+    let resolvePath: () async throws -> String?
     let dataURL: () async -> String?
     let didSave: () -> Void
 
     func open() async throws -> Draft? {
         let listing = try await client.list(root: root, path: root)
         guard let version = WorkspaceDocumentPolicy.editVersion(path: path, root: root, listing: listing),
+              !Task.isCancelled,
+              let resolvedPath = try await resolvePath(), WorkspaceDocumentPolicy.canEditOriginal(at: resolvedPath),
               !Task.isCancelled, let data = await dataURL(), !Task.isCancelled else { return nil }
         let decoded = await Task.detached(priority: .userInitiated) {
             MarkdownArtifact.completeText(from: data, maxBytes: Self.maxBytes)
         }.value
         guard let text = decoded, !Task.isCancelled else { return nil }
-        return Draft(original: text, version: version, text: text)
+        return Draft(original: text, version: version, resolvedPath: resolvedPath, text: text)
     }
 
     @discardableResult
     func save(_ draft: Draft, replacingChangedFile: Bool = false) async throws -> Date? {
+        guard let resolvedPath = try await resolvePath(), resolvedPath == draft.resolvedPath,
+              WorkspaceDocumentPolicy.canEditOriginal(at: resolvedPath) else {
+            throw DashboardTicketBridgeError.requestFailed(AppLocalization.string("This file couldn't be opened for editing.", table: .chat))
+        }
         let saved = try await client.save(root: root, path: path, content: draft.text,
                                           readAt: replacingChangedFile ? nil : draft.version)
         didSave()

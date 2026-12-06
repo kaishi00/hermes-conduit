@@ -59,6 +59,8 @@ final class MarkdownDocumentSheetTests: XCTestCase {
     func testRoomUploadsAndEnvironmentFilesAreIneligibleForWorkspaceEditing() {
         XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/home/bot/.hermes/conduit/room-files/upload/notes.md"))
         XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/conduit-room-attachments/room/file/notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/home/bot/.hermes/conduit/room-files/upload/./notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "~/conduit/room-files/upload//notes.md"))
         XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/project/.env"))
         XCTAssertTrue(WorkspaceDocumentPolicy.canEditOriginal(at: "/project/notes.md"))
     }
@@ -113,7 +115,7 @@ final class MarkdownDocumentSheetTests: XCTestCase {
             operations.append("write")
             return ["ok": true, "entry": entry]
         })
-        let editor = WorkspaceDocumentEditing(path: path, root: root, client: client, dataURL: {
+        let editor = WorkspaceDocumentEditing(path: path, root: root, client: client, resolvePath: { path }, dataURL: {
             operations.append("read")
             return "data:text/plain;base64," + Data("enabled = false".utf8).base64EncodedString()
         }, didSave: { operations.append("saved") })
@@ -138,10 +140,10 @@ final class MarkdownDocumentSheetTests: XCTestCase {
             if versions.count == 1 { throw DashboardTicketBridgeError.http(status: 409, detail: "File changed") }
             return ["ok": true]
         })
-        let editor = WorkspaceDocumentEditing(path: path, root: "/project", client: client, dataURL: { nil },
+        let editor = WorkspaceDocumentEditing(path: path, root: "/project", client: client, resolvePath: { path }, dataURL: { nil },
                                               didSave: { saved = true })
         let draft = WorkspaceDocumentEditing.Draft(original: "before", version: Date(timeIntervalSince1970: 123),
-                                                   text: "my draft")
+                                                   resolvedPath: path, text: "my draft")
 
         do {
             try await editor.save(draft)
@@ -154,6 +156,40 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         try await editor.save(draft, replacingChangedFile: true)
         XCTAssertEqual(versions, [123, nil])
         XCTAssertTrue(saved)
+    }
+
+    @MainActor
+    func testPreviewEditorRefusesAnAliasToAStoredRoomUpload() async throws {
+        let alias = "/project/notes.md"
+        let upload = "/home/bot/.hermes/conduit/room-files/upload/notes.md"
+        let client = WorkspaceFilesClient(profile: "work", request: { _, method, _ in
+            XCTAssertEqual(method, "GET")
+            let entry: [String: Any] = ["name": "notes.md", "path": alias, "isDirectory": false, "mtime": 123]
+            return ["ok": true, "entries": [entry]]
+        })
+        var resolvedPath = upload
+        var reads = 0
+        let editor = WorkspaceDocumentEditing(path: alias, root: "/project", client: client,
+                                              resolvePath: { resolvedPath }, dataURL: {
+            reads += 1
+            return "data:text/plain;base64," + Data("original".utf8).base64EncodedString()
+        }, didSave: { XCTFail("A room upload must stay read-only") })
+
+        let refused = try await editor.open()
+        XCTAssertNil(refused)
+        XCTAssertEqual(reads, 0)
+
+        resolvedPath = alias
+        let opened = try await editor.open()
+        var draft = try XCTUnwrap(opened)
+        draft.text = "my draft"
+        resolvedPath = upload
+        do {
+            try await editor.save(draft, replacingChangedFile: true)
+            XCTFail("Replacement must refuse a link that now resolves to a stored upload")
+        } catch DashboardTicketBridgeError.requestFailed(_) {
+            XCTAssertEqual(reads, 1)
+        }
     }
 
     func testEditableDocumentDecodesCompleteUTF8IncludingAnEmptyFile() {

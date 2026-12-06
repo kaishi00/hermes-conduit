@@ -1317,7 +1317,9 @@ struct WorkspaceFileSheet: View {
 
     private var canEdit: Bool {
         guard WorkspaceDocumentPolicy.canEditOriginal(at: shown.path), explorer.canChange, explorer.contains(shown.path),
-              let preview = explorer.preview, !preview.binary, !preview.truncated else { return false }
+              let preview = explorer.preview, !preview.binary, !preview.truncated,
+              let resolvedPath = preview.resolvedPath, WorkspaceDocumentPolicy.canEditOriginal(at: resolvedPath)
+        else { return false }
         return !isConfiguration || (shown.modified ?? explorer.listed(shown.path)?.modified) != nil
     }
 

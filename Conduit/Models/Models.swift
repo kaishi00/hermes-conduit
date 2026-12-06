@@ -1065,6 +1065,7 @@ struct WorkspaceEntry: Identifiable, Equatable, Hashable {
 }
 
 struct WorkspaceFilePreview: Equatable {
+    var resolvedPath: String?
     var binary: Bool
     var byteSize: Int
     var language: String
