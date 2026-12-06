@@ -78,7 +78,7 @@ extension GatewayRestartTests {
                 + "&q=road%20trip&before=40&profile=work"]
         )
         _ = try await client.page(profile: "default")
-        XCTAssertEqual(asked.last, "/api/plugins/conduit_push/artifacts?limit=60")
+        XCTAssertEqual(asked.last, "/api/plugins/conduit_push/artifacts?limit=60&profile=default")
     }
 
     func testArtifactsHideMissingFilesUnlessAsked() async throws {
@@ -95,7 +95,7 @@ extension GatewayRestartTests {
             return ["ok": true, "items": rows, "next_before": 5]
         }
         let hidden = try await client.page(profile: "default", showMissing: false)
-        XCTAssertEqual(asked.last, "/api/plugins/conduit_push/artifacts?limit=60&missing=hide")
+        XCTAssertEqual(asked.last, "/api/plugins/conduit_push/artifacts?limit=60&missing=hide&profile=default")
         XCTAssertEqual(hidden.items.map(\.name), ["map.png", "Curate"], "a link has no file to miss")
         XCTAssertEqual(hidden.nextBefore, 5, "a page the filter emptied still pages on")
         XCTAssertTrue(hidden.items[1].exists, "a link is never shown as missing")
@@ -103,7 +103,7 @@ extension GatewayRestartTests {
         XCTAssertTrue(emptied.items.isEmpty)
         XCTAssertEqual(emptied.nextBefore, 3, "a page the filter emptied still pages on")
         let shown = try await client.page(profile: "default", showMissing: true)
-        XCTAssertEqual(asked.last, "/api/plugins/conduit_push/artifacts?limit=60")
+        XCTAssertEqual(asked.last, "/api/plugins/conduit_push/artifacts?limit=60&profile=default")
         XCTAssertEqual(shown.items.map(\.name), ["map.png", "gone.pdf", "Curate"])
 
         let key = ArtifactsListKey(dashboard: nil, profile: "default", filter: .all, query: "", showMissing: false)

@@ -1,0 +1,64 @@
+import Foundation
+
+enum WorkspaceDocumentPolicy {
+    static func isEnvironmentFile(_ path: String) -> Bool {
+        let name = AppState.workspaceName(path).lowercased()
+        return name == ".env" || name.hasPrefix(".env.") || name == ".envrc"
+    }
+
+    static func isConfiguration(_ path: String) -> Bool {
+        let name = AppState.workspaceName(path).lowercased()
+        let ext = (name as NSString).pathExtension
+        return isEnvironmentFile(path) || ["config", "conf", "cfg", "ini", "json", "jsonc", "properties", "toml", "yaml", "yml"].contains(ext)
+    }
+
+    static func editVersion(path: String, root: String, listing: WorkspaceListing) -> Date? {
+        guard AppState.parentWorkspacePath(path) == root else { return nil }
+        let name = AppState.workspaceName(path)
+        let directory = AppState.normalizedWorkspacePath(listing.path)
+        // The host can canonicalize the requested parent (for example, a
+        // home or container path). Use only its exact, listed child name.
+        return listing.entries.first { entry in
+            !entry.isDirectory && entry.name == name
+                && AppState.parentWorkspacePath(entry.path).map(AppState.normalizedWorkspacePath) == directory
+        }?.modified
+    }
+}
+
+/// An editor for the original host file, on the bridge and profile that opened
+/// the preview. The listing's version is read before the complete UTF-8 text.
+@MainActor
+struct WorkspaceDocumentEditing {
+    nonisolated static let maxBytes = 8 * 1024 * 1024
+
+    struct Draft {
+        let original: String
+        let version: Date
+        var text: String
+        var hasChanges: Bool { text != original }
+    }
+
+    let path: String
+    let root: String
+    let client: WorkspaceFilesClient
+    let dataURL: () async -> String?
+    let didSave: () -> Void
+
+    func open() async throws -> Draft? {
+        let listing = try await client.list(root: root, path: root)
+        guard let version = WorkspaceDocumentPolicy.editVersion(path: path, root: root, listing: listing),
+              !Task.isCancelled, let data = await dataURL(), !Task.isCancelled else { return nil }
+        let decoded = await Task.detached(priority: .userInitiated) {
+            MarkdownArtifact.completeText(from: data, maxBytes: Self.maxBytes)
+        }.value
+        guard let text = decoded, !Task.isCancelled else { return nil }
+        return Draft(original: text, version: version, text: text)
+    }
+
+    @discardableResult
+    func save(_ draft: Draft) async throws -> Date? {
+        let saved = try await client.save(root: root, path: path, content: draft.text, readAt: draft.version)
+        didSave()
+        return saved?.modified
+    }
+}

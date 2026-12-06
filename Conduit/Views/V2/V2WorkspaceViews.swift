@@ -77,6 +77,7 @@ struct WorkspaceFolderView: View {
     @State private var query = ""
     @State private var showsRecent = false
     @State private var viewing: WorkspaceEntry?
+    @State private var linkedDocument: MarkdownDocument?
     @State private var opening: String?
     @State private var page: OpenPage?
     @State private var prompt: NamePrompt?
@@ -224,6 +225,9 @@ struct WorkspaceFolderView: View {
         .sheet(item: $viewing, onDismiss: { explorer.closeFile() }) { entry in
             WorkspaceFileSheet(explorer: explorer, entry: entry)
                 .environmentObject(appState)
+        }
+        .sheet(item: $linkedDocument) { document in
+            MarkdownDocumentSheet(document: document)
         }
         .sheet(item: $page) { page in
             HTMLPreviewSheet(name: page.name, html: page.html)
@@ -873,7 +877,7 @@ struct WorkspaceFolderView: View {
 
     private func open(_ entry: WorkspaceEntry, line: Int? = nil) {
         // One file at a time: a viewer still coming up refuses another.
-        guard opening == nil, viewing == nil else { return }
+        guard opening == nil, viewing == nil, linkedDocument == nil else { return }
         if entry.isDirectory {
             // A folder from search or Recently Changed: shown open in the tree.
             query = ""
@@ -889,6 +893,10 @@ struct WorkspaceFolderView: View {
             return
         }
         Haptics.light()
+        if WorkspaceDocumentPolicy.isEnvironmentFile(entry.path) {
+            viewing = entry
+            return
+        }
         switch WorkspaceFileKind(name: entry.name) {
         case .text, .markdown:
             viewing = entry
@@ -1011,14 +1019,42 @@ struct WorkspaceFolderView: View {
             await showFolder(folder)
             return
         }
-        // The folder holding it, the chat's first: a file in none of them
-        // opens to read, outside the tree, with nothing to change.
+        // Links outside the tree can edit the exact file through its own
+        // parent directory, without moving the Folder to that directory.
         let holder = roots.first(where: { Self.path(reveal.path, isIn: $0.path) })
         // A file to read starts reading now, while its folders are listed,
         // in the profile `explorer.view` will read it in (issue 1964).
         let name = AppState.workspaceName(reveal.path)
         let kind = WorkspaceFileKind(name: name)
-        if kind == .text || kind == .markdown, !(name as NSString).pathExtension.isEmpty {
+        if holder == nil, kind == .text || kind == .markdown, opening == nil, viewing == nil, linkedDocument == nil {
+            let path = reveal.path
+            let resolver = appState.workspaceFarDashboardID(far).map {
+                appState.keptGatewayMediaResolver(dashboardID: $0, profile: appState.workspaceProfile(far: far))
+            } ?? appState.gatewayMediaResolver(for: appState.workspaceProfile(far: far))
+            if let editor = resolver.documentEditor(for: path) {
+                let entry = WorkspaceEntry(name: name, path: path, isDirectory: false)
+                let token = startOpening(entry)
+                Task {
+                    let read = { (_: String) in await editor.dataURL() }
+                    let text = if kind == .markdown {
+                        await MarkdownArtifact.load(path: path, allowEmpty: true, dataURL: read)
+                    } else {
+                        await MarkdownArtifact.loadPlainText(path: path, dataURL: read)
+                    }
+                    guard finishOpening(token) else { return }
+                    guard let text else {
+                        open(entry, line: reveal.line)
+                        return
+                    }
+                    linkedDocument = MarkdownDocument(name: name, path: path, text: text,
+                                                      gatewayMediaDataURL: nil, gatewayMediaFiles: nil,
+                                                      editor: editor, line: reveal.line)
+                }
+                return
+            }
+        }
+        if kind == .text || kind == .markdown, !WorkspaceDocumentPolicy.isEnvironmentFile(reveal.path),
+           !(name as NSString).pathExtension.isEmpty {
             let profile = holder == nil ? (explorer.scope?.profile ?? appState.workspaceProfile(far: far)) : appState.workspaceProfile(far: far)
             explorer.prefetchText(reveal.path, profile: profile)
         }
@@ -1242,6 +1278,8 @@ struct WorkspaceFileSheet: View {
     @State private var imageGallery = ImageGallerySource()
     @State private var drafts: [String: Draft] = [:]
     @State private var saving = false
+    @State private var configToReplace: WorkspaceEntry?
+    @State private var revealedConfigPath: String?
     /// The file whose save the host refused as changed since it was read:
     /// Replace It saves this one, whichever tab shows now.
     @State private var conflicted: WorkspaceEntry?
@@ -1256,6 +1294,9 @@ struct WorkspaceFileSheet: View {
     @State private var changedOnHost: Set<String> = []
 
     private var shown: WorkspaceEntry { explorer.viewed ?? entry }
+    private var isEnvironmentFile: Bool { WorkspaceDocumentPolicy.isEnvironmentFile(shown.path) }
+    private var isConfiguration: Bool { WorkspaceDocumentPolicy.isConfiguration(shown.path) }
+    private var hidesConfiguration: Bool { isConfiguration && revealedConfigPath != shown.path }
     private var editing: Bool { drafts[shown.path] != nil }
     private var hasChanges: Bool { drafts.values.contains(where: \.changed) }
 
@@ -1270,14 +1311,19 @@ struct WorkspaceFileSheet: View {
     }
 
     private var canEdit: Bool {
-        guard explorer.canChange, explorer.contains(shown.path), let preview = explorer.preview else { return false }
-        return !preview.binary && !preview.truncated
+        guard !isEnvironmentFile, explorer.canChange, explorer.contains(shown.path),
+              let preview = explorer.preview, !preview.binary, !preview.truncated else { return false }
+        return !isConfiguration || (shown.modified ?? explorer.listed(shown.path)?.modified) != nil
     }
 
     var body: some View {
         NavigationStack {
             Group {
-                if editing {
+                if isEnvironmentFile {
+                    WorkspaceEnvironmentFileNotice()
+                } else if hidesConfiguration && (editing || explorer.preview != nil) {
+                    ConfigurationFileNotice(reveal: { revealedConfigPath = shown.path })
+                } else if editing {
                     VStack(spacing: 0) {
                         if changedOnHost.contains(shown.path), drafts[shown.path]?.changed == true {
                             Label(AppLocalization.string("This file changed on your Hermes host after you started editing. Saving asks before replacing it.", table: .chat),
@@ -1314,13 +1360,27 @@ struct WorkspaceFileSheet: View {
         // Back in the app: the file may have changed meanwhile (a scheduled
         // job, another app), so the open folders and the file are read again.
         .onChange(of: scenePhase) { old, phase in
+            if phase != .active { revealedConfigPath = nil }
             guard phase == .active, old != .active else { return }
             Task { await explorer.refresh() }
         }
         // The file read again: a draft without changes takes the new text,
         // and one with changes says the file moved on.
+        .onChange(of: shown.path) { revealedConfigPath = nil }
         .onChange(of: explorer.viewed) { followHost() }
         .onChange(of: explorer.preview?.text) { followHost() }
+        .alert(AppLocalization.string("Replace this file?", table: .chat), isPresented: Binding(
+            get: { configToReplace != nil }, set: { if !$0 { configToReplace = nil } }
+        )) {
+            Button(AppLocalization.string("Replace It", table: .chat), role: .destructive) {
+                guard let file = configToReplace else { return }
+                configToReplace = nil
+                Task { await save(file, force: false) }
+            }
+            Button(AppLocalization.string("Keep Editing", table: .chat), role: .cancel) { configToReplace = nil }
+        } message: {
+            Text(verbatim: configToReplace?.path ?? "")
+        }
         .alert(AppLocalization.string("This file changed on your Hermes host", table: .chat), isPresented: Binding(
             get: { conflicted != nil }, set: { if !$0 { conflicted = nil } }
         )) {
@@ -1485,6 +1545,14 @@ struct WorkspaceFileSheet: View {
 
     @ToolbarContentBuilder
     private var fileToolbar: some ToolbarContent {
+        if isConfiguration && revealedConfigPath == shown.path {
+            ToolbarItem(placement: .primaryAction) {
+                Button(AppLocalization.string("Hide Contents", table: .chat), systemImage: "eye.slash") {
+                    revealedConfigPath = nil
+                }
+                .labelStyle(.iconOnly)
+            }
+        }
         if editing {
             ToolbarItem(placement: .cancellationAction) {
                 // Asks first, as the swipe does, when the draft has changes.
@@ -1496,19 +1564,28 @@ struct WorkspaceFileSheet: View {
                 }
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    findRequest &+= 1
-                } label: {
-                    Image(systemName: "magnifyingglass")
+                if !hidesConfiguration {
+                    Button {
+                        findRequest &+= 1
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                    }
+                    .accessibilityLabel(AppLocalization.string("Find", table: .chat))
+                    .keyboardShortcut("f", modifiers: .command)
                 }
-                .accessibilityLabel(AppLocalization.string("Find", table: .chat))
-                .keyboardShortcut("f", modifiers: .command)
                 if saving {
                     ProgressView()
-                } else {
-                    Button(AppLocalization.string("Save")) { Task { await save(shown, force: false) } }
-                        .disabled(drafts[shown.path]?.changed != true)
-                        .keyboardShortcut("s", modifiers: .command)
+                } else if !hidesConfiguration {
+                    Button(AppLocalization.string("Save")) {
+                        if isConfiguration {
+                            configToReplace = shown
+                        } else {
+                            let file = shown
+                            Task { await save(file, force: false) }
+                        }
+                    }
+                    .disabled(drafts[shown.path]?.changed != true)
+                    .keyboardShortcut("s", modifiers: .command)
                 }
             }
         } else {
@@ -1536,7 +1613,7 @@ struct WorkspaceFileSheet: View {
                     .accessibilityLabel(AppLocalization.string("Refresh"))
                     .keyboardShortcut("r", modifiers: .command)
                 }
-                if canEdit {
+                if canEdit && !hidesConfiguration {
                     Button(AppLocalization.string("Edit")) {
                         let text = explorer.preview?.text ?? ""
                         changedOnHost.remove(shown.path)
@@ -1632,7 +1709,11 @@ struct WorkspaceFileSheet: View {
     }
 
     private func save(_ file: WorkspaceEntry, force: Bool) async {
-        guard let edited = drafts[file.path] else { return }
+        guard !saving, let edited = drafts[file.path] else { return }
+        guard force || !WorkspaceDocumentPolicy.isConfiguration(file.path) || edited.readAt != nil else {
+            failure = AppLocalization.string("This file couldn't be opened for editing.", table: .chat)
+            return
+        }
         let text = edited.text
         saving = true
         defer { saving = false }

@@ -46,6 +46,80 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         XCTAssertNil(MarkdownArtifact.text(from: dataURL, maxBytes: 4))
     }
 
+    func testConfigurationPathsAreHiddenUntilRevealed() {
+        XCTAssertTrue(WorkspaceDocumentPolicy.isConfiguration("/project/config.YAML"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isConfiguration(#"C:\project\settings.toml"#))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/.ENV.production"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/.envrc"))
+        XCTAssertTrue(WorkspacePathLinks.isPathShaped(".env", needsFolder: false))
+        XCTAssertFalse(WorkspaceDocumentPolicy.isEnvironmentFile("/project/env.swift"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.isConfiguration("/project/notes.md"))
+    }
+
+    func testPreviewCanEditOnlyTheListedOriginalWithAVersion() {
+        let path = "/project/settings.toml"
+        let modified = Date(timeIntervalSince1970: 123)
+        var entry = WorkspaceEntry(name: "settings.toml", path: path, isDirectory: false, modified: modified)
+        var listing = WorkspaceListing(path: "/project", entries: [entry], truncated: false)
+        XCTAssertEqual(WorkspaceDocumentPolicy.editVersion(path: path, root: "/project", listing: listing), modified)
+        XCTAssertEqual(WorkspaceDocumentPolicy.editVersion(path: "~/settings.toml", root: "~", listing: listing), modified)
+        XCTAssertNil(WorkspaceDocumentPolicy.editVersion(path: "/elsewhere/settings.toml", root: "/project", listing: listing))
+        entry.isDirectory = true
+        listing.entries = [entry]
+        XCTAssertNil(WorkspaceDocumentPolicy.editVersion(path: path, root: "/project", listing: listing))
+        entry.isDirectory = false
+        entry.modified = nil
+        listing.entries = [entry]
+        XCTAssertNil(WorkspaceDocumentPolicy.editVersion(path: path, root: "/project", listing: listing))
+    }
+
+    @MainActor
+    func testPreviewEditorReadsTheVersionBeforeTextAndSavesTheOriginalPath() async throws {
+        let root = "/project"
+        let path = "/project/settings.toml"
+        let entry: [String: Any] = ["name": "settings.toml", "path": path, "isDirectory": false, "mtime": 123]
+        var operations: [String] = []
+        let client = WorkspaceFilesClient(profile: "default", explicitProfile: true, request: { route, method, body in
+            if method == "GET" {
+                XCTAssertTrue(route.contains("/workspace/list"))
+                XCTAssertTrue(route.contains("profile=default"))
+                operations.append("list")
+                return ["ok": true, "entries": [entry]]
+            }
+            XCTAssertTrue(route.contains("/workspace/save"))
+            XCTAssertTrue(route.contains("profile=default"))
+            XCTAssertEqual(body?["root"] as? String, root)
+            XCTAssertEqual(body?["path"] as? String, path)
+            XCTAssertEqual(body?["expected_mtime"] as? Double, 123)
+            XCTAssertEqual(body?["content"] as? String, "enabled = true")
+            operations.append("write")
+            return ["ok": true, "entry": entry]
+        })
+        let editor = WorkspaceDocumentEditing(path: path, root: root, client: client, dataURL: {
+            operations.append("read")
+            return "data:text/plain;base64," + Data("enabled = false".utf8).base64EncodedString()
+        }, didSave: { operations.append("saved") })
+
+        let loaded = try await editor.open()
+        var draft = try XCTUnwrap(loaded)
+        draft.text = "enabled = true"
+        try await editor.save(draft)
+
+        XCTAssertEqual(operations, ["list", "read", "write", "saved"])
+    }
+
+    func testEditableDocumentDecodesCompleteUTF8IncludingAnEmptyFile() {
+        let text = "configured = true\r\n"
+        let encoded = Data(text.utf8).base64EncodedString()
+        XCTAssertEqual(MarkdownArtifact.completeText(from: "data:text/plain;base64,\(encoded)"), text)
+        XCTAssertEqual(MarkdownArtifact.completeText(from: "data:text/plain;base64,"), "")
+        let withBOM = Data([0xEF, 0xBB, 0xBF, 0x61])
+        let decoded = MarkdownArtifact.completeText(from: "data:text/plain;base64," + withBOM.base64EncodedString())
+        XCTAssertEqual(decoded.map { Data($0.utf8) }, withBOM)
+        XCTAssertNil(MarkdownArtifact.completeText(from: "data:text/plain;base64,AP8="))
+        XCTAssertNil(MarkdownArtifact.completeText(from: "data:text/plain;base64,\(encoded)", maxBytes: 2))
+    }
+
     func testHandoffNameKeepsTheLastComponentOnBothHosts() {
         XCTAssertEqual(MediaPreviewPresenter.sanitizedFilename("C:\\Hermes\\work\\PLAN.md"), "PLAN.md")
         XCTAssertEqual(MediaPreviewPresenter.sanitizedFilename("/Users/chencha/Hermes/PLAN.md"), "PLAN.md")

@@ -24,25 +24,42 @@ enum MarkdownArtifact {
     /// The file's UTF-8 text from the dashboard's data URL, or nil when it
     /// is empty, not UTF-8, or larger than the reader's ceiling.
     static func text(from dataURL: String, maxBytes: Int = DataURLLimits.maxDecodedBytes) -> String? {
-        guard let comma = dataURL.firstIndex(of: ","),
-              dataURL[dataURL.index(after: comma)...].utf8.count <= ((maxBytes + 2) / 3) * 4,
-              let data = DataURLLimits.decodeBase64DataURL(dataURL),
-              data.count <= maxBytes,
-              let text = String(data: data, encoding: .utf8),
+        guard let text = completeText(from: dataURL, maxBytes: maxBytes),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return text
+    }
+
+    static func completeText(from dataURL: String, maxBytes: Int = DataURLLimits.maxDecodedBytes) -> String? {
+        guard let comma = dataURL.firstIndex(of: ",") else { return nil }
+        let encoded = dataURL[dataURL.index(after: comma)...]
+        if encoded.isEmpty { return DataURLLimits.isBoundedBase64DataURL(dataURL) ? "" : nil }
+        guard encoded.utf8.count <= ((maxBytes + 2) / 3) * 4,
+              let data = DataURLLimits.decodeBase64DataURL(dataURL),
+              data.count <= maxBytes, !data.contains(0) else { return nil }
+        return String(validating: data, as: UTF8.self)
+    }
+
+    /// Preserve the viewer for non-text and active content, and leave files
+    /// with a known over-limit size to the streaming download.
+    static func loadPlainText(path: String, dataURL: (String) async -> String?) async -> String? {
+        guard let data = await dataURL(path), !Task.isCancelled,
+              MediaPreviewPresenter.isPreviewable(filename: path, mimeType: MediaPreviewPresenter.mimeType(ofDataURL: data))
+        else { return nil }
+        return await Task.detached(priority: .userInitiated) { completeText(from: data) }.value
     }
 
     /// The Markdown file's text from the host, or nil when the reader can't
     /// draw it (too large, not UTF-8, gone) and the file's usual viewer
     /// should open it instead. A file known to be over the ceiling isn't
     /// fetched at all, so the fallback downloads it once.
-    static func load(path: String, knownSize: Int64? = nil,
+    static func load(path: String, knownSize: Int64? = nil, allowEmpty: Bool = false,
                      dataURL: (String) async -> String?) async -> String? {
         if let knownSize, knownSize > Int64(DataURLLimits.maxDecodedBytes) { return nil }
         guard let url = await dataURL(path), !Task.isCancelled else { return nil }
         // Up to 16 MB of base64 to decode: off the main actor.
-        return await Task.detached(priority: .userInitiated) { MarkdownArtifact.text(from: url) }.value
+        return await Task.detached(priority: .userInitiated) {
+            allowEmpty ? completeText(from: url) : text(from: url)
+        }.value
     }
 
     /// The name the Open In and Share copy is staged under: the title when
@@ -64,14 +81,9 @@ struct MarkdownDocument: Identifiable {
     let text: String
     let gatewayMediaDataURL: ((String) async -> String?)?
     let gatewayMediaFiles: GatewayMediaDataURLResolver?
-}
-
-extension MarkdownDocumentSheet {
-    init(document: MarkdownDocument) {
-        self.init(name: document.name, path: document.path, text: document.text,
-                  gatewayMediaDataURL: document.gatewayMediaDataURL,
-                  gatewayMediaFiles: document.gatewayMediaFiles)
-    }
+    var editor: WorkspaceDocumentEditing?
+    var line: Int?
+    var revealFallback: (() async -> Bool)?
 }
 
 /// A Markdown file from Artifacts. The reader is `MarkdownText`, so the
@@ -81,14 +93,32 @@ extension MarkdownDocumentSheet {
 struct MarkdownDocumentSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     let name: String
     let path: String
-    let text: String
+    @State private var text: String
     /// Where the file's own `MEDIA:` pictures and file cards load from.
     let gatewayMediaDataURL: ((String) async -> String?)?
     /// Downloads a large file card's file; nil keeps cards on data URLs.
     let gatewayMediaFiles: GatewayMediaDataURLResolver?
+    let editor: WorkspaceDocumentEditing?
+    let line: Int?
+    let revealFallback: (() async -> Bool)?
+
+    @State private var revealsConfiguration = false
+    @State private var draft: WorkspaceDocumentEditing.Draft?
+    @State private var openingEditor = false
+    @State private var saving = false
+    @State private var confirmsSave = false
+    @State private var confirmsDiscard = false
+    @State private var editFailure: String?
+
+    private var formatted: Bool { MarkdownArtifact.isMarkdown(path) }
+    private var isEnvironmentFile: Bool { WorkspaceDocumentPolicy.isEnvironmentFile(path) }
+    private var isConfiguration: Bool { WorkspaceDocumentPolicy.isConfiguration(path) }
+    private var isHidden: Bool { isConfiguration && !revealsConfiguration }
+    private var shareText: String? { isEnvironmentFile || isHidden || draft != nil || revealFallback != nil ? nil : text }
 
     /// The file's pictures, which a tapped one pages through, rather than
     /// the chat's the sheet was opened over.
@@ -102,13 +132,33 @@ struct MarkdownDocumentSheet: View {
     /// cancelled if the reader closes first, so no picker opens after it.
     @State private var saveTask: Task<Void, Never>?
 
+    init(document: MarkdownDocument) {
+        name = document.name
+        path = document.path
+        _text = State(initialValue: document.text)
+        gatewayMediaDataURL = document.gatewayMediaDataURL
+        gatewayMediaFiles = document.gatewayMediaFiles
+        editor = document.editor
+        line = document.line
+        revealFallback = document.revealFallback
+        _showsSource = State(initialValue: document.line != nil)
+    }
+
     var body: some View {
         NavigationStack {
             Group {
-                if showsSource {
-                    source
-                } else {
+                if isEnvironmentFile {
+                    WorkspaceEnvironmentFileNotice()
+                } else if isHidden || revealFallback != nil {
+                    ConfigurationFileNotice(reveal: revealContents)
+                        .disabled(openingEditor)
+                } else if let binding = Binding($draft) {
+                    WorkspaceCodeEditor(text: binding.text, language: formatted ? "markdown" : "text")
+                        .disabled(saving)
+                } else if formatted && !showsSource {
                     reader
+                } else {
+                    source
                 }
             }
             .background(Color(.systemBackground))
@@ -116,7 +166,30 @@ struct MarkdownDocumentSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
         }
-        .task { await stageForSharing() }
+        .interactiveDismissDisabled(openingEditor || saving || draft?.hasChanges == true)
+        .task(id: shareText) {
+            removeShareDirectory()
+            if let shareText { await stageForSharing(shareText) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { revealsConfiguration = false }
+        }
+        .alert(AppLocalization.string("Replace this file?", table: .chat), isPresented: $confirmsSave) {
+            Button(AppLocalization.string("Replace It", table: .chat), role: .destructive) { save() }
+            Button(AppLocalization.string("Keep Editing", table: .chat), role: .cancel) {}
+        }
+        .alert(AppLocalization.string("Discard unsaved changes?"), isPresented: $confirmsDiscard) {
+            Button(AppLocalization.string("Discard Draft"), role: .destructive) { draft = nil }
+            Button(AppLocalization.string("Keep Editing", table: .chat), role: .cancel) {}
+        }
+        .alert(draft == nil ? AppLocalization.string("Couldn't open this file") : AppLocalization.string("Couldn't save"),
+               isPresented: Binding(
+            get: { editFailure != nil }, set: { if !$0 { editFailure = nil } }
+        )) {
+            Button(AppLocalization.string("OK"), role: .cancel) {}
+        } message: {
+            Text(verbatim: editFailure ?? "")
+        }
         .onDisappear {
             saveTask?.cancel()
             saveTask = nil
@@ -146,26 +219,58 @@ struct MarkdownDocumentSheet: View {
     }
 
     private var source: some View {
-        ScrollView([.vertical]) {
-            WorkspaceCodeText(text: text, highlight: nil)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                WorkspaceCodeText(text: text, highlight: line)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+            }
+            .task {
+                guard let line else { return }
+                proxy.scrollTo(WorkspaceCodeText.lineID(line), anchor: .center)
+            }
         }
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button(AppLocalization.string("Done")) { dismiss() }
+            if let draft {
+                Button(AppLocalization.string("Cancel")) {
+                    if draft.hasChanges { confirmsDiscard = true } else { self.draft = nil }
+                }
+                .disabled(saving)
+            } else {
+                Button(AppLocalization.string("Done")) { dismiss() }
+            }
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button {
-                showsSource.toggle()
-            } label: {
-                Image(systemName: showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+            if isConfiguration && revealsConfiguration {
+                Button(AppLocalization.string("Hide Contents", table: .chat), systemImage: "eye.slash") {
+                    revealsConfiguration = false
+                }
+                .labelStyle(.iconOnly)
             }
-            .accessibilityLabel(showsSource ? AppLocalization.string("Show Formatted", table: .chat) : AppLocalization.string("Show Source", table: .chat))
-            if let shareURL {
+            if openingEditor || saving {
+                ProgressView()
+            } else if let draft, !isHidden {
+                Button(AppLocalization.string("Save")) {
+                    if isConfiguration { confirmsSave = true } else { save() }
+                }
+                .disabled(!draft.hasChanges)
+                .keyboardShortcut("s", modifiers: .command)
+            } else if editor != nil && text.utf8.count <= WorkspaceDocumentEditing.maxBytes && !isHidden {
+                Button(AppLocalization.string("Edit"), action: beginEditing)
+            }
+            if formatted && !isHidden && draft == nil {
+                Button {
+                    showsSource.toggle()
+                } label: {
+                    Image(systemName: showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                }
+                .accessibilityLabel(showsSource ? AppLocalization.string("Show Formatted", table: .chat) : AppLocalization.string("Show Source", table: .chat))
+            }
+            if let shareURL, shareText != nil {
                 Menu {
                     // The system's Open In menu lists the apps that read
                     // Markdown, MDReader among them. Share is the fallback
@@ -205,6 +310,60 @@ struct MarkdownDocumentSheet: View {
         }
     }
 
+    private func revealContents() {
+        guard let revealFallback else {
+            revealsConfiguration = true
+            return
+        }
+        openingEditor = true
+        Task {
+            defer { openingEditor = false }
+            if !(await revealFallback()) {
+                editFailure = AppLocalization.string("This file couldn't be opened.", table: .chat)
+            }
+        }
+    }
+
+    private func beginEditing() {
+        guard let editor, !openingEditor else { return }
+        openingEditor = true
+        Task {
+            defer { openingEditor = false }
+            do {
+                guard let fresh = try await editor.open() else {
+                    editFailure = AppLocalization.string("This file couldn't be opened for editing.", table: .chat)
+                    return
+                }
+                // The preview may be older than the live file being edited.
+                text = fresh.original
+                draft = fresh
+            } catch {
+                editFailure = UserFacingError.message(for: error)
+            }
+        }
+    }
+
+    private func save() {
+        guard let editor, let draft, draft.hasChanges, !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                let savedVersion = try await editor.save(draft)
+                text = draft.text
+                if let newerText = self.draft?.text, newerText != draft.text {
+                    self.draft = .init(original: draft.text, version: savedVersion ?? draft.version, text: newerText)
+                } else {
+                    self.draft = nil
+                }
+            } catch DashboardTicketBridgeError.http(status: 409, _) {
+                editFailure = AppLocalization.string("This file changed on your Hermes host", table: .chat)
+            } catch {
+                editFailure = UserFacingError.message(for: error)
+            }
+        }
+    }
+
     /// The system share sheet for the staged copy, or an alert when it
     /// can't open (the copy is gone, or there's no screen to present from).
     private func share(_ url: URL) {
@@ -216,12 +375,12 @@ struct MarkdownDocumentSheet: View {
     /// Writes the text to a temporary `.md` so Open and Share hand over a
     /// real file, named as the artifact was, rather than a bare string.
     @MainActor
-    private func stageForSharing() async {
+    private func stageForSharing(_ text: String) async {
         // Touch the presenter first: its one-time sweep clears a previous
         // run's preview directories before this sheet adds one.
         _ = MediaPreviewPresenter.shared.stagingDirectory
-        let name = MarkdownArtifact.handoffName(title: name, path: path)
-        let text = text
+        let name = formatted ? MarkdownArtifact.handoffName(title: name, path: path)
+            : MediaPreviewPresenter.sanitizedFilename(path)
         let staged = await Task.detached(priority: .utility) {
             MediaPreviewPresenter.stage(text: text, filename: name)
         }.value
@@ -240,5 +399,27 @@ struct MarkdownDocumentSheet: View {
         }
         shareDirectory = nil
         shareURL = nil
+    }
+}
+
+struct ConfigurationFileNotice: View {
+    let reveal: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(AppLocalization.string("Contents Hidden", table: .chat), systemImage: "eye.slash")
+        } actions: {
+            Button(AppLocalization.string("Reveal Contents", table: .chat), action: reveal)
+        }
+    }
+}
+
+struct WorkspaceEnvironmentFileNotice: View {
+    var body: some View {
+        ContentUnavailableView {
+            Label(AppLocalization.string("Couldn't open this file"), systemImage: "lock")
+        } description: {
+            Text(AppLocalization.string("Hermes protects environment files. For a Hermes provider or tool key, use its settings in Conduit.", table: .chat))
+        }
     }
 }

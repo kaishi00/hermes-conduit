@@ -142,6 +142,49 @@ final class GatewayMediaDataURLResolver {
         return bridge(in: appState)
     }
 
+    /// Grants an edit only for an original path on a workspace-capable host.
+    /// Every request rechecks the captured bridge, including a large save
+    /// that yields while its body is encoded.
+    func documentEditor(for path: String) -> WorkspaceDocumentEditing? {
+        guard source == .hermes, AppState.isAbsoluteWorkspacePath(path),
+              !WorkspaceDocumentPolicy.isEnvironmentFile(path),
+              let root = AppState.parentWorkspacePath(path),
+              let appState = currentAppState, let bridge = bridge(in: appState), bridge.dashboardID == dashboardID,
+              let encoded = DashboardPath.encodedQueryComponent(path) else { return nil }
+        let plugin = if let dashboardID, readsKeptDashboard || dashboardID != appState.dashboardIDOnScreen {
+            appState.runtime(for: dashboardID)?.notifierPlugin
+        } else {
+            Optional(appState.notifierPlugin)
+        }
+        guard plugin?.reports(WorkspaceFilesClient.capability) == true else { return nil }
+
+        let visit = appState.dashboardSwitchGeneration
+        let isCurrent: @MainActor () -> Bool = { [weak self, weak appState] in
+            guard let self, let appState else { return false }
+            return visit == appState.dashboardSwitchGeneration && self.currentAppState != nil
+                && self.bridge(in: appState) === bridge
+        }
+        let client = WorkspaceFilesClient(profile: profile, explicitProfile: true, request: { path, method, body in
+            guard isCurrent() else { throw DashboardTicketBridgeError.notReady }
+            return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: 45_000)
+        }, sendEncoded: { path, body in
+            guard isCurrent() else { throw DashboardTicketBridgeError.notReady }
+            return try await bridge.requestEncodedJSON(path: path, encodedBody: body,
+                                                       timeoutMilliseconds: max(45_000, body.count / 64))
+        })
+        let endpoint = DashboardPath.withExplicitProfile("/api/fs/read-data-url?path=\(encoded)", profile: profile)
+        return WorkspaceDocumentEditing(path: path, root: root, client: client, dataURL: { [weak appState] in
+            guard let appState, isCurrent(),
+                  case .dataURL(let dataURL) = await appState.dataURLRead(endpoint: endpoint, through: bridge),
+                  isCurrent() else { return nil }
+            return dataURL
+        }, didSave: { [weak appState] in
+            if isCurrent(), !self.readsKeptDashboard, appState?.activeDashboardID == self.dashboardID {
+                appState?.noteWorkspaceToolCompleted("write_file")
+            }
+        })
+    }
+
     func dataURL(for path: String) async -> String? {
         if case .dataURL(let dataURL) = await read(for: path) { return dataURL }
         return nil

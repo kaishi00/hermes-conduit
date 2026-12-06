@@ -398,7 +398,7 @@ final class ArtifactsClient {
         // deleted files doesn't leave pages mostly empty.
         if !showMissing { parameters.append("missing=hide") }
         if let before { parameters.append("before=\(before)") }
-        return DashboardPath.withProfile("\(path)?\(parameters.joined(separator: "&"))", profile: profile)
+        return DashboardPath.withExplicitProfile("\(path)?\(parameters.joined(separator: "&"))", profile: profile)
     }
 
     static func parse(_ response: [String: Any], showMissing: Bool = true) throws -> ArtifactPage {
