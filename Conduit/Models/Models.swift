@@ -1385,6 +1385,17 @@ struct CronJob: Codable, Identifiable {
     var schedule: CronSchedule?
     var scheduleDisplay: String?
     var script: String?
+    /// The skills loaded before the prompt runs; empty, none.
+    var skills: [String]? = nil
+    /// Job ids whose latest output is added to this run; "self" is
+    /// continuity (the job's own previous output).
+    var contextFrom: [String]? = nil
+    /// A cheap monitor run first each tick; unchanged output suppresses the
+    /// agent run. Mutually exclusive with `monitorURL`, and neither combines
+    /// with `noAgent`.
+    var monitorScript: String? = nil
+    /// A URL checked first each tick, as `monitorScript` checks a script.
+    var monitorURL: String? = nil
     var state: String?
     /// The job's own model and provider; empty, it runs on the profile's.
     var model: String?
@@ -1396,8 +1407,11 @@ struct CronJob: Codable, Identifiable {
     var reasoningEffort: String?
 
     enum CodingKeys: String, CodingKey {
-        case deliver, enabled, id, name, prompt, script, state, model, provider
+        case deliver, enabled, id, name, prompt, script, skills, state, model, provider
         case baseURL = "base_url"
+        case contextFrom = "context_from"
+        case monitorScript = "monitor_script"
+        case monitorURL = "monitor_url"
         case reasoningEffort = "reasoning_effort"
         case lastError = "last_error"
         case lastRunAt = "last_run_at"

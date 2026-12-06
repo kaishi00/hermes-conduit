@@ -181,18 +181,38 @@ struct CronScheduleDraft: Equatable {
     }
 }
 
+/// The editor's script-and-run section: an agent with no monitor, a pre-run
+/// script, or a URL checked first.
+enum CronMonitorMode: String, CaseIterable, Identifiable {
+    case none, script, url
+
+    var id: String { rawValue }
+}
+
 /// The editor's whole form: a new job's POST body, or only the fields that
-/// changed for an edit's PUT, so whatever the form doesn't show (skills,
-/// script) stays as it is.
+/// changed for an edit's PUT, so whatever the form doesn't show stays as it
+/// is. The advanced fields Hermes' create doesn't take (reasoning and the
+/// monitor) follow as one edit once the job exists.
 struct CronJobDraft: Equatable {
     var name = ""
     var prompt = ""
     var schedule = CronScheduleDraft()
     var deliver = "local"
-    /// A job that runs a script or no agent can do without a prompt.
-    var promptOptional = false
-    /// A job that runs no agent has no model to pin.
+    /// A pre-run script under Hermes' scripts folder. Its output joins the
+    /// prompt, or with `no_agent` is the whole message.
+    var script = ""
+    /// A job that runs no agent has no prompt or model to pin.
     var runsAgent = true
+    /// The skills loaded before the prompt runs.
+    var skills: [String] = []
+    /// Each run sees the job's own previous output (`context_from`'s "self").
+    var continuity = false
+    /// Other jobs whose latest output joins this run; "self" is the
+    /// continuity toggle above, never a ref of its own here.
+    var contextFrom: [String] = []
+    var monitorMode: CronMonitorMode = .none
+    var monitorScript = ""
+    var monitorURL = ""
     /// The job's model as a picker tag (VoiceJobModelSettingsSection.tag),
     /// empty for the profile's.
     var modelTag = ""
@@ -206,17 +226,70 @@ struct CronJobDraft: Equatable {
         prompt = job.prompt ?? ""
         schedule = CronScheduleDraft(schedule: job.schedule, display: job.scheduleDisplay)
         deliver = job.deliver.flatMap { $0.isEmpty ? nil : $0 } ?? "local"
-        promptOptional = job.noAgent == true || job.script?.isEmpty == false
+        script = job.script ?? ""
         runsAgent = job.noAgent != true
+        skills = job.attachedSkills
+        let refs = job.contextFrom ?? []
+        contextFrom = refs.filter { $0.caseInsensitiveCompare("self") != .orderedSame }
+        continuity = refs.contains { $0.caseInsensitiveCompare("self") == .orderedSame }
+        monitorScript = job.monitorScript ?? ""
+        monitorURL = job.monitorURL ?? ""
+        if runsAgent, !Self.trimmed(monitorScript).isEmpty {
+            monitorMode = .script
+        } else if runsAgent, !Self.trimmed(monitorURL).isEmpty {
+            monitorMode = .url
+        } else {
+            monitorMode = .none
+        }
         modelTag = job.modelTag
         reasoning = job.pinnedReasoningEffort ?? ""
     }
 
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private static func trimmed(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedName: String { Self.trimmed(name) }
+    private var trimmedPrompt: String { Self.trimmed(prompt) }
+    private var trimmedScript: String { Self.trimmed(script) }
+    private var trimmedMonitorScript: String { Self.trimmed(monitorScript) }
+    private var trimmedMonitorURL: String { Self.trimmed(monitorURL) }
+
+    /// A job that runs a script or no agent can do without a prompt.
+    var promptOptional: Bool { !runsAgent || !trimmedScript.isEmpty || !skills.isEmpty }
 
     var canSave: Bool {
-        schedule.scheduleString != nil && (promptOptional || !trimmedPrompt.isEmpty)
+        guard schedule.scheduleString != nil else { return false }
+        if !runsAgent { return !trimmedScript.isEmpty }
+        return !trimmedPrompt.isEmpty || !trimmedScript.isEmpty || !skills.isEmpty
+    }
+
+    /// What the continuity toggle turns into: Hermes stores it as the
+    /// reserved "self" entry, besides any job whose output already joins.
+    private var savedContextFrom: [String] {
+        continuity ? contextFrom + ["self"] : contextFrom
+    }
+
+    /// The monitor as Hermes stores it: one source, empty when off, and none
+    /// for a script-only job (Hermes refuses that pairing).
+    private var savedMonitor: (script: String, url: String) {
+        guard runsAgent else { return ("", "") }
+        switch monitorMode {
+        case .none: return ("", "")
+        case .script: return (trimmedMonitorScript, "")
+        case .url: return ("", trimmedMonitorURL)
+        }
+    }
+
+    /// What Hermes' create cannot take yet: a new job's reasoning and its
+    /// monitor, saved as one edit after the job exists.
+    var createFollowUpUpdates: [String: Any]? {
+        var updates: [String: Any] = [:]
+        if runsAgent, !reasoning.isEmpty { updates["reasoning_effort"] = reasoning }
+        let monitor = savedMonitor
+        if !monitor.script.isEmpty { updates["monitor_script"] = monitor.script }
+        if !monitor.url.isEmpty { updates["monitor_url"] = monitor.url }
+        return updates.isEmpty ? nil : updates
     }
 
     /// POST /api/cron/jobs.
@@ -229,13 +302,11 @@ struct CronJobDraft: Equatable {
             "deliver": deliver
         ]
         if !modelTag.isEmpty { body.merge(modelFields) { _, model in model } }
+        if !trimmedScript.isEmpty { body["script"] = trimmedScript }
+        if !runsAgent { body["no_agent"] = true }
+        if !skills.isEmpty { body["skills"] = skills }
+        if !savedContextFrom.isEmpty { body["context_from"] = savedContextFrom }
         return body
-    }
-
-    /// The reasoning a new job is saved with: Hermes' create takes a model
-    /// but no reasoning, so it follows as an edit once the job exists.
-    var createReasoningUpdate: [String: Any]? {
-        reasoning.isEmpty ? nil : ["reasoning_effort": reasoning]
     }
 
     /// The model's fields. The profile's clears the job's model, provider
@@ -259,6 +330,15 @@ struct CronJobDraft: Equatable {
         if modelTag != original.modelTag { updates.merge(modelFields) { _, model in model } }
         // Empty clears it: the profile's reasoning again.
         if reasoning != original.reasoning { updates["reasoning_effort"] = reasoning }
+        if trimmedScript != Self.trimmed(original.script) { updates["script"] = trimmedScript }
+        if runsAgent != original.runsAgent { updates["no_agent"] = !runsAgent }
+        if skills != original.skills { updates["skills"] = skills }
+        if savedContextFrom != original.savedContextFrom { updates["context_from"] = savedContextFrom }
+        let monitor = savedMonitor, originalMonitor = original.savedMonitor
+        if monitor != originalMonitor {
+            updates["monitor_script"] = monitor.script
+            updates["monitor_url"] = monitor.url
+        }
         return updates
     }
 }
@@ -267,6 +347,13 @@ extension CronJob {
     private static func text(_ value: String?) -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// The job's attached skills in Hermes' order, dropping blanks and
+    /// repeats a hand-edited record could hold.
+    var attachedSkills: [String] {
+        var seen = Set<String>()
+        return (skills ?? []).compactMap(Self.text).filter { seen.insert($0).inserted }
     }
 
     /// The job's model as a picker tag, empty when it runs on the
