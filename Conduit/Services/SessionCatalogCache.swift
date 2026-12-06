@@ -33,6 +33,12 @@ struct SessionCatalogCache {
     private(set) var sessionsByKey: [String: [SessionSummary]] = [:]
     private(set) var loadedFullHistoryKeys = Set<String>()
     private(set) var fullHistoryLoadedAt: [String: Date] = [:]
+    /// Keys whose last walk of every page stopped at the page budget with
+    /// more rows still to come, and when. A host with more chats than the
+    /// budget holds can never confirm the list's end, so without this every
+    /// read walked all 25 pages again, and each page makes the host read
+    /// `limit + offset` rows per profile (issue 4081).
+    private(set) var walkedToBudgetAt: [String: Date] = [:]
     private(set) var mutationGeneration: UInt64 = 0
     /// Bumped by every committed listing, so an early chat-list answer
     /// isn't taken over a newer one another load committed meanwhile.
@@ -98,18 +104,27 @@ struct SessionCatalogCache {
 
     /// Whether `key`'s listing is due a full read: never read whole, a
     /// forced read, or older than `maxAge` (the cron rows pass
-    /// `cronRefreshInterval`).
+    /// `cronRefreshInterval`). A walk that reached the page budget read as
+    /// far as this cache goes, so it is due again only after the same
+    /// lifetime: the newest page still reads on every change.
     func shouldLoadFullHistory(
         forKey key: String,
         forceRefresh: Bool,
         maxAge: TimeInterval = Self.fullHistoryRefreshInterval,
         now: Date = Date()
     ) -> Bool {
-        guard !forceRefresh,
-              loadedFullHistoryKeys.contains(key),
-              let loadedAt = fullHistoryLoadedAt[key] else {
-            return true
+        guard !forceRefresh else { return true }
+        var loadedAt: Date?
+        if loadedFullHistoryKeys.contains(key) {
+            loadedAt = fullHistoryLoadedAt[key]
         }
+        // A host that used to fit in the budget keeps its old whole-read
+        // marker after it grows past it. The later of the two clocks is the
+        // one that says when this key was last read as far as it goes.
+        if let walkedAt = walkedToBudgetAt[key] {
+            loadedAt = loadedAt.map { max($0, walkedAt) } ?? walkedAt
+        }
+        guard let loadedAt else { return true }
         return now.timeIntervalSince(loadedAt) >= maxAge
     }
 
@@ -165,6 +180,7 @@ struct SessionCatalogCache {
         cronSessions: [SessionSummary]?,
         cronKey: String,
         historyMarkers: [String: Date],
+        budgetWalks: [String: Date] = [:],
         at generation: UInt64,
         read: UInt64? = nil,
         order: ReadOrder? = nil
@@ -181,6 +197,11 @@ struct SessionCatalogCache {
         for (key, loadedAt) in historyMarkers {
             loadedFullHistoryKeys.insert(key)
             fullHistoryLoadedAt[key] = loadedAt
+            // A whole read settles what a walk to the budget left open.
+            walkedToBudgetAt.removeValue(forKey: key)
+        }
+        for (key, walkedAt) in budgetWalks {
+            walkedToBudgetAt[key] = walkedAt
         }
         return true
     }
@@ -192,6 +213,7 @@ struct SessionCatalogCache {
         committedReads.removeAll()
         loadedFullHistoryKeys.removeAll()
         fullHistoryLoadedAt.removeAll()
+        walkedToBudgetAt.removeAll()
     }
 
     mutating func removeValue(forKey key: String) {
@@ -200,6 +222,7 @@ struct SessionCatalogCache {
         committedReads.removeValue(forKey: key)
         loadedFullHistoryKeys.remove(key)
         fullHistoryLoadedAt.removeValue(forKey: key)
+        walkedToBudgetAt.removeValue(forKey: key)
     }
 
     /// A cron run restored here goes into its profile's cached cron rows,

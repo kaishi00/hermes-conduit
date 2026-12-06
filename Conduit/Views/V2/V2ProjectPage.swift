@@ -223,8 +223,13 @@ struct V2ProjectPage: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 1)
-            // A chat with a new message glides up, as in Chats.
-            .reorderMotion(lanes.map { [$0.id] + $0.sessions.map(\.id) }, reduceMotion: reduceMotion, holds: listMoving)
+            // A chat with a new message glides up, as in Chats, and lands at
+            // once while the page's rows keep changing (issue 4081).
+            .modifier(V2ReorderSettleHold(
+                order: lanes.map { [$0.id] + $0.sessions.map(\.id) },
+                reduceMotion: reduceMotion,
+                holds: listMoving
+            ))
             .modifier(V2SoftTopScrollEdge(isOn: true))
             .modifier(V2SectionListRecovery(moving: $listMoving, generation: $listGeneration))
             .id(listGeneration)

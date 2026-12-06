@@ -137,7 +137,16 @@ extension ComposerFullEditorTests {
     @MainActor
     func testComposerDictationServiceHoldsScreenAwakeWhileCapturing() async throws {
         var applied: [Bool] = []
-        let awake = ScreenAwakeCoordinator { applied.append($0) }
+        // deinit hops to the main actor in a queued task; wait for the hold it
+        // releases rather than guess with `Task.yield()` (#4079).
+        let releasedByDeinit = expectation(description: "deinit releases the screen-awake hold")
+        var releases = 0
+        let awake = ScreenAwakeCoordinator { enabled in
+            applied.append(enabled)
+            guard !enabled else { return }
+            releases += 1
+            if releases == 2 { releasedByDeinit.fulfill() }
+        }
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
 
         let service = ComposerDictationService(screenAwake: awake)
@@ -157,7 +166,7 @@ extension ComposerFullEditorTests {
             try tornDown.startCapturingForTesting(recognizer: StubDictationRecognizer(), format: format)
             XCTAssertTrue(awake.isDictating)
         }
-        await Task.yield()
+        await fulfillment(of: [releasedByDeinit], timeout: 1)
         XCTAssertFalse(awake.isDictating, "deinit releases the screen-awake hold")
         XCTAssertEqual(applied, [true, false, true, false])
     }

@@ -330,3 +330,50 @@ struct ChatListSectionToggleClock: Equatable {
         )
     }
 }
+
+/// A list whose rows keep changing lands them at once instead of animating
+/// the whole list through every change (issue 4081). The Chats list glides a
+/// chat that moves up; on a host that adds a session every few seconds, and
+/// whose every change event is a full catalog read, each read changes some
+/// row's id and the list animates again, over the slide still running. A
+/// list caught mid-slide can draw fewer rows than it holds.
+enum ChatListReorderSettle {
+    /// Changes closer together than this are the list being rebuilt, not
+    /// one thing moving a row.
+    static let burstInterval: TimeInterval = 0.7
+    /// How long the list must be quiet before its rows glide again.
+    static let quietInterval: TimeInterval = 0.7
+
+    /// Whether a change `since` the last one is part of a burst.
+    static func isBurst(sinceLastChange: TimeInterval) -> Bool {
+        sinceLastChange < burstInterval
+    }
+}
+
+/// A list's own burst memory, for the settle rule: each list (the Chats
+/// list, the Projects page, a project page) keeps its own.
+struct ChatListReorderSettleClock: Equatable {
+    private(set) var lastChange = Date.distantPast
+    private(set) var holds = false
+
+    /// Notes a change to the rows the list draws and says whether its
+    /// reorder motion holds for it. The first change, and any change after
+    /// a quiet spell, glides; a change that follows another closely holds.
+    @discardableResult
+    mutating func noteChange(now: Date = Date()) -> Bool {
+        let since = now.timeIntervalSince(lastChange)
+        lastChange = now
+        if ChatListReorderSettle.isBurst(sinceLastChange: since) { holds = true }
+        return holds
+    }
+
+    /// Once the list has been quiet long enough, its rows glide again.
+    /// Says whether the motion still holds.
+    @discardableResult
+    mutating func settle(now: Date = Date()) -> Bool {
+        guard holds else { return false }
+        guard now.timeIntervalSince(lastChange) >= ChatListReorderSettle.quietInterval else { return true }
+        holds = false
+        return false
+    }
+}
