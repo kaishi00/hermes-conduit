@@ -4499,7 +4499,7 @@ routes) · Watch, CarPlay and group rooms (not needed: no scheduled-job editor
 there) · Text (done: the Advanced captions and README.md's Scheduled jobs
 line)
 
-**Desktop app:** has it (desktop#1406): the same folded Advanced section in
+**Desktop app:** has it (desktop#1412, for issue 1406): the same folded Advanced section in
 New job and Edit job (`desktop/src/renderer/src/components/ScheduledJobs.tsx`,
 `desktop/src/renderer/src/state/cron.ts`).
 
