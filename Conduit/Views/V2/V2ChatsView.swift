@@ -3959,11 +3959,14 @@ struct V2ConnectionRepairCard: View {
 /// Holds a list's reorder motion while its rows keep changing, so a host
 /// that changes every few seconds lands them at once instead of animating
 /// the whole list through every read (issue 4081). A change on a quiet list
-/// still glides.
-struct V2ReorderSettleHold: ViewModifier {
+/// still glides; because the burst is noticed in `onChange`, the change that
+/// closes a pair still uses the previous decision, and the changes after it
+/// land at once.
+struct V2ReorderSettleHold<Order: Equatable>: ViewModifier {
     /// The ids of the rows the list draws, in order: what its reorder
-    /// motion watches.
-    let order: [String]
+    /// motion watches. A project page's lanes are groups of ids, so this
+    /// is the same shape `reorderMotion` takes, not always a flat list.
+    let order: Order
     let reduceMotion: Bool
     let holds: Bool
     @State private var clock = ChatListReorderSettleClock()
