@@ -5322,6 +5322,37 @@ final class OfflineChatCacheTests: XCTestCase {
     }
 
 
+    func testAKeptChatsQueueShowsInItsOwnDockAndItsTurnTakesItsMessageBack() throws {
+        let (state, _, _) = makeAppState()
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .running
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        // Its own message, sent from its box while its turn ran.
+        kept.state.messages.append(ChatMessage(id: "q1", role: .user, content: "Next", timestamp: "2"))
+        kept.state.ownSendRowIDs["adm-1"] = "q1"
+
+        // Its session.info lists its queue: the pane's dock shows it, and
+        // its own message moves there from its rows.
+        let pending: AnyCodable = .array([.object([
+            "admission_id": .string("adm-1"), "status": .string("queued"), "text": .string("Next"),
+        ])])
+        state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": pending])))
+        XCTAssertEqual(kept.state.authorityQueue.queued.map(\.admissionID), ["adm-1"])
+        XCTAssertEqual(kept.state.authorityQueue.sessionID, "a")
+        XCTAssertFalse(kept.state.messages.contains { $0.id == "q1" }, "its bubble waits in the pane's dock")
+        XCTAssertTrue(state.authorityQueue.isEmpty, "the chat on screen's dock shows none of it")
+
+        // Its turn starts: the message takes its place in its rows.
+        state.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-1")
+        XCTAssertEqual(kept.state.messages.last?.id, "q1")
+        XCTAssertTrue(kept.state.authorityQueue.isEmpty)
+        XCTAssertFalse(state.messages.contains { $0.id == "q1" }, "never the chat on screen's")
+    }
+
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
         let (state, _, _) = makeAppState()
         // Connected, as a chat is kept beside only then (`followChatOnScreen`).

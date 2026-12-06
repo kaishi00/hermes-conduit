@@ -323,6 +323,19 @@ extension AppState {
         if moved { cacheMessagePresentation() }
     }
 
+    /// `noteQueuedTurnStarted` for a kept chat, in it (act(on:)): its
+    /// waiting message joins its rows as its turn starts.
+    private func releaseKeptQueuedSendRow(admissionID: String) {
+        shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
+        shownChat.startedAdmissionIDs.insert(admissionID)
+        guard var started = takeQueuedSendRow(admissionID: admissionID) else { return }
+        authorityQueue.drop(admissionID)
+        settleReasoningSegmentIntoTranscript()
+        started.timestamp = Self.localTimestamp()
+        started.queuedTurnStarted = true
+        messages.append(started)
+    }
+
     func takeQueuedSendRow(admissionID: String) -> ChatMessage? {
         shownChat.queuedSendOrder.removeAll { $0 == admissionID }
         return shownChat.queuedSendRows.removeValue(forKey: admissionID)
@@ -344,6 +357,14 @@ extension AppState {
     /// waited in the dock takes its place in the transcript, above the
     /// reply. Another client's queued message shows as other turns do.
     func noteQueuedTurnStarted(sessionID: String, admissionID: String) {
+        // A chat beside the open one whose message waited in its dock: it
+        // takes its place in that chat's rows.
+        if !eventBelongsToActiveSession(sessionID),
+           let kept = backgroundChats.first(where: { $0.dashboardID == activeDashboardID && $0.answers(to: sessionID) && $0.state.queuedSendRows[admissionID] != nil }) {
+            act(on: kept) { releaseKeptQueuedSendRow(admissionID: admissionID) }
+            besideChatLive.moved(kept)
+            return
+        }
         shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
         // A read can report the start before its `message.start` comes.
         let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)

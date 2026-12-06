@@ -7,8 +7,8 @@ import Foundation
 /// (AppState+KeptChatSend.swift), so a message mid-turn goes by its busy
 /// mode and Stop stops its own turn (Eric 2026-12-05, the pane's full
 /// composer, stage 3; files since stage 3b; its context ring, read-only,
-/// and its slash commands since stage 3c). What the pane doesn't have yet
-/// (the model chip, voice) the composer leaves out for it
+/// its slash commands and its model, read-only, since stage 3c). What the
+/// pane doesn't have yet (the model picker, voice) the composer leaves out for it
 /// (`ComposerBar.writesToChatOnScreen`).
 @MainActor
 final class KeptComposerChat: ComposerChat {

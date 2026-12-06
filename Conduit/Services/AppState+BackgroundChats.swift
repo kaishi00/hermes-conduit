@@ -118,6 +118,12 @@ extension AppState {
             // buffer, so a completion after it with no words of its own
             // still settles them as its row.
             applyFollowedRuntime(snapshot)
+            // Its queue, as the chat on screen takes it from a resume: its
+            // own messages waiting there move to the pane's dock.
+            if let queued = snapshot.queuedPrompts {
+                adoptOwnQueuedSends(queued)
+                authorityQueue.apply(queued, for: sessionID)
+            }
             guard snapshot.running == false, shownChat.turnState.isRunning else { break }
             settleReasoningSegmentIntoTranscript()
             resetReasoningSegment()
@@ -618,6 +624,15 @@ extension AppState {
         left.turnState = (turnRunning || replyStreams) ? .running : .idle
         // What its ring read on screen is still this chat's as it leaves.
         left.followedRuntime = chatRuntimeState
+        // Its queue goes with it, with its own messages waiting there: the
+        // pane's dock shows them (Eric 2026-12-05, the pane's full composer).
+        left.queuedSendRows = screen.queuedSendRows
+        left.queuedSendOrder = screen.queuedSendOrder
+        left.ownSendRowIDs = screen.ownSendRowIDs
+        left.startedAdmissionIDs = screen.startedAdmissionIDs
+        if let queueSessionID = screen.authorityQueue.sessionID {
+            left.authorityQueue.apply(screen.authorityQueue.rows, for: queueSessionID, readOnly: screen.authorityQueue.readOnly)
+        }
         return left
     }
 

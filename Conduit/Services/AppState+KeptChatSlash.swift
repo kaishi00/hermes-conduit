@@ -192,7 +192,7 @@ extension AppState {
         appendKeptChatNote(chat, lines.joined(separator: "\n"))
     }
 
-    private func prefillKeptChatComposer(_ chat: BackgroundChat, _ text: String) {
+    func prefillKeptChatComposer(_ chat: BackgroundChat, _ text: String) {
         chat.state.composerPrefillDraftKey = KeptComposerChat(chat, appState: self).composerDraftKeyOnScreen
         chat.state.composerPrefillText = text
         chat.state.composerPrefillToken = UUID()

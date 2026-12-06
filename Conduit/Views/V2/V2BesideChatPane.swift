@@ -107,6 +107,8 @@ private struct V2BesideChatPaneContent: View, Equatable {
                 V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver)
                 // Its draft is this chat's: Swap empties the box, including
                 // when another dashboard or profile owns the same session ids.
+                // Its own queue on the Webapp's listener, acted on here.
+                AuthorityQueueDock(store: chat.state.authorityQueue, appState: appState, openChatID: nil, keptChat: chat)
                 // The chat's own composer, writing to this chat (stage 3).
                 ComposerBar(appState: appState, chat: KeptComposerChat(chat, appState: appState))
                     .id(KeptChatComposerIdentity(dashboardID: chat.dashboardID, profile: chat.profile, sessionIDs: chat.sessionIDs))

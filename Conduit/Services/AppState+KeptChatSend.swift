@@ -301,6 +301,12 @@ extension AppState {
             }
             let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued)
+            // Waiting behind the running turn: its bubble moves to the
+            // pane's dock once Hermes' queue lists it, as on screen.
+            if outcome == .queued, let admissionID = HermesClient.admittedAdmissionID(for: target) {
+                chat.state.ownSendRowIDs[admissionID] = rowID
+                await readKeptChatQueue(chat, client: sender, target: target)
+            }
             if outcome == .accepted {
                 // The turn ended while it went: this one is new, and runs.
                 act(on: chat) { setRunning(true) }
