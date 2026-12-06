@@ -5289,7 +5289,7 @@ group rooms, voice modes, the
 Watch and CarPlay (not needed: no context ring) · the notifier (not needed:
 Hermes serves `model.options`) · README.md's context meter line (done)
 
-**Desktop app:** partly (a chat there is always the dashboard on screen's, so it has no far-chat case): Plan limits in the Context panel, the ring's dot and its tooltip, All usage to Settings > Usage, reading the same kept `model.options` answer as Settings > Usage (desktop#1207; `desktop/src/renderer/src/components/ContextPanel.tsx`, `desktop/src/renderer/src/components/Composer.tsx`). A window or a rate limit whose reset has passed still shows (`desktop/src/renderer/src/state/usage.ts`).
+**Desktop app:** has it (a chat there is always the dashboard on screen's, so it has no far-chat case): Plan limits in the Context panel, the ring's dot and its tooltip, All usage to Settings > Usage, reading the same kept `model.options` answer as Settings > Usage (desktop#1207; `desktop/src/renderer/src/components/ContextPanel.tsx`, `desktop/src/renderer/src/components/Composer.tsx`). A window or a rate limit whose reset has passed is left out, as on the phone (desktop#1389; `desktop/src/renderer/src/state/usage.ts`).
 
 **Code**
 - State: `Conduit/Services/AppState+PlanLimits.swift` (PlanLimitsOwner and PlanLimitsRead, a read kept per dashboard and profile, planLimitsOnScreen and the chat's owner it's fenced to, planAlertOnScreen, refreshPlanLimits on the chat's own runtime and its two paces, notePlanLimitsAnswer, PlanLimitsReadKey), `Conduit/Services/AppState.swift` (planLimits), `Conduit/Services/AppState+Usage.swift` (loadProviderQuotas hands its answer on)
@@ -5306,9 +5306,8 @@ Hermes serves `model.options`) · README.md's context meter line (done)
 
 **Open gaps**
 - Not tried on a device: the dot's size beside the ring's percent, and the sheet with a pool's accounts.
-- The desktop still shows a window and a rate limit after their reset has passed (`desktop/src/renderer/src/state/usage.ts`, `desktop/src/renderer/src/components/UsagePage.tsx`).
 
-**Checked:** 2026-12-05, #4054 (a reset that has passed is not a limit, on the sheet, the ring, Settings > Usage, a provider row and the Plan limits widget; tested); 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
+**Checked:** 2026-12-06 (the desktop drops a passed reset too, desktop#1389); 2026-12-05, #4054 (a reset that has passed is not a limit, on the sheet, the ring, Settings > Usage, a provider row and the Plan limits widget; tested); 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
 
 ## Context ring before the first message
 
@@ -7313,7 +7312,7 @@ on a provider row: it stays on Settings > Usage) · the Plan limits widget
 the notifier (not needed: none lists providers) · Text (done: README's
 Models & providers line)
 
-**Desktop app:** partly: provider logos on the model picker's groups, Settings > Providers and Usage's quota titles (`desktop/src/renderer/src/state/providerLogos.ts`, `desktop/src/renderer/src/components/ProviderLogo.tsx`, desktop#90), provider quota in Settings > Usage (`desktop/src/renderer/src/components/UsagePage.tsx`, desktop#23); the model panel's and Model page's model card, Quick picks and matches lead with the provider's logo, and their provider rows show quota left (`desktop/src/renderer/src/components/ModelSheet.tsx`, `desktop/src/renderer/src/state/usage.ts` providerQuotaLine, desktop#242). A provider row still counts a window or a rate limit after its reset has passed (`desktop/src/renderer/src/state/usage.ts`).
+**Desktop app:** has it: provider logos on the model picker's groups, Settings > Providers and Usage's quota titles (`desktop/src/renderer/src/state/providerLogos.ts`, `desktop/src/renderer/src/components/ProviderLogo.tsx`, desktop#90), provider quota in Settings > Usage (`desktop/src/renderer/src/components/UsagePage.tsx`, desktop#23); the model panel's and Model page's model card, Quick picks and matches lead with the provider's logo, and their provider rows show quota left (`desktop/src/renderer/src/components/ModelSheet.tsx`, `desktop/src/renderer/src/state/usage.ts` providerQuotaLine, desktop#242). A provider row leaves out a window or a rate limit whose reset has passed (desktop#1389).
 
 **Code**
 - Logos: `Conduit/Views/Components/ProviderLogoView.swift` (ProviderLogo.bySlug, byWord, asset, ProviderLogoView), `Conduit/Resources/ProviderLogos.xcassets/Contents.json`, `Conduit/Resources/ProviderLogos-LICENSE.txt`, `scripts/make-provider-logos.py`
@@ -7329,9 +7328,9 @@ Models & providers line)
 - Every model named under its provider shows that provider's logo, not only the provider rows: the Model sheet's model card, Quick picks and search matches, and a Model page's top card, Quick picks and matches (Eric 2026-11-20, #2949: the first screen showed a cube for every provider).
 
 **Open gaps**
-- The desktop's provider rows still count a window or a rate limit after its reset has passed (`desktop/src/renderer/src/state/usage.ts`).
+- None known.
 
-**Checked:** 2026-12-05, #4054 (a provider row's quota line leaves out a window or a limit whose reset has passed); 2026-12-04, #3923 (Quick picks and matches lead with the logo in a tile, desktop issue 1158; desktop#1273); 2026-12-03, #3860 (ProviderQuotaLine's colour now comes from ProviderQuotaSummary.Alert, which the context ring's dot shares; no change on the rows); 2026-11-21, #2951 (the Model page's top card keeps a cube for a model on no listed provider, as the sheet's does; siblings say which card changed how); 2026-11-21, #2949 (logos on the first screen too: the model card, Quick picks and search matches, and the Model page's top card); 2026-11-20, #2892 (ProviderQuota moved to Shared/Usage for the Plan limits widget, which reads the same rows; no behavior change here); 2026-11-10, #2161 (entry added; from its review, the lists Edit filters keep each row's quota, Edit's list shows logos, a host's word wins over a model maker's, and the sheet's card shows the display name; Edit's search matches the name it shows)
+**Checked:** 2026-12-06 (the desktop's provider rows leave out a passed reset too, desktop#1389); 2026-12-05, #4054 (a provider row's quota line leaves out a window or a limit whose reset has passed); 2026-12-04, #3923 (Quick picks and matches lead with the logo in a tile, desktop issue 1158; desktop#1273); 2026-12-03, #3860 (ProviderQuotaLine's colour now comes from ProviderQuotaSummary.Alert, which the context ring's dot shares; no change on the rows); 2026-11-21, #2951 (the Model page's top card keeps a cube for a model on no listed provider, as the sheet's does; siblings say which card changed how); 2026-11-21, #2949 (logos on the first screen too: the model card, Quick picks and search matches, and the Model page's top card); 2026-11-20, #2892 (ProviderQuota moved to Shared/Usage for the Plan limits widget, which reads the same rows; no behavior change here); 2026-11-10, #2161 (entry added; from its review, the lists Edit filters keep each row's quota, Edit's list shows logos, a host's word wins over a model maker's, and the sheet's card shows the display name; Edit's search matches the name it shows)
 
 ## Pinned and recent models
 
