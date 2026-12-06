@@ -545,6 +545,28 @@ final class HermesNativeCalls: NSObject {
         return nil
     }
 
+    /// The speaker move, made before CallKit activates the call's audio:
+    /// CallKit's own Speaker button never learns of a move made once the
+    /// audio is on (#1171), so on the lock screen it showed off with the
+    /// call on the speaker, and a first tap seemed to do nothing (a tester
+    /// on build 291). Made on the call's category and route, from the
+    /// earpiece only, so a headset, Bluetooth or the car keeps the call.
+    /// didActivate still moves a call whose audio came up on the earpiece
+    /// anyway, as before.
+    private static func moveToSpeakerBeforeAudio(_ note: String?) {
+        let audio = VoiceAudioSessionCoordinator.shared
+        guard let step = earlySpeakerMoveNote(note, onEarpiece: audio.isNativeCallOnEarpiece) else { return }
+        HermesCallTrace.shared.note(audio.setNativeCallSpeaker(true) ? step : step + " failed")
+    }
+
+    /// The early move's trace step, or nil for no move: only a call that
+    /// moves (an automatic answer, Start on the speaker, Siri's call) and
+    /// only from the earpiece.
+    nonisolated static func earlySpeakerMoveNote(_ note: String?, onEarpiece: Bool) -> String? {
+        guard let note, onEarpiece else { return nil }
+        return note + " (before the call's audio)"
+    }
+
     /// What keeps a call from answering by itself, for the trace: voice in
     /// Conduit, or a call the Watch runs. Nil when neither is on.
     nonisolated static func voiceBlocksAutoAnswer(voiceInUse: Bool, watchCall: Bool) -> String? {
@@ -601,6 +623,9 @@ final class HermesNativeCalls: NSObject {
         calls[action.callUUID]?.startsOnSpeaker = HermesCallSpeakerStart().isOn
         // CallKit activates the session once the action is fulfilled.
         VoiceAudioSessionCoordinator.shared.configureForIncomingCall()
+        if let call = calls[action.callUUID] {
+            Self.moveToSpeakerBeforeAudio(Self.speakerMoveNote(answeredItself: call.answeredItself, startsOnSpeaker: call.startsOnSpeaker))
+        }
         action.fulfill()
         // Answering is the go-ahead for the call's voice to listen, locked
         // or not.
@@ -891,6 +916,7 @@ final class HermesNativeCalls: NSObject {
             return
         }
         VoiceAudioSessionCoordinator.shared.configureForIncomingCall()
+        if call.movesToSpeaker { Self.moveToSpeakerBeforeAudio("Started from Siri: on the speaker") }
         action.fulfill()
         provider?.reportOutgoingCall(with: id, startedConnectingAt: Date())
         let update = CXCallUpdate()

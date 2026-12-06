@@ -1847,21 +1847,88 @@ struct BotPortraitCell<MenuContent: View>: View {
 }
 
 /// A portrait's name on Bots Home, whole on up to two lines (issue 3845: a
-/// long name was cut to "Resea…" beside the ⓘ that took its width).
+/// long name was cut to "Resea…" beside the ⓘ that took its width). A
+/// line breaks only between words: a word wider than the cell steps the
+/// name down a text style until it fits, rather than leaving its last
+/// letter alone on the second line (issue 4023: "Archimede" / "s").
 struct BotPortraitName: View {
     let text: String
     /// The one- and two-bot homes' larger faces.
     var large = false
 
     var body: some View {
-        Text(verbatim: text)
-            .scaledFont(large ? ScaledFont.title3.weight(.bold) : ScaledFont.subheadline.weight(.semibold))
-            .foregroundStyle(.primary)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 32)
-            .contentShape(Rectangle())
+        let fonts = Self.fonts(large: large)
+        // The first whose widest word fits the width; its ideal width is
+        // that word's (WidestWordLayout).
+        ViewThatFits(in: .horizontal) {
+            WholeWordsText(text: text, font: fonts[0])
+            WholeWordsText(text: text, font: fonts[1])
+            WholeWordsText(text: text, font: fonts[2])
+            WholeWordsText(text: text, font: fonts[3])
+            // Narrower than even the smallest style's widest word: on one
+            // line, shrunk to fit.
+            Text(verbatim: text)
+                .scaledFont(fonts[3])
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .foregroundStyle(.primary)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, minHeight: 32)
+        .contentShape(Rectangle())
+    }
+
+    /// The name's text styles, largest first, so it still follows Dynamic Type.
+    static func fonts(large: Bool) -> [ScaledFont] {
+        large
+            ? [.title3.weight(.bold), .headline.weight(.bold), .subheadline.weight(.bold), .footnote.weight(.bold)]
+            : [.subheadline.weight(.semibold), .footnote.weight(.semibold), .caption.weight(.semibold), .caption2.weight(.semibold)]
+    }
+
+    /// One word to a line, so a text's ideal width is its widest word's: a
+    /// line may break after a space or a hyphen ("Research-assistant"), never
+    /// at a no-break space, which the line breaker keeps whole.
+    static func wordPerLine(_ text: String) -> String {
+        text.split(whereSeparator: { $0 == " " || $0 == "\t" || $0.isNewline })
+            .map { $0.replacingOccurrences(of: "-", with: "-\n") }
+            .joined(separator: "\n")
+    }
+}
+
+/// A name on up to two lines in one text style, whose ideal width is its
+/// widest word's, so ViewThatFits takes it only where no word must break.
+private struct WholeWordsText: View {
+    let text: String
+    let font: ScaledFont
+
+    var body: some View {
+        WidestWordLayout {
+            Text(verbatim: BotPortraitName.wordPerLine(text))
+                .scaledFont(font)
+                .hidden()
+            Text(verbatim: text)
+                .scaledFont(font)
+                .lineLimit(2)
+        }
+    }
+}
+
+/// Two views: the words one to a line, unseen, which give the ideal width,
+/// and the text, laid out at the width it's given and centered.
+struct WidestWordLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let widest = subviews[0].sizeThatFits(.unspecified).width
+        let width = proposal.width.map { $0.isFinite ? $0 : widest } ?? widest
+        let height = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: .zero)
+        subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
+                          proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 
@@ -1899,10 +1966,27 @@ struct BotStatusPill: View {
     static var overviewTitle: String { AppLocalization.string("Info") }
 
     var body: some View {
-        HStack(spacing: onFace ? 3 : 4) {
+        if onFace {
+            // On the face the cell's width is all it has (issue 4023: "1
+            // working" was cut to "1 worki…" in the four-column grid):
+            // tighter, then its words a little smaller, before any cut.
+            ViewThatFits(in: .horizontal) {
+                pill(tight: false)
+                pill(tight: true)
+                // The same ideal width as the one above, so it's never
+                // picked as fitting: it's the fallback when nothing fits.
+                pill(tight: true, shrinks: true)
+            }
+        } else {
+            pill(tight: false)
+        }
+    }
+
+    private func pill(tight: Bool, shrinks: Bool = false) -> some View {
+        HStack(spacing: tight ? 2 : (onFace ? 3 : 4)) {
             if let orb = status.orb {
                 // What the bot is doing now, drawn rather than named by a symbol.
-                ConduitOrb(state: orb, displaySize: onFace ? 13 : 16, moving: moving)
+                ConduitOrb(state: orb, displaySize: tight ? 11 : (onFace ? 13 : 16), moving: moving)
             } else if let symbol = status.symbol {
                 Image(systemName: symbol)
                     .scaledFont(.caption2.weight(.bold))
@@ -1911,9 +1995,10 @@ struct BotStatusPill: View {
             Text(verbatim: status.title)
                 .scaledFont(onFace ? .caption2.weight(.semibold) : .caption.weight(.semibold))
                 .lineLimit(1)
+                .minimumScaleFactor(shrinks ? 0.75 : 1)
         }
         .foregroundStyle(status.tint)
-        .padding(.horizontal, onFace ? 8 : 11)
+        .padding(.horizontal, tight ? 5 : (onFace ? 8 : 11))
         .frame(minHeight: onFace ? 22 : 28)
         .background(Capsule().fill(status.tint.opacity(0.14)))
         .background(Capsule().fill(Color(.systemBackground)).opacity(onFace ? 1 : 0))

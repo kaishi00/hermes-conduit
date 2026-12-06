@@ -650,6 +650,32 @@ extension VoiceAudioSessionCoordinatorTests {
         XCTAssertTrue(session.isOutputOnBuiltInReceiver)
     }
 
+    /// The reply's player raises speech only on the loudspeaker, in a
+    /// call from Hermes or a call in the app.
+    func testConversationSpeechOnTheSpeakerIsToldApart() throws {
+        coordinator = VoiceAudioSessionCoordinator(session: session, hasEarpiece: true)
+        XCTAssertFalse(coordinator.conversationPlaysOnBuiltInSpeaker, "nothing holds the session")
+
+        coordinator.configureForIncomingCall()
+        coordinator.nativeCallAudioActivated()
+        _ = try coordinator.acquire(.conversationCapture)
+        XCTAssertFalse(coordinator.conversationPlaysOnBuiltInSpeaker, "the call starts on the earpiece")
+
+        coordinator.setNativeCallSpeaker(true)
+        XCTAssertTrue(coordinator.conversationPlaysOnBuiltInSpeaker)
+
+        coordinator.setNativeCallSpeaker(false)
+        XCTAssertFalse(coordinator.conversationPlaysOnBuiltInSpeaker)
+    }
+
+    func testReadAloudOnTheSpeakerIsNotConversationSpeech() throws {
+        _ = try coordinator.acquire(.standalonePlayback)
+        try session.overrideOutputToSpeaker()
+
+        XCTAssertTrue(session.isOutputOnBuiltInSpeaker)
+        XCTAssertFalse(coordinator.conversationPlaysOnBuiltInSpeaker)
+    }
+
     // MARK: The call screen's Speaker button
 
     /// Conduit's call screen covers CallKit's, so an answered call needs
