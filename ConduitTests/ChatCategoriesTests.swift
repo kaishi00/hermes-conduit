@@ -164,6 +164,23 @@ final class ChatCategoriesTests: XCTestCase {
         appState.fileChat(chat, under: "Home")
         XCTAssertFalse(appState.isSessionPinned(chat))
         XCTAssertNil(appState.pinSyncNotice)
+
+        // Another profile's row in All, pinned by Hermes' flag: the row
+        // handed in still says pinned, but the notice follows the unpin.
+        appState.profiles = ["default", "work"]
+        var theirs = SessionSummary(
+            id: "b", alternateIds: [], title: "Brook", model: "Hermes", updatedLabel: "now",
+            profile: "work", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+        )
+        theirs.isPinned = true
+        XCTAssertTrue(appState.isOtherProfileRow(theirs))
+        XCTAssertTrue(appState.isSessionPinned(theirs))
+        appState.fileChat(theirs, under: "Work")
+        let theirTitle = "Brook"
+        XCTAssertEqual(
+            appState.pinSyncNotice?.message,
+            AppLocalization.string("“\(theirTitle)” moved from Pinned to \(category).", table: .chat)
+        )
     }
 
     private struct Row: Identifiable { let id: String }
