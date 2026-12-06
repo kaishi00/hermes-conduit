@@ -123,6 +123,13 @@ extension AppState {
             return session.isPinned ?? kept
         }
         if pinnedSessionIDs.contains(where: { ids.contains($0) }) { return true }
+        // Hermes' flag on this row can stand in for a pin a read left out of
+        // the phone's list (a read that never reconciled, or a row another
+        // dashboard handed us). It cannot repaint a value one of our writes
+        // is still waiting to land (issue 4081).
+        if session.isPinned == true,
+           let host = dashboardTicketBridge?.baseURL,
+           sessionPinSync.canTrustHostPinnedFlag(for: session, profile: owner, host: host) { return true }
         guard let saved = savedChatListForActiveScope else { return false }
         // A kept row is listed only because it is pinned.
         if saved.isKeptRow(session) { return true }

@@ -29,6 +29,35 @@ extension ChatReadStateTests {
         return sync
     }
 
+    /// A host flag on a row the phone hasn't reconciled can show a pin, but
+    /// a listing fetched before one of our writes landed cannot repaint it,
+    /// and a chat Hermes refused keeps only the phone's pin (issue 4081).
+    func testHostPinnedFlagIsTrustedOnlyWhenNoWriteIsInFlight() {
+        var sync = pinSync()
+        let row = pinRow("a", pinned: true)
+        let later = Self.pinT0.addingTimeInterval(SessionPinSync.pendingWriteLifetime + 1)
+
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: nil))
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost))
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: pinRow("a", pinned: nil), profile: "default", host: Self.pinHost))
+
+        // A listing that carries the flag makes the profile one Hermes
+        // reports pins for; the row's own flag can now decide a pin.
+        _ = sync.reconcile(pins: [], listed: [pinRow("b", pinned: false)], profile: "default", now: Self.pinT0)
+        XCTAssertTrue(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost))
+
+        // An unpin of ours still on the wire outranks the old flag, until
+        // the write has lapsed like the reconcile rule.
+        sync.recordWrite(pinID: "a", profile: "default", pinned: false, at: Self.pinT0)
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost))
+        XCTAssertTrue(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost, now: later))
+
+        // A refusal leaves the pin on the phone alone.
+        let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        XCTAssertTrue(sync.keepOnPhone(pinID: "a", profile: "default", generation: generation))
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost, now: later))
+    }
+
     func testPinsHostWithoutTheFlagKeepsPhonePins() {
         var sync = pinSync()
         let outcome = sync.reconcile(pins: ["a"], listed: [pinRow("a", pinned: nil), pinRow("b", pinned: nil)], profile: "default")
