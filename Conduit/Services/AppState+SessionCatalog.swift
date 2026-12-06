@@ -275,12 +275,22 @@ extension AppState {
                         if didFetchCronSessions {
                             historyMarkers[cronKey] = Date()
                         }
+                        var budgetWalks: [String: Date] = [:]
+                        if scopedResult.reachedPageBudget && !scoped.isEmpty {
+                            // The host has more chats than the budget holds;
+                            // its list can never be confirmed whole. Don't
+                            // walk the same 25 pages on every change event
+                            // (issue 4081). The newest page still reads each
+                            // time, and a pull reads every page again.
+                            budgetWalks[cacheKey] = Date()
+                        }
                         guard sessionCatalogCache.commit(
                             liveSessions: combined,
                             liveKey: cacheKey,
                             cronSessions: cronSessions,
                             cronKey: cronKey,
                             historyMarkers: historyMarkers,
+                            budgetWalks: budgetWalks,
                             at: generation,
                             order: commitOrder
                         ) else {
@@ -446,6 +456,7 @@ extension AppState {
     ) async throws -> DashboardSessionCatalog {
         var sessions: [SessionSummary] = []
         var isAuthoritative = false
+        var reachedPageBudget = false
         // Sent alongside the live list: the plugin archives a standalone
         // call when it ends, which Conduit still lists with its calls. The
         // archived pages read last time serve again (issue 2357) while
@@ -528,8 +539,13 @@ extension AppState {
                 if !isAuthoritative { noteEndNotConfirmed() }
                 break
             }
-            // The last page allowed, with more still to come.
-            if page == maximumPages - 1 { noteEndNotConfirmed() }
+            // The last page allowed, with more still to come. Only a walk
+            // of all the pages reports this: a one-page newest read ends at
+            // its own last page by design.
+            if page == maximumPages - 1 {
+                reachedPageBudget = maximumPages > 1
+                noteEndNotConfirmed()
+            }
         }
 
         // A failed read keeps the call rows the list showed before, so the
@@ -562,7 +578,8 @@ extension AppState {
         }
         return DashboardSessionCatalog(
             sessions: V2FilterSelection.mergedByRecency(sessions, calls),
-            isAuthoritative: isAuthoritative
+            isAuthoritative: isAuthoritative,
+            reachedPageBudget: reachedPageBudget
         )
     }
 

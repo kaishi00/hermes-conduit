@@ -244,6 +244,11 @@ extension AppState {
         /// catalog. Empty or unusable responses must remain mergeable with
         /// the previous snapshot instead of evicting it.
         let isAuthoritative: Bool
+        /// The walk read every page the budget allows and the host still had
+        /// more rows: the list can't be confirmed whole, but it is as far as
+        /// this cache reads. The next read waits out the cache lifetime
+        /// instead of walking the same 25 pages again (issue 4081).
+        let reachedPageBudget: Bool
     }
 
     /// A deferred catalog read that a newer read overtook. It publishes
