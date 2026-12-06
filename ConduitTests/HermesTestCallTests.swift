@@ -98,6 +98,8 @@ final class HermesTestCallTests: XCTestCase {
         XCTAssertEqual(HermesTestCallFailure(NSError(domain: NSCocoaErrorDomain, code: 3840)), .notUnderstood, "a body that isn't JSON")
         XCTAssertEqual(HermesTestCallFailure(URLError(.notConnectedToInternet)), .unreachable)
         XCTAssertEqual(HermesTestCallFailure(NSError(domain: NSCocoaErrorDomain, code: 4)), .unreachable)
+        XCTAssertEqual(HermesTestCallFailure(DashboardTicketBridgeError.signInRequired), .signInNeeded, "an expired sign-in isn't the connection")
+        XCTAssertEqual(HermesTestCallFailure(DashboardTicketBridgeError.notReady), .unreachable)
     }
 
     func testAnAnswerThisBuildCantReadIsNotBlamedOnTheConnection() {
