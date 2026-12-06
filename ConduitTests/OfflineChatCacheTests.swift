@@ -5433,6 +5433,33 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(kept.state.composerRestoreRequests.isEmpty)
     }
 
+    func testAKeptChatsVoiceButtonOpensItsChatThenCallsThere() throws {
+        // The call waits for that chat on screen, its open settled: by any
+        // of its ids, or the stored id of the one open.
+        let ids: Set<String> = ["a", "stored-a"]
+        XCTAssertTrue(AppState.chatOnScreenIsKeptChat(activeSessionID: "a", canonicalID: nil, openInFlight: false, keptIDs: ids))
+        XCTAssertTrue(AppState.chatOnScreenIsKeptChat(activeSessionID: "runtime-2", canonicalID: "stored-a", openInFlight: false, keptIDs: ids))
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: "a", canonicalID: nil, openInFlight: true, keptIDs: ids), "still opening")
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: "b", canonicalID: "stored-b", openInFlight: false, keptIDs: ids), "another chat")
+        XCTAssertFalse(AppState.chatOnScreenIsKeptChat(activeSessionID: nil, canonicalID: nil, openInFlight: false, keptIDs: ids))
+
+        // The pane's chat opens by Swap; a chat no longer kept opens nothing.
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        state.closeBesideChat()
+        XCTAssertEqual(state.openKeptChatForCall(kept), .refused)
+        XCTAssertNil(state.besideChatIDs, "nothing opened, nothing swapped")
+    }
+
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
         let (state, _, _) = makeAppState()
         // Connected, as a chat is kept beside only then (`followChatOnScreen`).
