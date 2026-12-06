@@ -907,6 +907,79 @@ extension SidebarLayoutTests {
         XCTAssertEqual(appState.storedChatReadLedger(dashboardID: outgoing), keptLedger)
     }
 
+    /// Issue 3768's review: a switch selects the target before the boundary
+    /// clears the outgoing dashboard's open chat and rows. Their last read
+    /// bookkeeping (the chat left, a cron run observed as the list clears)
+    /// is the outgoing dashboard's, and writes its ledger, not the target's,
+    /// which loads once they're gone.
+    @MainActor
+    func testASwitchLoadsTheTargetsReadLedgerAfterTheOutgoingRowsClear() throws {
+        let defaults = makeScratchDefaults("ChatReadSwitch")
+        let homeID = UUID()
+        let awayID = UUID()
+        let home = SavedDashboard(id: homeID, label: "Home", normalizedURL: "http://127.0.0.1:1")
+        let away = SavedDashboard(id: awayID, label: "Away", normalizedURL: "http://127.0.0.1:2")
+        // The target's ledger knows the chat a cron run of the outgoing
+        // one's is listed under, seen to 5 there.
+        var awayState = ChatReadState()
+        var awayChat = filterRow("chat-2", source: .chat)
+        awayChat.messageCount = 5
+        awayState.markSeen(awayChat, profile: "default")
+        let awayScope = AppState.dashboardPreferenceBucket(awayID)
+        defaults.set(try JSONEncoder().encode(awayState.ledger),
+                     forKey: AppState.chatReadLedgerKey(scope: awayScope))
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(
+                activeDashboardID: homeID, dashboards: [home, away]),
+            clearSessionPresentationCache: {},
+            reconnectScheduler: { _, _ in },
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults))
+        XCTAssertEqual(appState.chatReadStateDashboardID, homeID)
+
+        // The outgoing dashboard's: a chat open, a cron run listed.
+        var chat = filterRow("chat-1", source: .chat)
+        chat.messageCount = 5
+        var cronChat = filterRow("chat-2", source: .chat)
+        cronChat.messageCount = 20
+        appState.sessions = [chat]
+        appState.cronSessions = [cronChat]
+        appState.activeSessionId = "chat-1"
+        let homeLedger = appState.chatReadState.ledger
+        XCTAssertEqual(homeLedger.seenCounts["default"]?["chat-2"], 20)
+
+        // The switch selects the target while the outgoing rows are still
+        // the screen's.
+        appState.readStateWaitsForOutgoingRows = true
+        appState.selectDashboardTarget(awayID)
+        XCTAssertEqual(appState.dashboardIDOnScreen, awayID)
+        XCTAssertEqual(appState.chatReadState.ledger, homeLedger, "the target's ledger waits")
+
+        // The boundary clears them: the chat left, then the list, with the
+        // cron run observed still.
+        appState.activeSessionId = nil
+        appState.sessions = []
+        XCTAssertEqual(appState.storedChatReadLedger(dashboardID: awayID), awayState.ledger,
+                       "the outgoing dashboard's last reads don't land in the target's ledger")
+        XCTAssertEqual(appState.storedChatReadLedger(dashboardID: homeID),
+                       appState.chatReadState.ledger, "they go to its own")
+        appState.cronSessions = []
+
+        // Cleared: the target's ledger loads, and the screen saves under it.
+        appState.readStateWaitsForOutgoingRows = false
+        appState.loadChatReadState(dashboardID: awayID)
+        XCTAssertEqual(appState.chatReadState.ledger, awayState.ledger)
+        XCTAssertEqual(appState.chatReadStateDashboardID, awayID)
+        appState.updateChatReadState { $0.markUnread(chat, profile: "default") }
+        XCTAssertEqual(appState.storedChatReadLedger(dashboardID: awayID),
+                       appState.chatReadState.ledger)
+        XCTAssertNotEqual(appState.storedChatReadLedger(dashboardID: homeID),
+                          appState.chatReadState.ledger)
+    }
+
     /// Issue 3032: a timed mute that ends takes its bell with it then, not
     /// at the next read.
     @MainActor

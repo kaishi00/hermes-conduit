@@ -860,6 +860,16 @@ final class AppState: ObservableObject {
         get { shownRuntime.chatReadState }
         set { shownRuntime.chatReadState = newValue }
     }
+    /// The dashboard whose saved ledger the screen's read state is: the one
+    /// `loadChatReadState` last loaded (nil, a server outside the saved
+    /// ones). While a switch clears the outgoing dashboard's rows it stays
+    /// that one's, whatever the registry has selected (issue 3768).
+    var chatReadStateDashboardID: UUID?
+    /// Set while a dashboard switch retires the outgoing one's rows and open
+    /// chat (`runDashboardSwitch`): they are still the screen's, so their
+    /// last read bookkeeping writes its ledger, and the target's loads once
+    /// they're cleared.
+    var readStateWaitsForOutgoingRows = false
     /// The latest `session.active_list` snapshot and the profile it belongs
     /// to (#454).
     var liveSessionStatusIndex: SessionLiveStatusIndex {
