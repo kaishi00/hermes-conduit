@@ -14,6 +14,9 @@ struct PredictiveRow: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @ObservedObject var store: PredictiveStore
     let appState: AppState
+    /// A kept chat's row (the pane, a workstream, a chat window, stage 4c):
+    /// its actions go to that chat and its own composer. Nil: the chat on screen.
+    var keptChat: BackgroundChat? = nil
     // A switch turned off takes its chips with it.
     @AppStorage(Predictive.repliesKey) private var repliesOn = false
     @AppStorage(Predictive.pauseKey) private var pauseOn = false
@@ -96,12 +99,12 @@ struct PredictiveRow: View {
     private var moreMenu: some View {
         Menu {
             Button {
-                appState.refreshPredictions()
+                if let keptChat { appState.refreshKeptChatPredictions(keptChat) } else { appState.refreshPredictions() }
             } label: {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
             Button {
-                appState.hidePredictionsInOpenChat()
+                if let keptChat { appState.hideKeptChatPredictions(keptChat) } else { appState.hidePredictionsInOpenChat() }
             } label: {
                 Label("Hide for this chat", systemImage: "eye.slash")
             }
@@ -140,19 +143,27 @@ struct PredictiveRow: View {
 
     private func send(_ text: String) {
         guard !store.tapIsGuarded() else { return }
-        appState.requestPredictiveComposer(.send, text: text)
+        request(.send, text)
     }
 
     private func edit(_ text: String) {
         guard !store.tapIsGuarded() else { return }
         Haptics.light()
-        appState.requestPredictiveComposer(.edit, text: text)
+        request(.edit, text)
     }
 
     private func insert(_ text: String) {
         guard !store.tapIsGuarded() else { return }
         Haptics.selection()
-        appState.requestPredictiveComposer(.insert, text: text)
+        request(.insert, text)
+    }
+
+    private func request(_ action: PredictiveComposerRequest.Action, _ text: String) {
+        if let keptChat {
+            appState.requestKeptChatPredictiveComposer(keptChat, action, text: text)
+        } else {
+            appState.requestPredictiveComposer(action, text: text)
+        }
     }
 }
 

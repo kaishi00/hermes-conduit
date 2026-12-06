@@ -5433,6 +5433,75 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(kept.state.composerRestoreRequests.isEmpty)
     }
 
+    func testAKeptChatsComposerOffersItsOwnGuessesAndSendsThemThere() async throws {
+        let keys = [Predictive.repliesKey, Predictive.pauseKey]
+        keys.forEach { UserDefaults.standard.set(true, forKey: $0) }
+        defer { keys.forEach { UserDefaults.standard.removeObject(forKey: $0) } }
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        final class Asked { var bodies: [[String: Any]] = [] }
+        let asked = Asked()
+        state.predictiveSender = { body in
+            asked.bodies.append(body)
+            return ["replies": [["text": "Ship it", "p": 0.9]], "next": [["text": " today", "p": 0.8]]]
+        }
+
+        // No reply yet: nothing to guess for.
+        XCTAssertNil(state.keptChatPredictiveAnchor(kept))
+        kept.state.messages.append(ChatMessage(id: "r1", role: .assistant, content: "Done.", timestamp: "2"))
+        let anchor = try XCTUnwrap(state.keptChatPredictiveAnchor(kept))
+        XCTAssertEqual(anchor.messageID, "r1")
+        XCTAssertNil(state.predictiveAnchor, "the chat on screen has no reply of its own to guess for")
+
+        // Its reply's guesses are asked once, under its own session, and kept in its own store.
+        state.updateKeptChatPredictive(kept)
+        let ask = try XCTUnwrap(state.requestKeptChatPredictedReplies(kept, for: anchor, again: true))
+        await ask.value
+        XCTAssertEqual(asked.bodies.last?["session_id"] as? String, anchor.sessionID)
+        XCTAssertEqual(kept.state.predictive.currentReplies.map(\.text), ["Ship it"])
+        XCTAssertTrue(kept.state.predictive.isShowing)
+        XCTAssertTrue(state.predictive.currentReplies.isEmpty, "never the chat on screen's row")
+
+        // A tap goes to its own composer, under its own draft key.
+        state.requestKeptChatPredictiveComposer(kept, .send, text: "Ship it")
+        let request = try XCTUnwrap(kept.state.predictiveComposerRequest)
+        let composer = KeptComposerChat(kept, appState: state)
+        XCTAssertEqual(request.sessionID, composer.activeSessionId)
+        XCTAssertEqual(request.draftKey, composer.composerDraftKeyOnScreen)
+        XCTAssertNil(state.predictiveComposerRequest)
+
+        // Its draft feeds its own store, and Refresh asks about it.
+        composer.predictiveDraftChanged("Let us ship")
+        XCTAssertEqual(kept.state.predictive.draft, "Let us ship")
+        XCTAssertEqual(state.predictive.draft, "")
+        let draftAsk = try XCTUnwrap(state.refreshKeptChatPredictions(kept))
+        await draftAsk.value
+        XCTAssertEqual(asked.bodies.last?["draft"] as? String, "Let us ship")
+        XCTAssertEqual(kept.state.predictive.currentNext.map(\.text), [" today"])
+
+        // A running turn takes the row away; Hide keeps it away for this chat.
+        kept.state.turnState = .running
+        XCTAssertNil(state.keptChatPredictiveAnchor(kept))
+        kept.state.turnState = .idle
+        state.hideKeptChatPredictions(kept)
+        XCTAssertFalse(kept.state.predictive.isShowing)
+        XCTAssertNil(state.requestKeptChatPredictedReplies(kept, for: anchor, again: true), "a hidden chat isn't asked")
+
+        // Leaving the pane takes its row with it.
+        state.keptChatPredictiveLeft(kept)
+        XCTAssertNil(kept.state.predictive.screen)
+    }
+
     func testAKeptChatsVoiceButtonOpensItsChatThenCallsThere() throws {
         // The call waits for that chat on screen, its open settled: by any
         // of its ids, or the stored id of the one open.
