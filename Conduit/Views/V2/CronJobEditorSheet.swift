@@ -628,14 +628,20 @@ private struct CronSkillsPicker: View {
                         .autocorrectionDisabled()
                 }
                 if shown.isEmpty {
-                    // A list that didn't load asks again; nothing to filter
-                    // from isn't a search that found none.
-                    if choices.isEmpty, installed == nil {
-                        Button(AppLocalization.string("Try Again")) { Task { await load() } }
-                    } else {
-                        Text(AppLocalization.string(choices.isEmpty ? "No skills installed." : "No skills match.", table: choices.isEmpty ? .bots : nil))
+                    // A list that didn't load is asked about below; nothing to
+                    // filter from isn't a search that found none.
+                    if choices.isEmpty, installed != nil {
+                        Text(AppLocalization.string("No skills installed.", table: .bots))
+                            .foregroundStyle(.secondary)
+                    } else if !choices.isEmpty {
+                        Text(AppLocalization.string("No skills match."))
                             .foregroundStyle(.secondary)
                     }
+                }
+                // The list didn't load: the job's own skills still show, and
+                // the installed ones are asked for again.
+                if installed == nil {
+                    Button(AppLocalization.string("Try Again")) { Task { await load() } }
                 }
                 ForEach(shown, id: \.self) { name in
                     Toggle(isOn: binding(name)) {
