@@ -397,13 +397,15 @@ extension AppState {
             // `id` is its runtime session id, which the gateway's state.db
             // lookup would not find.
             let sessionKey = session.storedSessionId ?? session.id
+            // Read before the move suspends: the move goes to this profile.
+            let filingScope = filingProfile(for: sessionKey, client: client)
             try await client.moveSessionWorkspace(sessionKey, cwd: path)
             guard profile == activeProfile, self.client === client else { return false }
             // A chat Hermes filed in another project by id stays there
             // whatever its folder, until the filing is cleared.
             if let bridge = dashboardTicketBridge {
                 do {
-                    try await releaseProjectFiling(sessionKey, profile: profile, bridge: bridge)
+                    try await releaseProjectFiling(sessionKey, profile: filingScope, bridge: bridge)
                 } catch {
                     guard profile == activeProfile, self.client === client else { return false }
                     await loadProjects(using: client, profile: profile)
