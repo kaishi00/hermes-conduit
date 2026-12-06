@@ -1212,17 +1212,73 @@ extension AppState {
         }
     }
 
-    /// Applies a change and persists the ledger when it moved. Publishes only
-    /// on a real change: listings arrive often and most change nothing here.
+    /// Applies a change and persists the ledger when it moved, under the key
+    /// of the runtime in scope's dashboard (`chatReadLedgerKeyInScope`).
+    /// Publishes only on a real change: listings arrive often and most
+    /// change nothing here.
     func updateChatReadState(_ change: (inout ChatReadState) -> Void) {
         var next = chatReadState
         change(&next)
         guard next != chatReadState else { return }
         let ledgerChanged = next.ledger != chatReadState.ledger
         chatReadState = next
-        if ledgerChanged, let data = try? JSONEncoder().encode(next.ledger) {
-            defaults.set(data, forKey: chatReadLedgerKey)
+        if ledgerChanged, let data = try? JSONEncoder().encode(next.ledger),
+           let key = chatReadLedgerKeyInScope {
+            defaults.set(data, forKey: key)
         }
+    }
+
+    /// Where the ledger in scope is saved: its dashboard's own key. The
+    /// screen's is the dashboard its read state was loaded for, not the one
+    /// the registry selects meanwhile; a kept runtime's is its dashboard's
+    /// (issue 3768). Nil for a runtime that is no dashboard's (a far chat's
+    /// stand-in, or a kept one let go while a scope still holds it): what's
+    /// read into it is no dashboard's record, so it saves nothing.
+    var chatReadLedgerKeyInScope: String? {
+        let runtime = shownRuntime
+        let kept = keptDashboardRuntimes.contains { $0.value.runtime === runtime }
+        guard runtime === runtimeOnScreen || kept else { return nil }
+        let dashboardID = runtime === runtimeOnScreen
+            ? chatReadStateDashboardID : dashboardID(of: runtime)
+        return Self.chatReadLedgerKey(scope: Self.dashboardPreferenceBucket(dashboardID))
+    }
+
+    /// The ledger saved for a dashboard. One a build before issue 3768 kept
+    /// for the whole app is the first dashboard to read one's (at launch,
+    /// the selected one), as the stars are: it moves there once. With no
+    /// dashboard to own it (a launch that couldn't read the saved ones yet,
+    /// or a server outside them) it is read where it lies and left for the
+    /// dashboard adopted after.
+    func storedChatReadLedger(dashboardID: UUID?) -> ChatReadLedger {
+        let key = Self.chatReadLedgerKey(scope: Self.dashboardPreferenceBucket(dashboardID))
+        if let data = defaults.data(forKey: key) {
+            return (try? JSONDecoder().decode(ChatReadLedger.self, from: data)) ?? ChatReadLedger()
+        }
+        guard let data = defaults.data(forKey: Self.legacyChatReadLedgerKey),
+              let legacy = try? JSONDecoder().decode(ChatReadLedger.self, from: data)
+        else { return ChatReadLedger() }
+        if dashboardID != nil {
+            defaults.set(data, forKey: key)
+            defaults.removeObject(forKey: Self.legacyChatReadLedgerKey)
+        }
+        return legacy
+    }
+
+    /// The screen's read state is the dashboard selected's saved one (issue
+    /// 3768): at launch and on every switch, as its stars are. Only where its
+    /// ledger differs from the one saved, so what isn't saved (a read flag's
+    /// write still out) stays while the dashboard doesn't change. A call in
+    /// another dashboard's scope loads nothing: the dashboard it names isn't
+    /// the one on screen. Nor while a switch still clears the outgoing
+    /// dashboard's rows (`readStateWaitsForOutgoingRows`): observed against
+    /// the target's ledger, a cron row of its left a moment would be read
+    /// into it.
+    func loadChatReadState(dashboardID: UUID?) {
+        guard actingOnRuntimeOnScreen, !readStateWaitsForOutgoingRows else { return }
+        chatReadStateDashboardID = dashboardID
+        let stored = storedChatReadLedger(dashboardID: dashboardID)
+        guard runtimeOnScreen.chatReadState.ledger != stored else { return }
+        runtimeOnScreen.chatReadState = ChatReadState(ledger: stored)
     }
 
     /// The rows the chat list shows with read state: the chats plus cron

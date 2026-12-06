@@ -245,8 +245,8 @@ extension AppState {
     /// copy to the host, which reshuffled Bots Home.
     var dashboardListsScope: String { Self.dashboardPreferenceBucket(activeDashboardID) }
 
-    /// The selected dashboard's stars and saved orders: at launch and on
-    /// every switch.
+    /// The selected dashboard's stars, saved orders and read ledger: at
+    /// launch and on every switch.
     func loadDashboardLists(dashboardID: UUID?) {
         let scope = Self.dashboardPreferenceBucket(dashboardID)
         // The others' are read anew: the one that was on screen changed its
@@ -260,6 +260,7 @@ extension AppState {
         groupRoomCategories = BotCategories.roomCategories(defaults.dictionary(forKey: BotCategories.roomStorageKey(scope: scope)))
         chatCategories = ChatCategories(defaults: defaults, scope: scope)
         projectOrder = ProjectOrder(defaults: defaults, scope: scope)
+        loadChatReadState(dashboardID: dashboardID)
     }
 
     /// Drops a dashboard's stars, saved orders and hidden projects (Sign

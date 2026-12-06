@@ -820,6 +820,10 @@ extension AppState {
         // another one, or back to its own: its dashboard stays connected in
         // its runtime (no-switch stage 2). Read before anything changes.
         let keepsCall = callSurvivesDashboardSwitch(to: id)
+        // The outgoing dashboard's open chat and rows stay the screen's until
+        // the boundary below clears them: their last read bookkeeping goes to
+        // its ledger, and the target's loads once they're gone.
+        readStateWaitsForOutgoingRows = true
         selectDashboardTarget(id)
         // Pulse's badge, marks and chat are the outgoing dashboard's.
         pulseUnseen = 0
@@ -833,6 +837,8 @@ extension AppState {
         }
         rememberDashboardURL(dashboard.normalizedURL)
         let crossedServer = prepareChatResumeForConnection(to: dashboard.normalizedURL, dashboardID: id, keepingLiveCall: keepsCall)
+        readStateWaitsForOutgoingRows = false
+        loadChatReadState(dashboardID: id)
         // A combined dashboard left while connected stays connected, so a
         // switch back is at once (multi-instance stage 3).
         keepOutgoingDashboardRuntimeIfCombined(
