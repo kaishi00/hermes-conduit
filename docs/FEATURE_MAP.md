@@ -6140,10 +6140,10 @@ and CarPlay (not needed: no composer)
 - Rule: `Conduit/Views/Components/ComposerLayout.swift` (ComposerLayout.staysExpanded, expandedMinimumWidth, composerStaysExpanded, composerLayoutFromWidth)
 - V2: `Conduit/Views/V2/V2ConversationScreen.swift` (chatColumnWidth, composerStaysExpanded, voiceButtonBottomPadding), `Conduit/Views/Components/ComposerBar.swift` (rests, inUseOrHeld, keepsVoiceButtonBeside, showsEmptyDraftSend, controlsRowShowsDictate, composerInUse), `Conduit/Views/Components/GroupRoomComposer.swift` (rests, inUse)
 - Drawer shell: `Conduit/Views/RootView.swift` (chatNavigationContent)
-- Tap targets: `Conduit/Views/Components/ComposerBar.swift` (controlSize, controlSpacing, controlHitShape, dismissHitShape, restingRowSpacing, restingStopLeadingPadding; the controls row's round controls, composerNoticeLine, the takeover offer's dismiss), `Conduit/Views/Components/GroupRoomComposer.swift` (controlsRow), `Conduit/Views/Components/ComposerFullEditor.swift` (the mic and Send's row), `Conduit/Views/Components/ComposerDictationStopButton.swift` (the wide dictation Stop's contentShape)
+- Tap targets: `Conduit/Views/Components/ComposerBar.swift` (controlSize, controlSpacing, controlHitPadding, controlHitSize, dismissHitShape, restingRowSpacing, restingStopLeadingPadding, ComposerActionChrome; the controls row's and resting row's round controls, composerNoticeLine, the takeover offer's dismiss), `Conduit/Views/Components/GroupRoomComposer.swift` (resting row attachButton, controlsRow, attachButton, dictateButton, sendButton), `Conduit/Views/Components/ComposerFullEditor.swift` (the mic and Send's row), `Conduit/Views/Components/ComposerDictationStopButton.swift` (the wide dictation Stop's 44 pt hit frame)
 - An empty field is one line: `Conduit/Views/Components/ComposerBar.swift` (textFrameHeight, fieldTextHeight, showsFullEditorButton), `Conduit/Views/Components/ComposerPasteTextView.swift` (ImagePasteTextView.layoutSubviews)
 - One-line placeholder: `Conduit/Views/Components/DynamicTypeSupport.swift` (ComposerPlaceholderText, conduitFixedGlyph), `Conduit/Services/AppState+BotMode.swift` (composerPlaceholder, composerShortPlaceholder), used in `Conduit/Views/Components/ComposerBar.swift` (composerContent's resting row, composerField) and `Conduit/Views/Components/GroupRoomComposer.swift` (the resting row's attachButton, field)
-- Tests: `ConduitTests/ComposerFullEditorTests.swift` (testAnEmptyDraftIsOneLineWhateverWasMeasured, testAnEmptiedFieldReportsOneLine), `ConduitTests/ChatVoiceButtonTests.swift` (testComposerRestsOnIPhoneAndStaysExpandedOnMacAndWideIPad, testBigButtonSitsLevelWithTheBottomOfAComposerThatStaysExpanded, testRoundComposerControlsTapAt44PointsWithoutOverlapping)
+- Tests: `ConduitTests/ComposerFullEditorTests.swift` (testAnEmptyDraftIsOneLineWhateverWasMeasured, testAnEmptiedFieldReportsOneLine), `ConduitTests/ChatVoiceButtonTests.swift` (testComposerRestsOnIPhoneAndStaysExpandedOnMacAndWideIPad, testBigButtonSitsLevelWithTheBottomOfAComposerThatStaysExpanded, testRoundComposerControlsTapAt44PointsWithoutOverlapping, testComposerBarSendAndAttachMenusHaveReal44PointHitFramesWithoutFlexGesture)
 
 **Rulings**
 - iPhone: the composer rests and expands while it is used (focus, a draft,
@@ -6182,12 +6182,17 @@ and CarPlay (not needed: no composer)
   #1541 at the accessibility sizes).
 - Every 32 pt round control in the composers' rows taps at 44 by 44 pt,
   and dictation's wide Stop 6 pt past its face on every side; round
-  controls side by side stand 12 pt apart so the hit shapes never
-  overlap. The model chip and attach keep 8 pt, as neither hit shape
-  reaches across the gap into the other, and a resting Stop with no mic
-  beside it stands 6 pt clear of the field, so no hit shape reaches over
-  the field (#2657). A notice's 28 pt dismiss glyph taps at 44 pt too
-  (Eric, 2026-11-16, #2649, issue 2525).
+  controls side by side stand 12 pt apart so the hit targets never
+  overlap. Each glass control draws its 32 pt circle with non-interactive
+  Liquid Glass (`interactive: false`) inside a real 44 pt button/menu
+  frame (`controlHitPadding` on every side) rather than wrapping a 32 pt
+  `Menu`/`Button` in `.glassEffect(.interactive())` with an outset
+  `contentShape`, which iOS 26 clipped back to 32 pt and paired with
+  `_UIFlexInteractionPanGestureRecognizer` (issue 3933). The model chip
+  and attach keep 8 pt between visual faces, and a resting Stop with no
+  mic beside it stands 6 pt clear of the field so its 44 pt frame ends at
+  the field's edge (#2657). A notice's 28 pt dismiss glyph taps at 44 pt
+  too (Eric, 2026-11-16, #2649, issue 2525).
 - An empty draft's field is one line, resting or expanded, whatever the
   field last measured, and shows no expand icon. A height measured for
   earlier words landing after the reset left a fresh New Chat's resting
@@ -6205,8 +6210,6 @@ and CarPlay (not needed: no composer)
   of a chat may still show the resting bar before its width is measured.
 - Not yet seen on a device: an iPhone at AX3 to AX5 in a running chat and
   in a group room (#1541, checked in code and a unit test only).
-- Not yet seen on a device: whether a glass control's interactive glass
-  keeps taps to its own shape inside the 44 pt hit shape (#2649).
 - The voice message bar's stop and send tap at 36 pt, under the 44 pt the
   composers' round controls take (#2657, left for Eric).
 - Seen in a 375 pt simulator only at the default and xLarge Text Sizes
@@ -6214,7 +6217,7 @@ and CarPlay (not needed: no composer)
   level with the voice button (#2649); the step to the short hint (a
   long name, a running turn's Queue) is checked in code only.
 
-**Checked:** 2026-11-29, #3522 (#3521's review leftovers: the device check as a gap); 2026-11-29, #3521 (build 284 TestFlight feedback: an empty draft's field is one line whatever was measured, so a New Chat's composer no longer stands tall with the expand icon by its placeholder); 2026-11-25, #3267 (issue 3191, Eric's ruling: an iPhone with a hardware keyboard keeps focus after a send, so its composer stays expanded until a tap on the transcript, as a narrow iPad's; see Composer focus after a send); 2026-11-18, #2787 (carrying #2774; Send and the placeholder hold through a short resync). Earlier 2026-11-18, #2774 (resync grace: the round button, the composer's mic and Attach keep their look through a short resync); 2026-11-17, #2658 (#2657's reviews: the resting Stop's clearance named and tested); 2026-11-17, #2657 (#2652 review leftovers: a resting Stop without the mic beside it stands clear of the field, as its tap there stopped the turn; the voice message bar's 36 pt as a gap; the full editor under the placeholder sibling); 2026-11-16, #2652 (#2649 review leftovers: the dictation Stop in Code, the full editor and voice message bar in Siblings, the simulator check as a gap); 2026-11-16, #2649 (Eric: the placeholder keeps to one line at every Text Size, so a 375 pt iPhone's resting bar stays one line; round controls and notices' dismiss tap at 44 pt, issue 2525); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #2026 (the placeholder of a chat on its way names the chat's agent, issue 2025; see Bots: create and edit); 2026-10-31, #1556 (an iPhone rests again after a send, keyboard or not); 2026-10-30, #1541 (the resting bar and its placeholder at accessibility Text Sizes on a narrow iPhone); 2026-10-30, #1527 (a send keeps focus with a hardware keyboard, so the composer stays expanded after it); 2026-10-29, #1512 (new entry, issue 1483).
+**Checked:** 2026-12-05, issue 3933 (composer glass controls move `.conduitGlassControl(..., interactive: false)` inside real 44 pt frames via `controlHitPadding` across `ComposerBar`, `GroupRoomComposer`, `ComposerFullEditor`, and `ComposerDictationStopButton`, closing the #2649 interactive-glass clipping gap and removing `_UIFlexInteractionPanGestureRecognizer` from composer controls; verified in an iOS 26.5 hosted unit test); 2026-11-29, #3522 (#3521's review leftovers: the device check as a gap); 2026-11-29, #3521 (build 284 TestFlight feedback: an empty draft's field is one line whatever was measured, so a New Chat's composer no longer stands tall with the expand icon by its placeholder); 2026-11-25, #3267 (issue 3191, Eric's ruling: an iPhone with a hardware keyboard keeps focus after a send, so its composer stays expanded until a tap on the transcript, as a narrow iPad's; see Composer focus after a send); 2026-11-18, #2787 (carrying #2774; Send and the placeholder hold through a short resync). Earlier 2026-11-18, #2774 (resync grace: the round button, the composer's mic and Attach keep their look through a short resync); 2026-11-17, #2658 (#2657's reviews: the resting Stop's clearance named and tested); 2026-11-17, #2657 (#2652 review leftovers: a resting Stop without the mic beside it stands clear of the field, as its tap there stopped the turn; the voice message bar's 36 pt as a gap; the full editor under the placeholder sibling); 2026-11-16, #2652 (#2649 review leftovers: the dictation Stop in Code, the full editor and voice message bar in Siblings, the simulator check as a gap); 2026-11-16, #2649 (Eric: the placeholder keeps to one line at every Text Size, so a 375 pt iPhone's resting bar stays one line; round controls and notices' dismiss tap at 44 pt, issue 2525); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #2026 (the placeholder of a chat on its way names the chat's agent, issue 2025; see Bots: create and edit); 2026-10-31, #1556 (an iPhone rests again after a send, keyboard or not); 2026-10-30, #1541 (the resting bar and its placeholder at accessibility Text Sizes on a narrow iPhone); 2026-10-30, #1527 (a send keeps focus with a hardware keyboard, so the composer stays expanded after it); 2026-10-29, #1512 (new entry, issue 1483).
 
 ## Composer focus after a send
 
@@ -12094,7 +12097,7 @@ on top
 **Open gaps**
 - Resizing a wide window changes the chat's column, so a card or picture's kept height is for another width and it grows once more (the gap in Cards drawn in web pages).
 
-**Checked:** 2026-11-29, #3522 (#3521 made textFrameHeight give an empty draft the column's resting height, whatever was measured, so a grown line stays one line); 2026-10-29, #1514 (a Mac composer's first frame at the column's height; sheets from the chat column noted in Code). Earlier 2026-10-29, #1512 (the drawer shell's chat column also sets whether its composer stays expanded, composerLayoutFromWidth; see Composer at rest and expanded); #1503: on a Mac, a column takes 80% of the window and its text, text styles through `scaledFont` included, grows by point size with it. Earlier 2026-10-29, #1498 (a dragged list narrows the chat's column, from #1492; Rulings); 2026-10-29, #1507 (the listed cards' text moved below their caption row, sizes unchanged); 2026-10-29, #1478: transcript text grows by point size so a Mac scales it; Settings widens and steps its text; 2026-10-27, #1393; 2026-10-26, #1320.
+**Checked:** 2026-12-05, issue 3933 (composer glass controls move `.conduitGlassControl(..., interactive: false)` inside real 44 pt frames via `controlHitPadding` across `ComposerBar`, `GroupRoomComposer`, `ComposerFullEditor`, and `ComposerDictationStopButton`, closing the #2649 interactive-glass clipping gap and removing `_UIFlexInteractionPanGestureRecognizer` from composer controls; verified in an iOS 26.5 hosted unit test); 2026-11-29, #3522 (#3521 made textFrameHeight give an empty draft the column's resting height, whatever was measured, so a grown line stays one line); 2026-10-29, #1514 (a Mac composer's first frame at the column's height; sheets from the chat column noted in Code). Earlier 2026-10-29, #1512 (the drawer shell's chat column also sets whether its composer stays expanded, composerLayoutFromWidth; see Composer at rest and expanded); #1503: on a Mac, a column takes 80% of the window and its text, text styles through `scaledFont` included, grows by point size with it. Earlier 2026-10-29, #1498 (a dragged list narrows the chat's column, from #1492; Rulings); 2026-10-29, #1507 (the listed cards' text moved below their caption row, sizes unchanged); 2026-10-29, #1478: transcript text grows by point size so a Mac scales it; Settings widens and steps its text; 2026-10-27, #1393; 2026-10-26, #1320.
 
 ## A split window's columns fill the window
 

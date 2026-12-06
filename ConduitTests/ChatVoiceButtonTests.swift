@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 import XCTest
 @testable import Conduit
 
@@ -128,25 +129,134 @@ extension ComposerFullEditorTests {
     }
 
     func testRoundComposerControlsTapAt44PointsWithoutOverlapping() {
-        // Issue 2525: a 32 pt face taps at 44 pt both ways, and two round
-        // controls side by side stand far enough apart that neither hit
-        // shape reaches into the other's.
-        let face = CGRect(x: 0, y: 0, width: ComposerBar.controlSize, height: ComposerBar.controlSize)
-        let hit = ComposerBar.controlHitShape.path(in: face).boundingRect
-        XCTAssertGreaterThanOrEqual(hit.width, 44)
-        XCTAssertGreaterThanOrEqual(hit.height, 44)
-        let neighbour = hit.offsetBy(dx: ComposerBar.controlSize + ComposerBar.controlSpacing, dy: 0)
-        XCTAssertLessThanOrEqual(hit.maxX, neighbour.minX)
-        // The resting Stop with no mic beside it: its hit shape ends at
-        // the field's edge (#2657); beside the mic, the mic's padding
-        // makes the gap.
-        let stopLeadingGap = ComposerBar.restingRowSpacing + ComposerBar.restingStopLeadingPadding(micBeside: false)
-        XCTAssertGreaterThanOrEqual(stopLeadingGap, ComposerBar.controlSpacing / 2)
+        // Issues 2525, 3933: every 32 pt round control carries 6 pt of real
+        // hit padding on each side (44 pt frame), so side-by-side controls at
+        // spacing 0 keep 12 pt between visual faces with zero overlap.
+        XCTAssertEqual(ComposerBar.controlHitPadding, ComposerBar.controlSpacing / 2)
+        XCTAssertGreaterThanOrEqual(ComposerBar.controlHitSize, 44)
+        XCTAssertEqual(ComposerBar.controlSize + ComposerBar.controlHitPadding * 2, ComposerBar.controlHitSize)
+        let first = CGRect(x: 0, y: 0, width: ComposerBar.controlHitSize, height: ComposerBar.controlHitSize)
+        let neighbour = first.offsetBy(dx: ComposerBar.controlHitSize, dy: 0)
+        XCTAssertLessThanOrEqual(first.maxX, neighbour.minX)
+        // Visual gap between the 32 pt faces of adjacent 44 pt controls.
+        let visualGap = (neighbour.minX + ComposerBar.controlHitPadding) - (first.maxX - ComposerBar.controlHitPadding)
+        XCTAssertEqual(visualGap, ComposerBar.controlSpacing)
+        // The resting Stop with no mic beside it: its own 6 pt hit padding
+        // ends at the field's edge (#2657); beside the mic, both controls'
+        // hit paddings already make the 12 pt visual gap.
+        let stopVisualClearance = ComposerBar.restingRowSpacing
+            + ComposerBar.restingStopLeadingPadding(micBeside: false)
+            + ComposerBar.controlHitPadding
+        XCTAssertGreaterThanOrEqual(stopVisualClearance, ComposerBar.controlSpacing / 2)
         XCTAssertEqual(ComposerBar.restingStopLeadingPadding(micBeside: true), 0)
         let glyph = CGRect(x: 0, y: 0, width: 28, height: 28)
         let dismiss = ComposerBar.dismissHitShape.path(in: glyph).boundingRect
         XCTAssertGreaterThanOrEqual(dismiss.width, 44)
         XCTAssertGreaterThanOrEqual(dismiss.height, 44)
+    }
+
+    @MainActor
+    func testComposerBarSendAndAttachMenusHaveReal44PointHitFramesWithoutFlexGesture() throws {
+        // Issue 3933: putting `.conduitGlassControl` outside a 32 pt `Menu`
+        // clipped UIKit's `HostingUIButton` to 32 x 32 (defeating an outset
+        // `contentShape`) and attached `_UIFlexInteractionPanGestureRecognizer`.
+        let suite = "ChatVoiceButtonTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return XCTFail("No test defaults") }
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.activeSessionId = "send-hit-test"
+        appState.turnState = .idle
+        appState.prefillComposer("Hello")
+
+        let host = UIHostingController(
+            rootView: ComposerBar(appState: appState)
+                .environment(\.composerStaysExpanded, true)
+                .environment(\.v2ComposerRests, false)
+        )
+        let window: UIWindow
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 260)
+        } else {
+            window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 260))
+        }
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        func collectViews(in root: UIView) -> [UIView] {
+            var result: [UIView] = [root]
+            for child in root.subviews { result.append(contentsOf: collectViews(in: child)) }
+            return result
+        }
+
+        let deadline = Date().addingTimeInterval(5)
+        var buttons: [UIButton] = []
+        while Date() < deadline {
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            buttons = collectViews(in: window).compactMap { $0 as? UIButton }.filter {
+                let frame = $0.convert($0.bounds, to: window)
+                return frame.width >= 20 && frame.height >= 20
+            }
+            // Wait until both Attach (leftmost) and Send (rightmost) Menu buttons
+            // are mounted and their insertion transition has settled to full opacity.
+            if buttons.count >= 2,
+               let rightmost = buttons.max(by: { $0.convert($0.bounds, to: window).maxX < $1.convert($1.bounds, to: window).maxX }),
+               rightmost.convert(rightmost.bounds, to: window).maxX > 300,
+               (rightmost.superview?.alpha ?? 1) >= 0.99 {
+                break
+            }
+        }
+
+        let attachButton = try XCTUnwrap(
+            buttons.min(by: { $0.convert($0.bounds, to: window).minX < $1.convert($1.bounds, to: window).minX }),
+            "expected Attach HostingUIButton in ComposerBar"
+        )
+        let sendButton = try XCTUnwrap(
+            buttons.max(by: { $0.convert($0.bounds, to: window).maxX < $1.convert($1.bounds, to: window).maxX }),
+            "expected Send HostingUIButton in ComposerBar"
+        )
+        let attachFrame = attachButton.convert(attachButton.bounds, to: window)
+        let sendFrame = sendButton.convert(sendButton.bounds, to: window)
+
+        XCTAssertGreaterThanOrEqual(attachFrame.width, 44, "Attach button width clipped: \(attachFrame)")
+        XCTAssertGreaterThanOrEqual(attachFrame.height, 44, "Attach button height clipped: \(attachFrame)")
+        XCTAssertGreaterThanOrEqual(sendFrame.width, 44, "Send button width clipped: \(sendFrame)")
+        XCTAssertGreaterThanOrEqual(sendFrame.height, 44, "Send button height clipped: \(sendFrame)")
+        XCTAssertNotEqual(attachButton, sendButton)
+
+        // All four outer aprons (5 pt outside the 32 pt visual circle) must
+        // hit-test directly to the Send UIButton, not fall through.
+        let apronPoints = [
+            CGPoint(x: sendFrame.midX, y: sendFrame.minY + 1),
+            CGPoint(x: sendFrame.midX, y: sendFrame.maxY - 1),
+            CGPoint(x: sendFrame.minX + 1, y: sendFrame.midY),
+            CGPoint(x: sendFrame.maxX - 1, y: sendFrame.midY),
+        ]
+        for point in apronPoints {
+            let hit = window.hitTest(point, with: nil)
+            XCTAssertTrue(
+                hit === sendButton || (hit?.isDescendant(of: sendButton) ?? false),
+                "expected Send button at outer apron \(point) (frame \(sendFrame)), hit \(String(describing: hit))"
+            )
+        }
+
+        // No interactive Liquid Glass flex interaction or gesture recognizer
+        // should be attached by the composer's controls.
+        let allViews = collectViews(in: window)
+        let flexInteractions = allViews.flatMap(\.interactions).map { String(describing: type(of: $0)) }.filter {
+            $0.contains("FlexInteraction")
+        }
+        XCTAssertTrue(flexInteractions.isEmpty, "unexpected Liquid Glass flex interactions: \(flexInteractions)")
+        let flexRecognizers = allViews.flatMap { $0.gestureRecognizers ?? [] }.map { String(describing: type(of: $0)) }.filter {
+            $0.contains("FlexInteraction")
+        }
+        XCTAssertTrue(flexRecognizers.isEmpty, "unexpected Liquid Glass flex gesture recognizers: \(flexRecognizers)")
     }
 
     func testComposerKeepsTheRoundButtonsSpotOnlyWhereItStands() {

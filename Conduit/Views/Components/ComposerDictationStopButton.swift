@@ -7,6 +7,7 @@ struct ComposerDictationStopButton: View {
     @ObservedObject var dictation: ComposerDictationService
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var identifier = "composer.dictation.stop"
+    var glassNamespace: Namespace.ID? = nil
 
     var body: some View {
         let face = dictation.slotFace
@@ -22,17 +23,19 @@ struct ComposerDictationStopButton: View {
                 // One width for every face, so the row keeps its layout.
                 .frame(width: 112, height: ComposerBar.controlSize)
                 .padding(.horizontal, 4)
-                .contentShape(ComposerBar.controlHitShape)
+                .conduitGlassControl(
+                    cornerRadius: ComposerBar.controlSize / 2,
+                    tint: waits ? Color.primary.opacity(0.025) : Color.red,
+                    prominent: !waits,
+                    interactive: false
+                )
+                .composerGlassID("composer-action", in: glassNamespace)
+                .padding(ComposerBar.controlHitPadding)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // Its last words are on their way: stopping now would lose them.
         .disabled(waits)
-        .conduitGlassControl(
-            cornerRadius: ComposerBar.controlSize / 2,
-            tint: waits ? Color.primary.opacity(0.025) : Color.red,
-            prominent: !waits,
-            interactive: !waits
-        )
         .accessibilityShowsLargeContentViewer {
             Label {
                 accessibilityTitle(face)

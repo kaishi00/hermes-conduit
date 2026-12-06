@@ -89,15 +89,16 @@ struct ComposerFullEditor<Attachments: View, DictateButton: View, ActionButton: 
 
             attachments()
 
-            // Apart as in the composer's controls row, so each 44 pt hit
-            // shape stays its own (issue 2525).
-            HStack(spacing: ComposerBar.controlSpacing) {
+            // Each control already carries `controlHitPadding` around its
+            // 32 pt face (44 pt real frame), so spacing 0 keeps 12 pt between
+            // faces with zero overlap (issues 2525, 3933).
+            HStack(spacing: 0) {
                 Spacer()
                 dictateButton()
                 actionButton()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16 - ComposerBar.controlHitPadding)
+            .padding(.vertical, 10 - ComposerBar.controlHitPadding)
         }
         .attachmentDropTarget(isEnabled: onDropFiles != nil) { providers in
             onDropFiles?(providers)
