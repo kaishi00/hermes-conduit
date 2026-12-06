@@ -453,6 +453,46 @@ final class TranscriptScrollerTests: XCTestCase {
         XCTAssertTrue(scroller.isFollowingLatest)
     }
 
+    /// Issue #3872: an unasked upward move while following (no scroller write,
+    /// no finger, fling or animated move) pins back on the same surface
+    /// callback without waiting for another layout pass.
+    func testFollowingPinsAnUnaskedUpwardMoveWithoutWaitingForLayout() {
+        let (scroller, surface) = makeScroller()
+        surface.contentOffsetY = 2625
+        scroller.surfaceScrolled()
+        XCTAssertEqual(surface.contentOffsetY, 3200, "a sub-screen unasked upward move pins back at once")
+        XCTAssertTrue(scroller.isFollowingLatest)
+
+        surface.contentOffsetY = 1200
+        scroller.surfaceScrolled()
+        XCTAssertEqual(surface.contentOffsetY, 3200, "a multi-screen unasked upward move pins back at once")
+        XCTAssertTrue(scroller.isFollowingLatest)
+
+        // Relatching near the end by a user drag still settles gently without
+        // snapping until content moves.
+        surface.userScroll(to: 1000)
+        surface.userScroll(to: 3170)
+        XCTAssertTrue(scroller.isFollowingLatest)
+        XCTAssertEqual(surface.contentOffsetY, 3170)
+        scroller.surfaceScrolled()
+        XCTAssertEqual(surface.contentOffsetY, 3170, "an unchanged offset after relatching does not snap")
+    }
+
+    /// Issue #3872: an unasked upward move while following at a reply hold
+    /// pins back to the hold without disarming it.
+    func testFollowingPinsAnUnaskedUpwardMoveBackToReplyHold() {
+        let (scroller, surface) = sendIntoHold()
+        let hold = surface.contentOffsetY
+        XCTAssertTrue(scroller.isFollowingLatest)
+        XCTAssertTrue(scroller.replyHoldArmed)
+
+        surface.contentOffsetY = hold - 1200
+        scroller.surfaceScrolled()
+        XCTAssertEqual(surface.contentOffsetY, hold, "returns to the stop")
+        XCTAssertTrue(scroller.isFollowingLatest)
+        XCTAssertTrue(scroller.replyHoldArmed, "moving upward does not disarm the hold")
+    }
+
     func testFollowingLeavesARubberBandPastTheEndToTheFinger() {
         let (scroller, surface) = makeScroller()
         surface.isTracking = true

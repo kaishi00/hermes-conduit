@@ -753,6 +753,102 @@ final class ChatScrollHostedTests: XCTestCase {
         XCTAssertTrue(mounted.scroller.isFollowingLatest)
     }
 
+    /// Issue #3872: removing rows in bulk while following with a reply room
+    /// armed shrank `contentSize` inside `layoutSubviews()`, where UIKit's
+    /// `performWhileAnimatingAutomaticContentOffsetAdjustments:` started a
+    /// `UIScrollViewScrollAnimation` toward the new bottom; the scroller's
+    /// direct `contentOffset` pin then shifted that animation's endpoints by
+    /// the shrink delta and drove the transcript several screens up into old
+    /// history while still `.following`.
+    func testBulkRowRemovalWhileFollowingWithReplyRoomStaysAtTheEndWithoutScrollAnimation() throws {
+        UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
+        let mounted = try mount(Self.uneven(0..<86))
+        let appState = mounted.appState
+        appState.messages.append(ChatMessage(
+            id: "turn-user",
+            role: .user,
+            content: "Do the thing.",
+            timestamp: "2026-01-01T00:00:00Z"
+        ))
+        settle(mounted.host.view, seconds: 0.8)
+        appState.setStreamingTextForTesting("Working on it briefly...")
+        settle(mounted.host.view, seconds: 0.3)
+        XCTAssertTrue(mounted.scroller.isFollowingLatest)
+
+        let recorder = ScrollRecorder(mounted.scrollView)
+        ChatViewportTrace.shared.reset()
+        let mark = recorder.mark()
+
+        // Resync shape from the #3872 00:50 trace: trim 13 old rows from the
+        // top, mutate 5, append settled replies and clear the live stream.
+        var next = Array(appState.messages.dropFirst(13))
+        for i in max(0, next.count - 5)..<next.count {
+            let message = next[i]
+            next[i] = ChatMessage(
+                id: message.id,
+                role: message.role,
+                content: message.content + " [stored]",
+                timestamp: message.timestamp
+            )
+        }
+        next.append(ChatMessage(
+            id: "stored-a",
+            role: .assistant,
+            content: String(repeating: "Final reply line. ", count: 15),
+            timestamp: "2026-01-01T00:00:01Z"
+        ))
+        next.append(ChatMessage(
+            id: "stored-b",
+            role: .assistant,
+            content: String(repeating: "Extra note. ", count: 10),
+            timestamp: "2026-01-01T00:00:02Z"
+        ))
+        appState.messages = next
+        appState.setStreamingTextForTesting("")
+
+        // Real run loop only (no forced layout): any stray scroll animation
+        // runs to completion here.
+        turnRunLoop(seconds: 1.5)
+        let unasked = recorder.offsetChanges(since: mark).filter { !$0.byScroller && $0.distance > 1 }
+        let jumps = ChatViewportTrace.shared.entries.map(\.text).filter { $0.hasPrefix("jump ") }
+        assertAtLatest(mounted, "bulk row removal with reply room stays at the end\n\(recorder.dump(since: mark))")
+        XCTAssertTrue(mounted.scroller.isFollowingLatest)
+        XCTAssertTrue(unasked.isEmpty, "UIKit must not write contentOffset during shrink:\n\(recorder.dump(since: mark))")
+        XCTAssertTrue(jumps.isEmpty, "no unasked jump trace logged: \(jumps)")
+    }
+
+    /// Issue #3872: bulk row removal while following without a reply room
+    /// shrinks `contentSize` during diffable snapshot application; UIKit must
+    /// not clamp `contentOffset` behind the scroller's back and log a jump.
+    func testBulkRowRemovalWhileFollowingHasNoUnaskedOffsetWrites() throws {
+        let mounted = try mount(Self.uneven(0..<86))
+        let recorder = ScrollRecorder(mounted.scrollView)
+        let appState = mounted.appState
+        ChatViewportTrace.shared.reset()
+        let mark = recorder.mark()
+
+        var next = Array(appState.messages.dropFirst(13))
+        for i in max(0, next.count - 5)..<next.count {
+            let message = next[i]
+            next[i] = ChatMessage(
+                id: message.id,
+                role: message.role,
+                content: message.content + " updated",
+                timestamp: message.timestamp
+            )
+        }
+        next.append(contentsOf: Self.uneven(86..<89))
+        appState.messages = next
+
+        turnRunLoop(seconds: 1.0)
+        let unasked = recorder.offsetChanges(since: mark).filter { !$0.byScroller && $0.distance > 1 }
+        let jumps = ChatViewportTrace.shared.entries.map(\.text).filter { $0.hasPrefix("jump ") }
+        assertAtLatest(mounted, "bulk row removal stays at the end\n\(recorder.dump(since: mark))")
+        XCTAssertTrue(mounted.scroller.isFollowingLatest)
+        XCTAssertTrue(unasked.isEmpty, "UIKit must not clamp contentOffset during shrink:\n\(recorder.dump(since: mark))")
+        XCTAssertTrue(jumps.isEmpty, "no unasked jump trace logged: \(jumps)")
+    }
+
     /// #1436: with Long replies on, the user's message moves to the top of
     /// the viewport once it is sent, and its reply streams into the room
     /// under it: nothing moves while it grows, nor once it outgrows the
