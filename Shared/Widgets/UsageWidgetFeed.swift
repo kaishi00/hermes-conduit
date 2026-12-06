@@ -47,6 +47,23 @@ struct UsageWidgetProvider: Codable, Equatable, Identifiable {
     let isLimited: Bool
     let limitedUntil: Date?
     var id: String { slug }
+
+    /// What's still in force at `now`, or nil when the reset has passed and
+    /// nothing else is left. A read the widget kept from before the reset
+    /// clears itself the same way the sheet does, without waiting for Hermes.
+    func current(at now: Date) -> UsageWidgetProvider? {
+        let liveWindows = windows.filter { $0.resetsAt.map { $0 > now } ?? true }
+        let stillLimited = isLimited && (limitedUntil.map { $0 > now } ?? true)
+        guard !liveWindows.isEmpty || stillLimited else { return nil }
+        return UsageWidgetProvider(
+            slug: slug,
+            title: title,
+            account: account,
+            windows: liveWindows,
+            isLimited: stillLimited,
+            limitedUntil: stillLimited ? limitedUntil : nil
+        )
+    }
 }
 
 /// What the Plan limits widget shows: the plan limits Hermes reports for
@@ -103,8 +120,9 @@ enum UsageWidgetFeed {
     /// account Hermes would use (the usable one with the most left), and
     /// whether the sign-in is limited outright. A provider reporting none
     /// of these is left out.
-    static func providers(from quotas: [ProviderQuota]) -> [UsageWidgetProvider] {
-        quotas.compactMap { quota -> UsageWidgetProvider? in
+    static func providers(from quotas: [ProviderQuota], now: Date = Date()) -> [UsageWidgetProvider] {
+        quotas.compactMap { raw -> UsageWidgetProvider? in
+            let quota = raw.current(at: now)
             var limitedUntil: Date?
             var isLimited = false
             if case .account(let resetsAt) = quota.limit {

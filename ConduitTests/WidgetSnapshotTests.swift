@@ -472,7 +472,10 @@ final class WidgetSnapshotTests: XCTestCase {
             ["slug": "zai", "name": "Z.ai", "models": ["glm-5"]] as [String: Any],
         ] as [[String: Any]]]
 
-        let rows = UsageWidgetFeed.providers(from: ProviderQuota.list(from: options))
+        // The fixture's resets are in November 2026. Read them as of then, so a
+        // later run doesn't treat the window as already rolled over.
+        let beforeReset = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-20T07:00:00Z"))
+        let rows = UsageWidgetFeed.providers(from: ProviderQuota.list(from: options), now: beforeReset)
 
         XCTAssertEqual(rows.map(\.slug), ["openai-codex", "anthropic", "nous"])
         let codex = rows[0]
@@ -495,10 +498,61 @@ final class WidgetSnapshotTests: XCTestCase {
             ["id": "a", "label": "Work", "state": "limited", "resets_at": "2026-11-21T00:00:00+00:00",
              "windows": [["label": "Weekly", "used_percent": 100] as [String: Any]]] as [String: Any],
             ["id": "b", "state": "limited", "resets_at": reset] as [String: Any],
-        ] as [[String: Any]]] as [String: Any]]))])
+        ] as [[String: Any]]] as [String: Any]]))], now: beforeReset)
         XCTAssertEqual(spent.first?.isLimited, true)
         XCTAssertEqual(spent.first?.limitedUntil, ISO8601DateFormatter().date(from: "2026-11-20T08:00:00Z"))
         XCTAssertEqual(spent.first?.account, "Work")
+    }
+
+    /// A session at 100% and a rate limit whose reset has passed aren't a
+    /// row's limit. The weekly window, still ahead, is. A read kept from
+    /// before the reset clears the same way once that time has passed.
+    func testAPassedResetIsNotAPlanLimitOnTheWidget() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let past = now.addingTimeInterval(-13 * 3600)
+        let future = now.addingTimeInterval(5 * 24 * 3600)
+        let quota = ProviderQuota(
+            slug: "openai-codex", title: "ChatGPT", windows: [
+                QuotaWindow(label: "Session", usedPercent: 100, resetsAt: past, modelScoped: false),
+                QuotaWindow(label: "Weekly", usedPercent: 53, resetsAt: future, modelScoped: false),
+            ],
+            accounts: [], limit: .account(resetsAt: past)
+        )
+        let rows = UsageWidgetFeed.providers(from: [quota], now: now)
+        XCTAssertEqual(rows.map(\.slug), ["openai-codex"])
+        XCTAssertEqual(rows[0].windows.map(\.label), ["Weekly"])
+        XCTAssertEqual(rows[0].windows[0].usedPercent, 53, accuracy: 0.0001)
+        XCTAssertFalse(rows[0].isLimited)
+        XCTAssertNil(rows[0].limitedUntil)
+
+        let kept = UsageWidgetProvider(
+            slug: "openai-codex", title: "ChatGPT", account: nil,
+            windows: [
+                UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: past),
+                UsageWidgetWindow(label: "Weekly", usedPercent: 53, resetsAt: future),
+            ],
+            isLimited: true, limitedUntil: past
+        )
+        let live = kept.current(at: now)
+        XCTAssertEqual(live?.windows.map(\.label), ["Weekly"])
+        XCTAssertEqual(live?.isLimited, false)
+        XCTAssertNil(live?.limitedUntil)
+
+        let onlyExpired = UsageWidgetProvider(
+            slug: "nous", title: "Nous", account: nil,
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: past)],
+            isLimited: true, limitedUntil: past
+        )
+        XCTAssertNil(onlyExpired.current(at: now))
+
+        // A limit with no time, and a window with no time, stay.
+        let untimed = UsageWidgetProvider(
+            slug: "nous", title: "Nous", account: nil,
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: nil)],
+            isLimited: true, limitedUntil: nil
+        )
+        XCTAssertEqual(untimed.current(at: now)?.isLimited, true)
+        XCTAssertEqual(untimed.current(at: now)?.windows.map(\.label), ["Session"])
     }
 
     /// The widget's last read is kept per dashboard and profile, and a

@@ -20,25 +20,31 @@ struct ProviderQuotaDetail: View {
     var note: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                ProviderLogoView(slug: quota.slug, title: quota.title)
-                Text(verbatim: quota.title)
-                    .scaledFont(.subheadline.weight(.semibold))
-                if let note {
-                    Text(verbatim: note)
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+        // A reset that has passed has rolled over. Draw what's still in
+        // force, so a snapshot from before the reset doesn't say you're
+        // limited ("resets 13 hours ago").
+        let shown = quota.current()
+        if shown.limit != nil || !shown.windows.isEmpty || !shown.accounts.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    ProviderLogoView(slug: shown.slug, title: shown.title)
+                    Text(verbatim: shown.title)
+                        .scaledFont(.subheadline.weight(.semibold))
+                    if let note {
+                        Text(verbatim: note)
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-            }
-            if let limit = quota.limit {
-                limitView(limit)
-            }
-            ForEach(quota.windows) { window in
-                windowView(window)
-            }
-            ForEach(Array(quota.accounts.enumerated()), id: \.element.id) { index, account in
-                accountView(account, number: index + 1)
+                if let limit = shown.limit {
+                    limitView(limit)
+                }
+                ForEach(shown.windows) { window in
+                    windowView(window)
+                }
+                ForEach(Array(shown.accounts.enumerated()), id: \.element.id) { index, account in
+                    accountView(account, number: index + 1)
+                }
             }
         }
     }

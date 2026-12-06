@@ -3264,13 +3264,13 @@ README.md
 **Desktop app:** not applicable: iOS widgets are phone-only (the desktop shows the quota in Settings > Usage, desktop#23).
 
 **Code**
-- Widget: `ConduitWidgets/UsageWidget.swift` (reads every 30 minutes or just after a window resets; the small and medium views), `ConduitWidgets/LauncherWidgets.swift` (in the bundle)
+- Widget: `ConduitWidgets/UsageWidget.swift` (reads every 30 minutes or just after a window resets; the small and medium views; a kept read drops a window or a limit whose reset has passed), `ConduitWidgets/LauncherWidgets.swift` (in the bundle)
 - Shared: `Shared/Widgets/UsageWidgetFeed.swift` (UsageWidgetAccess and its Keychain item, the read with the pass and what it keeps of a failed one, the rows from the quota, the snapshot and its store), `Shared/Widgets/PulseWidgetFeed.swift` (WidgetAccessKeychain, both widgets' items), `Shared/Usage/ProviderQuota.swift` and `Shared/Usage/HermesTimestamp.swift` (the quota and its times, as the app reads them), `project.yml` (Shared/Usage in the widget)
 - App: `Conduit/Services/AppState+UsageWidget.swift` (saveUsageWidgetAccess at each connect, return to the screen, profile change and token rotation, only while a Plan limits widget is on the Home Screen; removeUsageWidget), `Conduit/Services/AppState+Usage.swift` (a quota read reloads it), `Conduit/Services/AppState+Dashboards.swift` and `Conduit/Services/AppState+Widgets.swift` (a switch, sign-out or removed dashboard takes its pass away)
-- Tests: `ConduitTests/WidgetSnapshotTests.swift` (testPlanLimitsWidgetRowsReadTheSameQuotaAsSettingsUsage, testPlanLimitsWidgetKeepsItsReadForTheDashboardAndProfileItWasFor, testPlanLimitsWidgetShowsOnlyAnAccountHermesWouldUse, testPlanLimitsWidgetReadKeepsOnlyAnAnswerForThePassInUse)
+- Tests: `ConduitTests/WidgetSnapshotTests.swift` (testPlanLimitsWidgetRowsReadTheSameQuotaAsSettingsUsage, testAPassedResetIsNotAPlanLimitOnTheWidget, testPlanLimitsWidgetKeepsItsReadForTheDashboardAndProfileItWasFor, testPlanLimitsWidgetShowsOnlyAnAccountHermesWouldUse, testPlanLimitsWidgetReadKeepsOnlyAnAnswerForThePassInUse)
 
 **Rulings**
-- Hermes' numbers only, as Settings > Usage shows them: a provider's own windows, or for a pool the usable account with the most left (its name beside the provider's), or a limited account's only when every signed-in account is limited, never a signed-out account's; an account-wide limit, or every signed-in account limited, reads Limited until the first frees. A provider that reports none isn't listed (#2892).
+- Hermes' numbers only, as Settings > Usage shows them: a provider's own windows, or for a pool the usable account with the most left (its name beside the provider's), or a limited account's only when every signed-in account is limited, never a signed-out account's; an account-wide limit, or every signed-in account limited, reads Limited until the first frees. A provider that reports none isn't listed (#2892). A window or a rate limit whose reset has passed is left out, including from a read the widget kept, so a snapshot from before the reset doesn't stay up as full.
 - The widget holds a pass for the dashboard and profile in use while a Plan limits widget is on the Home Screen, and none otherwise, as the Pulse widget does; it never refreshes a sign-in, so an expired one says Open Conduit to refresh over the last numbers it read, unless Conduit saved a new sign-in while that read was out: it reads once more with that one, nothing read before included, and asks for Conduit only if that's refused too and still the one Conduit keeps (#2892, #2898). Renewed again during that retry, it keeps the last read with no Open Conduit; with nothing read yet, it says Open Conduit until its next read, the one case it does with a good pass saved (issue 2902). The Pulse widget reads once more the same way.
 - Small shows the first provider's first two windows; medium two providers side by side, or one provider's first three windows (#2892).
 - A failed read keeps the last good one; a 404 (a Hermes without the route) reads as none reported only when nothing was read before, so a proxy's or a restart's 404 doesn't wipe it. A pass saved again for the same dashboard and profile, as each return to the screen does, leaves a read in flight the widget's; a read that fails after Conduit moved to another dashboard or profile shows nothing of the old one's. A profile change takes the old profile's pass away at once, a sign-out while a pass is made leaves it unsaved, and a connect saves it whatever the plugin's status read says (#2892, reviews).
@@ -3279,7 +3279,7 @@ README.md
 **Open gaps**
 - Not tried on a device: the read with Conduit not running, a token that expires, the medium size with long window names.
 
-**Checked:** 2026-12-04, #3860 (the shared quota helpers gain ProviderQuota.planLimits and the summary's alert, and loadProviderQuotas tells Plan limits beside the chat its answer; the widget's read and drawing unchanged); 2026-11-20, #2928 (issue 2902: a retry failing with a 502 or 404 keeps the last read, tested; renewed twice with nothing read yet is recorded; the Pulse widget's retry); 2026-11-20, #2898 (a renewed sign-in read once more; #2892 added the entry: issue 2796)
+**Checked:** 2026-12-05 (a reset that has passed is left out of the rows and of a kept read, tested); 2026-12-04, #3860 (the shared quota helpers gain ProviderQuota.planLimits and the summary's alert, and loadProviderQuotas tells Plan limits beside the chat its answer; the widget's read and drawing unchanged); 2026-11-20, #2928 (issue 2902: a retry failing with a 502 or 404 keeps the last read, tested; renewed twice with nothing read yet is recorded; the Pulse widget's retry); 2026-11-20, #2898 (a renewed sign-in read once more; #2892 added the entry: issue 2796)
 
 ## Artifacts
 
@@ -5290,20 +5290,22 @@ Hermes serves `model.options`) · README.md's context meter line (done)
 
 **Code**
 - State: `Conduit/Services/AppState+PlanLimits.swift` (PlanLimitsOwner and PlanLimitsRead, a read kept per dashboard and profile, planLimitsOnScreen and the chat's owner it's fenced to, planAlertOnScreen, refreshPlanLimits on the chat's own runtime and its two paces, notePlanLimitsAnswer, PlanLimitsReadKey), `Conduit/Services/AppState.swift` (planLimits), `Conduit/Services/AppState+Usage.swift` (loadProviderQuotas hands its answer on)
-- Quota: `Shared/Usage/ProviderQuota.swift` (ProviderQuota.planLimits, ProviderQuotaSummary.alert)
+- Quota: `Shared/Usage/ProviderQuota.swift` (ProviderQuota.planLimits, ProviderQuota.current(at:), ProviderQuotaSummary.alert)
 - Views: `Conduit/Views/PlanLimitsViews.swift` (ProviderQuotaDetail, which Settings > Usage draws too, and PlanLimitsSection), `Conduit/Views/AuxiliaryViews.swift` (ContextSheet's section and its read), `Conduit/Views/Components/ComposerBar.swift` (ContextRingView's dot, the ring's accessibility value, the PlanLimitsReadKey task), `Conduit/Views/Components/ComposerUpdates.swift` (ComposerInputs.planAlert, so a read landing redraws the ring), `Conduit/Views/Components/ProviderLogoView.swift` (ProviderQuotaSummary.Alert.tint, the line's and the dot's colour), `Conduit/Views/UsageSettingsViews.swift` (quotaSection)
-- Tests: `ConduitTests/HermesClientTests+Usage.swift` (testPlanLimitsPutTheChatsProviderFirstAndDotTheRingWhenItRunsLow), `ConduitTests/PlanLimitsStateTests.swift` (the read fenced to the chat's dashboard and profile, a far chat's own kept beside the one on screen, the composer redrawing on the dot)
+- Tests: `ConduitTests/HermesClientTests+Usage.swift` (testPlanLimitsPutTheChatsProviderFirstAndDotTheRingWhenItRunsLow, testAResetThatHasPassedIsNotStillARateLimit), `ConduitTests/PlanLimitsStateTests.swift` (the read fenced to the chat's dashboard and profile, a far chat's own kept beside the one on screen, the composer redrawing on the dot)
 
 **Rulings**
 - In the sheet the ring opens, with a dot on the ring, never a new chip or icon in the composer or the reply row (Eric, 2026-12-03, picked over a card alone and an always-on chip).
 - Hermes' numbers only, the same rows and summary as Settings > Usage and the provider rows: the chat's provider matched by its slug; a provider that reports none isn't listed, and when the chat's provider reports none the others are listed alone and the ring has no dot.
 - The dot follows the provider row's line: orange under a fifth left of its tightest window, red when limited; none otherwise.
 - Read on the chat's open, a change of the chat's provider or its connection, and a reply's start and end, at most every five minutes, since a provider's quota check can be rate-limited on the host; the sheet's open reads one older than half a minute. A failed read keeps what was shown; another dashboard's or profile's read never shows.
+- A window or a rate limit whose reset has passed isn't shown, on the sheet, the ring, Settings > Usage and a provider row: the window has rolled over and the limit has lifted, and a snapshot Hermes still has from before the reset doesn't keep saying you're limited. One with no reset time stays, since Hermes doesn't know when it lifts. A pool account marked limited only until a time that has passed isn't counted as limited.
 
 **Open gaps**
 - Not tried on a device: the dot's size beside the ring's percent, and the sheet with a pool's accounts.
+- The desktop still shows a window and a rate limit after their reset has passed (`desktop/src/renderer/src/state/usage.ts`, `desktop/src/renderer/src/components/UsagePage.tsx`).
 
-**Checked:** 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
+**Checked:** 2026-12-05 (a reset that has passed is not a limit, on the sheet, the ring, Settings > Usage, a provider row and the Plan limits widget; tested); 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
 
 ## Context ring before the first message
 

@@ -50,6 +50,22 @@ enum ProviderRateLimit: Equatable {
         let resetsAt: Date?
         var id: String { model }
     }
+
+    /// Still in force at `now`. An account limit with no reset stays, because
+    /// Hermes doesn't know when it lifts. One whose reset has passed is gone.
+    /// A model stays only while its own reset is still ahead: one Hermes
+    /// didn't time isn't shown as cooling down. Hermes Desktop's
+    /// `providerLimit` does the same, so a stale catalog clears itself.
+    func live(at now: Date) -> ProviderRateLimit? {
+        switch self {
+        case .account(let resetsAt):
+            if let resetsAt, resetsAt <= now { return nil }
+            return self
+        case .models(let models):
+            let live = models.filter { $0.resetsAt.map { $0 > now } ?? false }
+            return live.isEmpty ? nil : .models(live)
+        }
+    }
 }
 
 /// A provider's quota in one line, for its row in a Model list.
@@ -103,12 +119,39 @@ struct ProviderQuota: Equatable, Identifiable {
         return (inUse, quotas.filter { $0.slug != inUse?.slug })
     }
 
+    /// The quota still in force at `now`. A window or a rate limit whose
+    /// reset has passed has rolled over: Hermes can keep serving the
+    /// snapshot from before that reset, and showing it says you're limited
+    /// when you aren't ("resets 13 hours ago"). Hermes Desktop drops those
+    /// (`providerLimit`, `liveUsageWindows`). A limit or window with no
+    /// reset stays, because Hermes doesn't know when it lifts. A pool
+    /// account marked limited only until a time that has passed isn't
+    /// limited; that time passing isn't a fresh reading of its quota.
+    func current(at now: Date = Date()) -> ProviderQuota {
+        ProviderQuota(
+            slug: slug,
+            title: title,
+            windows: Self.liveWindows(windows, at: now),
+            accounts: accounts.map { Self.liveAccount($0, at: now) },
+            limit: limit.flatMap { $0.live(at: now) }
+        )
+    }
+
     /// What a provider's row in a Model list says of its quota: how much
-    /// is left of its tightest window, or that it's limited. A pool counts
-    /// the account Hermes can still use with the most left, as Hermes
-    /// moves to it; a window on one model family counts only when the
-    /// provider has no other. Nil when nothing usable is reported yet.
-    var summary: ProviderQuotaSummary? {
+    /// is left of its tightest window still in force, or that it's limited.
+    /// A pool counts the account Hermes can still use with the most left, as
+    /// Hermes moves to it; a window on one model family counts only when the
+    /// provider has no other. Nil when nothing usable is reported yet. A
+    /// reset that has passed is left out first (`current(at:)`).
+    var summary: ProviderQuotaSummary? { summary(at: Date()) }
+
+    func summary(at now: Date) -> ProviderQuotaSummary? {
+        current(at: now).summaryAsStored
+    }
+
+    /// The summary of whatever this value already holds, with no reset check.
+    /// `summary(at:)` is what callers want; this is that, after `current(at:)`.
+    private var summaryAsStored: ProviderQuotaSummary? {
         if case .account(let resetsAt) = limit {
             return ProviderQuotaSummary(left: nil, resetsAt: resetsAt)
         }
@@ -124,6 +167,27 @@ struct ProviderQuota: Equatable, Identifiable {
             return ProviderQuotaSummary(left: nil, resetsAt: signedIn.compactMap(\.resetsAt).min())
         }
         return nil
+    }
+
+    /// A window whose reset has passed has rolled over. One with no reset stays.
+    private static func liveWindows(_ windows: [QuotaWindow], at now: Date) -> [QuotaWindow] {
+        windows.filter { window in
+            guard let resetsAt = window.resetsAt else { return true }
+            return resetsAt > now
+        }
+    }
+
+    /// A limited account whose reset has passed isn't limited. Its windows
+    /// that rolled over go too. The account stays, so a pool still lists it.
+    private static func liveAccount(_ account: QuotaAccount, at now: Date) -> QuotaAccount {
+        let expired = account.resetsAt.map { $0 <= now } ?? false
+        return QuotaAccount(
+            id: account.id,
+            label: account.label,
+            windows: liveWindows(account.windows, at: now),
+            state: (account.state == .limited && expired) ? .unknown : account.state,
+            resetsAt: expired ? nil : account.resetsAt
+        )
     }
 
     private static func tightest(_ windows: [QuotaWindow]) -> ProviderQuotaSummary? {

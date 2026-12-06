@@ -79,6 +79,12 @@ private struct UsageWidgetView: View {
         return fraction.formatted(.percent.precision(.fractionLength(digits)).locale(locale))
     }
 
+    /// A kept read from before a reset doesn't stay up as full: a window or
+    /// a limit whose reset has passed is left out, as on the sheet.
+    private var liveProviders: [UsageWidgetProvider] {
+        (entry.snapshot?.providers ?? []).compactMap { $0.current(at: entry.date) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
@@ -89,19 +95,19 @@ private struct UsageWidgetView: View {
                         .foregroundStyle(.orange)
                         .lineLimit(2)
                 }
-                if snapshot.providers.isEmpty {
+                if liveProviders.isEmpty {
                     if !snapshot.needsConduit {
                         Text(verbatim: string("No plan limits reported"))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                 } else if family == .systemSmall {
-                    providerColumn(snapshot.providers[0], windowCount: 2)
-                } else if snapshot.providers.count == 1 {
-                    wideProvider(snapshot.providers[0])
+                    providerColumn(liveProviders[0], windowCount: 2)
+                } else if liveProviders.count == 1 {
+                    wideProvider(liveProviders[0])
                 } else {
                     HStack(alignment: .top, spacing: 14) {
-                        ForEach(snapshot.providers.prefix(2)) { provider in
+                        ForEach(liveProviders.prefix(2)) { provider in
                             providerColumn(provider, windowCount: 2)
                         }
                     }

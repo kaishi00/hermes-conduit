@@ -195,7 +195,10 @@ extension HermesClientTests {
             ] as [[String: Any]]] as [String: Any],
         ]
         let provider = try XCTUnwrap(ProviderInfo(from: AnyCodable.from(row)))
-        let summary = try XCTUnwrap(provider.quota?.summary)
+        // The fixture's resets are in October 2026. Read them as of then, so a
+        // later run doesn't treat the window as already rolled over.
+        let beforeReset = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-22T01:00:00Z"))
+        let summary = try XCTUnwrap(provider.quota?.summary(at: beforeReset))
         XCTAssertEqual(try XCTUnwrap(summary.left), 0.65, accuracy: 0.0001)
         XCTAssertEqual(summary.resetsAt, ISO8601DateFormatter().date(from: "2026-10-25T00:00:00Z"))
         XCTAssertFalse(summary.isLimited)
@@ -217,7 +220,7 @@ extension HermesClientTests {
             ["id": "b", "state": "limited", "resets_at": reset] as [String: Any],
             ["id": "c", "state": "unavailable"] as [String: Any],
         ] as [[String: Any]]] as [String: Any]])
-        XCTAssertEqual(spent?.summary, ProviderQuotaSummary(left: nil, resetsAt: ISO8601DateFormatter().date(from: "2026-10-22T03:00:00Z")))
+        XCTAssertEqual(spent?.summary(at: beforeReset), ProviderQuotaSummary(left: nil, resetsAt: ISO8601DateFormatter().date(from: "2026-10-22T03:00:00Z")))
 
         // An account-wide rate limit wins over any window.
         let limited = ProviderQuota(row: ["slug": "nous", "limit": ["scope": "account"], "usage": ["windows": [
@@ -233,6 +236,97 @@ extension HermesClientTests {
         XCTAssertTrue(ProviderQuotaLine.text(ProviderQuotaSummary(left: 1, resetsAt: nil), now: now).contains(whole))
         XCTAssertTrue(ProviderQuotaLine.text(ProviderQuotaSummary(left: 0.004, resetsAt: nil), now: now).contains(sliver))
         XCTAssertEqual(ProviderQuotaLine.text(ProviderQuotaSummary(left: 0, resetsAt: nil), now: now), AppLocalization.string("Limited"))
+    }
+
+    /// A session window and a rate limit whose reset has already passed are
+    /// not still in force. The sheet was showing "100% used" and "Rate
+    /// limited until Friday" with "resets 13 hours ago" after the window had
+    /// rolled over. The weekly window, still ahead, stays. A limit that is
+    /// still ahead stays too, and so does one Hermes gave no time for.
+    func testAResetThatHasPassedIsNotStillARateLimit() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let past = now.addingTimeInterval(-13 * 3600)
+        let future = now.addingTimeInterval(5 * 24 * 3600)
+        let session = QuotaWindow(label: "Session", usedPercent: 100, resetsAt: past, modelScoped: false)
+        let weekly = QuotaWindow(label: "Weekly", usedPercent: 53, resetsAt: future, modelScoped: false)
+        let quota = ProviderQuota(
+            slug: "openai-codex", title: "ChatGPT or Codex Subscription",
+            windows: [session, weekly], accounts: [], limit: .account(resetsAt: past)
+        )
+
+        let live = quota.current(at: now)
+        XCTAssertEqual(live.windows.map(\.label), ["Weekly"])
+        XCTAssertNil(live.limit)
+        let summary = quota.summary(at: now)
+        XCTAssertEqual(summary?.left ?? -1, 0.47, accuracy: 0.0001)
+        XCTAssertEqual(summary?.resetsAt, future)
+        XCTAssertEqual(summary?.isLimited, false)
+        XCTAssertNil(summary?.alert)
+
+        // The instant of the reset is already over.
+        let atReset = ProviderQuota(
+            slug: "openai-codex", title: "Codex",
+            windows: [QuotaWindow(label: "Session", usedPercent: 100, resetsAt: now, modelScoped: false)],
+            accounts: [], limit: .account(resetsAt: now)
+        )
+        XCTAssertTrue(atReset.current(at: now).windows.isEmpty)
+        XCTAssertNil(atReset.current(at: now).limit)
+        XCTAssertNil(atReset.summary(at: now))
+
+        // Still ahead: the limit and a full window both still say limited.
+        let active = ProviderQuota(
+            slug: "openai-codex", title: "Codex",
+            windows: [QuotaWindow(label: "Session", usedPercent: 100, resetsAt: future, modelScoped: false)],
+            accounts: [], limit: .account(resetsAt: future)
+        )
+        XCTAssertEqual(active.current(at: now).limit, .account(resetsAt: future))
+        XCTAssertEqual(active.summary(at: now), ProviderQuotaSummary(left: nil, resetsAt: future))
+        XCTAssertEqual(active.summary(at: now)?.alert, .out)
+
+        // No reset time: Hermes doesn't know when it lifts, so it stays,
+        // including a full window.
+        XCTAssertEqual(ProviderRateLimit.account(resetsAt: nil).live(at: now), .account(resetsAt: nil))
+        let untimed = ProviderQuota(
+            slug: "openai-codex", title: "Codex",
+            windows: [QuotaWindow(label: "Session", usedPercent: 100, resetsAt: nil, modelScoped: false)],
+            accounts: [], limit: nil
+        )
+        XCTAssertEqual(untimed.current(at: now).windows.map(\.label), ["Session"])
+        XCTAssertEqual(untimed.summary(at: now)?.isLimited, true)
+
+        // A per-model limit keeps only the models still cooling down.
+        let models = ProviderRateLimit.models([
+            .init(model: "gpt-old", resetsAt: past),
+            .init(model: "gpt-new", resetsAt: future),
+            .init(model: "gpt-untimed", resetsAt: nil),
+        ])
+        XCTAssertEqual(models.live(at: now), .models([.init(model: "gpt-new", resetsAt: future)]))
+
+        // A pool account limited only until a time that has passed isn't
+        // limited. Its weekly window, still ahead, is what the row says.
+        // One whose windows rolled over with it isn't a limit either.
+        let pool = ProviderQuota(
+            slug: "openai-codex", title: "Codex", windows: [],
+            accounts: [
+                QuotaAccount(id: "a", label: "Work", windows: [session, weekly], state: .limited, resetsAt: past),
+                QuotaAccount(id: "b", label: "Old", windows: [session], state: .limited, resetsAt: past),
+            ],
+            limit: nil
+        )
+        let poolLive = pool.current(at: now)
+        XCTAssertEqual(poolLive.accounts.map(\.state), [.unknown, .unknown])
+        XCTAssertEqual(poolLive.accounts[0].windows.map(\.label), ["Weekly"])
+        XCTAssertNil(poolLive.accounts[0].resetsAt)
+        XCTAssertTrue(poolLive.accounts[1].windows.isEmpty)
+        XCTAssertEqual(pool.summary(at: now)?.left ?? -1, 0.47, accuracy: 0.0001)
+        XCTAssertEqual(pool.summary(at: now)?.isLimited, false)
+        let spent = ProviderQuota(
+            slug: "openai-codex", title: "Codex", windows: [],
+            accounts: [QuotaAccount(id: "b", label: "", windows: [session], state: .limited, resetsAt: past)],
+            limit: nil
+        )
+        XCTAssertNil(spent.summary(at: now))
+        XCTAssertFalse(spent.current(at: now).accounts.contains { $0.state == .limited })
     }
 
     /// Every provider Hermes ships gets its logo by slug, a custom
