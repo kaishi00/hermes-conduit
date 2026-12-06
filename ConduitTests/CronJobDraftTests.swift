@@ -279,7 +279,7 @@ extension CronScheduleTextTests {
         form.prompt = "Inbox"
         var body = try XCTUnwrap(form.createBody)
         XCTAssertNil(body["model"], "the profile's model sends nothing")
-        XCTAssertNil(form.createReasoningUpdate)
+        XCTAssertNil(form.createFollowUpUpdates)
 
         form.modelTag = VoiceJobModelSettingsSection.tag(provider: "openai", model: "gpt-5")
         form.reasoning = "low"
@@ -287,7 +287,7 @@ extension CronScheduleTextTests {
         XCTAssertEqual(body["model"] as? String, "gpt-5")
         XCTAssertEqual(body["provider"] as? String, "openai")
         XCTAssertNil(body["reasoning_effort"], "Hermes' create takes no reasoning")
-        XCTAssertEqual(form.createReasoningUpdate?["reasoning_effort"] as? String, "low")
+        XCTAssertEqual(form.createFollowUpUpdates?["reasoning_effort"] as? String, "low")
     }
 
     func testAJobSaysWhichModelItRunsOn() {
