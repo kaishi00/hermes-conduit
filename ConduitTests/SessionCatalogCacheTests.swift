@@ -403,7 +403,10 @@ final class SessionCatalogCacheTests: XCTestCase {
     func testABudgetWalkAfterAWholeReadStartsTheWaitAgain() {
         var cache = SessionCatalogCache()
         let wholeReadAt = Date(timeIntervalSince1970: 100)
-        let walkedAt = wholeReadAt.addingTimeInterval(60)
+        // The budget walk lands after the old whole-read marker has already
+        // aged past the lifetime: checking right after it is what catches
+        // the old code, which kept using the whole-read date.
+        let walkedAt = wholeReadAt.addingTimeInterval(SessionCatalogCache.fullHistoryRefreshInterval + 1)
         XCTAssertTrue(
             cache.commit(
                 liveSessions: [session(id: "stored", title: "Stored")],
@@ -426,7 +429,8 @@ final class SessionCatalogCacheTests: XCTestCase {
             )
         )
         XCTAssertFalse(
-            cache.shouldLoadFullHistory(forKey: "default:exclude", forceRefresh: false, now: walkedAt.addingTimeInterval(5 * 60))
+            cache.shouldLoadFullHistory(forKey: "default:exclude", forceRefresh: false, now: walkedAt.addingTimeInterval(1)),
+            "the later budget walk decides, not the stale whole-read date"
         )
         XCTAssertTrue(
             cache.shouldLoadFullHistory(
