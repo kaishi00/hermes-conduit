@@ -319,8 +319,26 @@ extension AppState {
                             fetchedCron: didFetchCronSessions,
                             cronDeferred: cronPlan.deferred
                         )
+                    } else {
+                        // A walk to the budget with no rows to commit still
+                        // read as far as this cache goes. Record it so the
+                        // next change doesn't walk all 25 pages again for
+                        // an empty result (issue 4081). The rows themselves
+                        // still come from the gateway fallback below.
+                        if scopedResult.reachedPageBudget {
+                            sessionCatalogCache.commit(
+                                liveSessions: [],
+                                liveKey: cacheKey,
+                                cronSessions: nil,
+                                cronKey: cronKey,
+                                historyMarkers: [:],
+                                budgetWalks: [cacheKey: Date()],
+                                at: generation,
+                                order: commitOrder
+                            )
+                        }
+                        break
                     }
-                    break
                 }
             } catch {
                 guard profile == activeProfile,
