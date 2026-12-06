@@ -47,6 +47,8 @@ struct ComposerBar: View {
     /// (`ComposerPasteTextView.bodyFont`).
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
+    /// A chat window's voice button opens the main window when it's closed.
+    @Environment(\.openWindow) private var openWindow
     @State private var text = ""
     @State private var composerTextHeight = ComposerPasteTextView.minimumHeight
     @State private var attachments: [Attachment] = []
@@ -1725,7 +1727,8 @@ struct ComposerBar: View {
     private var trailingSlot: some View {
         let control = Self.trailingControl(
             action: lookAction,
-            showsVoiceButton: writesToChatOnScreen && appState.showsComposerVoiceButton && !keepsVoiceButtonBeside,
+            // Beside the open one too: its button opens the chat, then calls.
+            showsVoiceButton: appState.showsComposerVoiceButton && !keepsVoiceButtonBeside,
             holdsDictation: dictationHoldsSendSlot
         )
         if #available(iOS 26.0, *) {
@@ -2293,7 +2296,9 @@ struct ComposerBar: View {
         }
         .accessibilityLabel(Text("Start voice conversation"))
         .accessibilityHint(appState.phoneVoiceUnavailableReason
-            ?? AppLocalization.string("Starts a voice call; in a chat with messages, the call works in that chat", table: .chat))
+            ?? (writesToChatOnScreen
+                ? AppLocalization.string("Starts a voice call; in a chat with messages, the call works in that chat", table: .chat)
+                : AppLocalization.string("Opens this chat, then starts a voice call in it", table: .chat)))
     }
 
     /// Tap to dictate into the draft, tap again to stop; the words are
@@ -2364,6 +2369,15 @@ struct ComposerBar: View {
     private func openVoiceFromComposer() {
         dismissComposer()
         Haptics.selection()
+        // A chat beside the open one: a call runs in the chat on screen, so
+        // its chat opens there first, then the call starts (Eric 2026-12-06).
+        if let kept = chat as? KeptComposerChat {
+            let opening = appState.openKeptChatForCall(kept.chat)
+            guard opening != .refused else { return }
+            if opening == .opensMainWindow { openWindow(id: "conduit-primary") }
+            Task { await appState.callInKeptChatOnceOpen(kept.chat) }
+            return
+        }
         Task {
             _ = await appState.openVoiceConversation(
                 PendingVoiceIntent(
@@ -2376,7 +2390,13 @@ struct ComposerBar: View {
     }
 
     private var canOpenVoiceFromComposer: Bool {
-        appState.canStartPhoneVoiceConversation && !appState.voiceWaitsForRunningTurn && chat.composerIsEnabled
+        guard appState.canStartPhoneVoiceConversation, chat.composerIsEnabled else { return false }
+        if writesToChatOnScreen { return !appState.voiceWaitsForRunningTurn }
+        // Its own turn, by its own profile's engine.
+        return !AppState.voiceWaitsForRunningTurn(
+            isBusy: chat.isBusy,
+            liveEngine: appState.configuredLiveVoiceEngine(profile: chat.activeProfile)
+        )
     }
 
     /// Dictation transcribes through the chat's own Hermes and profile

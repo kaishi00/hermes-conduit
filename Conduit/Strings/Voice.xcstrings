@@ -54330,6 +54330,88 @@
           }
         }
       }
+    },
+    "Your sign-in to this dashboard ran out, so nothing rang. Sign in again and try once more." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Anmeldung bei diesem Dashboard ist abgelaufen, daher hat nichts geklingelt. Melde dich erneut an und versuche es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu sesión en este panel caducó, así que no sonó nada. Inicia sesión de nuevo y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre connexion à ce tableau de bord a expiré, donc rien n’a sonné. Reconnectez-vous et réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masuk Anda ke dasbor ini sudah kedaluwarsa, jadi tidak ada yang berdering. Masuk lagi dan coba sekali lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accesso a questa dashboard è scaduto, quindi non ha squillato nulla. Accedi di nuovo e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このダッシュボードへのサインインの有効期限が切れたため、何も鳴りませんでした。もう一度サインインしてやり直してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 대시보드의 로그인이 만료되어 아무것도 울리지 않았습니다. 다시 로그인한 후 한 번 더 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje logowanie do tego panelu wygasło, więc nic nie zadzwoniło. Zaloguj się ponownie i spróbuj jeszcze raz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu login neste painel expirou, então nada tocou. Entre de novo e tente outra vez."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Срок входа в эту панель истёк, поэтому ничего не зазвонило. Войдите снова и попробуйте ещё раз."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu panodaki oturumunuzun süresi doldu, bu yüzden hiçbir şey çalmadı. Yeniden oturum açıp bir kez daha deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在此仪表板的登录已过期，因此没有响铃。请重新登录后再试一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在此儀表板的登入已過期，因此沒有響鈴。請重新登入後再試一次。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
