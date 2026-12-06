@@ -1243,7 +1243,10 @@ extension AppState {
 
     /// The ledger saved for a dashboard. One a build before issue 3768 kept
     /// for the whole app is the first dashboard to read one's (at launch,
-    /// the one selected), as the stars are: it moves there once.
+    /// the selected one), as the stars are: it moves there once. With no
+    /// dashboard to own it (a launch that couldn't read the saved ones yet,
+    /// or a server outside them) it is read where it lies and left for the
+    /// dashboard adopted after.
     func storedChatReadLedger(dashboardID: UUID?) -> ChatReadLedger {
         let key = Self.chatReadLedgerKey(scope: Self.dashboardPreferenceBucket(dashboardID))
         if let data = defaults.data(forKey: key) {
@@ -1252,8 +1255,10 @@ extension AppState {
         guard let data = defaults.data(forKey: Self.legacyChatReadLedgerKey),
               let legacy = try? JSONDecoder().decode(ChatReadLedger.self, from: data)
         else { return ChatReadLedger() }
-        defaults.set(data, forKey: key)
-        defaults.removeObject(forKey: Self.legacyChatReadLedgerKey)
+        if dashboardID != nil {
+            defaults.set(data, forKey: key)
+            defaults.removeObject(forKey: Self.legacyChatReadLedgerKey)
+        }
         return legacy
     }
 

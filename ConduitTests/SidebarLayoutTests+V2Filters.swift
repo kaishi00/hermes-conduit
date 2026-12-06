@@ -816,10 +816,12 @@ extension SidebarLayoutTests {
     }
 
     /// Issue 3768: a ledger a build before it kept for the whole app is the
-    /// first dashboard to read one's (at launch, the one selected), as the
-    /// stars are: it moves to that dashboard's key once.
+    /// first dashboard to read one's, as the stars are: it moves to that
+    /// dashboard's key once. A launch with no dashboard to own it (one that
+    /// couldn't read the saved ones yet) seeds from it where it lies, and
+    /// leaves it for the dashboard adopted after.
     @MainActor
-    func testAReadLedgerKeptForTheWholeAppMovesToTheDashboardsOwnKey() throws {
+    func testAReadLedgerKeptForTheWholeAppMovesToTheFirstDashboardsOwnKey() throws {
         let defaults = makeScratchDefaults("ChatReadLedger")
         var state = ChatReadState()
         var chat = filterRow("chat-1", source: .chat)
@@ -829,13 +831,80 @@ extension SidebarLayoutTests {
         XCTAssertFalse(legacy.seenCounts.isEmpty)
         defaults.set(try JSONEncoder().encode(legacy), forKey: AppState.legacyChatReadLedgerKey)
 
-        let appState = AppState(defaults: defaults, loadSavedConnection: false)
-        XCTAssertEqual(appState.chatReadState.ledger, legacy, "launch seeds from it")
+        // No dashboard selected: read where it lies, not moved to no
+        // dashboard's key, which would strand it.
+        let unselected = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertEqual(unselected.chatReadState.ledger, legacy, "launch seeds from it all the same")
+        XCTAssertEqual(unselected.storedChatReadLedger(dashboardID: nil), legacy)
+        let lying = try XCTUnwrap(defaults.data(forKey: AppState.legacyChatReadLedgerKey))
+        XCTAssertEqual(try JSONDecoder().decode(ChatReadLedger.self, from: lying), legacy,
+                       "left where it lies")
+        XCTAssertNil(defaults.data(forKey: AppState.chatReadLedgerKey(scope: "unscoped")))
+
+        // The dashboard adopted after takes it.
+        let id = UUID()
+        // As the other tests launch with a saved dashboard: the keychain is
+        // the in-memory one, and no connect is retried for real.
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let home = SavedDashboard(id: id, label: "Home", normalizedURL: "http://127.0.0.1:1")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: id, dashboards: [home]),
+            clearSessionPresentationCache: {},
+            reconnectScheduler: { _, _ in },
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults))
+        XCTAssertEqual(appState.chatReadState.ledger, legacy,
+                       "the dashboard's launch seeds from it")
         XCTAssertNil(defaults.data(forKey: AppState.legacyChatReadLedgerKey), "moved")
-        let moved = try XCTUnwrap(defaults.data(forKey: AppState.chatReadLedgerKey(scope: "unscoped")))
+        let moved = try XCTUnwrap(defaults.data(forKey: AppState.chatReadLedgerKey(
+            scope: AppState.dashboardPreferenceBucket(id))))
         XCTAssertEqual(try JSONDecoder().decode(ChatReadLedger.self, from: moved), legacy)
-        XCTAssertEqual(appState.storedChatReadLedger(dashboardID: nil), legacy,
+        XCTAssertEqual(appState.storedChatReadLedger(dashboardID: id), legacy,
                        "read from its own key after")
+    }
+
+    /// Issue 3768: a combined dashboard kept through a switch carries its
+    /// read state with its lists, so a switch back shows where its own
+    /// ledger is, a chat of its read in place since included.
+    @MainActor
+    func testAKeptDashboardCarriesItsReadStateThroughASwitchBack() throws {
+        let (appState, held) = try chatMuteAppState()
+        defer { held.shutdown() }
+        var chat = filterRow("chat-1", source: .chat)
+        chat.messageCount = 5
+        appState.updateChatReadState { $0.markSeen(chat, profile: "default") }
+        let ledger = appState.chatReadState.ledger
+
+        // Switched away from while connected: its runtime keeps what the
+        // screen showed, read state included.
+        let outgoing = UUID()
+        let connection = HermesConnection(baseUrl: "http://127.0.0.1:1", ticket: "held")
+        let kept = DashboardRuntime(keepingListsOf: appState.runtimeOnScreen, profile: "default")
+        XCTAssertEqual(kept.chatReadState.ledger, ledger)
+        appState.keptDashboardRuntimes[outgoing] = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: held.bridge, connection: connection, keptAt: Date(), runtime: kept)
+
+        // Another dashboard's ledger on screen meanwhile, and one of the
+        // kept one's chats left read in its scope.
+        var farChat = filterRow("chat-2", source: .chat)
+        farChat.messageCount = 3
+        farChat.combinedDashboardID = outgoing
+        kept.sessions = [farChat]
+        appState.loadDashboardLists(dashboardID: UUID())
+        XCTAssertEqual(appState.chatReadState, ChatReadState())
+        appState.act(onRuntime: kept) { appState.noteChatLeft(farChat.id) }
+        let keptLedger = kept.chatReadState.ledger
+        XCTAssertEqual(keptLedger.seenCounts["default"]?["chat-2"], 3)
+        XCTAssertEqual(keptLedger.seenCounts["default"]?["chat-1"], 5,
+                       "what it showed when left stays")
+
+        // Taken up again: the screen reads where its own ledger is.
+        appState.showKeptLists(of: kept)
+        XCTAssertEqual(appState.chatReadState.ledger, keptLedger)
+        XCTAssertEqual(appState.storedChatReadLedger(dashboardID: outgoing), keptLedger)
     }
 
     /// Issue 3032: a timed mute that ends takes its bell with it then, not
