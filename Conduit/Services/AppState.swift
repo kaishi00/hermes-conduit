@@ -3878,10 +3878,7 @@ final class AppState: ObservableObject {
             adopted: Set(defaults.stringArray(forKey: hostPinsAdoptedKey) ?? []),
             phoneOnly: Set(defaults.stringArray(forKey: phoneOnlyPinsKey) ?? [])
         )
-        if let data = defaults.data(forKey: chatReadLedgerKey),
-           let stored = try? JSONDecoder().decode(ChatReadLedger.self, from: data) {
-            chatReadState = ChatReadState(ledger: stored)
-        }
+        // The read ledger is the selected dashboard's (`loadDashboardLists`).
         if let data = defaults.data(forKey: voiceJobSessionIDsByProfileKey),
            let stored = try? JSONDecoder().decode([String: [String]].self, from: data) {
             voiceJobSessionIDsByProfile = stored
@@ -4177,7 +4174,14 @@ final class AppState: ObservableObject {
 
     // MARK: - Read state (#454) (AppState+Session.swift, AppState+ChatList.swift, AppState+PinSync.swift, AppState+Reconciliation.swift)
 
-    let chatReadLedgerKey = "conduit.chatReadLedger.v1"
+    /// Each dashboard's read ledger is saved under its own key, as its stars
+    /// and orders are: another combined dashboard's chat opened in place
+    /// reads and writes on that dashboard's runtime, and saves under that
+    /// dashboard, not over the one on screen's (issue 3768).
+    static func chatReadLedgerKey(scope: String) -> String { "conduit.chatReadLedger.v1.\(scope)" }
+    /// The one ledger builds before issue 3768 kept for the whole app: the
+    /// first dashboard to read one's (`storedChatReadLedger`).
+    static let legacyChatReadLedgerKey = "conduit.chatReadLedger.v1"
 
     // MARK: - Quoting into the composer (#385) (AppState+Composer.swift, AppState+ChatResume.swift, AppState+BotMode.swift)
 

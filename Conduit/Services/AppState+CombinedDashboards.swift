@@ -24,12 +24,17 @@ struct KeptDashboardRuntime {
     let keptAt: Date
     /// The dashboard's own runtime while it's kept (`runtime(for:)`): its
     /// connection, and, switched away from, what it showed (its bots, chat
-    /// list, group rooms, live status, Pulse marks, plugin status), which a
-    /// switch back shows at once, before its sync reads them again.
+    /// list, group rooms, live status, Pulse marks, plugin status, read
+    /// state), which a switch back shows at once, before its sync reads
+    /// them again.
     let runtime: DashboardRuntime
 
+    /// `runtime`: what it showed, for one switched away from. `readLedger`:
+    /// the saved read ledger a runtime that never showed (one signed in
+    /// quietly) starts from, its dashboard's own: its chats, opened in
+    /// place, save their read state under that dashboard (issue 3768).
     init(client: HermesClient, bridge: DashboardTicketBridge, connection: HermesConnection, keptAt: Date,
-         runtime: DashboardRuntime? = nil) {
+         runtime: DashboardRuntime? = nil, readLedger: ChatReadLedger? = nil) {
         self.client = client
         self.bridge = bridge
         self.connection = connection
@@ -41,6 +46,7 @@ struct KeptDashboardRuntime {
         runtime.isConnected = true
         runtime.isConnecting = false
         runtime.activeProfile = client.profile ?? "default"
+        if let readLedger { runtime.chatReadState = ChatReadState(ledger: readLedger) }
         self.runtime = runtime
     }
 
@@ -927,7 +933,8 @@ extension AppState {
                 client: opened,
                 bridge: bridge,
                 connection: connection,
-                keptAt: Date()
+                keptAt: Date(),
+                readLedger: storedChatReadLedger(dashboardID: id)
             ), for: id)
             // Its chat on screen, opened in place, resumes through it.
             resumeFarChatAfterReconnect(id)

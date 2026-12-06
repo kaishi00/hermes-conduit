@@ -744,6 +744,100 @@ extension SidebarLayoutTests {
         XCTAssertEqual(farHeld.sent.count, 10)
     }
 
+    /// Issue 3768: the read ledger is saved per dashboard. Another combined
+    /// dashboard's chat opened in place is read on that dashboard's runtime,
+    /// which saves under its own dashboard, so the dashboard on screen's
+    /// saved read history (a chat seen here, a mark made here) stays: through
+    /// the far read, through a switch's loading another ledger and back, and
+    /// at the next launch. Before, the kept runtime's near-empty ledger was
+    /// written over the app's one.
+    @MainActor
+    func testAFarScopesReadLeavesTheScreensSavedReadLedger() throws {
+        let (appState, held) = try chatMuteAppState()
+        defer { held.shutdown() }
+        var seenChat = filterRow("chat-1", source: .chat)
+        seenChat.messageCount = 5
+        var markedChat = filterRow("chat-3", source: .chat)
+        markedChat.messageCount = 2
+        var farChat = filterRow("chat-2", source: .chat)
+        farChat.messageCount = 3
+        let far = UUID()
+        farChat.combinedDashboardID = far
+        let screen = appState.dashboardIDOnScreen
+
+        // Read on the dashboard on screen: one seen, one marked unread. Only
+        // this phone tracks either.
+        appState.updateChatReadState { state in
+            state.markSeen(seenChat, profile: "default")
+            state.markUnread(markedChat, profile: "default")
+        }
+        let screenLedger = appState.chatReadState.ledger
+        XCTAssertTrue(appState.isSessionUnread(markedChat))
+        XCTAssertEqual(appState.storedChatReadLedger(dashboardID: screen), screenLedger)
+
+        // The other dashboard signs in quietly beside the screen: its runtime
+        // starts from its dashboard's saved ledger, empty here.
+        let farHeld = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { farHeld.shutdown() }
+        let connection = HermesConnection(baseUrl: "http://127.0.0.1:1", ticket: "held")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge, connection: connection, keptAt: Date(),
+            readLedger: appState.storedChatReadLedger(dashboardID: far))
+        kept.runtime.sessions = [farChat]
+        appState.keptDashboardRuntimes[far] = kept
+        XCTAssertEqual(kept.runtime.chatReadState, ChatReadState())
+
+        // One of its chats opens in place and is left: the open's read
+        // bookkeeping, and its list's observation, run in its runtime's scope.
+        appState.act(onRuntime: kept.runtime) {
+            appState.observeChatReadState()
+            appState.noteChatLeft(farChat.id)
+        }
+        let farLedger = appState.storedChatReadLedger(dashboardID: far)
+        XCTAssertEqual(kept.runtime.chatReadState.ledger, farLedger,
+                       "the far read is saved under its own dashboard")
+        XCTAssertEqual(farLedger.seenCounts["default"]?["chat-2"], 3)
+        XCTAssertEqual(appState.storedChatReadLedger(dashboardID: screen), screenLedger,
+                       "the dashboard on screen's saved read history is not written over")
+        XCTAssertEqual(appState.chatReadState.ledger, screenLedger, "nor the one in memory")
+
+        // A switch reads the other dashboard's ledger, and back this one's.
+        appState.loadDashboardLists(dashboardID: far)
+        XCTAssertEqual(appState.chatReadState.ledger, farLedger)
+        appState.loadDashboardLists(dashboardID: screen)
+        XCTAssertEqual(appState.chatReadState.ledger, screenLedger)
+        XCTAssertTrue(appState.isSessionUnread(markedChat))
+
+        // The next launch seeds from the dashboard selected's own ledger.
+        let relaunched = AppState(defaults: appState.defaults, loadSavedConnection: false)
+        XCTAssertEqual(relaunched.chatReadState.ledger, screenLedger)
+        XCTAssertTrue(relaunched.isSessionUnread(markedChat), "the mark made on this phone is kept")
+    }
+
+    /// Issue 3768: a ledger a build before it kept for the whole app is the
+    /// first dashboard to read one's (at launch, the one selected), as the
+    /// stars are: it moves to that dashboard's key once.
+    @MainActor
+    func testAReadLedgerKeptForTheWholeAppMovesToTheDashboardsOwnKey() throws {
+        let defaults = makeScratchDefaults("ChatReadLedger")
+        var state = ChatReadState()
+        var chat = filterRow("chat-1", source: .chat)
+        chat.messageCount = 5
+        state.markSeen(chat, profile: "default")
+        let legacy = state.ledger
+        XCTAssertFalse(legacy.seenCounts.isEmpty)
+        defaults.set(try JSONEncoder().encode(legacy), forKey: AppState.legacyChatReadLedgerKey)
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertEqual(appState.chatReadState.ledger, legacy, "launch seeds from it")
+        XCTAssertNil(defaults.data(forKey: AppState.legacyChatReadLedgerKey), "moved")
+        let moved = try XCTUnwrap(defaults.data(forKey: AppState.chatReadLedgerKey(scope: "unscoped")))
+        XCTAssertEqual(try JSONDecoder().decode(ChatReadLedger.self, from: moved), legacy)
+        XCTAssertEqual(appState.storedChatReadLedger(dashboardID: nil), legacy,
+                       "read from its own key after")
+    }
+
     /// Issue 3032: a timed mute that ends takes its bell with it then, not
     /// at the next read.
     @MainActor
