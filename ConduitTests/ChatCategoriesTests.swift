@@ -125,6 +125,47 @@ final class ChatCategoriesTests: XCTestCase {
         XCTAssertTrue(appState.chatCategories.isEmpty)
     }
 
+    /// Filing a pinned chat in a category takes it out of Pinned and says
+    /// so; taking a chat out of a category, or filing an unpinned one,
+    /// leaves the pin alone (Eric, 2026-12-05, desktop#1358).
+    @MainActor
+    func testFilingAPinnedChatUnpinsItAndSaysSo() {
+        let suite = "ChatCategoriesTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let chat = SessionSummary(
+            id: "a", alternateIds: [], title: "Atlas", model: "Hermes", updatedLabel: "now",
+            profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+        )
+        appState.toggleSessionPinned(chat)
+        XCTAssertTrue(appState.isSessionPinned(chat))
+
+        appState.fileChat(chat, under: "Work")
+        XCTAssertEqual(appState.chatCategory(chat), "Work")
+        XCTAssertFalse(appState.isSessionPinned(chat), "filed, it leaves Pinned")
+        // The catalog's own wording, whatever language the runner uses.
+        let title = "Atlas", category = "Work"
+        XCTAssertEqual(
+            appState.pinSyncNotice?.message,
+            AppLocalization.string("“\(title)” moved from Pinned to \(category).", table: .chat)
+        )
+
+        // Out of its category: the pin isn't touched.
+        appState.toggleSessionPinned(chat)
+        appState.pinSyncNotice = nil
+        appState.fileChat(chat, under: nil)
+        XCTAssertNil(appState.chatCategory(chat))
+        XCTAssertTrue(appState.isSessionPinned(chat))
+        XCTAssertNil(appState.pinSyncNotice)
+
+        // An unpinned chat files with no notice.
+        appState.toggleSessionPinned(chat)
+        appState.fileChat(chat, under: "Home")
+        XCTAssertFalse(appState.isSessionPinned(chat))
+        XCTAssertNil(appState.pinSyncNotice)
+    }
+
     private struct Row: Identifiable { let id: String }
 
     /// A heading marks the unread and waiting chats it hides: all of them
