@@ -137,23 +137,17 @@ struct SessionPinSync: Equatable {
     }
 
     /// Whether this row's `pinned` flag from Hermes can stand in for the
-    /// phone's pin list (issue 4081). A listing fetched before one of our
-    /// writes landed would otherwise repaint the value we just set, and a
-    /// chat Hermes refused keeps only the phone's pin.
-    func canTrustHostPinnedFlag(
-        for session: SessionSummary,
-        profile: String,
-        host: String?,
-        now: Date = Date()
-    ) -> Bool {
+    /// phone's pin list (issue 4081). Only a conversation this phone has
+    /// never written can be decided by a row's flag: once we have set a pin
+    /// ourselves, a row fetched before that write can outlive the pending
+    /// entry and repaint the old value, so reconciliation alone decides it.
+    /// A chat Hermes refused keeps only the phone's pin.
+    func canTrustHostPinnedFlag(for session: SessionSummary, profile: String, host: String?) -> Bool {
         let pinID = Self.pinID(for: session)
         guard supportsPins(profile: profile, host: host),
               session.isPinned != nil,
               !isPhoneOnly(pinID: pinID, profile: profile) else { return false }
-        guard let pending = pendingWrites[Self.key(profile, pinID)] else { return true }
-        // The same lapse as `reconcile`: after it, the host's answer is
-        // taken as the current one.
-        return now.timeIntervalSince(pending.writtenAt) >= Self.pendingWriteLifetime
+        return latestWrite[Self.key(profile, pinID)] == nil
     }
 
     /// Hermes refused a pin write for this chat: keep its pin on the phone,

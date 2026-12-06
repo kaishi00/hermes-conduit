@@ -159,6 +159,10 @@ extension AppState {
             persistHostPinSyncState()
         }
         let generation = sessionPinSync.recordWrite(pinID: pinID, profile: profile, pinned: pinned)
+        // The snapshot goes out with the pending write in place, so a row
+        // still carrying the old host flag can't put an unpin back in it
+        // (issue 4081).
+        publishWidgetSnapshot()
         enqueueHostPinWrite { [weak self] in
             guard let self, self.sessionPinSync.host == bridge.baseURL else { return }
             do {
@@ -187,6 +191,10 @@ extension AppState {
         } else {
             let ids = SessionPinSync.pinIDs(for: session)
             pins.removeAll { ids.contains($0) }
+            // A host-only pin isn't in the ledger, so `storePins` has
+            // nothing to drop. Lose its saved place anyway, or pinning it
+            // again would keep the old rank (issue 4081).
+            dropFromPinnedChatOrder(ids, profile: profile)
         }
         storePins(pins, profile: profile)
         publishWidgetSnapshot()
