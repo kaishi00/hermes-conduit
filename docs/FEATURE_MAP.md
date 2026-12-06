@@ -4474,6 +4474,48 @@ README.md's Scheduled jobs line)
 
 **Checked:** 2026-11-08, #2047 (added)
 
+## A scheduled job's script and run conditions
+
+New and Edit scheduled job keep the everyday form and fold the rest under
+**Advanced**: a script under Hermes' scripts folder (a pre-check before the
+agent, or with no agent the whole job, `no_agent`), a change monitor (script
+or URL) that skips the agent while its output is unchanged, the skills loaded
+before the prompt, and continuity — each run sees the job's own previous
+output. A prompt-only edit keeps every advanced setting (Eric 2026-12-06:
+issue 4095, the same request on the desktop).
+
+**Siblings:** the job editor, New and Edit (one `CronJobEditorSheet`, done) ·
+a job's details and its rows in Tasks › Scheduled and the drawer's Cron list
+(not needed: the fields are edited, not summarized there) · the blueprint form
+(not needed: Hermes creates the blueprint's job, then Edit can change it) ·
+Hermes' own cron routes and `hermes cron edit` (done: the editor writes
+`script`, `no_agent`, `skills`, `context_from`, `monitor_script` and
+`monitor_url`; the last two follow a new job as one edit, as reasoning does) ·
+the notifier (not needed: the editor talks to the dashboard's own cron
+routes) · Watch, CarPlay and group rooms (not needed: no scheduled-job editor
+there) · Text (done: the Advanced captions and README.md's Scheduled jobs
+line)
+
+**Desktop app:** has it (desktop#1406): the same folded Advanced section in
+New job and Edit job (`desktop/src/renderer/src/components/ScheduledJobs.tsx`,
+`desktop/src/renderer/src/state/cron.ts`).
+
+**Code**
+- App: `Conduit/Models/Models.swift` (CronJob's script, skills, contextFrom, monitorScript and monitorURL), `Conduit/Models/CronJobDraft.swift` (CronMonitorMode; the draft's script, runsAgent, skills, continuity, contextFrom and monitor fields; createBody, createFollowUpUpdates and updates), `Conduit/Views/V2/CronJobEditorSheet.swift` (advancedSection, monitorRows, CronSkillsPicker), `Conduit/Services/AppState+ScheduledJobs.swift` (supportsCronAdvancedRun, cronVersionAtLeast)
+- Tests: `ConduitTests/CronJobDraftTests.swift` (testAScriptJobCarriesItsRunModeMonitorAndSkills, testANewJobSendsItsScriptSkillsAndContinuity, testAScriptOnlyJobNeedsItsScript, testAnEditSendsOnlyTheChangedAdvancedFields, testTheAdvancedFieldsNeedHermes0216, testAScriptJobCanSaveWithoutAPrompt)
+
+**Rulings**
+- Continuity is Hermes' reserved `"self"` entry in `context_from`, not a field of its own; the toggle preserves any other job refs it finds.
+- A script-only job takes no prompt and no monitor: switching to it clears the monitor in the same update, as Hermes refuses that pairing.
+- A new job's monitor (and reasoning) cannot go in Hermes' create body; both follow as one edit, and one banner names whatever didn't save if that edit fails.
+- Change monitors and continuity appear only on Hermes 0.21.6 or later, read from `/api/health`; older hosts keep script, run mode and skills.
+- Only changed advanced fields are sent, so a prompt-only edit preserves every setting the form shows (and the ones it doesn't).
+
+**Open gaps**
+- Other jobs' outputs (`context_from` refs besides continuity) are preserved but have no editor.
+
+**Checked:** 2026-12-06, 289d85382 (added, issue 4095, with the desktop's issue 1406)
+
 ## A scheduled job's schedule
 
 New and Edit scheduled job set how a job repeats: at a time on picked days,
