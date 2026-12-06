@@ -10711,7 +10711,7 @@ Keyboard shortcuts) · the tray count and App icon badge (every window's waits)
 **Open gaps**
 - Stage 2c: a call in a dashboard window, Quick Ask and the Live Call shortcut go through the main window's Hermes; served HTML pages (host pages) are the main window's Hermes' only.
 
-**Checked:** 2026-12-06, #MAPPR (stage 2b, desktop#1382, desktop#1383); 2026-12-06, #4062 (stage 2a, desktop#1380).
+**Checked:** 2026-12-06, #4063 (stage 2b, desktop#1382, desktop#1383); 2026-12-06, #4062 (stage 2a, desktop#1380).
 
 ## App Store screenshots and showcase clips
 
