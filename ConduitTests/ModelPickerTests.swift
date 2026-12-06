@@ -433,4 +433,57 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertTrue(modelSearchFocusesOnOpen(onMac: false, hardwareKeyboard: true))
         XCTAssertFalse(modelSearchFocusesOnOpen(onMac: false, hardwareKeyboard: false))
     }
+
+    /// A chat can run on a provider Hermes' list leaves out, whose
+    /// credentials it can't detect (issue 3595). The model it runs on gets a
+    /// row to check instead of none.
+    func testCurrentSelectionAddsARowForAProviderHermesLeftOut() {
+        let gemini = ProviderInfo(name: "gemini", models: [ModelInfo(id: "gemini-4-hydrogen", label: nil, reasoningCapable: false)])
+
+        let merged = modelProvidersIncludingCurrentSelection(
+            [gemini], model: "gemini-3.8-flash-high", provider: "antigravity-subscription-directsdk")
+
+        XCTAssertEqual(merged.count, 2)
+        XCTAssertEqual(merged[0].name, "antigravity-subscription-directsdk")
+        XCTAssertEqual(merged[0].models.map(\.id), ["gemini-3.8-flash-high"])
+        XCTAssertEqual(merged[1], gemini)
+    }
+
+    /// An empty row, name and aliases included, is seeded with the model and
+    /// keeps what Hermes said about it. A populated row missing the model
+    /// stays as Hermes filtered it.
+    func testCurrentSelectionSeedsAnEmptyRowAndLeavesAPopulatedOne() {
+        let skeleton = ProviderInfo(
+            name: "antigravity-subscription-directsdk",
+            models: [],
+            displayName: "Antigravity Subscription DirectSDK",
+            aliases: ["antigravity-direct"],
+            isCurrent: true
+        )
+
+        let seeded = modelProvidersIncludingCurrentSelection(
+            [skeleton], model: "gemini-3.8-flash", provider: " Antigravity-Direct ")
+
+        XCTAssertEqual(seeded.count, 1)
+        XCTAssertEqual(seeded[0].name, "antigravity-subscription-directsdk")
+        XCTAssertEqual(seeded[0].models.map(\.id), ["gemini-3.8-flash"])
+        XCTAssertEqual(seeded[0].displayName, "Antigravity Subscription DirectSDK")
+        XCTAssertEqual(seeded[0].aliases, ["antigravity-direct"])
+        XCTAssertTrue(seeded[0].isCurrent)
+
+        let row = ProviderInfo(name: "gemini", models: [ModelInfo(id: "gemini-4-hydrogen", label: nil, reasoningCapable: false)])
+        XCTAssertEqual(
+            modelProvidersIncludingCurrentSelection([row], model: "gemini-4-neon", provider: "Gemini "),
+            [row])
+    }
+
+    /// Nothing runs on a bare `custom` row's endpoint as far as the picker
+    /// can tell, and no selection is nothing to add.
+    func testCurrentSelectionAddsNothingWithoutAUsableSelection() {
+        let row = ProviderInfo(name: "custom:relay", models: [])
+
+        XCTAssertEqual(modelProvidersIncludingCurrentSelection([row], model: "m", provider: ""), [row])
+        XCTAssertEqual(modelProvidersIncludingCurrentSelection([row], model: " ", provider: "gemini"), [row])
+        XCTAssertEqual(modelProvidersIncludingCurrentSelection([row], model: "m", provider: " Custom "), [row])
+    }
 }

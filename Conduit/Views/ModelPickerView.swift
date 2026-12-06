@@ -23,6 +23,39 @@ func modelPickerSelectionChanged(
         || ProviderInfo.normalized(selectedProvider) != ProviderInfo.normalized(runtimeProvider)
 }
 
+/// `model.options` lists a provider only when Hermes can detect its
+/// credentials, so a chat can run on a provider that has no row (or only an
+/// empty skeleton) and the model it runs on has no row to check (issue 3595).
+/// A missing provider gets a one-model row and an empty one is seeded with it.
+/// A populated row that lacks the model is left alone: Hermes filtered that id
+/// deliberately. Bare `custom` is skipped because its endpoint is not part of
+/// a picker row, so a same-named row cannot be told from another endpoint's.
+func modelProvidersIncludingCurrentSelection(
+    _ providers: [ProviderInfo],
+    model: String,
+    provider: String
+) -> [ProviderInfo] {
+    let provider = provider.trimmingCharacters(in: .whitespacesAndNewlines)
+    let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !model.isEmpty, !provider.isEmpty, ProviderInfo.normalized(provider) != "custom" else { return providers }
+    let current = ModelInfo(id: model, label: nil, reasoningCapable: false)
+    guard let index = providers.firstIndex(where: { $0.matches(provider) }) else {
+        return [ProviderInfo(name: provider, models: [current])] + providers
+    }
+    guard providers[index].models.isEmpty else { return providers }
+    return providers.enumerated().map { offset, row in
+        offset == index ? ProviderInfo(
+            name: row.name,
+            models: [current],
+            displayName: row.displayName,
+            aliases: row.aliases,
+            isCurrent: row.isCurrent,
+            speedCapabilities: row.speedCapabilities,
+            quota: row.quota
+        ) : row
+    }
+}
+
 /// The reasoning levels offered in the Model sheet and on the composer chip,
 /// lowest first. Hermes turns reasoning off with "none".
 enum ReasoningEffortLevel: String, CaseIterable, Identifiable {
@@ -1321,7 +1354,10 @@ struct ModelPickerView: View {
         // above it, so Return picks what the highlight showed.
         let before = searchMatches
         let held = before.indices.contains(highlightedMatch) ? before[highlightedMatch].id : nil
-        catalog.hermesAnswered(loaded)
+        let runtime = appState.chatRuntimeState
+        catalog.hermesAnswered(modelProvidersIncludingCurrentSelection(
+            loaded, model: runtime.model, provider: runtime.provider
+        ))
         if let held {
             highlightedMatch = searchMatches.firstIndex { $0.id == held } ?? 0
         }
