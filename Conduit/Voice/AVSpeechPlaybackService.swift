@@ -258,7 +258,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
     }
 
     /// Sets the limiter's gain for where speech plays now: raised on the
-    /// built-in speaker, none elsewhere. A gain that won't set is logged
+    /// built-in speaker, bypassed elsewhere. A gain that won't set is logged
     /// and traced as unavailable, never as raised.
     private func applySpeakerBoost() {
         guard let limiter = speakerLimiter else { return }
@@ -266,6 +266,9 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
             intent: ownershipIntent,
             onBuiltInSpeaker: coordinator.conversationPlaysOnBuiltInSpeaker
         )
+        // Off the speaker the limiter steps aside, so its ceiling never
+        // touches speech the boost doesn't raise.
+        limiter.bypass = boost == nil
         let status = AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, boost ?? 0, 0)
         if status != noErr {
             voicePlaybackLogger.error("speaker boost gain failed: \(status, privacy: .public)")
