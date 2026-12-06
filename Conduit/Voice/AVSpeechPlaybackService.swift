@@ -3,6 +3,7 @@
 //  Conduit
 //
 
+import AudioToolbox
 import AVFAudio
 import Foundation
 import os
@@ -100,6 +101,9 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
     var keepsRateAdjustable = false
     /// The time stretch of the current stream, when it has one.
     private var timePitch: AVAudioUnitTimePitch?
+    /// Whether the last engine built had the speaker boost, for the call
+    /// trace: a step when it turns on or off, not one per reply.
+    private var tracedSpeakerBoost = false
     /// Plays silently while set (a live call's speaker mute, #487), across
     /// engine rebuilds. Playback and its drains run as usual.
     var isMuted = false {
@@ -180,20 +184,71 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
             reassert: { try coordinator.reassert() },
             start: {
                 engineHasGraph = true
+                // Read on every fresh engine: a route change (the Speaker
+                // button, a headset) rebuilds it, so the boost follows the
+                // speaker on and off.
+                let boost = Self.speakerBoostDecibels(
+                    intent: ownershipIntent,
+                    onBuiltInSpeaker: coordinator.conversationPlaysOnBuiltInSpeaker
+                )
+                let limiter = boost.map(Self.makeSpeakerBoost)
+                var last: AVAudioNode = player
                 if let rate {
                     let timePitch = AVAudioUnitTimePitch()
                     timePitch.rate = rate
                     engine.attach(timePitch)
-                    engine.connect(player, to: timePitch, format: format)
-                    engine.connect(timePitch, to: engine.mainMixerNode, format: format)
+                    engine.connect(last, to: timePitch, format: format)
+                    last = timePitch
                     self.timePitch = timePitch
-                } else {
-                    engine.connect(player, to: engine.mainMixerNode, format: format)
+                }
+                if let limiter {
+                    engine.attach(limiter)
+                    engine.connect(last, to: limiter, format: format)
+                    last = limiter
+                }
+                engine.connect(last, to: engine.mainMixerNode, format: format)
+                if !coordinator.isInNativeCall {
+                    tracedSpeakerBoost = false
+                } else if (boost != nil) != tracedSpeakerBoost {
+                    tracedSpeakerBoost = boost != nil
+                    HermesCallTrace.shared.note(boost.map { "Speech raised \(Int($0)) dB on the speaker" } ?? "Speech at its own level")
                 }
                 engine.prepare()
                 try engine.start()
             }
         )
+    }
+
+    /// How much a conversation's speech is raised on the loudspeaker, or
+    /// nil for none. The conversation's `.voiceChat` session plays the
+    /// default engine's output far below a phone call on the speaker:
+    /// that mode expects voice processing to bring the far end up, and a
+    /// call from Hermes can't run it under CallKit (#1659), so a reply
+    /// was faint even at full volume (a tester on build 291). +8 dB through
+    /// a peak limiter brings speech close to a phone call's level without
+    /// clipping. Only there: the earpiece, headphones, Bluetooth and the
+    /// car play at their own level, and Read Aloud plays on `.playback`.
+    nonisolated static func speakerBoostDecibels(
+        intent: VoiceAudioIntent,
+        onBuiltInSpeaker: Bool
+    ) -> Float? {
+        intent == .conversationPlayback && onBuiltInSpeaker ? speakerBoostGain : nil
+    }
+
+    nonisolated static let speakerBoostGain: Float = 8
+
+    /// Apple's peak limiter with its pre-gain raised: the gain lifts the
+    /// speech, the limiter keeps its peaks from clipping.
+    private static func makeSpeakerBoost(decibels: Float) -> AVAudioUnitEffect {
+        let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+            componentType: kAudioUnitType_Effect,
+            componentSubType: kAudioUnitSubType_PeakLimiter,
+            componentManufacturer: kAudioUnitManufacturer_Apple,
+            componentFlags: 0,
+            componentFlagsMask: 0
+        ))
+        AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, decibels, 0)
+        return limiter
     }
 
     func enqueuePCM16(_ data: Data, sampleRate: Double) throws -> Int {

@@ -474,6 +474,16 @@ final class VoiceAudioSessionCoordinator {
         if nativeCallSpeaker.isOn != isOn { nativeCallSpeaker.isOn = isOn }
     }
 
+    /// A conversation's speech plays out of the built-in loudspeaker now,
+    /// on the conversation's `.voiceChat` session: a call from Hermes on
+    /// the speaker, or a call in the app with nothing connected. That mode
+    /// plays the default audio engine's output well under a phone call's
+    /// level on the speaker, so the reply's player boosts it there (see
+    /// `AVSpeechPlaybackService.speakerBoostDecibels`).
+    var conversationPlaysOnBuiltInSpeaker: Bool {
+        appliedPolicy == .conversation && session.isOutputOnBuiltInSpeaker
+    }
+
     /// A call from Hermes playing on the earpiece: where a call Conduit
     /// answered by itself (issue 3421) would go unheard.
     var isNativeCallOnEarpiece: Bool {
