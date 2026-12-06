@@ -16,7 +16,9 @@ import XCTest
 /// does a separate control's image nested 5 or more lines below its owner. A
 /// `.accessibilityLabel(` or `.accessibilityHidden(true)` anywhere in that
 /// span names it; `Text(` or `Label(` name it only inside the label closure
-/// itself. `.help(` doesn't count: on iOS it is a hint, not a name.
+/// itself. Comments are not view code: the scan skips `//` lines and a block
+/// comment's body, so neither names nor ends the span. `.help(` doesn't count:
+/// on iOS it is a hint, not a name.
 ///
 /// A control the heuristic can't see is named elsewhere (a helper whose call
 /// sites add the label) goes in `allowed`, keyed by file and trimmed line text
@@ -205,6 +207,23 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         )
     }
 
+    func testABlockCommentsBodyDoesNotEndTheSpan() {
+        // A block comment's body isn't a sibling view, even when a line starts
+        // at the owner's depth and doesn't begin with an asterisk: it must not
+        // end the scan before the control's own label below it.
+        let source = """
+            Button { clear() } label: {
+                Image(systemName: "xmark")
+            }
+            /*
+            This line starts at the owner's depth, unprefixed.
+              So does this indented one.
+            */
+            .accessibilityLabel("Clear")
+        """
+        XCTAssertEqual(Self.unnamedIconButtons(in: source, path: "A.swift"), [])
+    }
+
     func testASiblingViewsOwnLabelDoesNotNameAnEarlierButton() {
         // A sibling view at the owner's depth ends the span even when it
         // carries its own `.accessibilityLabel` 26+ lines below the button, so
@@ -277,10 +296,11 @@ final class AccessibilityLabelAuditTests: XCTestCase {
     }
 
     /// What a continuation of the control's own expression starts with once
-    /// its label closure has closed: a chained modifier, a closer, a comment,
-    /// a `#if`, or a multi-line string's quotes. Anything else at the owner's
-    /// depth is a sibling view.
-    private static let chainContinuations = [".", "}", ")", "]", "//", "/*", "*", "#", "\""]
+    /// its label closure has closed: a chained modifier, a closer, a `#if`, or
+    /// a multi-line string's quotes. Anything else at the owner's depth is a
+    /// sibling view. Comments never reach this: the scan skips them, including
+    /// a block comment's body lines.
+    private static let chainContinuations = [".", "}", ")", "]", "#", "\""]
 
     private static func continuesTheChain(_ trimmed: String) -> Bool {
         chainContinuations.contains { trimmed.hasPrefix($0) }
@@ -303,6 +323,7 @@ final class AccessibilityLabelAuditTests: XCTestCase {
             }
 
             var inLabelClosure = true
+            var inBlockComment = false
             var k = i + 1
             while !named, k < lines.count, k <= i + 40 {
                 let current = k
@@ -310,6 +331,18 @@ final class AccessibilityLabelAuditTests: XCTestCase {
                 let trimmed = l.trimmingCharacters(in: .whitespaces)
                 k += 1
                 guard !trimmed.isEmpty else { continue }
+                // A comment's body is not view code: it neither names this
+                // control nor ends its span. A block comment runs until `*/`,
+                // wherever its lines start.
+                if inBlockComment {
+                    if trimmed.contains("*/") { inBlockComment = false }
+                    continue
+                }
+                if trimmed.hasPrefix("//") { continue }
+                if trimmed.hasPrefix("/*") {
+                    inBlockComment = !trimmed.contains("*/")
+                    continue
+                }
                 let lineIndent = indent(l)
                 if lineIndent < ownerIndent { break }
                 // Another control's image ends the span; an image with no
