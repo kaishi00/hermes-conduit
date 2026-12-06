@@ -42,9 +42,9 @@ extension AppState {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let before = BotMentions.strippingAnnotation(row.text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, words != before else { return }
-        // Sent as its box sends a message: the words as typed, since the
-        // @mention notes read the chat on screen's bots.
-        let outbound = words
+        // Sent as its box sends a message: a bot the edited words name
+        // gets its note, from the chat's own bots.
+        let outbound = keptChatMentionAnnotated(chat, words)
         let submissionID = UUID().uuidString.lowercased()
         await keptChatQueueAction(chat, row) { client, sessionID in
             let receipt = try await client.replaceQueuedPrompt(

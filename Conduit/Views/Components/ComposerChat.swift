@@ -78,6 +78,12 @@ protocol ComposerChat: AnyObject, Sendable {
     func noteComposerUserEdit()
     func predictiveDraftChanged(_ text: String)
 
+    // Dictation: transcribed by the chat's own Hermes and profile, its
+    // kept recordings offered and their retried words returned there.
+    func makeDictationGateway() -> HermesVoiceGateway?
+    var dictationClipsOnTheirWay: Set<UUID> { get }
+    func restoreRetriedDictation(_ words: String, clipID: UUID, dashboardID: UUID, key: ComposerDraftKey)
+
     // Requests for the composer from elsewhere in the chat, each taken once.
     var composerPrefillToken: UUID { get }
     var composerPrefillText: String { get }
@@ -101,4 +107,5 @@ protocol ComposerChat: AnyObject, Sendable {
 /// come through AppState's publish and Observation.
 extension AppState: ComposerChat {
     var composerChanges: AnyPublisher<Void, Never>? { nil }
+    func makeDictationGateway() -> HermesVoiceGateway? { makeVoiceGateway() }
 }
