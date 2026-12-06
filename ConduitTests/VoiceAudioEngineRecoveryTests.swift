@@ -569,6 +569,33 @@ extension VoiceAudioSessionCoordinatorTests {
         return true
     }
 
+    // MARK: - Speech on the loudspeaker
+
+    /// A conversation's `.voiceChat` speech is faint on the speaker
+    /// without voice processing (a tester on build 291), so only there it
+    /// is raised.
+    func testOnlyAConversationsSpeechOnTheSpeakerIsRaised() {
+        XCTAssertEqual(
+            AVSpeechPlaybackService.speakerBoostDecibels(intent: .conversationPlayback, onBuiltInSpeaker: true),
+            AVSpeechPlaybackService.speakerBoostGain
+        )
+        XCTAssertNil(
+            AVSpeechPlaybackService.speakerBoostDecibels(intent: .conversationPlayback, onBuiltInSpeaker: false),
+            "the earpiece, headphones, Bluetooth and the car keep their own level"
+        )
+        XCTAssertNil(
+            AVSpeechPlaybackService.speakerBoostDecibels(intent: .standalonePlayback, onBuiltInSpeaker: true),
+            "Read Aloud plays on .playback, at full level already"
+        )
+        XCTAssertNil(AVSpeechPlaybackService.speakerBoostDecibels(intent: .mediaPlayback, onBuiltInSpeaker: true))
+    }
+
+    func testTheCallTraceNeverCallsAFailedBoostRaised() {
+        XCTAssertEqual(AVSpeechPlaybackService.speakerBoostNote(decibels: 8, applied: true), "Speech raised 8 dB on the speaker")
+        XCTAssertEqual(AVSpeechPlaybackService.speakerBoostNote(decibels: nil, applied: true), "Speech at its own level")
+        XCTAssertEqual(AVSpeechPlaybackService.speakerBoostNote(decibels: 8, applied: false), "Speech boost unavailable")
+    }
+
     // MARK: - Read Aloud speed
 
     func testPlaybackRateNeverSlowsBelowNormalSpeed() {
