@@ -276,12 +276,14 @@ extension AppState {
                             historyMarkers[cronKey] = Date()
                         }
                         var budgetWalks: [String: Date] = [:]
-                        if scopedResult.reachedPageBudget && !scoped.isEmpty {
+                        if scopedResult.reachedPageBudget {
                             // The host has more chats than the budget holds;
-                            // its list can never be confirmed whole. Don't
-                            // walk the same 25 pages on every change event
-                            // (issue 4081). The newest page still reads each
-                            // time, and a pull reads every page again.
+                            // this is true even when every row it returned
+                            // was dropped (another profile's, or one with no
+                            // messages), so don't keep walking for an empty
+                            // result either. Its list can never be confirmed
+                            // whole, so a change shouldn't walk the same 25
+                            // pages again (issue 4081).
                             budgetWalks[cacheKey] = Date()
                         }
                         guard sessionCatalogCache.commit(

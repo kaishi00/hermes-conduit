@@ -374,6 +374,29 @@ final class SessionCatalogCacheTests: XCTestCase {
         XCTAssertEqual(SessionCatalogCache.pageBudget(fullHistoryDue: false, deferringOlderPages: false), 1)
     }
 
+    /// A walk to the budget still marks the key when every row it returned
+    /// was dropped, so an empty result isn't re-walked on every change
+    /// (issue 4081).
+    func testABudgetWalkIsRememberedEvenWithNoKeptRows() {
+        var cache = SessionCatalogCache()
+        let walkedAt = Date(timeIntervalSince1970: 100)
+        XCTAssertTrue(
+            cache.commit(
+                liveSessions: [],
+                liveKey: "default:exclude",
+                cronSessions: [],
+                cronKey: "default:cron",
+                historyMarkers: [:],
+                budgetWalks: ["default:exclude": walkedAt],
+                at: cache.mutationGeneration
+            )
+        )
+        XCTAssertEqual(cache.walkedToBudgetAt["default:exclude"], walkedAt)
+        XCTAssertFalse(
+            cache.shouldLoadFullHistory(forKey: "default:exclude", forceRefresh: false, now: walkedAt.addingTimeInterval(60))
+        )
+    }
+
     /// A host that was once read whole keeps that old marker after it grows
     /// past the page budget: the budget walk's clock is the later one, so
     /// the deep read isn't due again on every change (issue 4081).
