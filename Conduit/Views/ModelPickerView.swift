@@ -493,8 +493,14 @@ struct ModelPickerView: View {
             visibility = appState.chatModelVisibility
             // The models Hermes gave last, kept on the phone, with the
             // chat's model checked, before the first frame; Hermes' answer
-            // follows (#1533).
-            catalog.showKept(appState.keptChatModelProviders())
+            // follows (#1533). Hermes' kept answer leaves out a provider it
+            // can't detect the credentials of, so the chat's model is folded
+            // in here too (issue 3595).
+            catalog.showKept(modelProvidersIncludingCurrentSelection(
+                appState.keptChatModelProviders(),
+                model: appState.chatRuntimeState.model,
+                provider: appState.chatRuntimeState.provider
+            ))
             if switchingRow == nil {
                 selectedModel = appState.chatRuntimeState.model
                 selectedProvider = appState.chatRuntimeState.provider

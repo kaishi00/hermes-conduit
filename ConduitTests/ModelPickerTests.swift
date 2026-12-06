@@ -102,6 +102,26 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertEqual(fresh.state, .empty)
     }
 
+    /// The kept answer leaves out a provider Hermes can't detect the
+    /// credentials of, so the chat's model is folded into the rows the sheet
+    /// opens on: checked from the first frame, and still there when the read
+    /// fails, but never picked until Hermes answers (issue 3595).
+    func testAPickerOpensOnTheKeptModelsWithTheChatsModelChecked() {
+        let kept = ProviderInfo(name: "openai", models: [ModelInfo(id: "gpt-5", label: nil, reasoningCapable: false)])
+        var catalog = KeptModelCatalog()
+
+        catalog.showKept(modelProvidersIncludingCurrentSelection(
+            [kept], model: "gemini-3.8-flash", provider: "antigravity-subscription-directsdk"))
+
+        XCTAssertEqual(catalog.state, .ready)
+        XCTAssertEqual(catalog.providers.map(\.name), ["antigravity-subscription-directsdk", "openai"])
+        XCTAssertFalse(catalog.answered, "The folded row can't be picked until Hermes answers")
+        catalog.readStarted()
+        catalog.readFailed()
+        XCTAssertEqual(catalog.providers.map(\.name), ["antigravity-subscription-directsdk", "openai"], "A failed read keeps it")
+        XCTAssertTrue(catalog.keptRowsFailed)
+    }
+
     // MARK: - Model switch
 
     func testTapOnlySwitchesModelWhenTheSelectionDiffers() {
