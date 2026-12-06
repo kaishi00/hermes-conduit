@@ -1885,10 +1885,15 @@ struct BotPortraitName: View {
             : [.subheadline.weight(.semibold), .footnote.weight(.semibold), .caption.weight(.semibold), .caption2.weight(.semibold)]
     }
 
+    /// The spaces a line never breaks at: no-break, figure, narrow no-break
+    /// and zero-width no-break.
+    private static let noBreakSpaces: Set<Character> = ["\u{00A0}", "\u{2007}", "\u{202F}", "\u{FEFF}"]
+
     /// One word to a line, so a text's ideal width is its widest word's: a
-    /// line may break after a space or a hyphen ("Research-assistant").
+    /// line may break after a space or a hyphen ("Research-assistant"), never
+    /// at a no-break space, which the line breaker keeps whole.
     static func wordPerLine(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace)
+        text.split(whereSeparator: { $0.isWhitespace && !noBreakSpaces.contains($0) })
             .map { $0.replacingOccurrences(of: "-", with: "-\n") }
             .joined(separator: "\n")
     }
@@ -1972,6 +1977,8 @@ struct BotStatusPill: View {
             ViewThatFits(in: .horizontal) {
                 pill(tight: false)
                 pill(tight: true)
+                // The same ideal width as the one above, so it's never
+                // picked as fitting: it's the fallback when nothing fits.
                 pill(tight: true, shrinks: true)
             }
         } else {

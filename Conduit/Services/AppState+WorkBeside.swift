@@ -279,6 +279,10 @@ extension AppState {
         }
         // Its own context and model, for its composer's ring.
         state.followedRuntime = followedRuntime(RuntimeState(), applying: resumed.snapshot)
+        // Its queue from the same resume, for the pane's dock.
+        if let queued = resumed.snapshot.queuedPrompts {
+            state.authorityQueue.apply(queued, for: resumed.sessionId)
+        }
         return state
     }
 }

@@ -61,6 +61,15 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(HermesNativeCalls.speakerMoveNote(answeredItself: true, startsOnSpeaker: true), "Answered by itself: on the speaker", "Answering by itself names the move")
     }
 
+    /// The move is made before CallKit's audio so its Speaker button can
+    /// follow, and only from the earpiece: a headset or the car keeps it.
+    func testTheEarlySpeakerMoveIsOnlyFromTheEarpiece() {
+        XCTAssertEqual(HermesNativeCalls.earlySpeakerMoveNote("Start on the speaker: on the speaker", onEarpiece: true),
+                       "Start on the speaker: on the speaker (before the call's audio)")
+        XCTAssertNil(HermesNativeCalls.earlySpeakerMoveNote("Start on the speaker: on the speaker", onEarpiece: false), "A headset, Bluetooth or the car keeps the call")
+        XCTAssertNil(HermesNativeCalls.earlySpeakerMoveNote(nil, onEarpiece: true), "A call answered by hand stays on the earpiece")
+    }
+
     func testACallNamesItsChatByEveryIdItCarries() {
         XCTAssertEqual(AppState.callChatIDs(sessionId: "rt_1", durableSessionID: "stored_1", callSessionIDs: ["rt_1", "rt_0", ""]),
                        ["rt_1", "stored_1", "rt_0"], "The push's id, its durable one and the call's, once each")

@@ -180,6 +180,9 @@ extension AppState {
                 attachments: attachments.isEmpty ? nil : attachments
             ))
             act(on: chat) { setRunning(true) }
+            // A lifecycle edge after this (a turn that started meanwhile)
+            // wins over a lost turn's hold, as on screen.
+            let preSendRevision = chat.state.turnLifecycleEvidence.revision
             besideChatLive.moved(chat)
             let ids = chat.sessionIDs.union([target])
             let reportedOn = activeDashboardID
@@ -232,6 +235,30 @@ extension AppState {
                 }
                 // Steered, redirected or queued: a turn was running there
                 // already, so the message joined it and its card stands.
+                // Admitted: known as its own, so its bubble waits in the
+                // pane's dock while Hermes' queue lists it, as on screen.
+                if sender.speaksSessionAuthority, let admission = HermesClient.admittedAdmissionID(for: target) {
+                    var heldByLostTurn = false
+                    act(on: chat) {
+                        noteOwnSend(admissionID: admission, rowID: rowID)
+                        // A queue push that came before this reply listed it.
+                        if authorityQueue.sessionID != nil { adoptOwnQueuedSends(authorityQueue.rows) }
+                        // A turn a restart cut off holds the chat: the send
+                        // waits behind it in the dock, and no turn starts.
+                        if !authorityQueue.lost.isEmpty, !shownChat.startedAdmissionIDs.contains(admission) {
+                            if messages.contains(where: { $0.id == rowID }) {
+                                moveQueuedSendToDock(rowID: rowID, sessionID: target)
+                            }
+                            heldByLostTurn = true
+                            if shownChat.turnLifecycleEvidence.revision == preSendRevision { setRunning(false) }
+                        }
+                    }
+                    if heldByLostTurn {
+                        besideChatLive.moved(chat)
+                        return true
+                    }
+                    if outcome == .queued { await readKeptChatQueue(chat, client: sender, target: target) }
+                }
                 guard outcome == .accepted else { return true }
                 standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
                 startKeptChatLiveActivity(chat, target: target)
@@ -301,6 +328,12 @@ extension AppState {
             }
             let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued)
+            // Waiting behind the running turn: its bubble moves to the
+            // pane's dock once Hermes' queue lists it, as on screen.
+            if outcome == .queued, let admissionID = HermesClient.admittedAdmissionID(for: target) {
+                act(on: chat) { noteOwnSend(admissionID: admissionID, rowID: rowID) }
+                await readKeptChatQueue(chat, client: sender, target: target)
+            }
             if outcome == .accepted {
                 // The turn ended while it went: this one is new, and runs.
                 act(on: chat) { setRunning(true) }
@@ -444,6 +477,26 @@ extension AppState {
             } catch {
                 lifecycleLog.notice("kept chat stop failed: \(String(describing: type(of: error)), privacy: .public)")
                 return false
+            }
+        }
+    }
+
+    /// Where words of `chat`'s that may not go belong once it's known:
+    /// its box while it's kept, else its draft, settled now so a sign-out
+    /// meanwhile clears them with the drafts.
+    func keptChatWordsHome(_ chat: BackgroundChat, target: String) -> (String) -> Void {
+        let back = KeptChatWordsBack(
+            draftSessionID: chat.durableSessionID
+                ?? conversationIdentityIndex.durableID(forRuntime: target, profile: chat.profile)
+                ?? target,
+            draftsClearCount: composerDraftStore.clearCount(for: chat.dashboardID)
+        )
+        return { [weak self] words in
+            guard let self else { return }
+            if self.isKeptChat(chat) {
+                self.prefillKeptChatComposer(chat, words)
+            } else {
+                self.returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: back)
             }
         }
     }

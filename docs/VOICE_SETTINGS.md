@@ -165,7 +165,10 @@ iOS's own pickers (issue 2389):
   Calls play on what's connected, otherwise on the speaker; calls from
   Hermes start on the earpiece (on the speaker when they answer
   automatically, or with Calls from Hermes' "Start on the speaker" on),
-  and the call screen's Speaker button still moves them.
+  and the call screen's Speaker button still moves them. On the
+  phone's own speaker a call's speech is raised (Classic and the live
+  modes' default audio), since the call's voice-chat audio plays it far
+  quieter there than a phone call.
 - **When the microphone opens**: there is no level to set. Classic voice
   learns the room's noise and listens for speech above it; the live modes'
   providers detect speech themselves. Settings says so.

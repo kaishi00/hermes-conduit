@@ -5322,6 +5322,55 @@ final class OfflineChatCacheTests: XCTestCase {
     }
 
 
+    func testAKeptChatsQueueShowsInItsOwnDockAndItsTurnTakesItsMessageBack() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .running
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        // Its own message, sent from its box while its turn ran.
+        kept.state.messages.append(ChatMessage(id: "q1", role: .user, content: "Next", timestamp: "2"))
+        kept.state.ownSendRowIDs["adm-1"] = "q1"
+
+        // Its session.info lists its queue: the pane's dock shows it, and
+        // its own message moves there from its rows.
+        let pending: AnyCodable = .array([.object([
+            "admission_id": .string("adm-1"), "status": .string("queued"), "text": .string("Next"),
+        ])])
+        state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": pending])))
+        XCTAssertEqual(kept.state.authorityQueue.queued.map(\.admissionID), ["adm-1"])
+        XCTAssertEqual(kept.state.authorityQueue.sessionID, "a")
+        XCTAssertFalse(kept.state.messages.contains { $0.id == "q1" }, "its bubble waits in the pane's dock")
+        XCTAssertTrue(state.authorityQueue.isEmpty, "the chat on screen's dock shows none of it")
+
+        // Its turn starts: the message takes its place in its rows.
+        state.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-1")
+        XCTAssertEqual(kept.state.messages.last?.id, "q1")
+        XCTAssertTrue(kept.state.authorityQueue.isEmpty)
+        XCTAssertFalse(state.messages.contains { $0.id == "q1" }, "never the chat on screen's")
+
+        // A start that lands before its queue read: the message stays in
+        // its rows, and the read that lists it late doesn't dock it.
+        kept.state.messages.append(ChatMessage(id: "q2", role: .user, content: "Then", timestamp: "3"))
+        kept.state.ownSendRowIDs["adm-2"] = "q2"
+        state.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-2")
+        XCTAssertTrue(kept.state.startedAdmissionIDs.contains("adm-2"), "the start is that chat's")
+        XCTAssertFalse(state.shownChat.startedAdmissionIDs.contains("adm-2"))
+        let late: AnyCodable = .array([.object([
+            "admission_id": .string("adm-2"), "status": .string("queued"), "text": .string("Then"),
+        ])])
+        state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": late])))
+        XCTAssertTrue(kept.state.messages.contains { $0.id == "q2" }, "its bubble stays in its rows")
+        XCTAssertNil(kept.state.queuedSendRows["adm-2"])
+    }
+
     func testAKeptChatsTwoFileOnlyEchoesTakeTheirOwnRows() async throws {
         let (state, _, _) = makeAppState()
         // Connected, as a chat is kept beside only then (`followChatOnScreen`).

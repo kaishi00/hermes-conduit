@@ -270,6 +270,8 @@ final class VoiceAudioSessionCoordinator {
     /// call is gone: the conversation then uses the call's policy, whose
     /// speaker the call screen can turn off.
     private(set) var isInNativeCall = false
+    /// Counts calls from Hermes: a trace step taken once per call reads it.
+    private(set) var nativeCallNumber: UInt64 = 0
     /// CallKit activated the call's audio and hasn't taken it back. The
     /// session is then CallKit's to keep active: activating it again from
     /// here (every acquire and every route change's reassert did) flipped
@@ -439,6 +441,7 @@ final class VoiceAudioSessionCoordinator {
     /// conversation's acquire then applies it in full on the session
     /// CallKit activated.
     func configureForIncomingCall() {
+        if !isInNativeCall { nativeCallNumber &+= 1 }
         isInNativeCall = true
         isNativeCallAudioActive = false
         nativeCallSpeaker.isShown = hasEarpiece
@@ -474,6 +477,16 @@ final class VoiceAudioSessionCoordinator {
         if nativeCallSpeaker.isOn != isOn { nativeCallSpeaker.isOn = isOn }
     }
 
+    /// A conversation's speech plays out of the built-in loudspeaker now,
+    /// on the conversation's `.voiceChat` session: a call from Hermes on
+    /// the speaker, or a call in the app with nothing connected. That mode
+    /// plays the default audio engine's output well under a phone call's
+    /// level on the speaker, so the reply's player boosts it there (see
+    /// `AVSpeechPlaybackService.speakerBoostDecibels`).
+    var conversationPlaysOnBuiltInSpeaker: Bool {
+        appliedPolicy == .conversation && session.isOutputOnBuiltInSpeaker
+    }
+
     /// A call from Hermes playing on the earpiece: where a call Conduit
     /// answered by itself (issue 3421) would go unheard.
     var isNativeCallOnEarpiece: Bool {
@@ -485,8 +498,11 @@ final class VoiceAudioSessionCoordinator {
     /// same override CallKit's button makes; a category change in the
     /// call keeps it (see applyDominantPolicy), and the session stays
     /// CallKit's, never re-activated here.
-    func setNativeCallSpeaker(_ on: Bool) {
-        guard isInNativeCall else { return }
+    /// Whether the move was made.
+    @discardableResult
+    func setNativeCallSpeaker(_ on: Bool) -> Bool {
+        guard isInNativeCall else { return false }
+        var moved = true
         do {
             if on {
                 try session.overrideOutputToSpeaker()
@@ -494,10 +510,12 @@ final class VoiceAudioSessionCoordinator {
                 try session.clearOutputOverride()
             }
         } catch {
+            moved = false
             audioSessionLogger.error("call speaker \(on ? "on" : "off", privacy: .public) failed: \(LogRedaction.describing(error), privacy: .public)")
         }
         // The route change follows, and updates it again.
         nativeCallRouteChanged()
+        return moved
     }
 
     /// CallKit took the call's audio back (an interruption, the call

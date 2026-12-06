@@ -252,8 +252,8 @@ extension AppState {
             author: nil,
             displayKind: ChatMessage.steerDisplayKind
         ))
-        requestChatScrollToLatest()
-        cacheMessagePresentation()
+        scrollToLatestOnScreen()
+        cachePresentationOnScreen()
     }
 
     /// Another connection or a sign-out: no queue, and no held bubble,
@@ -290,8 +290,8 @@ extension AppState {
                     turnStart = messages.endIndex
                 }
                 messages.insert(row, at: turnStart)
-                requestChatScrollToLatest()
-                cacheMessagePresentation()
+                scrollToLatestOnScreen()
+                cachePresentationOnScreen()
             }
             return
         }
@@ -320,7 +320,31 @@ extension AppState {
             holdQueuedSendRow(messages.remove(at: index), admissionID: row.admissionID)
             moved = true
         }
-        if moved { cacheMessagePresentation() }
+        if moved { cachePresentationOnScreen() }
+    }
+
+    /// The chat on screen's presentation cache and scroll, never another
+    /// chat's: the queue helpers also run inside `act(on:)` for a chat
+    /// beside the open one, whose rows aren't the screen's.
+    private func cachePresentationOnScreen() {
+        if liveChatScope == nil { cacheMessagePresentation() }
+    }
+
+    private func scrollToLatestOnScreen() {
+        if liveChatScope == nil { requestChatScrollToLatest() }
+    }
+
+    /// `noteQueuedTurnStarted` for a kept chat, in it (act(on:)): its
+    /// waiting message joins its rows as its turn starts.
+    private func releaseKeptQueuedSendRow(admissionID: String) {
+        shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
+        shownChat.startedAdmissionIDs.insert(admissionID)
+        guard var started = takeQueuedSendRow(admissionID: admissionID) else { return }
+        authorityQueue.drop(admissionID)
+        settleReasoningSegmentIntoTranscript()
+        started.timestamp = Self.localTimestamp()
+        started.queuedTurnStarted = true
+        messages.append(started)
     }
 
     func takeQueuedSendRow(admissionID: String) -> ChatMessage? {
@@ -336,7 +360,7 @@ extension AppState {
               !shownChat.startedAdmissionIDs.contains(admissionID),
               let index = messages.firstIndex(where: { $0.id == rowID }) else { return }
         holdQueuedSendRow(messages.remove(at: index), admissionID: admissionID)
-        cacheMessagePresentation()
+        cachePresentationOnScreen()
     }
 
     /// A turn the authority started from the chat's queue (its
@@ -344,6 +368,22 @@ extension AppState {
     /// waited in the dock takes its place in the transcript, above the
     /// reply. Another client's queued message shows as other turns do.
     func noteQueuedTurnStarted(sessionID: String, admissionID: String) {
+        // A chat beside the open one whose message waited in its dock: it
+        // takes its place in that chat's rows.
+        // Its own ids, or one Hermes bound to it while it was away.
+        // Held in its dock, or a send of its own whose queue read hasn't
+        // come yet: the start is that chat's, so the read can't dock it later.
+        let holds: (BackgroundChat) -> Bool = {
+            $0.dashboardID == self.activeDashboardID
+                && ($0.state.queuedSendRows[admissionID] != nil || $0.state.ownSendRowIDs[admissionID] != nil)
+        }
+        if !eventBelongsToActiveSession(sessionID),
+           let kept = backgroundChats.first(where: { holds($0) && $0.answers(to: sessionID) })
+               ?? followedChatIndex(reboundTo: sessionID).map({ backgroundChats[$0] }).flatMap({ holds($0) ? $0 : nil }) {
+            act(on: kept) { releaseKeptQueuedSendRow(admissionID: admissionID) }
+            besideChatLive.moved(kept)
+            return
+        }
         shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
         // A read can report the start before its `message.start` comes.
         let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)

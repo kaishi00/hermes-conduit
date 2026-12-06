@@ -3,6 +3,7 @@
 //  Conduit
 //
 
+import AudioToolbox
 import AVFAudio
 import Foundation
 import os
@@ -100,6 +101,13 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
     var keepsRateAdjustable = false
     /// The time stretch of the current stream, when it has one.
     private var timePitch: AVAudioUnitTimePitch?
+    /// The current conversation stream's limiter, whose gain follows the
+    /// route (see `applySpeakerBoost`).
+    private var speakerLimiter: AVAudioUnitEffect?
+    /// The last speaker-boost step traced in this call: a step when it
+    /// changes, not one per reply, and a fresh start for each call.
+    private var tracedSpeakerBoost: (call: UInt64, note: String)?
+    private var routeObserver: NSObjectProtocol?
     /// Plays silently while set (a live call's speaker mute, #487), across
     /// engine rebuilds. Playback and its drains run as usual.
     var isMuted = false {
@@ -135,10 +143,21 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
             object: AVAudioSession.sharedInstance()
         )
         observeEngineConfiguration()
+        // The Speaker button, a headset or the car: the boost follows the
+        // route even when the engine keeps running through the change.
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            // On main: the block's assumeIsolated depends on it.
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applySpeakerBoost() }
+        }
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
         if let engineObserver { NotificationCenter.default.removeObserver(engineObserver) }
     }
 
@@ -180,20 +199,92 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
             reassert: { try coordinator.reassert() },
             start: {
                 engineHasGraph = true
+                // A conversation's stream always runs through the limiter,
+                // its gain set for the route now and again on every route
+                // change (applySpeakerBoost), whether or not the change
+                // stops the engine: the Speaker button turns it on and off.
+                let limiter = ownershipIntent == .conversationPlayback ? Self.makeLimiter() : nil
+                var last: AVAudioNode = player
                 if let rate {
                     let timePitch = AVAudioUnitTimePitch()
                     timePitch.rate = rate
                     engine.attach(timePitch)
-                    engine.connect(player, to: timePitch, format: format)
-                    engine.connect(timePitch, to: engine.mainMixerNode, format: format)
+                    engine.connect(last, to: timePitch, format: format)
+                    last = timePitch
                     self.timePitch = timePitch
-                } else {
-                    engine.connect(player, to: engine.mainMixerNode, format: format)
                 }
+                if let limiter {
+                    engine.attach(limiter)
+                    engine.connect(last, to: limiter, format: format)
+                    last = limiter
+                }
+                engine.connect(last, to: engine.mainMixerNode, format: format)
+                speakerLimiter = limiter
+                applySpeakerBoost()
                 engine.prepare()
                 try engine.start()
             }
         )
+    }
+
+    /// How much a conversation's speech is raised on the loudspeaker, or
+    /// nil for none. The conversation's `.voiceChat` session plays the
+    /// default engine's output far below a phone call on the speaker:
+    /// that mode expects voice processing to bring the far end up, and a
+    /// call from Hermes can't run it under CallKit (#1659), so a reply
+    /// was faint even at full volume (a tester on build 291). +8 dB through
+    /// a peak limiter brings speech close to a phone call's level without
+    /// clipping. Only there: the earpiece, headphones, Bluetooth and the
+    /// car play at their own level, and Read Aloud plays on `.playback`.
+    nonisolated static func speakerBoostDecibels(
+        intent: VoiceAudioIntent,
+        onBuiltInSpeaker: Bool
+    ) -> Float? {
+        intent == .conversationPlayback && onBuiltInSpeaker ? speakerBoostGain : nil
+    }
+
+    nonisolated static let speakerBoostGain: Float = 8
+
+    /// Apple's peak limiter: its pre-gain lifts the speech on the speaker,
+    /// and it keeps the peaks from clipping.
+    private static func makeLimiter() -> AVAudioUnitEffect {
+        AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+            componentType: kAudioUnitType_Effect,
+            componentSubType: kAudioUnitSubType_PeakLimiter,
+            componentManufacturer: kAudioUnitManufacturer_Apple,
+            componentFlags: 0,
+            componentFlagsMask: 0
+        ))
+    }
+
+    /// Sets the limiter's gain for where speech plays now: raised on the
+    /// built-in speaker, bypassed elsewhere. A gain that won't set is logged
+    /// and traced as unavailable, never as raised.
+    private func applySpeakerBoost() {
+        guard let limiter = speakerLimiter else { return }
+        let boost = Self.speakerBoostDecibels(
+            intent: ownershipIntent,
+            onBuiltInSpeaker: coordinator.conversationPlaysOnBuiltInSpeaker
+        )
+        // Off the speaker the limiter steps aside, so its ceiling never
+        // touches speech the boost doesn't raise.
+        limiter.bypass = boost == nil
+        let status = AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, boost ?? 0, 0)
+        if status != noErr {
+            voicePlaybackLogger.error("speaker boost gain failed: \(status, privacy: .public)")
+        }
+        guard coordinator.isInNativeCall else { return }
+        let note = Self.speakerBoostNote(decibels: boost, applied: status == noErr)
+        let step = (call: coordinator.nativeCallNumber, note: note)
+        guard tracedSpeakerBoost.map({ $0.call != step.call || $0.note != step.note }) ?? true else { return }
+        tracedSpeakerBoost = step
+        HermesCallTrace.shared.note(note)
+    }
+
+    /// The call trace's step for the limiter's gain.
+    nonisolated static func speakerBoostNote(decibels: Float?, applied: Bool) -> String {
+        guard applied else { return "Speech boost unavailable" }
+        return decibels.map { "Speech raised \(Int($0)) dB on the speaker" } ?? "Speech at its own level"
     }
 
     func enqueuePCM16(_ data: Data, sampleRate: Double) throws -> Int {
@@ -427,6 +518,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
         encodedPlayer = nil
         format = nil
         timePitch = nil
+        speakerLimiter = nil
         remainder.removeAll(keepingCapacity: true)
         pendingBuffers = 0
         queuedBuffers.removeAll()
