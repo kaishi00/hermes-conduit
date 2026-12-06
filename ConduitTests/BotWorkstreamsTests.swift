@@ -150,6 +150,8 @@ extension BotModeTests {
         XCTAssertEqual(BotPortraitName.wordPerLine("Archimedes"), "Archimedes")
         XCTAssertEqual(BotPortraitName.wordPerLine("Big  Al Bot"), "Big\nAl\nBot")
         XCTAssertEqual(BotPortraitName.wordPerLine("Research-assistant"), "Research-\nassistant")
+        // A no-break space keeps its words together, as the line breaker does.
+        XCTAssertEqual(BotPortraitName.wordPerLine("Al\u{00A0}Bot"), "Al\u{00A0}Bot")
         XCTAssertEqual(BotPortraitName.fonts(large: false).count, 4)
         XCTAssertEqual(BotPortraitName.fonts(large: true).count, 4)
         XCTAssertEqual(BotPortraitName.fonts(large: false).first, .subheadline.weight(.semibold))
