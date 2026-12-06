@@ -136,6 +136,20 @@ struct SessionPinSync: Equatable {
         return phoneOnly.contains(Self.phoneOnlyKey(host: host, profile: profile, pinID: pinID))
     }
 
+    /// Whether this row's `pinned` flag from Hermes can stand in for the
+    /// phone's pin list (issue 4081). Only a conversation this phone has
+    /// never written can be decided by a row's flag: once we have set a pin
+    /// ourselves, a row fetched before that write can outlive the pending
+    /// entry and repaint the old value, so reconciliation alone decides it.
+    /// A chat Hermes refused keeps only the phone's pin.
+    func canTrustHostPinnedFlag(for session: SessionSummary, profile: String, host: String?) -> Bool {
+        let pinID = Self.pinID(for: session)
+        guard supportsPins(profile: profile, host: host),
+              session.isPinned != nil,
+              !isPhoneOnly(pinID: pinID, profile: profile) else { return false }
+        return latestWrite[Self.key(profile, pinID)] == nil
+    }
+
     /// Hermes refused a pin write for this chat: keep its pin on the phone,
     /// as the person set it, and stop sending or adopting it. Only the
     /// latest write may decide; returns false when a newer one replaced it.

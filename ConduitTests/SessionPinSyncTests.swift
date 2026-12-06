@@ -29,6 +29,80 @@ extension ChatReadStateTests {
         return sync
     }
 
+    /// A host flag on a row the phone hasn't reconciled can show a pin, but
+    /// once we have written the pin ourselves only reconciliation decides it:
+    /// a row fetched before that write could outlive the pending entry and
+    /// repaint the old value. A chat Hermes refused keeps only the phone's
+    /// pin (issue 4081).
+    func testHostPinnedFlagIsTrustedOnlyWhenThePhoneNeverWroteIt() {
+        var sync = pinSync()
+        let row = pinRow("a", pinned: true)
+
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: nil))
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost))
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: pinRow("a", pinned: nil), profile: "default", host: Self.pinHost))
+
+        // A listing that carries the flag makes the profile one Hermes
+        // reports pins for; the row's own flag can now decide a pin.
+        _ = sync.reconcile(pins: [], listed: [pinRow("b", pinned: false)], profile: "default", now: Self.pinT0)
+        XCTAssertTrue(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost))
+
+        // A local unpin outranks the old flag, in flight and after the
+        // pending entry lapses: a retained row can't put the pin back.
+        sync.recordWrite(pinID: "a", profile: "default", pinned: false, at: Self.pinT0)
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost))
+
+        // A refusal leaves the pin on the phone alone.
+        let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        XCTAssertTrue(sync.keepOnPhone(pinID: "a", profile: "default", generation: generation))
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost))
+    }
+
+    /// A row carrying Hermes' flag shows as pinned for the profile in use
+    /// even when the read that listed it never reconciled the pin into the
+    /// phone's ledger (issue 4081).
+    @MainActor
+    func testAnUnreconciledHostPinShowsForTheProfileInUse() {
+        let suite = "SessionPinSyncTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: Self.pinHost))
+
+        // Hermes reports flags for this profile, but the catalog row below
+        // arrived on a read that skipped `applyHostPins`.
+        appState.sessionPinSync.setHost(Self.pinHost)
+        _ = appState.sessionPinSync.reconcile(
+            pins: [], listed: [pinRow("other", pinned: false)], profile: "default"
+        )
+        let row = pinRow("a", pinned: true)
+        XCTAssertFalse(appState.pinnedSessionIDs.contains("a"))
+        XCTAssertTrue(appState.isSessionPinned(row))
+    }
+
+    /// Unpinning a chat whose pin came only from Hermes' flag also loses its
+    /// saved place, so pinning it again puts it on top (issue 4081).
+    @MainActor
+    func testUnpinningAHostOnlyPinDropsItsSavedOrder() {
+        let suite = "SessionPinSyncTests.order.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: Self.pinHost))
+        appState.sessionPinSync.setHost(Self.pinHost)
+        _ = appState.sessionPinSync.reconcile(
+            pins: [], listed: [pinRow("other", pinned: false)], profile: "default"
+        )
+
+        let row = pinRow("a", pinned: true)
+        appState.setPinnedChatOrder(["a"], profile: "default")
+        XCTAssertTrue(appState.isSessionPinned(row))
+        XCTAssertTrue(appState.pinnedChatOrder.ids(profile: "default").contains("a"))
+
+        appState.toggleSessionPinned(row)
+        XCTAssertFalse(appState.pinnedChatOrder.ids(profile: "default").contains("a"))
+    }
+
     func testPinsHostWithoutTheFlagKeepsPhonePins() {
         var sync = pinSync()
         let outcome = sync.reconcile(pins: ["a"], listed: [pinRow("a", pinned: nil), pinRow("b", pinned: nil)], profile: "default")
