@@ -374,6 +374,46 @@ final class SessionCatalogCacheTests: XCTestCase {
         XCTAssertEqual(SessionCatalogCache.pageBudget(fullHistoryDue: false, deferringOlderPages: false), 1)
     }
 
+    /// A host that was once read whole keeps that old marker after it grows
+    /// past the page budget: the budget walk's clock is the later one, so
+    /// the deep read isn't due again on every change (issue 4081).
+    func testABudgetWalkAfterAWholeReadStartsTheWaitAgain() {
+        var cache = SessionCatalogCache()
+        let wholeReadAt = Date(timeIntervalSince1970: 100)
+        let walkedAt = wholeReadAt.addingTimeInterval(60)
+        XCTAssertTrue(
+            cache.commit(
+                liveSessions: [session(id: "stored", title: "Stored")],
+                liveKey: "default:exclude",
+                cronSessions: [],
+                cronKey: "default:cron",
+                historyMarkers: ["default:exclude": wholeReadAt],
+                at: cache.mutationGeneration
+            )
+        )
+        XCTAssertTrue(
+            cache.commit(
+                liveSessions: [session(id: "newest", title: "Newest")],
+                liveKey: "default:exclude",
+                cronSessions: [],
+                cronKey: "default:cron",
+                historyMarkers: [:],
+                budgetWalks: ["default:exclude": walkedAt],
+                at: cache.mutationGeneration
+            )
+        )
+        XCTAssertFalse(
+            cache.shouldLoadFullHistory(forKey: "default:exclude", forceRefresh: false, now: walkedAt.addingTimeInterval(5 * 60))
+        )
+        XCTAssertTrue(
+            cache.shouldLoadFullHistory(
+                forKey: "default:exclude",
+                forceRefresh: false,
+                now: walkedAt.addingTimeInterval(SessionCatalogCache.fullHistoryRefreshInterval + 1)
+            )
+        )
+    }
+
     /// A whole read settles what a walk to the budget left open, as does
     /// removing the key's cached rows (issue 4081).
     func testAWholeReadClearsTheBudgetWalk() {

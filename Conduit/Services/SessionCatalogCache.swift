@@ -114,13 +114,18 @@ struct SessionCatalogCache {
         now: Date = Date()
     ) -> Bool {
         guard !forceRefresh else { return true }
-        if loadedFullHistoryKeys.contains(key), let loadedAt = fullHistoryLoadedAt[key] {
-            return now.timeIntervalSince(loadedAt) >= maxAge
+        var loadedAt: Date?
+        if loadedFullHistoryKeys.contains(key) {
+            loadedAt = fullHistoryLoadedAt[key]
         }
+        // A host that used to fit in the budget keeps its old whole-read
+        // marker after it grows past it. The later of the two clocks is the
+        // one that says when this key was last read as far as it goes.
         if let walkedAt = walkedToBudgetAt[key] {
-            return now.timeIntervalSince(walkedAt) >= maxAge
+            loadedAt = loadedAt.map { max($0, walkedAt) } ?? walkedAt
         }
-        return true
+        guard let loadedAt else { return true }
+        return now.timeIntervalSince(loadedAt) >= maxAge
     }
 
     static let maximumHistoryPages = 25
