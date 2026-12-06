@@ -126,9 +126,10 @@ struct CronJobEditorSheet: View {
         .interactiveDismissDisabled(isSaving || (seeded && (draft != original || botChoiceChanged)))
         .task { await seed() }
         .onAppear { if providers.isEmpty { providers = appState.keptModelProviders() } }
-        .task(id: appState.activeProfile) {
+        // Read again when the run mode turns on the Model row, as a script-only job's edit can.
+        .task(id: "\(appState.activeProfile ?? "")|\(draft.runsAgent)") {
             // A job that runs no agent shows no Model row to read for.
-            guard editedJob?.noAgent != true else { return }
+            guard draft.runsAgent else { return }
             await loadModels()
             // Hermes fetches a stale provider list in the background
             // meanwhile (issue 1807).
@@ -237,7 +238,7 @@ struct CronJobEditorSheet: View {
                     }
                     Text(AppLocalization.string("Each run sees what the last one reported, so it can avoid repeats.", table: .tasks))
                         .settingsCaption()
-                } else if !supportsAdvancedRun {
+                } else if !supportsAdvancedRun, draft.runsAgent {
                     Text(AppLocalization.string("Change monitors and using the previous run's output need Hermes 0.21.6 or later.", table: .tasks))
                         .settingsCaption()
                 }
@@ -299,6 +300,9 @@ struct CronJobEditorSheet: View {
             parts.append(AppLocalization.string("Script", table: .tasks))
         }
         if !draft.skills.isEmpty { parts.append(AppLocalization.string("Skills")) }
+        // What can hold the job back or carry into it is named, even folded.
+        if draft.runsAgent, draft.monitorMode != .none { parts.append(AppLocalization.string("Monitor", table: .tasks)) }
+        if draft.continuity { parts.append(AppLocalization.string("Continuity", table: .tasks)) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -618,7 +622,8 @@ private struct CronSkillsPicker: View {
                         .autocorrectionDisabled()
                 }
                 if shown.isEmpty {
-                    Text(AppLocalization.string("No skills match."))
+                    // Nothing to filter from isn't a search that found none.
+                    Text(AppLocalization.string(choices.isEmpty ? "No skills installed." : "No skills match.", table: choices.isEmpty ? .bots : nil))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(shown, id: \.self) { name in

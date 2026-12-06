@@ -255,9 +255,6 @@ struct CronJobDraft: Equatable {
     private var trimmedMonitorScript: String { Self.trimmed(monitorScript) }
     private var trimmedMonitorURL: String { Self.trimmed(monitorURL) }
 
-    /// A job that runs a script or no agent can do without a prompt.
-    var promptOptional: Bool { !runsAgent || !trimmedScript.isEmpty || !skills.isEmpty }
-
     var canSave: Bool {
         guard schedule.scheduleString != nil else { return false }
         if !runsAgent { return !trimmedScript.isEmpty }

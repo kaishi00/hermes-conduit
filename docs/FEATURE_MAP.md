@@ -4463,7 +4463,7 @@ README.md's Scheduled jobs line)
 **Desktop app:** has it (desktop#108): New job and Edit job have Model and Reasoning rows, Profile default first, from the job's profile's catalog; a new job's reasoning follows as an edit, Profile default clears the model, provider and endpoint, and a job that runs no agent has none; a pinned job's row and every job's details say what it runs on (`desktop/src/renderer/src/components/ScheduledJobs.tsx`, `desktop/src/renderer/src/state/cron.ts`).
 
 **Code**
-- App: `Conduit/Models/Models.swift` (CronJob's model, provider, baseURL, reasoningEffort), `Conduit/Models/CronJobDraft.swift` (CronJobDraft's modelTag, reasoning, runsAgent, createReasoningUpdate and modelFields; CronJob's modelTag, pinnedReasoningEffort, pinsModel, modelSummary), `Conduit/Views/V2/CronJobEditorSheet.swift` (modelSection, loadModels, the create's reasoning edit), `Conduit/Views/V2/V2TasksView.swift` (V2ScheduledList's row), `Conduit/Views/SidebarView.swift` (CronJobRow's model, CronJobDetailSheet's Model row)
+- App: `Conduit/Models/Models.swift` (CronJob's model, provider, baseURL, reasoningEffort), `Conduit/Models/CronJobDraft.swift` (CronJobDraft's modelTag, reasoning, runsAgent, createFollowUpUpdates and modelFields; CronJob's modelTag, pinnedReasoningEffort, pinsModel, modelSummary), `Conduit/Views/V2/CronJobEditorSheet.swift` (modelSection, loadModels, the create's follow-up edit), `Conduit/Views/V2/V2TasksView.swift` (V2ScheduledList's row), `Conduit/Views/SidebarView.swift` (CronJobRow's model, CronJobDetailSheet's Model row)
 - Tests: `ConduitTests/CronJobDraftTests.swift` (testAJobsModelAndReasoningAreReadAndOnlyChangesSent, testANewJobsModelGoesInTheBodyAndItsReasoningFollows, testAJobSaysWhichModelItRunsOn)
 
 **Rulings**
@@ -4475,7 +4475,7 @@ README.md's Scheduled jobs line)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-08, #2047 (added)
+**Checked:** 2026-12-06, #4108 (the create's reasoning edit shares one follow-up with the monitor, see A scheduled job's script and run conditions); 2026-11-08, #2047 (added)
 
 ## A scheduled job's script and run conditions
 
