@@ -23,6 +23,19 @@ enum OggOpusCAFRemuxer {
     private static let maxPacketBytes = 8 * 1024 * 1024
     private static let maxOpusPacketSamples = 5760 // 120 ms at 48 kHz (RFC 6716 §3.2.5)
 
+    struct RemuxResult: Sendable, Equatable {
+        let cafData: Data
+        /// Signed Q7.8 dB output gain from `OpusHead` bytes 16–17 (RFC 7845 §5.1).
+        let outputGain: Int16
+    }
+
+    enum RemuxAttempt: Sendable, Equatable {
+        case unattempted
+        case notOgg
+        case failed
+        case succeeded(RemuxResult)
+    }
+
     /// True when `data` begins with an Ogg page capture pattern (`OggS`).
     nonisolated static func isOgg(_ data: Data) -> Bool {
         guard data.count >= 4 else { return false }
@@ -30,24 +43,63 @@ enum OggOpusCAFRemuxer {
     }
 
     /// Repackages a single-stream mono or stereo Ogg Opus bitstream into a CAF
+    /// container carrying the original Opus packets, returning a `RemuxAttempt`
+    /// that distinguishes non-Ogg bytes, failed Ogg remuxing, and success.
+    nonisolated static func remux(_ data: Data) -> RemuxAttempt {
+        guard isOgg(data) else { return .notOgg }
+        guard let result = remuxToResult(data) else { return .failed }
+        return .succeeded(result)
+    }
+
+    /// Repackages a single-stream mono or stereo Ogg Opus bitstream into a CAF
     /// container carrying the original Opus packets. Returns `nil` for non-Opus
     /// Ogg codecs (Vorbis, FLAC, etc.), multistream layouts, or malformed data.
     nonisolated static func remuxToCAF(_ data: Data) -> Data? {
+        remuxToResult(data)?.cafData
+    }
+
+    private nonisolated static func remuxToResult(_ data: Data) -> RemuxResult? {
         guard isOgg(data) else { return nil }
-        guard let parsed = parseOggOpus(data) else { return nil }
-        return buildCAF(parsed)
+        guard let parsed = parseOggOpus(data),
+              let cafData = buildCAF(parsed) else {
+            return nil
+        }
+        return RemuxResult(cafData: cafData, outputGain: parsed.outputGain)
     }
 
     /// Prepares an `AVAudioPlayer` from `data` that passes both `duration > 0`
-    /// and `prepareToPlay()`. `remuxedCAF` may be precomputed off the main
-    /// actor via `remuxToCAF(_:)`; when nil and `data` is Ogg, remuxing runs
-    /// synchronously here.
-    static func makePlayer(data: Data, fileTypeHint: String?, remuxedCAF: Data? = nil) -> AVAudioPlayer? {
+    /// and `prepareToPlay()`. `remux` may carry an off-actor `remux(_:)` result
+    /// so a failed Ogg remux is not repeated synchronously on `@MainActor`.
+    static func makePlayer(
+        data: Data,
+        fileTypeHint: String?,
+        remux: RemuxAttempt = .unattempted
+    ) -> AVAudioPlayer? {
+        makePlayer(data: data, fileTypeHint: fileTypeHint, remux: remux, remuxOgg: { remuxToResult($0) })
+    }
+
+    static func makePlayer(
+        data: Data,
+        fileTypeHint: String?,
+        remux: RemuxAttempt,
+        remuxOgg: (Data) -> RemuxResult?
+    ) -> AVAudioPlayer? {
         // Ogg Opus is remuxed to CAF first: on iOS 26.5 `AVAudioPlayer(data:)`
         // initializes from Ogg Opus with `duration > 0` yet fails `prepareToPlay()`
         // and `play()`, while iOS 17–18.3 has no Ogg demuxer at all.
-        if let caf = remuxedCAF ?? (isOgg(data) ? remuxToCAF(data) : nil),
-           let player = preparedPlayer(data: caf, fileTypeHint: AVFileType.caf.rawValue) {
+        let resolved: RemuxResult?
+        switch remux {
+        case .unattempted:
+            resolved = isOgg(data) ? remuxOgg(data) : nil
+        case .notOgg, .failed:
+            resolved = nil
+        case .succeeded(let result):
+            resolved = result
+        }
+
+        if let resolved,
+           let player = preparedPlayer(data: resolved.cafData, fileTypeHint: AVFileType.caf.rawValue) {
+            applyOutputGain(resolved.outputGain, to: player)
             return player
         }
         if let player = preparedPlayer(data: data, fileTypeHint: fileTypeHint) {
@@ -60,6 +112,12 @@ enum OggOpusCAFRemuxer {
             return player
         }
         return nil
+    }
+
+    private static func applyOutputGain(_ outputGain: Int16, to player: AVAudioPlayer) {
+        guard outputGain != 0 else { return }
+        let linearGain = pow(10.0, Double(outputGain) / (20.0 * 256.0))
+        player.volume = Float(min(max(linearGain, 0.0), 1.0))
     }
 
     private static func preparedPlayer(data: Data, fileTypeHint: String?) -> AVAudioPlayer? {
@@ -76,9 +134,11 @@ enum OggOpusCAFRemuxer {
     private struct ParsedOpus {
         let channels: UInt32
         let preSkip: UInt16
+        let outputGain: Int16
         let packets: [Data]
         let packetSamples: [Int]
         let totalSamples: Int64
+        let initialGranuleOffset: Int64
         let lastGranulePosition: Int64?
     }
 
@@ -90,12 +150,15 @@ enum OggOpusCAFRemuxer {
         var targetSerial: UInt32?
         var channels: UInt32 = 0
         var preSkip: UInt16 = 0
+        var outputGain: Int16 = 0
         var seenHead = false
         var seenTags = false
 
         var packets: [Data] = []
         var packetSamples: [Int] = []
         var totalSamples: Int64 = 0
+        var initialGranuleOffset: Int64 = 0
+        var seenNonEOSAudioGranule = false
         var lastGranulePosition: Int64?
 
         var pending = Data()
@@ -163,6 +226,7 @@ enum OggOpusCAFRemuxer {
                         targetSerial = serial
                         channels = head.channels
                         preSkip = head.preSkip
+                        outputGain = head.outputGain
                         seenHead = true
                     } else if !seenTags {
                         guard packet.count >= 8, packet.prefix(8).elementsEqual(opusTagsMagic) else {
@@ -171,15 +235,23 @@ enum OggOpusCAFRemuxer {
                         seenTags = true
                     } else if !packet.isEmpty {
                         guard let samples = samplesInOpusPacket(packet) else { return nil }
+                        let (nextTotal, overflow) = totalSamples.addingReportingOverflow(Int64(samples))
+                        guard !overflow else { return nil }
                         packets.append(packet)
                         packetSamples.append(samples)
-                        totalSamples += Int64(samples)
+                        totalSamples = nextTotal
                         completedAudioOnPage = true
                     }
                 }
             }
 
             if completedAudioOnPage, granule >= 0 {
+                if !seenNonEOSAudioGranule, !isEOS {
+                    seenNonEOSAudioGranule = true
+                    if granule >= totalSamples {
+                        initialGranuleOffset = granule - totalSamples
+                    }
+                }
                 lastGranulePosition = granule
             }
 
@@ -189,18 +261,20 @@ enum OggOpusCAFRemuxer {
             }
         }
 
-        guard seenHead, seenTags, !packets.isEmpty else { return nil }
+        guard seenHead, seenTags, !packets.isEmpty, !hasPending else { return nil }
         return ParsedOpus(
             channels: channels,
             preSkip: preSkip,
+            outputGain: outputGain,
             packets: packets,
             packetSamples: packetSamples,
             totalSamples: totalSamples,
+            initialGranuleOffset: initialGranuleOffset,
             lastGranulePosition: lastGranulePosition
         )
     }
 
-    private nonisolated static func parseOpusHead(_ packet: Data) -> (channels: UInt32, preSkip: UInt16)? {
+    private nonisolated static func parseOpusHead(_ packet: Data) -> (channels: UInt32, preSkip: UInt16, outputGain: Int16)? {
         guard packet.count >= 19,
               packet.prefix(8).elementsEqual(opusHeadMagic) else {
             return nil
@@ -214,7 +288,9 @@ enum OggOpusCAFRemuxer {
         // CoreAudio's single-stream Opus layout supports mono and stereo (family 0).
         guard (channelCount == 1 || channelCount == 2), mappingFamily == 0 else { return nil }
         let preSkip = UInt16(packet[base + 10]) | (UInt16(packet[base + 11]) << 8)
-        return (UInt32(channelCount), preSkip)
+        let rawOutputGain = UInt16(packet[base + 16]) | (UInt16(packet[base + 17]) << 8)
+        let outputGain = Int16(bitPattern: rawOutputGain)
+        return (UInt32(channelCount), preSkip, outputGain)
     }
 
     /// Exact number of 48 kHz samples decoded from one RFC 6716 Opus packet.
@@ -265,11 +341,17 @@ enum OggOpusCAFRemuxer {
 
         let validFrames: Int64
         let remainder: Int64
-        if let granule = opus.lastGranulePosition,
-           granule > priming,
-           granule <= totalSamples {
-            validFrames = granule - priming
-            remainder = totalSamples - granule
+        if let lastGranule = opus.lastGranulePosition,
+           lastGranule >= opus.initialGranuleOffset {
+            let normalizedGranule = lastGranule - opus.initialGranuleOffset
+            if normalizedGranule > priming,
+               normalizedGranule <= totalSamples {
+                validFrames = normalizedGranule - priming
+                remainder = totalSamples - normalizedGranule
+            } else {
+                validFrames = totalSamples - priming
+                remainder = 0
+            }
         } else {
             validFrames = totalSamples - priming
             remainder = 0

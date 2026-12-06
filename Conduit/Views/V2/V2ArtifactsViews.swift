@@ -809,8 +809,11 @@ private struct ArtifactsList: View {
     @ViewBuilder
     private func row(_ item: ArtifactItem) -> some View {
         if item.kind == .audio, let path = item.openPath {
+            let owner = keyOwner
             ArtifactAudioRow(
                 item: item,
+                dashboard: item.dashboardID ?? owner.dashboard,
+                profile: item.otherProfile ?? owner.profile,
                 isSaved: savedIDs.contains(item.id),
                 detail: detail(item),
                 opening: openingID == item.id,
@@ -1185,9 +1188,9 @@ private struct ArtifactsList: View {
                 defer { MediaPreviewPresenter.removeDirectory(download.directory) }
                 return try? Data(contentsOf: download.file)
             }.value
-            return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
+            return HeldListOpen.audioResultToReturn(data, stillOwned: !Task.isCancelled && stillOwns(key))
         case .tooLarge:
-            return .tooLarge
+            return (!Task.isCancelled && stillOwns(key)) ? .tooLarge : .unavailable
         case .unavailable:
             break
         }
@@ -1197,7 +1200,7 @@ private struct ArtifactsList: View {
         let data = await Task.detached(priority: .userInitiated) {
             DataURLLimits.decodeBase64DataURL(dataURL)
         }.value
-        return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
+        return HeldListOpen.audioResultToReturn(data, stillOwned: !Task.isCancelled && stillOwns(key))
     }
 
     /// A picture opens among the list's pictures, in the order they show,
@@ -1562,6 +1565,13 @@ struct ArtifactsListKey: Equatable {
     static func thumbnailCacheKey(dashboard: UUID?, profile: String, path: String) -> NSString {
         NSString(string: "\(dashboard?.uuidString ?? "")\u{0}\(profile)\u{0}\(path)")
     }
+
+    /// Audio rows scope `ChatAudioClipPlayer` clip IDs and problem state by
+    /// dashboard and profile so identically pathed files on different servers
+    /// or profiles do not bleed state across switches.
+    static func audioClipID(dashboard: UUID?, profile: String, itemID: String) -> String {
+        "artifact:\(dashboard?.uuidString ?? "")\u{0}\(profile)\u{0}\(itemID)"
+    }
 }
 
 /// A file read for an open on a list that is held while hidden (audit
@@ -1579,6 +1589,13 @@ enum HeldListOpen {
             return nil
         }
         return download
+    }
+
+    /// Inline audio bytes read or decoded off the main actor: discarded as
+    /// unavailable if the list moved to another server or profile while in flight.
+    static func audioResultToReturn(_ data: Data?, stillOwned: Bool) -> ChatAudioClipPlayer.LoadResult {
+        guard stillOwned, let data else { return .unavailable }
+        return .loaded(data)
     }
 }
 
@@ -1602,6 +1619,8 @@ private struct ArtifactAudioRow: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @ObservedObject private var player = ChatAudioClipPlayer.shared
     let item: ArtifactItem
+    let dashboard: UUID?
+    let profile: String
     let isSaved: Bool
     let detail: String
     let opening: Bool
@@ -1610,7 +1629,9 @@ private struct ArtifactAudioRow: View {
     @ScaledMetric(relativeTo: .body) private var playSize: CGFloat = 40
     @ScaledMetric(relativeTo: .footnote) private var expandSize: CGFloat = 32
 
-    private var clipID: String { "artifact:\(item.id)" }
+    private var clipID: String {
+        ArtifactsListKey.audioClipID(dashboard: dashboard, profile: profile, itemID: item.id)
+    }
     private var clip: ChatAudioClipPlayer.Clip? {
         player.clip?.id == clipID ? player.clip : nil
     }
@@ -1643,7 +1664,7 @@ private struct ArtifactAudioRow: View {
                     AudioClipScrubber(
                         progress: player.progress,
                         duration: clip.duration,
-                        tint: .blue,
+                        tint: .conduitAccent,
                         secondary: .secondary,
                         seek: { player.seek(id: clipID, to: $0) }
                     )
@@ -1673,13 +1694,13 @@ private struct ArtifactAudioRow: View {
             player.toggle(id: clipID, filename: item.name, loadResult: load)
         } label: {
             ZStack {
-                Circle().fill(Color.blue.opacity(0.16))
+                Circle().fill(Color.conduitAccent.opacity(0.16))
                 if clip?.phase == .loading {
-                    ProgressView().tint(.blue)
+                    ProgressView().tint(.conduitAccent)
                 } else {
                     Image(systemName: clip?.phase == .playing ? "pause.fill" : "play.fill")
                         .scaledFont(.body.weight(.semibold))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color.conduitAccent)
                 }
             }
             .frame(width: playSize, height: playSize)

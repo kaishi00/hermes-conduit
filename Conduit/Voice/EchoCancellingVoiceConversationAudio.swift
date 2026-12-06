@@ -223,7 +223,7 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
     /// The gateway sends a fallback clip only for a reply that streamed no
     /// PCM, and the clip is the whole reply: like the default playback, it
     /// replaces anything still queued.
-    func playEncodedAudioData(_ data: Data) throws {
+    func playEncodedAudioData(_ data: Data) async throws {
         audio.interrupt()
         try audio.play(try Self.decode(data))
     }
@@ -464,7 +464,7 @@ final class VoiceConversationAudioSelector {
         func enqueuePCM16(_ data: Data, sampleRate: Double) throws -> Int {
             try selector.currentPlayback.enqueuePCM16(data, sampleRate: sampleRate)
         }
-        func playEncodedAudioData(_ data: Data) throws { try selector.currentPlayback.playEncodedAudioData(data) }
+        func playEncodedAudioData(_ data: Data) async throws { try await selector.currentPlayback.playEncodedAudioData(data) }
         func finish() throws { try selector.currentPlayback.finish() }
         func drain() async { await selector.currentPlayback.drain() }
         func stop() { selector.stopPlayback() }

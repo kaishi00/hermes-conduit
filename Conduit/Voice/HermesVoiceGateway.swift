@@ -110,7 +110,7 @@ final class HermesVoiceGateway: VoiceGatewayService {
     func openSpeechStream(
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream {
         if speechOutput() == .speechServer {
             guard let makeOnDeviceSpeech, fallsBackToOnDeviceSpeech else {
@@ -161,7 +161,7 @@ final class HermesVoiceGateway: VoiceGatewayService {
     private func openHermesSpeechStream(
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream {
         // The reading that asked, before any await lets a newer one begin.
         let traceRun = LiveCallTrace.readAloud.run
@@ -293,7 +293,7 @@ final class HermesSpeechStream: VoiceSpeechStream {
     private let fallback: @MainActor (String) async throws -> Data
     private let onStart: @MainActor (Double) throws -> Void
     private let onPCM16: @MainActor (Data, Double) throws -> Void
-    private let onEncodedAudio: @MainActor (Data) throws -> Void
+    private let onEncodedAudio: @MainActor (Data) async throws -> Void
     private var receiveTask: Task<Void, Never>?
     private var completed: CheckedContinuation<Bool, Error>?
     private var allText = ""
@@ -337,7 +337,7 @@ final class HermesSpeechStream: VoiceSpeechStream {
         fallback: @escaping @MainActor (String) async throws -> Data,
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) {
         self.task = task
         self.traceRun = traceRun ?? LiveCallTrace.readAloud.run
@@ -589,7 +589,8 @@ final class HermesSpeechStream: VoiceSpeechStream {
         LiveCallTrace.readAloud.note("Hermes speech stream sent no audio: asking for the reply as one clip", run: traceRun)
         let data = try await fallback(allText)
         guard !cancelledByClient, !terminal else { throw CancellationError() }
-        try onEncodedAudio(data)
+        try await onEncodedAudio(data)
+        guard !cancelledByClient, !terminal else { throw CancellationError() }
         complete(.success(false))
         return false
     }

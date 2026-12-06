@@ -148,7 +148,7 @@ private final class LiveTranscriptionGatewayStub: VoiceGatewayService, VoiceLive
     func openSpeechStream(
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream {
         try await base.openSpeechStream(onStart: onStart, onPCM16: onPCM16, onEncodedAudio: onEncodedAudio)
     }
