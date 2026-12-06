@@ -122,8 +122,21 @@ extension CronScheduleTextTests {
     }
 
     func testAScriptJobCanSaveWithoutAPrompt() {
-        let job = CronJob(enabled: true, id: "s", noAgent: true, schedule: CronSchedule(kind: "interval", minutes: 30))
+        let job = CronJob(
+            enabled: true,
+            id: "s",
+            noAgent: true,
+            schedule: CronSchedule(kind: "interval", minutes: 30),
+            script: "watchdog.sh"
+        )
         XCTAssertTrue(CronJobDraft(job: job).canSave)
+        let skillsOnly = CronJob(
+            enabled: true,
+            id: "k",
+            schedule: CronSchedule(kind: "interval", minutes: 30),
+            skills: ["mail"]
+        )
+        XCTAssertTrue(CronJobDraft(job: skillsOnly).canSave, "a skill can stand in for the prompt")
         XCTAssertFalse(CronJobDraft(job: CronJob(enabled: true, id: "p", schedule: CronSchedule(kind: "interval", minutes: 30))).canSave)
     }
 
