@@ -5413,6 +5413,13 @@ final class OfflineChatCacheTests: XCTestCase {
         _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: 9, text: prompt)
         XCTAssertEqual(kept.state.messages.count, rows, "no second row for its echo")
         XCTAssertEqual(kept.state.messages.last?.rowId, 9)
+        // A tagged message from another device, told twice with no row id:
+        // one row, its note matched on both sides.
+        kept.state.messages.append(ChatMessage(id: "r1", role: .assistant, content: "Sure", timestamp: "3"))
+        let elsewhere = prompt.replacingOccurrences(of: "Ask", with: "Then ask")
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: nil, text: elsewhere)
+        _ = state.noteUserMessageInBesideChat(sessionId: "a", rowId: nil, text: elsewhere)
+        XCTAssertEqual(kept.state.messages.filter { $0.role == .user && $0.content.hasPrefix("Then ask") }.count, 1)
 
         // A retried dictation's words come back to the pane's own field,
         // and the recording goes once they're in.
@@ -5420,6 +5427,7 @@ final class OfflineChatCacheTests: XCTestCase {
         composer.restoreRetriedDictation("Spoken", clipID: clip, dashboardID: kept.dashboardID, key: composer.durableComposerDraftKeyOnScreen)
         XCTAssertEqual(kept.state.composerRestoreRequests.map(\.dictationClipID), [clip])
         XCTAssertTrue(composer.dictationClipsOnTheirWay.contains(clip))
+        XCTAssertTrue(state.dictationClipsOnTheirWay.contains(clip), "the chat on screen's composer doesn't offer it again")
         XCTAssertTrue(state.composerRestoreRequests.isEmpty, "never the chat on screen's")
         composer.consumeComposerRestoreRequest(try XCTUnwrap(kept.state.composerRestoreRequests.first?.id))
         XCTAssertTrue(kept.state.composerRestoreRequests.isEmpty)

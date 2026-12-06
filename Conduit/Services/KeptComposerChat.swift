@@ -216,8 +216,8 @@ final class KeptComposerChat: ComposerChat {
     }
 
     var dictationClipsOnTheirWay: Set<UUID> {
-        Set(state.composerRestoreRequests.compactMap(\.dictationClipID))
-            .union(appState?.dictationClipsOnTheirWay ?? [])
+        // Every composer's, its own included (AppState's reads each kept chat's).
+        appState?.dictationClipsOnTheirWay ?? Set(state.composerRestoreRequests.compactMap(\.dictationClipID))
     }
 
     /// Into its own field while the pane stands; else to the chat's draft,
