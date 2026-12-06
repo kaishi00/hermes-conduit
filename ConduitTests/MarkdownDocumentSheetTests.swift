@@ -56,6 +56,24 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         XCTAssertFalse(WorkspaceDocumentPolicy.isConfiguration("/project/notes.md"))
     }
 
+    func testRoomUploadsAndEnvironmentFilesAreIneligibleForWorkspaceEditing() {
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/home/bot/.hermes/conduit/room-files/upload/notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/conduit-room-attachments/room/file/notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/project/.env"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.canEditOriginal(at: "/project/notes.md"))
+    }
+
+    func testConfigDraftKeepsItsOldVersionWhenAHostAcknowledgesWithoutADate() {
+        let readAt = Date(timeIntervalSince1970: 123)
+        let savedAt = Date(timeIntervalSince1970: 456)
+        XCTAssertEqual(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/settings.toml",
+                                                               readAt: readAt, savedAt: nil), readAt)
+        XCTAssertNil(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/notes.md",
+                                                              readAt: readAt, savedAt: nil))
+        XCTAssertEqual(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/settings.toml",
+                                                               readAt: readAt, savedAt: savedAt), savedAt)
+    }
+
     func testPreviewCanEditOnlyTheListedOriginalWithAVersion() {
         let path = "/project/settings.toml"
         let modified = Date(timeIntervalSince1970: 123)

@@ -147,7 +147,7 @@ final class GatewayMediaDataURLResolver {
     /// that yields while its body is encoded.
     func documentEditor(for path: String) -> WorkspaceDocumentEditing? {
         guard source == .hermes, AppState.isAbsoluteWorkspacePath(path),
-              !WorkspaceDocumentPolicy.isEnvironmentFile(path),
+              WorkspaceDocumentPolicy.canEditOriginal(at: path),
               let root = AppState.parentWorkspacePath(path),
               let appState = currentAppState, let bridge = bridge(in: appState), bridge.dashboardID == dashboardID,
               let encoded = DashboardPath.encodedQueryComponent(path) else { return nil }

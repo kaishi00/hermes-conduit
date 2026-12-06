@@ -1316,7 +1316,7 @@ struct WorkspaceFileSheet: View {
     }
 
     private var canEdit: Bool {
-        guard !isEnvironmentFile, explorer.canChange, explorer.contains(shown.path),
+        guard WorkspaceDocumentPolicy.canEditOriginal(at: shown.path), explorer.canChange, explorer.contains(shown.path),
               let preview = explorer.preview, !preview.binary, !preview.truncated else { return false }
         return !isConfiguration || (shown.modified ?? explorer.listed(shown.path)?.modified) != nil
     }
@@ -1758,10 +1758,8 @@ struct WorkspaceFileSheet: View {
         explorer.saved(saved ?? file, text: text)
         changedOnHost.remove(file.path)
         if let typed = drafts[file.path]?.text, typed != text {
-            // A host can acknowledge the save without returning a date.
-            // Keep the old check for config files so the next save can offer
-            // conflict recovery without guessing a newer version.
-            let readAt = saved?.modified ?? (WorkspaceDocumentPolicy.isConfiguration(file.path) ? edited.readAt : nil)
+            let readAt = WorkspaceDocumentPolicy.versionAfterSave(path: file.path, readAt: edited.readAt,
+                                                                 savedAt: saved?.modified)
             drafts[file.path] = Draft(text: typed, original: text, readAt: readAt)
         } else {
             drafts[file.path] = nil

@@ -1,6 +1,10 @@
 import Foundation
 
 enum WorkspaceDocumentPolicy {
+    static func canEditOriginal(at path: String) -> Bool {
+        !isEnvironmentFile(path) && !GroupRoomFilesClient.isStoredFile(at: path)
+    }
+
     static func isEnvironmentFile(_ path: String) -> Bool {
         let name = AppState.workspaceName(path).lowercased()
         return name == ".env" || name.hasPrefix(".env.") || name == ".envrc"
@@ -10,6 +14,12 @@ enum WorkspaceDocumentPolicy {
         let name = AppState.workspaceName(path).lowercased()
         let ext = (name as NSString).pathExtension
         return isEnvironmentFile(path) || ["config", "conf", "cfg", "ini", "json", "jsonc", "properties", "toml", "yaml", "yml"].contains(ext)
+    }
+
+    /// Keep the old config version if the host acknowledges a save without
+    /// a date. A later save can then detect a conflict and offer replacement.
+    static func versionAfterSave(path: String, readAt: Date?, savedAt: Date?) -> Date? {
+        savedAt ?? (isConfiguration(path) ? readAt : nil)
     }
 
     static func editVersion(path: String, root: String, listing: WorkspaceListing) -> Date? {

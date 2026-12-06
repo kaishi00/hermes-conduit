@@ -36,10 +36,14 @@ final class GroupRoomFilesClient {
     /// Any file `/room-files` stored: only these are read back. The route
     /// reads only `room-files/<upload>/<name>`, so nothing else qualifies.
     static func isStoredFile(_ file: Attachment) -> Bool {
-        if isHermesAttachment(file) { return true }
-        guard file.uri.hasPrefix("/"),
-              let marker = file.uri.range(of: "/conduit/room-files/", options: .backwards) else { return false }
-        let parts = file.uri[marker.upperBound...].split(separator: "/", omittingEmptySubsequences: false)
+        isStoredFile(at: file.uri)
+    }
+
+    static func isStoredFile(at path: String) -> Bool {
+        if GroupRoomAttachment.parse(path: path) != nil { return true }
+        guard path.hasPrefix("/"),
+              let marker = path.range(of: "/conduit/room-files/", options: .backwards) else { return false }
+        let parts = path[marker.upperBound...].split(separator: "/", omittingEmptySubsequences: false)
         return parts.count == 2 && !parts[0].isEmpty && !parts[1].isEmpty
     }
     /// Base64 of a file near the host's 50 MB cap takes a while to send.
