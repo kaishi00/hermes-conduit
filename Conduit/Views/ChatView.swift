@@ -1596,7 +1596,8 @@ struct MessageBubble: View, Equatable {
                 // A workstream's brief from the bot coordinating it, or what
                 // the bot passed on after it: a card, not something the user
                 // typed (Bot workstreams).
-                VStack(spacing: 4) {
+                // Leading, as the card is, so the chips sit under its edge.
+                VStack(alignment: .leading, spacing: 4) {
                     WorkstreamBriefCard(brief: brief, timestamp: message.timestamp, disclosureID: message.id)
                     // The worker can react to it like any user turn.
                     if !message.reactions.isEmpty {
