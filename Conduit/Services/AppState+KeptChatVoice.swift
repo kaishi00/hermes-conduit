@@ -37,9 +37,9 @@ extension AppState {
     }
 
     /// Starts the call in `chat` once it's the chat on screen: the voice
-    /// conversation the composer's own button opens, in its profile. Gives
-    /// up after ten seconds, or when another chat or dashboard is opened
-    /// meanwhile, so a call never starts in a chat it wasn't asked for.
+    /// conversation the composer's own button opens, in its profile. It
+    /// starts only while that chat, on its own dashboard, is the one on
+    /// screen; else it gives up after ten seconds.
     @discardableResult
     func callInKeptChatOnceOpen(_ chat: BackgroundChat) async -> Bool {
         let ids = chat.sessionIDs.union(chat.durableSessionID.map { [$0] } ?? [])
@@ -49,7 +49,9 @@ extension AppState {
                 activeSessionID: activeSessionId,
                 canonicalID: activeSessionId.flatMap { canonicalSessionID(for: $0) },
                 openInFlight: explicitSessionOpenRequestID != nil,
-                keptIDs: ids
+                keptIDs: ids,
+                dashboardOnScreen: chatOnScreenDashboardID,
+                keptDashboard: chat.dashboardID
             ) {
                 return await openVoiceConversation(
                     PendingVoiceIntent(profile: chat.profile, startsFreshConversation: false, source: .composer)
@@ -65,14 +67,18 @@ extension AppState {
     }
 
     /// Whether the chat on screen is the kept one asked to call in: one of
-    /// its ids, by the id open or its stored one, with its open settled.
+    /// its ids, by the id open or its stored one, with its open settled, on
+    /// its own dashboard: one id can name chats on two Hermes (#4053 review,
+    /// as isOpenChat).
     nonisolated static func chatOnScreenIsKeptChat(
         activeSessionID: String?,
         canonicalID: String?,
         openInFlight: Bool,
-        keptIDs: Set<String>
+        keptIDs: Set<String>,
+        dashboardOnScreen: UUID?,
+        keptDashboard: UUID
     ) -> Bool {
-        guard !openInFlight, let activeSessionID else { return false }
+        guard !openInFlight, let activeSessionID, dashboardOnScreen == keptDashboard else { return false }
         return keptIDs.contains(activeSessionID) || canonicalID.map(keptIDs.contains) == true
     }
 }

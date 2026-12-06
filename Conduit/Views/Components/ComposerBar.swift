@@ -625,7 +625,7 @@ struct ComposerBar: View {
         // A card's send and tap buttons wait while something is staged, since
         // the message they send would take it along.
         .onChange(of: attachments.isEmpty && pendingScreenshot == nil, initial: true) { _, nothingStaged in
-            if writesToChatOnScreen { appState.predictive.stagedAttachmentsChanged(!nothingStaged) }
+            chat.predictive.stagedAttachmentsChanged(!nothingStaged)
         }
         .onChange(of: text) { _, newValue in
             let isProgrammaticDraftRestore = suppressNextTextChangeSuggestions
