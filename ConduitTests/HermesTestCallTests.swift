@@ -98,11 +98,19 @@ final class HermesTestCallTests: XCTestCase {
         XCTAssertEqual(HermesTestCallFailure(NSError(domain: NSCocoaErrorDomain, code: 3840)), .notUnderstood, "a body that isn't JSON")
         XCTAssertEqual(HermesTestCallFailure(URLError(.notConnectedToInternet)), .unreachable)
         XCTAssertEqual(HermesTestCallFailure(NSError(domain: NSCocoaErrorDomain, code: 4)), .unreachable)
+        XCTAssertEqual(HermesTestCallFailure(DashboardTicketBridgeError.signInRequired), .signInNeeded, "an expired sign-in isn't the connection")
+        XCTAssertEqual(HermesTestCallFailure(DashboardTicketBridgeError.notReady), .unreachable)
     }
 
     func testAnAnswerThisBuildCantReadIsNotBlamedOnTheConnection() {
         XCTAssertNotEqual(HermesTestCallFailure.notUnderstood.message, HermesTestCallFailure.unreachable.message)
         XCTAssertEqual(HermesTestCallFailure.notUnderstood.message,
                        AppLocalization.string("Hermes answered in a way this version of Conduit doesn't understand. Update Conduit and try again.", table: .voice))
+    }
+
+    func testAnExpiredSignInIsNotBlamedOnTheConnection() {
+        XCTAssertNotEqual(HermesTestCallFailure.signInNeeded.message, HermesTestCallFailure.unreachable.message)
+        XCTAssertEqual(HermesTestCallFailure.signInNeeded.message,
+                       AppLocalization.string("Your sign-in to this dashboard ran out, so nothing rang. Sign in again and try once more.", table: .voice))
     }
 }

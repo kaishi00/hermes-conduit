@@ -8,8 +8,8 @@ import Foundation
 /// mode and Stop stops its own turn (Eric 2026-12-05, the pane's full
 /// composer, stage 3; files since stage 3b; its context ring, read-only,
 /// its slash commands and its model, read-only, since stage 3c). What the
-/// pane doesn't have yet (the model picker, voice) the composer leaves out for it;
-/// dictation and @ mentions since stage 4a
+/// pane doesn't have (the model picker) the composer leaves out for it; voice opens the chat (4b);
+/// dictation and @ mentions since stage 4a, predictive guesses since 4c
 /// (`ComposerBar.writesToChatOnScreen`).
 @MainActor
 final class KeptComposerChat: ComposerChat {
@@ -206,7 +206,11 @@ final class KeptComposerChat: ComposerChat {
     func noteComposerUserEdit() {
         if state.composerNotice != nil { state.composerNotice = nil }
     }
-    func predictiveDraftChanged(_ text: String) {}
+    /// Its own guesses (stage 4c): typing folds its row and a pause asks.
+    var predictive: PredictiveStore { state.predictive }
+    func predictiveDraftChanged(_ text: String) {
+        appState?.keptChatPredictiveDraftChanged(chat, text: text)
+    }
 
     // MARK: Dictation, by its own Hermes and profile
 
