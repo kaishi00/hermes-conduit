@@ -152,6 +152,8 @@ extension BotModeTests {
         XCTAssertEqual(BotPortraitName.wordPerLine("Research-assistant"), "Research-\nassistant")
         // A no-break space keeps its words together, as the line breaker does.
         XCTAssertEqual(BotPortraitName.wordPerLine("Al\u{00A0}Bot"), "Al\u{00A0}Bot")
+        // Other spaces it breaks at still split: an em space, an ideographic space.
+        XCTAssertEqual(BotPortraitName.wordPerLine("Al\u{2003}Bot\u{3000}Two"), "Al\nBot\nTwo")
         XCTAssertEqual(BotPortraitName.fonts(large: false).count, 4)
         XCTAssertEqual(BotPortraitName.fonts(large: true).count, 4)
         XCTAssertEqual(BotPortraitName.fonts(large: false).first, .subheadline.weight(.semibold))
