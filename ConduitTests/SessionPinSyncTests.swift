@@ -49,13 +49,35 @@ extension ChatReadStateTests {
         // An unpin of ours still on the wire outranks the old flag, until
         // the write has lapsed like the reconcile rule.
         sync.recordWrite(pinID: "a", profile: "default", pinned: false, at: Self.pinT0)
-        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost))
+        XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost, now: Self.pinT0))
         XCTAssertTrue(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost, now: later))
 
         // A refusal leaves the pin on the phone alone.
         let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
         XCTAssertTrue(sync.keepOnPhone(pinID: "a", profile: "default", generation: generation))
         XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost, now: later))
+    }
+
+    /// A row carrying Hermes' flag shows as pinned for the profile in use
+    /// even when the read that listed it never reconciled the pin into the
+    /// phone's ledger (issue 4081).
+    @MainActor
+    func testAnUnreconciledHostPinShowsForTheProfileInUse() {
+        let suite = "SessionPinSyncTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: Self.pinHost))
+
+        // Hermes reports flags for this profile, but the catalog row below
+        // arrived on a read that skipped `applyHostPins`.
+        appState.sessionPinSync.setHost(Self.pinHost)
+        _ = appState.sessionPinSync.reconcile(
+            pins: [], listed: [pinRow("other", pinned: false)], profile: "default"
+        )
+        let row = pinRow("a", pinned: true)
+        XCTAssertFalse(appState.pinnedSessionIDs.contains("a"))
+        XCTAssertTrue(appState.isSessionPinned(row))
     }
 
     func testPinsHostWithoutTheFlagKeepsPhonePins() {
