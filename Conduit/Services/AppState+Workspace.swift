@@ -162,7 +162,7 @@ extension AppState {
         return roots
     }
 
-    static func normalizedWorkspacePath(_ path: String) -> String {
+    nonisolated static func normalizedWorkspacePath(_ path: String) -> String {
         // A POSIX name may end in a backslash: only slashes are trimmed there.
         let posix = path.hasPrefix("/") || path.hasPrefix("~")
         var trimmed = path
@@ -182,7 +182,7 @@ extension AppState {
     }
 
     /// `path`'s last part, split as `workspacePath(_:isIn:)` splits.
-    static func workspaceName(_ path: String) -> String {
+    nonisolated static func workspaceName(_ path: String) -> String {
         // A POSIX name may end in a backslash: only slashes are trimmed there.
         let posix = path.hasPrefix("/") || path.hasPrefix("~")
         var normalized = path
@@ -196,7 +196,7 @@ extension AppState {
     /// The folder holding `path`, or nil at the top of the disk: what the
     /// project folder picker's Enclosing Folder opens (issue 1661). Hermes
     /// gives a Windows host's paths with backslashes.
-    static func parentWorkspacePath(_ path: String) -> String? {
+    nonisolated static func parentWorkspacePath(_ path: String) -> String? {
         let normalized = normalizedWorkspacePath(path.trimmingCharacters(in: .whitespacesAndNewlines))
         let posix = normalized.hasPrefix("/") || normalized.hasPrefix("~")
         guard !normalized.isEmpty, normalized != "/", normalized != "~",
@@ -251,7 +251,7 @@ extension AppState {
         // A backslash ends a folder only on a Windows host (issue 2303).
         let windowsHost = chatWorkspaceFolder(far: far).map { !($0.hasPrefix("/") || $0.hasPrefix("~")) } ?? false
         let folderLink = trimmed.hasSuffix("/") || (windowsHost && trimmed.hasSuffix("\\"))
-        guard !Self.isAbsoluteWorkspacePath(trimmed), !ids.isEmpty,
+        guard !WorkspaceDocumentPolicy.isEnvironmentFile(trimmed), !Self.isAbsoluteWorkspacePath(trimmed), !ids.isEmpty,
               workspacePlugin(far).reports(WorkspaceFilesClient.resolveCapability),
               !folderLink || workspacePlugin(far).reports(WorkspaceFilesClient.resolveFoldersCapability),
               let owner = workspaceRuntimeOwner(far) else {
@@ -336,6 +336,25 @@ extension AppState {
         "text_to_speech", "browser_screenshot",
     ]
 
+    /// Ask the same file authority as the preview for the resolved target.
+    /// Older Hermes installations can echo it through their text route.
+    static func resolvedWorkspaceFilePath(_ path: String, profile: String, bridge: DashboardTicketBridge,
+                                          explicitProfile: Bool = false) async throws -> String? {
+        guard let encoded = DashboardPath.encodedQueryComponent(path) else { return nil }
+        func endpoint(_ action: String) -> String {
+            let route = "/api/fs/\(action)?path=\(encoded)"
+            return explicitProfile ? DashboardPath.withExplicitProfile(route, profile: profile)
+                : DashboardPath.withProfile(route, profile: profile)
+        }
+        let result: [String: Any]
+        do {
+            result = try await bridge.requestJSON(path: endpoint("stat"))
+        } catch DashboardTicketBridgeError.http(status: 404, _) {
+            result = try await bridge.requestJSON(path: endpoint("read-text"))
+        }
+        return (result["path"] as? String).flatMap { Self.isAbsoluteWorkspacePath($0) ? $0 : nil }
+    }
+
     /// A text file's first part, for the Folder tab's viewer.
     func readWorkspaceText(_ path: String, profile: String, far: FarChatOwner? = nil) async throws -> WorkspaceFilePreview {
         guard let bridge = workspaceBridge(farDashboard: workspaceFarDashboardID(far)) else { throw DashboardTicketBridgeError.notReady }
@@ -346,6 +365,7 @@ extension AppState {
             path: DashboardPath.withProfile("/api/fs/read-text?path=\(encoded)", profile: profile)
         )
         return WorkspaceFilePreview(
+            resolvedPath: (result["path"] as? String).flatMap { Self.isAbsoluteWorkspacePath($0) ? $0 : nil },
             binary: result["binary"] as? Bool ?? false,
             byteSize: result["byteSize"] as? Int ?? 0,
             language: result["language"] as? String ?? "text",

@@ -46,6 +46,176 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         XCTAssertNil(MarkdownArtifact.text(from: dataURL, maxBytes: 4))
     }
 
+    func testConfigurationPathsAreHiddenUntilRevealed() {
+        XCTAssertTrue(WorkspaceDocumentPolicy.isConfiguration("/project/config.YAML"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isConfiguration(#"C:\project\settings.toml"#))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/.ENV.production"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/.envrc"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/notes.txt", resolvedPath: "/project/.env"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isEnvironmentFile("/project/.envrc", resolvedPath: "/project/notes.txt"))
+        XCTAssertTrue(WorkspacePathLinks.isPathShaped(".env", needsFolder: false))
+        XCTAssertFalse(WorkspaceDocumentPolicy.isEnvironmentFile("/project/env.swift"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.isConfiguration("/project/notes.md"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isConfiguration("/project/notes.txt", resolvedPath: "/project/config.toml"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.isConfiguration("/project/config.toml", resolvedPath: "/project/notes.txt"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.isConfiguration("/project/notes.txt", resolvedPath: "/project/notes.md"))
+    }
+
+    func testRoomUploadsAndEnvironmentFilesAreIneligibleForWorkspaceEditing() {
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/home/bot/.hermes/conduit/room-files/upload/notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/conduit-room-attachments/room/file/notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/home/bot/.hermes/conduit/room-files/upload/./notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "~/conduit/room-files/upload//notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: #"C:\hermes\conduit\room-files\upload\.\notes.md"#))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "C:/hermes/Conduit/ROOM-FILES/upload/notes.md"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.canEditOriginal(at: #"C:\project\notes.md"#))
+        XCTAssertFalse(WorkspaceDocumentPolicy.matchesEditableTarget("/elsewhere/notes.md", expected: "/project/notes.md"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.matchesEditableTarget("/project/notes.md", expected: "/project/notes.md"))
+        XCTAssertFalse(WorkspaceDocumentPolicy.canEditOriginal(at: "/project/.env"))
+        XCTAssertTrue(WorkspaceDocumentPolicy.canEditOriginal(at: "/project/notes.md"))
+    }
+
+    func testConfigDraftKeepsItsOldVersionWhenAHostAcknowledgesWithoutADate() {
+        let readAt = Date(timeIntervalSince1970: 123)
+        let savedAt = Date(timeIntervalSince1970: 456)
+        XCTAssertEqual(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/settings.toml",
+                                                               readAt: readAt, savedAt: nil), readAt)
+        XCTAssertNil(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/notes.md",
+                                                              readAt: readAt, savedAt: nil))
+        XCTAssertEqual(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/notes.txt", resolvedPath: "/project/settings.toml",
+                                                               readAt: readAt, savedAt: nil), readAt)
+        XCTAssertEqual(WorkspaceDocumentPolicy.versionAfterSave(path: "/project/settings.toml",
+                                                               readAt: readAt, savedAt: savedAt), savedAt)
+    }
+
+    func testPreviewCanEditOnlyTheListedOriginalWithAVersion() {
+        let path = "/project/settings.toml"
+        let modified = Date(timeIntervalSince1970: 123)
+        var entry = WorkspaceEntry(name: "settings.toml", path: path, isDirectory: false, modified: modified)
+        var listing = WorkspaceListing(path: "/project", entries: [entry], truncated: false)
+        XCTAssertEqual(WorkspaceDocumentPolicy.editVersion(path: path, root: "/project", listing: listing), modified)
+        XCTAssertEqual(WorkspaceDocumentPolicy.editVersion(path: "~/settings.toml", root: "~", listing: listing), modified)
+        XCTAssertNil(WorkspaceDocumentPolicy.editVersion(path: "/elsewhere/settings.toml", root: "/project", listing: listing))
+        entry.isDirectory = true
+        listing.entries = [entry]
+        XCTAssertNil(WorkspaceDocumentPolicy.editVersion(path: path, root: "/project", listing: listing))
+        entry.isDirectory = false
+        entry.modified = nil
+        listing.entries = [entry]
+        XCTAssertNil(WorkspaceDocumentPolicy.editVersion(path: path, root: "/project", listing: listing))
+    }
+
+    @MainActor
+    func testPreviewEditorReadsTheVersionBeforeTextAndSavesTheOriginalPath() async throws {
+        let root = "/project"
+        let path = "/project/settings.toml"
+        let entry: [String: Any] = ["name": "settings.toml", "path": path, "isDirectory": false, "mtime": 123]
+        var operations: [String] = []
+        let client = WorkspaceFilesClient(profile: "default", explicitProfile: true, request: { route, method, body in
+            if method == "GET" {
+                XCTAssertTrue(route.contains("/workspace/list"))
+                XCTAssertTrue(route.contains("profile=default"))
+                operations.append("list")
+                return ["ok": true, "entries": [entry]]
+            }
+            XCTAssertTrue(route.contains("/workspace/save"))
+            XCTAssertTrue(route.contains("profile=default"))
+            XCTAssertEqual(body?["root"] as? String, root)
+            XCTAssertEqual(body?["path"] as? String, path)
+            XCTAssertEqual(body?["expected_mtime"] as? Double, 123)
+            XCTAssertEqual(body?["content"] as? String, "enabled = true")
+            operations.append("write")
+            return ["ok": true, "entry": entry]
+        })
+        let editor = WorkspaceDocumentEditing(path: path, root: root, client: client, resolvePath: { path }, dataURL: {
+            operations.append("read")
+            return "data:text/plain;base64," + Data("enabled = false".utf8).base64EncodedString()
+        }, didSave: { operations.append("saved") })
+
+        let loaded = try await editor.open()
+        var draft = try XCTUnwrap(loaded)
+        draft.text = "enabled = true"
+        try await editor.save(draft)
+
+        XCTAssertEqual(operations, ["list", "read", "write", "saved"])
+    }
+
+    @MainActor
+    func testPreviewEditorRetriesAConflictOnlyAfterExplicitReplacement() async throws {
+        var versions: [Double?] = []
+        var saved = false
+        let path = "/project/notes.md"
+        let client = WorkspaceFilesClient(profile: "work", request: { _, _, body in
+            XCTAssertEqual(body?["path"] as? String, path)
+            XCTAssertEqual(body?["content"] as? String, "my draft")
+            versions.append(body?["expected_mtime"] as? Double)
+            if versions.count == 1 { throw DashboardTicketBridgeError.http(status: 409, detail: "File changed") }
+            return ["ok": true]
+        })
+        let editor = WorkspaceDocumentEditing(path: path, root: "/project", client: client, resolvePath: { path }, dataURL: { nil },
+                                              didSave: { saved = true })
+        let draft = WorkspaceDocumentEditing.Draft(original: "before", version: Date(timeIntervalSince1970: 123),
+                                                   resolvedPath: path, text: "my draft")
+
+        do {
+            try await editor.save(draft)
+            XCTFail("The initial save must report the host's conflict")
+        } catch DashboardTicketBridgeError.http(status: 409, _) {
+            XCTAssertEqual(versions, [123])
+            XCTAssertFalse(saved)
+        }
+
+        try await editor.save(draft, replacingChangedFile: true)
+        XCTAssertEqual(versions, [123, nil])
+        XCTAssertTrue(saved)
+    }
+
+    @MainActor
+    func testPreviewEditorRefusesAnAliasToAStoredRoomUpload() async throws {
+        let alias = "/project/notes.md"
+        let upload = "/home/bot/.hermes/conduit/room-files/upload/notes.md"
+        let client = WorkspaceFilesClient(profile: "work", request: { _, method, _ in
+            XCTAssertEqual(method, "GET")
+            let entry: [String: Any] = ["name": "notes.md", "path": alias, "isDirectory": false, "mtime": 123]
+            return ["ok": true, "entries": [entry]]
+        })
+        var resolvedPath = upload
+        var reads = 0
+        let editor = WorkspaceDocumentEditing(path: alias, root: "/project", client: client,
+                                              resolvePath: { resolvedPath }, dataURL: {
+            reads += 1
+            return "data:text/plain;base64," + Data("original".utf8).base64EncodedString()
+        }, didSave: { XCTFail("A room upload must stay read-only") })
+
+        let refused = try await editor.open()
+        XCTAssertNil(refused)
+        XCTAssertEqual(reads, 0)
+
+        resolvedPath = alias
+        let opened = try await editor.open()
+        var draft = try XCTUnwrap(opened)
+        draft.text = "my draft"
+        resolvedPath = upload
+        do {
+            try await editor.save(draft, replacingChangedFile: true)
+            XCTFail("Replacement must refuse a link that now resolves to a stored upload")
+        } catch DashboardTicketBridgeError.requestFailed(_) {
+            XCTAssertEqual(reads, 1)
+        }
+    }
+
+    func testEditableDocumentDecodesCompleteUTF8IncludingAnEmptyFile() {
+        let text = "configured = true\r\n"
+        let encoded = Data(text.utf8).base64EncodedString()
+        XCTAssertEqual(MarkdownArtifact.completeText(from: "data:text/plain;base64,\(encoded)"), text)
+        XCTAssertEqual(MarkdownArtifact.completeText(from: "data:text/plain;base64,"), "")
+        let withBOM = Data([0xEF, 0xBB, 0xBF, 0x61])
+        let decoded = MarkdownArtifact.completeText(from: "data:text/plain;base64," + withBOM.base64EncodedString())
+        XCTAssertEqual(decoded.map { Data($0.utf8) }, withBOM)
+        XCTAssertNil(MarkdownArtifact.completeText(from: "data:text/plain;base64,AP8="))
+        XCTAssertNil(MarkdownArtifact.completeText(from: "data:text/plain;base64,\(encoded)", maxBytes: 2))
+    }
+
     func testHandoffNameKeepsTheLastComponentOnBothHosts() {
         XCTAssertEqual(MediaPreviewPresenter.sanitizedFilename("C:\\Hermes\\work\\PLAN.md"), "PLAN.md")
         XCTAssertEqual(MediaPreviewPresenter.sanitizedFilename("/Users/chencha/Hermes/PLAN.md"), "PLAN.md")

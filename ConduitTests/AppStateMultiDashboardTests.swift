@@ -3290,6 +3290,42 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(appState.openedWorkspaceFolders(profile: profile), [#"C:\dev\Site"#])
     }
 
+    func testWorkspaceFileResolutionFallsBackOnlyForMissingStatRoute() async throws {
+        let held = HeldDashboardRequests(baseURL: "https://workspace-\(UUID().uuidString.lowercased()).invalid")
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        let stat = "/api/fs/stat"
+        let read = "/api/fs/read-text"
+        let path = "/project/notes.txt"
+
+        let fallback = Task {
+            try await AppState.resolvedWorkspaceFilePath(path, profile: "default", bridge: held.bridge, explicitProfile: true)
+        }
+        try await held.answer(["detail": "Not found"], toPathEnding: stat, status: 404)
+        try await held.answer(["path": "/project/config.toml"], toPathEnding: read)
+        let resolved = try await fallback.value
+        XCTAssertEqual(resolved, "/project/config.toml")
+        XCTAssertEqual(held.sent.map(\.path), [stat, read])
+        XCTAssertTrue(held.sent.allSatisfy { $0.query?.contains("profile=default") == true })
+
+        let rejected = Task {
+            try await AppState.resolvedWorkspaceFilePath(path, profile: "default", bridge: held.bridge)
+        }
+        try await held.answer(["detail": "Forbidden"], toPathEnding: stat, status: 403)
+        do {
+            _ = try await rejected.value
+            XCTFail("An access refusal must not fall back to a text read")
+        } catch DashboardTicketBridgeError.http(status: 403, _) {}
+        XCTAssertEqual(held.sent.map(\.path), [stat, read, stat])
+
+        let malformed = Task {
+            try await AppState.resolvedWorkspaceFilePath(path, profile: "default", bridge: held.bridge)
+        }
+        try await held.answer(["path": "config.toml"], toPathEnding: stat)
+        let relative = try await malformed.value
+        XCTAssertNil(relative)
+        XCTAssertEqual(held.sent.map(\.path), [stat, read, stat, stat])
+    }
+
     /// Each file opened gets a tab (issue 1438), kept while the sheet
     /// closes and opens again, the same file once; a closed tab goes, and
     /// another folder starts with none.

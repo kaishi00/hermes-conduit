@@ -56,13 +56,13 @@ struct ArtifactPinsClient {
     func remove(_ item: ArtifactItem, profile: String) async throws {
         guard let id = item.path ?? item.url?.absoluteString,
               let encoded = DashboardPath.encodedQueryComponent(id) else { throw Failure.malformed }
-        let answer = try await request(DashboardPath.withProfile("\(Self.path)?id=\(encoded)", profile: profile),
+        let answer = try await request(DashboardPath.withExplicitProfile("\(Self.path)?id=\(encoded)", profile: profile),
                                        "DELETE", nil)
         guard answer["ok"] as? Bool == true else { throw Failure.malformed }
     }
 
     static func listPath(profile: String) -> String {
-        DashboardPath.withProfile(path, profile: profile)
+        DashboardPath.withExplicitProfile(path, profile: profile)
     }
 
     static func parse(_ response: [String: Any]) throws -> [ArtifactItem] {

@@ -147,6 +147,10 @@ final class MediaPreviewPresenter {
         let staged = await Task.detached(priority: .userInitiated) {
             Self.stage(data: data, filename: filename)
         }.value
+        guard !Task.isCancelled else {
+            Self.removeDirectory(staged?.directory)
+            return false
+        }
         return presentStaged(staged, previewable: previewable)
     }
 

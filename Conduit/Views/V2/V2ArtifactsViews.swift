@@ -1018,12 +1018,20 @@ private struct ArtifactsList: View {
             return
         }
         Haptics.light()
+        if WorkspaceDocumentPolicy.isEnvironmentFile(path) {
+            markdown = MarkdownDocument(name: item.name, path: path, text: "",
+                                        gatewayMediaDataURL: nil, gatewayMediaFiles: nil)
+            return
+        }
         if item.kind == .image {
             openImage(item, path: path)
             return
         }
-        if MarkdownArtifact.isMarkdown(path) {
-            openMarkdown(item, path: path)
+        let isMarkdown = MarkdownArtifact.isMarkdown(path)
+        let mayBeText = (item.kind == .document || item.kind == .file)
+            && WorkspaceFileKind(name: AppState.workspaceName(path)) == .text
+        if isMarkdown || mayBeText {
+            openText(item, path: path, formatted: isMarkdown)
             return
         }
         openingID = item.id
@@ -1062,10 +1070,9 @@ private struct ArtifactsList: View {
         currentKey.stillShows(openBegunOn: key)
     }
 
-    /// The reader for a Markdown artifact: `MarkdownText`, the same view the
-    /// Folder draws a `.md` with, rather than Quick Look's plain text. A
-    /// file that isn't readable UTF-8 falls back to the file's usual viewer.
-    private func openMarkdown(_ item: ArtifactItem, path: String) {
+    /// Markdown keeps its formatted reader. Other eligible text files can
+    /// open in the same sheet, with the original host file as the edit target.
+    private func openText(_ item: ArtifactItem, path: String, formatted: Bool) {
         openingID = item.id
         let token = UUID()
         openToken = token
@@ -1078,21 +1085,52 @@ private struct ArtifactsList: View {
                     openToken = nil
                 }
             }
-            guard let text = await MarkdownArtifact.load(
-                path: path, knownSize: item.size, dataURL: { await resolver.dataURL(for: $0) }
-            ) else {
-                await presentAsFile(item, path: path, resolver: resolver, key: key)
+            let trusted = item.source != .attached
+            let editor = item.exists && trusted ? resolver.documentEditor(for: path) : nil
+            let resolved = await resolver.resolvedDocumentPath(for: path)
+            guard !Task.isCancelled, stillOwns(key) else { return }
+            guard let resolvedPath = resolved else {
+                openFailed(item, key: key)
                 return
             }
+            if WorkspaceDocumentPolicy.isEnvironmentFile(path, resolvedPath: resolvedPath) {
+                markdown = MarkdownDocument(name: item.name, path: path, text: "", gatewayMediaDataURL: nil,
+                                            gatewayMediaFiles: nil, resolvedPath: resolvedPath)
+                return
+            }
+            let isConfiguration = WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath)
+            let read = { (path: String) in
+                if let editor { return await editor.dataURL() }
+                return await resolver.dataURL(for: path)
+            }
+            let text: String?
+            if formatted {
+                text = await MarkdownArtifact.load(path: path, knownSize: item.size,
+                                                   allowEmpty: editor != nil, dataURL: read)
+            } else if (item.size ?? 0) <= Int64(DataURLLimits.maxDecodedBytes),
+                      editor != nil || isConfiguration {
+                text = await MarkdownArtifact.loadPlainText(path: path, dataURL: read)
+            } else {
+                text = nil
+            }
             guard !Task.isCancelled, stillOwns(key) else { return }
-            // A file the user sent is the user's text, not Hermes': its
-            // `MEDIA:` lines stay text and fetch nothing, as in their message.
-            let trusted = item.source != .attached
-            var dataURL: ((String) async -> String?)?
-            if trusted { dataURL = { path in await resolver.dataURL(for: path) } }
+            guard let text else {
+                if isConfiguration {
+                    markdown = MarkdownDocument(name: item.name, path: path, text: "",
+                                                gatewayMediaDataURL: nil, gatewayMediaFiles: nil, resolvedPath: resolvedPath,
+                                                revealFallback: {
+                        await presentAsFile(item, path: path, resolver: resolver, key: key, showFailure: false)
+                    })
+                } else {
+                    await presentAsFile(item, path: path, resolver: resolver, key: key)
+                }
+                return
+            }
+            // User attachments' MEDIA lines stay literal, as in the chat.
             markdown = MarkdownDocument(name: item.name, path: path, text: text,
-                                        gatewayMediaDataURL: dataURL,
-                                        gatewayMediaFiles: trusted ? resolver : nil)
+                                        gatewayMediaDataURL: trusted && formatted ? { await resolver.dataURL(for: $0) } : nil,
+                                        gatewayMediaFiles: trusted && formatted ? resolver : nil,
+                                        editor: editor, resolvedPath: resolvedPath)
         }
     }
 
@@ -1143,33 +1181,34 @@ private struct ArtifactsList: View {
     /// Downloads the file and opens it in its usual viewer (Quick Look, or
     /// the share sheet for active content). The fallback for a Markdown
     /// file that isn't readable text, and the path every other file takes.
+    @discardableResult
     private func presentAsFile(_ item: ArtifactItem, path: String,
-                               resolver: GatewayMediaDataURLResolver, key: ArtifactsListKey) async {
-        guard !Task.isCancelled else { return }
+                               resolver: GatewayMediaDataURLResolver, key: ArtifactsListKey,
+                               showFailure: Bool = true) async -> Bool {
+        guard !Task.isCancelled, stillOwns(key) else { return false }
         switch await resolver.file(for: path) {
         case .downloaded(let read):
             guard let download = HeldListOpen.downloadToShow(read, stillOwned: !Task.isCancelled && stillOwns(key)) else {
-                return
+                return false
             }
-            if MediaPreviewPresenter.shared.present(downloaded: download) { return }
+            if MediaPreviewPresenter.shared.present(downloaded: download) { return true }
         case .tooLarge:
-            openFailed(item, tooLarge: true, key: key)
-            return
+            if showFailure { openFailed(item, tooLarge: true, key: key) }
+            return false
         case .unavailable:
             break
         }
         // A cancelled download reads as unavailable; no fallback for a
         // list that has gone.
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return false }
         guard let dataURL = await resolver.dataURL(for: path) else {
-            openFailed(item, key: key)
-            return
+            if showFailure { openFailed(item, key: key) }
+            return false
         }
-        guard !Task.isCancelled, stillOwns(key) else { return }
-        guard await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: item.name) else {
-            openFailed(item, key: key)
-            return
-        }
+        guard !Task.isCancelled, stillOwns(key) else { return false }
+        let shown = await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: item.name)
+        if !shown, showFailure { openFailed(item, key: key) }
+        return shown
     }
 
     /// Fetches an audio artifact's bytes for inline playback, discarding the

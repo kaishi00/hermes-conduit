@@ -3241,15 +3241,44 @@ private struct GatewayMediaFileCard: View {
     /// URL ceiling still opens (#569); the data URL when the download is
     /// unavailable (an older Hermes, or no sign-in yet).
     private func fetchAndPresent() async -> OpenOutcome {
-        if MarkdownArtifact.isMarkdown(path), let document = await markdownDocument() {
+        let fileKind = WorkspaceFileKind(name: AppState.workspaceName(path))
+        let hermesText = kind == .document && (fileKind == .text || fileKind == .markdown)
+            && gatewayMediaFiles?.source == .hermes && !GroupRoomFilesClient.isStoredFile(at: path)
+        var resolvedPath: String?
+        if hermesText, !WorkspaceDocumentPolicy.isEnvironmentFile(path) {
+            resolvedPath = await gatewayMediaFiles?.resolvedDocumentPath(for: path)
+            guard resolvedPath != nil, !Task.isCancelled else { return .failed }
+        }
+        if gatewayMediaFiles?.source == .hermes,
+           WorkspaceDocumentPolicy.isEnvironmentFile(path, resolvedPath: resolvedPath) {
+            markdown = MarkdownDocument(name: displayName, path: path, text: "", gatewayMediaDataURL: nil,
+                                        gatewayMediaFiles: nil, resolvedPath: resolvedPath)
+            return .presented
+        }
+        if kind == .document, let document = await textDocument(resolvedPath: resolvedPath) {
             guard !Task.isCancelled else { return .failed }
             markdown = document
             return .presented
         }
         guard !Task.isCancelled else { return .failed }
+        if kind == .document, gatewayMediaFiles?.source == .hermes,
+           WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath) {
+            markdown = MarkdownDocument(name: displayName, path: path, text: "",
+                                        gatewayMediaDataURL: nil, gatewayMediaFiles: nil, resolvedPath: resolvedPath,
+                                        revealFallback: { await fetchAndPresentAsFile() == .presented })
+            return .presented
+        }
+        return await fetchAndPresentAsFile()
+    }
+
+    private func fetchAndPresentAsFile() async -> OpenOutcome {
         if let gatewayMediaFiles {
             switch await gatewayMediaFiles.file(for: path) {
             case .downloaded(let download):
+                guard !Task.isCancelled else {
+                    MediaPreviewPresenter.removeDirectory(download.directory)
+                    return .failed
+                }
                 return MediaPreviewPresenter.shared.present(downloaded: download) ? .presented : .failed
             case .tooLarge:
                 return .tooLarge
@@ -3262,18 +3291,33 @@ private struct GatewayMediaFileCard: View {
         return await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: path) ? .presented : .failed
     }
 
-    /// The Markdown file's text for the reader, or nil when it falls back
-    /// to Quick Look (not UTF-8, over the ceiling, or not fetched).
-    private func markdownDocument() async -> MarkdownDocument? {
+    /// The file's text for the document sheet, or nil for the usual viewer.
+    private func textDocument(resolvedPath: String?) async -> MarkdownDocument? {
         let files = gatewayMediaFiles
-        var dataURL = gatewayMediaDataURL
-        if dataURL == nil, let files {
-            dataURL = { path in await files.dataURL(for: path) }
+        var read = gatewayMediaDataURL
+        if read == nil, let files {
+            read = { path in await files.dataURL(for: path) }
         }
-        guard let dataURL,
-              let text = await MarkdownArtifact.load(path: path, dataURL: dataURL) else { return nil }
+        guard let read else { return nil }
+        let formatted = MarkdownArtifact.isMarkdown(path)
+        let plain = WorkspaceFileKind(name: AppState.workspaceName(path)) == .text
+        let editor = formatted || plain ? files?.documentEditor(for: path) : nil
+        let readOriginal = { (path: String) in
+            if let editor { return await editor.dataURL() }
+            return await read(path)
+        }
+        let text: String?
+        if formatted {
+            text = await MarkdownArtifact.load(path: path, allowEmpty: editor != nil, dataURL: readOriginal)
+        } else if plain && files?.source == .hermes && (editor != nil || WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath)) {
+            text = await MarkdownArtifact.loadPlainText(path: path, dataURL: readOriginal)
+        } else {
+            return nil
+        }
+        guard let text else { return nil }
         return MarkdownDocument(name: displayName, path: path, text: text,
-                                gatewayMediaDataURL: dataURL, gatewayMediaFiles: files)
+                                gatewayMediaDataURL: formatted ? read : nil,
+                                gatewayMediaFiles: formatted ? files : nil, editor: editor, resolvedPath: resolvedPath)
     }
 }
 

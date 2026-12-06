@@ -28,13 +28,15 @@ final class WorkspaceFilesClient {
     }
 
     private let profile: String
+    private let explicitProfile: Bool
     private let request: Request
     private let sendEncoded: EncodedRequest?
 
     /// Without `sendEncoded`, an encoded body goes through `request` as a
     /// dictionary again (tests).
-    init(profile: String, request: @escaping Request, sendEncoded: EncodedRequest? = nil) {
+    init(profile: String, explicitProfile: Bool = false, request: @escaping Request, sendEncoded: EncodedRequest? = nil) {
         self.profile = profile
+        self.explicitProfile = explicitProfile
         self.request = request
         self.sendEncoded = sendEncoded
     }
@@ -189,7 +191,12 @@ final class WorkspaceFilesClient {
     // MARK: - Requests
 
     private func actionPath(_ action: String) -> String {
-        DashboardPath.withProfile("\(Self.path)/\(action)", profile: profile)
+        scopedPath("\(Self.path)/\(action)")
+    }
+
+    private func scopedPath(_ path: String) -> String {
+        explicitProfile ? DashboardPath.withExplicitProfile(path, profile: profile)
+            : DashboardPath.withProfile(path, profile: profile)
     }
 
     /// Only an answer `readable` takes is kept, so one the folder can't
@@ -199,7 +206,7 @@ final class WorkspaceFilesClient {
         _ action: String, _ query: [String: String], keptIn answers: KeptAnswers? = nil,
         readable: (([String: Any]) throws -> Void)? = nil
     ) async throws -> [String: Any] {
-        let path = DashboardPath.withProfile(Self.requestPath(action, query), profile: profile)
+        let path = scopedPath(Self.requestPath(action, query))
         let read = { () async throws -> [String: Any] in
             let response = try await self.request(path, "GET", nil)
             guard response["ok"] as? Bool == true else { throw Failure.malformed }
@@ -213,7 +220,7 @@ final class WorkspaceFilesClient {
     /// Where an answer is kept: one folder's of many, so only the folders
     /// opened last keep theirs.
     private func keptRoute(_ action: String, _ query: [String: String]) -> String {
-        OfflineChatCacheStore.lastOpenedRoutePrefix + DashboardPath.withProfile(Self.requestPath(action, query), profile: profile)
+        OfflineChatCacheStore.lastOpenedRoutePrefix + scopedPath(Self.requestPath(action, query))
     }
 
     @MainActor
@@ -443,6 +450,7 @@ enum WorkspacePathLinks {
         let ext = (name as NSString).pathExtension.lowercased()
         let hasType = !ext.isEmpty && fileTypes.contains(ext) && name.count > ext.count + 1
         if needsFolder { return hasFolder && hasType }
+        if WorkspaceDocumentPolicy.isEnvironmentFile(text) { return true }
         // In code: a folder path (`src/app/`), or a file name with a known type.
         if hasType { return true }
         guard hasFolder else { return false }
