@@ -1843,8 +1843,9 @@ struct V2ChatsView: View {
         // Scrolling the list puts the keyboard away; the search stays.
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
-        // A chat with a new message glides up to its new place.
-        .reorderMotion(motionOrder, reduceMotion: reduceMotion, holds: listMoving || isSearching)
+        // A chat with a new message glides up to its new place, unless the
+        // list's rows keep changing: then they land at once (issue 4081).
+        .modifier(V2ReorderSettleHold(order: motionOrder, reduceMotion: reduceMotion, holds: listMoving || isSearching))
         // Right after launch the connection and the catalog publish many
         // times a second: a scroll draws them once it rests.
         .v2HoldsUpdatesWhileScrolling(updates)
@@ -2890,9 +2891,13 @@ struct V2ChatsView: View {
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
         // Pinned chats glide when their order changes, as in Chats, under
-        // the ids their rows draw with (profile-scoped under All, issue 3894).
-        .reorderMotion(pinned.map { V2ChatsListItem.leaf($0, scope: rowScope($0)).id },
-                       reduceMotion: reduceMotion, holds: listMoving || isSearching)
+        // the ids their rows draw with (profile-scoped under All, issue 3894),
+        // and land at once while the list's rows keep changing (issue 4081).
+        .modifier(V2ReorderSettleHold(
+            order: pinned.map { V2ChatsListItem.leaf($0, scope: rowScope($0)).id },
+            reduceMotion: reduceMotion,
+            holds: listMoving || isSearching
+        ))
         .v2HoldsUpdatesWhileScrolling(updates)
         .modifier(V2SectionListRecovery(moving: $listMoving, generation: $listGeneration))
         .id(listGeneration)
@@ -3948,6 +3953,36 @@ struct V2ConnectionRepairCard: View {
         }
         .padding(14)
         .settingsCard()
+    }
+}
+
+/// Holds a list's reorder motion while its rows keep changing, so a host
+/// that changes every few seconds lands them at once instead of animating
+/// the whole list through every read (issue 4081). A change on a quiet list
+/// still glides.
+struct V2ReorderSettleHold: ViewModifier {
+    /// The ids of the rows the list draws, in order: what its reorder
+    /// motion watches.
+    let order: [String]
+    let reduceMotion: Bool
+    let holds: Bool
+    @State private var clock = ChatListReorderSettleClock()
+    /// Every change, so a burst restarts the wait for quiet.
+    @State private var changes = 0
+
+    func body(content: Content) -> some View {
+        content
+            .reorderMotion(order, reduceMotion: reduceMotion, holds: holds || clock.holds)
+            .onChange(of: order) { _, _ in
+                clock.noteChange()
+                changes &+= 1
+            }
+            .task(id: changes) {
+                guard changes > 0, clock.holds else { return }
+                try? await Task.sleep(for: .seconds(ChatListReorderSettle.quietInterval))
+                guard !Task.isCancelled else { return }
+                clock.settle()
+            }
     }
 }
 

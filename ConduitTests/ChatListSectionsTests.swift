@@ -156,6 +156,25 @@ extension SessionNestingModelTests {
         XCTAssertNil(ChatListSection.section(of: "gone", pinned: pinned, recent: recent))
     }
 
+    /// A change on a quiet list glides; changes that keep coming land at
+    /// once, until the list has been quiet again (issue 4081).
+    func testRowsGlideOnAQuietListAndLandAtOnceThroughABurst() {
+        var clock = ChatListReorderSettleClock()
+        let start = Date(timeIntervalSince1970: 1_000)
+
+        // The first change, and one long after the last, glide.
+        XCTAssertFalse(clock.noteChange(now: start))
+        XCTAssertFalse(clock.noteChange(now: start.addingTimeInterval(5)))
+        // A change that follows another closely is a burst: the rows land.
+        XCTAssertTrue(clock.noteChange(now: start.addingTimeInterval(5.2)))
+        XCTAssertTrue(clock.noteChange(now: start.addingTimeInterval(5.4)))
+        // The wait for quiet starts over with every change.
+        XCTAssertTrue(clock.settle(now: start.addingTimeInterval(5.9)))
+        XCTAssertFalse(clock.settle(now: start.addingTimeInterval(6.2)))
+        // Quiet again: the next change glides.
+        XCTAssertFalse(clock.noteChange(now: start.addingTimeInterval(20)))
+    }
+
     func testProjectChatsSettingListsRecentOnesFromTodayAndYesterday() {
         let shows = { (choice: ProjectChatsInChats, activity: TimeInterval?) in
             choice.shows(lastActivity: activity, now: self.sectionNow, calendar: self.sectionCalendar)
