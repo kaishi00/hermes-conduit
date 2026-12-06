@@ -270,6 +270,8 @@ final class VoiceAudioSessionCoordinator {
     /// call is gone: the conversation then uses the call's policy, whose
     /// speaker the call screen can turn off.
     private(set) var isInNativeCall = false
+    /// Counts calls from Hermes: a trace step taken once per call reads it.
+    private(set) var nativeCallNumber: UInt64 = 0
     /// CallKit activated the call's audio and hasn't taken it back. The
     /// session is then CallKit's to keep active: activating it again from
     /// here (every acquire and every route change's reassert did) flipped
@@ -439,6 +441,7 @@ final class VoiceAudioSessionCoordinator {
     /// conversation's acquire then applies it in full on the session
     /// CallKit activated.
     func configureForIncomingCall() {
+        if !isInNativeCall { nativeCallNumber &+= 1 }
         isInNativeCall = true
         isNativeCallAudioActive = false
         nativeCallSpeaker.isShown = hasEarpiece

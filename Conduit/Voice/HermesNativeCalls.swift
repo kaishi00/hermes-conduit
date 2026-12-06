@@ -553,11 +553,19 @@ final class HermesNativeCalls: NSObject {
     /// earpiece only, so a headset, Bluetooth or the car keeps the call.
     /// didActivate still moves a call whose audio came up on the earpiece
     /// anyway, as before.
-    private static func moveToSpeakerBeforeAudio(_ note: String) {
+    private static func moveToSpeakerBeforeAudio(_ note: String?) {
         let audio = VoiceAudioSessionCoordinator.shared
-        guard audio.isNativeCallOnEarpiece else { return }
+        guard let step = earlySpeakerMoveNote(note, onEarpiece: audio.isNativeCallOnEarpiece) else { return }
         audio.setNativeCallSpeaker(true)
-        HermesCallTrace.shared.note(note + " (before the call's audio)")
+        HermesCallTrace.shared.note(step)
+    }
+
+    /// The early move's trace step, or nil for no move: only a call that
+    /// moves (an automatic answer, Start on the speaker, Siri's call) and
+    /// only from the earpiece.
+    nonisolated static func earlySpeakerMoveNote(_ note: String?, onEarpiece: Bool) -> String? {
+        guard let note, onEarpiece else { return nil }
+        return note + " (before the call's audio)"
     }
 
     /// What keeps a call from answering by itself, for the trace: voice in
@@ -616,9 +624,8 @@ final class HermesNativeCalls: NSObject {
         calls[action.callUUID]?.startsOnSpeaker = HermesCallSpeakerStart().isOn
         // CallKit activates the session once the action is fulfilled.
         VoiceAudioSessionCoordinator.shared.configureForIncomingCall()
-        if let call = calls[action.callUUID],
-           let note = Self.speakerMoveNote(answeredItself: call.answeredItself, startsOnSpeaker: call.startsOnSpeaker) {
-            Self.moveToSpeakerBeforeAudio(note)
+        if let call = calls[action.callUUID] {
+            Self.moveToSpeakerBeforeAudio(Self.speakerMoveNote(answeredItself: call.answeredItself, startsOnSpeaker: call.startsOnSpeaker))
         }
         action.fulfill()
         // Answering is the go-ahead for the call's voice to listen, locked

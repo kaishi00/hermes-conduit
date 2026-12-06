@@ -101,9 +101,10 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
     var keepsRateAdjustable = false
     /// The time stretch of the current stream, when it has one.
     private var timePitch: AVAudioUnitTimePitch?
-    /// Whether the last engine built had the speaker boost, for the call
-    /// trace: a step when it turns on or off, not one per reply.
-    private var tracedSpeakerBoost = false
+    /// Whether the last engine built in this call had the speaker boost,
+    /// for the call trace: a step when it turns on or off, not one per
+    /// reply, and a fresh start for each call.
+    private var tracedSpeakerBoost: (call: UInt64, on: Bool)?
     /// Plays silently while set (a live call's speaker mute, #487), across
     /// engine rebuilds. Playback and its drains run as usual.
     var isMuted = false {
@@ -191,7 +192,7 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
                     intent: ownershipIntent,
                     onBuiltInSpeaker: coordinator.conversationPlaysOnBuiltInSpeaker
                 )
-                let limiter = boost.map(Self.makeSpeakerBoost)
+                let limiter = boost.flatMap(Self.makeSpeakerBoost)
                 var last: AVAudioNode = player
                 if let rate {
                     let timePitch = AVAudioUnitTimePitch()
@@ -207,11 +208,15 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
                     last = limiter
                 }
                 engine.connect(last, to: engine.mainMixerNode, format: format)
-                if !coordinator.isInNativeCall {
-                    tracedSpeakerBoost = false
-                } else if (boost != nil) != tracedSpeakerBoost {
-                    tracedSpeakerBoost = boost != nil
-                    HermesCallTrace.shared.note(boost.map { "Speech raised \(Int($0)) dB on the speaker" } ?? "Speech at its own level")
+                if coordinator.isInNativeCall {
+                    let step = (call: coordinator.nativeCallNumber, on: limiter != nil)
+                    if tracedSpeakerBoost.map({ $0.call != step.call || $0.on != step.on }) ?? true {
+                        tracedSpeakerBoost = step
+                        HermesCallTrace.shared.note(
+                            step.on ? "Speech raised \(Int(boost ?? 0)) dB on the speaker"
+                                : boost == nil ? "Speech at its own level" : "Speech boost unavailable"
+                        )
+                    }
                 }
                 engine.prepare()
                 try engine.start()
@@ -238,8 +243,9 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
     nonisolated static let speakerBoostGain: Float = 8
 
     /// Apple's peak limiter with its pre-gain raised: the gain lifts the
-    /// speech, the limiter keeps its peaks from clipping.
-    private static func makeSpeakerBoost(decibels: Float) -> AVAudioUnitEffect {
+    /// speech, the limiter keeps its peaks from clipping. Nil when the gain
+    /// won't set, so speech plays as before and the trace says so.
+    private static func makeSpeakerBoost(decibels: Float) -> AVAudioUnitEffect? {
         let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
             componentType: kAudioUnitType_Effect,
             componentSubType: kAudioUnitSubType_PeakLimiter,
@@ -247,7 +253,11 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
             componentFlags: 0,
             componentFlagsMask: 0
         ))
-        AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, decibels, 0)
+        let status = AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, decibels, 0)
+        guard status == noErr else {
+            voicePlaybackLogger.error("speaker boost gain failed: \(status, privacy: .public)")
+            return nil
+        }
         return limiter
     }
 
