@@ -1619,6 +1619,9 @@ final class HermesNativeCalls: NSObject {
     /// when the relay sent it: one that reached an offline phone hours
     /// later was placed then, not now.
     private func report(_ outcome: HermesCallOutcome?, for target: ConduitNotificationTarget?, sentAt: Date?) {
+        // A test call (Settings' Try a test call) tells Hermes nothing, on
+        // every path: decline, reset, busy, late or CallKit refusing it.
+        guard !HermesTestCall.isTest(target) else { return }
         guard let outcome, let target,
               let entry = HermesCallOutcomeOutbox.Entry(outcome, target: target, at: sentAt ?? Date()) else { return }
         HermesCallOutcomeOutbox.record(entry, in: .standard)
@@ -1626,6 +1629,9 @@ final class HermesNativeCalls: NSObject {
     }
 
     private func post(_ notice: HermesNativeCallPlan.Notice, for target: ConduitNotificationTarget?) {
+        // Nor does it leave a missed call: its chat doesn't exist, and
+        // Settings already says what happened.
+        guard !HermesTestCall.isTest(target) else { return }
         let request: UNNotificationRequest?
         switch notice {
         case .none: request = nil

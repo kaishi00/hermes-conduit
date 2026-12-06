@@ -54248,6 +54248,88 @@
           }
         }
       }
+    },
+    "Hermes answered in a way this version of Conduit doesn't understand. Update Conduit and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes hat so geantwortet, dass diese Version von Conduit es nicht versteht. Aktualisiere Conduit und versuche es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes respondió de una forma que esta versión de Conduit no entiende. Actualiza Conduit y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes a répondu d’une façon que cette version de Conduit ne comprend pas. Mettez Conduit à jour et réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menjawab dengan cara yang tidak dipahami versi Conduit ini. Perbarui Conduit lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ha risposto in un modo che questa versione di Conduit non capisce. Aggiorna Conduit e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes の応答をこのバージョンの Conduit では理解できません。Conduit をアップデートしてもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes의 응답을 이 버전의 Conduit가 이해하지 못했습니다. Conduit를 업데이트하고 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes odpowiedział w sposób, którego ta wersja Conduit nie rozumie. Zaktualizuj Conduit i spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes respondeu de um jeito que esta versão do Conduit não entende. Atualize o Conduit e tente de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ответил так, что эта версия Conduit не может это понять. Обновите Conduit и попробуйте снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, Conduit’in bu sürümünün anlamadığı bir yanıt verdi. Conduit’i güncelleyip yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的回应这个版本的 Conduit 无法理解。请更新 Conduit 后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的回應這個版本的 Conduit 無法理解。請更新 Conduit 後再試。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

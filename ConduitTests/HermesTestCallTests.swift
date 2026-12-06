@@ -80,4 +80,21 @@ final class HermesTestCallTests: XCTestCase {
     func testTheTestCallsChatIsThePluginsReservedKey() {
         XCTAssertEqual(HermesTestCall.sessionID, "conduit-test-call")
     }
+
+    func testATestCallIsToldFromAnOrdinaryOne() {
+        let byCall = ConduitNotificationTarget(profile: nil, sessionId: "rt-1", type: HermesCallRequest.type,
+                                               call: HermesCallRequest(id: "", kind: .done, title: nil, sessionIDs: ["conduit-test-call"]))
+        let bySession = ConduitNotificationTarget(profile: nil, sessionId: "conduit-test-call", type: HermesCallRequest.type)
+        let ordinary = ConduitNotificationTarget(profile: nil, sessionId: "st-1", type: HermesCallRequest.type,
+                                                 call: HermesCallRequest(id: "", kind: .done, title: nil, sessionIDs: ["st-1"]))
+        XCTAssertTrue(HermesTestCall.isTest(byCall))
+        XCTAssertTrue(HermesTestCall.isTest(bySession))
+        XCTAssertFalse(HermesTestCall.isTest(ordinary))
+        XCTAssertFalse(HermesTestCall.isTest(nil))
+    }
+
+    func testAnAnswerThisBuildCantReadIsNotBlamedOnTheConnection() {
+        XCTAssertNotEqual(HermesTestCallFailure.notUnderstood.message, HermesTestCallFailure.unreachable.message)
+        XCTAssertTrue(HermesTestCallFailure.notUnderstood.message.contains("Update Conduit"))
+    }
 }

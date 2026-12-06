@@ -132,14 +132,16 @@ extension AppState {
 
     /// Settings' Try a test call: the host rings the device `profile`'s
     /// calls go to, now. Nil when the host couldn't be asked.
-    func ringHermesTestCall(profile: String) async -> HermesTestCallResult? {
+    func ringHermesTestCall(profile: String) async -> Result<HermesTestCallResult, HermesTestCallFailure> {
         do {
             let result = try await hermesCallsClient.testCall(profile: profile)
             hermesCallsStateLogger.notice("Test call: \(result.outcome.rawValue, privacy: .public) \(result.ringRefused ?? result.reason ?? "", privacy: .public)")
-            return result
+            return .success(result)
         } catch {
             hermesCallsStateLogger.notice("Test call not asked for: \(LogRedaction.message(error), privacy: .public)")
-            return nil
+            // An answer this build can't read (a newer plugin's outcome) went
+            // out; only a failed request is the connection's fault.
+            return .failure(error as? HermesCallsError == .malformed ? .notUnderstood : .unreachable)
         }
     }
 

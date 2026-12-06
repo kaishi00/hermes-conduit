@@ -11,7 +11,7 @@ struct HermesTestCallSection: View {
     let profile: String
     @State private var ringing = false
     @State private var result: HermesTestCallResult?
-    @State private var failed = false
+    @State private var failure: HermesTestCallFailure?
     /// Bumped after each ring: a refused pairing may have moved.
     @State private var devicesRefresh = 0
 
@@ -43,8 +43,8 @@ struct HermesTestCallSection: View {
                         .scaledFont(.footnote)
                         .foregroundStyle(result.rang ? .green : .orange)
                         .accessibilityIdentifier("settings.hermesCallsTestResult")
-                } else if failed {
-                    Label(AppLocalization.string("Couldn't reach Hermes to ring. Check your connection and try again.", table: .voice),
+                } else if let failure {
+                    Label(failure.message,
                           systemImage: "exclamationmark.triangle.fill")
                         .scaledFont(.footnote)
                         .foregroundStyle(.orange)
@@ -53,27 +53,33 @@ struct HermesTestCallSection: View {
                 if appState.notifierPlugin.reports("pairing-devices") {
                     PairedDevicesList(profile: profile, refreshToken: devicesRefresh)
                         // Another dashboard's or profile's list starts empty.
-                        .id("\(appState.activeDashboardID?.uuidString ?? "")|\(profile)")
+                        .id(owner)
                 }
             }
         }
-        // Another profile's result isn't this one's.
-        .onChange(of: profile) { _, _ in
+        // Another profile's or dashboard's result isn't this one's (two
+        // dashboards both have a "default").
+        .onChange(of: owner) { _, _ in
             result = nil
-            failed = false
+            failure = nil
         }
     }
+
+    /// The dashboard and profile this section speaks for.
+    private var owner: String { "\(appState.activeDashboardID?.uuidString ?? "")|\(profile)" }
 
     private func ring() async {
         ringing = true
         result = nil
-        failed = false
-        let asked = profile
-        let answer = await appState.ringHermesTestCall(profile: asked)
+        failure = nil
+        let asked = owner
+        let answer = await appState.ringHermesTestCall(profile: profile)
         ringing = false
-        guard asked == profile else { return }
-        result = answer
-        failed = answer == nil
+        guard asked == owner else { return }
+        switch answer {
+        case .success(let rang): result = rang
+        case .failure(let why): failure = why
+        }
         devicesRefresh += 1
     }
 }

@@ -60,10 +60,10 @@ struct HermesTestCallResult: Equatable {
         guard response["ok"] as? Bool == true, let test = response["test"] as? [String: Any],
               let outcome = (test["outcome"] as? String).flatMap(Outcome.init(rawValue:)) else { return nil }
         let device = test["device"] as? [String: Any] ?? [:]
-        let name = (device["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = ((device["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : String($0.prefix(64)) }
         return HermesTestCallResult(
             outcome: outcome,
-            deviceName: name?.isEmpty == false ? String(name!.prefix(64)) : nil,
+            deviceName: name,
             deviceInstallation: word(device["installation"]),
             ringRefused: word(test["ring_refused"]),
             reason: word(test["reason"])
@@ -121,6 +121,23 @@ struct HermesTestCallResult: Equatable {
             return AppLocalization.string("Nothing rang: the push relay couldn't take the call. Try again in a moment.", table: .voice)
         case .nowhere:
             return AppLocalization.string("Nothing rang: no device is paired with this profile, and no computer running Conduit is asking for its calls.", table: .voice)
+        }
+    }
+}
+
+/// Why Settings' Try a test call has no answer to show.
+enum HermesTestCallFailure: Error, Equatable {
+    /// The request didn't reach the host, or the host failed it.
+    case unreachable
+    /// The host answered in a way this build can't read.
+    case notUnderstood
+
+    var message: String {
+        switch self {
+        case .unreachable:
+            return AppLocalization.string("Couldn't reach Hermes to ring. Check your connection and try again.", table: .voice)
+        case .notUnderstood:
+            return AppLocalization.string("Hermes answered in a way this version of Conduit doesn't understand. Update Conduit and try again.", table: .voice)
         }
     }
 }
