@@ -902,6 +902,7 @@ struct ComposerBar: View {
                 // below it, so a long draft wraps across the full width (#335).
                 // Resting (V2), attach and dictate sit beside the field and the
                 // row waits.
+                let restingHasTrailingControl = rests && (looksStopOnly || showsRestingDictateButton)
                 HStack(spacing: Self.restingRowSpacing) {
                     if rests {
                         // Capped as in the controls row: at accessibility
@@ -909,7 +910,6 @@ struct ComposerBar: View {
                         // a few letters a line.
                         attachmentButton
                             .conduitFixedGlyph()
-                            .padding(.leading, 6)
                             .transition(.opacity)
                     }
                     composerField
@@ -917,28 +917,28 @@ struct ComposerBar: View {
                     // tap on the field first. Starting it expands the composer,
                     // whose controls row has the same button.
                     if rests && showsRestingDictateButton {
-                        // Spaced like the controls row, so its widened hit
-                        // shape stays clear of the field and Stop.
+                        // Spaced like the controls row: each control's 6 pt
+                        // hit padding keeps the 44 pt targets clear of the
+                        // field and Stop.
                         dictateButton
                             .conduitFixedGlyph()
-                            .padding(.leading, 6)
-                            .padding(.trailing, looksStopOnly ? Self.controlSpacing - Self.restingRowSpacing : 4)
+                            .padding(.leading, 2)
                             .transition(.opacity)
                     }
                     // Its look held through a short resync (`lookAction`);
                     // its tap acts on the live action only.
                     if rests && looksStopOnly {
-                        // Without the mic beside it, clear of the field by
-                        // half a gap, so its 44 pt hit shape never reaches
-                        // over the field (a tap there would stop the turn).
+                        // Without the mic beside it, its 6 pt hit padding
+                        // ends at the field's edge, so a tap in the field
+                        // never stops the turn (#2657).
                         trailingSlot
                             .conduitFixedGlyph()
                             .padding(.leading, Self.restingStopLeadingPadding(micBeside: showsRestingDictateButton))
-                            .padding(.trailing, 4)
                             .transition(.opacity)
                     }
                 }
-                .padding(.horizontal, 6)
+                .padding(.leading, 6)
+                .padding(.trailing, restingHasTrailingControl ? 4 : 6)
                 .padding(.vertical, rests ? 6 : 0)
                 .padding(.top, rests ? 0 : 6)
 
@@ -1240,27 +1240,30 @@ struct ComposerBar: View {
     /// The round controls match the context ring, leaving the model chip
     /// more width (#466).
     static let controlSize: CGFloat = 32
-    /// The gap between two round controls side by side.
+    /// The visual gap between two round controls side by side.
     static let controlSpacing: CGFloat = 12
-    /// Taps land a little outside each control, to 44 pt both ways: half
-    /// the gap between round controls, so neighbours never overlap
-    /// (issue 2525).
-    static var controlHitShape: some Shape { Rectangle().inset(by: -controlSpacing / 2) }
-    /// The resting row's gap between the field and its controls.
-    static let restingRowSpacing: CGFloat = 2
-    /// The resting Stop's leading padding: none beside the mic, whose own
-    /// trailing padding makes the 12 pt gap; else enough that its hit
-    /// shape ends at the field's edge, so a tap in the field never stops
-    /// the turn (#2657).
+    /// Half the gap around each control's visual face, giving every control a
+    /// real 44 pt layout frame (`controlHitSize`) so iOS 26's `.glassEffect`
+    /// and `HostingUIButton` never clip taps back to 32 pt (issues 2525, 3933).
+    static let controlHitPadding: CGFloat = controlSpacing / 2
+    /// The real tap-target size of every round composer control (44 pt).
+    static let controlHitSize: CGFloat = controlSize + controlSpacing
+    /// The resting row's gap between the field and its controls (each control
+    /// already carries `controlHitPadding` around its 32 pt face).
+    static let restingRowSpacing: CGFloat = 0
+    /// Extra leading clearance before a resting Stop: none beside the mic
+    /// (their two `controlHitPadding` aprons already make the 12 pt visual
+    /// gap) or beside the field (its own `controlHitPadding` apron already
+    /// ends at the field's edge, #2657).
     static func restingStopLeadingPadding(micBeside: Bool) -> CGFloat {
-        micBeside ? 0 : controlSpacing / 2 - restingRowSpacing
+        0
     }
     /// A notice's 28 pt dismiss glyph taps at 44 pt (issue 2525).
     static var dismissHitShape: some Shape { Rectangle().inset(by: -8) }
 
 
     private var controlsRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 8 - Self.controlHitPadding) {
             attachmentButton
 
             if writesToChatOnScreen {
@@ -1269,10 +1272,10 @@ struct ComposerBar: View {
                 keptChatModelChip
             }
 
-            // The round controls stand further apart than the chip and
-            // attach, which no hit shape crosses into: each one's 44 pt
-            // hit shape stays its own.
-            HStack(spacing: Self.controlSpacing) {
+            // Each round control carries `controlHitPadding` around its 32 pt
+            // face (44 pt real frame), so spacing 0 keeps 12 pt between faces
+            // with zero overlap between hit targets (issues 2525, 3933).
+            HStack(spacing: 0) {
                 if writesToChatOnScreen, let callID = appState.activeVoiceCallSessionID, appState.canResumeVoiceCall {
                     resumeVoiceCallButton(callID)
                 }
@@ -1284,7 +1287,8 @@ struct ComposerBar: View {
                 } label: {
                     ContextRingView(percent: chat.chatRuntimeState.contextPercent, planAlert: updates.inputs.planAlert?.alert)
                         .frame(width: Self.controlSize, height: Self.controlSize)
-                        .contentShape(Self.controlHitShape)
+                        .padding(Self.controlHitPadding)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .modifier(ContextRingAccessibility(percent: chat.chatRuntimeState.contextPercent, planAlertText: updates.inputs.planAlert?.text))
@@ -1293,6 +1297,7 @@ struct ComposerBar: View {
                     // breakdown is its own column's (Eric 2026-12-05).
                     ContextRingView(percent: chat.chatRuntimeState.contextPercent, planAlert: updates.inputs.planAlert?.alert)
                         .frame(width: Self.controlSize, height: Self.controlSize)
+                        .padding(Self.controlHitPadding)
                         .accessibilityElement(children: .ignore)
                         .modifier(ContextRingAccessibility(percent: chat.chatRuntimeState.contextPercent, planAlertText: updates.inputs.planAlert?.text))
                         .accessibilityIdentifier("composer.contextRing.readOnly")
@@ -1307,7 +1312,8 @@ struct ComposerBar: View {
                             .scaledFont(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.conduitAccent)
                             .frame(minWidth: Self.controlSize, minHeight: Self.controlSize)
-                            .contentShape(Self.controlHitShape)
+                            .padding(Self.controlHitPadding)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityShowsLargeContentViewer {
@@ -1330,7 +1336,7 @@ struct ComposerBar: View {
                 trailingSlot
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 10 - Self.controlHitPadding)
         .padding(.top, 6)
         .padding(.bottom, 10)
         // Seven controls share one row of fixed 32 pt circles; past this
@@ -1686,14 +1692,15 @@ struct ComposerBar: View {
             Image(systemName: "plus")
                 .font(.system(size: 16, weight: .medium))
                 .frame(width: Self.controlSize, height: Self.controlSize)
-                .contentShape(Self.controlHitShape)
+                .conduitGlassControl(cornerRadius: Self.controlSize / 2, tint: .conduitAccent.opacity(0.08), interactive: false)
+                .padding(Self.controlHitPadding)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(Text("Attach"))
         // Open while Hermes replies: the files go as Queue (#1146). Through
         // a short resync it keeps its look but takes no tap.
         .disabled(!attachLooksAvailable)
         .allowsHitTesting(chat.composerIsEnabled)
-        .conduitGlassControl(cornerRadius: Self.controlSize / 2, tint: .conduitAccent.opacity(0.08))
         .accessibilityShowsLargeContentViewer {
             Label("Attach", systemImage: "plus")
         }
@@ -1731,12 +1738,7 @@ struct ComposerBar: View {
             showsVoiceButton: appState.showsComposerVoiceButton && !keepsVoiceButtonBeside,
             holdsDictation: dictationHoldsSendSlot
         )
-        if #available(iOS 26.0, *) {
-            trailingControlButton(control)
-                .glassEffectID("composer-action", in: glassNamespace)
-        } else {
-            trailingControlButton(control)
-        }
+        trailingControlButton(control)
     }
 
     @ViewBuilder
@@ -1744,7 +1746,7 @@ struct ComposerBar: View {
         switch control {
         case .voice: voiceButton
         case .action: composerActionButton
-        case .dictation: ComposerDictationStopButton(dictation: dictation)
+        case .dictation: ComposerDictationStopButton(dictation: dictation, glassNamespace: glassNamespace)
         }
     }
 
@@ -1765,11 +1767,11 @@ struct ComposerBar: View {
             Button(action: performComposerAction) {
                 composerActionFace
             }
+            .buttonStyle(.plain)
             // Through a short resync it keeps its look but takes no tap; nor
             // while a dropped file stages, Stop aside (issue 3637).
             .disabled(lookAction == .unavailable || (isStagingDrop && !stopOnly))
             .allowsHitTesting(action != .unavailable)
-            .modifier(composerActionChrome)
             .accessibilityShowsLargeContentViewer {
                 Label {
                     Text(actionTitle ?? accessibilityLabel)
@@ -1797,7 +1799,6 @@ struct ComposerBar: View {
             .menuIndicator(.hidden)
             // Its sends wait for a staging drop too, Stop aside (issue 3637).
             .disabled(isStagingDrop && !stopOnly)
-            .modifier(composerActionChrome)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityHint(AppLocalization.string("Touch and hold for other ways to send", table: .chat))
             .accessibilityAction(named: Text(accessibilityLabel)) {
@@ -1839,7 +1840,10 @@ struct ComposerBar: View {
         .foregroundStyle(lookAction == .unavailable ? Color.secondary.opacity(0.48) : Color.white)
         .frame(minWidth: actionTitle == nil ? Self.controlSize : 86, minHeight: Self.controlSize)
         .padding(.horizontal, actionTitle == nil ? 0 : 4)
-        .contentShape(Self.controlHitShape)
+        .modifier(composerActionChrome)
+        .composerGlassID("composer-action", in: glassNamespace)
+        .padding(Self.controlHitPadding)
+        .contentShape(Rectangle())
         .animation(ConduitMotion.transition, value: lookAction)
     }
 
@@ -2259,11 +2263,12 @@ struct ComposerBar: View {
             .scaledFont(.subheadline.weight(.semibold))
             .foregroundStyle(Color.conduitAccent)
             .frame(width: Self.controlSize, height: Self.controlSize)
-            .contentShape(Self.controlHitShape)
+            .conduitGlassControl(cornerRadius: Self.controlSize / 2, tint: .conduitAura.opacity(0.14), interactive: false)
+            .padding(Self.controlHitPadding)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(appState.isPreparingVoiceResume || appState.voiceWaitsForRunningTurn)
-        .conduitGlassControl(cornerRadius: Self.controlSize / 2, tint: .conduitAura.opacity(0.14), interactive: true)
         .accessibilityShowsLargeContentViewer {
             Label(AppLocalization.string("Resume call"), systemImage: "phone.arrow.up.right")
         }
@@ -2282,15 +2287,17 @@ struct ComposerBar: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(canOpenVoice ? Color.accentColor : Color.secondary)
                 .frame(width: Self.controlSize, height: Self.controlSize)
-                .contentShape(Self.controlHitShape)
+                .conduitGlassControl(
+                    cornerRadius: Self.controlSize / 2,
+                    tint: appState.canStartPhoneVoiceConversation ? .conduitAura.opacity(0.14) : .secondary.opacity(0.06),
+                    interactive: false
+                )
+                .composerGlassID("composer-action", in: glassNamespace)
+                .padding(Self.controlHitPadding)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!canOpenVoice)
-        .conduitGlassControl(
-            cornerRadius: Self.controlSize / 2,
-            tint: appState.canStartPhoneVoiceConversation ? .conduitAura.opacity(0.14) : .secondary.opacity(0.06),
-            interactive: canOpenVoice
-        )
         .accessibilityShowsLargeContentViewer {
             Label("Start voice conversation", systemImage: "waveform")
         }
@@ -2333,16 +2340,17 @@ struct ComposerBar: View {
                 .symbolEffect(.pulse, isActive: isActive && !reduceMotion)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: Self.controlSize, height: Self.controlSize)
-                .contentShape(Self.controlHitShape)
+                .conduitGlassControl(
+                    cornerRadius: Self.controlSize / 2,
+                    tint: isCapturing ? .red.opacity(0.16) : .primary.opacity(0.025),
+                    interactive: false
+                )
+                .padding(Self.controlHitPadding)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // A tap through a short resync does nothing (`ComposerDictation.tap`).
         .disabled(!looksAvailable && !isActive)
-        .conduitGlassControl(
-            cornerRadius: Self.controlSize / 2,
-            tint: isCapturing ? .red.opacity(0.16) : .primary.opacity(0.025),
-            interactive: looksAvailable || isActive
-        )
         .accessibilityShowsLargeContentViewer {
             Label {
                 dictateTitle(isCapturing: isCapturing)
@@ -3698,7 +3706,25 @@ struct ComposerSettledLook: Equatable {
     let shortPlaceholder: String
 }
 
-/// The action button's glass, shared by its button and menu forms.
+/// Attaches `glassEffectID` directly to a composer control's inner glass
+/// surface (inside the 44 pt button/menu label) so the outer `UIKitButtonHost`
+/// stays hit-testable instead of being faded out by a glass morph transition
+/// (issue 3933).
+extension View {
+    @ViewBuilder
+    func composerGlassID(_ id: String, in namespace: Namespace.ID?) -> some View {
+        if #available(iOS 26.0, *), let namespace {
+            self.glassEffectID(id, in: namespace)
+        } else {
+            self
+        }
+    }
+}
+
+/// The action button's glass, drawn on the 32 pt face inside the 44 pt
+/// button/menu hit frame. Non-interactive so Liquid Glass never attaches
+/// `_UIFlexInteractionPanGestureRecognizer` over Send's `HostingUIButton`
+/// (issue 3933).
 private struct ComposerActionChrome: ViewModifier {
     let tint: Color
     let action: ComposerAction
@@ -3708,7 +3734,7 @@ private struct ComposerActionChrome: ViewModifier {
             cornerRadius: ComposerBar.controlSize / 2,
             tint: tint,
             prominent: action == .send,
-            interactive: action != .unavailable
+            interactive: false
         )
     }
 }

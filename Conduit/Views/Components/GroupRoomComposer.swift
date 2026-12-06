@@ -205,14 +205,13 @@ struct GroupRoomComposer: View {
             if !attachments.isEmpty {
                 attachmentStrip
             }
-            HStack(alignment: .bottom, spacing: 2) {
+            HStack(alignment: .bottom, spacing: 0) {
                 if rests, !isCopy {
                     // Capped as in the controls row, so the field keeps
-                    // its width at accessibility sizes.
+                    // its width at accessibility sizes. Its 6 pt hit padding
+                    // already centres the 32 pt face in the 44 pt row.
                     attachButton
                         .conduitFixedGlyph()
-                        .padding(.leading, 6)
-                        .padding(.bottom, 6)
                         .transition(.opacity)
                 }
                 field
@@ -523,23 +522,24 @@ struct GroupRoomComposer: View {
     }
 
     private var controlsRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 8 - ComposerBar.controlHitPadding) {
             if !isCopy {
                 attachButton
             }
             Spacer(minLength: 0)
-            // Apart as in the chat's controls row, so each 44 pt hit shape
-            // stays its own (issue 2525).
-            HStack(spacing: ComposerBar.controlSpacing) {
+            // Each control carries `controlHitPadding` around its 32 pt face
+            // (44 pt real frame), so spacing 0 keeps 12 pt between faces with
+            // zero overlap (issues 2525, 3933).
+            HStack(spacing: 0) {
                 if !dictationHoldsSendSlot {
                     dictateButton
                 }
                 sendSlot()
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 10 - ComposerBar.controlHitPadding)
+        .padding(.top, 0)
+        .padding(.bottom, 10 - ComposerBar.controlHitPadding)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
@@ -597,11 +597,12 @@ struct GroupRoomComposer: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(canAttach ? Color.primary : Color.secondary)
                 .frame(width: controlSize, height: controlSize)
-                .contentShape(ComposerBar.controlHitShape)
+                .conduitGlassControl(cornerRadius: controlSize / 2, tint: .conduitAccent.opacity(0.08), interactive: false)
+                .padding(ComposerBar.controlHitPadding)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(AppLocalization.string("Attach")))
         .disabled(isUploading)
-        .conduitGlassControl(cornerRadius: controlSize / 2, tint: .conduitAccent.opacity(0.08))
         // The controls row is capped; touch and hold shows each control large.
         .accessibilityShowsLargeContentViewer {
             Label(AppLocalization.string("Attach"), systemImage: "plus")
@@ -632,15 +633,16 @@ struct GroupRoomComposer: View {
                 .symbolEffect(.pulse, isActive: isDictationActive && !reduceMotion)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: controlSize, height: controlSize)
-                .contentShape(ComposerBar.controlHitShape)
+                .conduitGlassControl(
+                    cornerRadius: controlSize / 2,
+                    tint: isCapturing ? .red.opacity(0.16) : .primary.opacity(0.025),
+                    interactive: false
+                )
+                .padding(ComposerBar.controlHitPadding)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!canDictate && !isDictationActive)
-        .conduitGlassControl(
-            cornerRadius: controlSize / 2,
-            tint: isCapturing ? .red.opacity(0.16) : .primary.opacity(0.025),
-            interactive: canDictate || isDictationActive
-        )
         .accessibilityShowsLargeContentViewer {
             Label {
                 dictateTitle(isCapturing: isCapturing)
@@ -683,15 +685,17 @@ struct GroupRoomComposer: View {
             }
             .foregroundStyle(canSend || isUploading ? Color.white : Color.secondary.opacity(0.48))
             .frame(width: controlSize, height: controlSize)
-            .contentShape(ComposerBar.controlHitShape)
+            .conduitGlassControl(
+                cornerRadius: controlSize / 2,
+                tint: canSend || isUploading ? Color.conduitAccent : Color.primary.opacity(0.025),
+                prominent: canSend,
+                interactive: false
+            )
+            .padding(ComposerBar.controlHitPadding)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .disabled(!canSend)
-        .conduitGlassControl(
-            cornerRadius: controlSize / 2,
-            tint: canSend || isUploading ? Color.conduitAccent : Color.primary.opacity(0.025),
-            prominent: canSend,
-            interactive: canSend
-        )
         .accessibilityShowsLargeContentViewer {
             Label(AppLocalization.string("Send"), systemImage: "arrow.up")
         }
