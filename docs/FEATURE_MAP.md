@@ -4517,7 +4517,7 @@ New job and Edit job (`desktop/src/renderer/src/components/ScheduledJobs.tsx`,
 **Open gaps**
 - Other jobs' outputs (`context_from` refs besides continuity) are preserved but have no editor.
 
-**Checked:** 2026-12-06, 289d85382 (added, issue 4095, with the desktop's issue 1406)
+**Checked:** 2026-12-06, #4108 (added, issue 4095, with desktop#1412 for the desktop’s issue 1406)
 
 ## A scheduled job's schedule
 
