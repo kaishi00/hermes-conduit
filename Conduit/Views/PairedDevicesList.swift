@@ -88,6 +88,21 @@ struct PairedDevicesList: View {
                         .scaledFont(.caption)
                         .foregroundStyle(.orange)
                 }
+                // This device, when calls ring another: the move is in
+                // sight, not only in the ⋯ menu (Eric looked for it and found
+                // nothing, 2026-12-06).
+                if isThis && !device.isMain && !device.relayRejected {
+                    Button {
+                        change { try await appState.makeMainDevice(device.installationID, profile: profile) }
+                    } label: {
+                        Label(AppLocalization.string("Ring calls here", table: .settings), systemImage: "phone")
+                            .scaledFont(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(working)
+                    .accessibilityIdentifier("notifications.ringCallsHere")
+                }
             }
             Spacer(minLength: 8)
             Menu {
