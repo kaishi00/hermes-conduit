@@ -109,6 +109,7 @@ struct MarkdownDocumentSheet: View {
     @State private var revealsConfiguration = false
     @State private var draft: WorkspaceDocumentEditing.Draft?
     @State private var openingEditor = false
+    @State private var openTask: Task<Void, Never>?
     @State private var saving = false
     @State private var confirmsSave = false
     @State private var confirmsConflictReplacement = false
@@ -201,6 +202,7 @@ struct MarkdownDocumentSheet: View {
             Text(verbatim: editFailure ?? "")
         }
         .onDisappear {
+            openTask?.cancel()
             saveTask?.cancel()
             saveTask = nil
             removeShareDirectory()
@@ -252,6 +254,7 @@ struct MarkdownDocumentSheet: View {
                 .disabled(saving)
             } else {
                 Button(AppLocalization.string("Done")) { dismiss() }
+                    .disabled(openingEditor)
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
@@ -325,10 +328,15 @@ struct MarkdownDocumentSheet: View {
             revealsConfiguration = true
             return
         }
+        guard !openingEditor else { return }
         openingEditor = true
-        Task {
-            defer { openingEditor = false }
-            if !(await revealFallback()) {
+        openTask = Task {
+            defer {
+                openingEditor = false
+                openTask = nil
+            }
+            let shown = await revealFallback()
+            if !shown, !Task.isCancelled {
                 editFailure = AppLocalization.string("This file couldn't be opened.", table: .chat)
             }
         }
@@ -337,10 +345,15 @@ struct MarkdownDocumentSheet: View {
     private func beginEditing() {
         guard let editor, !openingEditor else { return }
         openingEditor = true
-        Task {
-            defer { openingEditor = false }
+        openTask = Task {
+            defer {
+                openingEditor = false
+                openTask = nil
+            }
             do {
-                guard let fresh = try await editor.open() else {
+                let fresh = try await editor.open()
+                guard !Task.isCancelled else { return }
+                guard let fresh else {
                     editFailure = AppLocalization.string("This file couldn't be opened for editing.", table: .chat)
                     return
                 }
@@ -348,7 +361,7 @@ struct MarkdownDocumentSheet: View {
                 text = fresh.original
                 draft = fresh
             } catch {
-                editFailure = UserFacingError.message(for: error)
+                if !Task.isCancelled { editFailure = UserFacingError.message(for: error) }
             }
         }
     }

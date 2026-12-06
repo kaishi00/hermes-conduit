@@ -3266,6 +3266,10 @@ private struct GatewayMediaFileCard: View {
         if let gatewayMediaFiles {
             switch await gatewayMediaFiles.file(for: path) {
             case .downloaded(let download):
+                guard !Task.isCancelled else {
+                    MediaPreviewPresenter.removeDirectory(download.directory)
+                    return .failed
+                }
                 return MediaPreviewPresenter.shared.present(downloaded: download) ? .presented : .failed
             case .tooLarge:
                 return .tooLarge

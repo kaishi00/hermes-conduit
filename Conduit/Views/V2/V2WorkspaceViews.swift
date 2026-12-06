@@ -180,6 +180,7 @@ struct WorkspaceFolderView: View {
             opening = nil
             // Another dashboard, profile or folder: the old one's file goes.
             viewing = nil
+            linkedDocument = nil
             page = nil
             guard let root = key.root else {
                 explorer.close()
@@ -1013,6 +1014,10 @@ struct WorkspaceFolderView: View {
     /// A path a reply named: the chat's own folder when it's there, and the
     /// file opens, at its line for a search match.
     private func show(_ reveal: WorkspaceReveal) async {
+        // A newer link supersedes a pending preview, even if it opens in
+        // the tree and never starts a replacement download.
+        openToken = nil
+        opening = nil
         // A folder (its path ends in a separator: a folder link, or one the
         // plugin's lookup found) opens as a folder (desktop issue 686).
         if let folder = Self.revealedFolder(reveal.path) {
@@ -1753,8 +1758,11 @@ struct WorkspaceFileSheet: View {
         explorer.saved(saved ?? file, text: text)
         changedOnHost.remove(file.path)
         if let typed = drafts[file.path]?.text, typed != text {
-            // Typed while the save ran: kept as changes on the saved file.
-            drafts[file.path] = Draft(text: typed, original: text, readAt: saved?.modified)
+            // A host can acknowledge the save without returning a date.
+            // Keep the old check for config files so the next save can offer
+            // conflict recovery without guessing a newer version.
+            let readAt = saved?.modified ?? (WorkspaceDocumentPolicy.isConfiguration(file.path) ? edited.readAt : nil)
+            drafts[file.path] = Draft(text: typed, original: text, readAt: readAt)
         } else {
             drafts[file.path] = nil
         }
