@@ -144,6 +144,17 @@ extension BotModeTests {
 
     /// Bots Home's list view (issue 3845): the remembered choice reads an
     /// unknown value as the grid, and a row's time reads as a chat list's.
+    /// Issue 4023: a portrait's name breaks only between words, so its
+    /// ideal width is its widest word's, and it steps down four text styles.
+    func testAPortraitsNameBreaksOnlyBetweenWords() {
+        XCTAssertEqual(BotPortraitName.wordPerLine("Archimedes"), "Archimedes")
+        XCTAssertEqual(BotPortraitName.wordPerLine("Big  Al Bot"), "Big\nAl\nBot")
+        XCTAssertEqual(BotPortraitName.wordPerLine("Research-assistant"), "Research-\nassistant")
+        XCTAssertEqual(BotPortraitName.fonts(large: false).count, 4)
+        XCTAssertEqual(BotPortraitName.fonts(large: true).count, 4)
+        XCTAssertEqual(BotPortraitName.fonts(large: false).first, .subheadline.weight(.semibold))
+    }
+
     func testBotsHomeListLayoutAndTime() throws {
         XCTAssertEqual(BotsHomeLayoutChoice.stored("list"), .list)
         XCTAssertEqual(BotsHomeLayoutChoice.stored("grid"), .grid)
