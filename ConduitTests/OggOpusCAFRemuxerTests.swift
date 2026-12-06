@@ -78,7 +78,13 @@ final class OggOpusCAFRemuxerTests: XCTestCase {
         XCTAssertEqual(dataChunk.count, 4 + packets.count * packet.count)
 
         // Verify AVAudioPlayer opens and prepares the remuxed clip cleanly.
-        let player = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(data: ogg, fileTypeHint: "org.xiph.ogg-audio", remuxedCAF: caf))
+        let remux = OggOpusCAFRemuxer.remux(ogg)
+        guard case .succeeded(let result) = remux else {
+            return XCTFail("Expected succeeded remux result")
+        }
+        XCTAssertEqual(result.cafData, caf)
+        XCTAssertEqual(result.outputGain, 0)
+        let player = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(data: ogg, fileTypeHint: "org.xiph.ogg-audio", remux: remux))
         XCTAssertEqual(player.duration, Double(granule - Int64(preSkip)) / 48_000.0, accuracy: 0.02)
     }
 
@@ -98,7 +104,7 @@ final class OggOpusCAFRemuxerTests: XCTestCase {
         let chan = try XCTUnwrap(Self.cafChunk("chan", in: caf))
         XCTAssertEqual(Self.readUInt32BE(chan, at: 0), 0x0065_0002) // stereo layout
 
-        let player = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(data: ogg, fileTypeHint: "org.xiph.ogg-audio", remuxedCAF: caf))
+        let player = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(data: ogg, fileTypeHint: "org.xiph.ogg-audio", remux: OggOpusCAFRemuxer.remux(ogg)))
         XCTAssertGreaterThan(player.duration, 0.25)
     }
 
@@ -172,6 +178,204 @@ final class OggOpusCAFRemuxerTests: XCTestCase {
         XCTAssertNil(OggOpusCAFRemuxer.remuxToCAF(valid.prefix(valid.count - 3)))
     }
 
+    func testMakePlayerDoesNotRepeatFailedRemux() throws {
+        let packet = Data([0xF8, 0xFF, 0xFE])
+        let ogg = Self.makeOggOpus(channels: 1, preSkip: 312, packets: Array(repeating: packet, count: 10), finalGranule: 9600)
+        let caf = try XCTUnwrap(OggOpusCAFRemuxer.remuxToCAF(ogg))
+
+        // Verify remux(_:) classifies non-Ogg, invalid Ogg, and valid Ogg Opus.
+        XCTAssertEqual(OggOpusCAFRemuxer.remux(caf), .notOgg)
+        let vorbis = Self.makeOggPage(headerType: 0x06, granule: 0, serial: 1, sequence: 0,
+                                      segments: [Data([0x01]) + Data("vorbis".utf8) + Data(repeating: 0, count: 23)])
+        XCTAssertEqual(OggOpusCAFRemuxer.remux(vorbis), .failed)
+        guard case .succeeded(let result) = OggOpusCAFRemuxer.remux(ogg) else {
+            return XCTFail("Expected .succeeded for valid Ogg Opus")
+        }
+        XCTAssertEqual(result.cafData, caf)
+
+        // With `.failed`, `.notOgg`, and `.succeeded`, makePlayer must not re-run
+        // Ogg->CAF remuxing on @MainActor; only `.unattempted` on Ogg bytes runs it.
+        var remuxCalls = 0
+        let countAndRemux: (Data) -> OggOpusCAFRemuxer.RemuxResult? = { input in
+            remuxCalls += 1
+            return OggOpusCAFRemuxer.remuxToCAF(input).map {
+                OggOpusCAFRemuxer.RemuxResult(cafData: $0, outputGain: 0)
+            }
+        }
+
+        _ = OggOpusCAFRemuxer.makePlayer(data: ogg, fileTypeHint: "org.xiph.ogg-audio", remux: .failed, remuxOgg: countAndRemux)
+        XCTAssertEqual(remuxCalls, 0)
+
+        XCTAssertNil(OggOpusCAFRemuxer.makePlayer(data: vorbis, fileTypeHint: "org.xiph.ogg-audio", remux: .failed, remuxOgg: countAndRemux))
+        XCTAssertEqual(remuxCalls, 0)
+
+        XCTAssertNotNil(OggOpusCAFRemuxer.makePlayer(data: caf, fileTypeHint: AVFileType.caf.rawValue, remux: .notOgg, remuxOgg: countAndRemux))
+        XCTAssertEqual(remuxCalls, 0)
+
+        XCTAssertNotNil(OggOpusCAFRemuxer.makePlayer(data: ogg, fileTypeHint: "org.xiph.ogg-audio", remux: .succeeded(result), remuxOgg: countAndRemux))
+        XCTAssertEqual(remuxCalls, 0)
+
+        XCTAssertNotNil(OggOpusCAFRemuxer.makePlayer(data: caf, fileTypeHint: AVFileType.caf.rawValue, remux: .unattempted, remuxOgg: countAndRemux))
+        XCTAssertEqual(remuxCalls, 0)
+
+        XCTAssertNotNil(OggOpusCAFRemuxer.makePlayer(data: ogg, fileTypeHint: "org.xiph.ogg-audio", remux: .unattempted, remuxOgg: countAndRemux))
+        XCTAssertEqual(remuxCalls, 1)
+    }
+
+    func testRemuxRejectsUnfinishedTrailingPackets() {
+        let validPkt = Data([0xF8, 0xFF, 0xFE])
+        let partial255 = Data(repeating: 0xAA, count: 255)
+
+        // 1. Non-EOS final page ending mid-packet (segLen == 255)
+        var noEOS = Data()
+        noEOS.append(Self.makeOggPage(headerType: 0x02, granule: 0, serial: 9, sequence: 0,
+                                      segments: [Self.opusHead(channels: 1, preSkip: 312)]))
+        noEOS.append(Self.makeOggPage(headerType: 0x00, granule: 0, serial: 9, sequence: 1,
+                                      segments: [Self.opusTags()]))
+        noEOS.append(Self.makeRawOggPage(headerType: 0x00, granule: 960, serial: 9, sequence: 2,
+                                         lacing: [UInt8(validPkt.count), 255],
+                                         payload: validPkt + partial255))
+        XCTAssertNil(OggOpusCAFRemuxer.remuxToCAF(noEOS))
+
+        // 2. EOS final page ending mid-packet (segLen == 255, hits `if isEOS && seenHead { break }`)
+        var withEOS = Data()
+        withEOS.append(Self.makeOggPage(headerType: 0x02, granule: 0, serial: 9, sequence: 0,
+                                        segments: [Self.opusHead(channels: 1, preSkip: 312)]))
+        withEOS.append(Self.makeOggPage(headerType: 0x00, granule: 0, serial: 9, sequence: 1,
+                                        segments: [Self.opusTags()]))
+        withEOS.append(Self.makeRawOggPage(headerType: 0x04, granule: 960, serial: 9, sequence: 2,
+                                           lacing: [UInt8(validPkt.count), 255],
+                                           payload: validPkt + partial255))
+        XCTAssertNil(OggOpusCAFRemuxer.remuxToCAF(withEOS))
+
+        // 3. Continued + EOS empty page leaving previous page's unfinished packet open
+        var continuedEmptyEOS = noEOS
+        continuedEmptyEOS.append(Self.makeRawOggPage(headerType: 0x05, granule: 960, serial: 9, sequence: 3,
+                                                     lacing: [], payload: Data()))
+        XCTAssertNil(OggOpusCAFRemuxer.remuxToCAF(continuedEmptyEOS))
+    }
+
+    func testMakePlayerAppliesOpusHeadOutputGain() throws {
+        let packets = Array(repeating: Data([0xF8, 0xFF, 0xFE]), count: 25)
+        let finalGranule: Int64 = 24_000
+
+        // Negative gain: -6.0 dB = -1536 in Q7.8 -> pow(10, -1536 / (20 * 256)) ~= 0.501187
+        let negGain: Int16 = -1536
+        let negOgg = Self.makeOggOpus(channels: 1, preSkip: 312, outputGain: negGain, packets: packets, finalGranule: finalGranule)
+        let expectedNegVolume = Float(pow(10.0, Double(negGain) / (20.0 * 256.0)))
+        let negSyncPlayer = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(data: negOgg, fileTypeHint: "org.xiph.ogg-audio"))
+        XCTAssertEqual(negSyncPlayer.volume, expectedNegVolume, accuracy: 1e-4)
+
+        let negPrecomputedPlayer = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(
+            data: negOgg,
+            fileTypeHint: "org.xiph.ogg-audio",
+            remux: OggOpusCAFRemuxer.remux(negOgg)
+        ))
+        XCTAssertEqual(negPrecomputedPlayer.volume, expectedNegVolume, accuracy: 1e-4)
+
+        // Zero gain: leaves volume at unity (1.0)
+        let zeroOgg = Self.makeOggOpus(channels: 1, preSkip: 312, outputGain: 0, packets: packets, finalGranule: finalGranule)
+        let zeroPlayer = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(data: zeroOgg, fileTypeHint: "org.xiph.ogg-audio"))
+        XCTAssertEqual(zeroPlayer.volume, 1.0, accuracy: 1e-6)
+
+        // Positive gain: +6.0 dB (+1536) clamps to AVAudioPlayer nominal max 1.0
+        let posOgg = Self.makeOggOpus(channels: 1, preSkip: 312, outputGain: 1536, packets: packets, finalGranule: finalGranule)
+        let posPlayer = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(data: posOgg, fileTypeHint: "org.xiph.ogg-audio"))
+        XCTAssertEqual(posPlayer.volume, 1.0, accuracy: 1e-6)
+
+        // Extreme negative gain (Int16.min = -128 dB): finite, non-negative, near silence
+        let minOgg = Self.makeOggOpus(channels: 1, preSkip: 312, outputGain: Int16.min, packets: packets, finalGranule: finalGranule)
+        let minPlayer = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(data: minOgg, fileTypeHint: "org.xiph.ogg-audio"))
+        XCTAssertGreaterThanOrEqual(minPlayer.volume, 0.0)
+        XCTAssertLessThan(minPlayer.volume, 0.001)
+    }
+
+    func testRemuxNormalizesNonzeroInitialGranuleOffset() throws {
+        let packet = Data([0xF8, 0xFF, 0xFE]) // 960 samples
+        let preSkip: UInt16 = 312
+
+        // 1. Multi-page stream with nonzero initial granule offset (1_000_000) and 200-sample end trim
+        let initialOffset: Int64 = 1_000_000
+        let page2Packets = Array(repeating: packet, count: 10) // 9,600 samples
+        let page3Packets = Array(repeating: packet, count: 40) // 38,400 samples (total 48,000)
+        var multiPage = Data()
+        multiPage.append(Self.makeOggPage(headerType: 0x02, granule: 0, serial: 11, sequence: 0,
+                                          segments: [Self.opusHead(channels: 1, preSkip: preSkip)]))
+        multiPage.append(Self.makeOggPage(headerType: 0x00, granule: 0, serial: 11, sequence: 1,
+                                          segments: [Self.opusTags()]))
+        multiPage.append(Self.makeOggPage(headerType: 0x00, granule: initialOffset + 9_600, serial: 11, sequence: 2,
+                                          segments: page2Packets))
+        multiPage.append(Self.makeOggPage(headerType: 0x04, granule: initialOffset + 47_800, serial: 11, sequence: 3,
+                                          segments: page3Packets))
+
+        let caf = try XCTUnwrap(OggOpusCAFRemuxer.remuxToCAF(multiPage))
+        let pakt = try XCTUnwrap(Self.cafChunk("pakt", in: caf))
+        XCTAssertEqual(Self.readInt64BE(pakt, at: 0), 50)
+        XCTAssertEqual(Self.readInt64BE(pakt, at: 8), 47_800 - Int64(preSkip))
+        XCTAssertEqual(Self.readInt32BE(pakt, at: 16), Int32(preSkip))
+        XCTAssertEqual(Self.readInt32BE(pakt, at: 20), 200)
+        let player = try XCTUnwrap(OggOpusCAFRemuxer.makePlayer(
+            data: multiPage,
+            fileTypeHint: "org.xiph.ogg-audio",
+            remux: OggOpusCAFRemuxer.remux(multiPage)
+        ))
+        XCTAssertEqual(player.duration, Double(47_800 - Int64(preSkip)) / 48_000.0, accuracy: 0.02)
+
+        // 2. Early audio page has granule == -1 (unfinished multi-page packet) before first non-EOS granule
+        var pkt300 = Data([0xF8])
+        pkt300.append(contentsOf: [UInt8](repeating: 0x00, count: 299))
+        var spanning = Data()
+        spanning.append(Self.makeOggPage(headerType: 0x02, granule: 0, serial: 12, sequence: 0,
+                                         segments: [Self.opusHead(channels: 1, preSkip: preSkip)]))
+        spanning.append(Self.makeOggPage(headerType: 0x00, granule: 0, serial: 12, sequence: 1,
+                                         segments: [Self.opusTags()]))
+        spanning.append(Self.makeRawOggPage(headerType: 0x00, granule: -1, serial: 12, sequence: 2,
+                                            lacing: [255], payload: pkt300.prefix(255)))
+        spanning.append(Self.makeRawOggPage(headerType: 0x01, granule: initialOffset + 960, serial: 12, sequence: 3,
+                                            lacing: [45], payload: Data(pkt300.dropFirst(255))))
+        spanning.append(Self.makeOggPage(headerType: 0x04, granule: initialOffset + 1_720, serial: 12, sequence: 4,
+                                         segments: [packet]))
+
+        let spanningCAF = try XCTUnwrap(OggOpusCAFRemuxer.remuxToCAF(spanning))
+        let spanningPakt = try XCTUnwrap(Self.cafChunk("pakt", in: spanningCAF))
+        XCTAssertEqual(Self.readInt64BE(spanningPakt, at: 0), 2)
+        XCTAssertEqual(Self.readInt64BE(spanningPakt, at: 8), 1_720 - Int64(preSkip))
+        XCTAssertEqual(Self.readInt32BE(spanningPakt, at: 20), 200)
+
+        // 3. Large initial offset near Int64.max does not overflow
+        let hugeOffset = Int64.max - 50_000
+        var huge = Data()
+        huge.append(Self.makeOggPage(headerType: 0x02, granule: 0, serial: 13, sequence: 0,
+                                     segments: [Self.opusHead(channels: 1, preSkip: preSkip)]))
+        huge.append(Self.makeOggPage(headerType: 0x00, granule: 0, serial: 13, sequence: 1,
+                                     segments: [Self.opusTags()]))
+        huge.append(Self.makeOggPage(headerType: 0x00, granule: hugeOffset + 9_600, serial: 13, sequence: 2,
+                                     segments: page2Packets))
+        huge.append(Self.makeOggPage(headerType: 0x04, granule: hugeOffset + 47_800, serial: 13, sequence: 3,
+                                     segments: page3Packets))
+
+        let hugeCAF = try XCTUnwrap(OggOpusCAFRemuxer.remuxToCAF(huge))
+        let hugePakt = try XCTUnwrap(Self.cafChunk("pakt", in: hugeCAF))
+        XCTAssertEqual(Self.readInt64BE(hugePakt, at: 8), 47_800 - Int64(preSkip))
+        XCTAssertEqual(Self.readInt32BE(hugePakt, at: 20), 200)
+
+        // 4. Decreasing EOS granule (< initialGranuleOffset) falls back safely with remainder 0
+        var backwards = Data()
+        backwards.append(Self.makeOggPage(headerType: 0x02, granule: 0, serial: 14, sequence: 0,
+                                          segments: [Self.opusHead(channels: 1, preSkip: preSkip)]))
+        backwards.append(Self.makeOggPage(headerType: 0x00, granule: 0, serial: 14, sequence: 1,
+                                          segments: [Self.opusTags()]))
+        backwards.append(Self.makeOggPage(headerType: 0x00, granule: initialOffset + 9_600, serial: 14, sequence: 2,
+                                          segments: page2Packets))
+        backwards.append(Self.makeOggPage(headerType: 0x04, granule: 500_000, serial: 14, sequence: 3,
+                                          segments: page3Packets))
+
+        let backwardsCAF = try XCTUnwrap(OggOpusCAFRemuxer.remuxToCAF(backwards))
+        let backwardsPakt = try XCTUnwrap(Self.cafChunk("pakt", in: backwardsCAF))
+        XCTAssertEqual(Self.readInt64BE(backwardsPakt, at: 8), 48_000 - Int64(preSkip))
+        XCTAssertEqual(Self.readInt32BE(backwardsPakt, at: 20), 0)
+    }
+
     // MARK: - ChatAudioClipPlayer integration
 
     @MainActor
@@ -210,6 +414,59 @@ final class OggOpusCAFRemuxerTests: XCTestCase {
         XCTAssertNil(player.clip)
     }
 
+    @MainActor
+    func testChatAudioClipPlayerPrunesOldestProblemsPastCap() async throws {
+        let player = ChatAudioClipPlayer(maxProblems: 3)
+        defer { player.stop() }
+
+        for id in ["a", "b", "c", "d"] {
+            player.toggle(id: id, filename: "\(id).ogg", loadResult: { .unavailable })
+            try await waitUntil { player.problems[id] != nil }
+        }
+
+        XCTAssertEqual(player.problems.count, 3)
+        XCTAssertNil(player.problems["a"])
+        XCTAssertEqual(player.problems["b"], .unavailable)
+        XCTAssertEqual(player.problems["c"], .unavailable)
+        XCTAssertEqual(player.problems["d"], .unavailable)
+    }
+
+    @MainActor
+    func testChatAudioClipPlayerRefreshesRecencyAndClearsProblem() async throws {
+        let player = ChatAudioClipPlayer(maxProblems: 3)
+        defer { player.stop() }
+
+        for id in ["a", "b", "c"] {
+            player.toggle(id: id, filename: "\(id).ogg", loadResult: { .unavailable })
+            try await waitUntil { player.problems[id] != nil }
+        }
+
+        // Re-failing "a" refreshes its recency, so "b" becomes the oldest and is evicted by "d".
+        player.toggle(id: "a", filename: "a.ogg", loadResult: { .tooLarge })
+        try await waitUntil { player.problems["a"] == .tooLarge }
+
+        player.toggle(id: "d", filename: "d.ogg", loadResult: { .unavailable })
+        try await waitUntil { player.problems["d"] != nil }
+
+        XCTAssertEqual(player.problems.count, 3)
+        XCTAssertNil(player.problems["b"])
+        XCTAssertEqual(player.problems["a"], .tooLarge)
+        XCTAssertEqual(player.problems["c"], .unavailable)
+        XCTAssertEqual(player.problems["d"], .unavailable)
+
+        player.clearProblem(for: "a")
+        XCTAssertNil(player.problems["a"])
+        XCTAssertEqual(player.problems.count, 2)
+
+        // Successful playback also clears any prior problem for that id.
+        let oggOpus = Self.makeOggOpus(channels: 1, preSkip: 312,
+                                       packets: Array(repeating: Data([0xF8, 0xFF, 0xFE]), count: 25),
+                                       finalGranule: 24_000)
+        player.toggle(id: "c", filename: "c.ogg", loadResult: { .loaded(oggOpus) })
+        try await waitUntil { player.clip?.id == "c" && (player.clip?.duration ?? 0) > 0 }
+        XCTAssertNil(player.problems["c"])
+    }
+
     // MARK: - WorkspaceFileKind coverage
 
     func testWorkspaceFileKindTreatsEveryGatewayAudioExtensionAsQuickLook() {
@@ -233,10 +490,10 @@ final class OggOpusCAFRemuxerTests: XCTestCase {
         XCTAssertTrue(condition(), "Timed out waiting for expected player state")
     }
 
-    private static func makeOggOpus(channels: UInt8, preSkip: UInt16, packets: [Data], finalGranule: Int64) -> Data {
+    private static func makeOggOpus(channels: UInt8, preSkip: UInt16, outputGain: Int16 = 0, packets: [Data], finalGranule: Int64) -> Data {
         var ogg = Data()
         ogg.append(makeOggPage(headerType: 0x02, granule: 0, serial: 7, sequence: 0,
-                               segments: [opusHead(channels: channels, preSkip: preSkip)]))
+                               segments: [opusHead(channels: channels, preSkip: preSkip, outputGain: outputGain)]))
         ogg.append(makeOggPage(headerType: 0x00, granule: 0, serial: 7, sequence: 1,
                                segments: [opusTags()]))
         ogg.append(makeOggPage(headerType: 0x04, granule: finalGranule, serial: 7, sequence: 2,
@@ -244,14 +501,16 @@ final class OggOpusCAFRemuxerTests: XCTestCase {
         return ogg
     }
 
-    private static func opusHead(channels: UInt8, preSkip: UInt16) -> Data {
+    private static func opusHead(channels: UInt8, preSkip: UInt16, outputGain: Int16 = 0) -> Data {
         var data = Data("OpusHead".utf8)
         data.append(1) // version
         data.append(channels)
         data.append(UInt8(preSkip & 0xFF))
         data.append(UInt8((preSkip >> 8) & 0xFF))
         data.append(contentsOf: [0x80, 0xBB, 0x00, 0x00]) // 48000 Hz LE
-        data.append(contentsOf: [0x00, 0x00])             // output gain 0
+        let gainBits = UInt16(bitPattern: outputGain)
+        data.append(UInt8(gainBits & 0xFF))
+        data.append(UInt8((gainBits >> 8) & 0xFF))
         data.append(0)                                    // channel mapping family 0
         return data
     }

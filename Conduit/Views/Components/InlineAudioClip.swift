@@ -72,11 +72,15 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
         }
     }
 
+    static let defaultMaxProblems = 64
+
     /// The clip that is loading, playing or paused, if any.
     @Published private(set) var clip: Clip?
     @Published private(set) var problems: [String: Problem] = [:]
     let progress = Progress()
 
+    private var problemOrder: [String] = []
+    private let maxProblems: Int
     private var player: AVAudioPlayer?
     private var lease: VoiceAudioLease?
     private var loadTask: Task<Void, Never>?
@@ -85,8 +89,9 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
 
     /// Optional rather than defaulted: a default argument is evaluated
     /// outside the main actor, where `.shared` can't be read.
-    init(coordinator: VoiceAudioSessionCoordinator? = nil) {
+    init(coordinator: VoiceAudioSessionCoordinator? = nil, maxProblems: Int = defaultMaxProblems) {
         self.coordinator = coordinator ?? .shared
+        self.maxProblems = max(0, maxProblems)
         super.init()
         // A phone call or alarm pauses the player underneath us; mirror it
         // so the row shows Play rather than a frozen Pause.
@@ -123,7 +128,7 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
             return
         }
         stop()
-        problems[id] = nil
+        clearProblem(for: id)
         clip = Clip(id: id, phase: .loading, duration: 0)
         progress.currentTime = 0
         let hint = Self.fileTypeHint(for: filename)
@@ -137,27 +142,27 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
             case .tooLarge:
                 self.loadTask = nil
                 self.clip = nil
-                self.problems[id] = .tooLarge
+                self.recordProblem(.tooLarge, for: id)
                 return
             case .unavailable:
                 self.loadTask = nil
                 self.clip = nil
-                self.problems[id] = .unavailable
+                self.recordProblem(.unavailable, for: id)
                 return
             }
-            let remuxedCAF: Data?
+            let remux: OggOpusCAFRemuxer.RemuxAttempt
             if OggOpusCAFRemuxer.isOgg(data) {
-                remuxedCAF = await Task.detached(priority: .userInitiated) {
-                    OggOpusCAFRemuxer.remuxToCAF(data)
+                remux = await Task.detached(priority: .userInitiated) {
+                    OggOpusCAFRemuxer.remux(data)
                 }.value
                 guard !Task.isCancelled, self.clip?.id == id else { return }
             } else {
-                remuxedCAF = nil
+                remux = .notOgg
             }
             self.loadTask = nil
-            guard let player = OggOpusCAFRemuxer.makePlayer(data: data, fileTypeHint: hint, remuxedCAF: remuxedCAF) else {
+            guard let player = OggOpusCAFRemuxer.makePlayer(data: data, fileTypeHint: hint, remux: remux) else {
                 self.clip = nil
-                self.problems[id] = .unsupported
+                self.recordProblem(.unsupported, for: id)
                 return
             }
             player.delegate = self
@@ -252,7 +257,24 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
     private func failedDecoding(_ failedPlayer: AVAudioPlayer) {
         guard failedPlayer === player, let id = clip?.id else { return }
         stop()
-        problems[id] = .unsupported
+        recordProblem(.unsupported, for: id)
+    }
+
+    private func recordProblem(_ problem: Problem, for id: String) {
+        guard maxProblems > 0 else { return }
+        problems[id] = problem
+        problemOrder.removeAll { $0 == id }
+        problemOrder.append(id)
+        while problemOrder.count > maxProblems {
+            let evicted = problemOrder.removeFirst()
+            problems.removeValue(forKey: evicted)
+        }
+    }
+
+    /// Removes any recorded problem for `id` (when retrying playback or resetting row state).
+    func clearProblem(for id: String) {
+        guard problems.removeValue(forKey: id) != nil else { return }
+        problemOrder.removeAll { $0 == id }
     }
 
     @objc nonisolated private func handleInterruption(_ notification: Notification) {

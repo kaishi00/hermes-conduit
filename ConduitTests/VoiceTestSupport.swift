@@ -409,7 +409,7 @@ final class MockPlayback: SpeechPlaybackService {
         isPlaying = true
     }
     func enqueuePCM16(_ data: Data, sampleRate: Double) throws -> Int { data.count - (data.count % 2) }
-    func playEncodedAudioData(_ data: Data) throws {
+    func playEncodedAudioData(_ data: Data) async throws {
         intentAtLastStart = ownershipIntent
         isPlaying = true
     }
@@ -480,12 +480,12 @@ final class MockGateway: VoiceGatewayService {
     func openSpeechStream(
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream {
         openCount += 1
         if startsPlaybackOnOpen || deliversPCM || deliversEncodedAudio || deliversPartialPCM { try onStart(24_000) }
         if deliversPCM { try onPCM16(Data([0x01, 0x00, 0x02, 0x00]), 24_000) }
-        if deliversEncodedAudio { try onEncodedAudio(Data([0xFF, 0xF3, 0x40, 0xC4])) }
+        if deliversEncodedAudio { try await onEncodedAudio(Data([0xFF, 0xF3, 0x40, 0xC4])) }
         if deliversPartialPCM { try onPCM16(Data([0x01]), 24_000) }
         let stream = MockSpeechStream(
             blocksAppend: blocksFirstStreamAppend && openCount == 1,
@@ -660,7 +660,7 @@ final class GatedTranscriptionGateway: VoiceGatewayService {
     func openSpeechStream(
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream {
         try onStart(24_000)
         return StubSpeechStream()

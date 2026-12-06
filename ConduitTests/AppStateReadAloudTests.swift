@@ -417,7 +417,7 @@ private final class MockVoicePlayback: SpeechPlaybackService {
 
     func start(sampleRate: Double) throws { isPlaying = true }
     func enqueuePCM16(_ data: Data, sampleRate: Double) throws -> Int { data.count / 2 }
-    func playEncodedAudioData(_ data: Data) throws { isPlaying = true }
+    func playEncodedAudioData(_ data: Data) async throws { isPlaying = true }
     func finish() throws {}
     func drain() async { isPlaying = false }
     func stop() {
@@ -451,7 +451,7 @@ private final class MockVoiceGateway: VoiceGatewayService {
     func openSpeechStream(
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream {
         openCount += 1
         let stream = MockVoiceStream(pausesAfterEmission: pausesAfterEmission)
