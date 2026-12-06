@@ -134,6 +134,17 @@ enum HermesTestCallFailure: Error, Equatable {
     /// The host answered in a way this build can't read.
     case notUnderstood
 
+    /// A failed test-call request, told apart: an answer this build can't
+    /// read (a newer plugin's outcome, or a body that isn't JSON, which
+    /// JSONSerialization throws as Cocoa error 3840) went out; only a
+    /// failed request is the connection's fault.
+    init(_ error: Error) {
+        let ns = error as NSError
+        let unreadable = error as? HermesCallsError == .malformed || error is DecodingError
+            || (ns.domain == NSCocoaErrorDomain && ns.code == 3840)
+        self = unreadable ? .notUnderstood : .unreachable
+    }
+
     var message: String {
         switch self {
         case .unreachable:
