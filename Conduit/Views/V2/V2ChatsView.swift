@@ -601,6 +601,14 @@ struct V2ChatsView: View {
         return appState.rowProfile(session) + "\u{1F}"
     }
 
+    private func rowID(_ session: SessionSummary) -> String {
+        let identities = renderMemo.identities {
+            let catalog = listed
+            return V2ChatRowIdentities(catalog.sessions + catalog.cron, scope: rowScope)
+        }
+        return identities.id(session, scope: rowScope(session))
+    }
+
     private func profileBadge(for session: SessionSummary) -> V2ProfileBadge? {
         guard badgesRows else { return nil }
         // Another combined dashboard's row carries its own profile's
@@ -1717,7 +1725,7 @@ struct V2ChatsView: View {
                 ? profiles.map(\.items) + dashboards.map(\.items)
                 : [sections.pinned] + dateGroups.above.map(\.nodes) + categorized.headings.map(\.items) + dateGroups.below.map(\.nodes),
             expanded: expanded,
-            scope: rowScope
+            rowID: rowID
         )
         return List {
             if barStacked == false {
@@ -1937,7 +1945,7 @@ struct V2ChatsView: View {
     ) -> some View {
         // The rows it draws open, an open nest's children included, which
         // decide whether a toggle slides (issue 1583).
-        let items = V2ChatsListItem.items(nodes, expanded: expanded, scope: rowScope)
+        let items = V2ChatsListItem.items(nodes, expanded: expanded, rowID: rowID)
         return Section {
             if !isCollapsed(section) {
                 listRows(items, movesPinned: section == .pinned && dragsPinned)
@@ -2014,7 +2022,7 @@ struct V2ChatsView: View {
                 activity: ChatListSection.latestActivity(in:)
             )
             let showsAll = profilesShowingAll.contains(key)
-            listRows(V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, scope: rowScope))
+            listRows(V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID))
             if preview.hidden > 0 {
                 profileShowMoreRow(key, hiddenCount: preview.hidden)
             }
@@ -2082,7 +2090,7 @@ struct V2ChatsView: View {
             activity: ChatListSection.latestActivity(in:)
         )
         let showsAll = profilesShowingAll.contains(profile)
-        let items = V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, scope: rowScope)
+        let items = V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID)
         return Section {
             if !isProfileCollapsed(profile) {
                 listRows(items, movesPinned: dragsPinned)
@@ -2188,7 +2196,7 @@ struct V2ChatsView: View {
         )
         let showsAll = profilesShowingAll.contains(key)
         let listed = showsAll ? heading.items : preview.shown
-        let items = V2ChatsListItem.items(listed, expanded: expanded, scope: rowScope)
+        let items = V2ChatsListItem.items(listed, expanded: expanded, rowID: rowID)
         // A folded heading, or one past Show more, never hides an unread
         // reply or an approval waiting.
         let marks = ChatCategories.hiddenMarks(
@@ -2776,7 +2784,7 @@ struct V2ChatsView: View {
     private func revealActiveNestAncestors() {
         let displayed = displayedSessions
         let sections = nestedSections(displayed)
-        let nest = SessionNesting.ancestorKeys(of: appState.activeSessionId ?? "", in: sections.pinned + sections.recent)
+        let nest = SessionNesting.ancestorKeys(of: appState.activeSessionId ?? "", in: sections.pinned + sections.recent, key: rowID)
         guard let toExpand = revealLatch.reveal(
             active: appState.activeSessionId,
             ancestors: nest.keys,
@@ -2821,7 +2829,7 @@ struct V2ChatsView: View {
             if !pinned.isEmpty {
                 Section {
                     if !isCollapsed(.pinned) {
-                        listRows(pinned.map { V2ChatsListItem.leaf($0, scope: rowScope($0)) }, movesPinned: dragsPinned)
+                        listRows(pinned.map { V2ChatsListItem.leaf($0, id: rowID($0)) }, movesPinned: dragsPinned)
                     }
                 } header: {
                     pinnedHeader(pinned, rows: pinned.count)
@@ -2894,7 +2902,7 @@ struct V2ChatsView: View {
         // the ids their rows draw with (profile-scoped under All, issue 3894),
         // and land at once while the list's rows keep changing (issue 4081).
         .modifier(V2ReorderSettleHold(
-            order: pinned.map { V2ChatsListItem.leaf($0, scope: rowScope($0)).id },
+            order: pinned.map(rowID),
             reduceMotion: reduceMotion,
             holds: listMoving || isSearching
         ))
@@ -3082,6 +3090,47 @@ struct V2ChatsView: View {
 
 // MARK: - List rows
 
+/// Choose one representative per scoped conversation across the entire catalog.
+struct V2ChatRowIdentities {
+    private var olderSegments: Set<String> = []
+
+    static func base(_ session: SessionSummary) -> String {
+        let root = session.lineageRootId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = root.flatMap { $0.isEmpty ? nil : $0 } ?? session.durableKey
+        return key.hasPrefix("#") || key.hasPrefix("nest:") ? "#" + key : key
+    }
+
+    init(_ catalog: [SessionSummary], scope: (SessionSummary) -> String) {
+        var representatives: [String: SessionSummary] = [:]
+        for row in catalog {
+            let prefix = scope(row)
+            let base = Self.base(row)
+            let key = prefix + base
+            guard let other = representatives[key] else {
+                representatives[key] = row
+                continue
+            }
+            guard other.id != row.id else { continue }
+            // Prefer a successor over the original root, then the most
+            // recently active segment. Break ties independently of list order.
+            func rank(_ session: SessionSummary) -> (Int, TimeInterval, String) {
+                (session.id == session.lineageRootId || session.id == base ? 0 : 1,
+                 session.lastActivityAt ?? -.infinity, session.id)
+            }
+            if rank(row) > rank(other) {
+                olderSegments.insert(prefix + other.id)
+                representatives[key] = row
+            } else {
+                olderSegments.insert(prefix + row.id)
+            }
+        }
+    }
+
+    func id(_ session: SessionSummary, scope: String) -> String {
+        scope + (olderSegments.contains(scope + session.id) ? "#segment:" + session.id : Self.base(session))
+    }
+}
+
 /// One row of the Chats list. A nest used to be one block of a varying
 /// number of rows (the row, its "3 jobs" line, its open children), so on
 /// every redraw the List built every row of the list just to count them.
@@ -3101,46 +3150,41 @@ struct V2ChatsListItem: Identifiable, Equatable {
     let kind: Kind
 
     /// A row with nothing nested under it (the pinned chats over Projects).
-    /// `scope` leads its id, as `items` does, since under All two profiles
-    /// can each hold a chat with the same id.
-    static func leaf(_ session: SessionSummary, scope: String = "") -> V2ChatsListItem {
-        V2ChatsListItem(id: scope + session.id, kind: .session(SessionNesting.Node(session: session, children: [])))
+    static func leaf(_ session: SessionSummary, id: String? = nil) -> V2ChatsListItem {
+        V2ChatsListItem(id: id ?? V2ChatRowIdentities.base(session), kind: .session(SessionNesting.Node(session: session, children: [])))
     }
 
     /// The rows of `nodes` in list order: each node, its "3 jobs" line
     /// when it has children, and, when `expanded` holds its nest key, its
     /// descendants depth first. A conversation's row keeps its id whether
     /// it sits at the top or in a nest, so moving between them is a move.
-    /// `scope` leads every id: in All, the row's profile, since another
-    /// profile can hold a chat with the same id (a cloned profile).
     /// The ids of `groups`' rows, group after group, each as `items`
     /// lists it: the value the list's reorder motion watches.
     static func order(
         _ groups: [[SessionNesting.Node]],
         expanded: Set<String>,
-        scope: (SessionSummary) -> String = { _ in "" }
+        rowID: (SessionSummary) -> String = V2ChatRowIdentities.base
     ) -> [String] {
-        groups.flatMap { items($0, expanded: expanded, scope: scope) }.map(\.id)
+        groups.flatMap { items($0, expanded: expanded, rowID: rowID) }.map(\.id)
     }
 
     static func items(
         _ nodes: [SessionNesting.Node],
         expanded: Set<String>,
-        scope: (SessionSummary) -> String = { _ in "" }
+        rowID: (SessionSummary) -> String = V2ChatRowIdentities.base
     ) -> [V2ChatsListItem] {
         var items: [V2ChatsListItem] = []
         for node in nodes {
-            let prefix = scope(node.session)
-            items.append(V2ChatsListItem(id: prefix + node.id, kind: .session(node)))
+            let key = rowID(node.session)
+            items.append(V2ChatsListItem(id: key, kind: .session(node)))
             guard !node.children.isEmpty else { continue }
-            let key = SessionNesting.nestKey(of: node.session)
             let isExpanded = expanded.contains(key)
-            items.append(V2ChatsListItem(id: prefix + "nest:" + node.id, kind: .nest(node, key: key, isExpanded: isExpanded)))
+            items.append(V2ChatsListItem(id: "nest:" + key, kind: .nest(node, key: key, isExpanded: isExpanded)))
             guard isExpanded else { continue }
             let descendants = descendants(of: node.children, depth: 0)
             for (index, entry) in descendants.enumerated() {
                 items.append(V2ChatsListItem(
-                    id: prefix + entry.session.id,
+                    id: rowID(entry.session),
                     kind: .child(
                         entry.session,
                         depth: entry.depth,
@@ -3864,7 +3908,17 @@ final class V2ChatsRenderMemo {
     private var voiceCallChats: ((SessionSummary) -> Bool)?
     private var statusCounts: [String: [SessionStatusFilter: Int]] = [:]
 
+    private var rowIdentities: V2ChatRowIdentities?
+
+    func identities(_ make: () -> V2ChatRowIdentities) -> V2ChatRowIdentities {
+        if let rowIdentities { return rowIdentities }
+        let result = make()
+        rowIdentities = result
+        return result
+    }
+
     func reset() {
+        rowIdentities = nil
         listed = nil
         voiceCallChats = nil
         sources.removeAll(keepingCapacity: true)

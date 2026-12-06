@@ -1250,9 +1250,42 @@ extension SidebarLayoutTests {
         let renamed = [SessionNesting.Node(session: reconciled, children: [node("its-job")])]
         XCTAssertEqual(
             V2ChatsListItem.items(renamed, expanded: ["stored"]).map(\.id),
-            ["runtime", "nest:runtime", "its-job"]
+            ["stored", "nest:stored", "its-job"]
         )
-        XCTAssertEqual(V2ChatsListItem.items(renamed, expanded: ["runtime"]).map(\.id), ["runtime", "nest:runtime"])
+        XCTAssertEqual(V2ChatsListItem.items(renamed, expanded: ["runtime"]).map(\.id), ["stored", "nest:stored"])
+    }
+
+    func testCompactionKeepsTheListedConversationAndItsDisclosure() {
+        var root = filterRow("root", source: .chat)
+        root.profile = "work"
+        var tip = filterRow("tip", source: .chat)
+        tip.profile = root.profile
+        tip.lineageRootId = root.id
+        var clone = root
+        clone.profile = "home"
+        func scope(_ row: SessionSummary) -> String { (row.profile ?? "") + "|" }
+        for all in [false, true] {
+            let prefix: (SessionSummary) -> String = { all ? scope($0) : "" }
+            let before = V2ChatRowIdentities([root], scope: prefix)
+            let original = before.id(root, scope: prefix(root))
+            for catalog in [[tip], [tip, root], [root, tip]] {
+                let identities = V2ChatRowIdentities(catalog + (all ? [clone] : []), scope: prefix)
+                func key(_ row: SessionSummary) -> String { identities.id(row, scope: prefix(row)) }
+                XCTAssertEqual(key(tip), original)
+                if catalog.count > 1 { XCTAssertNotEqual(key(root), key(tip)) }
+                if all { XCTAssertNotEqual(key(clone), key(tip)) }
+                let child = filterRow("job", source: .chat)
+                let nodes = [SessionNesting.Node(session: tip, children: [.init(session: child, children: [])])]
+                let expanded = SessionNesting.ancestorKeys(of: child.id, in: nodes, key: key).keys
+                XCTAssertEqual(expanded, [original])
+                XCTAssertEqual(V2ChatsListItem.order([nodes], expanded: expanded, rowID: key),
+                               [original, "nest:" + original, key(child)])
+                let pinned = V2ChatsListItem.leaf(tip, id: key(tip))
+                XCTAssertEqual(pinned.id, original)
+                guard case .session(let node) = pinned.kind else { return XCTFail("Expected chat") }
+                XCTAssertEqual(node.session.id, "tip")
+            }
+        }
     }
 
     func testVoiceListsTheChatsCallsWereKeptWithOrStartedFrom() {
