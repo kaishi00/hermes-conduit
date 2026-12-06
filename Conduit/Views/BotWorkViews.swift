@@ -1921,7 +1921,8 @@ struct BotWorkHeader: View {
 }
 
 /// A workstream's brief in its chat: "Brief from Hermes", the task, and
-/// the user's words it answers, folded to a few lines until tapped.
+/// the user's words it answers, folded to a few lines until tapped. What
+/// the coordinator passed on after it reads "Hermes passes on".
 struct WorkstreamBriefCard: View {
     let brief: WorkstreamBrief
     let timestamp: String
@@ -1949,7 +1950,9 @@ struct WorkstreamBriefCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Text(AppLocalization.string("Brief from \(brief.bot)", table: .bots))
+                    Text(brief.isFollowUp
+                         ? AppLocalization.string("\(brief.bot) passes on", table: .bots)
+                         : AppLocalization.string("Brief from \(brief.bot)", table: .bots))
                         .scaledFont(.caption.weight(.bold))
                         .textCase(.uppercase)
                         .foregroundStyle(Color.conduitAccent)

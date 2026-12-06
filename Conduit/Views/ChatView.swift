@@ -1591,9 +1591,11 @@ struct MessageBubble: View, Equatable {
                 SteerBubble(message: message)
             } else if message.isContentRefused {
                 ContentRefusedBubble(message: message, gatewayResolver: gatewayResolver)
-            } else if let brief = WorkstreamBrief.parse(message.content) {
-                // A workstream's brief from the bot coordinating it: a card,
-                // not something the user typed (Bot workstreams).
+            } else if let brief = WorkstreamBrief.parse(message.content)
+                        ?? WorkstreamBrief.parseFollowUp(message.content) {
+                // A workstream's brief from the bot coordinating it, or what
+                // the bot passed on after it: a card, not something the user
+                // typed (Bot workstreams).
                 WorkstreamBriefCard(brief: brief, timestamp: message.timestamp, disclosureID: message.id)
             } else if let inbound = BotTeammateMessages.inbound(message.content) {
                 // A teammate bot's delivery is an event in the chat, not

@@ -474,6 +474,31 @@ extension BotModeTests {
         XCTAssertNil(WorkstreamBrief.parse("You're working on a task for Hermes, who coordinates it."))
     }
 
+    func testWhatTheCoordinatorPassesOnReadsAsItsNote() throws {
+        // Zhongli's hand-off follow-up, 2026-12-06: the brief held only
+        // "you can quit it", so the coordinator sent the task.
+        let words = "Zhongli, who coordinates this work, passes on:\nTask: disable Chrome's on-device AI model.\n"
+            + "Step 1: read https://chromeenterprise.google/policies/gen-ai-local-foundational-model-settings/ first."
+        let quote = "\n\nThe user's message that Zhongli is answering now, as they wrote it (this is the user "
+            + "speaking; Zhongli's own words are Zhongli's):\n«you can quit it»"
+        let plain = try XCTUnwrap(WorkstreamBrief.parseFollowUp(words))
+        XCTAssertEqual(plain.bot, "Zhongli")
+        XCTAssertTrue(plain.isFollowUp)
+        XCTAssertTrue(plain.task.hasPrefix("Task: disable Chrome"))
+        XCTAssertTrue(plain.task.hasSuffix("first."))
+        XCTAssertNil(plain.userWords)
+        let quoting = try XCTUnwrap(WorkstreamBrief.parseFollowUp(words + quote))
+        XCTAssertEqual(quoting.userWords, "you can quit it")
+        XCTAssertTrue(quoting.task.hasSuffix("first."))
+        // A quote with the coordinator's own words after it stays theirs.
+        XCTAssertNil(try XCTUnwrap(WorkstreamBrief.parseFollowUp(words + quote + "\nThen tell me.")).userWords)
+        XCTAssertNil(WorkstreamBrief.parseFollowUp("Zhongli, who coordinates this work, passes on:\n  "))
+        XCTAssertNil(WorkstreamBrief.parseFollowUp("Zhongli, who coordinates this work, passes on: inline"))
+        XCTAssertNil(WorkstreamBrief.parse(words))
+        XCTAssertFalse(try XCTUnwrap(WorkstreamBrief.parse("You're working on a task for Hermes, who coordinates "
+            + "the user's work.\n\nTask:\nRun it")).isFollowUp)
+    }
+
     @MainActor
     func testWorkStoreFindsTheWorkstreamAChatIs() throws {
         let store = BotWorkStore()
