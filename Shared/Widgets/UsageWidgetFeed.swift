@@ -49,8 +49,11 @@ struct UsageWidgetProvider: Codable, Equatable, Identifiable {
     /// expiry is `poolResets`: the first account freeing does not free the rest.
     let limitedUntil: Date?
     /// Every still-limited account's reset. Empty for a single sign-in and
-    /// for a read saved before the pool kept them.
+    /// for a read saved before the pool kept them. An account with no reset
+    /// is `poolHasUntimedLimit`, not an entry here.
     let poolResets: [Date]
+    /// A limited account Hermes gave no reset for. The pool stays limited.
+    let poolHasUntimedLimit: Bool
     /// These windows were copied from a limited pool account, to show why
     /// the pool is limited. They leave when that account's reset passes,
     /// not when some other account's does.
@@ -64,7 +67,7 @@ struct UsageWidgetProvider: Codable, Equatable, Identifiable {
 
     init(slug: String, title: String, account: String?, windows: [UsageWidgetWindow],
          isLimited: Bool, limitedUntil: Date?, borrowedWhileLimited: Bool = false,
-         borrowedUntil: Date? = nil, poolResets: [Date] = []) {
+         borrowedUntil: Date? = nil, poolResets: [Date] = [], poolHasUntimedLimit: Bool = false) {
         self.slug = slug
         self.title = title
         self.account = account
@@ -72,6 +75,7 @@ struct UsageWidgetProvider: Codable, Equatable, Identifiable {
         self.isLimited = isLimited
         self.limitedUntil = limitedUntil
         self.poolResets = poolResets
+        self.poolHasUntimedLimit = poolHasUntimedLimit
         self.borrowedWhileLimited = borrowedWhileLimited
         self.borrowedUntil = borrowedUntil
         self.borrowingKnown = true
@@ -79,7 +83,7 @@ struct UsageWidgetProvider: Codable, Equatable, Identifiable {
 
     /// Resets the timeline and the next read both have to know about.
     var resetInstants: [Date] {
-        windows.compactMap(\.resetsAt) + poolResets + [limitedUntil].compactMap { $0 }
+        windows.compactMap(\.resetsAt) + poolResets + [limitedUntil, borrowedUntil].compactMap { $0 }
     }
 
     /// What's still in force at `now`, or nil when the reset has passed and
@@ -90,15 +94,16 @@ struct UsageWidgetProvider: Codable, Equatable, Identifiable {
     /// gap with another account's last reading.
     func current(at now: Date) -> UsageWidgetProvider? {
         let futurePool = poolResets.filter { $0 > now }
-        let stillLimited = isLimited && (poolResets.isEmpty
-            ? (limitedUntil.map { $0 > now } ?? true)
-            : !futurePool.isEmpty)
-        let shownUntil = poolResets.isEmpty ? (stillLimited ? limitedUntil : nil) : futurePool.min()
+        let poolApplies = !poolResets.isEmpty || poolHasUntimedLimit
+        let stillLimited = isLimited && (poolApplies
+            ? (poolHasUntimedLimit || !futurePool.isEmpty)
+            : (limitedUntil.map { $0 > now } ?? true))
+        let shownUntil = poolApplies ? futurePool.min() : (stillLimited ? limitedUntil : nil)
         var liveWindows = windows.filter { $0.resetsAt.map { $0 > now } ?? true }
         let borrowedOver = borrowedWhileLimited && (borrowedUntil.map { $0 <= now } ?? !stillLimited)
         if borrowedOver {
             liveWindows = []
-        } else if !stillLimited, !borrowingKnown {
+        } else if isLimited, !stillLimited, !borrowingKnown {
             liveWindows = liveWindows.filter { $0.resetsAt != nil }
         }
         guard !liveWindows.isEmpty || stillLimited else { return nil }
@@ -111,14 +116,15 @@ struct UsageWidgetProvider: Codable, Equatable, Identifiable {
             limitedUntil: shownUntil,
             borrowedWhileLimited: borrowedWhileLimited && !borrowedOver && stillLimited,
             borrowedUntil: borrowedOver ? nil : borrowedUntil,
-            poolResets: futurePool
+            poolResets: futurePool,
+            poolHasUntimedLimit: poolHasUntimedLimit
         )
     }
 }
 
 extension UsageWidgetProvider {
     private enum CodingKeys: String, CodingKey {
-        case slug, title, account, windows, isLimited, limitedUntil, borrowedWhileLimited, borrowedUntil, poolResets
+        case slug, title, account, windows, isLimited, limitedUntil, borrowedWhileLimited, borrowedUntil, poolResets, poolHasUntimedLimit
     }
 
     init(from decoder: Decoder) throws {
@@ -130,6 +136,7 @@ extension UsageWidgetProvider {
         isLimited = try container.decode(Bool.self, forKey: .isLimited)
         limitedUntil = try container.decodeIfPresent(Date.self, forKey: .limitedUntil)
         poolResets = try container.decodeIfPresent([Date].self, forKey: .poolResets) ?? []
+        poolHasUntimedLimit = try container.decodeIfPresent(Bool.self, forKey: .poolHasUntimedLimit) ?? false
         borrowedUntil = try container.decodeIfPresent(Date.self, forKey: .borrowedUntil)
         if container.contains(.borrowedWhileLimited) {
             borrowedWhileLimited = try container.decode(Bool.self, forKey: .borrowedWhileLimited)
@@ -151,6 +158,7 @@ extension UsageWidgetProvider {
         try container.encode(isLimited, forKey: .isLimited)
         try container.encodeIfPresent(limitedUntil, forKey: .limitedUntil)
         try container.encode(poolResets, forKey: .poolResets)
+        try container.encode(poolHasUntimedLimit, forKey: .poolHasUntimedLimit)
         try container.encodeIfPresent(borrowedUntil, forKey: .borrowedUntil)
         try container.encode(borrowedWhileLimited, forKey: .borrowedWhileLimited)
     }
@@ -224,6 +232,7 @@ enum UsageWidgetFeed {
             var borrowedWhileLimited = false
             var borrowedUntil: Date?
             var poolResets: [Date] = []
+            var poolHasUntimedLimit = false
             if windows.isEmpty, !quota.accounts.isEmpty {
                 let signedIn = quota.accounts.filter { $0.state != .unavailable }
                 let stillLimited = signedIn.filter { $0.state == .limited }
@@ -252,6 +261,7 @@ enum UsageWidgetFeed {
                 if !isLimited, blocked {
                     isLimited = true
                     poolResets = stillLimited.compactMap(\.resetsAt).sorted()
+                    poolHasUntimedLimit = stillLimited.contains { $0.resetsAt == nil }
                     limitedUntil = poolResets.first
                 }
             }
@@ -265,7 +275,8 @@ enum UsageWidgetFeed {
                 limitedUntil: limitedUntil,
                 borrowedWhileLimited: borrowedWhileLimited,
                 borrowedUntil: borrowedUntil,
-                poolResets: poolResets
+                poolResets: poolResets,
+                poolHasUntimedLimit: poolHasUntimedLimit
             )
         }
     }

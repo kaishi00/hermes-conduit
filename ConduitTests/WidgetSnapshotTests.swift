@@ -651,6 +651,53 @@ final class WidgetSnapshotTests: XCTestCase {
         object.removeValue(forKey: "borrowedWhileLimited")
         let decoded = try JSONDecoder().decode(UsageWidgetProvider.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertNil(decoded.current(at: now))
+
+        // A legacy read that was not limited keeps its own untimed window.
+        let open = UsageWidgetProvider(
+            slug: "openai-codex", title: "Codex", account: nil,
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 40, resetsAt: nil)],
+            isLimited: false, limitedUntil: nil
+        )
+        var openObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(open)) as! [String: Any]
+        openObject.removeValue(forKey: "borrowedWhileLimited")
+        let openDecoded = try JSONDecoder().decode(UsageWidgetProvider.self, from: JSONSerialization.data(withJSONObject: openObject))
+        XCTAssertEqual(openDecoded.current(at: now)?.windows.map(\.label), ["Session"])
+
+        // An account with no reset keeps the pool limited after the timed one frees.
+        let forever = ProviderQuota(
+            slug: "openai-codex", title: "Codex", windows: [],
+            accounts: [
+                QuotaAccount(id: "a", label: "Timed", windows: [], state: .limited, resetsAt: first),
+                QuotaAccount(id: "b", label: "Open", windows: [], state: .limited, resetsAt: nil),
+            ],
+            limit: nil
+        )
+        let held = try XCTUnwrap(UsageWidgetFeed.providers(from: [forever], now: now).first)
+        XCTAssertTrue(held.poolHasUntimedLimit)
+        let afterTimed = try XCTUnwrap(held.current(at: first))
+        XCTAssertTrue(afterTimed.isLimited)
+        XCTAssertNil(afterTimed.limitedUntil)
+
+        // A borrowed window's own reset is on the timeline, even when the
+        // account-wide limit ends later.
+        let soonBorrowed = now.addingTimeInterval(10 * 60)
+        let borrowedRow = UsageWidgetProvider(
+            slug: "openai-codex", title: "Codex", account: "Shown",
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: nil)],
+            isLimited: true, limitedUntil: second,
+            borrowedWhileLimited: true, borrowedUntil: soonBorrowed
+        )
+        let borrowedRead = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [borrowedRow], readAt: now
+        )
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: now, snapshot: borrowedRead, refresh: 30 * 60).dates,
+            [now, soonBorrowed]
+        )
+        let borrowedGone = try XCTUnwrap(borrowedRow.current(at: soonBorrowed))
+        XCTAssertTrue(borrowedGone.windows.isEmpty)
+        XCTAssertEqual(borrowedGone.limitedUntil, second)
     }
 
     /// The widget's last read is kept per dashboard and profile, and a
