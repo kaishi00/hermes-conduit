@@ -51,18 +51,20 @@ enum ProviderRateLimit: Equatable {
         var id: String { model }
     }
 
-    /// Still in force at `now`. An account limit with no reset stays, because
-    /// Hermes doesn't know when it lifts. One whose reset has passed is gone.
-    /// A model stays only while its own reset is still ahead: one Hermes
-    /// didn't time isn't shown as cooling down. Hermes Desktop's
-    /// `providerLimit` does the same, so a stale catalog clears itself.
+    /// Still in force at `now`. A limit with no reset stays, on the account
+    /// and on a model, because Hermes doesn't know when it lifts. One whose
+    /// reset has passed is gone. Hermes Desktop drops an untimed model
+    /// entry; this keeps it, so a limit with no time doesn't disappear.
     func live(at now: Date) -> ProviderRateLimit? {
         switch self {
         case .account(let resetsAt):
             if let resetsAt, resetsAt <= now { return nil }
             return self
         case .models(let models):
-            let live = models.filter { $0.resetsAt.map { $0 > now } ?? false }
+            let live = models.filter { model in
+                guard let resetsAt = model.resetsAt else { return true }
+                return resetsAt > now
+            }
             return live.isEmpty ? nil : .models(live)
         }
     }
@@ -161,12 +163,38 @@ struct ProviderQuota: Equatable, Identifiable {
         if let best = usable.max(by: { ($0.left ?? 0, -($0.resetsAt?.timeIntervalSince1970 ?? .infinity)) < ($1.left ?? 0, -($1.resetsAt?.timeIntervalSince1970 ?? .infinity)) }) {
             return best
         }
-        // Every account Hermes could use is limited: the pool is, until the first frees.
+        // Nothing left to use, and an account is still limited: the pool is,
+        // until the soonest of those. An account whose limit has passed is
+        // unknown and windowless; it doesn't make a still-limited sibling
+        // look free. A ready account with no windows isn't a block.
         let signedIn = accounts.filter { $0.state != .unavailable }
-        if !signedIn.isEmpty, signedIn.allSatisfy({ $0.state == .limited }) {
-            return ProviderQuotaSummary(left: nil, resetsAt: signedIn.compactMap(\.resetsAt).min())
+        let stillLimited = signedIn.filter { $0.state == .limited }
+        let blocked = !stillLimited.isEmpty && signedIn.allSatisfy { account in
+            account.state == .limited || (account.state == .unknown && account.windows.isEmpty)
+        }
+        if blocked {
+            return ProviderQuotaSummary(left: nil, resetsAt: stillLimited.compactMap(\.resetsAt).min())
         }
         return nil
+    }
+
+    /// Resets still ahead of `now`, soonest first. An open sheet schedules
+    /// a redraw at each, so a limit clears when it lifts without a new read.
+    func pendingResets(after now: Date) -> [Date] {
+        var dates: [Date] = windows.compactMap(\.resetsAt)
+        for account in accounts {
+            if let resetsAt = account.resetsAt { dates.append(resetsAt) }
+            dates.append(contentsOf: account.windows.compactMap(\.resetsAt))
+        }
+        switch limit {
+        case .account(let resetsAt):
+            if let resetsAt { dates.append(resetsAt) }
+        case .models(let models):
+            dates.append(contentsOf: models.compactMap(\.resetsAt))
+        case nil:
+            break
+        }
+        return dates.filter { $0 > now }.sorted()
     }
 
     /// A window whose reset has passed has rolled over. One with no reset stays.

@@ -294,13 +294,17 @@ extension HermesClientTests {
         XCTAssertEqual(untimed.current(at: now).windows.map(\.label), ["Session"])
         XCTAssertEqual(untimed.summary(at: now)?.isLimited, true)
 
-        // A per-model limit keeps only the models still cooling down.
+        // A per-model limit drops a model whose reset has passed and keeps
+        // one Hermes gave no time for, same as an account limit.
         let models = ProviderRateLimit.models([
             .init(model: "gpt-old", resetsAt: past),
             .init(model: "gpt-new", resetsAt: future),
             .init(model: "gpt-untimed", resetsAt: nil),
         ])
-        XCTAssertEqual(models.live(at: now), .models([.init(model: "gpt-new", resetsAt: future)]))
+        XCTAssertEqual(models.live(at: now), .models([
+            .init(model: "gpt-new", resetsAt: future),
+            .init(model: "gpt-untimed", resetsAt: nil),
+        ]))
 
         // A pool account limited only until a time that has passed isn't
         // limited. Its weekly window, still ahead, is what the row says.
@@ -327,6 +331,20 @@ extension HermesClientTests {
         )
         XCTAssertNil(spent.summary(at: now))
         XCTAssertFalse(spent.current(at: now).accounts.contains { $0.state == .limited })
+
+        // One account still limited, another rolled over with nothing left:
+        // the pool stays limited until the one that is still ahead.
+        let mixed = ProviderQuota(
+            slug: "openai-codex", title: "Codex", windows: [],
+            accounts: [
+                QuotaAccount(id: "a", label: "Still", windows: [], state: .limited, resetsAt: future),
+                QuotaAccount(id: "b", label: "Done", windows: [session], state: .limited, resetsAt: past),
+            ],
+            limit: nil
+        )
+        XCTAssertEqual(mixed.summary(at: now), ProviderQuotaSummary(left: nil, resetsAt: future))
+        XCTAssertEqual(mixed.summary(at: now)?.alert, .out)
+        XCTAssertEqual(mixed.pendingResets(after: now), [future])
     }
 
     /// Every provider Hermes ships gets its logo by slug, a custom

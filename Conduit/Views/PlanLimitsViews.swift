@@ -21,9 +21,21 @@ struct ProviderQuotaDetail: View {
 
     var body: some View {
         // A reset that has passed has rolled over. Draw what's still in
-        // force, so a snapshot from before the reset doesn't say you're
-        // limited ("resets 13 hours ago").
-        let shown = quota.current()
+        // force, and redraw at the next reset, so a sheet left open doesn't
+        // keep a limit after it lifts.
+        let pending = quota.pendingResets(after: Date())
+        if pending.isEmpty {
+            detail(at: Date())
+        } else {
+            TimelineView(.explicit(pending)) { context in
+                detail(at: context.date)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detail(at now: Date) -> some View {
+        let shown = quota.current(at: now)
         if shown.limit != nil || !shown.windows.isEmpty || !shown.accounts.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {

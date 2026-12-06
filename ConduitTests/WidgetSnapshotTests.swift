@@ -553,6 +553,55 @@ final class WidgetSnapshotTests: XCTestCase {
         )
         XCTAssertEqual(untimed.current(at: now)?.isLimited, true)
         XCTAssertEqual(untimed.current(at: now)?.windows.map(\.label), ["Session"])
+
+        // A window borrowed from a limited pool account goes when that limit
+        // does. The provider's own untimed window stays.
+        let borrowed = UsageWidgetProvider(
+            slug: "openai-codex", title: "ChatGPT", account: "Work",
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: nil)],
+            isLimited: true, limitedUntil: past, borrowedWhileLimited: true
+        )
+        XCTAssertNil(borrowed.current(at: now))
+        let own = UsageWidgetProvider(
+            slug: "openai-codex", title: "ChatGPT", account: nil,
+            windows: [UsageWidgetWindow(label: "Session", usedPercent: 40, resetsAt: nil)],
+            isLimited: true, limitedUntil: past
+        )
+        XCTAssertEqual(own.current(at: now)?.isLimited, false)
+        XCTAssertEqual(own.current(at: now)?.windows.map(\.label), ["Session"])
+
+        let soon = now.addingTimeInterval(10 * 60)
+        let kept = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "ChatGPT", account: nil,
+                windows: [UsageWidgetWindow(label: "Session", usedPercent: 100, resetsAt: soon)],
+                isLimited: false, limitedUntil: nil
+            )],
+            readAt: now
+        )
+        XCTAssertEqual(UsageWidgetFeed.timelineDates(at: now, snapshot: kept, refresh: 30 * 60), [now, soon])
+
+        // One account still limited, another rolled over: the row stays
+        // limited until the one still ahead, and its window was borrowed.
+        let pool = ProviderQuota(
+            slug: "openai-codex", title: "Codex", windows: [],
+            accounts: [
+                QuotaAccount(id: "a", label: "Still", windows: [
+                    QuotaWindow(label: "Session", usedPercent: 100, resetsAt: nil, modelScoped: false),
+                ], state: .limited, resetsAt: future),
+                QuotaAccount(id: "b", label: "Done", windows: [
+                    QuotaWindow(label: "Session", usedPercent: 100, resetsAt: past, modelScoped: false),
+                ], state: .limited, resetsAt: past),
+            ],
+            limit: nil
+        )
+        let pooled = UsageWidgetFeed.providers(from: [pool], now: now)
+        XCTAssertEqual(pooled.first?.isLimited, true)
+        XCTAssertEqual(pooled.first?.limitedUntil, future)
+        XCTAssertEqual(pooled.first?.borrowedWhileLimited, true)
+        XCTAssertEqual(pooled.first?.windows.map(\.label), ["Session"])
+        XCTAssertNil(pooled.first?.current(at: future))
     }
 
     /// The widget's last read is kept per dashboard and profile, and a
