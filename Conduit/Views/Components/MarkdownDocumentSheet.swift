@@ -111,6 +111,7 @@ struct MarkdownDocumentSheet: View {
     @State private var openingEditor = false
     @State private var saving = false
     @State private var confirmsSave = false
+    @State private var confirmsConflictReplacement = false
     @State private var confirmsDiscard = false
     @State private var editFailure: String?
 
@@ -177,6 +178,15 @@ struct MarkdownDocumentSheet: View {
         .alert(AppLocalization.string("Replace this file?", table: .chat), isPresented: $confirmsSave) {
             Button(AppLocalization.string("Replace It", table: .chat), role: .destructive) { save() }
             Button(AppLocalization.string("Keep Editing", table: .chat), role: .cancel) {}
+        }
+        .alert(AppLocalization.string("This file changed on your Hermes host", table: .chat),
+               isPresented: $confirmsConflictReplacement) {
+            Button(AppLocalization.string("Replace It", table: .chat), role: .destructive) {
+                save(replacingChangedFile: true)
+            }
+            Button(AppLocalization.string("Keep Editing", table: .chat), role: .cancel) {}
+        } message: {
+            Text("It changed after you opened it. Replace it with your version, or keep editing and copy what you need.")
         }
         .alert(AppLocalization.string("Discard unsaved changes?"), isPresented: $confirmsDiscard) {
             Button(AppLocalization.string("Discard Draft"), role: .destructive) { draft = nil }
@@ -343,13 +353,13 @@ struct MarkdownDocumentSheet: View {
         }
     }
 
-    private func save() {
+    private func save(replacingChangedFile: Bool = false) {
         guard let editor, let draft, draft.hasChanges, !saving else { return }
         saving = true
         Task {
             defer { saving = false }
             do {
-                let savedVersion = try await editor.save(draft)
+                let savedVersion = try await editor.save(draft, replacingChangedFile: replacingChangedFile)
                 text = draft.text
                 if let newerText = self.draft?.text, newerText != draft.text {
                     self.draft = .init(original: draft.text, version: savedVersion ?? draft.version, text: newerText)
@@ -357,7 +367,7 @@ struct MarkdownDocumentSheet: View {
                     self.draft = nil
                 }
             } catch DashboardTicketBridgeError.http(status: 409, _) {
-                editFailure = AppLocalization.string("This file changed on your Hermes host", table: .chat)
+                confirmsConflictReplacement = true
             } catch {
                 editFailure = UserFacingError.message(for: error)
             }

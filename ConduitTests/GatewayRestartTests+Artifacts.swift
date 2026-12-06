@@ -658,9 +658,9 @@ extension GatewayRestartTests {
             return ["ok": true, "removed": true]
         }
         let item = try XCTUnwrap(ArtifactItem(artifactRow(["path": "/root/out/a b.png"])))
-        let saved = try await client.save(item, note: "  for   the\nsite ", profile: "atlas")
+        let saved = try await client.save(item, note: "  for   the\nsite ", profile: "default")
         XCTAssertEqual(saved.note, "for the site")
-        XCTAssertEqual(asked[0].0, DashboardPath.withProfile(ArtifactPinsClient.path, profile: "atlas"))
+        XCTAssertEqual(asked[0].0, "\(ArtifactPinsClient.path)?profile=default")
         XCTAssertEqual(asked[0].1, "POST")
         let row = try XCTUnwrap(asked[0].2?["item"] as? [String: Any])
         XCTAssertEqual(row["path"] as? String, "/root/out/a b.png")
@@ -671,6 +671,6 @@ extension GatewayRestartTests {
         try await client.remove(item, profile: "default")
         XCTAssertEqual(asked[1].1, "DELETE")
         let encoded = try XCTUnwrap(DashboardPath.encodedQueryComponent("/root/out/a b.png"))
-        XCTAssertEqual(asked[1].0, "\(ArtifactPinsClient.path)?id=\(encoded)")
+        XCTAssertEqual(asked[1].0, "\(ArtifactPinsClient.path)?id=\(encoded)&profile=default")
     }
 }

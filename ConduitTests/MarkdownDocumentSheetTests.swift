@@ -108,6 +108,36 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         XCTAssertEqual(operations, ["list", "read", "write", "saved"])
     }
 
+    @MainActor
+    func testPreviewEditorRetriesAConflictOnlyAfterExplicitReplacement() async throws {
+        var versions: [Double?] = []
+        var saved = false
+        let path = "/project/notes.md"
+        let client = WorkspaceFilesClient(profile: "work", request: { _, _, body in
+            XCTAssertEqual(body?["path"] as? String, path)
+            XCTAssertEqual(body?["content"] as? String, "my draft")
+            versions.append(body?["expected_mtime"] as? Double)
+            if versions.count == 1 { throw DashboardTicketBridgeError.http(status: 409, detail: "File changed") }
+            return ["ok": true]
+        })
+        let editor = WorkspaceDocumentEditing(path: path, root: "/project", client: client, dataURL: { nil },
+                                              didSave: { saved = true })
+        let draft = WorkspaceDocumentEditing.Draft(original: "before", version: Date(timeIntervalSince1970: 123),
+                                                   text: "my draft")
+
+        do {
+            try await editor.save(draft)
+            XCTFail("The initial save must report the host's conflict")
+        } catch DashboardTicketBridgeError.http(status: 409, _) {
+            XCTAssertEqual(versions, [123])
+            XCTAssertFalse(saved)
+        }
+
+        try await editor.save(draft, replacingChangedFile: true)
+        XCTAssertEqual(versions, [123, nil])
+        XCTAssertTrue(saved)
+    }
+
     func testEditableDocumentDecodesCompleteUTF8IncludingAnEmptyFile() {
         let text = "configured = true\r\n"
         let encoded = Data(text.utf8).base64EncodedString()

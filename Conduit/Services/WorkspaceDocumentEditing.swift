@@ -56,8 +56,9 @@ struct WorkspaceDocumentEditing {
     }
 
     @discardableResult
-    func save(_ draft: Draft) async throws -> Date? {
-        let saved = try await client.save(root: root, path: path, content: draft.text, readAt: draft.version)
+    func save(_ draft: Draft, replacingChangedFile: Bool = false) async throws -> Date? {
+        let saved = try await client.save(root: root, path: path, content: draft.text,
+                                          readAt: replacingChangedFile ? nil : draft.version)
         didSave()
         return saved?.modified
     }
