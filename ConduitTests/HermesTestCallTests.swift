@@ -107,4 +107,10 @@ final class HermesTestCallTests: XCTestCase {
         XCTAssertEqual(HermesTestCallFailure.notUnderstood.message,
                        AppLocalization.string("Hermes answered in a way this version of Conduit doesn't understand. Update Conduit and try again.", table: .voice))
     }
+
+    func testAnExpiredSignInIsNotBlamedOnTheConnection() {
+        XCTAssertNotEqual(HermesTestCallFailure.signInNeeded.message, HermesTestCallFailure.unreachable.message)
+        XCTAssertEqual(HermesTestCallFailure.signInNeeded.message,
+                       AppLocalization.string("Your sign-in to this dashboard ran out, so nothing rang. Sign in again and try once more.", table: .voice))
+    }
 }
