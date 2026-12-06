@@ -98,7 +98,7 @@ struct HermesTestCallResult: Equatable {
             let lead = AppLocalization.string("\(name) got a notification instead of a ring.", table: .voice)
             switch ringRefused {
             case "no_ring_token"?:
-                return lead + " " + AppLocalization.string("It gave the relay no call token. Turn on Ring like a phone call in Settings > Notifications on that device.", table: .voice)
+                return lead + " " + AppLocalization.string("It gave the relay no call token. Turn on Ring like a phone call in Settings > Calls from Hermes on that device.", table: .voice)
             case "BadDeviceToken"?:
                 return lead + " " + devHint
             case let reason?:

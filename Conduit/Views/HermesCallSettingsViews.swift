@@ -113,6 +113,8 @@ struct HermesCallsSettingsPage: View {
         SettingsDetailContainer {
             if ringsTestCall {
                 HermesTestCallSection(profile: model.profile)
+                    // A pending ring answers to the section that asked.
+                    .id(model.owner)
             }
             HermesCallSettingsSection(model: model, startTestCall: ringsTestCall ? nil : startTestCall, startWatch: startWatch)
                 // Another profile's or server's settings start their own

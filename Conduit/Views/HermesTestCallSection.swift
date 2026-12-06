@@ -69,6 +69,7 @@ struct HermesTestCallSection: View {
     private var owner: String { "\(appState.activeDashboardID?.uuidString ?? "")|\(profile)" }
 
     private func ring() async {
+        guard !ringing else { return }
         ringing = true
         result = nil
         failure = nil

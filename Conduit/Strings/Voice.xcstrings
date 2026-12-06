@@ -53101,88 +53101,6 @@
         }
       }
     },
-    "It gave the relay no call token. Turn on Ring like a phone call in Settings > Notifications on that device." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es hat dem Relay keinen Anruf-Token gegeben. Aktiviere auf diesem Gerät „Wie ein Telefonanruf klingeln“ unter Einstellungen > Mitteilungen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No dio al relé ningún token de llamada. Activa «Sonar como una llamada telefónica» en Ajustes > Notificaciones en ese dispositivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il n’a donné aucun jeton d’appel au relais. Activez « Sonner comme un appel téléphonique » dans Réglages > Notifications sur cet appareil."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Perangkat itu tidak memberi relay token panggilan. Nyalakan Berdering seperti panggilan telepon di Pengaturan > Pemberitahuan di perangkat itu."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non ha dato al relay alcun token di chiamata. Attiva «Squilla come una telefonata» in Impostazioni > Notifiche su quel dispositivo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "そのデバイスはリレーに通話用トークンを渡していません。そのデバイスの「設定」>「通知」で「通常の電話のように着信」をオンにしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "그 기기가 릴레이에 전화 토큰을 주지 않았습니다. 그 기기의 설정 > 알림에서 ‘일반 전화처럼 울리기’를 켜세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nie przekazało przekaźnikowi tokenu połączeń. Włącz „Dzwoń jak zwykłe połączenie” w Ustawieniach > Powiadomieniach na tym urządzeniu."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ele não deu ao relay nenhum token de chamada. Ative Tocar como uma ligação telefônica em Ajustes > Notificações nesse dispositivo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оно не передало ретранслятору токен звонков. Включите «Звонить как обычный телефон» в Настройках > Уведомлениях на этом устройстве."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktarıcıya arama belirteci vermedi. O cihazda Ayarlar > Bildirimler’de Telefon araması gibi çalsın’ı açın."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它没有向中继提供来电令牌。请在那台设备的“设置”>“通知”中打开“像普通来电一样响铃”。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它沒有向中繼提供來電權杖。請在那台裝置的「設定」>「通知」中開啟「像一般來電一樣響鈴」。"
-          }
-        }
-      }
-    },
     "Apple refused its call token (%@)." : {
       "localizations" : {
         "de" : {
@@ -54327,6 +54245,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hermes 的回應這個版本的 Conduit 無法理解。請更新 Conduit 後再試。"
+          }
+        }
+      }
+    },
+    "It gave the relay no call token. Turn on Ring like a phone call in Settings > Calls from Hermes on that device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es hat dem Relay keinen Anruf-Token gegeben. Aktiviere auf diesem Gerät „Wie ein Telefonanruf klingeln“ unter Einstellungen > Anrufe von Hermes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No dio al relé ningún token de llamada. Activa «Sonar como una llamada telefónica» en Ajustes > Llamadas de Hermes en ese dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’a donné aucun jeton d’appel au relais. Activez « Sonner comme un appel téléphonique » dans Réglages > Appels d'Hermes sur cet appareil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perangkat itu tidak memberi relay token panggilan. Nyalakan Berdering seperti panggilan telepon di Pengaturan > Panggilan dari Hermes di perangkat itu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ha dato al relay alcun token di chiamata. Attiva «Squilla come una telefonata» in Impostazioni > Chiamate da Hermes su quel dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのデバイスはリレーに通話用トークンを渡していません。そのデバイスの「設定」>「Hermesからの通話」で「通常の電話のように着信」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그 기기가 릴레이에 전화 토큰을 주지 않았습니다. 그 기기의 설정 > Hermes의 전화에서 ‘일반 전화처럼 울리기’를 켜세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie przekazało przekaźnikowi tokenu połączeń. Włącz „Dzwoń jak zwykłe połączenie” w Ustawieniach > Połączenia od Hermesa na tym urządzeniu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ele não deu ao relay nenhum token de chamada. Ative Tocar como uma ligação telefônica em Ajustes > Chamadas do Hermes nesse dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оно не передало ретранслятору токен звонков. Включите «Звонить как обычный телефон» в Настройках > Звонки от Hermes на этом устройстве."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktarıcıya arama belirteci vermedi. O cihazda Ayarlar > Hermes'ten aramalar bölümünde Telefon araması gibi çalsın’ı açın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它没有向中继提供来电令牌。请在那台设备的“设置”>“Hermes 来电”中打开“像普通来电一样响铃”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它沒有向中繼提供來電權杖。請在那台裝置的「設定」>「Hermes 來電」中開啟「像一般來電一樣響鈴」。"
           }
         }
       }

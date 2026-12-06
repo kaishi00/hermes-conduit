@@ -95,6 +95,7 @@ final class HermesTestCallTests: XCTestCase {
 
     func testAnAnswerThisBuildCantReadIsNotBlamedOnTheConnection() {
         XCTAssertNotEqual(HermesTestCallFailure.notUnderstood.message, HermesTestCallFailure.unreachable.message)
-        XCTAssertTrue(HermesTestCallFailure.notUnderstood.message.contains("Update Conduit"))
+        XCTAssertEqual(HermesTestCallFailure.notUnderstood.message,
+                       AppLocalization.string("Hermes answered in a way this version of Conduit doesn't understand. Update Conduit and try again.", table: .voice))
     }
 }

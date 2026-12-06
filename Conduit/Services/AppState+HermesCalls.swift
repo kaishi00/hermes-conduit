@@ -131,7 +131,8 @@ extension AppState {
     var supportsHermesTestRing: Bool { notifierPlugin.reports("call-test") }
 
     /// Settings' Try a test call: the host rings the device `profile`'s
-    /// calls go to, now. Nil when the host couldn't be asked.
+    /// calls go to, now; a failure says whether the host couldn't be asked
+    /// or answered in a way this build can't read.
     func ringHermesTestCall(profile: String) async -> Result<HermesTestCallResult, HermesTestCallFailure> {
         do {
             let result = try await hermesCallsClient.testCall(profile: profile)
