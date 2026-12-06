@@ -5324,6 +5324,10 @@ final class OfflineChatCacheTests: XCTestCase {
 
     func testAKeptChatsQueueShowsInItsOwnDockAndItsTurnTakesItsMessageBack() throws {
         let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
         state.sessions = [session("a"), session("b")]
         state.setActiveSessionState(id: "a")
         state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]

@@ -232,6 +232,11 @@ extension AppState {
                 }
                 // Steered, redirected or queued: a turn was running there
                 // already, so the message joined it and its card stands.
+                // Queued: its bubble moves to the pane's dock, as below.
+                if outcome == .queued, let admissionID = HermesClient.admittedAdmissionID(for: target) {
+                    chat.state.ownSendRowIDs[admissionID] = rowID
+                    await readKeptChatQueue(chat, client: sender, target: target)
+                }
                 guard outcome == .accepted else { return true }
                 standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
                 startKeptChatLiveActivity(chat, target: target)
@@ -450,6 +455,26 @@ extension AppState {
             } catch {
                 lifecycleLog.notice("kept chat stop failed: \(String(describing: type(of: error)), privacy: .public)")
                 return false
+            }
+        }
+    }
+
+    /// Where words of `chat`'s that may not go belong once it's known:
+    /// its box while it's kept, else its draft, settled now so a sign-out
+    /// meanwhile clears them with the drafts.
+    func keptChatWordsHome(_ chat: BackgroundChat, target: String) -> (String) -> Void {
+        let back = KeptChatWordsBack(
+            draftSessionID: chat.durableSessionID
+                ?? conversationIdentityIndex.durableID(forRuntime: target, profile: chat.profile)
+                ?? target,
+            draftsClearCount: composerDraftStore.clearCount(for: chat.dashboardID)
+        )
+        return { [weak self] words in
+            guard let self else { return }
+            if self.isKeptChat(chat) {
+                self.prefillKeptChatComposer(chat, words)
+            } else {
+                self.returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: back)
             }
         }
     }

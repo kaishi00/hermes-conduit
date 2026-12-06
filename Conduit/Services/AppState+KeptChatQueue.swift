@@ -42,7 +42,9 @@ extension AppState {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let before = BotMentions.strippingAnnotation(row.text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, words != before else { return }
-        let outbound = mentionAnnotatedOutboundText(words)
+        // Sent as its box sends a message: the words as typed, since the
+        // @mention notes read the chat on screen's bots.
+        let outbound = words
         let submissionID = UUID().uuidString.lowercased()
         await keptChatQueueAction(chat, row) { client, sessionID in
             let receipt = try await client.replaceQueuedPrompt(
@@ -101,19 +103,21 @@ extension AppState {
     /// new message, queued behind the ones that waited after it. Words that
     /// don't go wait in the chat's box.
     func resendKeptChatLostPrompt(_ chat: BackgroundChat, _ row: QueuedPrompt) async {
-        let sessionID = chat.state.authorityQueue.sessionID
+        guard let sessionID = chat.state.authorityQueue.sessionID else { return }
+        // Settled before the discard: the pane may go while it's out.
+        let putWordsBack = keptChatWordsHome(chat, target: sessionID)
         let words = BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(row.text))
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             await discardKeptChatLostPrompt(chat, row)
             return
         }
         guard await discardKeptChatLostPrompt(chat, row, onUnreachable: {
-            if let sessionID { HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID) }
+            HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
             self.act(on: chat) { _ = self.takeQueuedSendRow(admissionID: row.admissionID) }
-            self.prefillKeptChatComposer(chat, words)
+            putWordsBack(words)
         }) else { return }
-        if await sendInKeptChat(chat, text: words, busyMode: .queue, returnsWordsIfItsPaneWent: true) { return }
-        if isKeptChat(chat) { prefillKeptChatComposer(chat, words) }
+        if await sendInKeptChat(chat, text: words, busyMode: .queue, returnsWordsIfItsPaneWent: false) { return }
+        putWordsBack(words)
     }
 
     /// Runs one of the dock's actions on `chat`'s queue, on its own

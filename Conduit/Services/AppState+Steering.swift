@@ -359,8 +359,11 @@ extension AppState {
     func noteQueuedTurnStarted(sessionID: String, admissionID: String) {
         // A chat beside the open one whose message waited in its dock: it
         // takes its place in that chat's rows.
+        // Its own ids, or one Hermes bound to it while it was away.
+        let holds: (BackgroundChat) -> Bool = { $0.dashboardID == self.activeDashboardID && $0.state.queuedSendRows[admissionID] != nil }
         if !eventBelongsToActiveSession(sessionID),
-           let kept = backgroundChats.first(where: { $0.dashboardID == activeDashboardID && $0.answers(to: sessionID) && $0.state.queuedSendRows[admissionID] != nil }) {
+           let kept = backgroundChats.first(where: { holds($0) && $0.answers(to: sessionID) })
+               ?? followedChatIndex(reboundTo: sessionID).map({ backgroundChats[$0] }).flatMap({ holds($0) ? $0 : nil }) {
             act(on: kept) { releaseKeptQueuedSendRow(admissionID: admissionID) }
             besideChatLive.moved(kept)
             return
