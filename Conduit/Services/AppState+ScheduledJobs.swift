@@ -17,6 +17,39 @@ import WebKit
 extension AppState {
     // MARK: - Scheduled jobs
 
+    /// Whether this Hermes keeps change monitors and continuity
+    /// (`monitor_script`/`monitor_url`, and "self" in `context_from`): its
+    /// `/api/health` version is 0.21.6 or later. Unreadable counts as no.
+    func supportsCronAdvancedRun() async -> Bool {
+        guard let dashboardTicketBridge,
+              let answer = try? await dashboardTicketBridge.requestJSON(path: "/api/health") else { return false }
+        return Self.cronVersionAtLeast(answer["version"] as? String, minimum: "0.21.6")
+    }
+
+    /// A Hermes version against a minimum, ignoring a `-` or `+` suffix so a
+    /// canary build of a release counts as that release.
+    nonisolated static func cronVersionAtLeast(_ version: String?, minimum: String) -> Bool {
+        func parts(_ text: String) -> [Int]? {
+            let core = text.split(whereSeparator: { $0 == "-" || $0 == "+" }).first.map(String.init) ?? ""
+            let pieces = core.split(separator: ".", omittingEmptySubsequences: false)
+            guard !pieces.isEmpty else { return nil }
+            var numbers: [Int] = []
+            for piece in pieces {
+                guard let number = Int(piece) else { return nil }
+                numbers.append(number)
+            }
+            return numbers
+        }
+        guard var have = version.flatMap(parts), let need = parts(minimum) else { return false }
+        while have.count < need.count { have.append(0) }
+        var wanted = need
+        while wanted.count < have.count { wanted.append(0) }
+        for (mine, theirs) in zip(have, wanted) where mine != theirs {
+            return mine > theirs
+        }
+        return true
+    }
+
     func loadCronJobs() async {
         let profile = activeProfile
         let generation = shownBot.cronJobsGeneration

@@ -46,6 +46,10 @@ struct CronJobEditorSheet: View {
     @State private var modelsFailed = false
     /// Counts the models reads, so only the last one asked lands.
     @State private var modelsRead = 0
+    /// The script, run-mode, monitor and skills fold.
+    @State private var showsAdvanced = false
+    /// Whether this Hermes keeps change monitors and continuity (0.21.6+).
+    @State private var supportsAdvancedRun = false
 
     private var editedJob: CronJob? {
         if case .edit(let job) = target { return job }
@@ -97,6 +101,7 @@ struct CronJobEditorSheet: View {
                 if offersBotChoice {
                     botChoiceSection
                 }
+                advancedSection
             }
             .tint(.conduitAccent)
             .navigationTitle(editedJob == nil ? AppLocalization.string("New scheduled job", table: .tasks) : AppLocalization.string("Edit scheduled job", table: .tasks))
@@ -121,9 +126,10 @@ struct CronJobEditorSheet: View {
         .interactiveDismissDisabled(isSaving || (seeded && (draft != original || botChoiceChanged)))
         .task { await seed() }
         .onAppear { if providers.isEmpty { providers = appState.keptModelProviders() } }
-        .task(id: appState.activeProfile) {
+        // Read again when the run mode turns on the Model row, as a script-only job's edit can.
+        .task(id: "\(appState.activeProfile ?? "")|\(draft.runsAgent)") {
             // A job that runs no agent shows no Model row to read for.
-            guard editedJob?.noAgent != true else { return }
+            guard draft.runsAgent else { return }
             await loadModels()
             // Hermes fetches a stale provider list in the background
             // meanwhile (issue 1807).
@@ -198,6 +204,112 @@ struct CronJobEditorSheet: View {
         CronBotChoiceSection(botActs: $botActs)
     }
 
+    /// Script, run mode, change monitor, skills and continuity, folded away
+    /// so the everyday form stays the same (#4095).
+    private var advancedSection: some View {
+        SettingsCard {
+            SettingsFoldRow(
+                title: AppLocalization.string("Advanced"),
+                detail: advancedSummary,
+                isOn: $showsAdvanced
+            )
+            if showsAdvanced {
+                ConduitMenuPicker(
+                    value: draft.runsAgent,
+                    choices: [
+                        (id: true, title: AppLocalization.string("Agent with a pre-run script", table: .tasks)),
+                        (id: false, title: AppLocalization.string("Script only", table: .tasks))
+                    ],
+                    onSelect: { draft.runsAgent = $0 }
+                ) {
+                    Text(AppLocalization.string("Run")).foregroundStyle(.secondary)
+                }
+                TextField(AppLocalization.string("Script", table: .tasks), text: $draft.script)
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("cron.editor.script")
+                Text(AppLocalization.string("A file in Hermes' scripts folder. Its output is added to the prompt, or sent as the message when there's no agent.", table: .tasks))
+                    .settingsCaption()
+                if supportsAdvancedRun, draft.runsAgent {
+                    monitorRows
+                    Toggle(isOn: $draft.continuity) {
+                        Text(AppLocalization.string("Use the previous run's output", table: .tasks))
+                    }
+                    Text(AppLocalization.string("Each run sees what the last one reported, so it can avoid repeats.", table: .tasks))
+                        .settingsCaption()
+                } else if !supportsAdvancedRun, draft.runsAgent {
+                    Text(AppLocalization.string("Change monitors and using the previous run's output need Hermes 0.21.6 or later.", table: .tasks))
+                        .settingsCaption()
+                }
+                if draft.runsAgent {
+                    NavigationLink {
+                        CronSkillsPicker(selection: $draft.skills, profile: appState.activeProfile)
+                            .v2TabBarClearance()
+                    } label: {
+                        SettingsLinkRow(title: AppLocalization.string("Skills"), value: skillsSummary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("cron.editor.skills")
+                }
+            }
+        }
+    }
+
+    private var monitorRows: some View {
+        Group {
+            ConduitMenuPicker(
+                value: draft.monitorMode,
+                choices: [
+                    (id: CronMonitorMode.none, title: AppLocalization.string("None")),
+                    (id: CronMonitorMode.script, title: AppLocalization.string("Script", table: .tasks)),
+                    (id: CronMonitorMode.url, title: "URL")
+                ],
+                onSelect: { draft.monitorMode = $0 }
+            ) {
+                Text(AppLocalization.string("Change monitor", table: .tasks)).foregroundStyle(.secondary)
+            }
+            switch draft.monitorMode {
+            case .none:
+                EmptyView()
+            case .script:
+                TextField(AppLocalization.string("Script", table: .tasks), text: $draft.monitorScript)
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("cron.editor.monitor-script")
+                Text(AppLocalization.string("The monitor runs first, and the bot runs only when its output changes.", table: .tasks))
+                    .settingsCaption()
+            case .url:
+                TextField(text: $draft.monitorURL, prompt: nil) { Text(verbatim: "URL") }
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .accessibilityIdentifier("cron.editor.monitor-url")
+                Text(AppLocalization.string("The monitor runs first, and the bot runs only when its output changes.", table: .tasks))
+                    .settingsCaption()
+            }
+        }
+    }
+
+    private var advancedSummary: String? {
+        if !draft.runsAgent { return AppLocalization.string("Script only", table: .tasks) }
+        var parts: [String] = []
+        if !draft.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append(AppLocalization.string("Script", table: .tasks))
+        }
+        if !draft.skills.isEmpty { parts.append(AppLocalization.string("Skills")) }
+        // What can hold the job back or carry into it is named, even folded.
+        if draft.runsAgent, draft.monitorMode != .none { parts.append(AppLocalization.string("Monitor", table: .tasks)) }
+        if draft.continuity { parts.append(AppLocalization.string("Continuity", table: .tasks)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var skillsSummary: String {
+        draft.skills.isEmpty ? AppLocalization.string("None") : draft.skills.joined(separator: ", ")
+    }
+
     private func seed() async {
         if !seeded {
             if let job = editedJob {
@@ -208,6 +320,8 @@ struct CronJobEditorSheet: View {
             original = draft
             seeded = true
         }
+        // Whether this Hermes keeps change monitors and continuity.
+        supportsAdvancedRun = await appState.supportsCronAdvancedRun()
         // The list Hermes offers; without it the picker keeps Local and the
         // job's own target.
         targets = (try? await appState.loadCronDeliveryTargets()) ?? []
@@ -239,16 +353,19 @@ struct CronJobEditorSheet: View {
                     try await appState.updateCronJob(job, updates: draft.updates(from: original))
                     jobID = job.id
                 } else if let body = draft.createBody {
+                    // Both from the form as it was asked to save: the Advanced
+                    // rows stay editable while Hermes answers.
+                    let followUp = draft.createFollowUpUpdates
                     let created = try await appState.createCronJob(body)
                     jobID = created?.id
-                    // Hermes' create takes no reasoning; the new job gets it
-                    // as an edit.
-                    if let reasoning = draft.createReasoningUpdate {
+                    // Hermes' create takes no reasoning or monitor; the new
+                    // job gets both as one edit.
+                    if let followUp {
                         do {
                             guard let created else { throw HermesError.invalidResponse }
-                            try await appState.updateCronJob(created, updates: reasoning)
+                            try await appState.updateCronJob(created, updates: followUp)
                         } catch {
-                            failures.append(AppLocalization.string("The job is saved, but not its reasoning: \(UserFacingError.message(for: error))", table: .tasks))
+                            failures.append(AppLocalization.string("The job is saved, but not its advanced settings: \(UserFacingError.message(for: error))", table: .tasks))
                         }
                     }
                 }
@@ -473,6 +590,106 @@ private struct CronWeekdayPicker: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// The job's attached skills: the profile's installed ones, with any the job
+/// names that the list doesn't (a skill since removed) kept as rows.
+private struct CronSkillsPicker: View {
+    @Binding var selection: [String]
+    let profile: String
+    @EnvironmentObject private var appState: AppState
+    @State private var installed: [CapabilitySkill]?
+    @State private var read = false
+    /// The job's skills as the picker opened: a row stays to switch back on
+    /// after it's turned off, even when the list doesn't have it.
+    @State private var attached: [String]?
+    /// The last read of the installed skills failed.
+    @State private var failed = false
+    @State private var loadInFlight = false
+    @State private var query = ""
+
+    private var choices: [String] {
+        var seen = Set<String>()
+        let listed = (installed ?? []).map(\.name)
+        return (listed + (attached ?? []) + selection).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    private var shown: [String] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return choices }
+        return choices.filter { $0.localizedCaseInsensitiveContains(text) }
+    }
+
+    var body: some View {
+        SettingsDetailContainer {
+            ConduitSettingsSection(title: AppLocalization.string("Skills"), symbol: "book", tint: .conduitAccent) {
+                if !choices.isEmpty {
+                    TextField(AppLocalization.string("Search skills"), text: $query)
+                        .textFieldStyle(.roundedBorder)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                if shown.isEmpty {
+                    // A list that didn't load is asked about below; nothing to
+                    // filter from isn't a search that found none.
+                    if choices.isEmpty, installed != nil, !failed {
+                        Text(AppLocalization.string("No skills installed."))
+                            .foregroundStyle(.secondary)
+                    } else if !choices.isEmpty {
+                        Text(AppLocalization.string("No skills match."))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                // The list didn't load: the job's own skills still show, and
+                // the installed ones are asked for again. While a read is in
+                // flight, there is nothing to ask again for yet.
+                if failed {
+                    Button(AppLocalization.string("Try Again")) { Task { await load() } }
+                }
+                ForEach(shown, id: \.self) { name in
+                    Toggle(isOn: binding(name)) {
+                        Text(verbatim: name)
+                    }
+                    .accessibilityIdentifier("cron.editor.skill.\(name)")
+                }
+            }
+        }
+        .navigationTitle(AppLocalization.string("Skills"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if installed == nil { installed = appState.keptBotSkillDetails(profile: profile) }
+            if attached == nil { attached = selection }
+        }
+        .task { await load() }
+    }
+
+    /// The profile's skills; a read that fails is asked again by Try Again
+    /// or by reopening the picker.
+    private func load() async {
+        // Try Again tapped twice runs one read.
+        guard !read, !loadInFlight else { return }
+        loadInFlight = true
+        failed = false
+        defer { loadInFlight = false }
+        let answer = await appState.loadBotSkillDetails(profile: profile)
+        guard !Task.isCancelled else { return }
+        if let answer { installed = answer }
+        read = answer != nil
+        failed = answer == nil
+    }
+
+    private func binding(_ name: String) -> Binding<Bool> {
+        Binding(
+            get: { selection.contains(name) },
+            set: { isOn in
+                if isOn {
+                    if !selection.contains(name) { selection.append(name) }
+                } else {
+                    selection.removeAll { $0 == name }
+                }
+            }
+        )
     }
 }
 

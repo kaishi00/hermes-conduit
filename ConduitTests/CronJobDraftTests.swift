@@ -122,9 +122,131 @@ extension CronScheduleTextTests {
     }
 
     func testAScriptJobCanSaveWithoutAPrompt() {
-        let job = CronJob(enabled: true, id: "s", noAgent: true, schedule: CronSchedule(kind: "interval", minutes: 30))
+        let job = CronJob(
+            enabled: true,
+            id: "s",
+            noAgent: true,
+            schedule: CronSchedule(kind: "interval", minutes: 30),
+            script: "watchdog.sh"
+        )
         XCTAssertTrue(CronJobDraft(job: job).canSave)
+        let skillsOnly = CronJob(
+            enabled: true,
+            id: "k",
+            schedule: CronSchedule(kind: "interval", minutes: 30),
+            skills: ["mail"]
+        )
+        XCTAssertTrue(CronJobDraft(job: skillsOnly).canSave, "a skill can stand in for the prompt")
         XCTAssertFalse(CronJobDraft(job: CronJob(enabled: true, id: "p", schedule: CronSchedule(kind: "interval", minutes: 30))).canSave)
+    }
+
+    // MARK: Script, monitor, skills and continuity
+
+    func testAScriptJobCarriesItsRunModeMonitorAndSkills() {
+        let job = CronJob(
+            enabled: true,
+            id: "s",
+            prompt: "Brief",
+            schedule: CronSchedule(kind: "interval", minutes: 30),
+            script: "check-inbox.sh",
+            skills: ["mail", "notes"],
+            contextFrom: ["self", "upstream"],
+            monitorScript: "watch.sh"
+        )
+        let draft = CronJobDraft(job: job)
+        XCTAssertEqual(draft.script, "check-inbox.sh")
+        XCTAssertTrue(draft.runsAgent)
+        XCTAssertEqual(draft.skills, ["mail", "notes"])
+        XCTAssertEqual(draft.contextFrom, ["upstream"], "continuity isn't an ordinary ref")
+        XCTAssertTrue(draft.continuity)
+        XCTAssertEqual(draft.monitorMode, .script)
+        XCTAssertEqual(draft.monitorScript, "watch.sh")
+        XCTAssertTrue(draft.updates(from: draft).isEmpty)
+    }
+
+    func testANewJobSendsItsScriptSkillsAndContinuity() throws {
+        var form = CronJobDraft()
+        form.prompt = "Summarize the feed"
+        form.script = "check.sh"
+        form.skills = ["blogwatcher"]
+        form.continuity = true
+        form.contextFrom = ["upstream"]
+        let body = try XCTUnwrap(form.createBody)
+        XCTAssertEqual(body["script"] as? String, "check.sh")
+        XCTAssertNil(body["no_agent"])
+        XCTAssertEqual(body["skills"] as? [String], ["blogwatcher"])
+        XCTAssertEqual(body["context_from"] as? [String], ["upstream", "self"])
+        XCTAssertNil(body["monitor_script"], "Hermes' create takes no monitor")
+        XCTAssertNil(body["reasoning_effort"], "Hermes' create takes no reasoning")
+
+        form.monitorMode = .url
+        form.monitorURL = "https://example.com/feed"
+        form.reasoning = "low"
+        let followUp = try XCTUnwrap(form.createFollowUpUpdates)
+        XCTAssertEqual(followUp["monitor_url"] as? String, "https://example.com/feed")
+        XCTAssertNil(followUp["monitor_script"])
+        XCTAssertEqual(followUp["reasoning_effort"] as? String, "low")
+    }
+
+    func testAScriptOnlyJobNeedsItsScript() throws {
+        var form = CronJobDraft()
+        form.runsAgent = false
+        XCTAssertFalse(form.canSave, "no agent and no script has nothing to run")
+        form.prompt = "Ignored"
+        XCTAssertFalse(form.canSave, "the prompt doesn't stand in for the script")
+        form.script = " watchdog.sh "
+        XCTAssertTrue(form.canSave)
+        let body = try XCTUnwrap(form.createBody)
+        XCTAssertEqual(body["no_agent"] as? Bool, true)
+        XCTAssertEqual(body["script"] as? String, "watchdog.sh")
+    }
+
+    func testAnEditSendsOnlyTheChangedAdvancedFields() throws {
+        let job = CronJob(
+            enabled: true,
+            id: "e",
+            prompt: "Brief",
+            schedule: CronSchedule(kind: "interval", minutes: 60),
+            script: "check.sh",
+            skills: ["mail"],
+            contextFrom: ["self", "upstream"],
+            monitorURL: "https://example.com/feed"
+        )
+        let original = CronJobDraft(job: job)
+
+        var edited = original
+        edited.prompt = "A better brief"
+        XCTAssertEqual(Set(edited.updates(from: original).keys), ["prompt"], "a prompt-only edit keeps advanced settings")
+
+        edited = original
+        edited.continuity = false
+        XCTAssertEqual(edited.updates(from: original)["context_from"] as? [String], ["upstream"])
+
+        edited = original
+        edited.skills = []
+        XCTAssertEqual(edited.updates(from: original)["skills"] as? [String], [])
+
+        edited = original
+        edited.monitorMode = .none
+        let cleared = edited.updates(from: original)
+        XCTAssertEqual(cleared["monitor_script"] as? String, "")
+        XCTAssertEqual(cleared["monitor_url"] as? String, "")
+
+        edited = original
+        edited.runsAgent = false
+        let stopped = edited.updates(from: original)
+        XCTAssertEqual(stopped["no_agent"] as? Bool, true)
+        XCTAssertEqual(stopped["monitor_script"] as? String, "")
+        XCTAssertEqual(stopped["monitor_url"] as? String, "", "a script-only job can't keep a monitor")
+    }
+
+    func testTheAdvancedFieldsNeedHermes0216() {
+        XCTAssertTrue(AppState.cronVersionAtLeast("0.21.6", minimum: "0.21.6"))
+        XCTAssertTrue(AppState.cronVersionAtLeast("0.23.6+canary.20261206", minimum: "0.21.6"))
+        XCTAssertTrue(AppState.cronVersionAtLeast("1.0", minimum: "0.21.6"))
+        XCTAssertFalse(AppState.cronVersionAtLeast("0.21.5", minimum: "0.21.6"))
+        XCTAssertFalse(AppState.cronVersionAtLeast(nil, minimum: "0.21.6"))
+        XCTAssertFalse(AppState.cronVersionAtLeast("dev", minimum: "0.21.6"))
     }
 
     // MARK: Model and reasoning
@@ -170,7 +292,7 @@ extension CronScheduleTextTests {
         form.prompt = "Inbox"
         var body = try XCTUnwrap(form.createBody)
         XCTAssertNil(body["model"], "the profile's model sends nothing")
-        XCTAssertNil(form.createReasoningUpdate)
+        XCTAssertNil(form.createFollowUpUpdates)
 
         form.modelTag = VoiceJobModelSettingsSection.tag(provider: "openai", model: "gpt-5")
         form.reasoning = "low"
@@ -178,7 +300,7 @@ extension CronScheduleTextTests {
         XCTAssertEqual(body["model"] as? String, "gpt-5")
         XCTAssertEqual(body["provider"] as? String, "openai")
         XCTAssertNil(body["reasoning_effort"], "Hermes' create takes no reasoning")
-        XCTAssertEqual(form.createReasoningUpdate?["reasoning_effort"] as? String, "low")
+        XCTAssertEqual(form.createFollowUpUpdates?["reasoning_effort"] as? String, "low")
     }
 
     func testAJobSaysWhichModelItRunsOn() {

@@ -4463,19 +4463,61 @@ README.md's Scheduled jobs line)
 **Desktop app:** has it (desktop#108): New job and Edit job have Model and Reasoning rows, Profile default first, from the job's profile's catalog; a new job's reasoning follows as an edit, Profile default clears the model, provider and endpoint, and a job that runs no agent has none; a pinned job's row and every job's details say what it runs on (`desktop/src/renderer/src/components/ScheduledJobs.tsx`, `desktop/src/renderer/src/state/cron.ts`).
 
 **Code**
-- App: `Conduit/Models/Models.swift` (CronJob's model, provider, baseURL, reasoningEffort), `Conduit/Models/CronJobDraft.swift` (CronJobDraft's modelTag, reasoning, runsAgent, createReasoningUpdate and modelFields; CronJob's modelTag, pinnedReasoningEffort, pinsModel, modelSummary), `Conduit/Views/V2/CronJobEditorSheet.swift` (modelSection, loadModels, the create's reasoning edit), `Conduit/Views/V2/V2TasksView.swift` (V2ScheduledList's row), `Conduit/Views/SidebarView.swift` (CronJobRow's model, CronJobDetailSheet's Model row)
+- App: `Conduit/Models/Models.swift` (CronJob's model, provider, baseURL, reasoningEffort), `Conduit/Models/CronJobDraft.swift` (CronJobDraft's modelTag, reasoning, runsAgent, createFollowUpUpdates and modelFields; CronJob's modelTag, pinnedReasoningEffort, pinsModel, modelSummary), `Conduit/Views/V2/CronJobEditorSheet.swift` (modelSection, loadModels, the create's follow-up edit), `Conduit/Views/V2/V2TasksView.swift` (V2ScheduledList's row), `Conduit/Views/SidebarView.swift` (CronJobRow's model, CronJobDetailSheet's Model row)
 - Tests: `ConduitTests/CronJobDraftTests.swift` (testAJobsModelAndReasoningAreReadAndOnlyChangesSent, testANewJobsModelGoesInTheBodyAndItsReasoningFollows, testAJobSaysWhichModelItRunsOn)
 
 **Rulings**
 - The pin is Hermes' own per-job `model`, `provider` and `reasoning_effort` (v0.22.5 and later), sent through the dashboard's PUT /api/cron/jobs; Profile default clears them, so the job follows the profile's model again. A new pick clears `base_url`, an endpoint kept for the provider before, which would otherwise override the new provider's.
-- Hermes' create takes a model but no reasoning, so a new job's reasoning is saved as an edit right after; if that fails the job is kept, its Bot Chat choice is still saved, and one banner names whatever wasn't.
+- Hermes' create takes a model but no reasoning, so a new job's reasoning is saved as an edit right after; if that fails the job is kept, its Bot Chat choice is still saved, and one banner names each step not saved: the advanced settings (the reasoning and the monitor), or whether the bot acts on it.
 - Only a pinned job (a model, or a reasoning, of its own) gets a model line in the lists; the rest run on the profile's and say so in their sheet ("Profile default").
 - Every reasoning level Hermes' cron takes is offered, Ultra included.
 
 **Open gaps**
 - None known.
 
-**Checked:** 2026-11-08, #2047 (added)
+**Checked:** 2026-12-06, #4108 (the create's reasoning edit shares one follow-up with the monitor, see A scheduled job's script and run conditions); 2026-11-08, #2047 (added)
+
+## A scheduled job's script and run conditions
+
+New and Edit scheduled job keep the everyday form and fold the rest under
+**Advanced**: a script under Hermes' scripts folder (a pre-check before the
+agent, or with no agent the whole job, `no_agent`), a change monitor (script
+or URL) that skips the agent while its output is unchanged, the skills loaded
+before the prompt, and continuity — each run sees the job's own previous
+output. A prompt-only edit keeps every advanced setting (Eric 2026-12-06:
+issue 4095, the same request on the desktop).
+
+**Siblings:** the job editor, New and Edit (one `CronJobEditorSheet`, done) ·
+a job's details and its rows in Tasks › Scheduled and the drawer's Cron list
+(not needed: the fields are edited, not summarized there) · the blueprint form
+(not needed: Hermes creates the blueprint's job, then Edit can change it) ·
+Hermes' own cron routes and `hermes cron edit` (done: the editor writes
+`script`, `no_agent`, `skills`, `context_from`, `monitor_script` and
+`monitor_url`; the last two follow a new job as one edit, as reasoning does) ·
+the notifier (not needed: the editor talks to the dashboard's own cron
+routes) · Watch, CarPlay and group rooms (not needed: no scheduled-job editor
+there) · Text (done: the Advanced captions and README.md's Scheduled jobs
+line)
+
+**Desktop app:** has it (desktop#1412, for issue 1406): the same folded Advanced section in
+New job and Edit job (`desktop/src/renderer/src/components/ScheduledJobs.tsx`,
+`desktop/src/renderer/src/state/cron.ts`).
+
+**Code**
+- App: `Conduit/Models/Models.swift` (CronJob's script, skills, contextFrom, monitorScript and monitorURL), `Conduit/Models/CronJobDraft.swift` (CronMonitorMode; the draft's script, runsAgent, skills, continuity, contextFrom and monitor fields; createBody, createFollowUpUpdates and updates), `Conduit/Views/V2/CronJobEditorSheet.swift` (advancedSection, monitorRows, CronSkillsPicker), `Conduit/Services/AppState+ScheduledJobs.swift` (supportsCronAdvancedRun, cronVersionAtLeast)
+- Tests: `ConduitTests/CronJobDraftTests.swift` (testAScriptJobCarriesItsRunModeMonitorAndSkills, testANewJobSendsItsScriptSkillsAndContinuity, testAScriptOnlyJobNeedsItsScript, testAnEditSendsOnlyTheChangedAdvancedFields, testTheAdvancedFieldsNeedHermes0216, testAScriptJobCanSaveWithoutAPrompt)
+
+**Rulings**
+- Continuity is Hermes' reserved `"self"` entry in `context_from`, not a field of its own; the toggle preserves any other job refs it finds.
+- A script-only job takes no prompt and no monitor: switching to it clears the monitor in the same update, as Hermes refuses that pairing.
+- A new job's monitor (and reasoning) cannot go in Hermes' create body; both follow as one edit, and if that edit fails, one banner says the job is saved but not its advanced settings, with the error.
+- Change monitors and continuity appear only on Hermes 0.21.6 or later, read from `/api/health`; older hosts keep script, run mode and skills.
+- Only changed advanced fields are sent, so a prompt-only edit preserves every setting the form shows (and the ones it doesn't).
+
+**Open gaps**
+- Other jobs' outputs (`context_from` refs besides continuity) are preserved but have no editor.
+
+**Checked:** 2026-12-06, #4108 (added, issue 4095, with desktop#1412 for the desktop’s issue 1406)
 
 ## A scheduled job's schedule
 

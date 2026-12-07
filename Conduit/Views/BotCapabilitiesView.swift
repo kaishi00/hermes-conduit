@@ -36,7 +36,7 @@ struct BotSkillsView: View {
                     Text(AppLocalization.string("Skip Bundled Skills is on, so this bot starts with no skills.", table: .bots))
                         .foregroundStyle(.secondary)
                 } else if capabilities.skills.isEmpty {
-                    Text(AppLocalization.string("No skills installed.", table: .bots))
+                    Text(AppLocalization.string("No skills installed."))
                         .foregroundStyle(.secondary)
                 } else {
                     TextField(AppLocalization.string("Search skills"), text: $query)
