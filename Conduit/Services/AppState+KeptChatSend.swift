@@ -346,7 +346,7 @@ extension AppState {
         var elsewhereReadAtSend: UUID?
         // The turn evidence when the prompt went: a lifecycle edge after it
         // says the turn ended, so a lost answer mustn't restart it.
-        var turnRevisionAtSend: Int?
+        var turnRevisionAtSend: UInt64?
         // A send that may start a turn: where it was sent from goes first
         // (#888), and a turn Hermes starts gets its Live Activity (#605),
         // as the composer's do. A queued one joins the running turn.
@@ -432,7 +432,7 @@ extension AppState {
                 // accepted path marks it: the answer was lost, the turn
                 // wasn't. Unless a lifecycle edge said it ended meanwhile:
                 // restarting that would leave a running chat no end clears.
-                if freshTurnReplyWasSettled, chat.state.turnLifecycleEvidence.revision == turnRevisionAtSend {
+                if freshTurnReplyWasSettled, turnRevisionAtSend == chat.state.turnLifecycleEvidence.revision {
                     act(on: chat) { setRunning(true) }
                     besideChatLive.moved(chat)
                     standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)

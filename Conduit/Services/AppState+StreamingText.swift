@@ -335,9 +335,17 @@ extension AppState {
             && messages.contains { $0.role == .partial }
         let newTurnBuffer = settlesSettledReply ? shownChat.streamingBuffer : ""
         if settlesSettledReply {
-            for index in messages.indices where messages[index].role == .partial {
-                messages[index].role = .assistant
-                messages[index].author = actingProfile
+            // The partial rows carry the reply: finish them as assistant rows.
+            let partials = messages.filter { $0.role == .partial }
+            removeAllPartials()
+            for partial in partials {
+                messages.append(ChatMessage(
+                    id: partial.id,
+                    role: .assistant,
+                    content: partial.content,
+                    timestamp: partial.timestamp,
+                    author: actingProfile
+                ))
             }
         } else {
             removeAllPartials()
