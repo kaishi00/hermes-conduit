@@ -31,6 +31,13 @@ final class HTMLPreviewInteractionTests: XCTestCase {
         XCTAssertNil(interaction.owner)
 
         interaction.begin(first, owner: "chat-a")
+        interaction.end(owner: "chat-b")
+        XCTAssertEqual(interaction.active, first, "another chat's switch ends nothing")
+        interaction.end(owner: "chat-a")
+        XCTAssertNil(interaction.active)
+        XCTAssertNil(interaction.owner)
+
+        interaction.begin(first, owner: "chat-a")
         interaction.endAll()
         XCTAssertNil(interaction.active)
         XCTAssertNil(interaction.owner)

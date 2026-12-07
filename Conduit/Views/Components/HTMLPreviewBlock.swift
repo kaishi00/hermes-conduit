@@ -93,7 +93,9 @@ struct HTMLPreviewBlock<Fallback: View>: View {
     private var draws: Bool { isComplete && drawsInPlace }
     private var isDrawn: Bool { cardHeight.isDrawn(load) }
     private var offersInlineInteraction: Bool { inlineInteractionEnabled && isDrawn }
-    private var isInteractive: Bool { offersInlineInteraction && interaction.active == interactionID }
+    private var isInteractive: Bool {
+        offersInlineInteraction && interaction.active == interactionID && interaction.owner == interactionOwner
+    }
     private var isMeasuring: Bool {
         if case .loaded = state { return !isDrawn }
         return false
@@ -144,6 +146,9 @@ struct HTMLPreviewBlock<Fallback: View>: View {
         // Scrolled away or the chat left: the page is static when it next
         // shows, never a hidden page that still takes touches.
         .onDisappear { endInteraction() }
+        // A row reused for another chat is static even when its id and page
+        // are the same.
+        .onChange(of: interactionOwner) { endInteraction() }
     }
 
     private var card: some View {
@@ -244,7 +249,10 @@ struct HTMLPreviewBlock<Fallback: View>: View {
             },
             // WebKit kept ending the page's process: the file card instead
             // of a blank frame.
-            onFailed: { fallBack() }
+            onFailed: { fallBack() },
+            // A coordinator-driven reload (a theme change, a WebKit
+            // termination) starts static, as a file read does.
+            onWillReload: endInteraction
         )
         // The page lays out in a phone-sized frame, never the card's room:
         // one sized by the screen (100vh, a chat mockup's full-height
@@ -392,17 +400,20 @@ struct HTMLPreviewBlock<Fallback: View>: View {
 
         @ViewBuilder
         func body(content: Content) -> some View {
-            if isInteractive {
+            // One path for a page that may be interactive: only the
+            // accessibility values change with the mode, so toggling it
+            // never gives the page a new identity and a new web view.
+            if offersInteract {
                 content
-                    .accessibilityElement(children: .contain)
-                    .accessibilityAction(named: Text("Done")) { endInteraction() }
-            } else if offersInteract {
-                content
-                    .accessibilityElement(children: .ignore)
+                    .accessibilityElement(children: isInteractive ? .contain : .ignore)
                     .accessibilityLabel(Text(verbatim: name))
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityHint(Text("Open full screen"))
-                    .accessibilityAction(named: Text("Interact")) { beginInteraction() }
+                    .accessibilityAddTraits(isInteractive ? AccessibilityTraits() : .isButton)
+                    .accessibilityHint(isInteractive ? Text(verbatim: "") : Text("Open full screen"))
+                    .accessibilityAction(
+                        named: Text(isInteractive ? LocalizedStringKey("Done") : LocalizedStringKey("Interact"))
+                    ) {
+                        if isInteractive { endInteraction() } else { beginInteraction() }
+                    }
                     .accessibilityAction { openFullScreen() }
             } else {
                 content
@@ -776,6 +787,9 @@ struct HTMLPreviewWebView: UIViewRepresentable {
     let interactive: Bool
     var onHeight: ((CGFloat) -> Void)? = nil
     var onFailed: (() -> Void)? = nil
+    /// Called before an actual document reload, so a page made interactive
+    /// in place can return to static; full-screen pages pass nil.
+    var onWillReload: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -793,6 +807,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         view.uiDelegate = context.coordinator
         context.coordinator.onHeight = onHeight
         context.coordinator.onFailed = onFailed
+        context.coordinator.onWillReload = onWillReload
         context.coordinator.load(html, into: view)
         return view
     }
@@ -818,6 +833,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         Self.apply(interactive: interactive, to: view)
         context.coordinator.onHeight = onHeight
         context.coordinator.onFailed = onFailed
+        context.coordinator.onWillReload = onWillReload
         context.coordinator.load(html, into: view)
     }
 
@@ -841,20 +857,30 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         view.stopLoading()
         coordinator.onHeight = nil
         coordinator.onFailed = nil
+        coordinator.onWillReload = nil
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         var onHeight: ((CGFloat) -> Void)?
         var onFailed: (() -> Void)?
+        var onWillReload: (() -> Void)?
         private var html = ""
         private var reloads = MarkupReloads()
 
         /// Loads once per page; SwiftUI calls this on every update.
         func load(_ html: String, into view: WKWebView) {
             guard html != self.html else { return }
+            notifyWillReload()
             self.html = html
             reloads = MarkupReloads()
             view.loadHTMLString(html, baseURL: HTMLPreviewPage.baseURL)
+        }
+
+        /// The page's owner changes before the reload, not inside the
+        /// SwiftUI update that asked for it.
+        private func notifyWillReload() {
+            guard let onWillReload else { return }
+            DispatchQueue.main.async { onWillReload() }
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -868,6 +894,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             guard !html.isEmpty else { return }
             if reloads.mayReload() {
+                notifyWillReload()
                 webView.loadHTMLString(html, baseURL: HTMLPreviewPage.baseURL)
             } else {
                 onFailed?()

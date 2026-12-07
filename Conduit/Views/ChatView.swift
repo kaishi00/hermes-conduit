@@ -741,6 +741,11 @@ struct ChatView: View {
         // same card outside a transcript keeps its tap-to-full-screen rule.
         .environment(\.inlinePreviewInteractionEnabled, true)
         .environment(\.inlinePreviewOwner, drawnConversation)
+        // A page touched in the chat that was just replaced is static; a
+        // split's other chat keeps its own.
+        .onChange(of: drawnConversation) { previous, _ in
+            InlinePreviewInteraction.shared.end(owner: previous)
+        }
     }
 
     /// One of the transcript's rows.

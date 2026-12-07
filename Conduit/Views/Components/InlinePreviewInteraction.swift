@@ -28,6 +28,13 @@ final class InlinePreviewInteraction: ObservableObject {
         owner = nil
     }
 
+    /// Ends the interaction if it belongs to `chat`, so another chat's page
+    /// is untouched when this one changes.
+    func end(owner chat: String) {
+        guard owner == chat else { return }
+        endAll()
+    }
+
     func endAll() {
         guard active != nil else { return }
         active = nil
