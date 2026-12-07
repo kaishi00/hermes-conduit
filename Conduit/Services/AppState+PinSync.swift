@@ -368,6 +368,11 @@ extension AppState {
             guard let self, self.sessionPinSync.host == bridge.baseURL else { return }
             do {
                 try await self.sendHostPin(session.id, pinned: false, profile: profile, using: bridge)
+            } catch DashboardTicketBridgeError.http(status: let status, detail: _) where status == 404 || status == 410 {
+                // The chat is gone from the host; its pin and ledger key go
+                // with it, as a refused upload's do (issue 4133).
+                guard self.sessionPinSync.host == bridge.baseURL else { return }
+                self.dropGoneChatPin(pinID: pinID, profile: profile, generation: generation)
             } catch let error where SessionMutationIdentity.isRefusal(error) {
                 sessionCatalogLog.notice("Pin clear kept on phone: \(LogRedaction.describing(error), privacy: .public)")
                 guard self.sessionPinSync.host == bridge.baseURL else { return }

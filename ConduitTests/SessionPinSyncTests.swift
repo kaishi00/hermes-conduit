@@ -391,7 +391,7 @@ extension ChatReadStateTests {
     /// The 404/410 handler drops the pending write and its ledger key, and
     /// the removal is persisted for the next launch.
     @MainActor
-    func testAPinWriteForAGoneChatLeavesTheLedger() {
+    func testAPinWriteForAGoneChatPrunesTheLedger() {
         let suite = "SessionPinSync.gone.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -435,7 +435,7 @@ extension ChatReadStateTests {
     /// Deleting a chat drops its ledger key too; archiving keeps it, since
     /// the chat is still on the host (issue 4133).
     @MainActor
-    func testDeletingAChatLeavesTheLedger() {
+    func testDeletingAChatPrunesTheLedger() {
         let suite = "SessionPinSync.delete.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defer { defaults.removePersistentDomain(forName: suite) }
