@@ -2381,7 +2381,7 @@ final class AppState: ObservableObject {
             openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt },
             supervisor: self.voiceBackgroundJobSupervisor,
             webSearch: hostContext,
-            memoryLookup: { [weak self] query, maxUTF8Bytes, maySend in
+            memoryLookup: { [weak self] query, maxUTF8Bytes, turn, maySend in
                 // The gate's refusal is a cancellation, not an empty answer, so
                 // the recall's outcome tells them apart (issue 3938).
                 guard let state = self, let binding = state.gptLiveAutomaticMemoryBinding,
@@ -2397,7 +2397,7 @@ final class AppState: ObservableObject {
                         guard allowed() else { throw CancellationError() }
                     }
                 }
-                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes)
+                let text = try await client.recallMemory(query: query, maxUTF8Bytes: maxUTF8Bytes, turn: turn)
                 guard allowed() else { throw CancellationError() }
                 return text
             },
