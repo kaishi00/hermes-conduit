@@ -113,7 +113,10 @@ extension AppState {
         // refresh was missed, so re-read before refusing the reply.
         if isActiveSessionRunningInboxRun {
             await refreshHermesInbox()
-            if isActiveSessionRunningInboxRun {
+            // The round-trip can outlast the composer: only this submission's
+            // chat may be refused or sent, never whichever chat is active now.
+            guard isCurrentComposerSubmission(submissionContext) else { return false }
+            if shownRuntime.hermesInbox.isRunningSession(sessionId) {
                 showSendFailure(AppLocalization.string("This scheduled run is still in progress. You can reply once it finishes."))
                 return false
             }

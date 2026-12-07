@@ -254,8 +254,9 @@ final class HermesInboxTests: XCTestCase {
             V2ReopenedConversation.Launch(tab: .chats, path: [.conversation])
         )
 
-        // A room saved on Inbox keeps its room and path on Chats.
-        let room = V2ReopenedConversation.record(showing: .inbox, path: [], roomID: "room-1")
+        // A room saved on Inbox keeps its room and path on Chats. `record`
+        // keeps only a path ending in the conversation route.
+        let room = V2ReopenedConversation.record(showing: .inbox, path: [.conversation], roomID: "room-1")
         XCTAssertEqual(
             V2ReopenedConversation.launch(stored: room, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: true),
             V2ReopenedConversation.Launch(tab: .inbox, path: [], roomID: "room-1")
