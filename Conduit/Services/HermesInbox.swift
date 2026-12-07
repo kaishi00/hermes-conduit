@@ -271,20 +271,21 @@ struct HermesInboxState: Equatable {
     mutating func confirmOptimisticRead(sessionID: String, unread: Bool, token: HermesInboxWriteToken, inScope targetScope: String) {
         guard scope == targetScope else { return }
         guard pendingWriteTokens[sessionID] == token else {
-            // A newer write is still in flight: keep its override, and make
-            // this answer the baseline a later failure restores.
             if pendingWrites[sessionID] != nil {
+                // A newer write is still in flight: keep its override, and
+                // make this answer the baseline a later failure restores.
                 pendingBaselines[sessionID] = unread
+            } else {
+                // No write is pending: a newer toggle's rollback already
+                // settled, and this answer is Hermes' state for the item.
+                applyServerUnread(unread, sessionID: sessionID)
             }
             return
         }
         pendingWrites.removeValue(forKey: sessionID)
         pendingBaselines.removeValue(forKey: sessionID)
         pendingWriteTokens.removeValue(forKey: sessionID)
-        guard let index = items.firstIndex(where: { $0.sessionID == sessionID }),
-              items[index].unread != unread else { return }
-        items[index].unread = unread
-        unreadCount = max(0, unreadCount + (unread ? 1 : -1))
+        applyServerUnread(unread, sessionID: sessionID)
     }
 
     /// Rolls back a failed optimistic write if the scope is still live and no
@@ -297,8 +298,21 @@ struct HermesInboxState: Equatable {
         let baseline = pendingBaselines.removeValue(forKey: sessionID) ?? read
         guard let index = items.firstIndex(where: { $0.sessionID == sessionID }),
               items[index].unread == !read else { return }
-        items[index].unread = baseline
-        unreadCount = max(0, unreadCount + (baseline ? 1 : -1))
+        // Count only the change the row actually shows: the chain may have
+        // left it on the value being restored already.
+        if items[index].unread != baseline {
+            unreadCount = max(0, unreadCount + (baseline ? 1 : -1))
+            items[index].unread = baseline
+        }
+    }
+
+    /// Puts one row on `unread` as the server reported it, counting only a
+    /// real change to what's displayed.
+    private mutating func applyServerUnread(_ unread: Bool, sessionID: String) {
+        guard let index = items.firstIndex(where: { $0.sessionID == sessionID }),
+              items[index].unread != unread else { return }
+        items[index].unread = unread
+        unreadCount = max(0, unreadCount + (unread ? 1 : -1))
     }
 
     /// True if `sessionID` is a known Inbox item that is still running on the server.

@@ -1142,7 +1142,7 @@ struct V2Shell: View {
                 // dashboard stopped serving it: its page has nothing to
                 // show, so the reader lands on the first tab left.
                 if !appState.showsPulseScreen { leavePulseTabIfEmpty() }
-                if !appState.showsInboxScreen { leaveInboxTabIfEmpty() }
+                if appState.inboxAvailability == .unsupported { leaveInboxTabIfEmpty() }
             }
             .onChange(of: appState.isModalSheetPresented) { _, presented in
                 // A sheet's dismissal shows the chat again: what came in under
@@ -1269,12 +1269,15 @@ struct V2Shell: View {
                 // unless a chat opened from it is showing.
                 leavePulseTabIfEmpty()
             }
-            .onChange(of: appState.inboxAvailability, initial: true) { was, availability in
+            .onChange(of: appState.inboxAvailability, initial: true) { _, availability in
                 let shows = availability != .unsupported
                 tabLayout.setAvailable(.inbox, shows)
-                // An unknown capability at launch leaves a pending Inbox
-                // intent alone: it is not the same as the server saying no.
-                guard was != .unknown, !shows else { return }
+                guard !shows else { return }
+                // The server says there is no Inbox, whether the launch
+                // already knew (`.unsupported`) or found out now (`.unknown`
+                // until the first answer): a waiting room keeps its room and
+                // path on a tab that still exists.
+                movePendingInboxLaunchOffUnsupportedTab()
                 leaveInboxTabIfEmpty()
             }
             .onChange(of: appState.pulseOpenRequest, initial: true) { _, request in
@@ -1876,6 +1879,19 @@ struct V2Shell: View {
         let next = tabLayout.layout.first(without: tabLayout.unavailable.union([.inbox]))
         visitedTabs.insert(next)
         selectTab(next)
+    }
+
+    /// A room waiting to reopen from Inbox moves to Chats once the server
+    /// says there is no Inbox, keeping the room and the path it opened
+    /// under. Changing tabs alone would read as "left the launch" and give
+    /// the room up (`giveUpRoomIfLeft`).
+    private func movePendingInboxLaunchOffUnsupportedTab() {
+        guard let launch = roomToReopen, launch.tab == .inbox else { return }
+        roomToReopen = V2ReopenedConversation.Launch(tab: .chats, path: launch.path, roomID: launch.roomID)
+        if selectedTab == .inbox {
+            visitedTabs.insert(.chats)
+            selectTab(.chats)
+        }
     }
 
     private func selectTab(_ tab: V2Tab) {
@@ -2827,7 +2843,10 @@ struct V2ReopenedConversation: Codable, Equatable {
             // The tab itself is gone where the dashboard has no Pulse.
             guard showsPulse, lastChat != nil || hasSavedCopy else { return nil }
         case .inbox:
-            guard showsInbox, lastChat != nil || hasSavedCopy else { return nil }
+            // Gone on this server: the chat it opened comes back on Chats,
+            // which still shows conversations, rather than being dropped.
+            guard lastChat != nil || hasSavedCopy else { return nil }
+            return Launch(tab: showsInbox ? .inbox : .chats, path: under + [.conversation])
         case .tasks, .settings:
             return nil
         }

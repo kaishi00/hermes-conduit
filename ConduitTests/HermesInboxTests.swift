@@ -118,11 +118,40 @@ final class HermesInboxTests: XCTestCase {
         state.rollbackOptimisticRead(sessionID: "s1", read: true, token: readToken, inScope: scope)
         XCTAssertEqual(state.unreadCount, 1)
 
-        // The newest failure restores what Hermes still has: unread.
+        // The newest failure restores what Hermes still has: unread, and the
+        // count stays one (it must not grow because the row was already so).
         state.rollbackOptimisticRead(sessionID: "s1", read: false, token: unreadToken, inScope: scope)
         XCTAssertEqual(state.unreadCount, 1)
         XCTAssertTrue(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
         XCTAssertTrue(state.pendingWrites.isEmpty)
+    }
+
+    func testNewerFailureLeavesAnOlderSuccessAuthoritative() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        let readToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
+        let unreadToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: false, inScope: scope)
+        )
+        // The newer write fails first; the older one had landed on Hermes
+        // (read), so its later answer is the truth the row and count take.
+        state.rollbackOptimisticRead(sessionID: "s1", read: false, token: unreadToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 1)
+        XCTAssertTrue(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+
+        state.confirmOptimisticRead(sessionID: "s1", unread: false, token: readToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 0)
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
     }
 
     func testOlderConfirmationCannotSettleANewerToggle() throws {
@@ -219,8 +248,21 @@ final class HermesInboxTests: XCTestCase {
             V2ReopenedConversation.launch(stored: stored, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: true),
             V2ReopenedConversation.Launch(tab: .inbox, path: [.conversation])
         )
-        XCTAssertNil(
-            V2ReopenedConversation.launch(stored: stored, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: false)
+        // Gone on this server: the chat comes back on Chats instead.
+        XCTAssertEqual(
+            V2ReopenedConversation.launch(stored: stored, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: false),
+            V2ReopenedConversation.Launch(tab: .chats, path: [.conversation])
+        )
+
+        // A room saved on Inbox keeps its room and path on Chats.
+        let room = V2ReopenedConversation.record(showing: .inbox, path: [], roomID: "room-1")
+        XCTAssertEqual(
+            V2ReopenedConversation.launch(stored: room, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: true),
+            V2ReopenedConversation.Launch(tab: .inbox, path: [], roomID: "room-1")
+        )
+        XCTAssertEqual(
+            V2ReopenedConversation.launch(stored: room, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: false),
+            V2ReopenedConversation.Launch(tab: .chats, path: [], roomID: "room-1")
         )
     }
 }
