@@ -4477,7 +4477,7 @@ Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
 - Tests: `ConduitTests/HermesInboxTests.swift`, `ConduitTests/V2SessionsBarControlsTests.swift`, `ConduitTests/V2SplitLayoutTests.swift`
 
 **Rulings**
-- Availability is gated by `inbox.list` answering without JSON-RPC `-32601` (`HermesClient.isMissingRPCMethod`), so older Hermes servers hide the Inbox tab, Bots Home pill, Sessions bar icon, and Desktop rail section cleanly.
+- Availability is gated by `inbox.list` answering without JSON-RPC `-32601` (`HermesClient.isMissingRPCMethod`), so older Hermes servers hide the Inbox tab, Bots Home pill, Sessions bar icon, and Desktop rail section cleanly and stop getting automatic `inbox.list` refreshes. A launch that hasn't asked yet counts as unknown, not unsupported, so an Inbox tab or reopened Inbox chat survives a cold start until the server answers.
 - Read/unread toggles are optimistic and held in `pendingWrites` until their `inbox.read` settles (confirmed, rolled back, or matched by `inbox.list`), even when a list window no longer names the item; a failed toggle restores the state Hermes last had, and stale list polls never overwrite an in-flight toggle.
 - Sending to a still-running Inbox run is refused locally with a clear notice until the run finishes and Hermes can convert it via `continue_if_inbox`.
 

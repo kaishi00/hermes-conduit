@@ -39,7 +39,7 @@ struct V2InboxButton: View {
         .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
         .accessibilityLabel(
             appState.inboxUnreadCount > 0
-                ? "\(AppLocalization.string("Inbox")), \(AppLocalization.string("\(appState.inboxUnreadCount) unread"))"
+                ? AppLocalization.string("Inbox, \(appState.inboxUnreadCount) unread")
                 : AppLocalization.string("Inbox")
         )
         .accessibilityIdentifier(named ? "bots.inbox" : "chats.inbox")

@@ -46,6 +46,9 @@ extension AppState {
     /// `state.db` several times in a row) into a single `inbox.list` read after 1.5 s.
     func scheduleHermesInboxRefresh() {
         guard isSceneActive, isConnected else { return }
+        // An older gateway answered `-32601`: no amount of asking will grow
+        // the RPC, so don't send a doomed list on every catalog change.
+        guard !shownRuntime.hermesInbox.unsupported else { return }
         guard shownRuntime.hermesInboxCoalesceTask == nil else { return }
         let runtime = shownRuntime
         runtime.hermesInboxCoalesceTask = Task { @MainActor [weak self] in
@@ -135,7 +138,9 @@ extension AppState {
         }
         do {
             let serverUnread = try await client.inboxMarkRead(sessionID: sessionID, read: read)
-            guard shownRuntime === runtime, hermesInboxScopeKey == scope else { return true }
+            // A switch mid-flight left the old state behind: the answer can't
+            // confirm anything for the scope now showing.
+            guard shownRuntime === runtime, hermesInboxScopeKey == scope else { return false }
             runtime.hermesInbox.confirmOptimisticRead(sessionID: sessionID, unread: serverUnread, token: token, inScope: scope)
             return true
         } catch {
