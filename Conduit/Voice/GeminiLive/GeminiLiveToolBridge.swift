@@ -67,6 +67,10 @@ protocol GeminiLiveJobSupervising: AnyObject {
     func markOutcomeDelivered(jobID: UUID)
     func holdOutcome(jobID: UUID)
     func takePendingNoticeForJob() -> (notice: VoiceBackgroundJobNotice, jobID: UUID)?
+    /// `takePendingNoticeForJob` for the jobs a call started itself, so the
+    /// model's own tool call reports its work before the user speaks while
+    /// an earlier call's notice keeps waiting (#4096).
+    func takePendingNoticeForJob(among jobIDs: Set<UUID>) -> (notice: VoiceBackgroundJobNotice, jobID: UUID)?
     func returnUndeliveredNotice(jobID: UUID)
     func noticeSent(jobID: UUID)
     /// The chat the call is attached to, if any.
@@ -130,6 +134,9 @@ protocol GeminiLiveJobSupervising: AnyObject {
 /// Without follow-up support a request never takes one: the words go out
 /// as new work, as before #451.
 extension GeminiLiveJobSupervising {
+    /// A supervisor that can't tell a call's own jobs apart reports nothing
+    /// before the user speaks, rather than an earlier call's notice (#4096).
+    func takePendingNoticeForJob(among jobIDs: Set<UUID>) -> (notice: VoiceBackgroundJobNotice, jobID: UUID)? { nil }
     func threadFollowUpTarget() -> UUID? { nil }
     func sendToWorkstream(_ request: String) async -> VoiceWorkstreamSend? { nil }
     func backgroundJob(numbered number: Int) -> VoiceBackgroundJob? { nil }
