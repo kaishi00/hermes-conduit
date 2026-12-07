@@ -110,6 +110,20 @@ struct ArtifactItem: Identifiable, Equatable, Hashable {
     }
 }
 
+/// What an Artifacts list reads for a preview: a PDF's first page, or a
+/// video's frame, through the host's file route (16 MB at most).
+enum ArtifactPreviewPolicy {
+    static let readLimit: Int64 = 16 * 1024 * 1024
+
+    static func isPDF(_ path: String) -> Bool { path.lowercased().hasSuffix(".pdf") }
+
+    static func canRead(openPath: String, size: Int64?) -> Bool {
+        guard !openPath.isEmpty else { return false }
+        guard let size else { return true }
+        return size <= readLimit
+    }
+}
+
 /// The chips over an artifact list.
 enum ArtifactFilter: String, CaseIterable, Identifiable, Equatable {
     case all, images, videos, audios, pages, files, links

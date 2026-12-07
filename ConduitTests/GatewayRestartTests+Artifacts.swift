@@ -235,6 +235,18 @@ extension GatewayRestartTests {
         XCTAssertEqual(ArtifactFilter.offered(by: [newer, older]), ArtifactFilter.legacy)
     }
 
+    func testArtifactPreviewsOnlyReadEligibleFiles() {
+        XCTAssertTrue(ArtifactPreviewPolicy.isPDF("Plan.PDF"))
+        XCTAssertTrue(ArtifactPreviewPolicy.isPDF("out/report.pdf"))
+        XCTAssertFalse(ArtifactPreviewPolicy.isPDF("notes.md"))
+        XCTAssertFalse(ArtifactPreviewPolicy.canRead(openPath: "", size: 1))
+        XCTAssertTrue(ArtifactPreviewPolicy.canRead(openPath: "/out/v.mp4", size: nil))
+        XCTAssertTrue(ArtifactPreviewPolicy.canRead(openPath: "/out/v.mp4",
+                                                     size: ArtifactPreviewPolicy.readLimit))
+        XCTAssertFalse(ArtifactPreviewPolicy.canRead(openPath: "/out/v.mp4",
+                                                      size: ArtifactPreviewPolicy.readLimit + 1))
+    }
+
     func testArtifactsGroupByDayNewestFirst() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
