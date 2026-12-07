@@ -239,7 +239,7 @@ extension GatewayRestartTests {
         XCTAssertTrue(ArtifactPreviewPolicy.isPDF("Plan.PDF"))
         XCTAssertTrue(ArtifactPreviewPolicy.isPDF("out/report.pdf"))
         XCTAssertFalse(ArtifactPreviewPolicy.isPDF("notes.md"))
-        XCTAssertFalse(ArtifactPreviewPolicy.canRead(openPath: nil, size: 1))
+        XCTAssertFalse(ArtifactPreviewPolicy.canRead(openPath: "", size: 1))
         XCTAssertTrue(ArtifactPreviewPolicy.canRead(openPath: "/out/v.mp4", size: nil))
         XCTAssertTrue(ArtifactPreviewPolicy.canRead(openPath: "/out/v.mp4",
                                                      size: ArtifactPreviewPolicy.readLimit))

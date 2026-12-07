@@ -117,8 +117,8 @@ enum ArtifactPreviewPolicy {
 
     static func isPDF(_ path: String) -> Bool { path.lowercased().hasSuffix(".pdf") }
 
-    static func canRead(openPath: String?, size: Int64?) -> Bool {
-        guard openPath != nil else { return false }
+    static func canRead(openPath: String, size: Int64?) -> Bool {
+        guard !openPath.isEmpty else { return false }
         guard let size else { return true }
         return size <= readLimit
     }
