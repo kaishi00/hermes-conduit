@@ -468,10 +468,11 @@ extension AppState {
         guard syncedPreferences.isEnabled,
               let bridge = keptDashboardRuntimes[dashboardID]?.bridge else { return }
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
+        let pinnedValue: Any = ids.isEmpty ? NSNull() : ids
         let body: [String: Any] = [
             "installation_id": agentSettings.installationID,
             "device": SyncedPreferencesController.deviceName,
-            "changes": ["chats.pinned_order": ids.isEmpty ? NSNull() : ids],
+            "changes": ["chats.pinned_order": pinnedValue],
         ]
         Task { @MainActor in
             _ = try? await bridge.requestJSON(path: path, method: "PUT", body: body)

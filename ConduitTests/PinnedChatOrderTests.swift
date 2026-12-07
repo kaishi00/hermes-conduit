@@ -228,10 +228,10 @@ extension SessionNestingModelTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let mac = SavedDashboard(label: "Mac", gatewayURL: "https://mac.example", authMethod: .open, isCombined: true)
-        let vps = SavedDashboard(label: "VPS", gatewayURL: "https://vps.example", authMethod: .open, isCombined: true)
-        let registry = SavedDashboardRegistry(dashboards: [mac, vps], activeDashboardID: mac.id)
-        let appState = AppState(defaults: defaults, preloadedRegistry: registry, loadSavedConnection: false)
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example", combined: true)
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
         appState.profiles = ["default"]
         appState.allProfilesChatsSettings[dashboard: mac.id].isOn = true
 
@@ -262,8 +262,8 @@ extension SessionNestingModelTests {
         XCTAssertEqual(appState.pinnedChatOrder.ids(profile: "default"), ["m1", "m2"])
 
         // Switching active dashboard to VPS keeps the exact same combined Pinned order.
-        let fromVPSRegistry = SavedDashboardRegistry(dashboards: [mac, vps], activeDashboardID: vps.id)
-        let afterSwitch = AppState(defaults: defaults, preloadedRegistry: fromVPSRegistry, loadSavedConnection: false)
+        let fromVPSRegistry = SavedDashboardRegistry(activeDashboardID: vps.id, dashboards: [mac, vps])
+        let afterSwitch = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: fromVPSRegistry)
         afterSwitch.profiles = ["default", "mira"]
         afterSwitch.allProfilesChatsSettings[dashboard: vps.id].isOn = true
         let switchedRows = [
@@ -275,12 +275,7 @@ extension SessionNestingModelTests {
         XCTAssertEqual(afterSwitch.arrangePinned(switchedRows, session: { $0 }).map(\.id), ["v2", "m1", "m2", "v1"])
 
         // Unpinning a far chat updates its row optimistically and drops it from both its dashboard's order and the combined order.
-        let bridge = DashboardTicketBridge(
-            baseURL: URL(string: "https://vps.example")!,
-            auth: .open,
-            credentialSource: .open,
-            urlSession: .shared
-        )
+        let bridge = DashboardTicketBridge(baseURL: "https://vps.example", dashboardID: vps.id)
         appState.combinedDashboardChats[vps.id] = CombinedDashboardChats(
             bridge: ObjectIdentifier(bridge),
             profiles: ["mira"],
@@ -294,7 +289,7 @@ extension SessionNestingModelTests {
 
         // Dropping the combined group below two clears the local combined Pinned order.
         var solo = appState.savedDashboardRegistry
-        solo.dashboards[1].isCombined = false
+        solo.dashboards[1].combined = false
         appState.savedDashboardRegistry = solo
         appState.pruneCombinedPinnedChatOrder()
         XCTAssertTrue(appState.combinedPinnedChatOrder.isEmpty)
