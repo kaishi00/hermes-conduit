@@ -513,9 +513,10 @@ final class VoiceTranscriptRecorder {
             chatID = previous.chatID
             chatProfile = previous.chatProfile
             ringID = previous.ringID
-            // Not the earlier side chat: a reconnect decides afresh (the
-            // chat may no longer be long), and the side chat it makes now is
-            // the one its saves name. A stale id would recap the wrong chat.
+            // The home is the same across a reconnect; the side chat is not:
+            // a reconnect decides afresh (the chat may no longer be long),
+            // and the side chat it makes now is the one its saves name.
+            recapChatID = previous.recapChatID
             savedWithChat = previous.savedWithChat
             turns = previous.turns
             written = previous.written

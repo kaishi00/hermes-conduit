@@ -1525,11 +1525,20 @@ extension HermesVoiceGatewayTimeoutTests {
         let first = harness.makeRecorder()
         first.chatID = "st-chat"
         first.sideChatID = "st-side-1"
+        first.recapChatID = "st-home"
         first.capture([entry(.user, "Book it")], unsettled: [])
         await first.flush()
         let second = harness.makeRecorder(continuing: first)
         XCTAssertNil(second.sideChatID, "a reconnect decides its side chat afresh")
+        XCTAssertEqual(second.recapChatID, "st-home", "the home goes on across a reconnect")
         XCTAssertEqual(second.chatID, "st-chat")
+
+        // The side chat it makes now is the one its saves name, with the home.
+        second.sideChatID = "st-side-2"
+        second.capture([entry(.user, "Book it"), entry(.assistant, "Booked.")], unsettled: [])
+        await second.flush()
+        XCTAssertEqual(harness.requests.last?.recapChatID, "st-home")
+        XCTAssertEqual(harness.requests.last?.sideChatID, "st-side-2")
     }
 
     func testAReconnectResendsWhatTheEarlierSaveDidntConfirm() async {
