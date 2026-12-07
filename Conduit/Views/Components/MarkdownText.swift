@@ -1126,6 +1126,8 @@ struct MarkdownBlockView: View {
                 )
             case .mermaid:
                 MarkupBlock(kind: .mermaid, source: source, isComplete: !isStreamingTail)
+            case .svg:
+                MarkupBlock(kind: .svg, source: source, isComplete: !isStreamingTail)
             case .slicedCode:
                 LargeCodeBlockView(
                     source: source,
@@ -1182,6 +1184,8 @@ struct MarkdownBlockView: View {
         case guardedMermaid
         /// Ordinary Mermaid diagram, drawn in the message.
         case mermaid
+        /// Valid, guarded SVG diagram, drawn as an isolated image.
+        case svg
         /// Code at/above the #88 large-code threshold: bounded preview,
         /// then line/byte slices with off-main highlighting.
         case slicedCode
@@ -1195,6 +1199,9 @@ struct MarkdownBlockView: View {
             return source.utf8.count > MarkdownLargeDocumentPolicy.mermaidGuardBytes
                 ? .guardedMermaid
                 : .mermaid
+        }
+        if normalized == "svg", SVGDiagram.isDrawable(source) {
+            return .svg
         }
         return MarkdownLargeDocumentPolicy.isLargeCodeBlock(source) ? .slicedCode : .code
     }

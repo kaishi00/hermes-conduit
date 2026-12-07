@@ -217,7 +217,7 @@ STRING_DISPLAY_PROPERTIES = (
 # EXEMPT_KEYS brand names count too).
 DISPLAY_BRAND_NAMES = frozenset({
     "Cloudflare Access", "Hermes Conduit", "Gemini Live", "Grok Live",
-    "GPT-Live", "LaTeX", "Mermaid", "Discord", "Telegram", "API",
+    "GPT-Live", "LaTeX", "Mermaid", "SVG", "Discord", "Telegram", "API",
     "Tailscale", "Apple",
     # Hermes' gateway platforms, as the Chats filter names them (#1561).
     "Slack", "WhatsApp", "Signal", "iMessage", "Matrix", "Mattermost",
