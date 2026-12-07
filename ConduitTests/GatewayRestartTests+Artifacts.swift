@@ -230,6 +230,9 @@ extension GatewayRestartTests {
             version: "0.242.0", capabilities: ["artifacts", ArtifactsClient.videoAudioCapability]))
         XCTAssertEqual(ArtifactFilter.offered(by: newer),
                        [.all, .images, .videos, .audios, .pages, .files, .links])
+        // All reads other combined dashboards' stores, so every one must serve them.
+        XCTAssertEqual(ArtifactFilter.offered(by: [newer, newer]), ArtifactFilter.allCases)
+        XCTAssertEqual(ArtifactFilter.offered(by: [newer, older]), ArtifactFilter.legacy)
     }
 
     func testArtifactsGroupByDayNewestFirst() throws {

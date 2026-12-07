@@ -290,9 +290,19 @@ private struct ArtifactsList: View {
     private var hostPlugin: NotifierPluginStatus { appState.artifactsHost(for: scope).plugin }
     private var hostIsConnected: Bool { appState.artifactsHost(for: scope).isConnected }
     private var hostServes: Bool { hostPlugin.reports(ArtifactsClient.capability) }
-    /// The kind chips this host serves: Videos and Audios wait for its own
-    /// groups (plugin `artifact-video-audio`).
-    private var offeredFilters: [ArtifactFilter] { ArtifactFilter.offered(by: hostPlugin) }
+    /// The kind chips this list's hosts serve: Videos and Audios wait for
+    /// every store it reads (this dashboard's and another combined
+    /// dashboard's) to report its own groups (plugin
+    /// `artifact-video-audio`).
+    private var offeredFilters: [ArtifactFilter] {
+        var plugins = [hostPlugin]
+        for source in shownSources(appState.artifactSources(for: scope)) {
+            guard let id = source.dashboardID else { continue }
+            guard let runtime = appState.runtime(for: id) else { return ArtifactFilter.legacy }
+            plugins.append(runtime.notifierPlugin)
+        }
+        return ArtifactFilter.offered(by: plugins)
+    }
     /// What the list reads: a kind no longer offered (another dashboard's
     /// plugin, or a status that stopped reporting it) reads All instead.
     private var effectiveFilter: ArtifactFilter {

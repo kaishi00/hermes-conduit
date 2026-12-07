@@ -131,15 +131,20 @@ enum ArtifactFilter: String, CaseIterable, Identifiable, Equatable {
     /// The host's `kind` filter; nil lists everything.
     var hostKind: String? { self == .all ? nil : rawValue }
 
-    /// The chips a host serves. Videos and Audios are the host's own groups;
-    /// a plugin from before them keeps the five it has (its Images still
-    /// lists videos and its Files audio), so the app never asks it for a
-    /// group it would refuse.
+    /// The five chips a host from before the video and audio groups has.
+    static let legacy: [ArtifactFilter] = [.all, .images, .pages, .files, .links]
+
+    /// The chips these hosts serve. Videos and Audios are the host's own
+    /// groups; a plugin from before them keeps the five it has (its Images
+    /// still lists videos and its Files audio), so the app never asks a
+    /// host for a group it would refuse. Every host a list reads is
+    /// checked, since All reads other combined dashboards' stores too.
+    static func offered(by plugins: [NotifierPluginStatus]) -> [ArtifactFilter] {
+        plugins.allSatisfy { $0.reports(ArtifactsClient.videoAudioCapability) } ? allCases : legacy
+    }
+
     static func offered(by plugin: NotifierPluginStatus) -> [ArtifactFilter] {
-        guard plugin.reports(ArtifactsClient.videoAudioCapability) else {
-            return allCases.filter { $0 != .videos && $0 != .audios }
-        }
-        return allCases
+        offered(by: [plugin])
     }
 
     func includes(_ kind: ArtifactItem.Kind) -> Bool {
