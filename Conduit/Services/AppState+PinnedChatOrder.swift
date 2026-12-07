@@ -263,10 +263,12 @@ extension AppState {
     }
 
     /// A far profile's saved order its host hasn't acknowledged yet: a
-    /// generation orders rapid reorders, so only the latest upload's answer
-    /// clears the pending marker (desktop#1427 review).
+    /// generation orders rapid reorders and the lifecycle names the dashboard
+    /// lifetime it was queued in, so only the latest upload's answer in that
+    /// same lifetime clears the pending marker (desktop#1427 review).
     struct FarPinnedOrderUpload: Equatable {
         var generation: UInt64
+        var lifecycle: UInt64
         var ids: [String]
     }
 
@@ -594,10 +596,10 @@ extension AppState {
     ) -> Task<Bool, Never> {
         let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
         let previous = farPinnedOrderUploadTail[syncKey]
-        let generation = (farPinnedOrderUploads[syncKey]?.generation ?? 0) &+ 1
-        farPinnedOrderUploads[syncKey] = FarPinnedOrderUpload(generation: generation, ids: ids)
-        let bridge = keptDashboardRuntimes[dashboardID]?.bridge
         let lifecycle = farPinnedOrderLifecycle[dashboardID, default: 0]
+        let generation = (farPinnedOrderUploads[syncKey]?.generation ?? 0) &+ 1
+        farPinnedOrderUploads[syncKey] = FarPinnedOrderUpload(generation: generation, lifecycle: lifecycle, ids: ids)
+        let bridge = keptDashboardRuntimes[dashboardID]?.bridge
         let task = Task { @MainActor [weak self, previous] in
             _ = await previous?.value
             guard let self,
@@ -607,6 +609,7 @@ extension AppState {
             return await self.uploadFarPinnedChatOrder(
                 ids,
                 generation: generation,
+                lifecycle: lifecycle,
                 dashboardID: dashboardID,
                 profile: profile,
                 bridge: bridge
@@ -630,6 +633,7 @@ extension AppState {
     func uploadFarPinnedChatOrder(
         _ ids: [String],
         generation: UInt64,
+        lifecycle: UInt64,
         dashboardID: UUID,
         profile: String,
         bridge: DashboardTicketBridge
@@ -645,7 +649,8 @@ extension AppState {
         ]
         do {
             _ = try await bridge.requestJSON(path: path, method: "PUT", body: body)
-            if farPinnedOrderUploads[syncKey]?.generation == generation {
+            if farPinnedOrderUploads[syncKey]?.generation == generation,
+               farPinnedOrderUploads[syncKey]?.lifecycle == lifecycle {
                 farPinnedOrderUploads[syncKey] = nil
             }
             return true

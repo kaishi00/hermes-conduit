@@ -581,6 +581,62 @@ extension SessionNestingModelTests {
         XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["b"])
     }
 
+    /// Desktop#1427 review: the generation restarts after a forget, so an
+    /// upload from the old lifecycle must not clear the new lifecycle's marker.
+    @MainActor
+    func testAnOldLifecyclesOrderAcknowledgmentDoesNotClearANewOne() async throws {
+        let suite = "PinnedChatOrderTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example", combined: true)
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+        appState.syncedPreferences.setEnabled(true)
+
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        appState.keptDashboardRuntimes[vps.id] = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+
+        // Upload A belongs to the dashboard's first lifecycle.
+        appState.setFarPinnedChatOrder(["b", "a"], dashboardID: vps.id, profile: "mira")
+        try await farHeld.waitForRequests(1)
+
+        // Forgotten and back on a new connection, its next order reuses
+        // generation 1 in the new lifecycle.
+        appState.forgetCombinedDashboardLists(vps.id)
+        let replacementHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in replacementHeld.shutdown() }
+        let replacementConnection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held-2")
+        appState.keptDashboardRuntimes[vps.id] = KeptDashboardRuntime(
+            client: HermesClient(connection: replacementConnection, profile: "default"),
+            bridge: replacementHeld.bridge,
+            connection: replacementConnection,
+            keptAt: Date()
+        )
+        appState.setFarPinnedChatOrder(["a", "b"], dashboardID: vps.id, profile: "mira")
+        try await replacementHeld.waitForRequests(1)
+
+        // The old lifecycle's answer arrives while the new order is pending.
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        for _ in 0..<20 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(appState.farPinnedOrderUploads.isEmpty, "the old lifecycle's answer can't clear the new order")
+
+        try await replacementHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        for _ in 0..<1_000 where !appState.farPinnedOrderUploads.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(appState.farPinnedOrderUploads.isEmpty)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["a", "b"])
+    }
+
     /// Desktop#1427 review: rapid reorders upload one at a time, oldest first,
     /// so the owning host can't keep an older order after a newer one.
     @MainActor
