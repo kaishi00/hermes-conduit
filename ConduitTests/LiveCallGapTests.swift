@@ -176,7 +176,7 @@ final class LiveCallGapTests: XCTestCase {
         controller.flushPendingTextIfIdle()
 
         XCTAssertTrue(session.textTurns.contains(LiveCallGap.lostNote),
-                      "The reconnect's speech reaches the model as lost: \(session.textTurns)")
+                      "The reconnect's speech reaches the model as lost (heard \(transcriber.heard.count), phase \(controller.phase)): \(session.textTurns)")
         XCTAssertTrue(session.textTurns.contains { $0.contains("All green.") },
                       "The earlier call's notice follows once the user has spoken: \(session.textTurns)")
         XCTAssertTrue(supervisor.jobs[0].outcomeDelivered)
