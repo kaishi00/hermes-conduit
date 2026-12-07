@@ -450,8 +450,14 @@ extension AppState {
             }
             await detachKeptChatImages(stagedImagePaths, client: sender, target: target)
             chat.state.messages.removeAll { $0.id == rowID }
-            // The new turn never went: the chat isn't running it.
-            if freshTurnReplyWasSettled { act(on: chat) { setRunning(false) } }
+            // The new turn never went: the chat isn't running it. Unless its
+            // own messageStart already marked it running (a turn Hermes
+            // accepted but hasn't spoken in yet).
+            if freshTurnReplyWasSettled {
+                let newTurnStarted = turnRevisionAtSend != chat.state.turnLifecycleEvidence.revision
+                    && chat.state.turnState.isRunning
+                if !newTurnStarted { act(on: chat) { setRunning(false) } }
+            }
             besideChatLive.moved(chat)
             // The pane may have gone while the send was out.
             if let wordsBack { returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack) }

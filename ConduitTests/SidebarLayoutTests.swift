@@ -269,7 +269,7 @@ final class SidebarLayoutTests: XCTestCase {
     /// redraws it.
     @MainActor
     func testChatsRowComparesOnWhatItShows() {
-        func row(_ item: V2ChatsListItem, project: String? = nil, expand: @escaping (String, String?, Bool) -> Void = { _, _, _ in }) -> V2ChatsRowContent {
+        func row(_ item: V2ChatsListItem, project: String? = nil, expand: @escaping (String, Bool) -> Void = { _, _ in }) -> V2ChatsRowContent {
             V2ChatsRowContent(item: item, projectTitle: project, profileBadge: { _ in nil }, setExpanded: expand)
         }
         let parent = pinnedTestSession("parent")
@@ -277,7 +277,7 @@ final class SidebarLayoutTests: XCTestCase {
         let nest = V2ChatsListItem(id: "parent", kind: .session(SessionNesting.Node(
             session: parent, children: [SessionNesting.Node(session: child, children: [])])))
         var expansions = 0
-        XCTAssertEqual(row(nest), row(nest, expand: { _, _, _ in expansions += 1 }), "new closures redrew the row")
+        XCTAssertEqual(row(nest), row(nest, expand: { _, _ in expansions += 1 }), "new closures redrew the row")
         XCTAssertNotEqual(row(nest), row(nest, project: "Conduit"))
         let retitledChild = V2ChatsListItem(id: "parent", kind: .session(SessionNesting.Node(
             session: parent, children: [SessionNesting.Node(session: pinnedTestSession("child", title: "Renamed"), children: [])])))
@@ -336,7 +336,7 @@ final class SidebarLayoutTests: XCTestCase {
                 Text(model.covered ? "covered" : "shown")
                 ForEach(model.items) { item in
                     V2ChatsRow(item: item, projectTitle: nil, profileBadge: { _ in nil }, onRename: { _ in },
-                               onDelete: { _ in }, onReorderPinned: { _ in }, setExpanded: { _, _, _ in })
+                               onDelete: { _ in }, onReorderPinned: { _ in }, setExpanded: { _, _ in })
                 }
             }
         }
