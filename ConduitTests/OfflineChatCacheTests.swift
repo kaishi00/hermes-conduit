@@ -3440,6 +3440,40 @@ final class OfflineChatCacheTests: XCTestCase {
                       "a tap's message still goes once the chat gets its durable id")
     }
 
+    /// Issue 4127: a Bot Chat opens on the profile on screen, so its draft is
+    /// keyed by that one; opening one of its workstreams switches the
+    /// workspace to the bot's profile, and the Bot Chat reopened there is
+    /// the same chat. An ordinary chat's key on another profile is not.
+    func testABotChatsDraftIsTheSameChatUnderTheBotsProfile() throws {
+        let (appState, _, dashboard) = makeAppState()
+        appState.noteBotChatSessionForTesting("bot-chat", profile: "carl")
+        appState.noteBotChatSessionForTesting("bot-chat-runtime", profile: "carl")
+        appState.noteBotChatSessionForTesting("other-bot-chat", profile: "dana")
+        func key(_ profile: String, _ id: String) -> ComposerDraftKey {
+            ComposerDraftKey(dashboard: dashboard, profile: profile, sessionID: id)
+        }
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(key("default", "bot-chat"), key("carl", "bot-chat")))
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(key("carl", "bot-chat"), key("default", "bot-chat")))
+        XCTAssertTrue(
+            appState.composerDraftKeysAreSameChat(key("default", "bot-chat"), key("carl", "bot-chat-runtime")),
+            "Another id the registry holds for the same bot"
+        )
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("default", "bot-chat"), key("carl", "workstream")),
+                       "A workstream chat is no Bot Chat")
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("default", "bot-chat"), key("dana", "other-bot-chat")),
+                       "Another bot's Bot Chat")
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("default", "ordinary"), key("carl", "ordinary")),
+                       "An ordinary chat's key on another profile is another chat's")
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(
+            key("default", "bot-chat"),
+            ComposerDraftKey(dashboard: dashboard, profile: "carl", sessionID: ComposerDraftKey.newConversationSessionID)
+        ))
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(
+            key("default", "bot-chat"),
+            ComposerDraftKey(dashboard: UUID(), profile: "carl", sessionID: "bot-chat")
+        ), "Another dashboard's")
+    }
+
     func testAWaitingSendCannotFollowAReattributedRuntimeAlias() throws {
         let (appState, _, dashboard) = makeAppState()
         let pending = PendingComposerSend(

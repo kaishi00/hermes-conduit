@@ -695,10 +695,24 @@ extension AppState {
         canonicalSessionID(for: sessionID) ?? sessionID
     }
 
+    /// A Bot Chat is its bot's chat under any workspace profile: it opens on
+    /// the profile on screen, so its draft is keyed by that one. Opening one
+    /// of the bot's workstreams switches the workspace to the bot's profile,
+    /// and Back reopens the Bot Chat there, so the draft left under the
+    /// first profile is the same chat's (issue 4127). Only ids the roster or
+    /// the Bot Chat registry attribute to one bot match; an ordinary chat's
+    /// key on another profile never does.
+    private func composerDraftKeysAreOneBotChat(_ lhs: ComposerDraftKey, _ rhs: ComposerDraftKey) -> Bool {
+        guard lhs.dashboard == activeDashboardID, !lhs.isNewConversation, !rhs.isNewConversation,
+              let bot = botOwnership.botProfileName(owningAny: [lhs.sessionID]) else { return false }
+        return botOwnership.botProfileName(owningAny: [rhs.sessionID]) == bot
+    }
+
     /// Whether two drafts are the same chat's: the same key, the chat under
     /// another of its ids, or the New Chat draft and the chat it created.
     func composerDraftKeysAreSameChat(_ lhs: ComposerDraftKey, _ rhs: ComposerDraftKey) -> Bool {
-        guard lhs.dashboard == rhs.dashboard, lhs.profile == rhs.profile else { return false }
+        guard lhs.dashboard == rhs.dashboard else { return false }
+        guard lhs.profile == rhs.profile else { return composerDraftKeysAreOneBotChat(lhs, rhs) }
         if lhs == rhs { return true }
         // A kept dashboard's draft: told from its own list, on its runtime.
         if let farRuntime = composerDraftFarRuntime(for: lhs) {
