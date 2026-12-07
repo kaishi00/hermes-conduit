@@ -279,14 +279,8 @@ extension AppState {
                     self.keepPinOnPhone(upload.pinID, profile: profile, generation: generation, pinned: true)
                 } catch DashboardTicketBridgeError.http(status: let status, detail: _) where status == 404 || status == 410 {
                     // The chat is gone from the host; so is its pin.
-                    guard self.sessionPinSync.host == bridge.baseURL,
-                          self.sessionPinSync.discardWrite(pinID: upload.pinID, profile: profile, generation: generation)
-                    else { return }
-                    let pins = self.pinnedSessionIDsByProfile[profile] ?? []
-                    if pins.contains(upload.pinID) {
-                        self.storePins(pins.filter { $0 != upload.pinID }, profile: profile)
-                        self.publishWidgetSnapshot()
-                    }
+                    guard self.sessionPinSync.host == bridge.baseURL else { return }
+                    self.dropGoneChatPin(pinID: upload.pinID, profile: profile, generation: generation)
                 } catch {
                     // Its pending value holds off a resend until it lapses.
                     sessionCatalogLog.notice("Pin upload failed: \(LogRedaction.describing(error), privacy: .public)")
@@ -320,6 +314,35 @@ extension AppState {
         try await sendSessionMutation(hostID, body: ["pinned": pinned], profile: profile, bridge: bridge)
     }
 
+    /// Hermes answered 404/410 for this chat's pin write: it is gone there,
+    /// so its pin leaves the phone and the write ledger's key goes with it.
+    /// A reused session id then starts trusted instead of carrying a dead
+    /// entry forever (issue 4133). Returns false when a newer write replaced
+    /// this one, which then decides.
+    @discardableResult
+    func dropGoneChatPin(pinID: String, profile: String, generation: UInt64) -> Bool {
+        guard sessionPinSync.discardWrite(pinID: pinID, profile: profile, generation: generation) else { return false }
+        sessionPinSync.forgetWrite(pinID: pinID, profile: profile)
+        persistHostPinSyncState()
+        let pins = pinnedSessionIDsByProfile[profile] ?? []
+        if pins.contains(pinID) {
+            storePins(pins.filter { $0 != pinID }, profile: profile)
+            publishWidgetSnapshot()
+        }
+        return true
+    }
+
+    /// A chat deleted here: nothing is left for the phone-only mark or the
+    /// write ledger's key to protect, and a session id the host reuses
+    /// starts trusted (issue 4133). `host` is the deleting bridge's, for a
+    /// delete before the launch's first pin listing set the sync host.
+    func forgetDeletedChatPin(_ session: SessionSummary, profile: String, host: String? = nil) {
+        let pinID = pinID(for: session)
+        let clearedPhoneOnly = sessionPinSync.clearPhoneOnly(pinID: pinID, profile: profile, host: host)
+        let forgotWrite = sessionPinSync.forgetWrite(pinID: pinID, profile: profile, host: host)
+        if clearedPhoneOnly || forgotWrite { persistHostPinSyncState() }
+    }
+
     /// `unpinOnHost`: also clear Hermes' flag, so a chat restored later
     /// doesn't come back pinned (an archived row keeps its flag there).
     func removePinnedState(for session: SessionSummary, unpinOnHost: Bool = false) {
@@ -331,9 +354,10 @@ extension AppState {
         persistPinnedSessions()
         dropFromPinnedChatOrder(ids, profile: profile)
         let pinID = pinID(for: session)
-        if !unpinOnHost, sessionPinSync.clearPhoneOnly(pinID: pinID, profile: profile) {
-            // Deleted: nothing left for the mark to protect.
-            persistHostPinSyncState()
+        if !unpinOnHost {
+            // Deleted: nothing is left for the mark or the write ledger's key
+            // to protect, and a reused session id should start trusted.
+            forgetDeletedChatPin(session, profile: profile, host: dashboardTicketBridge?.baseURL)
         }
         // An archived phone-only chat keeps its mark, so listings leave the
         // removal be.
@@ -345,6 +369,11 @@ extension AppState {
             guard let self, self.sessionPinSync.host == bridge.baseURL else { return }
             do {
                 try await self.sendHostPin(session.id, pinned: false, profile: profile, using: bridge)
+            } catch DashboardTicketBridgeError.http(status: let status, detail: _) where status == 404 || status == 410 {
+                // The chat is gone from the host; its pin and ledger key go
+                // with it, as a refused upload's do (issue 4133).
+                guard self.sessionPinSync.host == bridge.baseURL else { return }
+                self.dropGoneChatPin(pinID: pinID, profile: profile, generation: generation)
             } catch let error where SessionMutationIdentity.isRefusal(error) {
                 sessionCatalogLog.notice("Pin clear kept on phone: \(LogRedaction.describing(error), privacy: .public)")
                 guard self.sessionPinSync.host == bridge.baseURL else { return }
