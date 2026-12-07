@@ -4468,7 +4468,7 @@ live refresh on `sessions.changed` (1.5 s coalesce) and backstop poll ·
 read-only guard on still-running Inbox runs (`Conduit/Services/AppState+SendMessage.swift`) ·
 Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
 
-**Desktop app:** gap (follow-up `hermes-conduit-desktop` #1443 adds the `Inbox` rail section, unread badge, `sessions.changed` sync, click-to-open + mark read, and per-row read/unread toggle).
+**Desktop app:** has it (`desktop/src/renderer/src/components/Inbox.tsx`, `desktop/src/renderer/src/state/inbox.ts`, `desktop/src/renderer/src/state/useInbox.ts`; desktop#1443): the `Inbox` rail section with an unread badge, hidden on `-32601`, ⌘1–⌘7 in rail order, `sessions.changed` refresh with a 60 s backstop, click-to-open + mark read, and a per-row read/unread toggle.
 
 **Code**
 - Models & pure state: `Conduit/Services/HermesInbox.swift` (HermesInboxItem, HermesInboxListResponse, HermesInboxState)
@@ -4485,7 +4485,7 @@ Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
 - Choosing `inbox` as a delivery target in Conduit's scheduled-job editor (deferred per issue #4143; upstream `GET /api/cron/delivery-targets` does not list `inbox` yet).
 - Aggregating Inbox items across combined dashboards (currently scoped to the active dashboard and profile).
 
-**Checked:** 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity is the follow-up desktop#1443).
+**Checked:** 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity merged in desktop#1443).
 
 ## A scheduled job's model
 
