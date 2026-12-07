@@ -39,9 +39,15 @@ struct HTMLPreviewBlock<Fallback: View>: View {
 
     @Environment(\.markupDrawsInPlace) private var drawsInPlace
     @Environment(\.colorScheme) private var colorScheme
+    /// Whether this transcript offers the page's controls in place (#3578).
+    @Environment(\.inlinePreviewInteractionEnabled) private var inlineInteractionEnabled
     /// Scopes where the page's height is kept across launches; nil (a
     /// surface that sets no resolver) keeps it by path alone.
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
+    /// The one page a chat is touching in place, shared by every preview.
+    @ObservedObject private var interaction = InlinePreviewInteraction.shared
+    /// This page's name in that one-at-a-time mode.
+    @State private var interactionID = UUID()
     @State private var state: LoadState = .loading
     /// The room the card holds and the height it has taken (#1238).
     @StateObject private var cardHeight = ChatCardHeight()
@@ -84,6 +90,8 @@ struct HTMLPreviewBlock<Fallback: View>: View {
 
     private var draws: Bool { isComplete && drawsInPlace }
     private var isDrawn: Bool { cardHeight.isDrawn(load) }
+    private var offersInlineInteraction: Bool { inlineInteractionEnabled && isDrawn }
+    private var isInteractive: Bool { offersInlineInteraction && interaction.active == interactionID }
     private var isMeasuring: Bool {
         if case .loaded = state { return !isDrawn }
         return false
@@ -131,6 +139,9 @@ struct HTMLPreviewBlock<Fallback: View>: View {
         .sheet(item: $sheetPage) { page in
             HTMLPreviewSheet(name: name, html: page.html)
         }
+        // Scrolled away or the chat left: the page is static when it next
+        // shows, never a hidden page that still takes touches.
+        .onDisappear { endInteraction() }
     }
 
     private var card: some View {
@@ -186,6 +197,21 @@ struct HTMLPreviewBlock<Fallback: View>: View {
             .accessibilityHidden(isDrawn)
             Spacer()
             if isDrawn {
+                if offersInlineInteraction {
+                    Button {
+                        if isInteractive {
+                            endInteraction()
+                        } else {
+                            beginInteraction()
+                        }
+                    } label: {
+                        Text(isInteractive ? LocalizedStringKey("Done") : LocalizedStringKey("Interact"))
+                            .scaledFont(.caption2.weight(.semibold))
+                    }
+                    .tint(.conduitAccent)
+                    .accessibilityLabel(Text(isInteractive ? LocalizedStringKey("Done") : LocalizedStringKey("Interact")))
+                    .accessibilityHidden(true)
+                }
                 Button {
                     openFullScreen()
                 } label: {
@@ -207,7 +233,7 @@ struct HTMLPreviewBlock<Fallback: View>: View {
         let heightKey = self.heightKey
         HTMLPreviewWebView(
             html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: light), presentation: .inline),
-            interactive: false,
+            interactive: isInteractive,
             onHeight: { height in
                 let clamped = HTMLPreviewPage.clampedInlineHeight(height)
                 isCut = HTMLPreviewPage.isCutInline(height)
@@ -228,11 +254,11 @@ struct HTMLPreviewBlock<Fallback: View>: View {
         .opacity(drawn ? 1 : 0)
         .modifier(CutFootFade(isCut: isCut))
         .overlay {
-            if drawn {
+            if drawn, !isInteractive {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { openFullScreen() }
-            } else {
+            } else if !drawn {
                 ProgressView()
             }
         }
@@ -243,20 +269,35 @@ struct HTMLPreviewBlock<Fallback: View>: View {
             guard !Task.isCancelled, !cardHeight.isDrawn(load) else { return }
             fallBack()
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: name))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint(Text("Open full screen"))
-        .accessibilityAction { openFullScreen() }
+        .modifier(PreviewPageAccessibility(
+            name: name,
+            offersInteract: offersInlineInteraction,
+            isInteractive: isInteractive,
+            openFullScreen: openFullScreen,
+            beginInteraction: beginInteraction,
+            endInteraction: endInteraction
+        ))
         .accessibilityHidden(!drawn)
     }
 
+    private func beginInteraction() {
+        guard offersInlineInteraction else { return }
+        interaction.begin(interactionID)
+    }
+
+    private func endInteraction() {
+        interaction.end(interactionID)
+    }
+
     private func openFullScreen() {
+        endInteraction()
         guard let page = SheetPage(state) else { return }
         sheetPage = page
     }
 
     private func loadDocument() async {
+        // A page being read again or replaced starts static.
+        endInteraction()
         guard draws else {
             state = .loading
             return
@@ -323,6 +364,7 @@ struct HTMLPreviewBlock<Fallback: View>: View {
 
     /// Draws `html` as a new page, measured afresh.
     private func show(_ html: String) {
+        endInteraction()
         load += 1
         isCut = false
         cardHeight.pageReplaced()
@@ -331,7 +373,44 @@ struct HTMLPreviewBlock<Fallback: View>: View {
 
     /// The page can't be drawn: the file card takes the card's place.
     private func fallBack() {
+        endInteraction()
         state = .unavailable
+    }
+
+    /// The page is one stop while it is static, and its own controls while
+    /// it is interactive, so VoiceOver can reach them without losing the
+    /// full-screen action in the static card.
+    private struct PreviewPageAccessibility: ViewModifier {
+        let name: String
+        let offersInteract: Bool
+        let isInteractive: Bool
+        let openFullScreen: () -> Void
+        let beginInteraction: () -> Void
+        let endInteraction: () -> Void
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            if isInteractive {
+                content
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAction(named: Text("Done")) { endInteraction() }
+            } else if offersInteract {
+                content
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: name))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint(Text("Open full screen"))
+                    .accessibilityAction(named: Text("Interact")) { beginInteraction() }
+                    .accessibilityAction { openFullScreen() }
+            } else {
+                content
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: name))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint(Text("Open full screen"))
+                    .accessibilityAction { openFullScreen() }
+            }
+        }
     }
 
     /// The foot of a page cut at the message's height fades out; a page
@@ -707,8 +786,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
-        view.scrollView.isScrollEnabled = interactive
-        view.isUserInteractionEnabled = interactive
+        Self.apply(interactive: interactive, to: view)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         context.coordinator.onHeight = onHeight
@@ -733,9 +811,24 @@ struct HTMLPreviewWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        // A page made interactive in place takes touches from then on; one
+        // left static gives them back to the chat's scroll view.
+        Self.apply(interactive: interactive, to: view)
         context.coordinator.onHeight = onHeight
         context.coordinator.onFailed = onFailed
         context.coordinator.load(html, into: view)
+    }
+
+    /// The page and its own scrolling follow the same switch: inactive,
+    /// the chat scrolls over it; interactive, its controls and content do.
+    static func apply(interactive: Bool, to view: WKWebView) {
+        if view.isUserInteractionEnabled != interactive {
+            view.isUserInteractionEnabled = interactive
+            if !interactive { view.endEditing(true) }
+        }
+        if view.scrollView.isScrollEnabled != interactive {
+            view.scrollView.isScrollEnabled = interactive
+        }
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {

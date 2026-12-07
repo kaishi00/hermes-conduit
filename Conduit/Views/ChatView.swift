@@ -737,6 +737,9 @@ struct ChatView: View {
                 }
             )
         }
+        // A preview in this chat offers its controls in place (#3578); the
+        // same card outside a transcript keeps its tap-to-full-screen rule.
+        .environment(\.inlinePreviewInteractionEnabled, true)
     }
 
     /// One of the transcript's rows.
@@ -852,6 +855,9 @@ struct ChatView: View {
             }
             .onDisappear {
                 scroller.viewDisappeared()
+                // A page touched in place is static when this chat shows
+                // again (a tab switch, another chat, the room).
+                InlinePreviewInteraction.shared.endAll()
                 // Reinstalled on appear; late events go nowhere meanwhile.
                 scroller.onEvent = nil
                 backfillTask?.cancel()
@@ -908,6 +914,8 @@ struct ChatView: View {
                 // app-switcher snapshots, and a backgrounded app gets little
                 // CPU; the scroller leaves the offset alone until it is back.
                 scroller.setPaused(phase == .background)
+                // A page left interactive is static when the app comes back.
+                if phase != .active { InlinePreviewInteraction.shared.endAll() }
             }
     }
 
@@ -1061,23 +1069,26 @@ struct ChatView: View {
     /// open chat's pinned replies.
     @ViewBuilder
     private var transcriptTopBar: some View {
-        if showsOfflineBanner, let offline = appState.offlineChatPresentation {
-            OfflineChatBanner(
-                savedAt: offline.displayedTranscript?.savedAt,
-                showsCopy: !offline.displayedMessages.isEmpty
-            )
-            .padding(.horizontal, 18)
-            .padding(.top, 10)
-            .padding(.bottom, 4)
-            .transition(.opacity)
-        } else {
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
+            if showsOfflineBanner, let offline = appState.offlineChatPresentation {
+                OfflineChatBanner(
+                    savedAt: offline.displayedTranscript?.savedAt,
+                    showsCopy: !offline.displayedMessages.isEmpty
+                )
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
+                .transition(.opacity)
+            } else {
                 pinnedReplyBar
                 // A question the bot asked here that waits past its turn.
                 if !showsOfflineCopy, !appState.showsPendingNewChat {
                     ChatAskedQuestionBar(store: appState.needsYou, botWork: appState.chatBotWork)
                 }
             }
+            // Done for a page touched in place, even when the page's own
+            // header has scrolled out of sight (#3578).
+            InlinePreviewDoneBar()
         }
     }
 
