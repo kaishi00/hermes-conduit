@@ -1562,15 +1562,15 @@ final class OfflineChatCacheTests: XCTestCase {
 
     // MARK: - Wipes
 
-    /// A PDF or video that couldn't render is remembered by key and size, so
-    /// its row doesn't read it again; a replaced file gets another try and
-    /// Sign Out's purge clears it (issue 4135).
+    /// A PDF, video, or picture that couldn't render is remembered by key and
+    /// size, so its row doesn't read it again; a replaced file gets another
+    /// try and Sign Out's purge clears it (issue 4135).
     func testAFailedPreviewIsRememberedUntilTheFileChangesOrTheCacheIsPurged() {
         let key = ArtifactsListKey.thumbnailCacheKey(
             dashboard: nil, profile: "default", path: "/root/out/broken.pdf"
         )
-        let failedAtOneSize = NSString(string: "\(key)\u{0}1024")
-        let failedAtAnother = NSString(string: "\(key)\u{0}2048")
+        let failedAtOneSize = ArtifactThumbnailCache.unrenderableKey(for: key, size: 1024)
+        let failedAtAnother = ArtifactThumbnailCache.unrenderableKey(for: key, size: 2048)
         XCTAssertFalse(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
 
         ArtifactThumbnailCache.markUnrenderable(forKey: failedAtOneSize)

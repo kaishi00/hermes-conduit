@@ -1827,7 +1827,7 @@ private struct ArtifactPDFThumbnail: View {
     /// A failed render is remembered by the file's size too, so one replaced
     /// at the same path gets another try (issue 4135).
     private var unrenderableKey: NSString {
-        NSString(string: "\(cacheKey)\u{0}\(item.size.map { String($0) } ?? "")")
+        ArtifactThumbnailCache.unrenderableKey(for: cacheKey, size: item.size)
     }
 
     var body: some View {
@@ -1902,9 +1902,10 @@ private enum ArtifactPreviewRenderer {
 
     nonisolated static func videoFrame(dataURL: String, path: String) async -> ArtifactPreviewOutcome {
         guard !Task.isCancelled else { return .retryable }
-        guard let data = DataURLLimits.decodeBase64DataURL(dataURL), !Task.isCancelled else {
+        guard let data = DataURLLimits.decodeBase64DataURL(dataURL) else {
             return .unrenderable
         }
+        guard !Task.isCancelled else { return .retryable }
         let ext = (path as NSString).pathExtension
         let temporary = FileManager.default.temporaryDirectory
             .appendingPathComponent("artifact-frame-\(UUID().uuidString)", isDirectory: false)
@@ -1991,7 +1992,7 @@ private struct ArtifactThumbnail: View {
     /// A failed render is remembered by the file's size too, so one replaced
     /// at the same path gets another try (issue 4135).
     private var unrenderableKey: NSString {
-        NSString(string: "\(cacheKey)\u{0}\(item.size.map { String($0) } ?? "")")
+        ArtifactThumbnailCache.unrenderableKey(for: cacheKey, size: item.size)
     }
 
     var body: some View {
@@ -2066,6 +2067,9 @@ private struct ArtifactThumbnail: View {
             return
         }
         image = nil
+        // A picture that can't be decoded keeps its glyph without another
+        // read, until its path or size changes (issue 4135).
+        guard !ArtifactThumbnailCache.isUnrenderable(forKey: unrenderableKey) else { return }
         guard let dataURL = await resolver.dataURL(for: path), !Task.isCancelled else { return }
         let thumbnail = await Task.detached(priority: .utility) { () -> UIImage? in
             guard let data = DataURLLimits.decodeBase64DataURL(dataURL),
@@ -2078,7 +2082,11 @@ private struct ArtifactThumbnail: View {
             guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
             return UIImage(cgImage: cgImage)
         }.value
-        guard let thumbnail, !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return }
+        guard let thumbnail else {
+            ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
+            return
+        }
         ArtifactThumbnailCache.store(thumbnail, forKey: cacheKey)
         image = thumbnail
     }
@@ -2146,6 +2154,13 @@ enum ArtifactThumbnailCache {
 
     static func isUnrenderable(forKey key: NSString) -> Bool {
         unrenderable.object(forKey: key) != nil
+    }
+
+    /// The key a failed render is remembered under: its thumbnail key and
+    /// the file's reported size, so a file replaced at the same path gets
+    /// another try (issue 4135).
+    static func unrenderableKey(for key: NSString, size: Int64?) -> NSString {
+        NSString(string: "\(key)\u{0}\(size.map { String($0) } ?? "")")
     }
 
     /// Every dashboard's: NSCache can't list its keys, as
