@@ -518,4 +518,55 @@ extension SessionNestingModelTests {
         XCTAssertTrue(appState.farPinnedOrderUploads.isEmpty)
         XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v1"])
     }
+
+    /// Desktop#1427 review: rapid reorders upload one at a time, oldest first,
+    /// so the owning host can't keep an older order after a newer one.
+    @MainActor
+    func testFarPinnedOrderUploadsReachTheHostInOrder() async throws {
+        let suite = "PinnedChatOrderTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example", combined: true)
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+        appState.syncedPreferences.setEnabled(true)
+
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+        appState.keptDashboardRuntimes[vps.id] = kept
+
+        appState.setFarPinnedChatOrder(["b", "a"], dashboardID: vps.id, profile: "mira")
+        appState.setFarPinnedChatOrder(["a", "b"], dashboardID: vps.id, profile: "mira")
+
+        try await farHeld.waitForRequests(1)
+        for _ in 0..<20 where farHeld.sent.count == 1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(farHeld.sent.count, 1, "the second upload waits for the first")
+
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        try await farHeld.waitForRequests(2)
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        for _ in 0..<1_000 where !appState.farPinnedOrderUploads.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let orders = try farHeld.sent
+            .filter { $0.method == "PUT" && $0.path.hasSuffix(SyncedPreferencesEngine.path) }
+            .map { put -> [String] in
+                let body = try XCTUnwrap(put.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+                let changes = try XCTUnwrap(body["changes"] as? [String: Any])
+                return try XCTUnwrap(changes["chats.pinned_order"] as? [String])
+            }
+        XCTAssertEqual(orders, [["b", "a"], ["a", "b"]])
+    }
 }

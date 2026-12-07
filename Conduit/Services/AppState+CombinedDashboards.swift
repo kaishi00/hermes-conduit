@@ -678,6 +678,7 @@ extension AppState {
         farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(prefix) }
         farPinnedOrderRevisions = farPinnedOrderRevisions.filter { !$0.key.hasPrefix(prefix) }
         farPinnedOrderUploads = farPinnedOrderUploads.filter { !$0.key.hasPrefix(prefix) }
+        farPinnedOrderUploadTail = farPinnedOrderUploadTail.filter { !$0.key.hasPrefix(prefix) }
         let pinPrefix = "\(id.uuidString)\u{1F}"
         farPinWriteChanges = farPinWriteChanges.filter { !$0.key.hasPrefix(pinPrefix) }
     }

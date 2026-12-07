@@ -829,6 +829,8 @@ final class AppState: ObservableObject {
     var farPinnedOrderRevisions: [String: UInt64] = [:]
     /// Per `(dashboardID, profile)` orders a far host hasn't acknowledged, retried on its next refresh (desktop#1427).
     var farPinnedOrderUploads: [String: [String]] = [:]
+    /// Per `(dashboardID, profile)` the last order upload queued, so they reach that host in order (desktop#1427 review).
+    var farPinnedOrderUploadTail: [String: Task<Bool, Never>] = [:]
     /// The bots' order on Bots Home and every bot list (AppState+BotOrder).
     @Published var botOrder = BotOrder()
     /// Bots Home's categories' order, by name (BotCategories), per

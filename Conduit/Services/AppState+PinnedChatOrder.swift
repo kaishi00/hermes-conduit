@@ -573,9 +573,25 @@ extension AppState {
         guard syncedPreferences.isEnabled else { return }
         let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
         farPinnedOrderUploads[syncKey] = ids
-        Task { @MainActor in
-            _ = await uploadFarPinnedChatOrder(ids, dashboardID: dashboardID, profile: profile)
+        _ = enqueueFarPinnedChatOrderUpload(ids, dashboardID: dashboardID, profile: profile)
+    }
+
+    /// Queues one profile's upload behind any still on their way to the same
+    /// host, so rapid reorders always reach it oldest first and the host can't
+    /// keep an older order after a newer one (desktop#1427 review).
+    private func enqueueFarPinnedChatOrderUpload(
+        _ ids: [String],
+        dashboardID: UUID,
+        profile: String
+    ) -> Task<Bool, Never> {
+        let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
+        let previous = farPinnedOrderUploadTail[syncKey]
+        let task = Task { @MainActor [previous] in
+            _ = await previous?.value
+            return await uploadFarPinnedChatOrder(ids, dashboardID: dashboardID, profile: profile)
         }
+        farPinnedOrderUploadTail[syncKey] = task
+        return task
     }
 
     /// The profiles of `dashboardID`, among those it lists, whose saved order
@@ -589,7 +605,8 @@ extension AppState {
     /// the host accepted it and no newer order was queued meanwhile. Returns
     /// whether the host accepted it.
     @discardableResult
-    func uploadFarPinnedChatOrder(_ ids: [String], dashboardID: UUID, profile: String) async -> Bool {        guard syncedPreferences.isEnabled,
+    func uploadFarPinnedChatOrder(_ ids: [String], dashboardID: UUID, profile: String) async -> Bool {
+        guard syncedPreferences.isEnabled,
               let bridge = keptDashboardRuntimes[dashboardID]?.bridge else { return false }
         let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
@@ -625,7 +642,11 @@ extension AppState {
             // order, and skipping it would leave that order unsent.
             if let pending = farPinnedOrderUploads[readKey] {
                 farPinnedOrderReadInFlight.insert(readKey)
-                let uploaded = await uploadFarPinnedChatOrder(pending, dashboardID: dashboardID, profile: profile)
+                let uploaded = await enqueueFarPinnedChatOrderUpload(
+                    pending,
+                    dashboardID: dashboardID,
+                    profile: profile
+                ).value
                 farPinnedOrderReadInFlight.remove(readKey)
                 if uploaded, farPinnedOrderUploads[readKey] == nil {
                     farPinnedOrderReadBridges[readKey] = bridgeID
@@ -744,6 +765,7 @@ extension AppState {
             farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(prefix) }
             farPinnedOrderRevisions = farPinnedOrderRevisions.filter { !$0.key.hasPrefix(prefix) }
             farPinnedOrderUploads = farPinnedOrderUploads.filter { !$0.key.hasPrefix(prefix) }
+            farPinnedOrderUploadTail = farPinnedOrderUploadTail.filter { !$0.key.hasPrefix(prefix) }
             let pinPrefix = "\(dashboardID.uuidString)\u{1F}"
             farPinWriteChanges = farPinWriteChanges.filter { !$0.key.hasPrefix(pinPrefix) }
             let bucketPrefix = scope + "\u{1F}"
