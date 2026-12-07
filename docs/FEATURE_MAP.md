@@ -118,10 +118,13 @@ whole, and sent through the card's own reply, without waiting for the
 model to delegate (`GPTLiveConversationController`'s cardSpeechTarget,
 `VoiceBackgroundJobSupervisor.answerCallChatQuestion`,
 `HermesCallWaiting.gptLiveAnswerValue`). The call says it took only when
-Hermes accepts. Voice commands (Job status, end the call, read the last
+Hermes accepts. A card reply is never sent as a chat turn. A failed send is
+not retried by itself: it leaves the card answerable, so a later spoken
+answer is a new attempt, whose receipt reports a first write that did land
+as already resolved. Voice commands (Job status, end the call, read the last
 reply) and free-response questions keep their own paths, and a repeated
 final or a late model delegation never answers the next card that offers
-the same choice; a card reply is never sent as a chat turn.
+the same choice.
 
 Several questions with at least one to type in are a form (`isForm`): the
 chat card shows a field for each, a text box or a menu of its choices

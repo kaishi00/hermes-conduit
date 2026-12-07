@@ -373,6 +373,133 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(alreadyResolvedOutcome, .nothingPending, "an already-resolved receipt is not a successful answer")
     }
 
+    /// A call attached to a chat whose only open question is a choice card.
+    private func makeCardAnswerSupervisor(
+        respond: @escaping @MainActor (ClarifyActivity, String?, String?, String?, String?) async throws -> ClarifyActivity?
+    ) -> (VoiceBackgroundJobSupervisor, ClarifyActivity) {
+        let question = ClarifyQuestion(
+            id: "environment", question: "Which environment?",
+            choices: [ClarifyChoice(label: "staging (Recommended)", value: "staging"),
+                      ClarifyChoice(label: "prod", value: "prod")]
+        )
+        let activity = ClarifyActivity(requestId: "clarify-1", questions: [question])
+        let backend = VoiceBackgroundJobBackend(
+            createSession: { _, _ in throw HermesError.notConnected },
+            setTitle: { _, _ in },
+            submit: { _, _ in },
+            cancel: { _ in },
+            liveSessions: { _ in [] },
+            respondToClarify: respond
+        )
+        return (VoiceBackgroundJobSupervisor(backend: backend, pollInterval: .seconds(3_600)), activity)
+    }
+
+    /// A tap on the card is not the only way back: an answer whose send failed
+    /// unsure leaves the card answerable, and the receipt reports a first
+    /// write that did land as already resolved (#4000).
+    func testACardAnswerThatFailedUnsureCanBeGivenAgain() async {
+        var attempts = 0
+        let (supervisor, activity) = makeCardAnswerSupervisor { clarify, _, answer, _, _ in
+            attempts += 1
+            guard attempts > 1 else { throw HermesError.timeout("clarify.respond") }
+            var after = clarify
+            after.questions[0].status = .answered
+            after.questions[0].answer = answer
+            return after
+        }
+        supervisor.beginLiveCall()
+        supervisor.noteCallChatQuestion(activity, sessionID: "runtime-reviewer", profile: "reviewer")
+        guard let target = supervisor.callChatQuestionID else { return XCTFail("missing bound question") }
+
+        let failed = await supervisor.answerCallChatQuestion("the prod environment", target: target)
+        XCTAssertEqual(failed, .failed)
+        XCTAssertEqual(supervisor.callChatQuestionID, target, "a failed send leaves the card open and answerable")
+
+        let answered = await supervisor.answerCallChatQuestion("the prod environment", target: target)
+        guard case .answered(let choice, _) = answered else {
+            return XCTFail("a send that failed unsure must not wedge the card")
+        }
+        XCTAssertEqual(choice, "prod")
+        XCTAssertEqual(attempts, 2)
+        XCTAssertNil(supervisor.callChatQuestionID, "the second attempt's receipt settled the card")
+    }
+
+    /// A refusal proves nothing was written, so the same answer may be given
+    /// again too (the refusal path leaks the marker just as an unsure one did).
+    func testACardAnswerRefusedByHermesCanBeGivenAgain() async {
+        var attempts = 0
+        let (supervisor, activity) = makeCardAnswerSupervisor { clarify, _, answer, _, _ in
+            attempts += 1
+            guard attempts > 1 else { throw RpcError(code: 4009, message: "session busy") }
+            var after = clarify
+            after.questions[0].status = .answered
+            after.questions[0].answer = answer
+            return after
+        }
+        supervisor.beginLiveCall()
+        supervisor.noteCallChatQuestion(activity, sessionID: "runtime-reviewer", profile: "reviewer")
+        guard let target = supervisor.callChatQuestionID else { return XCTFail("missing bound question") }
+
+        let refused = await supervisor.answerCallChatQuestion("prod", target: target)
+        XCTAssertEqual(refused, .failed)
+
+        let answered = await supervisor.answerCallChatQuestion("prod", target: target)
+        guard case .answered = answered else { return XCTFail("a refusal must not wedge the card") }
+        XCTAssertEqual(attempts, 2)
+    }
+
+    /// An answer that never left (no connection) was already answerable again;
+    /// the marker now lives only as long as its send does, as for every failure.
+    func testACardAnswerThatNeverLeftCanBeGivenAgain() async {
+        var attempts = 0
+        let (supervisor, activity) = makeCardAnswerSupervisor { clarify, _, answer, _, _ in
+            attempts += 1
+            guard attempts > 1 else { throw HermesError.notConnected }
+            var after = clarify
+            after.questions[0].status = .answered
+            after.questions[0].answer = answer
+            return after
+        }
+        supervisor.beginLiveCall()
+        supervisor.noteCallChatQuestion(activity, sessionID: "runtime-reviewer", profile: "reviewer")
+        guard let target = supervisor.callChatQuestionID else { return XCTFail("missing bound question") }
+
+        let failed = await supervisor.answerCallChatQuestion("prod", target: target)
+        XCTAssertEqual(failed, .failed)
+
+        let answered = await supervisor.answerCallChatQuestion("prod", target: target)
+        guard case .answered = answered else { return XCTFail("a send that never left must not wedge the card") }
+        XCTAssertEqual(attempts, 2)
+    }
+
+    /// The marker is not kept per call either: a new call may answer the card
+    /// the last one failed to answer.
+    func testACardAnswerThatFailedUnsureCanBeGivenAgainInALaterCall() async {
+        var attempts = 0
+        let (supervisor, activity) = makeCardAnswerSupervisor { clarify, _, answer, _, _ in
+            attempts += 1
+            guard attempts > 1 else { throw HermesError.timeout("clarify.respond") }
+            var after = clarify
+            after.questions[0].status = .answered
+            after.questions[0].answer = answer
+            return after
+        }
+        supervisor.beginLiveCall()
+        supervisor.noteCallChatQuestion(activity, sessionID: "runtime-reviewer", profile: "reviewer")
+        guard let firstTarget = supervisor.callChatQuestionID else { return XCTFail("missing bound question") }
+        let failed = await supervisor.answerCallChatQuestion("prod", target: firstTarget)
+        XCTAssertEqual(failed, .failed)
+
+        supervisor.beginLiveCall()
+        supervisor.noteCallChatQuestion(activity, sessionID: "runtime-reviewer", profile: "reviewer")
+        guard let secondTarget = supervisor.callChatQuestionID else { return XCTFail("missing bound question in the new call") }
+        XCTAssertNotEqual(secondTarget, firstTarget, "a new call binds the card with its own target")
+
+        let answered = await supervisor.answerCallChatQuestion("prod", target: secondTarget)
+        guard case .answered = answered else { return XCTFail("a new call must not inherit the last call's failed send") }
+        XCTAssertEqual(attempts, 2)
+    }
+
     func testStartingAJobCreatesATitledSessionAndSubmitsTheTask() async {
         let (supervisor, fake) = makeSupervisor()
         var createdIDs: [String] = []
