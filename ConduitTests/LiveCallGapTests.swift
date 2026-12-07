@@ -170,7 +170,7 @@ final class LiveCallGapTests: XCTestCase {
         session.onStateChange?(.reconnecting)
         input.onChunk?(chunk(level: 8_000))
         session.becomeReady()
-        await settle(until: { transcriber.heard.count == 1 })
+        await settle(until: { controller.pendingTextTurnCountForTesting > 0 })
         output.isPlaying = false
         current += max(GeminiLiveConversationController.userQuietInterval, GeminiLiveConversationController.modelQuietInterval) + 0.5
         controller.flushPendingTextIfIdle()
