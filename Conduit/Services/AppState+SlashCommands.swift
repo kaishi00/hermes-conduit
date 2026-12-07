@@ -85,13 +85,34 @@ extension AppState {
 
     private static let slashCommandsWithoutHermesSubcommands: Set<String> = ["queue"]
 
+    /// The category `commands.catalog` lists the user's `quick_commands`
+    /// under (Hermes' tui_gateway `command_discovery`).
+    static let userSlashCommandsCategory = "User commands"
+
+    /// The names of the user's own quick commands in a `commands.catalog`
+    /// payload (its "User commands" category), without the slash.
+    static func userSlashCommandNames(in payload: AnyCodable?) -> Set<String> {
+        var names: Set<String> = []
+        for category in payload?.objectValue?["categories"]?.arrayValue ?? [] {
+            guard let object = category.objectValue,
+                  object["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == userSlashCommandsCategory else { continue }
+            for pair in object["pairs"]?.arrayValue ?? [] {
+                if let command = slashCommand(from: pair, category: userSlashCommandsCategory) { names.insert(command.name) }
+            }
+        }
+        return names
+    }
+
     static func normalizedSlashCatalog(_ payload: AnyCodable) -> [SlashCommand] {
         let object = payload.objectValue ?? [:]
         var commands: [String: SlashCommand] = [:]
 
-        func add(_ command: SlashCommand) {
+        // `isUsers`: one of the user's own quick commands, which Hermes runs
+        // before its built-ins (`command.dispatch`), so a name the hidden
+        // list holds (`/update`, `/save`, …) is still theirs to see.
+        func add(_ command: SlashCommand, isUsers: Bool = false) {
             guard !command.name.isEmpty, commands[command.name] == nil,
-                  !slashCommandsWithoutConduitRoute.contains(command.name) else { return }
+                  isUsers || !slashCommandsWithoutConduitRoute.contains(command.name) else { return }
             commands[command.name] = command
         }
 
@@ -99,9 +120,10 @@ extension AppState {
             for category in categories {
                 guard let categoryObject = category.objectValue else { continue }
                 let categoryName = categoryObject["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let isUsers = categoryName == userSlashCommandsCategory
                 for pair in categoryObject["pairs"]?.arrayValue ?? [] {
                     if let command = slashCommand(from: pair, category: categoryName) {
-                        add(command)
+                        add(command, isUsers: isUsers)
                     }
                 }
             }
@@ -1334,8 +1356,11 @@ extension AppState {
             // command: use command.dispatch for /<name>" (#244).
             guard let parsed = Self.parseSlashCommand("/" + command) else { throw error }
             // A command Hermes refuses for Conduit chats is no skill or
-            // plugin either: its refusal is the answer.
-            if Self.slashCommandsWithoutConduitRoute.contains(parsed.name) { throw error }
+            // plugin either: its refusal is the answer. Unless it is one of
+            // the user's own quick commands, which command.dispatch runs
+            // first whatever the built-in of that name does.
+            if Self.slashCommandsWithoutConduitRoute.contains(parsed.name),
+               !Self.userSlashCommandNames(in: lastSlashCatalogPayload).contains(parsed.name) { throw error }
             do {
                 if let dispatchCommand = chatResumeLifecycleOperations.dispatchCommand {
                     return try await dispatchCommand(

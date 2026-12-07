@@ -50,6 +50,49 @@ extension ComposerDraftStoreTests {
         )
     }
 
+    /// The user's own quick commands come in the catalog's "User commands"
+    /// category. One named like a command Hermes refuses for Conduit
+    /// (`/update`, `/save`) is still the user's command and stays listed;
+    /// the same name outside that category stays hidden (issue 4142).
+    func testQuickCommandsNamedLikeAHiddenCommandStayListed() {
+        let catalog: AnyCodable = .object([
+            "categories": .array([
+                .object([
+                    "name": .string("Session"),
+                    "pairs": .array([
+                        .array([.string("/update"), .string("Update Hermes")]),
+                        .array([.string("/steer"), .string("Inject a message after the next tool call")])
+                    ])
+                ]),
+                .object([
+                    "name": .string("User commands"),
+                    "pairs": .array([
+                        .array([.string("/deploy-check"), .string("Run the deploy check")]),
+                        .array([.string("/update"), .string("alias → /deploy-check")]),
+                        .array([.string("/save"), .string("exec: ./save.sh")])
+                    ])
+                ])
+            ]),
+            "pairs": .array([
+                .array([.string("/update"), .string("Update Hermes")]),
+                .array([.string("/deploy-check"), .string("Run the deploy check")]),
+                .array([.string("/save"), .string("exec: ./save.sh")]),
+                .array([.string("/backup"), .string("State snapshots")])
+            ])
+        ])
+        let commands = AppState.normalizedSlashCatalog(catalog)
+        let names = Set(commands.map(\.name))
+        XCTAssertTrue(names.isSuperset(of: ["deploy-check", "update", "save", "steer"]))
+        XCTAssertFalse(names.contains("backup"), "A hidden name outside User commands stays hidden")
+        XCTAssertEqual(commands.first { $0.name == "update" }?.description, "alias → /deploy-check")
+        XCTAssertEqual(commands.first { $0.name == "update" }?.category, "User commands")
+        XCTAssertEqual(commands.first { $0.name == "deploy-check" }?.category, "User commands")
+        // The send path reads the same names, so a hidden-named quick command
+        // falls back to command.dispatch instead of rethrowing slash.exec's refusal.
+        XCTAssertEqual(AppState.userSlashCommandNames(in: catalog), ["deploy-check", "update", "save"])
+        XCTAssertEqual(AppState.userSlashCommandNames(in: nil), [])
+    }
+
     func testBuiltInsOfferOnlyCommandsConduitCanRun() {
         for command in AppState.builtInSlashCommands {
             XCTAssertFalse(
