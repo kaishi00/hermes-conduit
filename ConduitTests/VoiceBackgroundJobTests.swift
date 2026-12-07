@@ -500,6 +500,35 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(attempts, 2)
     }
 
+    /// The other side of an unsure failure: the first send did land, and the
+    /// retry's receipt finds the card already settled (nil, as the client's
+    /// already-resolved answer reads). That retires it without reporting the
+    /// retry as the answer, and without leaving it answerable.
+    func testACardAnswerThatLandedDespiteAFailedReceiptIsRetiredOnRetry() async {
+        var answers: [String?] = []
+        var landed = false
+        let (supervisor, activity) = makeCardAnswerSupervisor { _, _, answer, _, _ in
+            answers.append(answer)
+            guard !landed else { return nil }
+            // The write landed, but no receipt came back: the client's
+            // timeout bookkeeping keeps it as unconfirmed until this retry.
+            landed = true
+            throw HermesError.timeout("clarify.respond")
+        }
+        supervisor.beginLiveCall()
+        supervisor.noteCallChatQuestion(activity, sessionID: "runtime-reviewer", profile: "reviewer")
+        guard let target = supervisor.callChatQuestionID else { return XCTFail("missing bound question") }
+
+        let failed = await supervisor.answerCallChatQuestion("prod", target: target)
+        XCTAssertEqual(failed, .failed)
+        XCTAssertEqual(supervisor.callChatQuestionID, target, "the card still shows open after the lost receipt")
+
+        let retried = await supervisor.answerCallChatQuestion("prod", target: target)
+        XCTAssertEqual(retried, .nothingPending, "a landed first write is not a second answer")
+        XCTAssertNil(supervisor.callChatQuestionID, "the already-settled card is retired, not answerable again")
+        XCTAssertEqual(answers, ["prod", "prod"] as [String?], "the retry was attempted, then read as already settled")
+    }
+
     func testStartingAJobCreatesATitledSessionAndSubmitsTheTask() async {
         let (supervisor, fake) = makeSupervisor()
         var createdIDs: [String] = []
