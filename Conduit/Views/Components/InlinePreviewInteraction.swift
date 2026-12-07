@@ -18,8 +18,9 @@ final class InlinePreviewInteraction: ObservableObject {
     @Published private(set) var owner: String?
 
     func begin(_ page: UUID, owner: String) {
-        if active != page { active = page }
+        // The owner first: a bar never reads the new page as its own chat's.
         if self.owner != owner { self.owner = owner }
+        if active != page { active = page }
     }
 
     func end(_ page: UUID) {
