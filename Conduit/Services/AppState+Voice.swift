@@ -2065,18 +2065,20 @@ extension AppState {
     /// longer than the usage read. Nil when it can't be read in time: the call
     /// still resumes, its side chat just starts without it.
     private func homeSideChatContext(_ home: VoiceThreadTarget, profile: String) async -> String? {
-        await withTaskGroup(of: String?.self) { group in
-            group.addTask { @MainActor [weak self] in
-                guard let self else { return nil }
-                return await self.homeSideChatLines(home, profile: profile)
+        let once = VoiceResumeReadOnce()
+        return await withCheckedContinuation { continuation in
+            Task { @MainActor [weak self] in
+                guard let self else {
+                    once.resume(continuation, with: nil)
+                    return
+                }
+                let lines = await self.homeSideChatLines(home, profile: profile)
+                once.resume(continuation, with: lines)
             }
-            group.addTask {
+            Task { @MainActor in
                 try? await Task.sleep(for: CallSideChat.usageWait)
-                return nil
+                once.resume(continuation, with: nil)
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
     }
 
@@ -2364,5 +2366,18 @@ extension AppState {
         let profile: String
         let sessionID: String
         let serverIdentity: String?
+    }
+}
+
+/// Lets the first of a read and its deadline resume a continuation, so a read
+/// held in a native refresh can't hold the caller past the deadline.
+@MainActor
+private final class VoiceResumeReadOnce {
+    private var done = false
+
+    func resume(_ continuation: CheckedContinuation<String?, Never>, with value: String?) {
+        guard !done else { return }
+        done = true
+        continuation.resume(returning: value)
     }
 }

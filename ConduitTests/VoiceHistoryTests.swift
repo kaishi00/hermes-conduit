@@ -1477,6 +1477,29 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(recorder.savedWithChat)
     }
 
+    func testARowGoneRetryWithItsChatKeepsItsSideChat() async {
+        let harness = RecorderHarness()
+        let recorder = harness.makeRecorder()
+        recorder.chatID = "st-chat"
+        recorder.sideChatID = "st-side"
+        // An older host made a row of a chat call.
+        harness.results = [.success(VoiceTranscriptSaveResult(sessionID: "row-1", written: 1))]
+        let one = entry(.user, "One")
+        recorder.capture([one], unsettled: [])
+        await recorder.flush()
+        XCTAssertEqual(recorder.sessionID, "row-1")
+        XCTAssertEqual(recorder.chatID, "st-chat")
+
+        harness.results = [.failure(VoiceHistoryError.rowUnavailable),
+                           .success(VoiceTranscriptSaveResult(sessionID: "row-2", written: 2))]
+        recorder.capture([one, entry(.user, "Two")], unsettled: [])
+        await recorder.flush()
+        let retry = harness.requests.last
+        XCTAssertNil(retry?.sessionID, "the replacement is the chat call the old host couldn't keep")
+        XCTAssertEqual(retry?.chatID, "st-chat")
+        XCTAssertEqual(retry?.sideChatID, "st-side", "the retry still names the side chat it ran in")
+    }
+
     func testAReconnectGoesOnAsTheSameCall() async {
         let harness = RecorderHarness()
         let first = harness.makeRecorder()

@@ -676,8 +676,9 @@ final class VoiceTranscriptRecorder {
             rowProfile = nil
             // The replacement row isn't the resumed one: its first save
             // creates it without a home, so no later save may recap it there.
+            // A call kept with a chat still names its side chat on the retry.
             recapChatID = nil
-            sideChatID = nil
+            if chatID == nil { sideChatID = nil }
             written = 0
             callID = UUID().uuidString
             await performFlush()
