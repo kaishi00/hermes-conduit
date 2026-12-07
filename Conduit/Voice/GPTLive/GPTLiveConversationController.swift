@@ -686,6 +686,7 @@ final class GPTLiveConversationController: ObservableObject {
             return
         }
         bridge.connectionReplaced()
+        bridge.beginCall()
         openSession(recap: nil, initialCaptureAuthorization: widgetAuthorization)
     }
 

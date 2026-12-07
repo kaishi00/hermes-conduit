@@ -1105,6 +1105,13 @@ final class GeminiLiveToolBridge {
         withdrawnCallIDs.formUnion(withdrawn.subtracting(known))
     }
 
+    /// A new call on this bridge: the jobs the last call started are the
+    /// supervisor's carried-over notices now, waiting for the user to speak
+    /// (#4096). A reconnect keeps this call's own jobs.
+    func beginCall() {
+        jobsStartedByThisCall = []
+    }
+
     /// A new connection replaced the one these calls were opened on: they
     /// can no longer be answered, so results go out as text updates.
     func connectionReplaced() {

@@ -5581,6 +5581,33 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// Issue 4096 (GLM review): a job the last call started is an earlier
+    /// call's job once a new call begins, so it waits for the user to speak.
+    func testGPTLiveANewCallDoesNotReportTheLastCallsJobBeforeTheUserSpeaks() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, supervisor, _) = makeGPTController(clock: { current })
+        session.briefingApplied = true
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.delegation(id: "del_1", text: "check the build"))
+        await settle(until: { supervisor.jobs.count == 1 })
+        let spokenInFirstCall = session.speakable.count
+        controller.stop()
+
+        // It finishes after the hang-up: its notice stays for the next call.
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Build passed.", reasoning: nil))
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+
+        await controller.start()
+        session.becomeReady()
+        current += 10
+        controller.flushPendingContextIfIdle()
+        XCTAssertEqual(session.speakable.count, spokenInFirstCall,
+                       "the earlier call's job waits for the user to speak")
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+        controller.stop()
+    }
+
     /// Issue 4096: a blank user turn (frameless noise) isn't the user
     /// speaking, so the earlier call's notice keeps waiting until real words.
     func testGPTLiveABlankUserTurnDoesNotReleaseEarlierCallsJobNotices() async {

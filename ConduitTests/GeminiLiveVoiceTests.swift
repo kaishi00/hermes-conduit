@@ -3841,6 +3841,33 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
         controller.stop()
     }
+
+    /// Issue 4096 (GLM review): a job the last call started is an earlier
+    /// call's job once a new call begins, so it waits for the user to speak.
+    func testGeminiLiveANewCallDoesNotReportTheLastCallsJobBeforeTheUserSpeaks() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, output, supervisor) = makeGeminiController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.toolCall([.init(id: "c1", name: "start_job", arguments: ["instructions": "check the build"])]))
+        await settle(until: { supervisor.jobs.count == 1 })
+        let turnsInFirstCall = session.textTurns.count
+        controller.stop()
+
+        // It finishes after the hang-up: its notice stays for the next call.
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Build passed.", reasoning: nil))
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+
+        await controller.start()
+        session.becomeReady()
+        output.isPlaying = false
+        current += max(GeminiLiveConversationController.userQuietInterval, GeminiLiveConversationController.modelQuietInterval) + 0.5
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.count, turnsInFirstCall,
+                       "the earlier call's job waits for the user to speak")
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+        controller.stop()
+    }
 }
 
 // MARK: - CarPlay

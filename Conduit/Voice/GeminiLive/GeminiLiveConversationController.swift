@@ -641,6 +641,7 @@ final class GeminiLiveConversationController: ObservableObject {
         // results must go out as text updates.
         tools.connectionReplaced()
         tools.serverSessionStarted()
+        tools.beginCall()
         // "Try again" after a failure: the old transport must not keep
         // feeding this controller alongside the new one.
         retireSession()
