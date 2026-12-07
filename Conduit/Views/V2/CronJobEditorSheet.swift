@@ -633,7 +633,7 @@ private struct CronSkillsPicker: View {
                 if shown.isEmpty {
                     // A list that didn't load is asked about below; nothing to
                     // filter from isn't a search that found none.
-                    if choices.isEmpty, installed != nil {
+                    if choices.isEmpty, installed != nil, !failed {
                         Text(AppLocalization.string("No skills installed."))
                             .foregroundStyle(.secondary)
                     } else if !choices.isEmpty {
