@@ -55,8 +55,10 @@ extension AppState {
     /// the `refused` rows of Hermes' gateway command parity table
     /// (website/docs/developer-guide/gateway-command-parity.md), minus the
     /// ones `executeSlashCommand` handles. Names and aliases. They stay out
-    /// of the suggestions; typed anyway, they go to Hermes, whose refusal
-    /// says what to use instead. Names Hermes main has retired (`/snapshot`
+    /// of the suggestions; typed anyway, they go to Hermes, where
+    /// `command.dispatch` runs a user quick command (or plugin command) of
+    /// that name first, and its refusal says what to use when none does.
+    /// Names Hermes main has retired (`/snapshot`
     /// for `/backup snapshot`, …) stay: they run nothing there, and the
     /// released Hermes still refuses them. The weekly parity check
     /// (scripts/check-hermes-slash-parity.py) flags when Hermes' table and
@@ -67,7 +69,7 @@ extension AppState {
     static let slashCommandsWithoutConduitRoute: Set<String> = [
         "backup", "battery", "browser", "config", "copy", "discard",
         "export", "focus", "handoff", "hatch", "generate-pet", "history",
-        "image", "import", "indicator", "journey", "learning", "memory-graph",
+        "image", "import", "indicator", "journey", "learning", "mcp", "memory-graph",
         "mute", "palette", "paste", "pet", "platform", "plugins", "prompt",
         "compose", "quit", "exit", "redraw", "reload", "restart", "resume", "rewind",
         "save", "sessions", "sethome", "set-home", "skin",
@@ -88,20 +90,6 @@ extension AppState {
     /// The category `commands.catalog` lists the user's `quick_commands`
     /// under (Hermes' tui_gateway `command_discovery`).
     static let userSlashCommandsCategory = "User commands"
-
-    /// The names of the user's own quick commands in a `commands.catalog`
-    /// payload (its "User commands" category), without the slash.
-    static func userSlashCommandNames(in payload: AnyCodable?) -> Set<String> {
-        var names: Set<String> = []
-        for category in payload?.objectValue?["categories"]?.arrayValue ?? [] {
-            guard let object = category.objectValue,
-                  object["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == userSlashCommandsCategory else { continue }
-            for pair in object["pairs"]?.arrayValue ?? [] {
-                if let command = slashCommand(from: pair, category: userSlashCommandsCategory) { names.insert(command.name) }
-            }
-        }
-        return names
-    }
 
     static func normalizedSlashCatalog(_ payload: AnyCodable) -> [SlashCommand] {
         let object = payload.objectValue ?? [:]
@@ -1355,12 +1343,6 @@ extension AppState {
             // falling back — skill commands answer slash.exec with "skill
             // command: use command.dispatch for /<name>" (#244).
             guard let parsed = Self.parseSlashCommand("/" + command) else { throw error }
-            // A command Hermes refuses for Conduit chats is no skill or
-            // plugin either: its refusal is the answer. Unless it is one of
-            // the user's own quick commands, which command.dispatch runs
-            // first whatever the built-in of that name does.
-            if Self.slashCommandsWithoutConduitRoute.contains(parsed.name),
-               !Self.userSlashCommandNames(in: lastSlashCatalogPayload).contains(parsed.name) { throw error }
             do {
                 if let dispatchCommand = chatResumeLifecycleOperations.dispatchCommand {
                     return try await dispatchCommand(
@@ -1372,6 +1354,17 @@ extension AppState {
                 }
                 return try await client.dispatchCommand(sessionId: sessionID, name: parsed.name, arg: parsed.argument)
             } catch {
+                // A command in the hidden set may still be the user's own
+                // quick command (or a plugin command) of that name, which
+                // command.dispatch runs first. The cached catalog may be stale
+                // or missing, so dispatch, not the catalog, decides. Its
+                // "not a quick/…" error means none ran; then slash.exec's
+                // refusal is the real answer. A quick command's own failure is
+                // also a 4018, so the message, not the code, tells them apart.
+                if Self.slashCommandsWithoutConduitRoute.contains(parsed.name) {
+                    if Self.isUnknownDispatchCommand(error) { throw rejection }
+                    throw error
+                }
                 // When slash.exec pointed at command.dispatch, dispatch's own
                 // failure is the real one. Otherwise slash.exec's rejection
                 // (session busy, not found, …) is the meaningful error, not
@@ -1380,6 +1373,14 @@ extension AppState {
                 throw rejection
             }
         }
+    }
+
+    /// `command.dispatch`'s "not a quick/plugin/bundle/skill command" answer:
+    /// no quick, plugin, bundle or skill command ran. Hermes main spells it
+    /// exactly that way (`tui_gateway/methods_tools.py`); a quick command's own
+    /// failure is also a 4018, so match the message, not the code.
+    private static func isUnknownDispatchCommand(_ error: Error) -> Bool {
+        (error as? RpcError)?.message.hasPrefix("not a quick/plugin") == true
     }
 
     func handleSlashResult(
