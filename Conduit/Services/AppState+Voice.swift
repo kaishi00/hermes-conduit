@@ -922,8 +922,13 @@ extension AppState {
                 settled.append((entry, nil))
             } catch VoiceHistoryError.rowUnavailable where request.sessionID != nil {
                 // The row is gone: keep the call's turns as a new row next time.
+                // The replacement isn't the resumed row, so it isn't recapped
+                // into its home; a call kept with a chat still names its side
+                // chat on the retry.
                 request.sessionID = nil
                 request.rowProfile = nil
+                request.recapChatID = nil
+                if request.chatID == nil { request.sideChatID = nil }
                 request.callID = UUID().uuidString
                 request.title = Self.fallbackVoiceCallTitle(at: entry.queuedAt)
                 request.turns = request.turns.enumerated().map { offset, turn in

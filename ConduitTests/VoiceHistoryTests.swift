@@ -727,6 +727,37 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(appState.pendingVoiceCallSaves, 0)
         XCTAssertFalse(appState.voiceCallSavesBlocked)
     }
+
+    func testAReplacementRowInTheOutboxDropsItsRecapMetadata() async throws {
+        let defaults = makeScratchDefaults("VoiceOutboxRowGoneRecap")
+        defaults.set("default", forKey: "conduit.activeProfile")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        let script = ScriptedVoiceHistoryRequests()
+        appState.voiceHistoryClient = VoiceHistoryClient(request: script.request)
+        let turn = VoiceTranscriptTurn(index: 0, role: .user, text: "Hi", at: Date())
+        var outbox = VoiceTranscriptOutbox()
+        outbox.add(.init(
+            dashboard: appState.activeDashboardID?.uuidString ?? "-", profile: appState.activeProfile,
+            request: VoiceTranscriptSaveRequest(callID: "c1", engine: .gptLive, sessionID: "row-1", title: nil,
+                                                turns: [turn], sideChatID: "side-1", recapChatID: "home-1"),
+            queuedAt: Date()
+        ))
+        outbox.store(in: defaults)
+
+        script.responses = [.failure(VoiceHistoryError.rowUnavailable)]
+        await appState.saveQueuedVoiceCallsNow()
+        let queued = try XCTUnwrap(VoiceTranscriptOutbox.load(from: defaults).entries.first)
+        XCTAssertNil(queued.request.sessionID)
+        XCTAssertNil(queued.request.recapChatID, "the replacement row has no home to recap to")
+        XCTAssertNil(queued.request.sideChatID)
+
+        script.responses = [.success(["ok": true, "session_id": "row-2", "written": 1])]
+        await appState.saveQueuedVoiceCallsNow()
+        XCTAssertNil(script.calls.last?.body?["chat_id"])
+        XCTAssertNil(script.calls.last?.body?["side_chat_id"])
+        XCTAssertTrue(VoiceTranscriptOutbox.load(from: defaults).entries.isEmpty)
+    }
 }
 
 // MARK: - A call the host refuses doesn't hold up the rest
