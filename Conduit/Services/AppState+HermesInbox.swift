@@ -23,9 +23,23 @@ extension AppState {
         shownRuntime.hermesInboxCoalesceTask = nil
         shownRuntime.hermesInboxInFlightTask?.cancel()
         shownRuntime.hermesInboxInFlightTask = nil
+        shownRuntime.hermesInboxInFlightToken = nil
         shownRuntime.hermesInboxRerunRequested = false
         let nextScope = HermesInboxState.scopeKey(dashboardID: targetDashboardID, profile: activeProfile)
         shownRuntime.hermesInbox.enterScope(nextScope, resetAvailability: true)
+    }
+
+    /// Sign-out ends the Inbox too: its rows, pending writes and badge belong
+    /// to the signed-out session, and a fetch already out must not fill the
+    /// next sign-in's screen (`AppState+Connection.disconnect()`).
+    func resetHermesInboxForSignOut() {
+        shownRuntime.hermesInboxCoalesceTask?.cancel()
+        shownRuntime.hermesInboxCoalesceTask = nil
+        shownRuntime.hermesInboxInFlightTask?.cancel()
+        shownRuntime.hermesInboxInFlightTask = nil
+        shownRuntime.hermesInboxInFlightToken = nil
+        shownRuntime.hermesInboxRerunRequested = false
+        shownRuntime.hermesInbox.resetForSignOut()
     }
 
     /// Coalesces rapid `sessions.changed` notifications (a finishing cron run moves
@@ -59,10 +73,18 @@ extension AppState {
             return
         }
 
+        let token = UUID()
+        runtime.hermesInboxInFlightToken = token
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
-                runtime.hermesInboxInFlightTask = nil
+                // A cancelled refresh unwinding after a switch must not clear
+                // the slot of the refresh that replaced it: only the owner
+                // clears its own handle.
+                if runtime.hermesInboxInFlightToken == token {
+                    runtime.hermesInboxInFlightTask = nil
+                    runtime.hermesInboxInFlightToken = nil
+                }
             }
             repeat {
                 runtime.hermesInboxRerunRequested = false
@@ -104,22 +126,22 @@ extension AppState {
     func markHermesInboxItemRead(_ sessionID: String, read: Bool = true) async -> Bool {
         let runtime = shownRuntime
         let scope = hermesInboxScopeKey
-        guard runtime.hermesInbox.beginOptimisticRead(sessionID: sessionID, read: read, inScope: scope) else {
+        guard let token = runtime.hermesInbox.beginOptimisticRead(sessionID: sessionID, read: read, inScope: scope) else {
             return false
         }
         guard let client, isConnected else {
-            runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, inScope: scope)
+            runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, token: token, inScope: scope)
             return false
         }
         do {
             let serverUnread = try await client.inboxMarkRead(sessionID: sessionID, read: read)
             guard shownRuntime === runtime, hermesInboxScopeKey == scope else { return true }
-            runtime.hermesInbox.confirmOptimisticRead(sessionID: sessionID, unread: serverUnread, inScope: scope)
+            runtime.hermesInbox.confirmOptimisticRead(sessionID: sessionID, unread: serverUnread, token: token, inScope: scope)
             return true
         } catch {
             hermesInboxLogger.warning("inbox.read failed for \(sessionID, privacy: .public): \(error.localizedDescription, privacy: .public)")
             if shownRuntime === runtime, hermesInboxScopeKey == scope {
-                runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, inScope: scope)
+                runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, token: token, inScope: scope)
             }
             return false
         }

@@ -1978,6 +1978,12 @@ final class AppState: ObservableObject {
         set { shownRuntime.hermesInbox = newValue }
     }
     var showsInboxScreen: Bool { shownRuntime.hermesInbox.available }
+    /// `unknown`, `available`, or `unsupported`: the shell tells a cold
+    /// launch that hasn't asked yet from a server that answered `-32601`.
+    var inboxAvailability: HermesInboxState.Availability { shownRuntime.hermesInbox.availability }
+    /// True once the connected server answered `-32601` for `inbox.list`
+    /// (an older Hermes without the Inbox).
+    var isHermesInboxUnsupported: Bool { shownRuntime.hermesInbox.unsupported }
     var inboxItems: [HermesInboxItem] { shownRuntime.hermesInbox.items }
     var inboxUnreadCount: Int { shownRuntime.hermesInbox.unreadCount }
     var inboxLoaded: Bool { shownRuntime.hermesInbox.loaded }

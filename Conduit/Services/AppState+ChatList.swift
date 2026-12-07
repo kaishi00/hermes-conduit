@@ -817,6 +817,9 @@ extension AppState {
         // so does a profile Hermes no longer has, or one a sign-in brings.
         closeKeptChats()
         activeProfile = newValue
+        // The Inbox rows belong to the outgoing profile's scope too: clear
+        // them here, not only when the Inbox page's refresh next runs.
+        shownRuntime.hermesInbox.enterScope(hermesInboxScopeKey, resetAvailability: false)
         // A chat error waiting behind a room was the outgoing profile's chat's.
         chatErrorBehindRoom = nil
         widgetSettledCatalogOwner = nil

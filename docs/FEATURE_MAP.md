@@ -4468,7 +4468,7 @@ live refresh on `sessions.changed` (1.5 s coalesce) and backstop poll ·
 read-only guard on still-running Inbox runs (`Conduit/Services/AppState+SendMessage.swift`) ·
 Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
 
-**Desktop app:** gap (paired `hermes-conduit-desktop` PR adds the `Inbox` rail section, unread badge, `sessions.changed` sync, click-to-open + mark read, and per-row read/unread toggle).
+**Desktop app:** gap (follow-up `hermes-conduit-desktop` #1443 adds the `Inbox` rail section, unread badge, `sessions.changed` sync, click-to-open + mark read, and per-row read/unread toggle).
 
 **Code**
 - Models & pure state: `Conduit/Services/HermesInbox.swift` (HermesInboxItem, HermesInboxListResponse, HermesInboxState)
@@ -4478,14 +4478,14 @@ Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
 
 **Rulings**
 - Availability is gated by `inbox.list` answering without JSON-RPC `-32601` (`HermesClient.isMissingRPCMethod`), so older Hermes servers hide the Inbox tab, Bots Home pill, Sessions bar icon, and Desktop rail section cleanly.
-- Read/unread toggles are optimistic and held in `pendingWrites` until confirmed by `inbox.read` or a matching `inbox.list` response, rolling back on RPC failure so stale list polls never overwrite an in-flight toggle.
+- Read/unread toggles are optimistic and held in `pendingWrites` until their `inbox.read` settles (confirmed, rolled back, or matched by `inbox.list`), even when a list window no longer names the item; a failed toggle restores the state Hermes last had, and stale list polls never overwrite an in-flight toggle.
 - Sending to a still-running Inbox run is refused locally with a clear notice until the run finishes and Hermes can convert it via `continue_if_inbox`.
 
 **Open gaps**
 - Choosing `inbox` as a delivery target in Conduit's scheduled-job editor (deferred per issue #4143; upstream `GET /api/cron/delivery-targets` does not list `inbox` yet).
 - Aggregating Inbox items across combined dashboards (currently scoped to the active dashboard and profile).
 
-**Checked:** 2026-12-07, #4165 (issue #4143: added iOS Inbox page, optional tab, Bots Home pill, Sessions top-bar icon, and Desktop rail section parity in desktop#1443).
+**Checked:** 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity is the follow-up desktop#1443).
 
 ## A scheduled job's model
 

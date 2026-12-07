@@ -109,9 +109,14 @@ extension AppState {
         guard !isRewindingTurns else { return false }
         // A scheduled-job Inbox run still executing is read-only on Hermes
         // (`cron_session_read_only`) until it finishes and can be continued.
+        // The cached list can be behind a finish whose `sessions.changed` or
+        // refresh was missed, so re-read before refusing the reply.
         if isActiveSessionRunningInboxRun {
-            showSendFailure(AppLocalization.string("This scheduled run is still in progress. You can reply once it finishes."))
-            return false
+            await refreshHermesInbox()
+            if isActiveSessionRunningInboxRun {
+                showSendFailure(AppLocalization.string("This scheduled run is still in progress. You can reply once it finishes."))
+                return false
+            }
         }
         // Images staged for a Queue this Hermes refuses would ride on the
         // next turn instead, so they never go up.

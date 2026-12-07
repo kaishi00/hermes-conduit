@@ -839,10 +839,14 @@ struct V2Shell: View {
     ///     (`V2ReopenedConversation.launch`); nil opens on the first tab.
     ///   - showsPulse: whether this dashboard has Pulse, so a first tab of
     ///     Pulse passes the launch to the next one where it doesn't.
-    init(conversationOnLeave: Binding<String> = .constant(""), reopening launch: V2ReopenedConversation.Launch? = nil, showsPulse: Bool = true, showsInbox: Bool = false) {
+    ///   - inboxAvailability: the Inbox's capability on this dashboard.
+    ///     `.unknown` (a cold launch that hasn't asked yet) keeps an Inbox
+    ///     launch intent; only `.unsupported` takes the tab away.
+    init(conversationOnLeave: Binding<String> = .constant(""), reopening launch: V2ReopenedConversation.Launch? = nil, showsPulse: Bool = true, inboxAvailability: HermesInboxState.Availability = .unsupported) {
         _conversationOnLeave = conversationOnLeave
         _roomToReopen = State(initialValue: launch?.roomID == nil ? nil : launch)
         let layout = V2TabLayoutStore.shared.layout
+        let showsInbox = inboxAvailability != .unsupported
         var unavailableAtLaunch: Set<V2Tab> = []
         if !showsPulse { unavailableAtLaunch.insert(.pulse) }
         if !showsInbox { unavailableAtLaunch.insert(.inbox) }
@@ -861,8 +865,10 @@ struct V2Shell: View {
             opensOn = .artifacts
             _artifactsPath = State(initialValue: launch?.path ?? [])
         case .inbox?:
-            opensOn = .inbox
-            _inboxPath = State(initialValue: launch?.path ?? [])
+            if showsInbox {
+                opensOn = .inbox
+                _inboxPath = State(initialValue: launch?.path ?? [])
+            }
         case .tasks?, .settings?, nil:
             break
         }
@@ -1263,9 +1269,12 @@ struct V2Shell: View {
                 // unless a chat opened from it is showing.
                 leavePulseTabIfEmpty()
             }
-            .onChange(of: appState.showsInboxScreen, initial: true) { was, shows in
+            .onChange(of: appState.inboxAvailability, initial: true) { was, availability in
+                let shows = availability != .unsupported
                 tabLayout.setAvailable(.inbox, shows)
-                guard was, !shows else { return }
+                // An unknown capability at launch leaves a pending Inbox
+                // intent alone: it is not the same as the server saying no.
+                guard was != .unknown, !shows else { return }
                 leaveInboxTabIfEmpty()
             }
             .onChange(of: appState.pulseOpenRequest, initial: true) { _, request in
@@ -2804,7 +2813,10 @@ struct V2ReopenedConversation: Codable, Equatable {
             }
         }
         if let roomID = kept.roomID, !roomID.isEmpty {
-            return Launch(tab: tab, path: under, roomID: roomID)
+            // A room saved on a tab this dashboard doesn't have comes back on
+            // Chats, a conversation tab, rather than on the missing tab.
+            let roomTab: V2Tab = (tab == .inbox && !showsInbox) ? .chats : tab
+            return Launch(tab: roomTab, path: under, roomID: roomID)
         }
         switch tab {
         case .bots:

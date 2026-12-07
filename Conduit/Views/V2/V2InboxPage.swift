@@ -39,7 +39,7 @@ struct V2InboxButton: View {
         .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
         .accessibilityLabel(
             appState.inboxUnreadCount > 0
-                ? "\(AppLocalization.string("Inbox")), \(appState.inboxUnreadCount) \(AppLocalization.string("unread"))"
+                ? "\(AppLocalization.string("Inbox")), \(AppLocalization.string("\(appState.inboxUnreadCount) unread"))"
                 : AppLocalization.string("Inbox")
         )
         .accessibilityIdentifier(named ? "bots.inbox" : "chats.inbox")
@@ -81,7 +81,10 @@ struct HermesInboxReader: View {
                     let interval: UInt64 = appState.client?.sendsChangeEvents == true ? 300 : 60
                     try? await Task.sleep(for: .seconds(interval))
                     guard !Task.isCancelled, scenePhase == .active, appState.isConnected else { break }
-                    if appState.showsInboxScreen {
+                    // Keep asking while the feature is unconfirmed too, so a
+                    // first load that failed can still discover a server that
+                    // has it. An older gateway's `-32601` answer stops it.
+                    if !appState.isHermesInboxUnsupported {
                         await appState.refreshHermesInbox()
                     }
                 }
@@ -145,7 +148,19 @@ struct V2InboxPage: View {
 
     @ViewBuilder
     private var content: some View {
-        if !loaded, let loadError {
+        if appState.isHermesInboxUnsupported {
+            VStack(spacing: 14) {
+                Image(systemName: "tray")
+                    .scaledFont(.title2)
+                    .foregroundStyle(.secondary)
+                Text(AppLocalization.string("This Hermes doesn't have an Inbox."))
+                    .scaledFont(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if !loaded, let loadError {
             VStack(spacing: 14) {
                 Image(systemName: "exclamationmark.triangle")
                     .scaledFont(.title2)
@@ -293,6 +308,11 @@ private struct V2InboxRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(
+            item.unread
+                ? AppLocalization.string("Unread")
+                : AppLocalization.string("Read")
+        )
         .accessibilityIdentifier("inbox.row.\(item.sessionID)")
     }
 }

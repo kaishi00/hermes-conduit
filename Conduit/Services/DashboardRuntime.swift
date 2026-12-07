@@ -394,6 +394,7 @@ final class DashboardRuntime: ObservableObject {
     /// Hermes scheduled-job Inbox (`gateway/session_inbox.py`, `HermesInbox.swift`).
     @Published var hermesInbox: HermesInboxState = HermesInboxState()
     var hermesInboxInFlightTask: Task<Void, Never>?
+    var hermesInboxInFlightToken: UUID?
     var hermesInboxRerunRequested: Bool = false
     var hermesInboxCoalesceTask: Task<Void, Never>?
     @Published var runtime: RuntimeState = RuntimeState()
@@ -530,7 +531,7 @@ final class DashboardRuntime: ObservableObject {
         pulseUnseen = other.pulseUnseen
         pulseSources = other.pulseSources
         pulseHomeChatID = other.pulseHomeChatID
-        hermesInbox = other.hermesInbox
+        hermesInbox = other.hermesInbox.settledSnapshot()
         slashCommands = other.slashCommands
         slashSubcommands = other.slashSubcommands
         lastSlashCatalogPayload = other.lastSlashCatalogPayload

@@ -84,16 +84,19 @@ struct HermesInboxListResponse: Equatable, Sendable {
             guard let itemDict = entry as? [String: Any] else { return nil }
             return HermesInboxItem.decode(from: itemDict)
         }
-        let unreadCount: Int
-        if let count = dict["unread_count"] as? Int {
-            unreadCount = max(0, count)
-        } else if let count = dict["unread_count"] as? Double {
-            unreadCount = max(0, Int(count))
-        } else {
-            unreadCount = items.filter(\.unread).count
-        }
+        // Gateway-authored numbers can be outside `Int`'s range:
+        // `exactIntValue` rejects those instead of trapping, and the decoded
+        // items stand in when the count can't be read.
+        let unreadCount = HermesClient.exactIntValue(AnyCodable(optionalJSONObject: dict["unread_count"]))
+            .map { max(0, $0) } ?? items.filter(\.unread).count
         return HermesInboxListResponse(items: items, unreadCount: unreadCount)
     }
+}
+
+/// Identifies one optimistic read/unread write, so answers for overlapping
+/// toggles on the same session can't settle each other.
+struct HermesInboxWriteToken: Equatable, Sendable {
+    fileprivate let id: Int
 }
 
 /// Pure, scope-isolated state for the active dashboard's Hermes Inbox.
@@ -101,10 +104,24 @@ struct HermesInboxListResponse: Equatable, Sendable {
 /// read/unread writes are held in `pendingWrites` so an in-flight `inbox.list`
 /// response cannot repaint stale read state over an unconfirmed user toggle.
 struct HermesInboxState: Equatable {
+    /// Whether `inbox.list` is known to exist on the connected server.
+    /// `.unknown` until the first answer: a cold launch hasn't asked yet, so
+    /// callers that only gate navigation (the V2 shell) must not treat it as
+    /// unsupported. `.unsupported` is the server's `-32601` answer.
+    enum Availability: Equatable, Sendable {
+        case unknown
+        case available
+        case unsupported
+    }
+
     /// Current `(dashboard, profile)` scope key.
     private(set) var scope: String = ""
-    /// True once this dashboard answered `inbox.list`; false on `-32601` (older server).
-    private(set) var available: Bool = false
+    private(set) var availability: Availability = .unknown
+    /// True once this dashboard answered `inbox.list`; false otherwise (an
+    /// older server's `-32601` included).
+    var available: Bool { availability == .available }
+    /// True once the connected server answered `-32601` for `inbox.list`.
+    var unsupported: Bool { availability == .unsupported }
     /// True once the current scope's first list landed.
     private(set) var loaded: Bool = false
     /// Non-nil when the current scope's first list failed (nothing to show yet).
@@ -113,6 +130,14 @@ struct HermesInboxState: Equatable {
     private(set) var unreadCount: Int = 0
     /// `sessionID -> desired unread` for in-flight `inbox.read` writes.
     private(set) var pendingWrites: [String: Bool] = [:]
+    /// `sessionID -> unread` as the server last had it before the in-flight
+    /// write chain started, so a failure after overlapping toggles restores
+    /// the server's state rather than a superseded optimistic value.
+    private(set) var pendingBaselines: [String: Bool] = [:]
+    /// `sessionID -> write` for the newest in-flight write, so an older
+    /// answer can't confirm or roll back a newer toggle.
+    private(set) var pendingWriteTokens: [String: HermesInboxWriteToken] = [:]
+    private var nextWriteTokenID: Int = 0
 
     static func scopeKey(dashboardID: UUID?, profile: String) -> String {
         let normalizedProfile = profile.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -120,12 +145,12 @@ struct HermesInboxState: Equatable {
     }
 
     /// Switches to a new `(dashboard, profile)` scope, dropping cached items
-    /// and pending writes from the previous scope. Keeps `available` across
-    /// profile switches on the same dashboard; resets `available` when switching
+    /// and pending writes from the previous scope. Keeps availability across
+    /// profile switches on the same dashboard; resets it when switching
     /// dashboards (`resetAvailability: true`).
     mutating func enterScope(_ nextScope: String, resetAvailability: Bool = false) {
         if resetAvailability {
-            available = false
+            availability = .unknown
         }
         guard scope != nextScope else { return }
         scope = nextScope
@@ -134,6 +159,34 @@ struct HermesInboxState: Equatable {
         loaded = false
         loadError = nil
         pendingWrites = [:]
+        pendingBaselines = [:]
+        pendingWriteTokens = [:]
+    }
+
+    /// Clears everything the signed-out session showed without waiting for a
+    /// scope change (`AppState+Connection.disconnect()`). Availability goes
+    /// back to unknown so the next sign-in rediscovers the feature.
+    mutating func resetForSignOut() {
+        availability = .unknown
+        items = []
+        unreadCount = 0
+        loaded = false
+        loadError = nil
+        pendingWrites = [:]
+        pendingBaselines = [:]
+        pendingWriteTokens = [:]
+    }
+
+    /// The state as displayed, without in-flight write settlement. A kept
+    /// dashboard's copy takes this: the write's owner (and its rollback)
+    /// stays on the dashboard it was made on, so the copy must not force an
+    /// unconfirmed read state over later `inbox.list` answers.
+    func settledSnapshot() -> HermesInboxState {
+        var copy = self
+        copy.pendingWrites = [:]
+        copy.pendingBaselines = [:]
+        copy.pendingWriteTokens = [:]
+        return copy
     }
 
     /// Applies an `inbox.list` response if it belongs to the live scope.
@@ -143,12 +196,12 @@ struct HermesInboxState: Equatable {
         var merged: [HermesInboxItem] = []
         merged.reserveCapacity(response.items.count)
 
-        var seenIDs = Set<String>()
         for var item in response.items {
-            seenIDs.insert(item.sessionID)
             if let desiredUnread = pendingWrites[item.sessionID] {
                 if item.unread == desiredUnread {
                     pendingWrites.removeValue(forKey: item.sessionID)
+                    pendingBaselines.removeValue(forKey: item.sessionID)
+                    pendingWriteTokens.removeValue(forKey: item.sessionID)
                 } else {
                     adjustedUnread += desiredUnread ? 1 : -1
                     item.unread = desiredUnread
@@ -156,12 +209,13 @@ struct HermesInboxState: Equatable {
             }
             merged.append(item)
         }
-        // Prune pending writes for items no longer in the window.
-        pendingWrites = pendingWrites.filter { seenIDs.contains($0.key) }
+        // Pending writes stay until their RPC settles, even for an item this
+        // window no longer lists: `confirmOptimisticRead` and
+        // `rollbackOptimisticRead` are the only owners that clear them.
 
         items = merged
         unreadCount = max(0, adjustedUnread)
-        available = true
+        availability = .available
         loaded = true
         loadError = nil
     }
@@ -169,12 +223,14 @@ struct HermesInboxState: Equatable {
     /// Records that the server does not implement `inbox.list` (`-32601`).
     mutating func applyUnsupported(inScope targetScope: String) {
         guard scope == targetScope else { return }
-        available = false
+        availability = .unsupported
         items = []
         unreadCount = 0
         loaded = false
         loadError = nil
         pendingWrites = [:]
+        pendingBaselines = [:]
+        pendingWriteTokens = [:]
     }
 
     /// Records a list load failure. After a landed list, transient failures
@@ -187,41 +243,62 @@ struct HermesInboxState: Equatable {
     }
 
     /// Optimistically marks a session read (`read == true`) or unread (`read == false`).
-    /// Returns `true` if the item existed and its state changed.
-    @discardableResult
-    mutating func beginOptimisticRead(sessionID: String, read: Bool, inScope targetScope: String) -> Bool {
-        guard scope == targetScope else { return false }
+    /// Returns the write's token when the item existed and its state changed;
+    /// pass it back to `confirmOptimisticRead` or `rollbackOptimisticRead`.
+    mutating func beginOptimisticRead(sessionID: String, read: Bool, inScope targetScope: String) -> HermesInboxWriteToken? {
+        guard scope == targetScope else { return nil }
         let desiredUnread = !read
         guard let index = items.firstIndex(where: { $0.sessionID == sessionID }),
               items[index].unread != desiredUnread else {
-            return false
+            return nil
         }
+        // The first write of a chain keeps the server's state before any of
+        // them landed, so the last failure restores that instead of a
+        // superseded optimistic value.
+        if pendingWrites[sessionID] == nil {
+            pendingBaselines[sessionID] = items[index].unread
+        }
+        nextWriteTokenID &+= 1
+        let token = HermesInboxWriteToken(id: nextWriteTokenID)
         items[index].unread = desiredUnread
         unreadCount = max(0, unreadCount + (desiredUnread ? 1 : -1))
         pendingWrites[sessionID] = desiredUnread
-        return true
+        pendingWriteTokens[sessionID] = token
+        return token
     }
 
     /// Confirms an optimistic write succeeded.
-    mutating func confirmOptimisticRead(sessionID: String, unread: Bool, inScope targetScope: String) {
+    mutating func confirmOptimisticRead(sessionID: String, unread: Bool, token: HermesInboxWriteToken, inScope targetScope: String) {
         guard scope == targetScope else { return }
-        if pendingWrites[sessionID] == unread {
-            pendingWrites.removeValue(forKey: sessionID)
+        guard pendingWriteTokens[sessionID] == token else {
+            // A newer write is still in flight: keep its override, and make
+            // this answer the baseline a later failure restores.
+            if pendingWrites[sessionID] != nil {
+                pendingBaselines[sessionID] = unread
+            }
+            return
         }
+        pendingWrites.removeValue(forKey: sessionID)
+        pendingBaselines.removeValue(forKey: sessionID)
+        pendingWriteTokens.removeValue(forKey: sessionID)
+        guard let index = items.firstIndex(where: { $0.sessionID == sessionID }),
+              items[index].unread != unread else { return }
+        items[index].unread = unread
+        unreadCount = max(0, unreadCount + (unread ? 1 : -1))
     }
 
     /// Rolls back a failed optimistic write if the scope is still live and no
-    /// newer write superseded it.
-    mutating func rollbackOptimisticRead(sessionID: String, read: Bool, inScope targetScope: String) {
-        guard scope == targetScope else { return }
-        let desiredUnread = !read
-        guard pendingWrites[sessionID] == desiredUnread else { return }
+    /// newer write superseded it, restoring the server's state from before
+    /// the write chain started.
+    mutating func rollbackOptimisticRead(sessionID: String, read: Bool, token: HermesInboxWriteToken, inScope targetScope: String) {
+        guard scope == targetScope, pendingWriteTokens[sessionID] == token else { return }
         pendingWrites.removeValue(forKey: sessionID)
-        if let index = items.firstIndex(where: { $0.sessionID == sessionID }),
-           items[index].unread == desiredUnread {
-            items[index].unread = read
-            unreadCount = max(0, unreadCount + (read ? 1 : -1))
-        }
+        pendingWriteTokens.removeValue(forKey: sessionID)
+        let baseline = pendingBaselines.removeValue(forKey: sessionID) ?? read
+        guard let index = items.firstIndex(where: { $0.sessionID == sessionID }),
+              items[index].unread == !read else { return }
+        items[index].unread = baseline
+        unreadCount = max(0, unreadCount + (baseline ? 1 : -1))
     }
 
     /// True if `sessionID` is a known Inbox item that is still running on the server.

@@ -54,7 +54,7 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertTrue(response.items[1].running)
     }
 
-    func testOptimisticReadSurvivesStaleListAndRollsBackOnFailure() {
+    func testOptimisticReadSurvivesStaleListAndRollsBackOnFailure() throws {
         let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
         var state = HermesInboxState()
         state.enterScope(scope)
@@ -77,19 +77,81 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertFalse(state.isRunningSession("s1"))
 
         // Optimistically mark s1 read.
-        XCTAssertTrue(state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope))
+        let token = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
         XCTAssertEqual(state.unreadCount, 1)
-        XCTAssertFalse(state.items.first(where: { $0.sessionID == "s1" })!.unread)
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
 
         // A stale inbox.list still reporting s1 unread must not overwrite the optimistic write.
         state.applyList(HermesInboxListResponse(items: [item2, item1], unreadCount: 2), inScope: scope)
         XCTAssertEqual(state.unreadCount, 1)
-        XCTAssertFalse(state.items.first(where: { $0.sessionID == "s1" })!.unread)
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
 
         // Failure rolls back s1 to unread.
-        state.rollbackOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        state.rollbackOptimisticRead(sessionID: "s1", read: true, token: token, inScope: scope)
         XCTAssertEqual(state.unreadCount, 2)
-        XCTAssertTrue(state.items.first(where: { $0.sessionID == "s1" })!.unread)
+        XCTAssertTrue(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+    }
+
+    func testOverlappingTogglesRestoreTheServersUnreadState() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        // Read, then Unread again before the first answer: both are in flight.
+        let readToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
+        let unreadToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: false, inScope: scope)
+        )
+        XCTAssertEqual(state.unreadCount, 1)
+
+        // The superseded first answer settles nothing.
+        state.rollbackOptimisticRead(sessionID: "s1", read: true, token: readToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 1)
+
+        // The newest failure restores what Hermes still has: unread.
+        state.rollbackOptimisticRead(sessionID: "s1", read: false, token: unreadToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 1)
+        XCTAssertTrue(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+        XCTAssertTrue(state.pendingWrites.isEmpty)
+    }
+
+    func testOlderConfirmationCannotSettleANewerToggle() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        let readToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
+        let unreadToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: false, inScope: scope)
+        )
+        // Hermes confirms the read that the newer toggle superseded: the
+        // newer optimistic unread stays, and the confirmed value becomes
+        // the baseline a later failure restores.
+        state.confirmOptimisticRead(sessionID: "s1", unread: false, token: readToken, inScope: scope)
+        XCTAssertEqual(state.pendingWrites["s1"], true)
+        XCTAssertEqual(state.unreadCount, 1)
+
+        state.rollbackOptimisticRead(sessionID: "s1", read: false, token: unreadToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 0)
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
     }
 
     func testScopeSwitchAndUnsupportedServerResetState() {
