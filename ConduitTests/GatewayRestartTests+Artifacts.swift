@@ -213,8 +213,26 @@ extension GatewayRestartTests {
         XCTAssertTrue(ArtifactFilter.images.includes(.video))
         XCTAssertTrue(ArtifactFilter.files.includes(.audio))
         XCTAssertFalse(ArtifactFilter.files.includes(.page))
+        XCTAssertTrue(ArtifactFilter.videos.includes(.video))
+        XCTAssertFalse(ArtifactFilter.videos.includes(.image))
+        XCTAssertTrue(ArtifactFilter.audios.includes(.audio))
+        XCTAssertFalse(ArtifactFilter.audios.includes(.document))
         XCTAssertNil(ArtifactFilter.all.hostKind)
+        XCTAssertEqual(ArtifactFilter.videos.hostKind, "videos")
+        XCTAssertEqual(ArtifactFilter.audios.hostKind, "audios")
         XCTAssertEqual(ArtifactFilter.links.hostKind, "links")
+    }
+
+    func testArtifactFilterChipsWaitForTheHostsVideoAndAudioGroups() {
+        let older = NotifierPluginStatus(state: .reported(version: "0.240.0", capabilities: ["artifacts"]))
+        XCTAssertEqual(ArtifactFilter.offered(by: older), [.all, .images, .pages, .files, .links])
+        let newer = NotifierPluginStatus(state: .reported(
+            version: "0.242.0", capabilities: ["artifacts", ArtifactsClient.videoAudioCapability]))
+        XCTAssertEqual(ArtifactFilter.offered(by: newer),
+                       [.all, .images, .videos, .audios, .pages, .files, .links])
+        // All reads other combined dashboards' stores, so every one must serve them.
+        XCTAssertEqual(ArtifactFilter.offered(by: [newer, newer]), ArtifactFilter.allCases)
+        XCTAssertEqual(ArtifactFilter.offered(by: [newer, older]), ArtifactFilter.legacy)
     }
 
     func testArtifactsGroupByDayNewestFirst() throws {
