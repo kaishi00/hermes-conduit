@@ -3760,8 +3760,25 @@ final class HermesClient: ObservableObject {
         if let named = owner ?? profile, !named.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             params["profile"] = named
         }
-        if let cwd, !cwd.isEmpty { params["cwd"] = cwd }
-        let result = try await rpc("session.create", params: params)
+        if let cwd, !cwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            params["cwd"] = cwd
+            // The same provenance as createSession: a branched project chat
+            // must land in its project even on a gateway whose named profile
+            // configures `terminal.cwd` (issue 4001, from 3910).
+            if !gatewayRefusesCwdExplicit { params["cwd_explicit"] = true }
+        }
+        let result: AnyCodable
+        do {
+            result = try await rpc("session.create", params: params)
+        } catch let error as RpcError where params["cwd_explicit"] != nil && error.refusesUnknownParam("cwd_explicit") {
+            // An older Hermes refuses the unknown key before running anything:
+            // resend once without it and leave it out on later creates too.
+            gatewayRefusesCwdExplicit = true
+            let via = socketHolder
+            via.gatewayRefusesCwdExplicit = true
+            params.removeValue(forKey: "cwd_explicit")
+            result = try await rpc("session.create", params: params)
+        }
         let object = result.objectValue ?? [:]
         let sessionId = object["session_id"]?.stringValue ?? ""
         guard !sessionId.isEmpty else { throw HermesError.invalidResponse }

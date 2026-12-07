@@ -314,6 +314,22 @@ final class AccessibilityLabelAuditTests: XCTestCase {
         XCTAssertEqual(Self.unnamedIconButtons(in: source, path: "A.swift"), [])
     }
 
+    func testARawStringsCommentMarkerIsNotACommentEvenWhenItsQuotesPairUp() {
+        // `"x"` would pair up under a plain-quote reader, ending the literal
+        // before the `/*` and opening a block comment that blanks the button
+        // below. Only reading the raw literal whole keeps the button flagged.
+        let source = """
+            let pattern = #"x" /* y"#
+            Button { open() } label: {
+                Image(systemName: "globe")
+            }
+        """
+        XCTAssertEqual(
+            Self.unnamedIconButtons(in: source, path: "A.swift").map(\.line),
+            [3]
+        )
+    }
+
     func testAOneLineSiblingLabelDoesNotNameAnEarlierButton() {
         // The one-line form issue #4077 names: the sibling's own label is
         // chained on its line, at the owner's depth. It must still end the
@@ -390,7 +406,10 @@ final class AccessibilityLabelAuditTests: XCTestCase {
     /// String literals are read whole, so a `//` or `/*` inside one is text, not
     /// a comment: a `"https://…"` or a `"/*"` can't hide the rest of the file.
     /// That includes raw literals (`#"…"#`, `##"""…"""##`), whose closing run
-    /// must carry the same number of `#`s.
+    /// carries at least as many `#`s as its opener: Swift ends the literal at
+    /// that closer and rejects the surplus `#`s, so requiring exactly as many
+    /// would read such a literal as still open and blank the rest of the file.
+    /// The scan takes the surplus `#`s with the closer instead.
     ///
     /// Interpolation isn't modelled: a quote inside `\(…)` closes the literal
     /// early and the next one reopens it. A comment marker inside a nested

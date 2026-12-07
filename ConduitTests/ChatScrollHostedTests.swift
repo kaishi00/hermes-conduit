@@ -1374,6 +1374,35 @@ final class ChatScrollHostedTests: XCTestCase {
         XCTAssertEqual(container.frame.height, 400, "the clip follows the cell's height")
     }
 
+    /// Inside a `contentSize` update, where UIKit clamps the offset, UIKit's
+    /// own write is dropped and traced while the scroller's write lands
+    /// (#4069). The view's test hook holds the update open, as UIKit's own
+    /// `setContentSize:` does.
+    func testAScrollerWriteLandsInsideAContentSizeUpdateWhileUIKitWriteIsTraced() {
+        let view = TranscriptCollectionView(
+            frame: CGRect(x: 0, y: 0, width: 390, height: 500),
+            collectionViewLayout: TranscriptLayout()
+        )
+        view.didLayout = {}
+        view.contentSize = CGSize(width: 390, height: 2_000)
+        view.contentOffset = CGPoint(x: 0, y: 200)
+        ChatViewportTrace.shared.reset()
+        var landedInside: CGFloat?
+        view.simulatingContentSizeUpdateForTesting {
+            view.contentOffset = CGPoint(x: 0, y: 40)
+            view.setContentOffsetY(120, animated: false)
+            landedInside = view.contentOffset.y
+        }
+        let lines = ChatViewportTrace.shared.lines()
+        ChatViewportTrace.shared.reset()
+        XCTAssertEqual(landedInside, 120, "the scroller's write landed inside the update")
+        XCTAssertEqual(view.contentOffset.y, 120)
+        XCTAssertTrue(
+            lines.contains { $0.contains("dropped UIKit offset y=40") },
+            "UIKit's own write is traced: \(lines)"
+        )
+    }
+
     /// Every row on screen draws inside its cell's clip, at the cell's width,
     /// so the clip above actually holds the row.
     func testARowOnScreenDrawsInsideItsCellsClip() throws {
