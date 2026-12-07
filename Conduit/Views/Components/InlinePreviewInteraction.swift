@@ -18,9 +18,8 @@ final class InlinePreviewInteraction: ObservableObject {
     @Published private(set) var owner: String?
 
     func begin(_ page: UUID, owner: String) {
-        // The owner first: a bar never reads the new page as its own chat's.
-        if self.owner != owner { self.owner = owner }
-        if active != page { active = page }
+        active = page
+        self.owner = owner
     }
 
     func end(_ page: UUID) {
@@ -46,26 +45,31 @@ struct InlinePreviewDoneBar: View {
     @ObservedObject private var interaction = InlinePreviewInteraction.shared
 
     var body: some View {
-        if interaction.active != nil, interaction.owner == owner {
-            Button {
-                interaction.endAll()
-            } label: {
-                Label {
-                    Text("Done")
-                } icon: {
-                    Image(systemName: "checkmark.circle.fill")
+        Group {
+            if interaction.active != nil, interaction.owner == owner {
+                Button {
+                    interaction.endAll()
+                } label: {
+                    Label {
+                        Text("Done")
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill")
+                    }
+                    .scaledFont(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.12))
                 }
-                .scaledFont(.footnote.weight(.semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.12))
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Done"))
+                .padding(.top, 8)
+                .padding(.bottom, 2)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Done"))
-            .padding(.top, 8)
-            .padding(.bottom, 2)
-            .transition(.opacity.combined(with: .move(edge: .top)))
         }
+        // The bar's own change, including the chat's top inset it makes,
+        // lands with the mode.
+        .animation(.easeInOut(duration: 0.18), value: interaction.active)
     }
 }
 
