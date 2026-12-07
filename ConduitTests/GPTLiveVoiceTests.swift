@@ -5688,6 +5688,52 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// Issue 4096 (GLM review): a reconnect keeps the jobs this call started,
+    /// even before the user speaks, so one that finishes after it comes back
+    /// is still reported.
+    func testGPTLiveReconnectKeepsTheJobsThisCallStartedBeforeSpeech() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let first = FakeGPTLiveSessionControl()
+        first.briefingApplied = true
+        let second = FakeGPTLiveSessionControl()
+        second.briefingApplied = true
+        var sessions = [first, second]
+        let fake = FakeVoiceJobBackend()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            openingPrompt: { nil },
+            supervisor: supervisor,
+            requestPermission: { true },
+            now: { current },
+            endConversationPhrases: { [] },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        controller.playDropCue = {}
+
+        await controller.start()
+        first.becomeReady()
+        // The model starts the job before the user has said anything.
+        first.onEvent?(.delegation(id: "del_1", text: "check the build"))
+        await settle(until: { supervisor.jobs.count == 1 })
+
+        first.onStateChange?(.dropped)
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Build passed.", reasoning: nil))
+        await settle(until: { second.started == 1 })
+        second.becomeReady()
+        current += max(GPTLiveConversationController.userQuietInterval, GPTLiveConversationController.modelQuietInterval) + 0.5
+        controller.flushPendingContextIfIdle()
+
+        XCTAssertTrue(second.speakable.contains { $0.text.contains("Build passed.") },
+                      "The job this call started survives a reconnect: \(second.speakable)")
+        controller.stop()
+    }
+
     /// Issue 4091: unprompted assistant chatter before the user's first words on
     /// a silent-start call stays out of recent-conversation context sent to Hermes,
     /// while intentional openings (greetings or calls from Hermes) stay in.
