@@ -946,6 +946,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         let requestID = waiting.activity.requestId
         let submission = "\(requestID)/\(question.id)"
         guard callQuestionInFlight.insert(submission).inserted else { return .nothingPending }
+        // The marker covers this send alone. Every way out clears it, so a
+        // later answer the user gives is a new attempt: the receipt says
+        // honestly whether an earlier one landed, and an exit that kept the
+        // marker would wedge the card for the life of the app (#4000).
+        defer { callQuestionInFlight.remove(submission) }
         let after: ClarifyActivity?
         do {
             after = try await (respondToCallChatQuestion ?? backend.respondToClarify)(
@@ -957,14 +962,14 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             )
         } catch HermesError.notConnected {
             // Never written: the question can still be answered.
-            callQuestionInFlight.remove(submission)
             return .failed
         } catch {
-            // The write may have landed without a receipt. Never retry it
-            // or substitute an ordinary chat turn on this uncertainty.
+            // The write may have landed without a receipt. This attempt is
+            // not retried here, and no ordinary chat turn replaces it; a
+            // later spoken answer is a new attempt, whose receipt reports
+            // one that did land as already resolved.
             return .failed
         }
-        callQuestionInFlight.remove(submission)
         guard liveCallID == waiting.callID else { return .nothingPending }
         guard let after,
               !after.isExpired,
