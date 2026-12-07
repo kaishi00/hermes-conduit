@@ -1353,7 +1353,7 @@ extension SidebarLayoutTests {
         let keys = V2ChatRowIdentities(rows, scope: { _ in "" })
         let nodes = SessionNesting.group(rows) { $0.id == job.id ? "root" : nil }
         let items = V2ChatsListItem.items(
-            [nodes],
+            nodes,
             expanded: ["root"],
             rowID: { keys.id($0, scope: "") },
             disclosureID: { keys.disclosureID($0, scope: "") },

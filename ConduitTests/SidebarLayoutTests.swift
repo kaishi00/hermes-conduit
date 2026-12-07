@@ -269,7 +269,7 @@ final class SidebarLayoutTests: XCTestCase {
     /// redraws it.
     @MainActor
     func testChatsRowComparesOnWhatItShows() {
-        func row(_ item: V2ChatsListItem, project: String? = nil, expand: @escaping (String, Bool) -> Void = { _, _ in }) -> V2ChatsRowContent {
+        func row(_ item: V2ChatsListItem, project: String? = nil, expand: @escaping (String, String?, Bool) -> Void = { _, _, _ in }) -> V2ChatsRowContent {
             V2ChatsRowContent(item: item, projectTitle: project, profileBadge: { _ in nil }, setExpanded: expand)
         }
         let parent = pinnedTestSession("parent")
@@ -336,7 +336,7 @@ final class SidebarLayoutTests: XCTestCase {
                 Text(model.covered ? "covered" : "shown")
                 ForEach(model.items) { item in
                     V2ChatsRow(item: item, projectTitle: nil, profileBadge: { _ in nil }, onRename: { _ in },
-                               onDelete: { _ in }, onReorderPinned: { _ in }, setExpanded: { _, _ in })
+                               onDelete: { _ in }, onReorderPinned: { _ in }, setExpanded: { _, _, _ in })
                 }
             }
         }
