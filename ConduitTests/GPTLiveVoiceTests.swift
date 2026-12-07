@@ -98,6 +98,9 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     var billing: GPTLiveBilling = .subscription
     var dialect: GPTLiveProtocol.Dialect = .frameless
     var failAppends = false
+    /// When set, the next append reports this many pieces taken (a
+    /// multi-piece append the peer cut short), then clears.
+    var nextPiecesSentOverride: Int?
     private(set) var started = 0
     private(set) var stopped = 0
     private(set) var appended: [(text: String, channel: GPTLiveProtocol.Channel, delegationID: String?)] = []
@@ -110,9 +113,16 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     func stop() { stopped += 1; isReady = false }
 
     func appendContext(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> Bool {
-        guard !failAppends else { return false }
+        appendContextReceipt(text, channel: channel, delegationID: delegationID).delivered
+    }
+
+    func appendContextReceipt(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> (delivered: Bool, pieces: Int) {
+        guard !failAppends else { return (false, 0) }
         appended.append((text, channel, delegationID))
-        return true
+        let generated = GPTLiveProtocol.contextAppendMessages(text, channel: channel, delegationID: delegationID, dialect: dialect).count
+        guard let override = nextPiecesSentOverride else { return (true, generated) }
+        nextPiecesSentOverride = nil
+        return (override > 0, min(override, generated))
     }
 
     func setMicrophoneEnabled(_ enabled: Bool) { microphoneEnabled = enabled }
@@ -5542,6 +5552,94 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// Issue 4096: a delegation is the model's, not the user's. The job it
+    /// starts on this call is reported; an earlier call's leftover notice
+    /// keeps waiting for the user to speak.
+    func testGPTLiveModelDelegationSpeaksItsOwnJobNotAnEarlierCalls() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, supervisor, _) = makeGPTController(clock: { current })
+        session.briefingApplied = true
+        // An earlier call's job, finished with its result unheard.
+        _ = await supervisor.startJob(instructions: "check the server")
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All green.", reasoning: nil))
+
+        await controller.start()
+        session.becomeReady()
+        // The model delegates before the user says anything.
+        session.onEvent?(.delegation(id: "del_1", text: "check the build"))
+        await settle(until: { supervisor.jobs.count == 2 })
+        supervisor.observe(.messageComplete(sessionId: "rt-2", messageId: nil, content: "Build passed.", reasoning: nil))
+        current += 10
+        controller.deliverPendingJobUpdates()
+        await settle(20)
+        controller.flushPendingContextIfIdle()
+
+        XCTAssertFalse(session.speakable.contains { $0.text.contains("All green.") },
+                       "An earlier call's notice waits for the user to speak")
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+        XCTAssertTrue(session.speakable.contains { $0.text.contains("Build passed.") },
+                      "The job this call's delegation started is still reported")
+        controller.stop()
+    }
+
+    /// Issue 4096 (GLM review): a job the last call started is an earlier
+    /// call's job once a new call begins, so it waits for the user to speak.
+    func testGPTLiveANewCallDoesNotReportTheLastCallsJobBeforeTheUserSpeaks() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, supervisor, _) = makeGPTController(clock: { current })
+        session.briefingApplied = true
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.delegation(id: "del_1", text: "check the build"))
+        await settle(until: { supervisor.jobs.count == 1 })
+        let spokenInFirstCall = session.speakable.count
+        controller.stop()
+
+        // It finishes after the hang-up: its notice stays for the next call.
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Build passed.", reasoning: nil))
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+
+        await controller.start()
+        session.becomeReady()
+        current += 10
+        controller.flushPendingContextIfIdle()
+        XCTAssertEqual(session.speakable.count, spokenInFirstCall,
+                       "the earlier call's job waits for the user to speak")
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+        controller.stop()
+    }
+
+    /// Issue 4096: a blank user turn (frameless noise) isn't the user
+    /// speaking, so the earlier call's notice keeps waiting until real words.
+    func testGPTLiveABlankUserTurnDoesNotReleaseEarlierCallsJobNotices() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, supervisor, _) = makeGPTController(clock: { current })
+        session.briefingApplied = true
+        _ = await supervisor.startJob(instructions: "check the server")
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All green.", reasoning: nil))
+
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: ""))
+        session.onEvent?(.turnDone(role: "user", transcript: "   "))
+        current += 10
+        controller.flushPendingContextIfIdle()
+
+        XCTAssertFalse(session.speakable.contains { $0.text.contains("All green.") })
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+
+        // Real words release it after their exchange settles, as before.
+        session.onEvent?(.inputTranscript("Hey there"))
+        session.onEvent?(.turnDone(role: "user", transcript: "Hey there"))
+        session.onEvent?(.outputTranscript("Hi!"))
+        session.onEvent?(.turnDone(role: "assistant", transcript: "Hi!"))
+        current += max(GPTLiveConversationController.userQuietInterval, GPTLiveConversationController.modelQuietInterval) + 0.5
+        controller.flushPendingContextIfIdle()
+
+        XCTAssertTrue(session.speakable.contains { $0.text.contains("All green.") })
+        controller.stop()
+    }
+
     /// Issue 4091 + 3874: a reconnect during an active call where the user has
     /// already spoken delivers mid-call job results without waiting for another
     /// user turn.
@@ -5588,6 +5686,52 @@ extension VoiceConversationControllerTests {
         controller.flushPendingContextIfIdle()
 
         XCTAssertTrue(second.speakable.contains { $0.text.contains("All green.") }, "Mid-call job notice arrives after reconnect: \(second.speakable)")
+        controller.stop()
+    }
+
+    /// Issue 4096 (GLM review): a reconnect keeps the jobs this call started,
+    /// even before the user speaks, so one that finishes after it comes back
+    /// is still reported.
+    func testGPTLiveReconnectKeepsTheJobsThisCallStartedBeforeSpeech() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let first = FakeGPTLiveSessionControl()
+        first.briefingApplied = true
+        let second = FakeGPTLiveSessionControl()
+        second.briefingApplied = true
+        var sessions = [first, second]
+        let fake = FakeVoiceJobBackend()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            openingPrompt: { nil },
+            supervisor: supervisor,
+            requestPermission: { true },
+            now: { current },
+            endConversationPhrases: { [] },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        controller.playDropCue = {}
+
+        await controller.start()
+        first.becomeReady()
+        // The model starts the job before the user has said anything.
+        first.onEvent?(.delegation(id: "del_1", text: "check the build"))
+        await settle(until: { supervisor.jobs.count == 1 })
+
+        first.onStateChange?(.dropped)
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Build passed.", reasoning: nil))
+        await settle(until: { second.started == 1 })
+        second.becomeReady()
+        current += max(GPTLiveConversationController.userQuietInterval, GPTLiveConversationController.modelQuietInterval) + 0.5
+        controller.flushPendingContextIfIdle()
+
+        XCTAssertTrue(second.speakable.contains { $0.text.contains("Build passed.") },
+                      "The job this call started survives a reconnect: \(second.speakable)")
         controller.stop()
     }
 
@@ -5657,5 +5801,55 @@ extension VoiceConversationControllerTests {
             "Appends before user speech: 2 instructions",
             "User started speaking, before the model",
         ])
+    }
+
+    /// Issue 4096: the pre-user count is the pieces the peer took, not the
+    /// ones the append generated, and GA's speakable append is named after
+    /// its wire channel.
+    func testGPTLivePreUserAppendCountsWhatTheWireTookAndNamesGASpeakableByItsWire() async {
+        func controller(_ session: FakeGPTLiveSessionControl, opening: String? = nil) -> GPTLiveConversationController {
+            let client = FakeGPTLiveClient()
+            let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+            let controller = GPTLiveConversationController(
+                makeSession: { _ in session },
+                availability: { try await client.availability() },
+                briefing: { String(repeating: "r", count: 700) },
+                openingPrompt: { opening },
+                supervisor: supervisor,
+                requestPermission: { true },
+                now: Date.init,
+                endConversationPhrases: { [] },
+                headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+            )
+            controller.traceName = "GPT-Live"
+            return controller
+        }
+
+        // A cut-short append counts the one piece that went out, not the two
+        // generated.
+        let partial = FakeGPTLiveSessionControl()
+        partial.dialect = .ga
+        partial.nextPiecesSentOverride = 1
+        let cut = controller(partial)
+        await cut.start()
+        partial.becomeReady()
+        partial.onEvent?(.inputTranscript("Hello"))
+        cut.stop()
+        XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix(" Appends before user speech: 1 instructions") },
+                      "Got \(LiveCallTrace.shared.steps)")
+
+        // GA's speakable append is `session.commentary.append`, named apart
+        // from frameless quiet `commentary`.
+        let speaking = FakeGPTLiveSessionControl()
+        speaking.dialect = .ga
+        speaking.briefingApplied = true
+        let named = controller(speaking, opening: "[greet]")
+        await named.start()
+        speaking.becomeReady()
+        speaking.onEvent?(.outputTranscript("Hi there"))
+        speaking.onEvent?(.inputTranscript("Hello"))
+        named.stop()
+        XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix(" Appends before user speech: 1 commentary.append") },
+                      "Got \(LiveCallTrace.shared.steps)")
     }
 }

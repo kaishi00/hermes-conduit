@@ -144,7 +144,13 @@ final class ChatState {
     @ObservationIgnored var turnState: TurnState = .idle {
         willSet {
             turnStateSends.send(newValue)
-            if newValue != turnState { edgeChanges.send() }
+            if newValue != turnState {
+                edgeChanges.send()
+                // A stop that didn't go says so for the turn it was asked to
+                // end: once that turn ends (from here or anywhere else) the
+                // box offers the stop again rather than the old failure.
+                if !newValue.isRunning, composerNoticeReportsFailedStop { composerNotice = nil }
+            }
         }
     }
     let turnStateSends = WillSetValues<TurnState>()
@@ -267,12 +273,27 @@ final class ChatState {
         didSet {
             // Each notice says what it is; a new one starts as a waiting
             // message's until its writer says otherwise.
-            if composerNotice != oldValue { composerNoticeSystemImage = AppState.composerReturnNoticeSystemImage }
+            if composerNotice != oldValue {
+                composerNoticeSystemImage = AppState.composerReturnNoticeSystemImage
+                composerNoticeReportsFailedStop = false
+            }
         }
+    }
+    /// The box's notice is a stop that didn't go, so the turn's own end
+    /// clears it (`showFailedStopNotice`).
+    @ObservationIgnored private(set) var composerNoticeReportsFailedStop = false
+    /// A stop that didn't go speaks only for the turn it was asked to end.
+    func showFailedStopNotice() {
+        composerNotice = AppLocalization.string("Couldn't stop it. Try again.", table: .chat)
+        composerNoticeReportsFailedStop = true
     }
     /// The symbol beside the notice: a message that came back, or a draft
     /// shared from another app (AppState+ShareDraft.swift).
     var composerNoticeSystemImage = AppState.composerReturnNoticeSystemImage
+    /// The reply a kept send settled into its rows, waiting for its own
+    /// completion: a later completion with no words of its own finalizes it
+    /// instead of erasing it (#4122 review).
+    @ObservationIgnored var settledReplyAwaitingCompletion: String?
     /// A reasoning write is in flight, from the composer chip or the Model
     /// sheet; both wait for it so picks land in order.
     var isWritingReasoningEffort = false

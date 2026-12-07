@@ -322,4 +322,13 @@ extension WidgetLaunchLinkTests {
         XCTAssertEqual(AppState.linkedResumeID("rt2", matching: "rt", "stored", rows: [aliasedRow]), "stored")
         XCTAssertEqual(AppState.linkedResumeID("rt2", matching: "rt", rows: [aliasedRow]), "rt2", "Nothing ties the row to the id")
     }
+
+    /// #4122 review: a recovered send starts its activity only when the turn
+    /// is its own or no activity is showing, so a newer turn keeps its one.
+    func testARecoveredSendStartsAnActivityOnlyWhenNoneIsShowing() {
+        XCTAssertTrue(LiveTurnActivities.startsRecoveredActivity(sameTurn: true, hasActivity: false))
+        XCTAssertTrue(LiveTurnActivities.startsRecoveredActivity(sameTurn: true, hasActivity: true))
+        XCTAssertTrue(LiveTurnActivities.startsRecoveredActivity(sameTurn: false, hasActivity: false))
+        XCTAssertFalse(LiveTurnActivities.startsRecoveredActivity(sameTurn: false, hasActivity: true))
+    }
 }

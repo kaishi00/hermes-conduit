@@ -67,6 +67,10 @@ protocol GeminiLiveJobSupervising: AnyObject {
     func markOutcomeDelivered(jobID: UUID)
     func holdOutcome(jobID: UUID)
     func takePendingNoticeForJob() -> (notice: VoiceBackgroundJobNotice, jobID: UUID)?
+    /// `takePendingNoticeForJob` for the jobs a call started itself, so the
+    /// model's own tool call reports its work before the user speaks while
+    /// an earlier call's notice keeps waiting (#4096).
+    func takePendingNoticeForJob(among jobIDs: Set<UUID>) -> (notice: VoiceBackgroundJobNotice, jobID: UUID)?
     func returnUndeliveredNotice(jobID: UUID)
     func noticeSent(jobID: UUID)
     /// The chat the call is attached to, if any.
@@ -130,6 +134,9 @@ protocol GeminiLiveJobSupervising: AnyObject {
 /// Without follow-up support a request never takes one: the words go out
 /// as new work, as before #451.
 extension GeminiLiveJobSupervising {
+    /// A supervisor that can't tell a call's own jobs apart reports nothing
+    /// before the user speaks, rather than an earlier call's notice (#4096).
+    func takePendingNoticeForJob(among jobIDs: Set<UUID>) -> (notice: VoiceBackgroundJobNotice, jobID: UUID)? { nil }
     func threadFollowUpTarget() -> UUID? { nil }
     func sendToWorkstream(_ request: String) async -> VoiceWorkstreamSend? { nil }
     func backgroundJob(numbered number: Int) -> VoiceBackgroundJob? { nil }
@@ -558,6 +565,13 @@ final class GeminiLiveToolBridge {
     private let opensChats: Bool
     /// Open start_job calls, keyed by the job they started.
     private var openCalls: [UUID: String] = [:]
+    /// The jobs this call started. Their notices may be spoken before the
+    /// user speaks; an earlier call's keep waiting for them (#4096).
+    private var jobsStartedByThisCall: Set<UUID> = []
+    /// Advances at each call start: a job start admitted after the call it
+    /// belongs to ended must not join the next call's early notices (#4122
+    /// review).
+    private var callEpoch = 0
     /// The name each open call was made under when it isn't the job's own
     /// (a start_job sent to the attached chat, a send_request): its answer
     /// must carry that name.
@@ -650,6 +664,8 @@ final class GeminiLiveToolBridge {
     /// for the user's OK while asking first is on, unless `confirmed`.
     private func sendToThread(_ call: GeminiLiveProtocol.FunctionCall, request: String, said: [String], marks: WordMarks, confirmed: Bool = false) async -> [Outgoing] {
         guard !isEnding else { return [] }
+        // The call this turn belongs to, read before any suspension.
+        let startedInCall = callEpoch
         let words = VoiceRequestWords.adding(said, to: request)
         if let target = supervisor.threadFollowUpTarget() {
             let outcome = await supervisor.followUp(jobID: target, words: words, kind: call.arguments["kind"])
@@ -674,6 +690,8 @@ final class GeminiLiveToolBridge {
             return [.toolResponse(id: call.id, name: call.name, result: ["status": "not_sent", "message": sent.refusal ?? "Hermes couldn't take the request."], scheduling: .whenIdle)]
         }
         openCalls[jobID] = call.id
+        // The chat turn this call started is its own news too, like a job's.
+        if callEpoch == startedInCall { jobsStartedByThisCall.insert(jobID) }
         if call.name != Tool.askThread.rawValue { callNames[call.id] = call.name }
         // Without held calls it's answered now and the reply follows as
         // a text update, like start_job's outcome.
@@ -704,6 +722,8 @@ final class GeminiLiveToolBridge {
     /// Starts `instructions` as a background job; its outcome answers
     /// `call` (start_job, or send_request for a draft).
     private func startBackgroundJob(_ call: GeminiLiveProtocol.FunctionCall, instructions: String, profile: String, said: [String], marks: WordMarks) async -> [Outgoing] {
+        // The call this start belongs to, read before any suspension.
+        let startedInCall = callEpoch
         // "Quick:" only routed the request; it isn't part of the task.
         let task = VoiceRequestWords.adding(said, to: VoiceThreadRouting.removingQuickMarker(instructions))
         // Routing reads the model's request, not the user's words with it.
@@ -721,6 +741,8 @@ final class GeminiLiveToolBridge {
             && !supervisor.namesOtherProfile(routed)
         let reply = await supervisor.startJob(instructions: task, profile: profile.isEmpty ? nil : profile, joinsCall: joinsCall) { [weak self] jobID in
             createdJobID = jobID
+            // Only a start from this call joins its early-notice set.
+            if self?.callEpoch == startedInCall { self?.jobsStartedByThisCall.insert(jobID) }
             guard self?.isEnding == false else { return }
             self?.openCalls[jobID] = call.id
         }
@@ -1094,6 +1116,14 @@ final class GeminiLiveToolBridge {
         withdrawnCallIDs.formUnion(withdrawn.subtracting(known))
     }
 
+    /// A new call on this bridge: the jobs the last call started are the
+    /// supervisor's carried-over notices now, waiting for the user to speak
+    /// (#4096). A reconnect keeps this call's own jobs.
+    func beginCall() {
+        jobsStartedByThisCall = []
+        callEpoch &+= 1
+    }
+
     /// A new connection replaced the one these calls were opened on: they
     /// can no longer be answered, so results go out as text updates.
     func connectionReplaced() {
@@ -1292,14 +1322,25 @@ final class GeminiLiveToolBridge {
     /// Everything that became deliverable since the last call: finished
     /// start_job calls (WHEN_IDLE), then any other pending job notice as a
     /// text update.
-    /// `includeCarriedOverJobs`: false at the start of a new call until the
-    /// user interacts, so leftover background jobs from earlier calls aren't
-    /// spoken before the user says anything (#4091).
+    /// `includeCarriedOverJobs`: false until the user speaks, so leftover
+    /// background jobs from earlier calls aren't spoken first (#4091). A job
+    /// this call started is still reported: the model's own tool call may
+    /// speak its own work, never an earlier call's (#4096).
     func pendingUpdates(includeCarriedOverJobs: Bool = true) -> [Outgoing] {
         var outgoing = settleOpenCalls()
         guard !isEnding else { return outgoing }
         if includeCarriedOverJobs {
             while let item = supervisor.takePendingNoticeForJob() {
+                let text: String
+                switch item.notice {
+                case .speak(let spoken): text = Self.relayPrompt(spoken)
+                case .submit(let prompt, _): text = prompt
+                }
+                queuedNotices.append((text, item.jobID))
+                outgoing.append(.textWhenIdle(text))
+            }
+        } else if !jobsStartedByThisCall.isEmpty {
+            while let item = supervisor.takePendingNoticeForJob(among: jobsStartedByThisCall) {
                 let text: String
                 switch item.notice {
                 case .speak(let spoken): text = Self.relayPrompt(spoken)

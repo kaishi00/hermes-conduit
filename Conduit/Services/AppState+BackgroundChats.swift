@@ -54,6 +54,9 @@ extension AppState {
         switch event {
         case .messageStart:
             finalizePendingStreamingCompletion()
+            // A new turn's reply begins: a settled reply still awaiting its
+            // completion is no longer the one this chat streams.
+            shownChat.settledReplyAwaitingCompletion = nil
             settleReasoningSegmentIntoTranscript()
             resetReasoningTurn()
             keepWordsOfAnUnfinishedReply()
@@ -192,11 +195,23 @@ extension AppState {
     /// completion still to come: its words so far become its row, its flag
     /// goes.
     private func settleKeptChatTurn() {
+        settleKeptChatReplyIntoRows()
+        setRunning(false)
+    }
+
+    /// The reply streaming so far becomes its row, leaving the turn flag
+    /// alone: a send that starts a new turn settles the ended turn's words
+    /// before its own starts, and the turn's own start or end sets the flag.
+    /// `announcesCompletion`: this settle belongs to a fresh send, whose own
+    /// completion may still come with no words of its own.
+    func settleKeptChatReplyIntoRows(announcesCompletion: Bool = false) {
+        let settled = shownChat.streamingBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
         settleReasoningSegmentIntoTranscript()
         resetReasoningSegment()
         flushStreamingPartial()
         clearStreamingText()
-        setRunning(false)
+        // Its own completion may still come, with no words of its own.
+        if announcesCompletion, !settled.isEmpty { shownChat.settledReplyAwaitingCompletion = settled }
     }
 
     /// The socket closed: a left chat's turn is followed no more (a new

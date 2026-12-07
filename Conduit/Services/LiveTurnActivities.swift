@@ -440,6 +440,21 @@ final class LiveTurnActivities {
         return confirmationNeeded
     }
 
+    /// Whether a recovered send should start its own activity: when the
+    /// turn is that send's, or when no activity is showing for the chat (a
+    /// newer turn's keeps its progress and start time).
+    nonisolated static func startsRecoveredActivity(sameTurn: Bool, hasActivity: Bool) -> Bool {
+        sameTurn || !hasActivity
+    }
+
+    /// Whether a turn for any of these chats already has an activity: a
+    /// recovered send then leaves the newer turn's progress and start time
+    /// alone (#4122 review).
+    func hasActivity(for sessionIDs: Set<String>) -> Bool {
+        adoptExisting()
+        return !matching(sessionIDs).isEmpty
+    }
+
     /// Conduit stops following `dashboardID`'s turns (its sign-in expired
     /// with no push route to end them, or the user disconnected or signed
     /// out): their activities go now rather than counting up on a turn

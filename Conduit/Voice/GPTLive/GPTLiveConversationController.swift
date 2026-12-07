@@ -50,6 +50,10 @@ protocol GPTLiveSessionControlling: AnyObject {
     /// True once any of `text` went out (never resend it); false when none did.
     @discardableResult
     func appendContext(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> Bool
+    /// As `appendContext`, saying how many pieces the data channel took: a
+    /// multi-piece append cut short mid-loop counts only what went out, so
+    /// the call trace's pre-user count is the wire's, not the generator's.
+    func appendContextReceipt(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> (delivered: Bool, pieces: Int)
     func setMicrophoneEnabled(_ enabled: Bool)
     func setSpeakerEnabled(_ enabled: Bool)
     /// A reconnect's session holds its audio until this (issue 3874).
@@ -62,6 +66,13 @@ extension GPTLiveSessionControlling {
     var billing: GPTLiveBilling { .subscription }
     var dialect: GPTLiveProtocol.Dialect { .frameless }
     func start(initialCaptureAuthorization: WidgetInitialCaptureAuthorization?) { start() }
+    /// A session that only knows whether any piece went out counts every
+    /// piece it was asked to send, which is right when it sent them all.
+    func appendContextReceipt(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> (delivered: Bool, pieces: Int) {
+        let delivered = appendContext(text, channel: channel, delegationID: delegationID)
+        guard delivered else { return (false, 0) }
+        return (true, GPTLiveProtocol.contextAppendMessages(text, channel: channel, delegationID: delegationID, dialect: dialect).count)
+    }
 }
 
 extension GPTLiveSession: GPTLiveSessionControlling {}
@@ -344,6 +355,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// Words from a drop whose session was replaced before they came back:
     /// they go with the next rejoin's note.
     private var carriedGapWords: String?
+    /// An earlier drop's speech passed the recorder's threshold, so its
+    /// words count as the user speaking even when none could be transcribed.
+    private var carriedGapSpeech = false
     /// Which rejoin `gapTask` is: the last one clears it when it's done.
     private var gapRejoin = 0
     /// Moves on when a call's gaps are dropped (it ended or failed), so an
@@ -433,11 +447,13 @@ final class GPTLiveConversationController: ObservableObject {
     /// (a greeting or a call from Hermes), so opening assistant lines stay in
     /// `recentConversation` (#4091).
     private var openedWithAssistantSpeech = false
-    /// True once the user has spoken (or started a delegation) on this call.
-    /// Until then, carried-over background job notices from earlier calls stay
-    /// pending in the supervisor rather than speaking before the user (#4091).
-    private var hasUserInteracted = false
-    /// A pending-updates check ran before the user interacted, so carried-over
+    /// True once the user has spoken on this call. Until then, carried-over
+    /// background job notices from earlier calls stay pending in the
+    /// supervisor rather than speaking before the user (#4091). A delegation
+    /// is the model's, not the user's: it may report the work it started,
+    /// never an earlier call's (#4096).
+    private var hasUserSpoken = false
+    /// A pending-updates check ran before the user spoke, so carried-over
     /// job notices wait until the user's first turn finishes (#4091).
     private var deferredJobNoticeCheck = false
     /// A job-status refresh was held while waiting for an opening greeting.
@@ -605,7 +621,7 @@ final class GPTLiveConversationController: ObservableObject {
         preUserAppendCounts = [:]
         tracedPreUserAppends = false
         openedWithAssistantSpeech = false
-        hasUserInteracted = false
+        hasUserSpoken = false
         deferredJobNoticeCheck = false
         pendingJobStatusRefresh = false
         if let traceName { LiveCallTrace.shared.begin(traceName) }
@@ -673,6 +689,7 @@ final class GPTLiveConversationController: ObservableObject {
             return
         }
         bridge.connectionReplaced()
+        bridge.beginCall()
         openSession(recap: nil, initialCaptureAuthorization: widgetAuthorization)
     }
 
@@ -799,6 +816,7 @@ final class GPTLiveConversationController: ObservableObject {
         gapTask?.cancel()
         gapTask = nil
         carriedGapWords = nil
+        carriedGapSpeech = false
         gapCall += 1
     }
 
@@ -835,24 +853,33 @@ final class GPTLiveConversationController: ObservableObject {
                 // Dropped again first: the words go with the next rejoin, and
                 // only then in the transcript, so no session gets them twice.
                 self.carriedGapWords = LiveCallGap.joined(self.carriedGapWords, said)
+                self.carriedGapSpeech = self.carriedGapSpeech || (audio != nil)
                 return
             }
-            self.sendRejoin(saying: said)
+            self.sendRejoin(saying: said, heardSpeech: audio != nil)
         }
     }
 
     /// The rejoin note, quoting what was said meanwhile, with words carried
     /// from an earlier drop first; the words go in the transcript as the user's.
-    private func sendRejoin(saying said: String?) {
+    /// `heardSpeech`: the gap's audio passed the recorder's speech threshold,
+    /// even when on-device transcription returned nothing.
+    private func sendRejoin(saying said: String?, heardSpeech speech: Bool = false) {
+        let heardSpeech = speech || carriedGapSpeech
+        carriedGapSpeech = false
         let words = LiveCallGap.joined(carriedGapWords, said)
         carriedGapWords = nil
         if let words {
-            hasUserInteracted = true
+            hasUserSpoken = true
             transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
             finishedTurn = FinishedTurn(speaker: .user, text: words)
+        } else if heardSpeech {
+            // The user spoke, though nothing could be transcribed: it still
+            // counts as speaking, so an earlier call's job notices may follow.
+            hasUserSpoken = true
         }
         sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
-        if words != nil, deferredJobNoticeCheck, endRequestedAt == nil {
+        if (words != nil || heardSpeech), deferredJobNoticeCheck, endRequestedAt == nil {
             deferredJobNoticeCheck = false
             deliverPendingJobUpdates()
         }
@@ -954,12 +981,12 @@ final class GPTLiveConversationController: ObservableObject {
     func deliverPendingJobUpdates() {
         // Paused: updates wait for the audio (the resume sends them).
         guard isActive, endRequestedAt == nil, !audioPaused, session?.isReady == true else { return }
-        if hasUserInteracted {
+        if hasUserSpoken {
             deferredJobNoticeCheck = false
         } else {
             deferredJobNoticeCheck = true
         }
-        let outgoing = bridge.pendingUpdates(includeCarriedOverJobs: hasUserInteracted)
+        let outgoing = bridge.pendingUpdates(includeCarriedOverJobs: hasUserSpoken)
         dispatch(outgoing)
         // Job news refreshes the model's job list; a typed exchange or
         // call-from-Hermes prompt (no job) changes no job.
@@ -1268,10 +1295,15 @@ final class GPTLiveConversationController: ObservableObject {
 
     nonisolated static func wireChannelName(for channel: GPTLiveProtocol.Channel, dialect: GPTLiveProtocol.Dialect) -> String {
         switch (dialect, channel) {
+        // The GA wire's quiet append is `session.thinking.append`; its
+        // speakable one is `session.commentary.append`. Naming that
+        // `commentary.append` keeps it apart from frameless quiet
+        // `commentary`, which is `session.context.append` (#4096).
         case (.ga, .instructions): return "instructions"
         case (.ga, .commentary): return "thinking"
+        case (.ga, .speakable): return "commentary.append"
         case (.frameless, .instructions), (.frameless, .commentary): return "commentary"
-        case (_, .speakable): return "speakable"
+        case (.frameless, .speakable): return "speakable"
         }
     }
 
@@ -1319,7 +1351,7 @@ final class GPTLiveConversationController: ObservableObject {
             captureCardSpeechTarget()
             traceFirstSpeech(of: .user, text)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                hasUserInteracted = true
+                hasUserSpoken = true
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
             lastUserSpeechAt = now()
@@ -1390,10 +1422,15 @@ final class GPTLiveConversationController: ObservableObject {
                 let query = recallText ?? ""
                 updateAutomaticMemory(handledLocally || staysLocal(query) ? "" : query,
                                       utteranceID: utteranceID)
-                hasUserInteracted = true
-                if endRequestedAt == nil, deferredJobNoticeCheck {
-                    deferredJobNoticeCheck = false
-                    deliverPendingJobUpdates()
+                // Frameless can finish with an empty transcript. That is no
+                // speech, so it neither counts as the user speaking (and so
+                // releases an earlier call's job notices) nor asks for them.
+                if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    hasUserSpoken = true
+                    if endRequestedAt == nil, deferredJobNoticeCheck {
+                        deferredJobNoticeCheck = false
+                        deliverPendingJobUpdates()
+                    }
                 }
             case "assistant":
                 traceFirstSpeech(of: .assistant, text)
@@ -1416,7 +1453,9 @@ final class GPTLiveConversationController: ObservableObject {
                 break
             }
         case .delegation(let id, let text):
-            hasUserInteracted = true
+            // The model acting isn't the user speaking: the work this call
+            // starts may be reported (the bridge lets it), earlier calls'
+            // notices keep waiting (#4096).
             // Acting on a result counts as taking it, as words do: its
             // resend would ask again (#1210).
             lastModelWordsAt = now()
@@ -1989,14 +2028,13 @@ final class GPTLiveConversationController: ObservableObject {
     private func appendContext(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?, to target: GPTLiveSessionControlling? = nil) -> Bool {
         guard let target = target ?? session else { return false }
         let onDelegation = delegationID.flatMap { $0.hasPrefix(Self.conduitDelegationPrefix) ? nil : $0 }
-        let sent = target.appendContext(text, channel: channel, delegationID: onDelegation)
-        if sent, !tracedUserSpeech {
-            let pieces = GPTLiveProtocol.contextAppendMessages(text, channel: channel, delegationID: onDelegation, dialect: target.dialect).count
-            if pieces > 0 {
-                preUserAppendCounts[Self.wireChannelName(for: channel, dialect: target.dialect), default: 0] += pieces
-            }
+        // The pieces the data channel took, not the ones generated: an append cut
+        // short mid-loop sent fewer than it was asked to (#4096).
+        let receipt = target.appendContextReceipt(text, channel: channel, delegationID: onDelegation)
+        if receipt.delivered, receipt.pieces > 0, !tracedUserSpeech {
+            preUserAppendCounts[Self.wireChannelName(for: channel, dialect: target.dialect), default: 0] += receipt.pieces
         }
-        return sent
+        return receipt.delivered
     }
 
     /// Whether Conduit may add a turn of its own now: connected, the model
@@ -2018,7 +2056,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// Sends queued updates while idle: quiet context (typed exchanges)
     /// starts no turn, so it doesn't stop the line; a spoken one ends it.
     func flushPendingContextIfIdle() {
-        if deferredJobNoticeCheck, hasUserInteracted, endRequestedAt == nil, isConversationIdle {
+        if deferredJobNoticeCheck, hasUserSpoken, endRequestedAt == nil, isConversationIdle {
             deferredJobNoticeCheck = false
             deliverPendingJobUpdates()
         }
@@ -2114,7 +2152,7 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private var hasPendingIdleWork: Bool {
-        !pendingContext.isEmpty || pendingJobStatusRefresh || (deferredJobNoticeCheck && hasUserInteracted)
+        !pendingContext.isEmpty || pendingJobStatusRefresh || (deferredJobNoticeCheck && hasUserSpoken)
     }
 
     private func scheduleIdleFlush() {

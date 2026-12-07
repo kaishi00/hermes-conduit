@@ -341,10 +341,24 @@ extension AppState {
         var stagedImagePaths: [String] = []
         // Set once a send goes as a new turn after the running one ended.
         var freshTurnReplyWasSettled = false
+        // The read waiting when a new turn went, stood down together with
+        // the turn's start if the send's answer failed after Hermes took it.
+        var elsewhereReadAtSend: UUID?
+        // The turn evidence when the prompt went: a lifecycle edge after it
+        // says the turn ended, so a lost answer mustn't restart it.
+        var turnRevisionAtSend: UInt64?
         // A send that may start a turn: where it was sent from goes first
         // (#888), and a turn Hermes starts gets its Live Activity (#605),
         // as the composer's do. A queued one joins the running turn.
         func startTurn(queued: Bool) async throws {
+            if !queued {
+                // The reply still streaming belongs to the turn that just
+                // ended: settle it into its rows before this one starts, as
+                // `sendMessage` does, so the streaming evidence below is
+                // this send's and not the ended turn's (a Hermes without
+                // redirect stops, then sends).
+                act(on: chat) { settleKeptChatReplyIntoRows(announcesCompletion: true) }
+            }
             if !attachments.isEmpty {
                 let staged = try await stageAttachments(attachments, client: sender, sessionId: target) { true }
                 stagedImagePaths = staged.stagedImagePaths
@@ -358,7 +372,8 @@ extension AppState {
                 // is this message's, as the between-turns send reads it.
                 freshTurnReplyWasSettled = chat.state.streamingBuffer.isEmpty
             }
-            let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
+            elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
+            turnRevisionAtSend = chat.state.turnLifecycleEvidence.revision
             let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued)
             // Waiting behind the running turn: its bubble moves to the
             // pane's dock once Hermes' queue lists it, as on screen.
@@ -413,6 +428,28 @@ extension AppState {
             if let at = chat.state.messages.firstIndex(where: { $0.id == rowID }),
                chat.state.messages[at].rowId != nil
                 || (freshTurnReplyWasSettled && !chat.state.streamingBuffer.isEmpty) {
+                // A send that went as a new turn runs, exactly as the
+                // accepted path marks it: the answer was lost, the turn
+                // wasn't. A lifecycle edge that ended the turn keeps it
+                // ended, but one from this turn's own deltas still gets its
+                // Live Activity and stands the turn-elsewhere read down.
+                if freshTurnReplyWasSettled {
+                    let sameTurn = turnRevisionAtSend == chat.state.turnLifecycleEvidence.revision
+                    let stillRunning = chat.state.turnState.isRunning
+                    if sameTurn { act(on: chat) { setRunning(true) } }
+                    if sameTurn || stillRunning {
+                        besideChatLive.moved(chat)
+                        standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
+                        // A newer turn's activity keeps its progress and start
+                        // time; the recovered send starts one only when none
+                        // is showing for the chat.
+                        let ids = chat.sessionIDs.union([target])
+                        let activityShown = LiveTurnActivities.shared?.hasActivity(for: ids) == true
+                        if LiveTurnActivities.startsRecoveredActivity(sameTurn: sameTurn, hasActivity: activityShown) {
+                            startKeptChatLiveActivity(chat, target: target)
+                        }
+                    }
+                }
                 return true
             }
             if let reportedOn = surfaceReportedOn {
@@ -420,6 +457,14 @@ extension AppState {
             }
             await detachKeptChatImages(stagedImagePaths, client: sender, target: target)
             chat.state.messages.removeAll { $0.id == rowID }
+            // The new turn never went: the chat isn't running it. Unless its
+            // own messageStart already marked it running (a turn Hermes
+            // accepted but hasn't spoken in yet).
+            if freshTurnReplyWasSettled {
+                let newTurnStarted = turnRevisionAtSend != chat.state.turnLifecycleEvidence.revision
+                    && chat.state.turnState.isRunning
+                if !newTurnStarted { act(on: chat) { setRunning(false) } }
+            }
             besideChatLive.moved(chat)
             // The pane may have gone while the send was out.
             if let wordsBack { returnKeptChatWordsIfItsPaneWent(chat, target: target, words: words, back: wordsBack) }

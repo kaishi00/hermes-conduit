@@ -3933,6 +3933,18 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         return item
     }
 
+    /// `takePendingNoticeForJob` for only the jobs in `jobIDs`: a live
+    /// model's tool call may report the work it started on this call, never
+    /// an earlier call's leftover notice (#4096). Other notices stay
+    /// pending for the user's speech, their order kept.
+    func takePendingNoticeForJob(among jobIDs: Set<UUID>) -> (notice: VoiceBackgroundJobNotice, jobID: UUID)? {
+        guard !jobIDs.isEmpty else { return nil }
+        defer { pruneSettledJobs() }
+        guard let item = takeNotice(withReason: true, among: jobIDs) else { return nil }
+        claimInFlight(item.jobID)
+        return item
+    }
+
     /// Job notices handed out by `takePendingNoticeForJob` (and held
     /// outcomes) not yet sent or handed back, counted per job: a queued
     /// approval request and a held result can wait at once, and settling
@@ -4071,14 +4083,16 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
 
     /// `withReason` adds Hermes' reason to a failure's notice: not for one
     /// spoken as is, where a raw provider error would be read out.
-    private func takeNotice(withReason: Bool) -> (notice: VoiceBackgroundJobNotice, jobID: UUID)? {
-        if !workUpdates.isEmpty {
+    /// `among` narrows it to those jobs, leaving every other notice pending.
+    private func takeNotice(withReason: Bool, among: Set<UUID>? = nil) -> (notice: VoiceBackgroundJobNotice, jobID: UUID)? {
+        if !workUpdates.isEmpty, among == nil {
             let update = workUpdates.removeFirst()
             workUpdatesOut[update.id] = update.text
             return (.speak(update.text), update.id)
         }
         for index in jobs.indices {
             let job = jobs[index]
+            if let among, !among.contains(job.id) { continue }
             // A thread turn its call let go of is never announced, nor the
             // request whose chat an ended call took (#1250).
             if job.isDetachedThreadTurn { continue }

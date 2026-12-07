@@ -232,13 +232,25 @@ extension AppState {
         shownChat.streamingPublishTask = nil
         shownChat.hasScheduledStreamingPublish = false
 
-        let finalContent = content ?? shownChat.streamingBuffer
+        let finalProjection: String
+        let finalContent: String
         let hasPartials = messages.contains { $0.role == .partial }
+        // A kept send settled the ended turn's reply into rows and emptied
+        // the buffer. Its completion with no words of its own finalizes that
+        // reply, not a blank or the new turn's streaming words (#4122 review).
+        let hasWords = !(content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let settledReply = hasWords ? nil : shownChat.settledReplyAwaitingCompletion
+        // Consumed either way: a later completion must not reuse it.
+        shownChat.settledReplyAwaitingCompletion = nil
+        let settlesSettledReply = settledReply != nil
+        finalContent = settlesSettledReply ? settledReply! : content ?? shownChat.streamingBuffer
         let shownRowID = alreadyShown
             ? shownChat.interimRowID.flatMap { id in messages.contains { $0.id == id } ? id : nil }
             : nil
         // Text already on screen as an interim row is not drawn again as the tail.
-        let finalProjection = hasPartials || shownRowID != nil ? shownChat.streamingBuffer : finalContent
+        finalProjection = settlesSettledReply
+            ? ""
+            : hasPartials || shownRowID != nil ? shownChat.streamingBuffer : finalContent
         let newlyPublishedCharacters = max(finalProjection.count - streamingText.count, 0)
         let recentPublishBurst: Int
         if let lastStreamingPublishDate = shownChat.lastStreamingPublishDate,
@@ -256,15 +268,23 @@ extension AppState {
             messageId: messageId,
             finalContent: finalContent,
             reasoning: reasoning,
-            shownRowID: shownRowID
+            shownRowID: shownRowID,
+            keepsTurnState: settlesSettledReply
         )
         // The gateway turn is complete immediately; only its final visual tail
-        // remains buffered. This keeps Send/Stop/Steer state truthful.
-        setRunning(false)
+        // remains buffered. This keeps Send/Stop/Steer state truthful. A
+        // settled reply's late completion leaves the current turn alone.
+        if !settlesSettledReply { setRunning(false) }
         // A chat left mid-reply shows no tail to drain: its reply settles
         // now, in its own state.
         guard actingOnChatOnScreen else {
+            // A new turn's words already streaming aren't the settled reply's.
+            let newTurnBuffer = settlesSettledReply ? shownChat.streamingBuffer : ""
             finalizePendingStreamingCompletion(cancelResponseHapticConclusion: false)
+            if !newTurnBuffer.isEmpty {
+                shownChat.streamingBuffer = newTurnBuffer
+                streamingText = newTurnBuffer
+            }
             return
         }
 
@@ -304,7 +324,8 @@ extension AppState {
             messageId: pendingStreamingCompletion.messageId,
             finalContent: pendingStreamingCompletion.finalContent,
             reasoning: pendingStreamingCompletion.reasoning,
-            shownRowID: pendingStreamingCompletion.shownRowID
+            shownRowID: pendingStreamingCompletion.shownRowID,
+            keepsTurnState: pendingStreamingCompletion.keepsTurnState
         )
     }
 
@@ -313,7 +334,8 @@ extension AppState {
         messageId: String?,
         finalContent: String,
         reasoning: String?,
-        shownRowID: String? = nil
+        shownRowID: String? = nil,
+        keepsTurnState: Bool = false
     ) {
         // Reasoning that raced the drain window must not be discarded when
         // the pending completion finalizes.
@@ -379,7 +401,9 @@ extension AppState {
         clearStreamingText()
         shownChat.activeAssistantMessageId = nil
         resetReasoningTurn()
-        setRunning(false)
+        // A settled reply's late completion leaves the replacement turn's
+        // state as it is: no idle transition for a notice to act on.
+        if !keepsTurnState { setRunning(false) }
         // What follows a settled reply on screen: the step summary,
         // suggested replies, the saved presentation and the title. A left
         // chat's copy is saved as its reply ends (saveBackgroundChatCopy).
