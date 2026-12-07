@@ -290,6 +290,10 @@ final class ChatState {
     /// The symbol beside the notice: a message that came back, or a draft
     /// shared from another app (AppState+ShareDraft.swift).
     var composerNoticeSystemImage = AppState.composerReturnNoticeSystemImage
+    /// The reply a kept send settled into its rows, waiting for its own
+    /// completion: a later completion with no words of its own finalizes it
+    /// instead of erasing it (#4122 review).
+    @ObservationIgnored var settledReplyAwaitingCompletion: String?
     /// A reasoning write is in flight, from the composer chip or the Model
     /// sheet; both wait for it so picks land in order.
     var isWritingReasoningEffort = false

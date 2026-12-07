@@ -200,10 +200,13 @@ extension AppState {
     /// alone: a send that starts a new turn settles the ended turn's words
     /// before its own starts, and the turn's own start or end sets the flag.
     func settleKeptChatReplyIntoRows() {
+        let settled = shownChat.streamingBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
         settleReasoningSegmentIntoTranscript()
         resetReasoningSegment()
         flushStreamingPartial()
         clearStreamingText()
+        // Its own completion may still come, with no words of its own.
+        if !settled.isEmpty { shownChat.settledReplyAwaitingCompletion = settled }
     }
 
     /// The socket closed: a left chat's turn is followed no more (a new

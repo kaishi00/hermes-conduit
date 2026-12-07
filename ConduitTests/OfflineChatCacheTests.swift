@@ -5074,10 +5074,10 @@ final class OfflineChatCacheTests: XCTestCase {
         onRedirect = { state.act(on: kept) { state.setRunning(false) } }
         let sent = await state.sendInKeptChat(kept, text: "Next", busyMode: .interrupt)
         XCTAssertTrue(sent)
-        XCTAssertFalse(kept.state.messages.contains { $0.role == .partial })
+        XCTAssertTrue(kept.state.messages.contains { $0.role == .partial }, "the ended reply is settled for its own completion")
 
         // The ended turn's own completion arrives late, with no words.
-        state.handleStreamEvent(.messageComplete(sessionId: "a", messageId: nil, content: "", reasoning: nil, alreadyShown: false))
+        state.handleStreamEvent(.messageComplete(sessionId: "a", messageId: nil, content: nil, reasoning: nil, alreadyShown: false))
         XCTAssertTrue(kept.state.messages.contains { $0.content == "Half an answer." && $0.role == .assistant },
                       "the settled reply stays as a finished row")
         XCTAssertFalse(kept.state.messages.contains { $0.role == .partial })

@@ -235,12 +235,13 @@ extension AppState {
         let finalProjection: String
         let finalContent: String
         let hasPartials = messages.contains { $0.role == .partial }
-        // A completion that carries no words finalizes the reply already
-        // settled into partials (a kept-chat send settles the ended turn
-        // before its own starts), not the new turn's streaming words.
-        let settlesSettledReply = hasPartials
-            && (content?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        finalContent = settlesSettledReply ? "" : content ?? shownChat.streamingBuffer
+        // A kept send settled the ended turn's reply into rows and emptied
+        // the buffer. Its completion with no words of its own finalizes that
+        // reply, not a blank or the new turn's streaming words (#4122 review).
+        let settledReply = content == nil ? shownChat.settledReplyAwaitingCompletion : nil
+        if content != nil { shownChat.settledReplyAwaitingCompletion = nil }
+        let settlesSettledReply = settledReply != nil
+        finalContent = settledReply ?? content ?? shownChat.streamingBuffer
         let shownRowID = alreadyShown
             ? shownChat.interimRowID.flatMap { id in messages.contains { $0.id == id } ? id : nil }
             : nil
@@ -274,7 +275,15 @@ extension AppState {
         // A chat left mid-reply shows no tail to drain: its reply settles
         // now, in its own state.
         guard actingOnChatOnScreen else {
+            // A new turn's words already streaming aren't the settled reply's:
+            // keep them (and its running turn) across the finalize.
+            let newTurnBuffer = settlesSettledReply ? shownChat.streamingBuffer : ""
             finalizePendingStreamingCompletion(cancelResponseHapticConclusion: false)
+            if !newTurnBuffer.isEmpty {
+                shownChat.streamingBuffer = newTurnBuffer
+                streamingText = newTurnBuffer
+                setRunning(true)
+            }
             return
         }
 
@@ -328,28 +337,7 @@ extension AppState {
         // Reasoning that raced the drain window must not be discarded when
         // the pending completion finalizes.
         settleReasoningSegmentIntoTranscript()
-        // A completion with no words finalizes the reply already settled
-        // into partials rather than erasing it; the words streaming now are
-        // the new turn's, and stay (#4122 review).
-        let settlesSettledReply = finalContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && messages.contains { $0.role == .partial }
-        let newTurnBuffer = settlesSettledReply ? shownChat.streamingBuffer : ""
-        if settlesSettledReply {
-            // The partial rows carry the reply: finish them as assistant rows.
-            let partials = messages.filter { $0.role == .partial }
-            removeAllPartials()
-            for partial in partials {
-                messages.append(ChatMessage(
-                    id: partial.id,
-                    role: .assistant,
-                    content: partial.content,
-                    timestamp: partial.timestamp,
-                    author: actingProfile
-                ))
-            }
-        } else {
-            removeAllPartials()
-        }
+        removeAllPartials()
         // Some gateways repeat the full trace in completion after already
         // emitting reasoning events. Use it only when streaming supplied no
         // reasoning so an existing card is not duplicated.
@@ -408,14 +396,9 @@ extension AppState {
             messageReadAloudController.adoptLiveReply(sessionID: sessionId, messageID: rowID)
         }
         clearStreamingText()
-        if !newTurnBuffer.isEmpty {
-            // The new turn's words streaming now aren't the ended turn's.
-            shownChat.streamingBuffer = newTurnBuffer
-            streamingText = newTurnBuffer
-        }
         shownChat.activeAssistantMessageId = nil
         resetReasoningTurn()
-        if newTurnBuffer.isEmpty { setRunning(false) }
+        setRunning(false)
         // What follows a settled reply on screen: the step summary,
         // suggested replies, the saved presentation and the title. A left
         // chat's copy is saved as its reply ends (saveBackgroundChatCopy).

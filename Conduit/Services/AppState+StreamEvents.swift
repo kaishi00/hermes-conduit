@@ -687,6 +687,9 @@ extension AppState {
         switch event {
         case .messageStart:
             finalizePendingStreamingCompletion()
+            // A new turn's reply begins: any settled reply still waiting for
+            // its completion is no longer the one this chat streams.
+            shownChat.settledReplyAwaitingCompletion = nil
             // A turn this device didn't send: its message is read in (issue 3553),
             // anchored after the last reply, now finalized.
             if turnState == .idle, let activeSessionId { noteTurnStartedElsewhere(sessionID: activeSessionId) }
