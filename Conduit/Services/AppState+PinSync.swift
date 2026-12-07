@@ -194,6 +194,22 @@ extension AppState {
         } else {
             defaults.set(sessionPinSync.phoneOnly.sorted(), forKey: phoneOnlyPinsKey)
         }
+        // Kept across launches, so a listed row's old flag can't repaint a
+        // pin or unpin this phone wrote (issue 4110).
+        if sessionPinSync.writeLedger.isEmpty {
+            defaults.removeObject(forKey: hostPinWriteLedgerKey)
+        } else {
+            defaults.set(sessionPinSync.writeLedger.sorted(), forKey: hostPinWriteLedgerKey)
+        }
+    }
+
+    /// Records a pin write and saves the ledger with it, so the protection
+    /// survives a relaunch (issue 4110).
+    @discardableResult
+    func recordHostPinWrite(pinID: String, profile: String, pinned: Bool, at date: Date = Date()) -> UInt64 {
+        let generation = sessionPinSync.recordWrite(pinID: pinID, profile: profile, pinned: pinned, at: date)
+        persistHostPinSyncState()
+        return generation
     }
 
     /// Hermes didn't take this chat's pin change, so the pin stays as set,
@@ -232,6 +248,7 @@ extension AppState {
         sessionPinSync.reset()
         defaults.removeObject(forKey: hostPinsAdoptedKey)
         defaults.removeObject(forKey: phoneOnlyPinsKey)
+        defaults.removeObject(forKey: hostPinWriteLedgerKey)
     }
 
     /// Folds Hermes' `pinned` flag from rows fetched just now into the
@@ -241,6 +258,7 @@ extension AppState {
         sessionPinSync.setHost(bridge.baseURL)
         let current = pinnedSessionIDsByProfile[profile] ?? []
         let adoptedBefore = sessionPinSync.adopted
+        let ledgerBefore = sessionPinSync.writeLedger
         let outcome = sessionPinSync.reconcile(pins: current, listed: listed, profile: profile)
         if sessionPinSync.adopted != adoptedBefore { persistHostPinSyncState() }
         if outcome.pins != current { storePins(outcome.pins, profile: profile) }
@@ -273,6 +291,8 @@ extension AppState {
                 }
             }
         }
+        // First sync can upload many pins; save the ledger once, not per pin.
+        if sessionPinSync.writeLedger != ledgerBefore { persistHostPinSyncState() }
     }
 
     /// Pin writes go out one at a time, in the order they were made, so the
@@ -318,7 +338,7 @@ extension AppState {
         guard unpinOnHost, wasPinned, let bridge = dashboardTicketBridge,
               sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL),
               !sessionPinSync.isPhoneOnly(pinID: pinID, profile: profile) else { return }
-        let generation = sessionPinSync.recordWrite(pinID: pinID, profile: profile, pinned: false)
+        let generation = recordHostPinWrite(pinID: pinID, profile: profile, pinned: false)
         enqueueHostPinWrite { [weak self] in
             guard let self, self.sessionPinSync.host == bridge.baseURL else { return }
             do {
