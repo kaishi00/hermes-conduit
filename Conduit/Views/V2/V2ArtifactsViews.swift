@@ -783,7 +783,7 @@ private struct ArtifactsList: View {
             }
             .padding(.bottom, 8)
         }
-        VStack(spacing: 8) {
+        LazyVStack(spacing: 8) {
             ForEach(items.filter { !$0.isVisual }) { item in
                 row(item)
             }
@@ -1824,6 +1824,9 @@ private struct ArtifactPDFThumbnail: View {
         ArtifactsListKey.thumbnailCacheKey(dashboard: dashboard, profile: profile, path: item.openPath ?? item.path ?? "")
     }
 
+    /// The task restarts when the file it reads changes, not only its cache key.
+    private var loadKey: String { "\(cacheKey)|\(item.openPath ?? "")" }
+
     var body: some View {
         Group {
             if let image {
@@ -1840,7 +1843,7 @@ private struct ArtifactPDFThumbnail: View {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08))
         }
-        .task(id: cacheKey) { await loadThumbnail() }
+        .task(id: loadKey) { await loadThumbnail() }
         .accessibilityHidden(true)
     }
 
@@ -1924,6 +1927,9 @@ private struct ArtifactThumbnail: View {
         ArtifactsListKey.thumbnailCacheKey(dashboard: dashboard, profile: profile, path: item.openPath ?? item.path ?? "")
     }
 
+    /// The task restarts when the file it reads changes, not only its cache key.
+    private var loadKey: String { "\(cacheKey)|\(item.openPath ?? "")" }
+
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Rectangle().fill(Color.primary.opacity(0.08))
@@ -1955,7 +1961,7 @@ private struct ArtifactThumbnail: View {
                     .accessibilityHidden(true)
             }
         }
-        .task(id: cacheKey) { await loadThumbnail() }
+        .task(id: loadKey) { await loadThumbnail() }
     }
 
     private var placeholderGlyph: some View {
@@ -1966,6 +1972,9 @@ private struct ArtifactThumbnail: View {
     }
 
     private func loadThumbnail() async {
+        // A tile can be reused for another artifact: never show its last
+        // image while the new one is judged or loaded.
+        image = nil
         switch item.kind {
         case .image: await loadImageThumbnail()
         case .video: await loadVideoThumbnail()
