@@ -174,6 +174,12 @@ final class LiveCallGapTests: XCTestCase {
         output.isPlaying = false
         current += max(GeminiLiveConversationController.userQuietInterval, GeminiLiveConversationController.modelQuietInterval) + 0.5
         controller.flushPendingTextIfIdle()
+        // One turn goes per quiet window: the lost note first, then the
+        // earlier call's notice once the model's reply to it has ended.
+        session.onEvent?(.turnComplete)
+        output.isPlaying = false
+        current += max(GeminiLiveConversationController.userQuietInterval, GeminiLiveConversationController.modelQuietInterval) + 0.5
+        controller.flushPendingTextIfIdle()
 
         XCTAssertTrue(session.textTurns.contains(LiveCallGap.lostNote),
                       "The reconnect's speech reaches the model as lost (heard \(transcriber.heard.count), phase \(controller.phase)): \(session.textTurns)")
