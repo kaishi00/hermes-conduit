@@ -689,6 +689,98 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(counts.mints, 0, "no ticket is minted")
     }
 
+    /// Issue 4137 (from #4132's review): a real switch to a quietly
+    /// signed-in dashboard loads its saved ledger and then takes up its kept
+    /// read state, so a pending read write outranks the stale flag its list
+    /// still shows. If the order flipped, the pending value would be dropped
+    /// and the chat would show unread until Hermes took the flag.
+    @MainActor
+    func testASwitchTakesUpAQuietDashboardsPendingReadBeforeItsList() async throws {
+        var chat = session("chat-1")
+        chat.messageCount = 4
+        chat.isUnread = true
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.loadCatalog = { _, _ in [chat] }
+        let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
+        let vpsClient = try await openClient(vps.normalizedURL)
+        var state = ChatReadState()
+        state.markSeen(chat, profile: "default")
+        _ = state.recordServerWrite(chat, profile: "default", unread: false)
+        let runtime = DashboardRuntime()
+        runtime.chatReadState = state
+        appState.keep(KeptDashboardRuntime(
+            client: vpsClient,
+            bridge: DashboardTicketBridge(baseURL: vps.normalizedURL, dashboardID: vps.id),
+            connection: vpsClient.connection,
+            keptAt: Date(),
+            runtime: runtime
+        ), for: vps.id)
+        XCTAssertNil(appState.keptDashboardRuntimes[vps.id]?.lists, "signed in quietly, it showed no lists")
+
+        await appState.switchDashboard(to: vps.id)
+
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        XCTAssertEqual(appState.sessions.map(\.id), ["chat-1"])
+        XCTAssertTrue(appState.sessions.first?.isUnread == true, "its list still says unread")
+        XCTAssertFalse(appState.chatReadState.serverUnread(chat, profile: "default"),
+                       "the kept pending read outranks the stale flag")
+    }
+
+    /// Issue 4137 (from #4132's review): a read refused after its dashboard
+    /// was taken up clears the pending value on the runtime now on screen,
+    /// so the chat reads unread again as Hermes still has it.
+    @MainActor
+    func testARefusedFarReadAfterItsDashboardIsTakenUpClearsTheScreensPendingWrite() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.releaseAll() }
+        let vpsClient = try await openClient(vps.normalizedURL)
+        let runtime = DashboardRuntime()
+        appState.keep(KeptDashboardRuntime(
+            client: vpsClient,
+            bridge: farHeld.bridge,
+            connection: vpsClient.connection,
+            keptAt: Date(),
+            runtime: runtime
+        ), for: vps.id)
+        var chat = session("chat-1")
+        chat.messageCount = 3
+        chat.isUnread = true
+        var farRow = chat
+        farRow.combinedDashboardID = vps.id
+        appState.combinedDashboardChats[vps.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(farHeld.bridge), profiles: ["default"], sessions: [farRow], at: Date()
+        )
+        XCTAssertTrue(appState.isSessionUnread(farRow))
+
+        // Read from its far row, and the write is still on its way out.
+        appState.markSessionRead(farRow)
+        try await farHeld.waitForRequests(1)
+        XCTAssertFalse(appState.act(onRuntime: runtime) {
+            appState.chatReadState.serverUnread(farRow, profile: "default")
+        })
+
+        // The switch takes its runtime up while the write is still out, then
+        // Hermes refuses it. A mutation snapshot read first is refused too,
+        // so the write itself reaches its refusal after the switch.
+        await appState.switchDashboard(to: vps.id)
+        XCTAssertEqual(appState.activeDashboardID, vps.id)
+        for _ in 0..<1_000 {
+            if appState.farReadFlagWriteTail[vps.id] == nil, farHeld.waitingQueries.isEmpty { break }
+            if farHeld.waitingQueries.isEmpty {
+                try await Task.sleep(for: .milliseconds(10))
+            } else {
+                try await farHeld.answer(["detail": "no"], status: 500)
+            }
+        }
+
+        XCTAssertTrue(farHeld.sent.contains { $0.method == "PATCH" })
+        XCTAssertNil(appState.farReadFlagWriteTail[vps.id])
+        XCTAssertTrue(appState.chatReadState.serverUnread(chat, profile: "default"),
+                      "the refused write no longer speaks for the chat on the runtime now on screen")
+    }
+
     /// A kept dashboard keeps what it showed, and a switch back shows it
     /// at once (no-switch plan, slice 5): its bots, chats, group rooms and
     /// Pulse badge, before its sync reads them anew. Lists read on another
