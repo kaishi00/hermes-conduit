@@ -19,6 +19,10 @@ enum CallSideChat {
     /// chat (notifier#1247). Without it the chat would never hear what the
     /// call did, so the call joins the chat as before.
     static let capability = "voice-side-chat-recap"
+    /// The plugin also recaps a resumed call's new side chat turns to the
+    /// row's home chat (hermes-conduit issue 3916). Without it a resumed
+    /// call joins its home, as it always did.
+    static let resumeCapability = "voice-resume-side-chat-recap"
     /// A chat this full is long: half of Hermes' default compression point
     /// (half the model's window), so a call's requests can't push it over.
     static let contextShare = 0.25
@@ -86,5 +90,37 @@ extension AppState {
               pendingScreenshot(forThread: thread) == nil else { return thread }
         voiceBackgroundJobSupervisor.pendingSideChat = thread
         return nil
+    }
+
+    /// Whether a resumed call's new requests run in a side chat: the host
+    /// recaps a resumed call, and the saved call's home chat is long. The home
+    /// isn't on screen (a resume starts in the call's own row), so its context
+    /// ring isn't there to read: its usage says whether it compressed, and a
+    /// home with no stored id can't be named in the save.
+    func resumedCallWantsSideChat(_ thread: VoiceThreadTarget, profile: String) async -> Bool {
+        guard case .reported(_, let capabilities) = notifierPlugin.state,
+              capabilities.contains(CallSideChat.resumeCapability),
+              thread.storedSessionID?.isEmpty == false,
+              // A Bot Chat's home is on its bot's profile, where this save
+              // (the call's row) can't file its recap.
+              thread.profile == nil || thread.profile == profile,
+              !voiceBackgroundJobSupervisor.isDeletedChat(thread) else { return false }
+        let read: SessionUsageReadout? = await withTaskGroup(of: SessionUsageReadout?.self) { group in
+            group.addTask { @MainActor [weak self] in
+                guard let self else { return nil }
+                return await (self.chatUsageForTesting ?? self.loadChatUsage)(thread)
+            }
+            group.addTask {
+                try? await Task.sleep(for: CallSideChat.usageWait)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        // The home may have gone during the read; a deleted chat is never one.
+        guard !voiceBackgroundJobSupervisor.isDeletedChat(thread),
+              case .loaded(let usage)? = read else { return false }
+        return CallSideChat.isLong(contextUsed: 0, contextMax: 0, compressions: usage.compressions)
     }
 }

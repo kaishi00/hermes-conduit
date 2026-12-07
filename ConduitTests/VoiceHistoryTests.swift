@@ -1210,6 +1210,37 @@ extension HermesVoiceGatewayTimeoutTests {
         )
     }
 
+    func testAResumedCallsRowSaveNamesItsHomeAndNewSideChat() async throws {
+        let script = ScriptedVoiceHistoryRequests()
+        script.responses = [.success(["ok": true, "session_id": "row-1", "written": 1])]
+        let client = VoiceHistoryClient(request: script.request)
+        let turn = VoiceTranscriptTurn(index: 0, role: .user, text: "Book it", at: Date(timeIntervalSince1970: 10))
+        _ = try await client.save(
+            VoiceTranscriptSaveRequest(callID: "c1", engine: .gptLive, sessionID: "row-1", title: nil,
+                                       turns: [turn], sideChatID: "st-side", recapChatID: "st-home"),
+            profile: "default"
+        )
+        XCTAssertEqual(script.calls[0].body?["session_id"] as? String, "row-1")
+        XCTAssertEqual(script.calls[0].body?["chat_id"] as? String, "st-home",
+                       "a resumed call's new requests ran in a side chat: its home is named")
+        XCTAssertEqual(script.calls[0].body?["side_chat_id"] as? String, "st-side")
+        XCTAssertNil(script.calls[0].body?["ring_id"])
+    }
+
+    func testARowSaveWithNoRecapNamesNoChat() async throws {
+        let script = ScriptedVoiceHistoryRequests()
+        script.responses = [.success(["ok": true, "session_id": "row-1", "written": 1])]
+        let client = VoiceHistoryClient(request: script.request)
+        let turn = VoiceTranscriptTurn(index: 0, role: .user, text: "Book it", at: Date(timeIntervalSince1970: 10))
+        _ = try await client.save(
+            VoiceTranscriptSaveRequest(callID: "c1", engine: .gptLive, sessionID: "row-1", title: nil,
+                                       turns: [turn], sideChatID: "st-side"),
+            profile: "default"
+        )
+        XCTAssertNil(script.calls[0].body?["chat_id"], "a side chat alone isn't a home to recap to")
+        XCTAssertNil(script.calls[0].body?["side_chat_id"])
+    }
+
     func testACallFromHermesNamesItsRingOnlyWithItsChat() async throws {
         let script = ScriptedVoiceHistoryRequests()
         script.responses = [
@@ -1466,6 +1497,39 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(harness.requests.last?.callID, first.callID)
         XCTAssertEqual(harness.requests.last?.turns.map(\.index), [2, 3])
         XCTAssertEqual(harness.requests.last?.chatID, "st-chat")
+    }
+
+    func testAResumedCallsSaveNamesItsHomeAndTheSideChatItMade() async {
+        let harness = RecorderHarness()
+        let recorder = harness.makeRecorder(resuming: "row-1")
+        recorder.recapChatID = "st-home"
+        let said = [entry(.user, "Book it")]
+        recorder.capture(said, unsettled: [])
+        await recorder.flush()
+        XCTAssertEqual(harness.requests.first?.sessionID, "row-1")
+        XCTAssertEqual(harness.requests.first?.recapChatID, "st-home")
+        XCTAssertNil(harness.requests.first?.chatID, "the call's row is still the call's")
+        XCTAssertNil(harness.requests.first?.sideChatID, "no side chat yet: no recap to name")
+
+        recorder.sideChatID = "st-side"
+        recorder.capture(said + [entry(.assistant, "Booked.")], unsettled: [])
+        XCTAssertEqual(recorder.outboxRequest?.recapChatID, "st-home")
+        XCTAssertEqual(recorder.outboxRequest?.sideChatID, "st-side")
+        await recorder.flush()
+        XCTAssertEqual(harness.requests.last?.recapChatID, "st-home")
+        XCTAssertEqual(harness.requests.last?.sideChatID, "st-side")
+    }
+
+    func testAReconnectDoesntCarryTheEarlierSideChat() async {
+        let harness = RecorderHarness()
+        let first = harness.makeRecorder()
+        first.chatID = "st-chat"
+        first.sideChatID = "st-side-1"
+        first.capture([entry(.user, "Book it")], unsettled: [])
+        await first.flush()
+        let second = harness.makeRecorder(continuing: first)
+        XCTAssertNil(second.sideChatID, "a reconnect decides its side chat afresh")
+        XCTAssertEqual(second.chatID, "st-chat")
     }
 
     func testAReconnectResendsWhatTheEarlierSaveDidntConfirm() async {

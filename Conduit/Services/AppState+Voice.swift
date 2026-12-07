@@ -413,6 +413,8 @@ extension AppState {
         voiceBackgroundJobSupervisor.beginLiveCall(asksBeforeSending: liveCallStyle.asksBeforeSending)
         let resume = pendingVoiceResume
         pendingVoiceResume = nil
+        let resumeSideChatContext = pendingResumeSideChatContext
+        pendingResumeSideChatContext = nil
         liveVoiceResumeContext = resume?.context
         liveHermesCall = pendingHermesCall
         pendingHermesCall = nil
@@ -491,6 +493,19 @@ extension AppState {
         if previous == nil {
             recorder.chatID = chatID
             recorder.chatProfile = thread.flatMap { Self.voiceCallChatProfile(for: $0, profile: profile) }
+            // A resumed call's new requests ran in a side chat: its home is
+            // named on the row's saves so the host recaps them there
+            // (issue 3916). A resume doesn't keep the call with the chat (its
+            // row is the call), so this is the recap's own field.
+            if resume != nil, voiceBackgroundJobSupervisor.sideChatHome != nil, let home = thread {
+                recorder.recapChatID = voiceCallChatID(for: home, profile: profile)
+            }
+        }
+        // A resumed call's new side chat starts with the home's latest turns,
+        // as a new call's side chat does (issue 3916).
+        if resume != nil, voiceBackgroundJobSupervisor.sideChatHome != nil,
+           let resumeSideChatContext, !resumeSideChatContext.isEmpty {
+            voiceBackgroundJobSupervisor.noteSideChatContext(resumeSideChatContext)
         }
         // A ring answered in the chat right after a call there goes on as
         // that call, and is still Hermes' call: its ring goes with the saves.
@@ -2001,8 +2016,28 @@ extension AppState {
               canResumeVoiceCall else { return false }
         // Without the saved turns the call still continues the row.
         pendingVoiceResume = (sessionID, context ?? VoiceResumeContext(summary: nil, recent: []))
-        // A call started from a chat goes back to that chat.
-        let thread = voiceCallChatLinks.latest(forCall: sessionID, profile: profile)?.thread
+        // A call started from a chat goes back to that chat. When that chat
+        // is long and the host recaps a resumed call, its new requests run in
+        // a side chat instead, the chat staying the call's home (issue 3916).
+        let home = voiceCallChatLinks.latest(forCall: sessionID, profile: profile)?.thread
+        let thread: VoiceThreadTarget?
+        if let home, await resumedCallWantsSideChat(home, profile: profile) {
+            voiceBackgroundJobSupervisor.pendingSideChat = home
+            // The side chat is new, so its first request carries the home's
+            // latest turns, as a new call's does.
+            pendingResumeSideChatContext = await homeSideChatContext(home, profile: profile)
+            thread = nil
+        } else {
+            thread = home
+        }
+        defer { voiceBackgroundJobSupervisor.pendingSideChat = nil }
+        // The wait for the home's usage is long enough for the screen to move.
+        guard profile == activeProfile, dashboard == activeDashboardID, openChat == activeSessionId,
+              canResumeVoiceCall else {
+            pendingVoiceResume = nil
+            pendingResumeSideChatContext = nil
+            return false
+        }
         // The same precedence as every other route (configuredLiveVoiceEngine).
         let started: Bool
         switch configuredLiveVoiceEngine(profile: profile) {
@@ -2014,7 +2049,22 @@ extension AppState {
         // Starting the call took it; a call already running didn't, and a
         // later unrelated call must not.
         pendingVoiceResume = nil
+        pendingResumeSideChatContext = nil
         return started
+    }
+
+    /// A home chat's latest turns as a side chat's context block, planned
+    /// within the same budget as a new call's (issue 3916). Nil when it can't
+    /// be read: the call still resumes, its side chat just starts without it.
+    private func homeSideChatContext(_ home: VoiceThreadTarget, profile: String) async -> String? {
+        guard let read = await voiceRowMessages(sessionID: home.storedSessionID ?? home.runtimeSessionID,
+                                                profile: home.profile ?? profile) else { return nil }
+        switch VoiceResumePlan.plan(turns: VoiceResumePlan.turns(fromMessageRows: read.rows), stored: nil) {
+        case .verbatim(let all):
+            return VoiceResumePlan.transcriptLines(all)
+        case .summarized(_, let recent), .needsSummary(_, _, let recent):
+            return VoiceResumePlan.transcriptLines(recent)
+        }
     }
 
     /// What a resumed call gets from the row. A long row's older turns are
