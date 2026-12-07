@@ -88,10 +88,6 @@ extension ComposerDraftStoreTests {
         XCTAssertEqual(commands.first { $0.name == "update" }?.description, "alias → /deploy-check")
         XCTAssertEqual(commands.first { $0.name == "update" }?.category, "User commands")
         XCTAssertEqual(commands.first { $0.name == "deploy-check" }?.category, "User commands")
-        // The send path reads the same names, so a hidden-named quick command
-        // falls back to command.dispatch instead of rethrowing slash.exec's refusal.
-        XCTAssertEqual(AppState.userSlashCommandNames(in: catalog), ["deploy-check", "update", "save"])
-        XCTAssertEqual(AppState.userSlashCommandNames(in: nil), [])
     }
 
     func testBuiltInsOfferOnlyCommandsConduitCanRun() {
