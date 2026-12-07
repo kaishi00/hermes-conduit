@@ -293,8 +293,8 @@ extension AppState {
                     self.keepFarRowUnread(entry.row, profile: entry.profile, in: far, unread: unread)
                 } catch {
                     sessionCatalogLog.notice("Read flag not saved: \(LogRedaction.describing(error), privacy: .public)")
-                    self.discardFarReadWrite(entry.row, in: far, readWrites[index])
                     guard self.farReadFlagChanges[key]?.generation == generation else { continue }
+                    self.discardFarReadWrite(entry.row, in: far, readWrites[index])
                     let accepted = self.farReadFlagChanges[key]?.accepted
                     self.farReadFlagChanges[key] = nil
                     if let accepted {
@@ -317,11 +317,11 @@ extension AppState {
     /// there and write generation, so a refused one stops speaking for it.
     private func keepFarReadState(_ rows: [(row: SessionSummary, profile: String)], in far: UUID,
                                   unread: Bool) -> [(profile: String, generation: UInt64)] {
-        guard let kept = keptDashboardRuntimes[far] else {
+        guard let runtime = runtime(for: far) else {
             return rows.map { (profile: $0.profile, generation: UInt64(0)) }
         }
         var writes: [(profile: String, generation: UInt64)] = []
-        act(onRuntime: kept.runtime) {
+        act(onRuntime: runtime) {
             updateChatReadState { state in
                 for entry in rows {
                     let profile = Self.farReadProfile(entry.row, entry.profile, in: state)
@@ -339,11 +339,13 @@ extension AppState {
     }
 
     /// A refused far write no longer speaks for its row on its own
-    /// dashboard either, as a refused write on the screen's does.
+    /// dashboard either, as a refused write on the screen's does. Taken up
+    /// before the answer lands, that dashboard is the screen now, and the
+    /// value copied there is the one to drop.
     private func discardFarReadWrite(_ row: SessionSummary, in far: UUID,
                                      _ write: (profile: String, generation: UInt64)) {
-        guard let kept = keptDashboardRuntimes[far] else { return }
-        act(onRuntime: kept.runtime) {
+        guard let runtime = runtime(for: far) else { return }
+        act(onRuntime: runtime) {
             updateChatReadState { state in
                 state.discardServerWrite(row, profile: write.profile, generation: write.generation)
             }

@@ -865,6 +865,10 @@ extension AppState {
         // so only the sync runs, reading it anew.
         if let kept = takeKeptDashboardRuntime(id, profile: activeProfile),
            let reusing = keptClient(kept, of: id, on: activeProfile) {
+            // Its own read state, a flag write still on its way included: a
+            // dashboard signed in quietly showed no lists for showKeptLists
+            // to carry (issue 3767).
+            adoptKeptChatReadState(kept.runtime.chatReadState, dashboardID: id)
             presentOfflineChatIfAvailable(dashboardID: id)
             showLogin = false
             isConnecting = true

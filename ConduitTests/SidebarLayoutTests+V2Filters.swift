@@ -835,6 +835,25 @@ extension SidebarLayoutTests {
         XCTAssertEqual(farLedgerAfter.seenCounts["Default"]?["chat-3"], 2)
         XCTAssertEqual(appState.chatReadState.ledger, screenLedger, "nor does any of it reach the screen's")
 
+        // A refused read stops speaking for its row there too: its pending
+        // value goes, and the row is unread again as Hermes still has it.
+        var fourth = filterRow("chat-4", source: .chat)
+        fourth.messageCount = 3
+        fourth.isUnread = true
+        var fourthRow = fourth
+        fourthRow.combinedDashboardID = far
+        appState.combinedDashboardChats[far] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(farHeld.bridge), profiles: ["default"], sessions: [chat, other, fourthRow], at: Date())
+        XCTAssertTrue(appState.isSessionUnread(fourthRow))
+        appState.markSessionRead(fourthRow)
+        XCTAssertFalse(appState.isSessionUnread(fourthRow))
+        try await farHeld.waitForRequests(5)
+        try await farHeld.answer(["detail": "no"], status: 500)
+        try await untilChatDone({ appState.farReadFlagWriteTail[far] == nil }, "the refused write ends")
+        XCTAssertTrue(appState.act(onRuntime: lists) { appState.isSessionUnread(fourth) },
+                      "the refused value no longer speaks for it")
+        XCTAssertTrue(appState.isSessionUnread(fourthRow), "back to Hermes' flag, still unread")
+
         // A switch back takes up its own read state: the chat the user read
         // stuck, the one marked unread there shows unread.
         appState.loadDashboardLists(dashboardID: far)
@@ -844,6 +863,33 @@ extension SidebarLayoutTests {
         var otherHere = other
         otherHere.combinedDashboardID = nil
         XCTAssertTrue(appState.isSessionUnread(otherHere), "the mark made on its far row is there too")
+    }
+
+    /// Issue 3767's review: a dashboard signed in quietly showed no lists, so
+    /// a switch takes its saved read state up directly, a flag write still on
+    /// its way included; showKeptLists never carries it.
+    @MainActor
+    func testAQuietlySignedInDashboardsPendingReadIsTakenUpOnTheSwitch() throws {
+        let (appState, held) = try chatMuteAppState()
+        defer { held.shutdown() }
+        let far = UUID()
+        var chat = filterRow("chat-1", source: .chat)
+        chat.messageCount = 4
+        // Taken up after a read made through its far row: the ledger's read,
+        // with the write still out, and its last list still saying unread.
+        var state = ChatReadState()
+        state.markSeen(chat, profile: "default")
+        _ = state.recordServerWrite(chat, profile: "default", unread: false)
+        chat.isUnread = true
+
+        // The switch loads its saved ledger, which no longer holds the mark:
+        // the stale flag would show until its Hermes takes the read.
+        appState.loadDashboardLists(dashboardID: far)
+        XCTAssertTrue(appState.chatReadState.serverUnread(chat, profile: "default"))
+        // Its runtime's own state comes with it, the pending write included.
+        appState.adoptKeptChatReadState(state, dashboardID: far)
+        XCTAssertEqual(appState.chatReadState, state)
+        XCTAssertFalse(appState.isSessionUnread(chat))
     }
 
     /// Issue 3768: the read ledger is saved per dashboard. Another combined
