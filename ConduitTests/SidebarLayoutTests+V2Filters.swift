@@ -1229,7 +1229,7 @@ extension SidebarLayoutTests {
         for item in items {
             switch item.kind {
             case .session: break
-            case .nest(_, let key, _, let isExpanded): nests.append((key, isExpanded))
+            case .nest(_, let key, let isExpanded): nests.append((key, isExpanded))
             case .child(let session, let depth, let parentTitle, let isLast):
                 children.append((session.id, depth, parentTitle, isLast))
             }
