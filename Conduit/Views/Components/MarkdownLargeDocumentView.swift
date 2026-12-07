@@ -182,6 +182,10 @@ struct LargeMarkdownPreparedDocument {
     /// every piece participates in coordinated selection, and reference
     /// links keep resolving under the bounded-definition policy.
     let specializedByChunk: [Int: LargeSpecializedRichContent]
+    /// Web-page units per chunk (diagrams and formulas are chunks of
+    /// their own), computed once off the MainActor in `prepare` so the
+    /// expanded view's windowing never revalidates SVG blocks on the UI path.
+    let webPageUnitsByChunk: [Int]
     let sourceIdentity: String
 
     /// Routing predicates shared by preparation and the expanded view so a
@@ -347,6 +351,13 @@ struct LargeMarkdownPreparedDocument {
             )
         }
 
+        let webPageUnitsByChunk = chunks.map { chunk -> Int in
+            if case .block(let block, _) = chunk {
+                return MarkdownRichContentPolicy.webPageUnits(block)
+            }
+            return 0
+        }
+
         return LargeMarkdownPreparedDocument(
             chunks: chunks,
             references: document.references.withLineBreaks(kept: keepsLineBreaks),
@@ -354,6 +365,7 @@ struct LargeMarkdownPreparedDocument {
             segmentDescriptors: all,
             descriptorsByChunk: descriptorsByChunk,
             specializedByChunk: specializedByChunk,
+            webPageUnitsByChunk: webPageUnitsByChunk,
             sourceIdentity: Self.identity(of: source, keepsLineBreaks: keepsLineBreaks)
         )
     }
@@ -363,17 +375,6 @@ struct LargeMarkdownPreparedDocument {
         // The line-break choice is in it, as in the render cache's key, so a
         // view whose choice changed prepares its plan again.
         "\(source.utf8.count)-\(source.hashValue)-\(HermesSessionReference.titleKey(for: source).hashValue)-\(keepsLineBreaks ? 1 : 0)"
-    }
-
-    /// Web-page units per chunk (diagrams and formulas are chunks of
-    /// their own), which bound the expanded view's windows.
-    var webPageUnitsByChunk: [Int] {
-        chunks.map { chunk in
-            if case .block(let block, _) = chunk {
-                return MarkdownRichContentPolicy.webPageUnits(block)
-            }
-            return 0
-        }
     }
 }
 
