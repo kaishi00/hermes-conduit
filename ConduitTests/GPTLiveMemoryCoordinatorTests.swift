@@ -174,20 +174,25 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         XCTAssertEqual(h.permission.attempted.count, 1)
     }
 
-    func testCallScopeCarriesOnlyThePriorQueuedTurn() async {
+    func testCallScopeCarriesOnlyThePriorQueuedTurn() async throws {
         let h = MemoryCoordinatorHarness(minimumInterval: 0)
         defer { h.close() }
         h.coordinator.begin()
         await h.ask("My keys?")
         guard let first = h.backend.requests.last?.turn else { return XCTFail("Missing lookup") }
-        XCTAssertNil(first.previousRevision)
+        XCTAssertNil(first.requestBody["previous_revision"])
         h.backend.answer(0, "In the bowl")
         await h.drain()
         await h.ask("Where was it?")
         guard let second = h.backend.requests.last?.turn else { return XCTFail("Missing follow-up") }
         XCTAssertEqual(second.callID, first.callID)
         XCTAssertNotEqual(second.turnID, first.turnID)
-        XCTAssertEqual(second.previousRevision, first.revision)
+        let bytes = try JSONSerialization.data(withJSONObject: second.requestBody)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(wire["call_id"] as? String, first.callID.uuidString.lowercased())
+        XCTAssertEqual(wire["turn_id"] as? String, second.turnID.uuidString.lowercased())
+        XCTAssertEqual(wire["revision"] as? UInt64, second.revision)
+        XCTAssertEqual(wire["previous_revision"] as? UInt64, first.revision)
         h.permission.transportAccepts = false
         h.backend.answer(1, "In the bowl")
         await h.drain()

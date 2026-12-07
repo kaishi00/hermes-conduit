@@ -253,6 +253,12 @@ plugin or provider's answer must still fit whole. A provider with bounded voice
 recall support, such as the companion Nyx implementation, can choose complete
 source evidence within the smaller budget instead of returning a large block.
 
+With a compatible notifier and Nyx, a follow-up such as “What was that again?”
+can retrieve the complete source from the preceding turn. This requires one
+trusted result that the phone queued in this call. Reconnecting, switching
+profiles or turning off memory clears the phone’s reference. A forgotten
+source stays out of the follow-up.
+
 Both ChatGPT-plan event sets (GA and frameless) use their existing quiet-context
 encoding; an API-key GPT-Live call uses the same transcript path. This adds no
 new billing path and does not rely on a `Recall:` marker or function tools.
