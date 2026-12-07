@@ -191,7 +191,7 @@ extension AppState {
     /// Ends a left chat's turn as far as this phone knows, with no
     /// completion still to come: its words so far become its row, its flag
     /// goes.
-    func settleKeptChatTurn() {
+    private func settleKeptChatTurn() {
         settleKeptChatReplyIntoRows()
         setRunning(false)
     }
