@@ -871,7 +871,7 @@ private struct ArtifactsList: View {
                 open(item)
             } label: {
                 HStack(spacing: 12) {
-                    if isPDFArtifact(item) {
+                    if ArtifactPreviewPolicy.isPDF(item.openPath ?? item.path ?? item.name) {
                         ArtifactPDFThumbnail(item: item, resolver: resolver(for: item),
                                              dashboard: item.dashboardID ?? appState.activeDashboardID,
                                              profile: item.otherProfile ?? appState.activeProfile)
@@ -1806,11 +1806,6 @@ private struct ArtifactAudioRow: View {
     }
 }
 
-/// Whether an artifact's file is a PDF, whatever the path's case.
-private func isPDFArtifact(_ item: ArtifactItem) -> Bool {
-    (item.openPath ?? item.path ?? item.name).lowercased().hasSuffix(".pdf")
-}
-
 /// A PDF's first page in a row's tile, read from the host and kept small;
 /// a file it can't read keeps the document glyph.
 private struct ArtifactPDFThumbnail: View {
@@ -1851,25 +1846,57 @@ private struct ArtifactPDFThumbnail: View {
         // A row can move from its original to its kept copy, or another
         // path: never show the last one's page while the new one loads.
         image = nil
-        guard let path = item.openPath else { return }
-        if let size = item.size, size > ArtifactThumbnail.readLimit { return }
+        guard let path = item.openPath,
+              ArtifactPreviewPolicy.canRead(openPath: path, size: item.size) else { return }
         if let cached = ArtifactThumbnailCache.shared.object(forKey: cacheKey) {
             image = cached
             return
         }
         guard let dataURL = await resolver.dataURL(for: path), !Task.isCancelled else { return }
-        let page = await Task.detached(priority: .utility) { () -> UIImage? in
-            guard let data = DataURLLimits.decodeBase64DataURL(dataURL),
-                  let document = PDFDocument(data: data), let first = document.page(at: 0) else { return nil }
-            let bounds = first.bounds(for: .cropBox)
-            guard bounds.width > 0, bounds.height > 0 else { return nil }
-            let scale = 120 / max(bounds.width, bounds.height)
-            return first.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale),
-                                   for: .cropBox)
-        }.value
-        guard let page, !Task.isCancelled else { return }
-        ArtifactThumbnailCache.store(page, forKey: cacheKey)
-        image = page
+        async let page = ArtifactPreviewRenderer.pdfPage(dataURL: dataURL)
+        guard let rendered = await page, !Task.isCancelled else { return }
+        ArtifactThumbnailCache.store(rendered, forKey: cacheKey)
+        image = rendered
+    }
+}
+
+/// Reads the bytes a preview needs and draws them off the main actor. A
+/// child task (`async let`) follows the tile's cancellation, so scrolling
+/// away stops the work instead of decoding a frame nobody sees.
+private enum ArtifactPreviewRenderer {
+    nonisolated static func pdfPage(dataURL: String) async -> UIImage? {
+        guard !Task.isCancelled, let data = DataURLLimits.decodeBase64DataURL(dataURL),
+              !Task.isCancelled, let document = PDFDocument(data: data),
+              let first = document.page(at: 0) else { return nil }
+        let bounds = first.bounds(for: .cropBox)
+        guard bounds.width > 0, bounds.height > 0, !Task.isCancelled else { return nil }
+        let scale = 120 / max(bounds.width, bounds.height)
+        return first.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale),
+                               for: .cropBox)
+    }
+
+    nonisolated static func videoFrame(dataURL: String, path: String) async -> UIImage? {
+        guard !Task.isCancelled, let data = DataURLLimits.decodeBase64DataURL(dataURL),
+              !Task.isCancelled else { return nil }
+        let ext = (path as NSString).pathExtension
+        let temporary = FileManager.default.temporaryDirectory
+            .appendingPathComponent("artifact-frame-\(UUID().uuidString)", isDirectory: false)
+            .appendingPathExtension(ext.isEmpty ? "mp4" : ext)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        guard !Task.isCancelled, (try? data.write(to: temporary)) != nil else { return nil }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: temporary))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 360, height: 360)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+        // A moment in, so a clip fading in from black still shows
+        // something; the very first frame is the fallback.
+        if let frame = try? await generator.image(at: CMTime(seconds: 0.1, preferredTimescale: 600)),
+           !Task.isCancelled {
+            return UIImage(cgImage: frame.image)
+        }
+        guard !Task.isCancelled, let frame = try? await generator.image(at: .zero) else { return nil }
+        return UIImage(cgImage: frame.image)
     }
 }
 
@@ -1918,10 +1945,6 @@ private struct ArtifactThumbnail: View {
     let dashboard: UUID?
     let profile: String
     @State private var image: UIImage?
-
-    /// The most a preview read takes: `/api/fs/read-data-url` stops at 16 MB,
-    /// and a video larger than that isn't worth downloading for a tile.
-    static let readLimit: Int64 = 16 * 1024 * 1024
 
     private var cacheKey: NSString {
         ArtifactsListKey.thumbnailCacheKey(dashboard: dashboard, profile: profile, path: item.openPath ?? item.path ?? "")
@@ -2023,39 +2046,18 @@ private struct ArtifactThumbnail: View {
     /// The file is written to a temporary copy only because the generator
     /// reads a URL; it goes as soon as the frame is made.
     private func loadVideoThumbnail() async {
-        guard item.path != nil, let path = item.openPath else { return }
-        // A bigger file isn't worth reading for a tile, and the route caps at 16 MB.
-        if let size = item.size, size > Self.readLimit { return }
+        guard item.path != nil, let path = item.openPath,
+              ArtifactPreviewPolicy.canRead(openPath: path, size: item.size) else { return }
         if let cached = ArtifactThumbnailCache.shared.object(forKey: cacheKey) {
             image = cached
             return
         }
         image = nil
         guard let dataURL = await resolver.dataURL(for: path), !Task.isCancelled else { return }
-        let frame = await Task.detached(priority: .utility) { () -> UIImage? in
-            guard let data = DataURLLimits.decodeBase64DataURL(dataURL) else { return nil }
-            let ext = (path as NSString).pathExtension
-            let temporary = FileManager.default.temporaryDirectory
-                .appendingPathComponent("artifact-frame-\(UUID().uuidString)", isDirectory: false)
-                .appendingPathExtension(ext.isEmpty ? "mp4" : ext)
-            defer { try? FileManager.default.removeItem(at: temporary) }
-            guard (try? data.write(to: temporary)) != nil else { return nil }
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: temporary))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 360, height: 360)
-            generator.requestedTimeToleranceBefore = .zero
-            generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
-            // A moment in, so a clip fading in from black still shows
-            // something; the very first frame is the fallback.
-            if let frame = try? await generator.image(at: CMTime(seconds: 0.1, preferredTimescale: 600)) {
-                return UIImage(cgImage: frame.image)
-            }
-            guard let frame = try? await generator.image(at: .zero) else { return nil }
-            return UIImage(cgImage: frame.image)
-        }.value
-        guard let frame, !Task.isCancelled else { return }
-        ArtifactThumbnailCache.store(frame, forKey: cacheKey)
-        image = frame
+        async let frame = ArtifactPreviewRenderer.videoFrame(dataURL: dataURL, path: path)
+        guard let rendered = await frame, !Task.isCancelled else { return }
+        ArtifactThumbnailCache.store(rendered, forKey: cacheKey)
+        image = rendered
     }
 }
 
