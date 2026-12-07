@@ -304,6 +304,9 @@ extension SessionNestingModelTests {
         XCTAssertEqual(kept.runtime.sessions.first(where: { $0.id == "v2" })?.isPinned, false)
         // A stale row carrying isPinned == true still reads unpinned while the write is pending.
         XCTAssertFalse(appState.isSessionPinned(v2))
+        // A list read that stored the host's old pinned flag can't keep the
+        // unpinned chat's rank once the host accepts the unpin.
+        appState.keepFarRowPinned(v2, profile: "mira", in: vps.id, pinned: true)
         try await farHeld.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
         try await farHeld.answer(["ok": true], toPathEnding: "/api/sessions/v2", status: 200)
         await appState.hostPinWriteChain?.value

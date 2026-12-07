@@ -443,14 +443,14 @@ extension AppState {
             do {
                 try await self.sendHostPin(row.id, pinned: pinned, profile: profile, using: bridge)
                 self.farPinWriteChanges[key]?.accepted = pinned
+                // A newer toggle takes a fresh token, so this completion only
+                // settles its own write. A successful unpin always leaves the
+                // order: a stale list read that still says pinned isn't a
+                // re-pin (desktop#1427 review).
                 guard self.farPinWriteChanges[key]?.token == token else { return }
-                // A list read can put a newer pin back in the cache while
-                // this unpin is on its way; only an order still unpinned
-                // leaves, so a re-pin keeps its place.
-                let stillPinned = self.farRowCachedPinned(row, profile: profile, in: far) ?? false
                 self.farPinWriteChanges[key] = nil
                 self.keepFarRowPinned(row, profile: profile, in: far, pinned: pinned)
-                if !pinned, !stillPinned {
+                if !pinned {
                     self.dropFromFarPinnedChatOrder(SessionPinSync.pinIDs(for: row), dashboardID: far, profile: profile)
                 }
                 self.publishCombinedWidgetWorkspaces()
@@ -471,13 +471,6 @@ extension AppState {
                 self.showFarPinFailureNotice(for: error, pinned: pinned, dashboardID: far)
             }
         }
-    }
-
-    /// The cached pin flag of a far row, as a list read left it.
-    private func farRowCachedPinned(_ row: SessionSummary, profile: String, in far: UUID) -> Bool? {
-        combinedDashboardChats[far]?.sessions.first(where: {
-            $0.id == row.id && Self.profilesMatch($0.profile ?? "default", profile)
-        })?.isPinned
     }
 
     func showFarPinFailureNotice(for error: Error, pinned: Bool, dashboardID: UUID) {

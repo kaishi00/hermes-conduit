@@ -275,11 +275,25 @@ extension AppState {
 
     /// Whether `openCombinedChat` can open this row in place, mirroring the
     /// open paths' own guards, so a row's hint says that instead of a switch.
+    /// Drawn while the row shows, so it must not hand the socket on: the
+    /// mutating handoff still runs only when the chat is opened.
     func opensCombinedChatInPlace(_ session: SessionSummary, in dashboardID: UUID) -> Bool {
         if isFarBotChat(session, in: dashboardID) {
             return farBotChatRuntime(in: dashboardID) != nil && farBot(for: session, in: dashboardID) != nil
         }
-        return keptRuntime(dashboardID, on: session.profile ?? "default") != nil
+        return canHandOffKeptRuntime(in: dashboardID, on: session.profile ?? "default")
+    }
+
+    /// Whether `keptRuntime(_:on:)` would hand the kept socket to `profile`
+    /// without changing anything now: the same connection and handoff guards,
+    /// read only (desktop#1427 review).
+    func canHandOffKeptRuntime(in dashboardID: UUID, on profile: String) -> Bool {
+        guard dashboardID != dashboardIDOnScreen, isInCombinedGroup(dashboardID),
+              let kept = keptDashboardRuntimes[dashboardID], kept.client.isConnected else { return false }
+        guard (kept.client.profile ?? "default") != profile else { return true }
+        guard !farCallStartHolds(dashboard: dashboardID),
+              watchCallFarDashboardID != dashboardID else { return false }
+        return kept.client.canHandOffSocket
     }
 
     /// Where another combined dashboard's row opens: its chat, in its own
