@@ -21,6 +21,7 @@ extension SidebarLayoutTests {
                     showsProjects: true,
                     showsPulse: true,
                     showsArtifacts: true,
+                    showsInbox: false,
                     presentation: .sessions
                 )
             )
@@ -91,6 +92,15 @@ extension SidebarLayoutTests {
             XCTAssertFalse(controls.showsArtifacts)
             XCTAssertTrue(controls.showsProjects)
             XCTAssertTrue(controls.showsPulse)
+        }
+    }
+
+    func testSessionsBarInboxFollowsAvailabilityAndPreference() {
+        withSessionsBarDefaults { defaults in
+            XCTAssertFalse(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: true, inboxAvailable: false).showsInbox)
+            XCTAssertTrue(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: true, inboxAvailable: true).showsInbox)
+            defaults.set(false, forKey: V2SessionsBarPreferences.showsInboxKey)
+            XCTAssertFalse(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: true, inboxAvailable: true).showsInbox)
         }
     }
 

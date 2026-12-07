@@ -72,6 +72,9 @@ struct BotsHomeShortcuts: View {
             .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
             .accessibilityLabel(AppLocalization.string("Artifacts"))
             .accessibilityIdentifier("bots.artifacts")
+            if appState.showsInboxScreen {
+                V2InboxButton(named: true)
+            }
             Spacer(minLength: 0)
         }
     }

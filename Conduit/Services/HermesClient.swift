@@ -5618,6 +5618,28 @@ final class HermesClient: ObservableObject {
         return arr.compactMap { try? JSONDecoder().decode(CronRun.self, from: JSONSerialization.data(withJSONObject: $0.anyValue)) }
     }
 
+    // MARK: - Hermes Scheduled-Job Inbox
+
+    /// Profile-scoped scheduled-job Inbox (`gateway/session_inbox.py`: `inbox.list`).
+    /// Older servers without Inbox answer JSON-RPC `-32601` (`isMissingRPCMethod`).
+    func inboxList(limit: Int = HermesInboxListResponse.defaultLimit) async throws -> HermesInboxListResponse {
+        let bounded = max(1, min(HermesInboxListResponse.defaultLimit, limit))
+        let result = try await rpc("inbox.list", params: ["limit": bounded])
+        return HermesInboxListResponse.decode(from: result)
+    }
+
+    /// Marks one Inbox run session read (`read == true`) or unread (`read == false`)
+    /// via Hermes' `inbox.read` RPC, updating the backend `last_read_at` watermark.
+    /// Returns the resulting `unread` flag reported by the server.
+    @discardableResult
+    func inboxMarkRead(sessionID: String, read: Bool = true) async throws -> Bool {
+        let result = try await rpc("inbox.read", params: [
+            "session_id": sessionID,
+            "read": read
+        ])
+        return result.objectValue?["unread"]?.boolValue ?? !read
+    }
+
     // MARK: - Group Chats
 
     /// THE Group Chat capability call (`groups.capabilities`). A gateway old

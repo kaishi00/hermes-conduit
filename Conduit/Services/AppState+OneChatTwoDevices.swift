@@ -346,6 +346,7 @@ extension AppState {
     func noteCatalogChanged() {
         catalogChangeSignal.noteChanged()
         readPendingCatalogChange()
+        scheduleHermesInboxRefresh()
     }
 
     /// Reads the catalog for a pending `sessions.changed` when it may: not

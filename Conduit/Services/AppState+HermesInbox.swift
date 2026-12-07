@@ -1,0 +1,137 @@
+//
+//  AppState+HermesInbox.swift
+//  Conduit
+//
+//  Coalesced `inbox.list` / `inbox.read` orchestration for Hermes' scheduled-job
+//  Inbox (`gateway/session_inbox.py`), scoped to the active dashboard and profile.
+//
+
+import Foundation
+import os
+
+private let hermesInboxLogger = Logger(subsystem: "com.milim.relay", category: "HermesInbox")
+
+extension AppState {
+    /// Current `(dashboard, profile)` scope key for the Hermes Inbox.
+    var hermesInboxScopeKey: String {
+        HermesInboxState.scopeKey(dashboardID: activeDashboardID, profile: activeProfile)
+    }
+
+    /// Drops the previous dashboard's Inbox cache and cancels pending refreshes.
+    func resetHermesInboxForDashboardSwitch(targetDashboardID: UUID?) {
+        shownRuntime.hermesInboxCoalesceTask?.cancel()
+        shownRuntime.hermesInboxCoalesceTask = nil
+        shownRuntime.hermesInboxInFlightTask?.cancel()
+        shownRuntime.hermesInboxInFlightTask = nil
+        shownRuntime.hermesInboxRerunRequested = false
+        let nextScope = HermesInboxState.scopeKey(dashboardID: targetDashboardID, profile: activeProfile)
+        shownRuntime.hermesInbox.enterScope(nextScope, resetAvailability: true)
+    }
+
+    /// Coalesces rapid `sessions.changed` notifications (a finishing cron run moves
+    /// `state.db` several times in a row) into a single `inbox.list` read after 1.5 s.
+    func scheduleHermesInboxRefresh() {
+        guard isSceneActive, isConnected else { return }
+        guard shownRuntime.hermesInboxCoalesceTask == nil else { return }
+        let runtime = shownRuntime
+        runtime.hermesInboxCoalesceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled, let self, self.shownRuntime === runtime else { return }
+            runtime.hermesInboxCoalesceTask = nil
+            await self.refreshHermesInbox()
+        }
+    }
+
+    /// Fetches `inbox.list` for the active dashboard and profile.
+    /// Coalesced: calls while a fetch is already in flight collapse into at most
+    /// one follow-up fetch, mirroring Hermes Desktop's `refreshInbox()`.
+    func refreshHermesInbox() async {
+        let runtime = shownRuntime
+        let scope = hermesInboxScopeKey
+        if runtime.hermesInbox.scope != scope {
+            runtime.hermesInbox.enterScope(scope, resetAvailability: false)
+        }
+        guard isConnected, client != nil else { return }
+
+        if let existing = runtime.hermesInboxInFlightTask {
+            runtime.hermesInboxRerunRequested = true
+            await existing.value
+            return
+        }
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                runtime.hermesInboxInFlightTask = nil
+            }
+            repeat {
+                runtime.hermesInboxRerunRequested = false
+                await self.fetchHermesInboxOnce(runtime: runtime)
+            } while runtime.hermesInboxRerunRequested && !Task.isCancelled && self.shownRuntime === runtime
+        }
+        runtime.hermesInboxInFlightTask = task
+        await task.value
+    }
+
+    private func fetchHermesInboxOnce(runtime: DashboardRuntime) async {
+        let scope = hermesInboxScopeKey
+        if runtime.hermesInbox.scope != scope {
+            runtime.hermesInbox.enterScope(scope, resetAvailability: false)
+        }
+        guard isConnected, let client else { return }
+
+        do {
+            let response = try await client.inboxList(limit: HermesInboxListResponse.defaultLimit)
+            guard !Task.isCancelled, shownRuntime === runtime, hermesInboxScopeKey == scope else { return }
+            runtime.hermesInbox.applyList(response, inScope: scope)
+        } catch {
+            guard !Task.isCancelled, shownRuntime === runtime, hermesInboxScopeKey == scope else { return }
+            if HermesClient.isMissingRPCMethod(error) {
+                runtime.hermesInbox.applyUnsupported(inScope: scope)
+            } else {
+                hermesInboxLogger.warning("inbox.list failed: \(error.localizedDescription, privacy: .public)")
+                runtime.hermesInbox.applyError(
+                    AppLocalization.string("Could not load Inbox."),
+                    inScope: scope
+                )
+            }
+        }
+    }
+
+    /// Marks one Inbox item read (`read == true`) or unread (`read == false`).
+    /// Optimistically updates UI state immediately and rolls back if the RPC fails.
+    @discardableResult
+    func markHermesInboxItemRead(_ sessionID: String, read: Bool = true) async -> Bool {
+        let runtime = shownRuntime
+        let scope = hermesInboxScopeKey
+        guard runtime.hermesInbox.beginOptimisticRead(sessionID: sessionID, read: read, inScope: scope) else {
+            return false
+        }
+        guard let client, isConnected else {
+            runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, inScope: scope)
+            return false
+        }
+        do {
+            let serverUnread = try await client.inboxMarkRead(sessionID: sessionID, read: read)
+            guard shownRuntime === runtime, hermesInboxScopeKey == scope else { return true }
+            runtime.hermesInbox.confirmOptimisticRead(sessionID: sessionID, unread: serverUnread, inScope: scope)
+            return true
+        } catch {
+            hermesInboxLogger.warning("inbox.read failed for \(sessionID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            if shownRuntime === runtime, hermesInboxScopeKey == scope {
+                runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, inScope: scope)
+            }
+            return false
+        }
+    }
+
+    /// Opens an Inbox item's run session and marks it read if it was unread.
+    func openHermesInboxItem(_ item: HermesInboxItem) {
+        requestOpenSession(item.sessionID)
+        if item.unread {
+            Task { @MainActor [weak self] in
+                await self?.markHermesInboxItemRead(item.sessionID, read: true)
+            }
+        }
+    }
+}

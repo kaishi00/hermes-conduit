@@ -1972,6 +1972,19 @@ final class AppState: ObservableObject {
         get { shownRuntime.pulseHomeChatID }
         set { shownRuntime.pulseHomeChatID = newValue }
     }
+    /// Hermes scheduled-job Inbox (`HermesInbox.swift`, `AppState+HermesInbox.swift`).
+    var hermesInbox: HermesInboxState {
+        get { shownRuntime.hermesInbox }
+        set { shownRuntime.hermesInbox = newValue }
+    }
+    var showsInboxScreen: Bool { shownRuntime.hermesInbox.available }
+    var inboxItems: [HermesInboxItem] { shownRuntime.hermesInbox.items }
+    var inboxUnreadCount: Int { shownRuntime.hermesInbox.unreadCount }
+    var inboxLoaded: Bool { shownRuntime.hermesInbox.loaded }
+    var inboxLoadError: String? { shownRuntime.hermesInbox.loadError }
+    var isActiveSessionRunningInboxRun: Bool {
+        shownRuntime.hermesInbox.isRunningSession(activeSessionId)
+    }
     /// Pulse's chat per dashboard as the last feed named it, kept across
     /// launches: until the feed is read again after a launch or a
     /// reconnect, the Pulse button and the hidden chat go by it. Views read

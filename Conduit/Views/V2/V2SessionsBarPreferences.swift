@@ -16,9 +16,11 @@ enum V2SessionsBarPreferences {
     static let showsProjectsKey = "conduit.v2.sessionsBar.projects"
     static let showsPulseKey = "conduit.v2.sessionsBar.pulse"
     static let showsArtifactsKey = "conduit.v2.sessionsBar.artifacts"
+    static let showsInboxKey = "conduit.v2.sessionsBar.inbox"
     static let showsProjectsDefault = true
     static let showsPulseDefault = true
     static let showsArtifactsDefault = true
+    static let showsInboxDefault = true
 }
 
 /// One read-only resolution for the bar and its list, so a hidden control
@@ -30,6 +32,7 @@ struct V2SessionsBarControls: Equatable {
     let showsProjects: Bool
     let showsPulse: Bool
     let showsArtifacts: Bool
+    let showsInbox: Bool
     let presentation: Presentation
 
     /// Current only leaves the bar one chip, so the way between All and a
@@ -92,7 +95,8 @@ struct V2SessionsBarControls: Equatable {
     /// Sessions without writing during a render. All lists every profile's
     /// projects there (desktop issue 1165), so it no longer does.
     static func resolve(defaults: UserDefaults = .standard,
-                        pulseAvailable: Bool) -> V2SessionsBarControls {
+                        pulseAvailable: Bool,
+                        inboxAvailable: Bool = false) -> V2SessionsBarControls {
         let profiles = defaults.string(forKey: V2SessionsBarPreferences.Profiles.key)
             .flatMap(V2SessionsBarPreferences.Profiles.init(rawValue:))
             ?? V2SessionsBarPreferences.Profiles.defaultValue
@@ -102,6 +106,8 @@ struct V2SessionsBarControls: Equatable {
             ?? V2SessionsBarPreferences.showsPulseDefault
         let artifacts = defaults.object(forKey: V2SessionsBarPreferences.showsArtifactsKey) as? Bool
             ?? V2SessionsBarPreferences.showsArtifactsDefault
+        let inbox = defaults.object(forKey: V2SessionsBarPreferences.showsInboxKey) as? Bool
+            ?? V2SessionsBarPreferences.showsInboxDefault
         let showsProjectsPage = projects
             && defaults.string(forKey: V2ChatsView.presentationKey) == "projects"
         return V2SessionsBarControls(
@@ -109,6 +115,7 @@ struct V2SessionsBarControls: Equatable {
             showsProjects: projects,
             showsPulse: pulseAvailable && pulse,
             showsArtifacts: artifacts,
+            showsInbox: inboxAvailable && inbox,
             presentation: showsProjectsPage ? .projects : .sessions
         )
     }
