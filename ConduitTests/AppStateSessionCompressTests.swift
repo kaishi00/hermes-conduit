@@ -2840,7 +2840,7 @@ final class AppStateSessionCompressTests: XCTestCase {
         }
         operations.dispatchCommand = { _, _, name, _ in
             dispatched.append(name)
-            throw RpcError(code: 4018, message: "not a quick/plugin/skill command: \(name)")
+            throw RpcError(code: 4018, message: "not a quick/plugin/bundle/skill command: \(name)")
         }
         let harness = makeHarness(lifecycleOperations: operations)
         installComposerClient(in: harness)

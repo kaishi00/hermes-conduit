@@ -1376,10 +1376,11 @@ extension AppState {
     }
 
     /// `command.dispatch`'s "not a quick/plugin/bundle/skill command" answer:
-    /// no quick, plugin, bundle or skill command ran. A quick command's own
+    /// no quick, plugin, bundle or skill command ran. Hermes main spells it
+    /// exactly that way (`tui_gateway/methods_tools.py`); a quick command's own
     /// failure is also a 4018, so match the message, not the code.
     private static func isUnknownDispatchCommand(_ error: Error) -> Bool {
-        (error as? RpcError)?.message.hasPrefix("not a quick/") == true
+        (error as? RpcError)?.message.hasPrefix("not a quick/plugin") == true
     }
 
     func handleSlashResult(
