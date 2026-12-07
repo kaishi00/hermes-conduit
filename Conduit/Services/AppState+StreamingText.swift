@@ -232,13 +232,22 @@ extension AppState {
         shownChat.streamingPublishTask = nil
         shownChat.hasScheduledStreamingPublish = false
 
-        let finalContent = content ?? shownChat.streamingBuffer
+        let finalProjection: String
+        let finalContent: String
         let hasPartials = messages.contains { $0.role == .partial }
+        // A completion that carries no words finalizes the reply already
+        // settled into partials (a kept-chat send settles the ended turn
+        // before its own starts), not the new turn's streaming words.
+        let settlesSettledReply = hasPartials
+            && (content?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        finalContent = settlesSettledReply ? "" : content ?? shownChat.streamingBuffer
         let shownRowID = alreadyShown
             ? shownChat.interimRowID.flatMap { id in messages.contains { $0.id == id } ? id : nil }
             : nil
         // Text already on screen as an interim row is not drawn again as the tail.
-        let finalProjection = hasPartials || shownRowID != nil ? shownChat.streamingBuffer : finalContent
+        finalProjection = settlesSettledReply
+            ? ""
+            : hasPartials || shownRowID != nil ? shownChat.streamingBuffer : finalContent
         let newlyPublishedCharacters = max(finalProjection.count - streamingText.count, 0)
         let recentPublishBurst: Int
         if let lastStreamingPublishDate = shownChat.lastStreamingPublishDate,
@@ -259,8 +268,9 @@ extension AppState {
             shownRowID: shownRowID
         )
         // The gateway turn is complete immediately; only its final visual tail
-        // remains buffered. This keeps Send/Stop/Steer state truthful.
-        setRunning(false)
+        // remains buffered. This keeps Send/Stop/Steer state truthful. A new
+        // turn already streaming for the chat stays running.
+        if !settlesSettledReply || shownChat.streamingBuffer.isEmpty { setRunning(false) }
         // A chat left mid-reply shows no tail to drain: its reply settles
         // now, in its own state.
         guard actingOnChatOnScreen else {
@@ -318,7 +328,20 @@ extension AppState {
         // Reasoning that raced the drain window must not be discarded when
         // the pending completion finalizes.
         settleReasoningSegmentIntoTranscript()
-        removeAllPartials()
+        // A completion with no words finalizes the reply already settled
+        // into partials rather than erasing it; the words streaming now are
+        // the new turn's, and stay (#4122 review).
+        let settlesSettledReply = finalContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && messages.contains { $0.role == .partial }
+        let newTurnBuffer = settlesSettledReply ? shownChat.streamingBuffer : ""
+        if settlesSettledReply {
+            for index in messages.indices where messages[index].role == .partial {
+                messages[index].role = .assistant
+                messages[index].author = actingProfile
+            }
+        } else {
+            removeAllPartials()
+        }
         // Some gateways repeat the full trace in completion after already
         // emitting reasoning events. Use it only when streaming supplied no
         // reasoning so an existing card is not duplicated.
@@ -377,9 +400,14 @@ extension AppState {
             messageReadAloudController.adoptLiveReply(sessionID: sessionId, messageID: rowID)
         }
         clearStreamingText()
+        if !newTurnBuffer.isEmpty {
+            // The new turn's words streaming now aren't the ended turn's.
+            shownChat.streamingBuffer = newTurnBuffer
+            streamingText = newTurnBuffer
+        }
         shownChat.activeAssistantMessageId = nil
         resetReasoningTurn()
-        setRunning(false)
+        if newTurnBuffer.isEmpty { setRunning(false) }
         // What follows a settled reply on screen: the step summary,
         // suggested replies, the saved presentation and the title. A left
         // chat's copy is saved as its reply ends (saveBackgroundChatCopy).

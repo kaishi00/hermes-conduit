@@ -344,6 +344,9 @@ extension AppState {
         // The read waiting when a new turn went, stood down together with
         // the turn's start if the send's answer failed after Hermes took it.
         var elsewhereReadAtSend: UUID?
+        // The turn evidence when the prompt went: a lifecycle edge after it
+        // says the turn ended, so a lost answer mustn't restart it.
+        var turnRevisionAtSend: Int?
         // A send that may start a turn: where it was sent from goes first
         // (#888), and a turn Hermes starts gets its Live Activity (#605),
         // as the composer's do. A queued one joins the running turn.
@@ -370,6 +373,7 @@ extension AppState {
                 freshTurnReplyWasSettled = chat.state.streamingBuffer.isEmpty
             }
             elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
+            turnRevisionAtSend = chat.state.turnLifecycleEvidence.revision
             let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued)
             // Waiting behind the running turn: its bubble moves to the
             // pane's dock once Hermes' queue lists it, as on screen.
@@ -426,8 +430,9 @@ extension AppState {
                 || (freshTurnReplyWasSettled && !chat.state.streamingBuffer.isEmpty) {
                 // A send that went as a new turn runs, exactly as the
                 // accepted path marks it: the answer was lost, the turn
-                // wasn't.
-                if freshTurnReplyWasSettled {
+                // wasn't. Unless a lifecycle edge said it ended meanwhile:
+                // restarting that would leave a running chat no end clears.
+                if freshTurnReplyWasSettled, chat.state.turnLifecycleEvidence.revision == turnRevisionAtSend {
                     act(on: chat) { setRunning(true) }
                     besideChatLive.moved(chat)
                     standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)

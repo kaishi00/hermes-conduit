@@ -5045,6 +5045,44 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(kept.isRunning, "the accepted new turn runs")
     }
 
+    /// #4122 review: the ended turn's blank completion finalizes the reply a
+    /// kept send settled into rows, rather than erasing it.
+    func testABlankCompletionKeepsTheReplyAKeptSendSettled() async throws {
+        var onRedirect: (() -> Void)?
+        let operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, _, _ in .accepted },
+            redirect: { _, _, _ in
+                onRedirect?()
+                return .rejected
+            }
+        )
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+
+        state.act(on: kept) { state.setRunning(true) }
+        state.handleStreamEvent(.messageDelta(sessionId: "a", text: "Half an answer."))
+        onRedirect = { state.act(on: kept) { state.setRunning(false) } }
+        let sent = await state.sendInKeptChat(kept, text: "Next", busyMode: .interrupt)
+        XCTAssertTrue(sent)
+        XCTAssertFalse(kept.state.messages.contains { $0.role == .partial })
+
+        // The ended turn's own completion arrives late, with no words.
+        state.handleStreamEvent(.messageComplete(sessionId: "a", messageId: nil, content: "", reasoning: nil, alreadyShown: false))
+        XCTAssertTrue(kept.state.messages.contains { $0.content == "Half an answer." && $0.role == .assistant },
+                      "the settled reply stays as a finished row")
+        XCTAssertFalse(kept.state.messages.contains { $0.role == .partial })
+    }
+
     /// Issue 3991: a stop that didn't go speaks for the turn it was asked to
     /// end, so that turn ending elsewhere clears the notice.
     func testAKeptChatsFailedStopNoticeGoesWhenItsTurnEndsElsewhere() async throws {
@@ -5082,12 +5120,16 @@ final class OfflineChatCacheTests: XCTestCase {
     /// accepted one does.
     func testAFailedSendThatWentAsANewTurnMarksTheKeptChatRunning() async throws {
         var onSend: (() -> Void)?
+        var onRedirect: (() -> Void)?
         let operations = ChatResumeLifecycleOperations(
             sendPrompt: { _, _, _ in
                 onSend?()
                 throw HermesError.timeout("prompt.submit")
             },
-            redirect: { _, _, _ in .rejected }
+            redirect: { _, _, _ in
+                onRedirect?()
+                return .rejected
+            }
         )
         let (state, _, _) = makeAppState(lifecycleOperations: operations)
         let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
@@ -5103,6 +5145,8 @@ final class OfflineChatCacheTests: XCTestCase {
         let kept = try XCTUnwrap(state.besideChat)
 
         state.act(on: kept) { state.setRunning(true) }
+        // The running turn ends as the redirect lands, as a rejected one has.
+        onRedirect = { state.act(on: kept) { state.setRunning(false) } }
         onSend = {
             state.handleStreamEvent(.userMessage(sessionId: "a", rowId: 7, text: "Instead this", origin: nil))
         }

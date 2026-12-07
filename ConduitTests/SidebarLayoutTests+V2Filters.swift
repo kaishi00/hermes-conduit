@@ -1229,7 +1229,7 @@ extension SidebarLayoutTests {
         for item in items {
             switch item.kind {
             case .session: break
-            case .nest(_, let key, let isExpanded): nests.append((key, isExpanded))
+            case .nest(_, let key, _, let isExpanded): nests.append((key, isExpanded))
             case .child(let session, let depth, let parentTitle, let isLast):
                 children.append((session.id, depth, parentTitle, isLast))
             }
@@ -1340,8 +1340,37 @@ extension SidebarLayoutTests {
         XCTAssertEqual(Set(keysSeen).count, 1, "one key across the root appearing, going and its runtime id rotating: \(keysSeen)")
     }
 
-    func testRootAndTipJobsOpenUnderDistinctControls() {
+    /// GLM/CodeRabbit (#4122): a root whose jobs were open before its tip row
+    /// appeared keeps them open, because its nest still reads the base key
+    /// while no other nest holds it.
+    func testARootsExpansionCarriesOverWhenATipRowAppears() {
         var tip = filterRow("a-tip", source: .chat)
+        tip.lineageRootId = "root"
+        let job = filterRow("job", source: .chat)
+        var root = filterRow("z-root", source: .chat)
+        root.storedSessionId = "root"
+        let rows = [root, tip, job]
+        let keys = V2ChatRowIdentities(rows, scope: { _ in "" })
+        let nodes = SessionNesting.group(rows) { $0.id == job.id ? "root" : nil }
+        let items = V2ChatsListItem.items(
+            [nodes],
+            expanded: ["root"],
+            rowID: { keys.id($0, scope: "") },
+            disclosureID: { keys.disclosureID($0, scope: "") },
+            baseID: { V2ChatRowIdentities.base($0) }
+        )
+        let rootKey = keys.disclosureID(root, scope: "")
+        XCTAssertNotEqual(rootKey, "root", "the root's nest has its own key now")
+        let nest = items.compactMap { item -> V2ChatsListItem.Kind? in
+            if case .nest = item.kind { return item.kind } else { return nil }
+        }.first { if case .nest(_, let key, _, _) = $0 { return key == rootKey } else { return false } }
+        guard case .nest(_, _, let alias, let isExpanded)? = nest else { return XCTFail("Expected the root's nest") }
+        XCTAssertEqual(alias, "root", "the base key it was opened under")
+        XCTAssertTrue(isExpanded, "its saved expansion still opens it")
+        XCTAssertTrue(items.contains { $0.id == job.id }, "its jobs stay listed")
+    }
+
+    func testRootAndTipJobsOpenUnderDistinctControls() {        var tip = filterRow("a-tip", source: .chat)
         tip.lineageRootId = "root"
         let rootJob = filterRow("root-job", source: .chat)
         let tipJob = filterRow("tip-job", source: .chat)

@@ -138,9 +138,9 @@ speaking unprompted before the user says anything. A tool call is the model's,
 not the user's: it may report the job it started on this call before the user
 speaks, never an earlier call's. A reconnect during a call where the user
 already spoke still delivers mid-call job notices as soon as it is back and
-quiet; one during a call where they haven't (or where the first speech passed
-the gap recorder's threshold but couldn't be transcribed) keeps them waiting
-until they do:
+quiet; one during a call where they haven't keeps them waiting until they do,
+unless the reconnect audio passed the gap recorder's threshold. That counts as
+speaking even when it cannot be transcribed, so the notices follow once quiet:
 
 - A finished job's final message is submitted to the voice conversation's own
   session with a request to summarize it aloud, so follow-up questions have the

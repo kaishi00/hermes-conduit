@@ -568,6 +568,10 @@ final class GeminiLiveToolBridge {
     /// The jobs this call started. Their notices may be spoken before the
     /// user speaks; an earlier call's keep waiting for them (#4096).
     private var jobsStartedByThisCall: Set<UUID> = []
+    /// Advances at each call start: a job start admitted after the call it
+    /// belongs to ended must not join the next call's early notices (#4122
+    /// review).
+    private var callEpoch = 0
     /// The name each open call was made under when it isn't the job's own
     /// (a start_job sent to the attached chat, a send_request): its answer
     /// must carry that name.
@@ -660,6 +664,8 @@ final class GeminiLiveToolBridge {
     /// for the user's OK while asking first is on, unless `confirmed`.
     private func sendToThread(_ call: GeminiLiveProtocol.FunctionCall, request: String, said: [String], marks: WordMarks, confirmed: Bool = false) async -> [Outgoing] {
         guard !isEnding else { return [] }
+        // The call this turn belongs to, read before any suspension.
+        let startedInCall = callEpoch
         let words = VoiceRequestWords.adding(said, to: request)
         if let target = supervisor.threadFollowUpTarget() {
             let outcome = await supervisor.followUp(jobID: target, words: words, kind: call.arguments["kind"])
@@ -684,6 +690,8 @@ final class GeminiLiveToolBridge {
             return [.toolResponse(id: call.id, name: call.name, result: ["status": "not_sent", "message": sent.refusal ?? "Hermes couldn't take the request."], scheduling: .whenIdle)]
         }
         openCalls[jobID] = call.id
+        // The chat turn this call started is its own news too, like a job's.
+        if callEpoch == startedInCall { jobsStartedByThisCall.insert(jobID) }
         if call.name != Tool.askThread.rawValue { callNames[call.id] = call.name }
         // Without held calls it's answered now and the reply follows as
         // a text update, like start_job's outcome.
@@ -714,6 +722,8 @@ final class GeminiLiveToolBridge {
     /// Starts `instructions` as a background job; its outcome answers
     /// `call` (start_job, or send_request for a draft).
     private func startBackgroundJob(_ call: GeminiLiveProtocol.FunctionCall, instructions: String, profile: String, said: [String], marks: WordMarks) async -> [Outgoing] {
+        // The call this start belongs to, read before any suspension.
+        let startedInCall = callEpoch
         // "Quick:" only routed the request; it isn't part of the task.
         let task = VoiceRequestWords.adding(said, to: VoiceThreadRouting.removingQuickMarker(instructions))
         // Routing reads the model's request, not the user's words with it.
@@ -731,7 +741,8 @@ final class GeminiLiveToolBridge {
             && !supervisor.namesOtherProfile(routed)
         let reply = await supervisor.startJob(instructions: task, profile: profile.isEmpty ? nil : profile, joinsCall: joinsCall) { [weak self] jobID in
             createdJobID = jobID
-            self?.jobsStartedByThisCall.insert(jobID)
+            // Only a start from this call joins its early-notice set.
+            if self?.callEpoch == startedInCall { self?.jobsStartedByThisCall.insert(jobID) }
             guard self?.isEnding == false else { return }
             self?.openCalls[jobID] = call.id
         }
@@ -1110,6 +1121,7 @@ final class GeminiLiveToolBridge {
     /// (#4096). A reconnect keeps this call's own jobs.
     func beginCall() {
         jobsStartedByThisCall = []
+        callEpoch &+= 1
     }
 
     /// A new connection replaced the one these calls were opened on: they

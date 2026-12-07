@@ -106,6 +106,10 @@ final class GPTLiveDelegationBridge {
     /// The jobs this call started. Their notices may be spoken before the
     /// user speaks; an earlier call's keep waiting for them (#4096).
     private var jobsStartedByThisCall: Set<UUID> = []
+    /// Advances at each call start: a job start admitted after the call it
+    /// belongs to ended must not join the next call's early notices (#4122
+    /// review).
+    private var callEpoch = 0
     /// The delegation whose work Hermes last didn't take (refused, or the
     /// job it was for had ended): no job calls about it.
     private var lastUntaken: String?
@@ -505,6 +509,8 @@ final class GPTLiveDelegationBridge {
     /// model hears that it went.
     private func send(_ instructions: String, delegationID id: String, call: UInt64, confirmed: Bool) async -> [Outgoing] {
         guard callGeneration == call, !isEnding else { return [] }
+        // The call this request belongs to, read before any suspension.
+        let startedInCall = callEpoch
         if confirmed { lastSentAt = now() }
         // Sent at once: the user's words so far are spoken for. A held one's
         // were when it was released.
@@ -532,6 +538,7 @@ final class GPTLiveDelegationBridge {
                 return [.delegationReply(delegationID: id, text: Self.relay(sent.refusal ?? ""), channel: .speakable)]
             }
             openDelegations[jobID] = id
+            if callEpoch == startedInCall { jobsStartedByThisCall.insert(jobID) }
             lastTaker = (id, jobID)
             return [.delegationReply(
                 delegationID: id,
@@ -561,8 +568,9 @@ final class GPTLiveDelegationBridge {
         let joinsCall = !VoiceThreadRouting.wantsBackgroundJob(routingWords) && !supervisor.namesOtherProfile(task)
         let reply = await supervisor.startJob(instructions: task, profile: nil, joinsCall: joinsCall) { [weak self] jobID in
             createdJobID = jobID
-            self?.jobsStartedByThisCall.insert(jobID)
             guard let self, !self.isEnding, self.callGeneration == call else { return }
+            // Only a start from this call joins its early-notice set.
+            if self.callEpoch == startedInCall { self.jobsStartedByThisCall.insert(jobID) }
             self.openDelegations[jobID] = id
         }
         guard callGeneration == call else {
@@ -820,6 +828,7 @@ final class GPTLiveDelegationBridge {
     /// (#4096). A reconnect keeps this call's own jobs.
     func beginCall() {
         jobsStartedByThisCall = []
+        callEpoch &+= 1
     }
 
     /// The call ended or was replaced: open delegations can no longer be

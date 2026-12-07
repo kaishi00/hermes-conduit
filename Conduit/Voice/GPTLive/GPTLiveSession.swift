@@ -205,7 +205,7 @@ final class GPTLiveSession {
         appendContextReceipt(text, channel: channel, delegationID: delegationID).delivered
     }
 
-    /// `appendContext`, saying how many pieces the peer took: a send cut
+    /// `appendContext`, saying how many pieces the data channel took: a send cut
     /// short mid-loop reports only those before the one it refused.
     func appendContextReceipt(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> (delivered: Bool, pieces: Int) {
         guard state == .ready, let peer else { return (false, 0) }

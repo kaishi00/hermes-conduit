@@ -50,7 +50,7 @@ protocol GPTLiveSessionControlling: AnyObject {
     /// True once any of `text` went out (never resend it); false when none did.
     @discardableResult
     func appendContext(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> Bool
-    /// As `appendContext`, saying how many pieces the peer took: a
+    /// As `appendContext`, saying how many pieces the data channel took: a
     /// multi-piece append cut short mid-loop counts only what went out, so
     /// the call trace's pre-user count is the wire's, not the generator's.
     func appendContextReceipt(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> (delivered: Bool, pieces: Int)
@@ -355,6 +355,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// Words from a drop whose session was replaced before they came back:
     /// they go with the next rejoin's note.
     private var carriedGapWords: String?
+    /// An earlier drop's speech passed the recorder's threshold, so its
+    /// words count as the user speaking even when none could be transcribed.
+    private var carriedGapSpeech = false
     /// Which rejoin `gapTask` is: the last one clears it when it's done.
     private var gapRejoin = 0
     /// Moves on when a call's gaps are dropped (it ended or failed), so an
@@ -813,6 +816,7 @@ final class GPTLiveConversationController: ObservableObject {
         gapTask?.cancel()
         gapTask = nil
         carriedGapWords = nil
+        carriedGapSpeech = false
         gapCall += 1
     }
 
@@ -849,6 +853,7 @@ final class GPTLiveConversationController: ObservableObject {
                 // Dropped again first: the words go with the next rejoin, and
                 // only then in the transcript, so no session gets them twice.
                 self.carriedGapWords = LiveCallGap.joined(self.carriedGapWords, said)
+                self.carriedGapSpeech = self.carriedGapSpeech || (audio != nil)
                 return
             }
             self.sendRejoin(saying: said, heardSpeech: audio != nil)
@@ -859,7 +864,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// from an earlier drop first; the words go in the transcript as the user's.
     /// `heardSpeech`: the gap's audio passed the recorder's speech threshold,
     /// even when on-device transcription returned nothing.
-    private func sendRejoin(saying said: String?, heardSpeech: Bool = false) {
+    private func sendRejoin(saying said: String?, heardSpeech speech: Bool = false) {
+        let heardSpeech = speech || carriedGapSpeech
+        carriedGapSpeech = false
         let words = LiveCallGap.joined(carriedGapWords, said)
         carriedGapWords = nil
         if let words {
@@ -2021,7 +2028,7 @@ final class GPTLiveConversationController: ObservableObject {
     private func appendContext(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?, to target: GPTLiveSessionControlling? = nil) -> Bool {
         guard let target = target ?? session else { return false }
         let onDelegation = delegationID.flatMap { $0.hasPrefix(Self.conduitDelegationPrefix) ? nil : $0 }
-        // The pieces the peer took, not the ones generated: an append cut
+        // The pieces the data channel took, not the ones generated: an append cut
         // short mid-loop sent fewer than it was asked to (#4096).
         let receipt = target.appendContextReceipt(text, channel: channel, delegationID: onDelegation)
         if receipt.delivered, receipt.pieces > 0, !tracedUserSpeech {

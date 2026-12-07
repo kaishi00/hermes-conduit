@@ -5572,6 +5572,7 @@ extension VoiceConversationControllerTests {
         current += 10
         controller.deliverPendingJobUpdates()
         await settle(20)
+        controller.flushPendingContextIfIdle()
 
         XCTAssertFalse(session.speakable.contains { $0.text.contains("All green.") },
                        "An earlier call's notice waits for the user to speak")
@@ -5834,7 +5835,7 @@ extension VoiceConversationControllerTests {
         partial.becomeReady()
         partial.onEvent?(.inputTranscript("Hello"))
         cut.stop()
-        XCTAssertTrue(LiveCallTrace.shared.steps.contains("Appends before user speech: 1 instructions"),
+        XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix(" Appends before user speech: 1 instructions") },
                       "Got \(LiveCallTrace.shared.steps)")
 
         // GA's speakable append is `session.commentary.append`, named apart
@@ -5848,7 +5849,7 @@ extension VoiceConversationControllerTests {
         speaking.onEvent?(.outputTranscript("Hi there"))
         speaking.onEvent?(.inputTranscript("Hello"))
         named.stop()
-        XCTAssertTrue(LiveCallTrace.shared.steps.contains("Appends before user speech: 1 commentary.append"),
+        XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix(" Appends before user speech: 1 commentary.append") },
                       "Got \(LiveCallTrace.shared.steps)")
     }
 }
