@@ -17,19 +17,23 @@ final class HTMLPreviewInteractionTests: XCTestCase {
         let first = UUID()
         let second = UUID()
 
-        interaction.begin(first)
+        interaction.begin(first, owner: "chat-a")
         XCTAssertEqual(interaction.active, first)
-        interaction.begin(second)
+        XCTAssertEqual(interaction.owner, "chat-a")
+        interaction.begin(second, owner: "chat-b")
         XCTAssertEqual(interaction.active, second, "starting another page ends the first")
+        XCTAssertEqual(interaction.owner, "chat-b")
 
         interaction.end(first)
         XCTAssertEqual(interaction.active, second, "the page that is no longer active ends nothing")
         interaction.end(second)
         XCTAssertNil(interaction.active)
+        XCTAssertNil(interaction.owner)
 
-        interaction.begin(first)
+        interaction.begin(first, owner: "chat-a")
         interaction.endAll()
         XCTAssertNil(interaction.active)
+        XCTAssertNil(interaction.owner)
     }
 
     func testWebViewInteractionFollowsThePage() {

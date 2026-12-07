@@ -740,6 +740,7 @@ struct ChatView: View {
         // A preview in this chat offers its controls in place (#3578); the
         // same card outside a transcript keeps its tap-to-full-screen rule.
         .environment(\.inlinePreviewInteractionEnabled, true)
+        .environment(\.inlinePreviewOwner, drawnConversation)
     }
 
     /// One of the transcript's rows.
@@ -855,9 +856,6 @@ struct ChatView: View {
             }
             .onDisappear {
                 scroller.viewDisappeared()
-                // A page touched in place is static when this chat shows
-                // again (a tab switch, another chat, the room).
-                InlinePreviewInteraction.shared.endAll()
                 // Reinstalled on appear; late events go nowhere meanwhile.
                 scroller.onEvent = nil
                 backfillTask?.cancel()
@@ -1088,7 +1086,7 @@ struct ChatView: View {
             }
             // Done for a page touched in place, even when the page's own
             // header has scrolled out of sight (#3578).
-            InlinePreviewDoneBar()
+            InlinePreviewDoneBar(owner: drawnConversation)
         }
     }
 

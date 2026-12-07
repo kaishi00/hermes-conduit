@@ -14,17 +14,24 @@ final class InlinePreviewInteraction: ObservableObject {
     static let shared = InlinePreviewInteraction()
 
     @Published private(set) var active: UUID?
+    /// The chat whose page is active, so another chat's bar never shows it.
+    @Published private(set) var owner: String?
 
-    func begin(_ page: UUID) {
+    func begin(_ page: UUID, owner: String) {
         if active != page { active = page }
+        if self.owner != owner { self.owner = owner }
     }
 
     func end(_ page: UUID) {
-        if active == page { active = nil }
+        guard active == page else { return }
+        active = nil
+        owner = nil
     }
 
     func endAll() {
-        if active != nil { active = nil }
+        guard active != nil else { return }
+        active = nil
+        owner = nil
     }
 }
 
@@ -32,10 +39,13 @@ final class InlinePreviewInteraction: ObservableObject {
 /// the transcript, so Done is reachable even when the page's own header has
 /// scrolled away.
 struct InlinePreviewDoneBar: View {
+    /// The chat this bar belongs to; another chat's page never shows it.
+    let owner: String
+
     @ObservedObject private var interaction = InlinePreviewInteraction.shared
 
     var body: some View {
-        if interaction.active != nil {
+        if interaction.active != nil, interaction.owner == owner {
             Button {
                 interaction.endAll()
             } label: {
@@ -62,6 +72,10 @@ private struct InlinePreviewInteractionEnabledKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct InlinePreviewOwnerKey: EnvironmentKey {
+    static let defaultValue = ""
+}
+
 extension EnvironmentValues {
     /// Whether a transcript offers a preview's controls in place (#3578).
     /// Outside a chat transcript the card keeps its static, tap-to-full-
@@ -69,5 +83,11 @@ extension EnvironmentValues {
     var inlinePreviewInteractionEnabled: Bool {
         get { self[InlinePreviewInteractionEnabledKey.self] }
         set { self[InlinePreviewInteractionEnabledKey.self] = newValue }
+    }
+
+    /// The chat a preview's in-place interaction belongs to.
+    var inlinePreviewOwner: String {
+        get { self[InlinePreviewOwnerKey.self] }
+        set { self[InlinePreviewOwnerKey.self] = newValue }
     }
 }

@@ -41,6 +41,8 @@ struct HTMLPreviewBlock<Fallback: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     /// Whether this transcript offers the page's controls in place (#3578).
     @Environment(\.inlinePreviewInteractionEnabled) private var inlineInteractionEnabled
+    /// The chat this page belongs to, so its Done bar is only this chat's.
+    @Environment(\.inlinePreviewOwner) private var interactionOwner
     /// Scopes where the page's height is kept across launches; nil (a
     /// surface that sets no resolver) keeps it by path alone.
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
@@ -282,7 +284,7 @@ struct HTMLPreviewBlock<Fallback: View>: View {
 
     private func beginInteraction() {
         guard offersInlineInteraction else { return }
-        interaction.begin(interactionID)
+        interaction.begin(interactionID, owner: interactionOwner)
     }
 
     private func endInteraction() {

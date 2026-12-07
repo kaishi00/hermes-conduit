@@ -61,6 +61,8 @@ struct TranscriptCellEnvironment: Equatable {
     var markdownJoinsProseRuns: Bool
     /// Whether a preview in this transcript offers its controls in place.
     var inlinePreviewInteractionEnabled: Bool
+    /// The chat that interaction belongs to.
+    var inlinePreviewOwner: String
     @OptionalIdentityEquatable var gatewayMediaFiles: GatewayMediaDataURLResolver?
     @OptionalIdentityEquatable var roomFilePictures: GatewayMediaDataURLResolver?
     @OptionalIdentityEquatable var roomFileReads: GatewayMediaDataURLResolver?
@@ -119,6 +121,7 @@ struct TranscriptCellEnvironment: Equatable {
         chatQuoteAction = values.chatQuoteAction
         markdownJoinsProseRuns = values.markdownJoinsProseRuns
         inlinePreviewInteractionEnabled = values.inlinePreviewInteractionEnabled
+        inlinePreviewOwner = values.inlinePreviewOwner
         gatewayMediaFiles = values.gatewayMediaFiles
         roomFilePictures = values.roomFilePictures
         roomFileReads = values.roomFileReads
@@ -179,6 +182,7 @@ struct TranscriptCellEnvironment: Equatable {
         same.settingsGlowTint = settingsGlowTint
         same.conduitBackgroundOwner = conduitBackgroundOwner
         same.inlinePreviewInteractionEnabled = inlinePreviewInteractionEnabled
+        same.inlinePreviewOwner = inlinePreviewOwner
         same.foldSheetLower = foldSheetLower
         same.groupMemberTints = groupMemberTints
         same.readsOpenRoomRuntime = readsOpenRoomRuntime
@@ -290,6 +294,7 @@ private struct TranscriptCellConduitEnvironmentMore: ViewModifier {
             .environment(\.chatQuoteAction, values.chatQuoteAction)
             .environment(\.markdownJoinsProseRuns, values.markdownJoinsProseRuns)
             .environment(\.inlinePreviewInteractionEnabled, values.inlinePreviewInteractionEnabled)
+            .environment(\.inlinePreviewOwner, values.inlinePreviewOwner)
             .environment(\.gatewayMediaFiles, values.gatewayMediaFiles)
             .environment(\.roomFilePictures, values.roomFilePictures)
             .environment(\.roomFileReads, values.roomFileReads)
