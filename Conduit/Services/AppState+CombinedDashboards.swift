@@ -253,6 +253,7 @@ extension AppState {
             forgetCombinedDashboardLists(id)
         }
         pruneCombinedBotsHomeOrder()
+        pruneCombinedPinnedChatOrder()
         // Nor its plugin's row on Settings > Conduit plugin, or an update followed there.
         for id in Array(otherDashboardPlugins.keys) where !group.contains(id) {
             stopFollowingOtherDashboardPluginUpdate(id)
@@ -667,6 +668,8 @@ extension AppState {
         // Its artifact file readers too (#2644 review).
         let prefix = "\(id.uuidString)|"
         keptGatewayMediaResolvers = keptGatewayMediaResolvers.filter { !$0.key.hasPrefix(prefix) }
+        if farPinnedChatOrders[id] != nil { farPinnedChatOrders.removeValue(forKey: id) }
+        farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(prefix) }
     }
 
     /// Every kept connection goes: Conduit has been off screen past the

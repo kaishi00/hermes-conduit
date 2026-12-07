@@ -186,6 +186,10 @@ extension AppState {
                 cronAt: cronAt,
                 unreadProfiles: unread
             )
+            let pinnedProfiles = Array(Set(sessions.filter { $0.isPinned == true }.map { $0.profile ?? "default" }))
+            if !pinnedProfiles.isEmpty {
+                await readFarPinnedChatOrders(dashboardID: id, bridge: runtime.bridge, profiles: pinnedProfiles)
+            }
             wroteAny = true
         }
     }
@@ -495,5 +499,29 @@ extension AppState {
         )
         kept.unreadProfiles = last.unreadProfiles.union(unread).filter { profile in listed.contains(profile) }
         return kept
+    }
+
+    /// Shows a far row's pin flag on its list, stamped so a list read
+    /// started before it can't put the old one back (desktop#1427).
+    @discardableResult
+    func keepFarRowPinned(_ row: SessionSummary, profile: String, in far: UUID, pinned: Bool) -> Bool? {
+        guard let chats = combinedDashboardChats[far],
+              let index = chats.sessions.firstIndex(where: {
+                  $0.id == row.id && Self.profilesMatch($0.profile ?? "default", profile)
+              }) else { return nil }
+        var sessions = chats.sessions
+        let before = sessions[index].isPinned == true
+        sessions[index].isPinned = pinned
+        combinedDashboardChats[far] = CombinedDashboardChats(
+            bridge: chats.bridge,
+            profiles: chats.profiles,
+            sessions: sessions,
+            at: chats.at,
+            seededAt: Date(),
+            cronIDs: chats.cronIDs,
+            cronAt: chats.cronAt,
+            unreadProfiles: chats.unreadProfiles
+        )
+        return before
     }
 }

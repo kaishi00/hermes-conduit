@@ -221,4 +221,83 @@ extension SessionNestingModelTests {
         XCTAssertNil(defaults.object(forKey: PinnedChatOrder.storageKey))
         XCTAssertNil(defaults.object(forKey: PinnedChatOrder.mixedStorageKey))
     }
+
+    @MainActor
+    func testCombinedDashboardsPinnedOrderInterleavesAndPersistsAcrossSwitches() throws {
+        let suite = "PinnedChatOrderTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let mac = SavedDashboard(label: "Mac", gatewayURL: "https://mac.example", authMethod: .open, isCombined: true)
+        let vps = SavedDashboard(label: "VPS", gatewayURL: "https://vps.example", authMethod: .open, isCombined: true)
+        let registry = SavedDashboardRegistry(dashboards: [mac, vps], activeDashboardID: mac.id)
+        let appState = AppState(defaults: defaults, preloadedRegistry: registry, loadSavedConnection: false)
+        appState.profiles = ["default"]
+        appState.allProfilesChatsSettings[dashboard: mac.id].isOn = true
+
+        func chat(_ id: String, profile: String = "default", dashboard: UUID? = nil, pinned: Bool? = true) -> SessionSummary {
+            var row = SessionSummary(
+                id: id, alternateIds: [], title: id, model: "Hermes", updatedLabel: "now",
+                profile: profile, source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+            )
+            row.isPinned = pinned
+            row.combinedDashboardID = dashboard
+            return row
+        }
+
+        let m1 = chat("m1", profile: "default", dashboard: nil, pinned: true)
+        let m2 = chat("m2", profile: "default", dashboard: nil, pinned: true)
+        let v1 = chat("v1", profile: "mira", dashboard: vps.id, pinned: true)
+        let v2 = chat("v2", profile: "mira", dashboard: vps.id, pinned: true)
+        let vUnpinned = chat("v3", profile: "mira", dashboard: vps.id, pinned: false)
+
+        // Far combined dashboard rows reflect their own host's pinned flag.
+        XCTAssertTrue(appState.isSessionPinned(v1))
+        XCTAssertFalse(appState.isSessionPinned(vUnpinned))
+
+        // Dragging v2 to the top updates combinedPinnedChatOrder and VPS's own per-profile order.
+        appState.movePinnedChats([m1, m2, v1, v2], fromOffsets: [3], toOffset: 0)
+        XCTAssertEqual(appState.arrangePinned([m1, m2, v1, v2], session: { $0 }).map(\.id), ["v2", "m1", "m2", "v1"])
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v2", "v1"])
+        XCTAssertEqual(appState.pinnedChatOrder.ids(profile: "default"), ["m1", "m2"])
+
+        // Switching active dashboard to VPS keeps the exact same combined Pinned order.
+        let fromVPSRegistry = SavedDashboardRegistry(dashboards: [mac, vps], activeDashboardID: vps.id)
+        let afterSwitch = AppState(defaults: defaults, preloadedRegistry: fromVPSRegistry, loadSavedConnection: false)
+        afterSwitch.profiles = ["default", "mira"]
+        afterSwitch.allProfilesChatsSettings[dashboard: vps.id].isOn = true
+        let switchedRows = [
+            chat("m1", profile: "default", dashboard: mac.id, pinned: true),
+            chat("m2", profile: "default", dashboard: mac.id, pinned: true),
+            chat("v1", profile: "mira", dashboard: nil, pinned: true),
+            chat("v2", profile: "mira", dashboard: nil, pinned: true),
+        ]
+        XCTAssertEqual(afterSwitch.arrangePinned(switchedRows, session: { $0 }).map(\.id), ["v2", "m1", "m2", "v1"])
+
+        // Unpinning a far chat updates its row optimistically and drops it from both its dashboard's order and the combined order.
+        let bridge = DashboardTicketBridge(
+            baseURL: URL(string: "https://vps.example")!,
+            auth: .open,
+            credentialSource: .open,
+            urlSession: .shared
+        )
+        appState.combinedDashboardChats[vps.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(bridge),
+            profiles: ["mira"],
+            sessions: [v1, v2, vUnpinned],
+            at: Date()
+        )
+        appState.toggleSessionPinned(v2)
+        XCTAssertEqual(appState.combinedDashboardChats[vps.id]?.sessions.first(where: { $0.id == "v2" })?.isPinned, false)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v1"])
+        XCTAssertFalse(appState.combinedPinnedChatOrder.contains { $0.hasSuffix("\u{1F}v2") })
+
+        // Dropping the combined group below two clears the local combined Pinned order.
+        var solo = appState.savedDashboardRegistry
+        solo.dashboards[1].isCombined = false
+        appState.savedDashboardRegistry = solo
+        appState.pruneCombinedPinnedChatOrder()
+        XCTAssertTrue(appState.combinedPinnedChatOrder.isEmpty)
+        XCTAssertNil(defaults.object(forKey: PinnedChatOrder.combinedMixedStorageKey))
+    }
 }

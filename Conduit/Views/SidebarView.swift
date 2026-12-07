@@ -513,7 +513,7 @@ struct SessionList: View {
                 .environmentObject(appState)
         }
         .sheet(item: $pinnedOrderTarget) { target in
-            PinnedChatsOrderSheet(profile: target.profile)
+            PinnedChatsOrderSheet(target: target)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $showArchivedSessions) {
@@ -1464,11 +1464,20 @@ struct SessionActionMenuItems: View {
 
     var body: some View {
         // Another combined dashboard's chat on screen (its row from that
-        // dashboard's list): Rename, Star, Done, Read, Mute, Archive and
-        // Delete, which run there or keep that dashboard's own state; Pin
-        // and Move to Project keep this dashboard's list state.
+        // dashboard's list): Rename, Pin/Unpin, Star, Done, Read, Mute,
+        // Archive and Delete, which run there or keep that dashboard's own
+        // state; Move to Project stays on its own dashboard (desktop#1427).
         if session.combinedDashboardID != nil {
             renameButton
+            Button {
+                Haptics.light()
+                appState.toggleSessionPinned(session)
+            } label: {
+                Label(
+                    appState.isSessionPinned(session) ? AppLocalization.string("Unpin") : AppLocalization.string("Pin"),
+                    systemImage: appState.isSessionPinned(session) ? "pin.slash" : "pin"
+                )
+            }
             if V2ShellPreference.isOn {
                 starButton
             }

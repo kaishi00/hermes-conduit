@@ -16,18 +16,61 @@ import UIKit
 import WebKit
 
 extension AppState {
-    /// `rows` with each profile's pinned chats in its order.
+    /// Owning dashboard and profile spelling for a row's Pinned order.
+    func pinnedOrderOwner(_ session: SessionSummary) -> (dashboardID: UUID?, profile: String) {
+        if let far = combinedChatDashboard(session) {
+            return (far, farChatMarksRow(session, in: far).profile)
+        }
+        return (activeDashboardID, rowProfile(session))
+    }
+
+    /// A dashboard's Pinned chat order: the active dashboard's in-memory copy, or another combined dashboard's cached/persisted copy.
+    func pinnedChatOrder(forDashboard dashboardID: UUID?) -> PinnedChatOrder {
+        guard dashboardID != activeDashboardID else { return pinnedChatOrder }
+        guard let dashboardID else { return pinnedChatOrder }
+        return farPinnedChatOrders[dashboardID]
+            ?? PinnedChatOrder(defaults: defaults, scope: Self.dashboardPreferenceBucket(dashboardID))
+    }
+
+    /// `rows` with each profile's pinned chats in its order (and across combined dashboards when other hosts' pins are present, desktop#1427).
     func arrangePinned<Row>(_ rows: [Row], session: (Row) -> SessionSummary) -> [Row] {
-        let order = pinnedChatOrder
-        guard !order.isEmpty else { return rows }
+        let hasOther = rows.contains { combinedChatDashboard(session($0)) != nil }
+        if !hasOther {
+            let order = pinnedChatOrder
+            guard !order.isEmpty else { return rows }
+            return PinnedChatOrder.arrange(
+                rows,
+                profile: { rowProfile(session($0)) },
+                ids: { SessionPinSync.pinIDs(for: session($0)) },
+                order: { order.ids(profile: $0) },
+                // All grouped by profile splits the rows per profile, each in
+                // its own order: the mix is for the mixed section only.
+                mixed: allProfilesGroupsByProfile ? [] : order.mixed
+            )
+        }
+        var slotInfo: [String: (dashboardID: UUID?, profile: String)] = [:]
+        func slot(for row: Row) -> String {
+            let owner = pinnedOrderOwner(session(row))
+            let bucket = Self.dashboardPreferenceBucket(owner.dashboardID)
+            let key = PinnedChatOrder.combinedSlot(dashboard: bucket, profile: owner.profile)
+            if slotInfo[key] == nil { slotInfo[key] = owner }
+            return key
+        }
         return PinnedChatOrder.arrange(
             rows,
-            profile: { rowProfile(session($0)) },
+            profile: slot(for:),
             ids: { SessionPinSync.pinIDs(for: session($0)) },
-            order: { order.ids(profile: $0) },
-            // All grouped by profile splits the rows per profile, each in
-            // its own order: the mix is for the mixed section only.
-            mixed: allProfilesGroupsByProfile ? [] : order.mixed
+            order: { slotKey in
+                guard let info = slotInfo[slotKey] else { return [] }
+                let hostOrder = pinnedChatOrder(forDashboard: info.dashboardID)
+                let exact = hostOrder.ids(profile: info.profile)
+                if !exact.isEmpty { return exact }
+                if let match = hostOrder.idsByProfile.keys.first(where: { Self.profilesMatch($0, info.profile) }) {
+                    return hostOrder.ids(profile: match)
+                }
+                return []
+            },
+            mixed: allProfilesGroupsByProfile ? [] : combinedPinnedChatOrder
         )
     }
 
@@ -40,36 +83,82 @@ extension AppState {
     /// reports it counted among them. A pinned chat that can't move (a
     /// saved row) is among them, so it keeps its place. In All's mixed
     /// Pinned section the chat also stays where it was dropped among the
-    /// other profiles' (issue 1486).
+    /// other profiles' and other combined dashboards' (issue 1486, desktop#1427).
     func movePinnedChats(_ shown: [SessionSummary], fromOffsets source: IndexSet, toOffset destination: Int) {
-        let order = pinnedChatOrder
-        let shownProfiles = Set(shown.map { rowProfile($0) })
-        let mixes = shownProfiles.count > 1
-        if mixes {
-            setPinnedChatMixedOrder(PinnedChatOrder.mixedOrder(
+        let hasOther = shown.contains { combinedChatDashboard($0) != nil }
+        if !hasOther {
+            let order = pinnedChatOrder
+            let shownProfiles = Set(shown.map { rowProfile($0) })
+            let mixes = shownProfiles.count > 1
+            if mixes {
+                setPinnedChatMixedOrder(PinnedChatOrder.mixedOrder(
+                    moving: shown,
+                    fromOffsets: source,
+                    toOffset: destination,
+                    profile: { rowProfile($0) },
+                    pinID: { SessionPinSync.pinID(for: $0) },
+                    ids: { SessionPinSync.pinIDs(for: $0) },
+                    mixed: order.mixed
+                ))
+            }
+            let orders = PinnedChatOrder.orders(
                 moving: shown,
                 fromOffsets: source,
                 toOffset: destination,
                 profile: { rowProfile($0) },
                 pinID: { SessionPinSync.pinID(for: $0) },
                 ids: { SessionPinSync.pinIDs(for: $0) },
-                mixed: order.mixed
+                order: { order.ids(profile: $0) },
+                // In the mix every profile shown keeps the order it was shown
+                // in, so later activity doesn't move a chat dropped among its.
+                alsoSaving: mixes ? shownProfiles : []
+            )
+            for (profile, ids) in orders {
+                setPinnedChatOrder(ids, profile: profile)
+            }
+            return
+        }
+        var slotInfo: [String: (dashboardID: UUID?, profile: String)] = [:]
+        func slot(for session: SessionSummary) -> String {
+            let owner = pinnedOrderOwner(session)
+            let bucket = Self.dashboardPreferenceBucket(owner.dashboardID)
+            let key = PinnedChatOrder.combinedSlot(dashboard: bucket, profile: owner.profile)
+            if slotInfo[key] == nil { slotInfo[key] = owner }
+            return key
+        }
+        let shownSlots = Set(shown.map(slot(for:)))
+        let mixes = !allProfilesGroupsByProfile && shownSlots.count > 1
+        if mixes {
+            setCombinedPinnedChatOrder(PinnedChatOrder.mixedOrder(
+                moving: shown,
+                fromOffsets: source,
+                toOffset: destination,
+                profile: slot(for:),
+                pinID: { SessionPinSync.pinID(for: $0) },
+                ids: { SessionPinSync.pinIDs(for: $0) },
+                mixed: combinedPinnedChatOrder
             ))
         }
         let orders = PinnedChatOrder.orders(
             moving: shown,
             fromOffsets: source,
             toOffset: destination,
-            profile: { rowProfile($0) },
+            profile: slot(for:),
             pinID: { SessionPinSync.pinID(for: $0) },
             ids: { SessionPinSync.pinIDs(for: $0) },
-            order: { order.ids(profile: $0) },
-            // In the mix every profile shown keeps the order it was shown
-            // in, so later activity doesn't move a chat dropped among its.
-            alsoSaving: mixes ? shownProfiles : []
+            order: { slotKey in
+                guard let info = slotInfo[slotKey] else { return [] }
+                return pinnedChatOrder(forDashboard: info.dashboardID).ids(profile: info.profile)
+            },
+            alsoSaving: mixes ? shownSlots : []
         )
-        for (profile, ids) in orders {
-            setPinnedChatOrder(ids, profile: profile)
+        for (slotKey, ids) in orders {
+            guard let info = slotInfo[slotKey] else { continue }
+            if info.dashboardID == activeDashboardID {
+                setPinnedChatOrder(ids, profile: info.profile)
+            } else if let far = info.dashboardID {
+                setFarPinnedChatOrder(ids, dashboardID: far, profile: info.profile)
+            }
         }
     }
 
@@ -77,14 +166,52 @@ extension AppState {
     /// Pinned section's order: its pinned cron runs and chats, as the
     /// Chats list's All shows them.
     func pinnedChatsForOrdering(profile: String) -> [SessionSummary] {
-        let rows = chatListCronSessions + chatListSessions
-        var seen = Set<String>()
-        let pinned = rows.filter { session in
-            !session.isArchived && isSessionPinned(session)
-                && rowProfile(session) == profile
-                && seen.insert(SessionPinSync.pinID(for: session)).inserted
+        pinnedChatsForOrdering(target: PinnedChatsOrderTarget(profile: profile))
+    }
+
+    /// The pinned chats Reorder pinned chats lists for `target` (a single
+    /// profile, a far dashboard's profile, or All's combined Pinned section).
+    func pinnedChatsForOrdering(target: PinnedChatsOrderTarget) -> [SessionSummary] {
+        switch target.scope {
+        case .profile(let profile):
+            let rows = chatListCronSessions + chatListSessions
+            var seen = Set<String>()
+            let pinned = rows.filter { session in
+                !session.isArchived && isSessionPinned(session)
+                    && combinedChatDashboard(session) == nil
+                    && rowProfile(session) == profile
+                    && seen.insert(SessionPinSync.pinID(for: session)).inserted
+            }
+            return arrangePinned(pinned, session: { $0 })
+        case .farProfile(let dashboardID, let profile):
+            let rows = combinedDashboardChats[dashboardID]?.sessions ?? []
+            var seen = Set<String>()
+            let pinned = rows.filter { session in
+                !session.isArchived && isSessionPinned(session)
+                    && Self.profilesMatch(session.profile ?? "default", profile)
+                    && seen.insert(SessionPinSync.pinID(for: session)).inserted
+            }
+            return arrangePinned(pinned, session: { $0 })
+        case .combined:
+            let ownRows = chatListCronSessions + chatListSessions
+            let included = Set(allProfilesIncluded.map { $0.lowercased() })
+            var seenOwn = Set<String>()
+            let ownPinned = ownRows.filter { session in
+                guard !session.isArchived, isSessionPinned(session), combinedChatDashboard(session) == nil else { return false }
+                let owner = rowProfile(session).lowercased()
+                guard included.isEmpty || included.contains(owner) else { return false }
+                return seenOwn.insert(owner + "\u{1F}" + SessionPinSync.pinID(for: session)).inserted
+            }
+            let listedIDs = Set(ownRows.map(\.id))
+            var seenFar = Set<String>()
+            let farPinned = chatListCombinedChats(excluding: listedIDs).filter { session in
+                guard !session.isArchived, isSessionPinned(session), let far = combinedChatDashboard(session) else { return false }
+                let key = far.uuidString + "\u{1F}" + (session.profile ?? "default").lowercased() + "\u{1F}" + SessionPinSync.pinID(for: session)
+                return seenFar.insert(key).inserted
+            }
+            let merged = V2FilterSelection.mergedByRecency(ownPinned, farPinned)
+            return arrangePinned(merged, session: { $0 })
         }
-        return arrangePinned(pinned, session: { $0 })
     }
 
     /// The profile in use's Pinned order, for Sync across devices. Each
@@ -109,9 +236,11 @@ extension AppState {
     // MARK: - Pinning chats, and the saved order of chats, bots and rooms
 
     func isSessionPinned(_ session: SessionSummary) -> Bool {
-        // Another combined dashboard's row lists under Recent: its pins are
-        // that dashboard's, and this list's order can't hold them.
-        guard session.combinedDashboardID == nil else { return false }
+        // Another combined dashboard's row keeps its own host's pinned flag so
+        // combined dashboards show one Pinned section across hosts (desktop#1427).
+        if session.combinedDashboardID != nil {
+            return session.isPinned == true
+        }
         let ids = SessionPinSync.pinIDs(for: session)
         let owner = rowProfile(session)
         if owner != activeProfile {
@@ -140,6 +269,10 @@ extension AppState {
     }
 
     func toggleSessionPinned(_ session: SessionSummary) {
+        if let far = combinedChatDashboard(session) {
+            toggleFarSessionPinned(session, in: far)
+            return
+        }
         let profile = rowProfile(session)
         guard sessionBelongsToProfile(session, profile: profile) else { return }
         let pinned = !isSessionPinned(session)
@@ -238,13 +371,147 @@ extension AppState {
         order.save(to: defaults, scope: dashboardListsScope)
     }
 
+    /// Pins or unpins another combined dashboard's chat on its owning host
+    /// through its kept bridge (desktop#1427): updates its listed row at once
+    /// and reverts with a notice if that host refuses or drops the write.
+    func toggleFarSessionPinned(_ session: SessionSummary, in far: UUID) {
+        let (row, profile) = farChatMarksRow(session, in: far)
+        let pinned = !(session.isPinned == true)
+        keepFarRowPinned(row, profile: profile, in: far, pinned: pinned)
+        if !pinned {
+            dropFromFarPinnedChatOrder(SessionPinSync.pinIDs(for: row), dashboardID: far, profile: profile)
+        }
+        publishCombinedWidgetWorkspaces()
+        guard let bridge = keptDashboardRuntimes[far]?.bridge else { return }
+        enqueueHostPinWrite { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.sendHostPin(row.id, pinned: pinned, profile: profile, using: bridge)
+            } catch {
+                sessionCatalogLog.notice("Far pin write failed: \(LogRedaction.describing(error), privacy: .public)")
+                guard self.combinedDashboardChats[far]?.sessions.first(where: {
+                    $0.id == row.id && Self.profilesMatch($0.profile ?? "default", profile)
+                })?.isPinned == pinned else { return }
+                self.keepFarRowPinned(row, profile: profile, in: far, pinned: !pinned)
+                self.publishCombinedWidgetWorkspaces()
+                self.showPinSyncNotice(for: error, pinned: pinned)
+            }
+        }
+    }
+
+    /// Saves the cross-dashboard combined Pinned order (desktop#1427), on this device only.
+    func setCombinedPinnedChatOrder(_ keys: [String]) {
+        let cleaned = PinnedChatOrder.uniqueKeys(keys)
+        guard cleaned != combinedPinnedChatOrder else { return }
+        combinedPinnedChatOrder = cleaned
+        PinnedChatOrder.saveCombined(cleaned, to: defaults)
+    }
+
+    /// Drops entries whose dashboard left the combined group, or forgets the
+    /// combined Pinned order once the group falls below two dashboards.
+    func pruneCombinedPinnedChatOrder() {
+        let group = savedDashboardRegistry.combinedGroupIDs
+        let kept: [String]
+        if group.count < 2 {
+            kept = []
+        } else {
+            let buckets = Set(group.map { Self.dashboardPreferenceBucket($0) })
+            kept = combinedPinnedChatOrder.filter { key in
+                guard let sep = key.firstIndex(of: "\u{1F}") else { return false }
+                return buckets.contains(String(key[..<sep]))
+            }
+        }
+        guard kept != combinedPinnedChatOrder else { return }
+        combinedPinnedChatOrder = kept
+        PinnedChatOrder.saveCombined(kept, to: defaults)
+    }
+
+    /// Saves another combined dashboard's per-profile Pinned order locally and
+    /// syncs `chats.pinned_order` to that host when Sync across devices is on.
+    func setFarPinnedChatOrder(_ ids: [String], dashboardID: UUID, profile: String, syncToHost: Bool = true) {
+        let scope = Self.dashboardPreferenceBucket(dashboardID)
+        var order = pinnedChatOrder(forDashboard: dashboardID)
+        let before = order.ids(profile: profile)
+        order.set(ids, profile: profile)
+        let changed = order.ids(profile: profile) != before
+        if farPinnedChatOrders[dashboardID] != order {
+            farPinnedChatOrders[dashboardID] = order
+            order.save(to: defaults, scope: scope)
+        }
+        if syncToHost, changed {
+            sendFarPinnedChatOrder(order.ids(profile: profile), dashboardID: dashboardID, profile: profile)
+        }
+    }
+
+    /// Removes an unpinned chat from a far dashboard's per-profile order and
+    /// the combined order, syncing the profile order back to that host.
+    func dropFromFarPinnedChatOrder(_ ids: Set<String>, dashboardID: UUID, profile: String) {
+        let scope = Self.dashboardPreferenceBucket(dashboardID)
+        var order = pinnedChatOrder(forDashboard: dashboardID)
+        let before = order.ids(profile: profile)
+        order.drop(ids, profile: profile)
+        if farPinnedChatOrders[dashboardID] != order {
+            farPinnedChatOrders[dashboardID] = order
+            order.save(to: defaults, scope: scope)
+            if order.ids(profile: profile) != before {
+                sendFarPinnedChatOrder(order.ids(profile: profile), dashboardID: dashboardID, profile: profile)
+            }
+        }
+        let combinedDrop = Set(ids.map { PinnedChatOrder.combinedKey(dashboard: scope, profile: profile, id: $0) })
+        if combinedPinnedChatOrder.contains(where: { combinedDrop.contains($0) }) {
+            setCombinedPinnedChatOrder(combinedPinnedChatOrder.filter { !combinedDrop.contains($0) })
+        }
+    }
+
+    /// Pushes `chats.pinned_order` for one profile to another combined dashboard's plugin.
+    func sendFarPinnedChatOrder(_ ids: [String], dashboardID: UUID, profile: String) {
+        guard syncedPreferences.isEnabled,
+              let bridge = keptDashboardRuntimes[dashboardID]?.bridge else { return }
+        let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
+        let body: [String: Any] = [
+            "installation_id": agentSettings.installationID,
+            "device": SyncedPreferencesController.deviceName,
+            "changes": ["chats.pinned_order": ids.isEmpty ? NSNull() : ids],
+        ]
+        Task { @MainActor in
+            _ = try? await bridge.requestJSON(path: path, method: "PUT", body: body)
+        }
+    }
+
+    /// Reads each pinned profile's synced `chats.pinned_order` from another
+    /// combined dashboard once per kept connection.
+    func readFarPinnedChatOrders(dashboardID: UUID, bridge: DashboardTicketBridge, profiles: [String]) async {
+        guard syncedPreferences.isEnabled, !profiles.isEmpty,
+              keptDashboardRuntimes[dashboardID]?.bridge === bridge,
+              keptDashboardRuntimes[dashboardID]?.runtime.notifierPlugin.reports(SyncedPreferencesEngine.capability) == true else { return }
+        let bridgeID = ObjectIdentifier(bridge)
+        for profile in profiles {
+            let readKey = "\(dashboardID.uuidString)|\(profile.lowercased())"
+            guard farPinnedOrderReadBridges[readKey] != bridgeID else { continue }
+            farPinnedOrderReadBridges[readKey] = bridgeID
+            let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
+            guard let response = try? await readKeptDashboardJSON(bridge, path: path),
+                  keptDashboardRuntimes[dashboardID]?.bridge === bridge,
+                  isInCombinedGroup(dashboardID),
+                  let values = SyncedPreferencesEngine.hostValues(response),
+                  let raw = values["chats.pinned_order"] as? [String] else { continue }
+            let ids = raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            setFarPinnedChatOrder(ids, dashboardID: dashboardID, profile: profile, syncToHost: false)
+        }
+    }
+
     /// An unpinned chat leaves the order, so pinning it again puts it on top.
     func dropFromPinnedChatOrder(_ ids: Set<String>, profile: String) {
         var order = pinnedChatOrder
         order.drop(ids, profile: profile)
-        guard order != pinnedChatOrder else { return }
-        pinnedChatOrder = order
-        order.save(to: defaults, scope: dashboardListsScope)
+        if order != pinnedChatOrder {
+            pinnedChatOrder = order
+            order.save(to: defaults, scope: dashboardListsScope)
+        }
+        let combinedDrop = Set(ids.map { PinnedChatOrder.combinedKey(dashboard: dashboardListsScope, profile: profile, id: $0) })
+        if combinedPinnedChatOrder.contains(where: { combinedDrop.contains($0) }) {
+            setCombinedPinnedChatOrder(combinedPinnedChatOrder.filter { !combinedDrop.contains($0) })
+        }
     }
 }
 
@@ -267,6 +534,7 @@ extension AppState {
         // The others' are read anew: the one that was on screen changed its
         // own meanwhile.
         farSessionStarsByDashboard = [:]
+        if let dashboardID { farPinnedChatOrders[dashboardID] = nil }
         sessionStars = SessionStars(defaults: defaults, scope: scope)
         pinnedChatOrder = PinnedChatOrder(defaults: defaults, scope: scope)
         botOrder = BotOrder(defaults: defaults, key: BotOrder.storageKey(scope: scope))
@@ -308,7 +576,16 @@ extension AppState {
             hidden = hidden.filter { !$0.key.hasPrefix(prefix) }
             if hidden.count != before { defaults.set(hidden, forKey: key) }
         }
-        if let dashboardID { farSessionStarsByDashboard[dashboardID] = nil }
+        if let dashboardID {
+            farSessionStarsByDashboard[dashboardID] = nil
+            farPinnedChatOrders[dashboardID] = nil
+            let prefix = "\(dashboardID.uuidString)|"
+            farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(prefix) }
+            let bucketPrefix = scope + "\u{1F}"
+            if combinedPinnedChatOrder.contains(where: { $0.hasPrefix(bucketPrefix) }) {
+                setCombinedPinnedChatOrder(combinedPinnedChatOrder.filter { !$0.hasPrefix(bucketPrefix) })
+            }
+        }
         guard scope == dashboardListsScope else { return }
         loadDashboardLists(dashboardID: dashboardID)
     }

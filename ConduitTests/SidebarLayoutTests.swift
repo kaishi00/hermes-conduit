@@ -798,6 +798,8 @@ final class SidebarLayoutTests: XCTestCase {
             { $0.profiles = ["default", "work"] },
             { $0.order = PinnedChatOrder(idsByProfile: ["default": ["a"]]) },
             { $0.groupsByProfile = true },
+            { $0.combinedOrder = ["dash\u{1F}default\u{1F}a"] },
+            { $0.farOrders = [UUID(): PinnedChatOrder(idsByProfile: ["default": ["a"]])] },
         ]
         for (index, change) in changes.enumerated() {
             var key = base

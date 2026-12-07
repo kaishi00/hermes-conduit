@@ -814,6 +814,12 @@ final class AppState: ObservableObject {
     var farReadFlagChanges: [String: FarReadFlagChange] = [:]
     /// The Pinned section's order, per profile (issue 1354).
     @Published var pinnedChatOrder = PinnedChatOrder()
+    /// All's combined Pinned section order across combined dashboards (desktop#1427), kept on this device.
+    @Published var combinedPinnedChatOrder: [String] = []
+    /// Each other combined dashboard's per-profile Pinned chat orders (desktop#1427), loaded from UserDefaults and synced prefs.
+    @Published var farPinnedChatOrders: [UUID: PinnedChatOrder] = [:]
+    /// Which `(dashboardID, profile)` synced pinned orders were already read on each kept bridge.
+    var farPinnedOrderReadBridges: [String: ObjectIdentifier] = [:]
     /// The bots' order on Bots Home and every bot list (AppState+BotOrder).
     @Published var botOrder = BotOrder()
     /// Bots Home's categories' order, by name (BotCategories), per
@@ -3793,6 +3799,7 @@ final class AppState: ObservableObject {
             ?? { duration in try await Task.sleep(for: duration) }
         self.defaults = defaults
         self._combinedBotsHomeOrder = Published(wrappedValue: CombinedBotsHomeOrder.load(defaults))
+        self._combinedPinnedChatOrder = Published(wrappedValue: PinnedChatOrder.loadCombined(from: defaults))
         // The picture you show in rooms over Links (RoomLooks.swift).
         self._roomPersonPicture = Published(wrappedValue: RoomLooksUpload.storedPersonPicture(defaults))
         let noticeChannel = NotifierPluginNoticeChannel.load(from: defaults)
