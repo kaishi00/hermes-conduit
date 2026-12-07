@@ -327,7 +327,7 @@ struct BotsHomeWorkSection: View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .center) {
-                    Text(AppLocalization.string("Work"))
+                    Text(AppLocalization.string("Work (workstreams)", table: .bots))
                         .scaledFont(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .accessibilityAddTraits(.isHeader)

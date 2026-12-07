@@ -2854,6 +2854,42 @@ final class AppStateSessionCompressTests: XCTestCase {
         )
     }
 
+    /// Issue 4142: a quick command named like a command Hermes refuses for
+    /// Conduit (`/update`) is still the user's; slash.exec's refusal sends it
+    /// on to command.dispatch, which runs quick commands first. Without the
+    /// catalog's "User commands" entry the refusal stays the answer.
+    func testQuickCommandNamedLikeARefusedCommandFallsBackToDispatch() async throws {
+        var dispatched: [String] = []
+        var operations = ChatResumeLifecycleOperations()
+        operations.executeSlash = { _, _, _ in
+            throw RpcError(code: 4001, message: "unsupported_command", reason: "unsupported_command", detail: "Run `hermes update` in a terminal.")
+        }
+        operations.dispatchCommand = { _, _, name, _ in
+            dispatched.append(name)
+            return .object(["type": .string("exec"), "output": .string("deployed")])
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+
+        _ = await harness.appState.submitComposer(text: "/update")
+        XCTAssertEqual(dispatched, [], "No quick command of that name: the refusal is the answer")
+
+        harness.appState.lastSlashCatalogPayload = .object([
+            "categories": .array([
+                .object([
+                    "name": .string("User commands"),
+                    "pairs": .array([.array([.string("/update"), .string("exec: ./deploy.sh")])])
+                ])
+            ])
+        ])
+        _ = await harness.appState.submitComposer(text: "/update")
+        XCTAssertEqual(dispatched, ["update"], "The user's own /update goes on to command.dispatch")
+        XCTAssertEqual(harness.appState.messages.last?.content, "deployed")
+    }
+
     // MARK: - Goal, loop and heartbeat dock; /agents; the Folder's Work Here
 
     private func controlHarness(_ configure: (inout ChatResumeLifecycleOperations) -> Void) -> (appState: AppState, defaults: UserDefaults, suite: String) {

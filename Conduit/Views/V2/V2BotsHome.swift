@@ -2115,7 +2115,7 @@ struct BotOverviewSheet: View {
                 .accessibilityIdentifier("botOverview.chat")
                 if sections.count > 1 {
                     Picker(AppLocalization.string("Overview"), selection: Binding(get: { shown }, set: { section = $0 })) {
-                        if showsWork { Text(AppLocalization.string("Work")).tag(Section.work) }
+                        if showsWork { Text(AppLocalization.string("Work (workstreams)", table: .bots)).tag(Section.work) }
                         if showsHolds { Text(AppLocalization.string("Holds", table: .bots)).tag(Section.holds) }
                         Text(AppLocalization.string("Artifacts")).tag(Section.artifacts)
                     }

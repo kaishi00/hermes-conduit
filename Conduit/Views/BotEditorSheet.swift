@@ -727,7 +727,7 @@ struct BotEditorSheet: View {
                 NavigationLink {
                     BotWorkSettingsView(profile: bot.name, botName: bot.displayLabel)
                 } label: {
-                    SettingsLinkRow(title: AppLocalization.string("Work"))
+                    SettingsLinkRow(title: AppLocalization.string("Work (workstreams)", table: .bots))
                 }
                 .buttonStyle(.plain)
                 Text(AppLocalization.string("How \(bot.displayLabel) hands tasks to workstreams and keeps track of them in its Bot Chat.", table: .bots))

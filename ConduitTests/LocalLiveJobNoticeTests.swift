@@ -50,7 +50,8 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         notificationCenter: NotificationCenter = NotificationCenter(),
         availability: (@MainActor () async throws -> GeminiLiveAvailability)? = nil
     ) -> (controller: GeminiLiveConversationController, session: LocalLiveSession,
-          input: FakeGeminiLiveInput, sockets: () -> [FakeGeminiLiveSocket]) {
+          input: FakeGeminiLiveInput, tools: GeminiLiveToolBridge,
+          sockets: () -> [FakeGeminiLiveSocket]) {
         let availability = availability ?? { .available(model: LocalLiveJobNoticeTests.model) }
         var sockets: [FakeGeminiLiveSocket] = []
         let session = LocalLiveSession(
@@ -69,17 +70,18 @@ final class LocalLiveJobNoticeTests: XCTestCase {
             session.agentSetup = { .init(instructions: "Be brief.", functions: []) }
         }
         let input = FakeGeminiLiveInput()
+        let tools = GeminiLiveToolBridge(supervisor: supervisor, webSearch: nil, holdsJobCalls: false)
         let controller = GeminiLiveConversationController(
             makeSession: { session },
             availability: availability,
-            tools: GeminiLiveToolBridge(supervisor: supervisor, webSearch: nil, holdsJobCalls: false),
+            tools: tools,
             input: input,
             output: FakeGeminiLiveOutput(),
             now: Date.init,
             headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
             notificationCenter: notificationCenter
         )
-        return (controller, session, input, { sockets })
+        return (controller, session, input, tools, { sockets })
     }
 
     /// The frame types the call has sent so far.
@@ -114,8 +116,18 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         }
     }
 
-    private func finishAJob(_ supervisor: VoiceBackgroundJobSupervisor) async {
-        _ = await supervisor.startJob(instructions: "check the mail")
+    /// Starts a job the way the call does, through its own `start_job`, so the
+    /// bridge knows the job is this call's. A job started directly on the
+    /// supervisor is an earlier call's, and the #4091 gate withholds it.
+    private func startAJob(through tools: GeminiLiveToolBridge) async {
+        _ = await tools.handle(
+            .init(id: UUID().uuidString, name: "start_job", arguments: ["instructions": "check the mail"])
+        )
+    }
+
+    /// Finishes the job a `startAJob` started. Split from the start so a test
+    /// can start it before a reconnect or an ending, and complete it after.
+    private func finishAJob(_ supervisor: VoiceBackgroundJobSupervisor) {
         supervisor.observe(.messageComplete(sessionId: "st-1", messageId: nil, content: "3 unread.", reasoning: nil))
     }
 
@@ -188,7 +200,8 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         await settle(until: { call.sockets().isEmpty == false })
         let socket = try XCTUnwrap(call.sockets().first)
         try await makeReady(call.session, socket)
-        await finishAJob(supervisor)
+        await startAJob(through: call.tools)
+        finishAJob(supervisor)
 
         handlePendingNotice(call.controller, supervisor: supervisor, configuredAgent: true)
         await settle(until: { turns(socket, containing: "3 unread.").count == 1 })
@@ -202,10 +215,11 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         call.controller.stop()
     }
 
-    /// The gap this fix closes: the notice lands while the call has no
-    /// session at all (microphone prompt, the handshake). It must wait for
-    /// the connection the setting promises, then be said once — not be
-    /// dropped as if the call were Classic.
+    /// Issue 4091: a notice that lands while the call has no session at all
+    /// (microphone prompt, the handshake) is an earlier call's, since no
+    /// model can start one yet. It waits for the user's first words on the
+    /// ready connection, then is said once - not dropped as if the call were
+    /// Classic.
     func testANoticeArrivingBeforeTheAgentCallHasAConnectionIsKeptForTheReadyOne() async throws {
         let gate = GatedAvailability()
         let supervisor = makeSupervisor()
@@ -219,7 +233,8 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         XCTAssertFalse(call.controller.sessionIsReady)
         XCTAssertFalse(call.controller.sessionRunsAgentTurns, "no session to ask")
 
-        await finishAJob(supervisor)
+        await startAJob(through: call.tools)
+        finishAJob(supervisor)
         handlePendingNotice(call.controller, supervisor: supervisor, configuredAgent: true)
         XCTAssertFalse(supervisor.jobs.first?.outcomeDelivered == true, "kept, not spent")
         XCTAssertTrue(call.sockets().isEmpty)
@@ -230,9 +245,18 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         let socket = try XCTUnwrap(call.sockets().first)
         try await makeReady(call.session, socket)
 
-        // Ready: the controller redelivers what it kept.
+        // Ready, but the user hasn't spoken: an earlier call's notice waits.
+        await settle(until: { false }, limit: .milliseconds(150))
+        XCTAssertTrue(turns(socket, containing: "3 unread.").isEmpty)
+        XCTAssertFalse(supervisor.jobs.first?.outcomeDelivered == true)
+
+        // The user speaks: the kept notice goes out, once.
+        socket.deliver(["type": "conversation.item.input_audio_transcription.completed", "transcript": "hello"])
+        await settle(until: { false }, limit: .milliseconds(150))
+        handlePendingNotice(call.controller, supervisor: supervisor, configuredAgent: true)
         await settle(until: { turns(socket, containing: "3 unread.").count == 1 })
         XCTAssertEqual(turns(socket, containing: "3 unread.").count, 1, "said once, on the call it was kept for")
+        XCTAssertTrue(supervisor.jobs.first?.outcomeDelivered == true)
         call.controller.stop()
     }
 
@@ -242,7 +266,8 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         await call.controller.start()
         await settle(until: { call.sockets().isEmpty == false })
         let socket = try XCTUnwrap(call.sockets().first)
-        await finishAJob(supervisor)
+        await startAJob(through: call.tools)
+        finishAJob(supervisor)
 
         // Still connecting: nothing can be sent, so nothing is spent.
         XCTAssertFalse(call.session.isReady)
@@ -267,6 +292,9 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         await settle(until: { call.sockets().isEmpty == false })
         let socket = try XCTUnwrap(call.sockets().first)
         try await makeReady(call.session, socket)
+        // The job is this call's before the connection drops: membership
+        // must survive the replacement.
+        await startAJob(through: call.tools)
 
         // The socket drops mid-call.
         socket.close()
@@ -274,7 +302,7 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         await settle(until: { call.sockets().count > 1 })
         XCTAssertFalse(call.session.isReady, "the new socket is still handshaking")
 
-        await finishAJob(supervisor)
+        finishAJob(supervisor)
         handlePendingNotice(call.controller, supervisor: supervisor, configuredAgent: true)
         XCTAssertTrue(turns(socket, containing: "3 unread.").isEmpty, "never the dropped socket")
         XCTAssertFalse(supervisor.jobs.first?.outcomeDelivered == true, "kept while reconnecting")
@@ -296,7 +324,8 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         await settle(until: { call.sockets().isEmpty == false })
         let socket = try XCTUnwrap(call.sockets().first)
         try await makeReady(call.session, socket)
-        await finishAJob(supervisor)
+        await startAJob(through: call.tools)
+        finishAJob(supervisor)
 
         // The next send on this socket fails, as a socket that went away does.
         socket.upgradeRefusal = GeminiLiveServerClose(code: 1006, reason: "gone", isHTTPStatus: false)
@@ -328,7 +357,8 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         call.input.onInterrupted?()
         XCTAssertTrue(call.controller.isAudioPausedForTesting)
 
-        await finishAJob(supervisor)
+        await startAJob(through: call.tools)
+        finishAJob(supervisor)
         handlePendingNotice(call.controller, supervisor: supervisor, configuredAgent: true)
         XCTAssertTrue(turns(socket, containing: "3 unread.").isEmpty, "nothing is said over the alarm")
         XCTAssertFalse(supervisor.jobs.first?.outcomeDelivered == true, "still pending, not spent")
@@ -352,11 +382,13 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         let socket = try XCTUnwrap(call.sockets().first)
         try await makeReady(call.session, socket)
 
+        // The job is this call's and running before the goodbye begins.
+        await startAJob(through: call.tools)
         call.controller.requestEnd()
         XCTAssertTrue(call.controller.isEnding)
-
-        await finishAJob(supervisor)
+        finishAJob(supervisor)
         handlePendingNotice(call.controller, supervisor: supervisor, configuredAgent: true)
+        XCTAssertNotNil(supervisor.jobs.first, "a real job, not a refused start")
         XCTAssertTrue(turns(socket, containing: "3 unread.").isEmpty)
         XCTAssertFalse(supervisor.jobs.first?.outcomeDelivered == true)
         XCTAssertEqual(call.controller.pendingTextTurnCountForTesting, 0, "not even queued for a call that is closing")
@@ -370,7 +402,8 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         await settle(until: { call.sockets().isEmpty == false })
         let socket = try XCTUnwrap(call.sockets().first)
         try await makeReady(call.session, socket)
-        await finishAJob(supervisor)
+        await startAJob(through: call.tools)
+        finishAJob(supervisor)
 
         handlePendingNotice(call.controller, supervisor: supervisor, configuredAgent: false)
         await settle(until: { false }, limit: .milliseconds(150))
@@ -402,7 +435,8 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         await settle(until: { call.controller.isActive })
         XCTAssertFalse(call.controller.sessionIsReady, "no session yet")
 
-        await finishAJob(supervisor)
+        await startAJob(through: call.tools)
+        finishAJob(supervisor)
         handlePendingNotice(call.controller, supervisor: supervisor, configuredAgent: false)
         XCTAssertTrue(supervisor.jobs.first?.outcomeDelivered == true, "consumed")
         XCTAssertNil(supervisor.takePendingNotice())

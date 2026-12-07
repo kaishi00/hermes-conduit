@@ -302,6 +302,33 @@ extension ChatReadStateTests {
         XCTAssertTrue(sync.pendingWrites.isEmpty)
     }
 
+    /// A listing can confirm the latest write and retire its pending value
+    /// before the answer arrives. A 404/410 for that write still decides
+    /// the row, so its ledger key can go (issue 4133's review).
+    func testPinsTheLatestWritesAnswerCountsAfterAListingRetiredIt() {
+        var sync = pinSync(adopted: true)
+        let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        _ = sync.reconcile(pins: ["a"], listed: [pinRow("a", pinned: true)], profile: "default", now: Self.pinT0)
+        XCTAssertTrue(sync.pendingWrites.isEmpty, "the listing confirmed the write")
+
+        XCTAssertTrue(sync.discardWrite(pinID: "a", profile: "default", generation: generation),
+                      "a later refusal for that write still counts")
+        XCTAssertTrue(sync.forgetWrite(pinID: "a", profile: "default"))
+    }
+
+    /// Forgetting a deleted chat's write retires it: a late refusal that
+    /// arrives for its in-flight write can't put the pin and its phone-only
+    /// mark back (issue 4133's review).
+    func testPinsAForgottenWriteCannotComeBackOnALateRefusal() {
+        var sync = pinSync()
+        let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        XCTAssertTrue(sync.forgetWrite(pinID: "a", profile: "default"))
+
+        XCTAssertFalse(sync.keepOnPhone(pinID: "a", profile: "default", generation: generation),
+                       "the superseded write no longer decides")
+        XCTAssertFalse(sync.isPhoneOnly(pinID: "a", profile: "default"))
+    }
+
     func testPinsFollowTheLineageRoot() {
         var sync = pinSync(adopted: true)
         let tip = pinRow("tip", pinned: true, lineageRoot: "root")
@@ -354,6 +381,129 @@ extension ChatReadStateTests {
         XCTAssertEqual(sessions.first { $0.id == "a" }?.isPinned, true)
         XCTAssertEqual(sessions.first { $0.id == "b" }?.isPinned, false)
         XCTAssertNil(sessions.first { $0.id == "c" }?.isPinned)
+    }
+
+    /// A chat Hermes says is gone, or that was deleted here, leaves no write
+    /// ledger key behind: a reused session id starts trusted (issue 4133).
+    func testPinsForgetWriteDropsOnlyThatHostsEntry() {
+        var sync = pinSync()
+        sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        let key = "\(Self.pinHost)\u{1F}default\u{1F}a"
+        XCTAssertEqual(sync.writeLedger, [key])
+
+        sync.setHost("https://other.example")
+        XCTAssertFalse(sync.forgetWrite(pinID: "a", profile: "default"), "Another host's entry isn't this host's")
+        XCTAssertEqual(sync.writeLedger, [key])
+
+        sync.setHost(Self.pinHost)
+        XCTAssertTrue(sync.forgetWrite(pinID: "a", profile: "default"))
+        XCTAssertTrue(sync.writeLedger.isEmpty)
+        XCTAssertFalse(sync.forgetWrite(pinID: "a", profile: "default"), "Already gone")
+    }
+
+    /// The 404/410 handler drops the pending write and its ledger key, and
+    /// the removal is persisted for the next launch.
+    @MainActor
+    func testAPinWriteForAGoneChatPrunesTheLedger() {
+        let suite = "SessionPinSync.gone.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let bridge = DashboardTicketBridge(baseURL: Self.pinHost)
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(bridge)
+        appState.sessionPinSync.setHost(Self.pinHost)
+        let generation = appState.recordHostPinWrite(pinID: "a", profile: "default", pinned: true)
+        XCTAssertEqual(appState.sessionPinSync.writeLedger, ["\(Self.pinHost)\u{1F}default\u{1F}a"])
+
+        XCTAssertTrue(appState.dropGoneChatPin(pinID: "a", profile: "default", generation: generation))
+        XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
+        XCTAssertTrue(appState.sessionPinSync.pendingWrites.isEmpty)
+
+        let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertTrue(relaunched.sessionPinSync.writeLedger.isEmpty, "The pruned ledger is what is saved")
+    }
+
+    /// Deleting another profile's chat forgets that profile's ledger key too
+    /// (issue 4133's review).
+    @MainActor
+    func testDeletingAnotherProfilesChatForgetsItsLedgerKey() async throws {
+        let suite = "SessionPinSync.otherProfile.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: Self.pinHost))
+        appState.sessionPinSync.setHost(Self.pinHost)
+        appState.recordHostPinWrite(pinID: "a", profile: "work", pinned: true)
+        XCTAssertEqual(appState.sessionPinSync.writeLedger, ["\(Self.pinHost)\u{1F}work\u{1F}a"])
+
+        appState.forgetDeletedChatPin(pinRow("a", pinned: true), profile: "work")
+        XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
+
+        let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertTrue(relaunched.sessionPinSync.writeLedger.isEmpty)
+
+        // The All-profiles delete path really calls it, not just the helper.
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let deleting = AppState(defaults: defaults, loadSavedConnection: false)
+        deleting.installDashboardTicketBridgeForTesting(held.bridge)
+        deleting.profiles = ["default", "work"]
+        deleting.sessionPinSync.setHost(Self.pinHost)
+        deleting.recordHostPinWrite(pinID: "a", profile: "work", pinned: true)
+        XCTAssertEqual(deleting.sessionPinSync.writeLedger, ["\(Self.pinHost)\u{1F}work\u{1F}a"])
+        var row = pinRow("a", pinned: true)
+        row.profile = "work"
+        let delete = Task { await deleting.deleteOtherProfileSession(row) }
+        try await held.answer()             // the mutation snapshot read
+        try await held.waitForRequests(2)   // the delete
+        try await held.answer()
+        let deleted = await delete.value
+        XCTAssertTrue(deleted)
+        XCTAssertTrue(deleting.sessionPinSync.writeLedger.isEmpty)
+    }
+
+    /// Deleting a chat drops its ledger key too; archiving keeps it, since
+    /// the chat is still on the host (issue 4133).
+    @MainActor
+    func testDeletingAChatPrunesTheLedger() {
+        let suite = "SessionPinSync.delete.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: Self.pinHost))
+        appState.sessionPinSync.setHost(Self.pinHost)
+        appState.recordHostPinWrite(pinID: "a", profile: "default", pinned: true)
+        let key = "\(Self.pinHost)\u{1F}default\u{1F}a"
+        XCTAssertEqual(appState.sessionPinSync.writeLedger, [key])
+
+        appState.removePinnedState(for: pinRow("a", pinned: true))
+        XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
+
+        let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertTrue(relaunched.sessionPinSync.writeLedger.isEmpty)
+    }
+
+    /// A delete before the launch's first pin listing has no
+    /// `sessionPinSync.host` yet; the deleting bridge's host still prunes
+    /// the persisted key (issue 4133's review).
+    @MainActor
+    func testDeletingAChatBeforeTheFirstListingStillPrunesThePersistedKey() {
+        let suite = "SessionPinSync.earlyDelete.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "\(Self.pinHost)\u{1F}default\u{1F}a"
+        defaults.set([key], forKey: "conduit.hostPinWriteLedger.v1")
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: Self.pinHost))
+        XCTAssertNil(appState.sessionPinSync.host, "no listing has set the sync host yet")
+
+        appState.removePinnedState(for: pinRow("a", pinned: false))
+        XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
+        XCTAssertNil(defaults.stringArray(forKey: "conduit.hostPinWriteLedger.v1"))
     }
 }
 

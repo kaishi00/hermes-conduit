@@ -576,6 +576,45 @@ final class MarkdownTableLayoutTests: XCTestCase {
         return (host, window)
     }
 
+    // MARK: - Delimiter row (issue 4123)
+
+    /// A delimiter row with alignment colons, or fewer than three dashes in
+    /// a cell, is still a table's rule (GFM: `:?-+:?` per cell), and its
+    /// colons set the column alignments.
+    func testDelimiterRowWithAlignmentColonsParsesAsATable() {
+        XCTAssertEqual(
+            MarkdownParser.parse("| a | b |\n|:--|--:|\n| 1 | 2 |"),
+            [.table(headers: ["a", "b"], alignments: [.leading, .trailing], rows: [["1", "2"]])]
+        )
+        XCTAssertEqual(
+            MarkdownParser.parse("| a | b |\n| :---: | :---: |\n| 1 | 2 |"),
+            [.table(headers: ["a", "b"], alignments: [.center, .center], rows: [["1", "2"]])]
+        )
+    }
+
+    /// The table from the report: unequal dash counts and all three colon
+    /// forms in one delimiter row.
+    func testReportedDelimiterRowParsesAsAFiveColumnTable() {
+        let source = "| 区间 | A | B | C | 码 |\n|--:|:-:|:-:|:-:|:--|\n| 0–60° | 1 | 0 | 1 | 101 |\n| 60–120° | 1 | 0 | 0 | 100 |"
+        XCTAssertEqual(
+            MarkdownParser.parse(source),
+            [.table(
+                headers: ["区间", "A", "B", "C", "码"],
+                alignments: [.trailing, .center, .center, .center, .leading],
+                rows: [["0–60°", "1", "0", "1", "101"], ["60–120°", "1", "0", "0", "100"]]
+            )]
+        )
+    }
+
+    /// Text that merely has a pipe and a colon on the next line is not a
+    /// table: every cell of the rule must be dashes with optional colons.
+    func testRowWithoutDashesIsNotADelimiterRow() {
+        XCTAssertFalse(TranscriptDirectives.isTableHeader(["a | b", ":: | ::"], at: 0))
+        XCTAssertFalse(TranscriptDirectives.isTableHeader(["a | b", "x- | -y"], at: 0))
+        XCTAssertFalse(TranscriptDirectives.isTableHeader(["a | b", "---"], at: 0))
+        XCTAssertTrue(TranscriptDirectives.isTableHeader(["a | b", "-|:-:"], at: 0))
+    }
+
     private func allTextViews(in view: UIView) -> [UITextView] {
         allTextViewsDeep(in: view).compactMap { $0 as? UITextView }
     }

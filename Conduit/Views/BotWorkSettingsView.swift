@@ -34,7 +34,7 @@ struct BotWorkSettingsView: View {
                     // One change at a time: a tap while one saves isn't lost unseen.
                     .disabled(isSaving)
             } else if loadFailed {
-                ConduitSettingsSection(title: AppLocalization.string("Work"), symbol: "exclamationmark.triangle", tint: .orange) {
+                ConduitSettingsSection(title: AppLocalization.string("Work (workstreams)", table: .bots), symbol: "exclamationmark.triangle", tint: .orange) {
                     Text(AppLocalization.string("Couldn’t load the work settings.", table: .bots))
                         .foregroundStyle(.secondary)
                     Button(AppLocalization.string("Try Again")) {
@@ -48,7 +48,7 @@ struct BotWorkSettingsView: View {
                     .padding(.top, 40)
             }
         }
-        .navigationTitle(AppLocalization.string("Work"))
+        .navigationTitle(AppLocalization.string("Work (workstreams)", table: .bots))
         // Again when the connection comes back: a page opened while the
         // app reconnects (just back in the foreground) read nothing.
         .task(id: appState.isConnected) {
@@ -76,7 +76,7 @@ struct BotWorkSettingsView: View {
                 .foregroundStyle(.red)
                 .padding(.horizontal, 16)
         }
-        ConduitSettingsSection(title: AppLocalization.string("Work"), symbol: "arrow.triangle.branch", tint: .conduitAccent) {
+        ConduitSettingsSection(title: AppLocalization.string("Work (workstreams)", table: .bots), symbol: "arrow.triangle.branch", tint: .conduitAccent) {
             if settings.unavailable != nil {
                 Text(AppLocalization.string("Workstreams can’t run on this Hermes.", table: .bots))
                 if let reason = settings.unavailable {

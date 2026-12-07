@@ -260,10 +260,12 @@ enum TranscriptDirectives {
     }
 
     /// Whether `lines[index]` heads a Markdown table (the next line is its
-    /// rule); MarkdownParser reads tables by the same test.
+    /// rule); MarkdownParser reads tables by the same test. A rule's cell is
+    /// one or more dashes with an optional colon at either end (`:--`,
+    /// `--:`, `:-:`), as GitHub Flavored Markdown reads it.
     static func isTableHeader(_ lines: [String], at index: Int) -> Bool {
         guard index + 1 < lines.count, lines[index].contains("|") else { return false }
-        return lines[index + 1].trimmingCharacters(in: .whitespaces).range(of: #"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$"#, options: .regularExpression) != nil
+        return lines[index + 1].trimmingCharacters(in: .whitespaces).range(of: #"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$"#, options: .regularExpression) != nil
     }
 
     private static func isAttributesOnly(_ body: String) -> Bool {
