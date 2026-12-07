@@ -2014,30 +2014,37 @@ extension AppState {
         // Another chat or server opened meanwhile: that isn't this call's.
         guard profile == activeProfile, dashboard == activeDashboardID, openChat == activeSessionId,
               canResumeVoiceCall else { return false }
-        // Without the saved turns the call still continues the row.
-        pendingVoiceResume = (sessionID, context ?? VoiceResumeContext(summary: nil, recent: []))
         // A call started from a chat goes back to that chat. When that chat
         // is long and the host recaps a resumed call, its new requests run in
         // a side chat instead, the chat staying the call's home (issue 3916).
         let home = voiceCallChatLinks.latest(forCall: sessionID, profile: profile)?.thread
-        let thread: VoiceThreadTarget?
+        var sideChat = false
+        var sideChatLines: String?
         if let home, await resumedCallWantsSideChat(home, profile: profile) {
-            voiceBackgroundJobSupervisor.pendingSideChat = home
+            sideChat = true
             // The side chat is new, so its first request carries the home's
             // latest turns, as a new call's does.
-            pendingResumeSideChatContext = await homeSideChatContext(home, profile: profile)
+            sideChatLines = await homeSideChatContext(home, profile: profile)
+        }
+        // The reads above are long enough for the screen, the host or the
+        // home to move. A home that went, or a host that can no longer recap
+        // the resumed turns, joins its chat as before.
+        guard profile == activeProfile, dashboard == activeDashboardID, openChat == activeSessionId,
+              canResumeVoiceCall else { return false }
+        if sideChat, let home {
+            sideChat = !voiceBackgroundJobSupervisor.isDeletedChat(home) && resumeSideChatIsSupported
+        }
+        // Stage the resume only now, so no other start can take it while the
+        // home is read.
+        // Without the saved turns the call still continues the row.
+        pendingVoiceResume = (sessionID, context ?? VoiceResumeContext(summary: nil, recent: []))
+        var thread = home
+        if sideChat, let home {
+            voiceBackgroundJobSupervisor.pendingSideChat = home
+            pendingResumeSideChatContext = sideChatLines
             thread = nil
-        } else {
-            thread = home
         }
         defer { voiceBackgroundJobSupervisor.pendingSideChat = nil }
-        // The wait for the home's usage is long enough for the screen to move.
-        guard profile == activeProfile, dashboard == activeDashboardID, openChat == activeSessionId,
-              canResumeVoiceCall else {
-            pendingVoiceResume = nil
-            pendingResumeSideChatContext = nil
-            return false
-        }
         // The same precedence as every other route (configuredLiveVoiceEngine).
         let started: Bool
         switch configuredLiveVoiceEngine(profile: profile) {
@@ -2054,9 +2061,26 @@ extension AppState {
     }
 
     /// A home chat's latest turns as a side chat's context block, planned
-    /// within the same budget as a new call's (issue 3916). Nil when it can't
-    /// be read: the call still resumes, its side chat just starts without it.
+    /// within the same budget as a new call's (issue 3916), and waited for no
+    /// longer than the usage read. Nil when it can't be read in time: the call
+    /// still resumes, its side chat just starts without it.
     private func homeSideChatContext(_ home: VoiceThreadTarget, profile: String) async -> String? {
+        await withTaskGroup(of: String?.self) { group in
+            group.addTask { @MainActor [weak self] in
+                guard let self else { return nil }
+                return await self.homeSideChatLines(home, profile: profile)
+            }
+            group.addTask {
+                try? await Task.sleep(for: CallSideChat.usageWait)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func homeSideChatLines(_ home: VoiceThreadTarget, profile: String) async -> String? {
         guard let read = await voiceRowMessages(sessionID: home.storedSessionID ?? home.runtimeSessionID,
                                                 profile: home.profile ?? profile) else { return nil }
         switch VoiceResumePlan.plan(turns: VoiceResumePlan.turns(fromMessageRows: read.rows), stored: nil) {

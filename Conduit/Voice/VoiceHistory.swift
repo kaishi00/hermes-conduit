@@ -673,6 +673,10 @@ final class VoiceTranscriptRecorder {
             voiceHistoryLogger.notice("Voice row is gone; saving the call as a new session")
             sessionID = nil
             rowProfile = nil
+            // The replacement row isn't the resumed one: its first save
+            // creates it without a home, so no later save may recap it there.
+            recapChatID = nil
+            sideChatID = nil
             written = 0
             callID = UUID().uuidString
             await performFlush()

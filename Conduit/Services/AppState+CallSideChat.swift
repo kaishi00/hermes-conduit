@@ -97,9 +97,14 @@ extension AppState {
     /// isn't on screen (a resume starts in the call's own row), so its context
     /// ring isn't there to read: its usage says whether it compressed, and a
     /// home with no stored id can't be named in the save.
+    /// Whether the host can recap a resumed call's new turns to its home.
+    var resumeSideChatIsSupported: Bool {
+        guard case .reported(_, let capabilities) = notifierPlugin.state else { return false }
+        return capabilities.contains(CallSideChat.resumeCapability)
+    }
+
     func resumedCallWantsSideChat(_ thread: VoiceThreadTarget, profile: String) async -> Bool {
-        guard case .reported(_, let capabilities) = notifierPlugin.state,
-              capabilities.contains(CallSideChat.resumeCapability),
+        guard resumeSideChatIsSupported,
               thread.storedSessionID?.isEmpty == false,
               // A Bot Chat's home is on its bot's profile, where this save
               // (the call's row) can't file its recap.
