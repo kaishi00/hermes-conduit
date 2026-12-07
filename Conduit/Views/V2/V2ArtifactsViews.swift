@@ -1876,6 +1876,15 @@ private struct ArtifactPDFThumbnail: View {
     }
 }
 
+/// What a video's frame read produced: a frame, a file that can't render
+/// (remembered so its row keeps the glyph), or a temporary failure worth
+/// retrying, such as the temporary copy not writing (issue 4135's review).
+private enum ArtifactPreviewOutcome {
+    case rendered(UIImage)
+    case unrenderable
+    case retryable
+}
+
 /// Reads the bytes a preview needs and draws them off the main actor. A
 /// child task (`async let`) follows the tile's cancellation, so scrolling
 /// away stops the work instead of decoding a frame nobody sees.
@@ -1891,15 +1900,24 @@ private enum ArtifactPreviewRenderer {
                                for: .cropBox)
     }
 
-    nonisolated static func videoFrame(dataURL: String, path: String) async -> UIImage? {
-        guard !Task.isCancelled, let data = DataURLLimits.decodeBase64DataURL(dataURL),
-              !Task.isCancelled else { return nil }
+    nonisolated static func videoFrame(dataURL: String, path: String) async -> ArtifactPreviewOutcome {
+        guard !Task.isCancelled else { return .retryable }
+        guard let data = DataURLLimits.decodeBase64DataURL(dataURL), !Task.isCancelled else {
+            return .unrenderable
+        }
         let ext = (path as NSString).pathExtension
         let temporary = FileManager.default.temporaryDirectory
             .appendingPathComponent("artifact-frame-\(UUID().uuidString)", isDirectory: false)
             .appendingPathExtension(ext.isEmpty ? "mp4" : ext)
         defer { try? FileManager.default.removeItem(at: temporary) }
-        guard !Task.isCancelled, (try? data.write(to: temporary)) != nil else { return nil }
+        // A temporary copy that can't be written says nothing about whether
+        // the video renders: retry when the row shows again.
+        guard !Task.isCancelled else { return .retryable }
+        do {
+            try data.write(to: temporary)
+        } catch {
+            return .retryable
+        }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: temporary))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 360, height: 360)
@@ -1909,10 +1927,11 @@ private enum ArtifactPreviewRenderer {
         // something; the very first frame is the fallback.
         if let frame = try? await generator.image(at: CMTime(seconds: 0.1, preferredTimescale: 600)),
            !Task.isCancelled {
-            return UIImage(cgImage: frame.image)
+            return .rendered(UIImage(cgImage: frame.image))
         }
-        guard !Task.isCancelled, let frame = try? await generator.image(at: .zero) else { return nil }
-        return UIImage(cgImage: frame.image)
+        guard !Task.isCancelled else { return .retryable }
+        guard let frame = try? await generator.image(at: .zero) else { return .unrenderable }
+        return .rendered(UIImage(cgImage: frame.image))
     }
 }
 
@@ -2080,14 +2099,17 @@ private struct ArtifactThumbnail: View {
         guard !ArtifactThumbnailCache.isUnrenderable(forKey: unrenderableKey) else { return }
         guard let dataURL = await resolver.dataURL(for: path), !Task.isCancelled else { return }
         async let frame = ArtifactPreviewRenderer.videoFrame(dataURL: dataURL, path: path)
-        let rendered = await frame
+        let outcome = await frame
         guard !Task.isCancelled else { return }
-        guard let rendered else {
+        switch outcome {
+        case .rendered(let rendered):
+            ArtifactThumbnailCache.store(rendered, forKey: cacheKey)
+            image = rendered
+        case .unrenderable:
             ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
-            return
+        case .retryable:
+            break
         }
-        ArtifactThumbnailCache.store(rendered, forKey: cacheKey)
-        image = rendered
     }
 }
 
