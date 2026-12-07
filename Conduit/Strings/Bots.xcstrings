@@ -56224,7 +56224,7 @@
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kantor"
+            "value" : "Kerja"
           }
         },
         "it" : {
@@ -56236,13 +56236,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ワークストリーム"
+            "value" : "作業"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "작업 스트림"
+            "value" : "작업"
           }
         },
         "pl" : {
@@ -56278,7 +56278,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "公司"
+            "value" : "工作"
           }
         }
       }
