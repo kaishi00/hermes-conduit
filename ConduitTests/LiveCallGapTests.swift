@@ -156,8 +156,6 @@ final class LiveCallGapTests: XCTestCase {
         controller.playDropCue = {}
         let transcriber = FakeLiveCallGapTranscriber()
         controller.gapTranscriber = transcriber
-        let gapInput = FakeGeminiLiveInput()
-        controller.makeGapInput = { gapInput }
 
         _ = await supervisor.startJob(instructions: "check the server")
         supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All green.", reasoning: nil))
@@ -170,15 +168,17 @@ final class LiveCallGapTests: XCTestCase {
         // The connection drops; the user speaks; nothing can be transcribed.
         session.isReady = false
         session.onStateChange?(.reconnecting)
-        gapInput.onChunk?(chunk(level: 8_000))
+        input.onChunk?(chunk(level: 8_000))
         session.becomeReady()
         await settle(until: { transcriber.heard.count == 1 })
         output.isPlaying = false
         current += max(GeminiLiveConversationController.userQuietInterval, GeminiLiveConversationController.modelQuietInterval) + 0.5
         controller.flushPendingTextIfIdle()
 
-        XCTAssertTrue(session.textTurns.contains(LiveCallGap.lostNote))
-        XCTAssertTrue(session.textTurns.contains { $0.contains("All green.") })
+        XCTAssertTrue(session.textTurns.contains(LiveCallGap.lostNote),
+                      "The reconnect's speech reaches the model as lost: \(session.textTurns)")
+        XCTAssertTrue(session.textTurns.contains { $0.contains("All green.") },
+                      "The earlier call's notice follows once the user has spoken: \(session.textTurns)")
         XCTAssertTrue(supervisor.jobs[0].outcomeDelivered)
         controller.stop()
     }
