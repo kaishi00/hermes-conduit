@@ -578,12 +578,18 @@ extension AppState {
         }
     }
 
+    /// The profiles of `dashboardID`, among those it lists, whose saved order
+    /// its host hasn't acknowledged yet, so a refresh includes them even after
+    /// their last pinned chat was unpinned (desktop#1427 review).
+    func farPinnedOrderUploadProfiles(dashboardID: UUID, among profiles: [String]) -> [String] {
+        profiles.filter { farPinnedOrderUploads[farOrderSyncKey(dashboardID: dashboardID, profile: $0)] != nil }
+    }
+
     /// Sends one profile's saved order and clears its pending marker only when
     /// the host accepted it and no newer order was queued meanwhile. Returns
     /// whether the host accepted it.
     @discardableResult
-    func uploadFarPinnedChatOrder(_ ids: [String], dashboardID: UUID, profile: String) async -> Bool {
-        guard syncedPreferences.isEnabled,
+    func uploadFarPinnedChatOrder(_ ids: [String], dashboardID: UUID, profile: String) async -> Bool {        guard syncedPreferences.isEnabled,
               let bridge = keptDashboardRuntimes[dashboardID]?.bridge else { return false }
         let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
@@ -613,10 +619,12 @@ extension AppState {
         let bridgeID = ObjectIdentifier(bridge)
         for profile in profiles {
             let readKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
-            guard farPinnedOrderReadBridges[readKey] != bridgeID,
-                  !farPinnedOrderReadInFlight.contains(readKey) else { continue }
-            farPinnedOrderReadInFlight.insert(readKey)
+            guard !farPinnedOrderReadInFlight.contains(readKey) else { continue }
+            // A pending upload goes before the read marker is consulted: a
+            // profile already read on this bridge still owes its host a newer
+            // order, and skipping it would leave that order unsent.
             if let pending = farPinnedOrderUploads[readKey] {
+                farPinnedOrderReadInFlight.insert(readKey)
                 let uploaded = await uploadFarPinnedChatOrder(pending, dashboardID: dashboardID, profile: profile)
                 farPinnedOrderReadInFlight.remove(readKey)
                 if uploaded, farPinnedOrderUploads[readKey] == nil {
@@ -624,6 +632,8 @@ extension AppState {
                 }
                 continue
             }
+            guard farPinnedOrderReadBridges[readKey] != bridgeID else { continue }
+            farPinnedOrderReadInFlight.insert(readKey)
             let revisionBefore = farPinnedOrderRevisions[readKey] ?? 0
             let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
             let response = try? await readKeptDashboardJSON(bridge, path: path)

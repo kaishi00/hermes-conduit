@@ -495,5 +495,27 @@ extension SessionNestingModelTests {
         // An acknowledged reorder counts as read for this kept bridge.
         await appState.readFarPinnedChatOrders(dashboardID: vps.id, bridge: farHeld.bridge, profiles: ["mira"])
         XCTAssertEqual(reads, 0)
+
+        // A later failed upload still retries even though this bridge already
+        // read the profile, and a refresh includes that profile with no pinned
+        // chat left to name it.
+        appState.setFarPinnedChatOrder(["v1"], dashboardID: vps.id, profile: "mira")
+        try await farHeld.answer(["detail": "server error"], toPathEnding: SyncedPreferencesEngine.path, status: 500)
+        XCTAssertEqual(
+            appState.farPinnedOrderUploadProfiles(dashboardID: vps.id, among: ["default", "mira"]),
+            ["mira"]
+        )
+        let retry = Task {
+            await appState.readFarPinnedChatOrders(dashboardID: vps.id, bridge: farHeld.bridge, profiles: ["mira"])
+        }
+        try await farHeld.waitForRequests(4)
+        XCTAssertEqual(reads, 0)
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        await retry.value
+        for _ in 0..<1_000 where !appState.farPinnedOrderUploads.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(appState.farPinnedOrderUploads.isEmpty)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v1"])
     }
 }

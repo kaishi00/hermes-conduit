@@ -186,7 +186,12 @@ extension AppState {
                 cronAt: cronAt,
                 unreadProfiles: unread
             )
-            let pinnedProfiles = Array(Set(sessions.filter { $0.isPinned == true }.map { $0.profile ?? "default" }))
+            // A profile whose saved order is still owed its host goes along
+            // even with no pinned chat left, so the retry reaches it.
+            let pinnedProfiles = Array(Set(
+                sessions.filter { $0.isPinned == true }.map { $0.profile ?? "default" }
+                    + farPinnedOrderUploadProfiles(dashboardID: id, among: profiles)
+            ))
             if !pinnedProfiles.isEmpty {
                 await readFarPinnedChatOrders(dashboardID: id, bridge: runtime.bridge, profiles: pinnedProfiles)
             }
