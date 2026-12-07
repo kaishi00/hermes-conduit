@@ -963,6 +963,22 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(result.map(\.id), ["a", "b", "c"])
     }
 
+    /// Desktop#1427: another combined dashboard's pinned row is a Chats-list
+    /// row, so the Projects view's Pinned section (and the classic drawer that
+    /// shares this helper) never lists it as a project on screen.
+    func testProjectsPinnedSectionSkipsOtherDashboardsChats() {
+        var far = pinnedTestSession("far")
+        far.combinedDashboardID = UUID()
+        let result = SidebarPinnedSessions.forProjectsView(
+            [pinnedTestSession("a"), far],
+            query: "",
+            isPinned: { _ in true },
+            matches: titleMatches
+        )
+
+        XCTAssertEqual(result.map(\.id), ["a"])
+    }
+
     func testSearchNarrowsPinnedChatsAndBlankSearchKeepsAll() {
         let sessions = [pinnedTestSession("a", title: "Release notes"), pinnedTestSession("b", title: "Groceries")]
 

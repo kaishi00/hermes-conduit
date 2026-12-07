@@ -3175,7 +3175,10 @@ enum SidebarPinnedSessions {
     ) -> [SessionSummary] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return sessions.filter { session in
-            !session.isArchived && isPinned(session) && (query.isEmpty || matches(session, query))
+            // The Projects view keeps the dashboard on screen's own chats: a
+            // combined dashboard's row is a Chats-list row, not a project here.
+            session.combinedDashboardID == nil
+                && !session.isArchived && isPinned(session) && (query.isEmpty || matches(session, query))
         }
     }
 }

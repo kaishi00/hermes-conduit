@@ -3449,7 +3449,7 @@ struct V2ChatsRowContent: View, Equatable {
             guard let far = session.combinedDashboardID else {
                 return AppLocalization.string("Swipe or touch and hold for conversation actions.")
             }
-            return appState.keptDashboardRuntimes[far] != nil
+            return appState.opensCombinedChatInPlace(session, in: far)
                 ? AppLocalization.string("Opens the chat, without switching", table: .chat)
                 : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
         }())
@@ -3570,7 +3570,7 @@ struct V2ChatsRowContent: View, Equatable {
             guard dashboardBadge != nil, let far = session.combinedDashboardID else {
                 return AppLocalization.string("Swipe or touch and hold for conversation actions.")
             }
-            return appState.keptDashboardRuntimes[far] != nil
+            return appState.opensCombinedChatInPlace(session, in: far)
                 ? AppLocalization.string("Opens the chat, without switching", table: .chat)
                 : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
         }())

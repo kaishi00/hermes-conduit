@@ -268,6 +268,15 @@ extension AppState {
         PushNotificationService.shared.routeChatLink(combinedChatTarget(session, in: dashboardID))
     }
 
+    /// Whether `openCombinedChat` can open this row in place, mirroring the
+    /// open paths' own guards, so a row's hint says that instead of a switch.
+    func opensCombinedChatInPlace(_ session: SessionSummary, in dashboardID: UUID) -> Bool {
+        if isFarBotChat(session, in: dashboardID) {
+            return farBotChatRuntime(in: dashboardID) != nil && farBot(for: session, in: dashboardID) != nil
+        }
+        return keptRuntime(dashboardID, on: session.profile ?? "default") != nil
+    }
+
     /// Where another combined dashboard's row opens: its chat, in its own
     /// profile, on its dashboard.
     func combinedChatTarget(_ session: SessionSummary, in dashboardID: UUID) -> ConduitNotificationTarget {

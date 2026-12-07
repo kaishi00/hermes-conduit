@@ -388,6 +388,15 @@ extension SessionNestingModelTests {
         XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v1"])
         XCTAssertNil(appState.pinSyncNotice)
 
+        // The 404 drop queued a PUT of the remaining order. Acknowledge it (and
+        // let its retry marker clear) before the reads below, which would
+        // otherwise resend it instead of reading the host's copy.
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        for _ in 0..<1_000 where !appState.farPinnedOrderUploads.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(appState.farPinnedOrderUploads.isEmpty)
+
         // 3. readFarPinnedChatOrders retries after a transient failure and applies explicit NSNull clearing cached order.
         var readAttempt = 0
         appState.keptDashboardJSONReader = { _, _ in
@@ -417,9 +426,74 @@ extension SessionNestingModelTests {
         // 4. setFarPinnedChatOrder syncs PUT chats.pinned_order to the owning host.
         appState.setFarPinnedChatOrder(["v2", "v1"], dashboardID: vps.id, profile: "mira")
         try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        for _ in 0..<1_000 where !appState.farPinnedOrderUploads.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         let put = try XCTUnwrap(farHeld.sent.last(where: { $0.method == "PUT" && $0.path.hasSuffix(SyncedPreferencesEngine.path) }))
         let body = try XCTUnwrap(put.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
         let changes = try XCTUnwrap(body["changes"] as? [String: Any])
         XCTAssertEqual(changes["chats.pinned_order"] as? [String], ["v2", "v1"])
+    }
+
+    /// Desktop#1427 review: a failed `chats.pinned_order` upload is kept and
+    /// retried before the next read, so the host's older copy never overwrites
+    /// the newer local order, and an acknowledged reorder counts as read.
+    @MainActor
+    func testFarPinnedOrderUploadRetriesAfterFailureBeforeReading() async throws {
+        let suite = "PinnedChatOrderTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example", combined: true)
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+        appState.syncedPreferences.setEnabled(true)
+
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+        kept.runtime.notifierPlugin.state = .reported(version: "9.0.0", capabilities: [SyncedPreferencesEngine.capability])
+        appState.keptDashboardRuntimes[vps.id] = kept
+
+        appState.setFarPinnedChatOrder(["v2", "v1"], dashboardID: vps.id, profile: "mira")
+        XCTAssertEqual(appState.farPinnedOrderUploads.count, 1)
+
+        // The first upload fails; the local order stays and the host's copy is
+        // still owed the newer one.
+        try await farHeld.answer(["detail": "server error"], toPathEnding: SyncedPreferencesEngine.path, status: 500)
+        XCTAssertEqual(appState.farPinnedOrderUploads.count, 1)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v2", "v1"])
+
+        // The next read sends the pending order first rather than reading the
+        // host's older copy.
+        var reads = 0
+        appState.keptDashboardJSONReader = { _, _ in
+            reads += 1
+            return ["values": ["chats.pinned_order": ["value": ["v1", "v2"]]]]
+        }
+        let read = Task {
+            await appState.readFarPinnedChatOrders(dashboardID: vps.id, bridge: farHeld.bridge, profiles: ["mira"])
+        }
+        try await farHeld.waitForRequests(2)
+        XCTAssertEqual(reads, 0, "the pending upload goes before the host's older copy is read")
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        await read.value
+        for _ in 0..<1_000 where !appState.farPinnedOrderUploads.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(appState.farPinnedOrderUploads.isEmpty)
+        XCTAssertEqual(reads, 0)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v2", "v1"])
+
+        // An acknowledged reorder counts as read for this kept bridge.
+        await appState.readFarPinnedChatOrders(dashboardID: vps.id, bridge: farHeld.bridge, profiles: ["mira"])
+        XCTAssertEqual(reads, 0)
     }
 }
