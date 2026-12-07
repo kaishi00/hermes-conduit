@@ -5081,6 +5081,18 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(kept.state.messages.contains { $0.content == "Half an answer." && $0.role == .assistant },
                       "the settled reply stays as a finished row")
         XCTAssertFalse(kept.state.messages.contains { $0.role == .partial })
+
+        // The new turn's own blank completion settles its words, not the old
+        // reply again (GLM review).
+        state.handleStreamEvent(.messageStart(sessionId: "a"))
+        state.handleStreamEvent(.messageDelta(sessionId: "a", text: "The new answer."))
+        state.handleStreamEvent(.messageComplete(sessionId: "a", messageId: nil, content: nil, reasoning: nil, alreadyShown: false))
+        XCTAssertTrue(kept.state.messages.contains { $0.content == "The new answer." && $0.role == .assistant },
+                      "the new turn's reply lands as its own row")
+        XCTAssertEqual(kept.state.messages.filter { $0.content == "Half an answer." }.count, 1,
+                       "the earlier reply isn't reused")
+        XCTAssertFalse(kept.state.messages.contains { $0.role == .partial })
+        XCTAssertFalse(kept.isRunning)
     }
 
     /// Issue 3991: a stop that didn't go speaks for the turn it was asked to

@@ -430,13 +430,18 @@ extension AppState {
                 || (freshTurnReplyWasSettled && !chat.state.streamingBuffer.isEmpty) {
                 // A send that went as a new turn runs, exactly as the
                 // accepted path marks it: the answer was lost, the turn
-                // wasn't. Unless a lifecycle edge said it ended meanwhile:
-                // restarting that would leave a running chat no end clears.
-                if freshTurnReplyWasSettled, turnRevisionAtSend == chat.state.turnLifecycleEvidence.revision {
-                    act(on: chat) { setRunning(true) }
-                    besideChatLive.moved(chat)
-                    standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
-                    startKeptChatLiveActivity(chat, target: target)
+                // wasn't. A lifecycle edge that ended the turn keeps it
+                // ended, but one from this turn's own deltas still gets its
+                // Live Activity and stands the turn-elsewhere read down.
+                if freshTurnReplyWasSettled {
+                    let sameTurn = turnRevisionAtSend == chat.state.turnLifecycleEvidence.revision
+                    let stillRunning = chat.state.turnState.isRunning
+                    if sameTurn { act(on: chat) { setRunning(true) } }
+                    if sameTurn || stillRunning {
+                        besideChatLive.moved(chat)
+                        standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
+                        startKeptChatLiveActivity(chat, target: target)
+                    }
                 }
                 return true
             }
