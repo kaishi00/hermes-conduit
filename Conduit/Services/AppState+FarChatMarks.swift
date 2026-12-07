@@ -254,12 +254,17 @@ extension AppState {
     /// Each row shows it at once. Only a row's last change settles what it
     /// shows: an earlier one's answer leaves the later one showing, and a
     /// refused last one puts back the flag Hermes took last.
+    ///
+    /// The change reaches that dashboard's own read ledger too, so a switch
+    /// back reads the chat as the user made it here, never as the mark it
+    /// cleared there (issue 3767).
     func setFarSessionsUnread(_ sessions: [SessionSummary], in far: UUID, unread: Bool) {
         guard let bridge = keptDashboardRuntimes[far]?.bridge else {
             showSessionMutationNotice(AppLocalization.string("Reconnect to Hermes to change this conversation."))
             return
         }
         let rows = sessions.map { farChatMarksRow($0, in: far) }
+        let readWrites = keepFarReadState(rows, in: far, unread: unread)
         let changes = rows.map { entry -> (key: String, generation: UInt64) in
             let key = farReadFlagKey(entry.row, profile: entry.profile, in: far)
             let shown = keepFarRowUnread(entry.row, profile: entry.profile, in: far, unread: unread)
@@ -288,6 +293,8 @@ extension AppState {
                     self.keepFarRowUnread(entry.row, profile: entry.profile, in: far, unread: unread)
                 } catch {
                     sessionCatalogLog.notice("Read flag not saved: \(LogRedaction.describing(error), privacy: .public)")
+                    self.discardFarReadWrite(entry.row, profile: entry.profile, in: far,
+                                             generation: readWrites[index])
                     guard self.farReadFlagChanges[key]?.generation == generation else { continue }
                     let accepted = self.farReadFlagChanges[key]?.accepted
                     self.farReadFlagChanges[key] = nil
@@ -302,6 +309,51 @@ extension AppState {
             await write.value
             if self?.farReadFlagWriteTail[far] == write { self?.farReadFlagWriteTail[far] = nil }
         }
+    }
+
+    /// Applies a far read change to its own dashboard's read ledger, and
+    /// records the flag write there: a switch back takes up its saved read,
+    /// never the mark the change cleared, and a value still on its way
+    /// outranks the flag its list read last. Returns each row's write
+    /// generation, so a refused one stops speaking for it.
+    private func keepFarReadState(_ rows: [(row: SessionSummary, profile: String)], in far: UUID,
+                                  unread: Bool) -> [UInt64] {
+        guard let kept = keptDashboardRuntimes[far] else { return rows.map { _ in UInt64(0) } }
+        var generations: [UInt64] = []
+        act(onRuntime: kept.runtime) {
+            updateChatReadState { state in
+                for entry in rows {
+                    let profile = Self.farReadProfile(entry.profile, in: state)
+                    if unread {
+                        state.markUnread(entry.row, profile: profile)
+                    } else {
+                        state.markSeen(entry.row, profile: profile)
+                    }
+                    generations.append(state.recordServerWrite(entry.row, profile: profile, unread: unread))
+                }
+            }
+        }
+        return generations
+    }
+
+    /// A refused far write no longer speaks for its row on its own
+    /// dashboard either, as a refused write on the screen's does.
+    private func discardFarReadWrite(_ row: SessionSummary, profile: String, in far: UUID, generation: UInt64) {
+        guard let kept = keptDashboardRuntimes[far] else { return }
+        act(onRuntime: kept.runtime) {
+            updateChatReadState { state in
+                state.discardServerWrite(row, profile: Self.farReadProfile(profile, in: state),
+                                         generation: generation)
+            }
+        }
+    }
+
+    /// The profile a far read is kept under in its dashboard's ledger: one
+    /// it already spells the dashboard's chats under, so a mark made under
+    /// another case is cleared rather than shadowed by a second bucket.
+    private static func farReadProfile(_ profile: String, in state: ChatReadState) -> String {
+        let kept = Array(state.ledger.markedUnread.keys) + Array(state.ledger.seenCounts.keys)
+        return kept.first { Self.profilesMatch($0, profile) } ?? profile
     }
 
     /// Shows a far row's read flag on its list, stamped so a list read
