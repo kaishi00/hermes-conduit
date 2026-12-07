@@ -3760,7 +3760,7 @@ final class HermesClient: ObservableObject {
         if let named = owner ?? profile, !named.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             params["profile"] = named
         }
-        if let cwd, !cwd.isEmpty {
+        if let cwd, !cwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             params["cwd"] = cwd
             // The same provenance as createSession: a branched project chat
             // must land in its project even on a gateway whose named profile

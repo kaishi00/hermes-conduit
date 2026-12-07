@@ -102,18 +102,18 @@ final class ProjectAndPrefetchFoldTests: XCTestCase {
         // The reset the read and the new chat share (issue 4001, from 3910):
         // both are owed the other profiles at once.
         XCTAssertTrue(V2ProjectPage.shouldClearOtherProfilesThrottle(
-            force: true, pageProfile: "default", activeProfile: "default"
+            force: true, pageProfile: "default", profileInUse: "default"
         ))
         XCTAssertFalse(V2ProjectPage.shouldClearOtherProfilesThrottle(
-            force: false, pageProfile: "default", activeProfile: "default"
+            force: false, pageProfile: "default", profileInUse: "default"
         ))
         // A read, or a chat, in another profile always clears it.
         XCTAssertTrue(V2ProjectPage.shouldClearOtherProfilesThrottle(
-            pageProfile: "default", activeProfile: "atlas"
+            pageProfile: "default", profileInUse: "atlas"
         ))
         // The new chat's call passes no force: only the profile decides.
         XCTAssertFalse(V2ProjectPage.shouldClearOtherProfilesThrottle(
-            pageProfile: "atlas", activeProfile: "atlas"
+            pageProfile: "atlas", profileInUse: "atlas"
         ))
     }
 

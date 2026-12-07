@@ -584,14 +584,16 @@ struct V2ProjectPage: View {
 
     /// Whether a read, or a chat started in another profile, clears the
     /// other profiles' throttle first so they are read at once: a forced read
-    /// and a read while another profile is the active one are owed now, not
-    /// at the end of the 20 s poll (issue 3910).
+    /// and a read while another profile is the one in use are owed now, not
+    /// at the end of the 20 s poll (issue 3910). `profileInUse` is the
+    /// profile the read or the chat belongs to: the app's active profile for
+    /// a reload, the profile a new chat starts in for the other caller.
     static func shouldClearOtherProfilesThrottle(
         force: Bool = false,
         pageProfile: String,
-        activeProfile: String
+        profileInUse: String
     ) -> Bool {
-        force || !AppState.profilesMatch(pageProfile, activeProfile)
+        force || !AppState.profilesMatch(pageProfile, profileInUse)
     }
 
     /// A page opened from the saved Chats list before Hermes answered says
@@ -608,7 +610,7 @@ struct V2ProjectPage: View {
         // A forced read or an active-profile read a newer one supersedes is
         // still owed: the next read takes the other profiles too.
         if Self.shouldClearOtherProfilesThrottle(
-            force: force, pageProfile: pageProfile, activeProfile: appState.activeProfile
+            force: force, pageProfile: pageProfile, profileInUse: appState.activeProfile
         ) {
             otherProfilesReadAt = nil
         }
@@ -650,7 +652,7 @@ struct V2ProjectPage: View {
     }
 
     private func startNewConversation(in profile: String) {
-        if Self.shouldClearOtherProfilesThrottle(pageProfile: pageProfile, activeProfile: profile) {
+        if Self.shouldClearOtherProfilesThrottle(pageProfile: pageProfile, profileInUse: profile) {
             // Returning after creating a chat in another profile must read
             // that profile's lanes right away instead of waiting out the 20 s
             // poll window (issue 3910).

@@ -851,6 +851,18 @@ final class TranscriptCollectionView: UICollectionView, TranscriptScrollSurface 
         )
     }
 
+    #if DEBUG
+    /// Runs `body` inside a `contentSize` update, as UIKit does inside
+    /// `setContentSize:` when it clamps the offset, so a test can hold a
+    /// UIKit-style write and the scroller's apart (#4069). Test-only.
+    func simulatingContentSizeUpdateForTesting(_ body: () -> Void) {
+        let wasUpdating = isUpdatingContentSize
+        isUpdatingContentSize = true
+        defer { isUpdatingContentSize = wasUpdating }
+        body()
+    }
+    #endif
+
     func setContentOffsetY(_ y: CGFloat, animated: Bool) {
         let target = CGPoint(x: contentOffset.x, y: y)
         let wasScrollerWriting = isScrollerWriting
