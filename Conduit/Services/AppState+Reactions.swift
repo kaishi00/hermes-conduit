@@ -281,8 +281,9 @@ extension AppState {
                 profile: branchProfile,
                 source: .chat,
                 isActive: true,
-                isArchived: false,
-                lineageRootId: parentSessionId
+                // A new branch starts its own conversation. Hermes supplies
+                // a lineage root when it later projects a compression tip.
+                isArchived: false
             )
             // A branch is its own durable conversation: its response ids are
             // fresh authoritative evidence for the BRANCH only (adopted into

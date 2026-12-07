@@ -9074,6 +9074,12 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.branchFromAssistantMessage("assistant")
         }
         await branchGate.waitUntilSuspended()
+        // Both rows already exist while the new branch is opening.
+        let rows = harness.appState.sessions
+        let identities = V2ChatRowIdentities(rows, scope: { _ in "" })
+        for id in [parent.id, "branch-stored"] {
+            XCTAssertEqual(rows.first { $0.id == id }.map { identities.id($0, scope: "") }, id)
+        }
         await harness.appState.refreshActiveSession()
         branchGate.resume()
         await branch.value

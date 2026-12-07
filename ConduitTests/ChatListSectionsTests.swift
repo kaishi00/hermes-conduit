@@ -128,7 +128,7 @@ extension SessionNestingModelTests {
         let scoped = V2ChatsListItem.order(
             [[sectionRow("x", activity: nil)], [sectionRow("y", activity: nil), sectionRow("z", activity: nil)]],
             expanded: [],
-            scope: { $0.id == "x" ? "work\u{1F}" : "home\u{1F}" }
+            rowID: { ($0.id == "x" ? "work\u{1F}" : "home\u{1F}") + V2ChatRowIdentities.base($0) }
         )
         XCTAssertEqual(scoped, ["work\u{1F}x", "home\u{1F}y", "home\u{1F}z"])
     }

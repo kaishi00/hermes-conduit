@@ -210,7 +210,7 @@ enum SessionNesting {
     /// listing order, children newest-first), which matches the
     /// grouping's earlier-row rule except in the degenerate case of two
     /// same-rank claimants in different subtrees.
-    static func ancestorKeys(of active: String, in nodes: [Node]) -> (keys: Set<String>, rowIsListed: Bool) {
+    static func ancestorKeys(of active: String, in nodes: [Node], key: (SessionSummary) -> String = nestKey(of:)) -> (keys: Set<String>, rowIsListed: Bool) {
         var bestRank = Int.max
         var bestAncestors: [String] = []
         var rowIsListed = false
@@ -223,7 +223,7 @@ enum SessionNesting {
                         bestAncestors = ancestors
                     }
                 }
-                walk(node.children, ancestors: ancestors + [nestKey(of: node.session)])
+                walk(node.children, ancestors: ancestors + [key(node.session)])
             }
         }
         walk(nodes, ancestors: [])
