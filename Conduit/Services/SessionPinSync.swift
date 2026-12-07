@@ -289,12 +289,14 @@ struct SessionPinSync: Equatable {
         uploaded[profile, default: []].insert(pinID)
     }
 
-    /// A write that failed no longer speaks for the row. Returns false when
-    /// a newer write has replaced it since, which then decides.
+    /// A write that failed no longer speaks for the row. The latest write's
+    /// answer counts even when a listing already retired its pending value;
+    /// returns false when a newer write replaced it since, which then
+    /// decides.
     @discardableResult
     mutating func discardWrite(pinID: String, profile: String, generation: UInt64) -> Bool {
         let writeKey = Self.key(profile, pinID)
-        guard pendingWrites[writeKey]?.generation == generation else { return false }
+        guard latestWrite[writeKey] == generation else { return false }
         pendingWrites[writeKey] = nil
         return true
     }

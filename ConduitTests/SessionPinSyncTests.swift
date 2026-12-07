@@ -302,6 +302,20 @@ extension ChatReadStateTests {
         XCTAssertTrue(sync.pendingWrites.isEmpty)
     }
 
+    /// A listing can confirm the latest write and retire its pending value
+    /// before the answer arrives. A 404/410 for that write still decides
+    /// the row, so its ledger key can go (issue 4133's review).
+    func testPinsTheLatestWritesAnswerCountsAfterAListingRetiredIt() {
+        var sync = pinSync(adopted: true)
+        let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        _ = sync.reconcile(pins: ["a"], listed: [pinRow("a", pinned: true)], profile: "default", now: Self.pinT0)
+        XCTAssertTrue(sync.pendingWrites.isEmpty, "the listing confirmed the write")
+
+        XCTAssertTrue(sync.discardWrite(pinID: "a", profile: "default", generation: generation),
+                      "a later refusal for that write still counts")
+        XCTAssertTrue(sync.forgetWrite(pinID: "a", profile: "default"))
+    }
+
     func testPinsFollowTheLineageRoot() {
         var sync = pinSync(adopted: true)
         let tip = pinRow("tip", pinned: true, lineageRoot: "root")
@@ -395,6 +409,27 @@ extension ChatReadStateTests {
 
         let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
         XCTAssertTrue(relaunched.sessionPinSync.writeLedger.isEmpty, "The pruned ledger is what is saved")
+    }
+
+    /// Deleting another profile's chat forgets that profile's ledger key too
+    /// (issue 4133's review).
+    @MainActor
+    func testDeletingAnotherProfilesChatForgetsItsLedgerKey() {
+        let suite = "SessionPinSync.otherProfile.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: Self.pinHost))
+        appState.sessionPinSync.setHost(Self.pinHost)
+        appState.recordHostPinWrite(pinID: "a", profile: "work", pinned: true)
+        XCTAssertEqual(appState.sessionPinSync.writeLedger, ["\(Self.pinHost)\u{1F}work\u{1F}a"])
+
+        appState.forgetDeletedChatPin(pinRow("a"), profile: "work")
+        XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
+
+        let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertTrue(relaunched.sessionPinSync.writeLedger.isEmpty)
     }
 
     /// Deleting a chat drops its ledger key too; archiving keeps it, since

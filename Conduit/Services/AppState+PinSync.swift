@@ -332,6 +332,16 @@ extension AppState {
         return true
     }
 
+    /// A chat deleted here: nothing is left for the phone-only mark or the
+    /// write ledger's key to protect, and a session id the host reuses
+    /// starts trusted (issue 4133).
+    func forgetDeletedChatPin(_ session: SessionSummary, profile: String) {
+        let pinID = pinID(for: session)
+        let clearedPhoneOnly = sessionPinSync.clearPhoneOnly(pinID: pinID, profile: profile)
+        let forgotWrite = sessionPinSync.forgetWrite(pinID: pinID, profile: profile)
+        if clearedPhoneOnly || forgotWrite { persistHostPinSyncState() }
+    }
+
     /// `unpinOnHost`: also clear Hermes' flag, so a chat restored later
     /// doesn't come back pinned (an archived row keeps its flag there).
     func removePinnedState(for session: SessionSummary, unpinOnHost: Bool = false) {
@@ -346,9 +356,7 @@ extension AppState {
         if !unpinOnHost {
             // Deleted: nothing is left for the mark or the write ledger's key
             // to protect, and a reused session id should start trusted.
-            let clearedPhoneOnly = sessionPinSync.clearPhoneOnly(pinID: pinID, profile: profile)
-            let forgotWrite = sessionPinSync.forgetWrite(pinID: pinID, profile: profile)
-            if clearedPhoneOnly || forgotWrite { persistHostPinSyncState() }
+            forgetDeletedChatPin(session, profile: profile)
         }
         // An archived phone-only chat keeps its mark, so listings leave the
         // removal be.
