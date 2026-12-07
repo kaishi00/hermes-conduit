@@ -362,26 +362,39 @@ enum SVGDiagram {
 
     /// Computes how many extra element instances `<use>` elements add over the
     /// document's own elements, memoized per node (linear in document size).
+    /// Also tracks the longest remaining `<use>` indirection chain inside each
+    /// memoized node so a cache hit still enforces `maxUseDepth`.
     /// Returns `nil` when any `<use>` has a non-verbatim or missing target,
     /// contains a cycle, exceeds `maxUseDepth`, or exceeds `maxUseInstances`.
     private static func countAddedUseInstances(nodes: [SVGNode], byId: [String: Int]) -> Int? {
+        struct NodeCost {
+            let weight: Int
+            let maxUseDepth: Int
+        }
+
         let limit = nodes.count + maxUseInstances
-        var weight = Array<Int?>(repeating: nil, count: nodes.count)
+        var memo = Array<NodeCost?>(repeating: nil, count: nodes.count)
         var visiting = Set<Int>()
 
-        func walk(_ index: Int, useDepth: Int) -> Int? {
-            if let known = weight[index] { return known }
-            if visiting.contains(index) || useDepth > maxUseDepth { return nil }
+        func walk(_ index: Int, useDepth: Int) -> NodeCost? {
+            if useDepth > maxUseDepth { return nil }
+            if let known = memo[index] {
+                guard useDepth + known.maxUseDepth <= maxUseDepth else { return nil }
+                return known
+            }
+            if visiting.contains(index) { return nil }
 
             visiting.insert(index)
             defer { visiting.remove(index) }
 
             let node = nodes[index]
             var total = 1
+            var deepestUse = 0
             for child in node.children {
-                guard let childWeight = walk(child, useDepth: useDepth) else { return nil }
-                total += childWeight
+                guard let childCost = walk(child, useDepth: useDepth) else { return nil }
+                total += childCost.weight
                 if total > limit { return nil }
+                if childCost.maxUseDepth > deepestUse { deepestUse = childCost.maxUseDepth }
             }
 
             if node.isUse {
@@ -398,18 +411,22 @@ enum SVGDiagram {
                 if let effective = node.directHref ?? node.xlinkHrefs.first,
                    let id = plainReferenceId(effective),
                    let targetIndex = byId[id] {
-                    guard let targetWeight = walk(targetIndex, useDepth: useDepth + 1) else { return nil }
-                    total += targetWeight
+                    guard let targetCost = walk(targetIndex, useDepth: useDepth + 1) else { return nil }
+                    let branchDepth = 1 + targetCost.maxUseDepth
+                    guard useDepth + branchDepth <= maxUseDepth else { return nil }
+                    total += targetCost.weight
                     if total > limit { return nil }
+                    if branchDepth > deepestUse { deepestUse = branchDepth }
                 }
             }
 
-            weight[index] = total
-            return total
+            let cost = NodeCost(weight: total, maxUseDepth: deepestUse)
+            memo[index] = cost
+            return cost
         }
 
-        guard let totalRendered = walk(0, useDepth: 0) else { return nil }
-        return totalRendered - nodes.count
+        guard let rootCost = walk(0, useDepth: 0) else { return nil }
+        return rootCost.weight - nodes.count
     }
 
     private struct SVGNode {
@@ -542,6 +559,17 @@ enum SVGDiagram {
         }
 
         func parser(_ parser: XMLParser, foundCharacters string: String) {
+            appendTitleText(string)
+        }
+
+        func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+            guard capturingTitleDepth != nil,
+                  titleBuffer.count < Self.maxRawTitleChars,
+                  let string = String(data: CDATABlock, encoding: .utf8) else { return }
+            appendTitleText(string)
+        }
+
+        private func appendTitleText(_ string: String) {
             guard capturingTitleDepth != nil, titleBuffer.count < Self.maxRawTitleChars else { return }
             let remaining = Self.maxRawTitleChars - titleBuffer.count
             titleBuffer.append(contentsOf: string.prefix(remaining))

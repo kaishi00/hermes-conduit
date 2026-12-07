@@ -29,37 +29,56 @@ enum MarkupKind: Hashable {
 
 /// Remembers which SVG blocks the user toggled to Show Source so a streaming
 /// reply settling and remounting its blocks keeps the user's chosen view
-/// (bounded LRU, matching Desktop #1201).
+/// (bounded LRU keyed by SHA-256 digest so the memo holds no raw SVG sources,
+/// matching `MarkupBlock.heightKey(for:)` and Desktop #1201).
 @MainActor
-enum SVGBlockViewMemory {
+final class SVGBlockViewMemory: ObservableObject {
+    static let shared = SVGBlockViewMemory()
     static let limit = 200
-    private static var order: [String] = []
-    private static var set: Set<String> = []
+
+    @Published private(set) var revision = 0
+    private var order: [String] = []
+    private var set: Set<String> = []
+
+    static func digest(for source: String) -> String {
+        let hash = SHA256.hash(data: Data("svg\u{1f}\(source)".utf8))
+        return hash.map { String(format: "%02x", $0) }.joined()
+    }
 
     static func showsSource(for source: String) -> Bool {
-        set.contains(source)
+        shared.set.contains(digest(for: source))
     }
 
     static func setShowsSource(_ showsSource: Bool, for source: String) {
-        if let idx = order.firstIndex(of: source) {
-            order.remove(at: idx)
+        let key = digest(for: source)
+        let store = shared
+        let had = store.set.contains(key)
+        if let idx = store.order.firstIndex(of: key) {
+            store.order.remove(at: idx)
         }
         if showsSource {
-            order.append(source)
-            set.insert(source)
-            while order.count > limit {
-                let evicted = order.removeFirst()
-                set.remove(evicted)
+            store.order.append(key)
+            store.set.insert(key)
+            while store.order.count > limit {
+                let evicted = store.order.removeFirst()
+                store.set.remove(evicted)
             }
         } else {
-            set.remove(source)
+            store.set.remove(key)
+        }
+        if had != showsSource {
+            store.revision &+= 1
         }
     }
 
     #if DEBUG
+    static func storedKeyCount() -> Int { shared.set.count }
+    static func storedKeys() -> Set<String> { shared.set }
+
     static func reset() {
-        order.removeAll()
-        set.removeAll()
+        shared.order.removeAll()
+        shared.set.removeAll()
+        shared.revision = 0
     }
     #endif
 }
@@ -77,6 +96,7 @@ struct MarkupDocument: Hashable {
 /// A diagram or formula drawn in the message, with its source a copy away.
 struct MarkupBlock: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
+    @ObservedObject private var svgViewMemory = SVGBlockViewMemory.shared
     let kind: MarkupKind
     let source: String
     /// False while the streaming reply may still be writing this block.
@@ -92,8 +112,6 @@ struct MarkupBlock: View {
     /// Bumped by Try again, which rebuilds the page.
     @State private var attempt = 0
     @State private var showsFullScreen = false
-    /// Inline Show Source / Image toggle for SVG blocks (Desktop #1201, #3573).
-    @State private var showsSource = false
 
     /// How long a page may take before the block offers Try again. Covers
     /// a slow first download of the renderer.
@@ -109,7 +127,13 @@ struct MarkupBlock: View {
         self.kind = kind
         self.source = source
         self.isComplete = isComplete
-        self._showsSource = State(initialValue: kind == .svg && SVGBlockViewMemory.showsSource(for: source))
+    }
+
+    /// Driven directly from `SVGBlockViewMemory` so identical SVG blocks in
+    /// one reply stay in sync and remounts preserve the reader's choice.
+    private var showsSource: Bool {
+        _ = svgViewMemory.revision
+        return kind == .svg && SVGBlockViewMemory.showsSource(for: source)
     }
 
     private var document: MarkupDocument {
@@ -164,8 +188,13 @@ struct MarkupBlock: View {
         .onChange(of: key) {
             cardHeight.pageReplaced()
         }
-        .onChange(of: source) { _, newSource in
-            showsSource = kind == .svg && SVGBlockViewMemory.showsSource(for: newSource)
+        // Leaving the rendered page for Show Source unmounts the WKWebView;
+        // clear `cardHeight`'s prior drawn state immediately so returning to
+        // Image mounts cleanly once and re-arms the draw timeout.
+        .onChange(of: showsSource) { _, isShowingSource in
+            if isShowingSource {
+                cardHeight.pageReplaced()
+            }
         }
     }
 
@@ -213,7 +242,6 @@ struct MarkupBlock: View {
             if kind == .svg, draws, !hasFailed {
                 Button {
                     let next = !showsSource
-                    showsSource = next
                     SVGBlockViewMemory.setShowsSource(next, for: source)
                     Haptics.light()
                 } label: {
@@ -313,19 +341,11 @@ struct MarkupBlock: View {
     @ViewBuilder
     private var svgSourceView: some View {
         if MarkdownLargeDocumentPolicy.isLargeCodeBlock(source) {
-            let preview = MarkdownLargeDocumentPolicy.boundedDisplayText(
-                source,
-                maxBytes: MarkdownLargeDocumentPolicy.codePreviewBytes
+            LargeCodeBlockView(
+                source: source,
+                language: "svg",
+                usesAccentSurface: false
             )
-            ScrollView(.horizontal, showsIndicators: false) {
-                SelectableTextView(
-                    text: preview,
-                    font: ChatTypography.font(for: .blockCode, appearance: chatTextSize),
-                    textColor: .label,
-                    lineSpacing: 3,
-                    wrapsLines: false
-                )
-            }
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 SelectableTextView(

@@ -105,6 +105,9 @@ final class SVGDiagramTests: XCTestCase {
         let withLongTitle = "<svg viewBox=\"0 0 10 10\"><title>\(longText)</title></svg>"
         XCTAssertEqual(try XCTUnwrap(SVGDiagram.validated(withLongTitle)).title.count, SVGDiagram.maxTitleLength)
 
+        let cdataTitle = "<svg viewBox=\"0 0 10 10\"><title><![CDATA[  Circuit   Diagram  ]]></title></svg>"
+        XCTAssertEqual(try XCTUnwrap(SVGDiagram.validated(cdataTitle)).title, "Circuit Diagram")
+
         let nestedTitleOnly = "<svg viewBox=\"0 0 10 10\"><g><title>Inner</title></g></svg>"
         XCTAssertEqual(try XCTUnwrap(SVGDiagram.validated(nestedTitleOnly)).title, "")
     }
@@ -126,15 +129,18 @@ final class SVGDiagramTests: XCTestCase {
         let prefix = "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>"
         let suffix = "</text></svg>"
         let overhead = prefix.utf8.count + suffix.utf8.count
+        let budget = SVGDiagram.maxBytes - overhead
 
-        // Multi-byte UTF-8 ("é" is 2 bytes): exact byte cap passes, +1 byte fails.
-        let fittingPairs = (SVGDiagram.maxBytes - overhead) / 2
-        let exact = prefix + String(repeating: "é", count: fittingPairs) + suffix
-        XCTAssertLessThanOrEqual(exact.utf8.count, SVGDiagram.maxBytes)
+        // Multi-byte UTF-8 ("é" is 2 bytes) plus 1 ASCII byte if odd so `exact`
+        // lands strictly on `SVGDiagram.maxBytes` and `tooBig` is +1 byte over.
+        let fittingPairs = budget / 2
+        let pad = budget % 2 == 1 ? "x" : ""
+        let exact = prefix + String(repeating: "é", count: fittingPairs) + pad + suffix
+        XCTAssertEqual(exact.utf8.count, SVGDiagram.maxBytes)
         XCTAssertNotNil(SVGDiagram.validated(exact))
 
-        let tooBig = prefix + String(repeating: "é", count: fittingPairs + 1) + suffix
-        XCTAssertGreaterThan(tooBig.utf8.count, SVGDiagram.maxBytes)
+        let tooBig = prefix + String(repeating: "é", count: fittingPairs) + pad + "x" + suffix
+        XCTAssertEqual(tooBig.utf8.count, SVGDiagram.maxBytes + 1)
         XCTAssertNil(SVGDiagram.validated(tooBig))
     }
 
@@ -220,6 +226,23 @@ final class SVGDiagramTests: XCTestCase {
         let both = String(repeating: "<use href=\"#g\" xlink:href=\"#g\"/>", count: 100)
         let bothAtCap = "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs><g id=\"g\">\(rects)</g></defs>\(both)</svg>"
         XCTAssertNotNil(SVGDiagram.validated(bothAtCap))
+    }
+
+    func testEnforcesUseDepthLimitEvenWhenTargetsAreMemoizedInDocumentOrder() {
+        // Build a linear chain of `<use>` definitions in document order so each
+        // earlier node is memoized before the next references it. Total added
+        // instances stay well below 10,000 (~8,385), so only `maxUseDepth` can
+        // reject the 129-link chain.
+        func chainedSVG(depth: Int) -> String {
+            var defs = "<rect id=\"u0\"/>"
+            for i in 1...depth {
+                defs += "<use id=\"u\(i)\" href=\"#u\(i - 1)\"/>"
+            }
+            return "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs>\(defs)</defs></svg>"
+        }
+
+        XCTAssertNotNil(SVGDiagram.validated(chainedSVG(depth: SVGDiagram.maxUseDepth)))
+        XCTAssertNil(SVGDiagram.validated(chainedSVG(depth: SVGDiagram.maxUseDepth + 1)))
     }
 
     func testRejectsUseCyclesAndNonVerbatimReferences() {
@@ -356,19 +379,25 @@ final class SVGDiagramTests: XCTestCase {
     }
 
     @MainActor
-    func testShowSourceMemoryPersistsAndEvictsPastLimit() {
+    func testShowSourceMemoryPersistsAsDigestAndEvictsPastLimit() {
         SVGBlockViewMemory.reset()
         XCTAssertFalse(SVGBlockViewMemory.showsSource(for: issue3823SVG))
+        let initialRevision = SVGBlockViewMemory.shared.revision
 
         SVGBlockViewMemory.setShowsSource(true, for: issue3823SVG)
         XCTAssertTrue(SVGBlockViewMemory.showsSource(for: issue3823SVG))
+        XCTAssertEqual(SVGBlockViewMemory.shared.revision, initialRevision + 1)
+        XCTAssertEqual(SVGBlockViewMemory.storedKeys(), [SVGBlockViewMemory.digest(for: issue3823SVG)])
+        XCTAssertFalse(SVGBlockViewMemory.storedKeys().contains(issue3823SVG), "memo stores digests, not raw SVG sources")
 
         SVGBlockViewMemory.setShowsSource(false, for: issue3823SVG)
         XCTAssertFalse(SVGBlockViewMemory.showsSource(for: issue3823SVG))
+        XCTAssertEqual(SVGBlockViewMemory.shared.revision, initialRevision + 2)
 
         for i in 0..<(SVGBlockViewMemory.limit + 10) {
             SVGBlockViewMemory.setShowsSource(true, for: "<svg id=\"s\(i)\"></svg>")
         }
+        XCTAssertEqual(SVGBlockViewMemory.storedKeyCount(), SVGBlockViewMemory.limit)
         XCTAssertFalse(SVGBlockViewMemory.showsSource(for: "<svg id=\"s0\"></svg>"))
         XCTAssertTrue(SVGBlockViewMemory.showsSource(for: "<svg id=\"s\(SVGBlockViewMemory.limit + 9)\"></svg>"))
     }
