@@ -150,9 +150,10 @@ enum MarkdownRichContentPolicy {
         case .code(let language, let source):
             let byteCount = source.utf8.count
             let codeUnits = max(1, (byteCount + codeBytesPerUnit - 1) / codeBytesPerUnit)
-            return MarkdownLanguage.normalized(language) == "mermaid"
-                ? max(diagramUnits, codeUnits)
-                : codeUnits
+            let normalized = MarkdownLanguage.normalized(language)
+            let drawsDiagram = normalized == "mermaid"
+                || (normalized == "svg" && SVGDiagram.isDrawable(source))
+            return drawsDiagram ? max(diagramUnits, codeUnits) : codeUnits
         case .math:
             return formulaUnits
         case .image:
@@ -174,7 +175,9 @@ enum MarkdownRichContentPolicy {
     /// and text have bounded presentations of their own.
     static func webPageUnits(_ block: MarkdownBlock) -> Int {
         switch block {
-        case .code(let language, _) where MarkdownLanguage.normalized(language) == "mermaid":
+        case .code(let language, let source)
+            where MarkdownLanguage.normalized(language) == "mermaid"
+                || (MarkdownLanguage.normalized(language) == "svg" && SVGDiagram.isDrawable(source)):
             return diagramUnits
         case .math:
             return formulaUnits

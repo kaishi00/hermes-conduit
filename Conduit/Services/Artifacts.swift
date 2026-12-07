@@ -111,8 +111,8 @@ struct ArtifactItem: Identifiable, Equatable, Hashable {
 }
 
 /// The chips over an artifact list.
-enum ArtifactFilter: String, CaseIterable, Identifiable {
-    case all, images, pages, files, links
+enum ArtifactFilter: String, CaseIterable, Identifiable, Equatable {
+    case all, images, videos, audios, pages, files, links
 
     var id: String { rawValue }
 
@@ -120,6 +120,8 @@ enum ArtifactFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: return AppLocalization.string("All")
         case .images: return AppLocalization.string("Images", table: .chat)
+        case .videos: return AppLocalization.string("Videos", table: .chat)
+        case .audios: return AppLocalization.string("Audios", table: .chat)
         case .pages: return AppLocalization.string("Pages", table: .chat)
         case .files: return AppLocalization.string("Files")
         case .links: return AppLocalization.string("Links")
@@ -129,10 +131,28 @@ enum ArtifactFilter: String, CaseIterable, Identifiable {
     /// The host's `kind` filter; nil lists everything.
     var hostKind: String? { self == .all ? nil : rawValue }
 
+    /// The five chips a host from before the video and audio groups has.
+    static let legacy: [ArtifactFilter] = [.all, .images, .pages, .files, .links]
+
+    /// The chips these hosts serve. Videos and Audios are the host's own
+    /// groups; a plugin from before them keeps the five it has (its Images
+    /// still lists videos and its Files audio), so the app never asks a
+    /// host for a group it would refuse. Every host a list reads is
+    /// checked, since All reads other combined dashboards' stores too.
+    static func offered(by plugins: [NotifierPluginStatus]) -> [ArtifactFilter] {
+        plugins.allSatisfy { $0.reports(ArtifactsClient.videoAudioCapability) } ? allCases : legacy
+    }
+
+    static func offered(by plugin: NotifierPluginStatus) -> [ArtifactFilter] {
+        offered(by: [plugin])
+    }
+
     func includes(_ kind: ArtifactItem.Kind) -> Bool {
         switch self {
         case .all: return true
         case .images: return kind == .image || kind == .video
+        case .videos: return kind == .video
+        case .audios: return kind == .audio
         case .pages: return kind == .page
         case .files: return kind == .audio || kind == .document || kind == .file
         case .links: return kind == .link
@@ -306,6 +326,9 @@ struct ArtifactFeed: Equatable {
 
 final class ArtifactsClient {
     static let capability = "artifacts"
+    /// The host lists videos and audio on their own (`videos` and `audios`
+    /// groups), rather than only inside Images and Files.
+    static let videoAudioCapability = "artifact-video-audio"
     static let path = "/api/plugins/conduit_push/artifacts"
     static let pageSize = 60
     /// Whether the lists show files no longer on the host (off by default).

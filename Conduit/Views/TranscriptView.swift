@@ -778,12 +778,19 @@ final class TranscriptCollectionView: UICollectionView, TranscriptScrollSurface 
     /// animated scroll (`performWhileAnimatingAutomaticContentOffsetAdjustments:`)
     /// before TranscriptScroller places the offset (#3872).
     private var isUpdatingContentSize = false
+    /// True while `setContentOffsetY(_:animated:)` writes: the scroller's own
+    /// offset always lands, even when a pass reaches it while a `contentSize`
+    /// update is in flight, rather than being dropped as UIKit's (#4069).
+    private var isScrollerWriting = false
     private var isInLayoutSubviews = false
 
     override func layoutSubviews() {
         let wasInLayout = isInLayoutSubviews
         isInLayoutSubviews = true
         super.layoutSubviews()
+        // Restored before the scroller's pass: a write dropped inside
+        // `layoutSubviews()` is followed by that pass, but one dropped during
+        // the pass has no later layout coming, so it must ask for one.
         isInLayoutSubviews = wasInLayout
         didLayout?()
     }
@@ -804,8 +811,9 @@ final class TranscriptCollectionView: UICollectionView, TranscriptScrollSurface 
             // TranscriptScroller owns the offset when content shrinks: UIKit's
             // automatic clamp from `setContentSize:` would move the offset
             // before the scroller's pass and corrupt a browsing reader's anchor.
-            if isUpdatingContentSize, didLayout != nil {
+            if isUpdatingContentSize, !isScrollerWriting, didLayout != nil {
                 if !isInLayoutSubviews { setNeedsLayout() }
+                noteDroppedUIKitOffsetWrite(newValue)
                 return
             }
             super.contentOffset = newValue
@@ -818,8 +826,9 @@ final class TranscriptCollectionView: UICollectionView, TranscriptScrollSurface 
         // `UIScrollViewScrollAnimation` toward the shrunk end (#3872). Ignore
         // it so the scroller's pass right after `super.layoutSubviews()` owns
         // placement cleanly.
-        if isUpdatingContentSize, didLayout != nil {
+        if isUpdatingContentSize, !isScrollerWriting, didLayout != nil {
             if !isInLayoutSubviews { setNeedsLayout() }
+            noteDroppedUIKitOffsetWrite(contentOffset)
             return
         }
         super.setContentOffset(contentOffset, animated: animated)
@@ -833,8 +842,32 @@ final class TranscriptCollectionView: UICollectionView, TranscriptScrollSurface 
     var reservedContentHeight: CGFloat { transcriptLayout?.appliedReserve ?? 0 }
     var rowsHeight: CGFloat { transcriptLayout?.rowsHeight ?? contentSize.height }
 
+    /// Records an offset write the transcript ignores, so a field trace shows
+    /// one no scroller pass followed (#4069). The scroller's own writes never
+    /// come through here: they set `isScrollerWriting` first.
+    private func noteDroppedUIKitOffsetWrite(_ offset: CGPoint) {
+        ChatViewportTrace.shared.log(
+            "collection view dropped UIKit offset y=\(Int(offset.y.rounded())) during contentSize update"
+        )
+    }
+
+    #if DEBUG
+    /// Runs `body` inside a `contentSize` update, as UIKit does inside
+    /// `setContentSize:` when it clamps the offset, so a test can hold a
+    /// UIKit-style write and the scroller's apart (#4069). Test-only.
+    func simulatingContentSizeUpdateForTesting(_ body: () -> Void) {
+        let wasUpdating = isUpdatingContentSize
+        isUpdatingContentSize = true
+        defer { isUpdatingContentSize = wasUpdating }
+        body()
+    }
+    #endif
+
     func setContentOffsetY(_ y: CGFloat, animated: Bool) {
         let target = CGPoint(x: contentOffset.x, y: y)
+        let wasScrollerWriting = isScrollerWriting
+        isScrollerWriting = true
+        defer { isScrollerWriting = wasScrollerWriting }
         if animated {
             setContentOffset(target, animated: true)
         } else if isTracking || isDecelerating {

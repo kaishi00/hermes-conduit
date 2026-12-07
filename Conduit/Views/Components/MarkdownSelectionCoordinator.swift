@@ -119,12 +119,11 @@ enum MarkdownSelectionSegmentPlan {
                 }
 
             case .code(let language, let source):
-                if MarkdownLanguage.normalized(language) == "mermaid" {
+                if Self.drawsCodeAsMarkup(language: language, source: source) {
                     order += 1
                 } else {
                     append("block-\(blockIndex)-code", separatorBefore: blockSeparator)
                 }
-                _ = source
 
             case .image, .math, .divider, .htmlPreview, .desktopCard, .htmlPage, .fold:
                 order += 1
@@ -152,11 +151,16 @@ enum MarkdownSelectionSegmentPlan {
             return ([headers] + rows).reduce(0) { $0 + $1.count }
         case .columns(let columns):
             return columns.count
-        case .code(let language, _):
-            return MarkdownLanguage.normalized(language) == "mermaid" ? 0 : 1
+        case .code(let language, let source):
+            return Self.drawsCodeAsMarkup(language: language, source: source) ? 0 : 1
         case .image, .math, .divider, .htmlPreview, .desktopCard, .htmlPage, .fold:
             return 0
         }
+    }
+
+    private static func drawsCodeAsMarkup(language: String, source: String) -> Bool {
+        let normalized = MarkdownLanguage.normalized(language)
+        return normalized == "mermaid" || (normalized == "svg" && SVGDiagram.isDrawable(source))
     }
 }
 

@@ -2,10 +2,11 @@
 //  MarkupBlock.swift
 //  Conduit
 //
-//  Mermaid diagrams and LaTeX formulas in messages. Each one draws in place,
-//  in a small web page, as soon as its block is complete; a tap opens it full
-//  screen to zoom. The renderers (Mermaid, KaTeX) load from jsDelivr, which
-//  WebKit's cache keeps after the first page.
+//  Mermaid diagrams, SVG diagrams and LaTeX formulas in messages. Each one
+//  draws in place, in a small web page, as soon as its block is complete; a
+//  tap opens it full screen to zoom. Mermaid and KaTeX load from jsDelivr,
+//  which WebKit's cache keeps after the first page; SVG draws offline as an
+//  isolated `<img src="data:image/svg+xml;base64,...">`.
 //
 //  While a reply streams, its last block may still be half written, so a
 //  diagram or formula there shows its source until more text follows it or
@@ -23,6 +24,63 @@ import WebKit
 enum MarkupKind: Hashable {
     case mermaid
     case math
+    case svg
+}
+
+/// Remembers which SVG blocks the user toggled to Show Source so a streaming
+/// reply settling and remounting its blocks keeps the user's chosen view
+/// (bounded LRU keyed by SHA-256 digest so the memo holds no raw SVG sources,
+/// matching `MarkupBlock.heightKey(for:)` and Desktop #1201).
+@MainActor
+final class SVGBlockViewMemory: ObservableObject {
+    static let shared = SVGBlockViewMemory()
+    static let limit = 200
+
+    @Published private(set) var revision = 0
+    private var order: [String] = []
+    private var set: Set<String> = []
+
+    static func digest(for source: String) -> String {
+        let hash = SHA256.hash(data: Data("svg\u{1f}\(source)".utf8))
+        return hash.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func showsSource(for source: String) -> Bool {
+        shared.set.contains(digest(for: source))
+    }
+
+    static func setShowsSource(_ showsSource: Bool, for source: String) {
+        let key = digest(for: source)
+        let store = shared
+        let had = store.set.contains(key)
+        if let idx = store.order.firstIndex(of: key) {
+            store.order.remove(at: idx)
+        }
+        if showsSource {
+            store.order.append(key)
+            store.set.insert(key)
+            while store.order.count > limit {
+                let evicted = store.order.removeFirst()
+                store.set.remove(evicted)
+            }
+        } else {
+            store.set.remove(key)
+        }
+        if had != showsSource {
+            store.revision &+= 1
+        }
+    }
+
+    #if DEBUG
+    static func storedKeyCount() -> Int { shared.set.count }
+    static func storedKeys() -> Set<String> { shared.set }
+
+    static func reset() {
+        shared.order.removeAll()
+        shared.set.removeAll()
+        shared.revision = 0
+    }
+    #endif
 }
 
 /// One drawable source and every input its page depends on.
@@ -38,6 +96,7 @@ struct MarkupDocument: Hashable {
 /// A diagram or formula drawn in the message, with its source a copy away.
 struct MarkupBlock: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
+    @ObservedObject private var svgViewMemory = SVGBlockViewMemory.shared
     let kind: MarkupKind
     let source: String
     /// False while the streaming reply may still be writing this block.
@@ -61,7 +120,20 @@ struct MarkupBlock: View {
     static let accessibilitySourceLimit = 2_000
     /// Space held for a page that hasn't measured itself yet.
     static func placeholderHeight(for kind: MarkupKind) -> CGFloat {
-        kind == .mermaid ? 180 : 56
+        kind == .math ? 56 : 180
+    }
+
+    init(kind: MarkupKind, source: String, isComplete: Bool = true) {
+        self.kind = kind
+        self.source = source
+        self.isComplete = isComplete
+    }
+
+    /// Driven directly from `SVGBlockViewMemory` so identical SVG blocks in
+    /// one reply stay in sync and remounts preserve the reader's choice.
+    private var showsSource: Bool {
+        _ = svgViewMemory.revision
+        return kind == .svg && SVGBlockViewMemory.showsSource(for: source)
     }
 
     private var document: MarkupDocument {
@@ -78,6 +150,9 @@ struct MarkupBlock: View {
     /// Whether the block draws now, or shows its source until it can.
     private var draws: Bool { isComplete && drawsInPlace }
 
+    /// Whether the web view is currently active (not toggled to source).
+    private var rendersPage: Bool { draws && !(kind == .svg && showsSource) }
+
     /// What the current page reported and shows; nil while it's still
     /// drawing.
     private var outcome: MarkupDrawReport.Outcome? {
@@ -92,6 +167,8 @@ struct MarkupBlock: View {
             } else if case .failed(let detail) = outcome {
                 failure(detail)
                 sourcePreview
+            } else if kind == .svg && showsSource {
+                svgSourceView
             } else {
                 drawing
             }
@@ -102,7 +179,7 @@ struct MarkupBlock: View {
         .sheet(isPresented: $showsFullScreen) {
             MarkupPreviewSheet(document: document)
         }
-        .task(id: MarkupDrawTask(key: key, draws: draws)) {
+        .task(id: MarkupDrawTask(key: key, draws: rendersPage)) {
             await offerRetryIfStillDrawing()
         }
         // Another page (the theme or text size changed, Try again) draws in
@@ -111,13 +188,49 @@ struct MarkupBlock: View {
         .onChange(of: key) {
             cardHeight.pageReplaced()
         }
+        // Leaving the rendered page for Show Source unmounts the WKWebView;
+        // clear `cardHeight`'s prior drawn state immediately so returning to
+        // Image mounts cleanly once and re-arms the draw timeout.
+        .onChange(of: showsSource) { _, isShowingSource in
+            if isShowingSource {
+                cardHeight.pageReplaced()
+            }
+        }
     }
 
-    private var title: String { kind == .mermaid ? "Mermaid" : "LaTeX" }
+    private var title: String {
+        switch kind {
+        case .mermaid: return "Mermaid"
+        case .math: return "LaTeX"
+        case .svg: return "SVG"
+        }
+    }
+
+    private var iconName: String {
+        switch kind {
+        case .mermaid: return "point.3.connected.trianglepath.dotted"
+        case .math: return "function"
+        case .svg: return "square.on.circle"
+        }
+    }
+
+    private var accessibilityBlockLabel: String {
+        switch kind {
+        case .mermaid:
+            return AppLocalization.string("Diagram", table: .chat)
+        case .math:
+            return AppLocalization.string("Formula", table: .chat)
+        case .svg:
+            if let svgTitle = SVGDiagram.validated(source)?.title, !svgTitle.isEmpty {
+                return svgTitle
+            }
+            return AppLocalization.string("Diagram", table: .chat)
+        }
+    }
 
     private var header: some View {
-        HStack(spacing: 14) {
-            Label(title, systemImage: kind == .mermaid ? "point.3.connected.trianglepath.dotted" : "function")
+        HStack(spacing: 12) {
+            Label(title, systemImage: iconName)
                 .scaledFont(.caption2.monospaced().weight(.semibold))
                 .foregroundStyle(.secondary)
             // Only for a block still being written; one waiting for a large
@@ -126,13 +239,24 @@ struct MarkupBlock: View {
                 ProgressView().controlSize(.mini)
             }
             Spacer()
+            if kind == .svg, draws, !hasFailed {
+                Button {
+                    let next = !showsSource
+                    SVGBlockViewMemory.setShowsSource(next, for: source)
+                    Haptics.light()
+                } label: {
+                    Text(showsSource ? AppLocalization.string("Image") : AppLocalization.string("Show Source", table: .chat))
+                        .scaledFont(.caption2.weight(.semibold))
+                }
+                .tint(.conduitAccent)
+            }
             Button {
                 UIPasteboard.general.string = source
                 Haptics.light()
             } label: { Label("Copy source", systemImage: "doc.on.doc").scaledFont(.caption2.weight(.semibold)) }
                 .tint(.conduitAccent)
-            // A failed page has nothing to zoom; Try again is the way on.
-            if draws, !hasFailed {
+            // A failed page (or one currently showing source) has nothing to zoom.
+            if rendersPage, !hasFailed {
                 Button {
                     showsFullScreen = true
                 } label: {
@@ -184,7 +308,7 @@ struct MarkupBlock: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(kind == .mermaid ? AppLocalization.string("Diagram", table: .chat) : AppLocalization.string("Formula", table: .chat)))
+        .accessibilityLabel(Text(verbatim: accessibilityBlockLabel))
         // The source is the only text form of what's drawn.
         .accessibilityValue(Text(verbatim: String(source.prefix(Self.accessibilitySourceLimit))))
         .accessibilityAddTraits(.isButton)
@@ -197,7 +321,7 @@ struct MarkupBlock: View {
 
     private func failure(_ detail: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(kind == .mermaid ? AppLocalization.string("Couldn't draw this diagram.", table: .chat) : AppLocalization.string("Couldn't draw this formula.", table: .chat))
+            Text(kind == .math ? AppLocalization.string("Couldn't draw this formula.", table: .chat) : AppLocalization.string("Couldn't draw this diagram.", table: .chat))
                 .scaledFont(.footnote.weight(.semibold))
             if let detail, !detail.isEmpty {
                 Text(verbatim: detail)
@@ -211,6 +335,27 @@ struct MarkupBlock: View {
                 Label("Try again", systemImage: "arrow.clockwise").scaledFont(.caption.weight(.semibold))
             }
             .tint(.conduitAccent)
+        }
+    }
+
+    @ViewBuilder
+    private var svgSourceView: some View {
+        if MarkdownLargeDocumentPolicy.isLargeCodeBlock(source) {
+            LargeCodeBlockView(
+                source: source,
+                language: "svg",
+                usesAccentSurface: false
+            )
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                SelectableTextView(
+                    attributedText: SyntaxHighlighter.highlight(source, language: "markup"),
+                    font: ChatTypography.font(for: .blockCode, appearance: chatTextSize),
+                    textColor: .label,
+                    lineSpacing: 3,
+                    wrapsLines: false
+                )
+            }
         }
     }
 
@@ -241,7 +386,7 @@ struct MarkupBlock: View {
     /// A page that never reports (the renderer didn't download, WebKit
     /// stalled) turns into the failure card instead of spinning forever.
     private func offerRetryIfStillDrawing() async {
-        guard draws, outcome == nil, drawnHeight == nil else { return }
+        guard rendersPage, outcome == nil, drawnHeight == nil else { return }
         let key = self.key
         try? await Task.sleep(for: Self.drawTimeout)
         guard !Task.isCancelled, report?.key != key, !cardHeight.isDrawn(key) else { return }
@@ -252,7 +397,12 @@ struct MarkupBlock: View {
     /// the kind, the text size (formulas) and the source, never the theme.
     /// A digest, so the memo holds no sources.
     static func heightKey(for document: MarkupDocument) -> String {
-        let kind = document.kind == .mermaid ? "mermaid" : "math"
+        let kind: String
+        switch document.kind {
+        case .mermaid: kind = "mermaid"
+        case .math: kind = "math"
+        case .svg: kind = "svg"
+        }
         let digest = SHA256.hash(data: Data("\(kind)\u{1f}\(document.fontSize)\u{1f}\(document.source)".utf8))
         return "markup|" + digest.prefix(12).map { String(format: "%02x", $0) }.joined()
     }
@@ -306,12 +456,21 @@ struct MarkupWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> WKWebView {
+    static func webViewConfiguration(for kind: MarkupKind, handler: WKScriptMessageHandler) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
+        if kind == .svg {
+            configuration.websiteDataStore = .nonPersistent()
+        }
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.userContentController.add(
-            MarkupMessageProxy(context.coordinator),
+            MarkupMessageProxy(handler),
             name: MarkupHTML.messageHandlerName
         )
+        return configuration
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = Self.webViewConfiguration(for: document.kind, handler: context.coordinator)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false
         view.backgroundColor = .clear
@@ -319,6 +478,7 @@ struct MarkupWebView: UIViewRepresentable {
         view.scrollView.isScrollEnabled = false
         view.isUserInteractionEnabled = false
         view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
         context.coordinator.onEvent = onEvent
         context.coordinator.load(document, into: view)
         return view
@@ -332,11 +492,12 @@ struct MarkupWebView: UIViewRepresentable {
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.configuration.userContentController.removeScriptMessageHandler(forName: MarkupHTML.messageHandlerName)
         view.navigationDelegate = nil
+        view.uiDelegate = nil
         view.stopLoading()
         coordinator.onEvent = nil
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         var onEvent: ((Event) -> Void)?
         private var loaded: MarkupDocument?
         private var html = ""
@@ -376,7 +537,12 @@ struct MarkupWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
-            decisionHandler(MarkupHTML.allowsNavigation(to: navigationAction.request.url) ? .allow : .cancel)
+            let kind = loaded?.kind ?? .mermaid
+            decisionHandler(MarkupHTML.allowsNavigation(to: navigationAction.request.url, kind: kind) ? .allow : .cancel)
+        }
+
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            nil
         }
     }
 }
@@ -422,10 +588,27 @@ struct MarkupPreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.chatTextSize) private var chatTextSize
 
+    private var sheetTitle: String {
+        switch document.kind {
+        case .mermaid:
+            return AppLocalization.string("Diagram", table: .chat)
+        case .math:
+            return AppLocalization.string("Formula", table: .chat)
+        case .svg:
+            if let svgTitle = SVGDiagram.validated(document.source)?.title, !svgTitle.isEmpty {
+                return svgTitle
+            }
+            return AppLocalization.string("Diagram", table: .chat)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                SafeMarkupWebView(html: MarkupHTML.page(document, presentation: .fullScreen))
+                SafeMarkupWebView(
+                    html: MarkupHTML.page(document, presentation: .fullScreen),
+                    kind: document.kind
+                )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -439,7 +622,7 @@ struct MarkupPreviewSheet: View {
                 }
                     .frame(maxHeight: 96)
             }
-            .navigationTitle(document.kind == .mermaid ? AppLocalization.string("Diagram", table: .chat) : AppLocalization.string("Formula", table: .chat))
+            .navigationTitle(sheetTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
@@ -448,34 +631,57 @@ struct MarkupPreviewSheet: View {
 
 struct SafeMarkupWebView: UIViewRepresentable {
     let html: String
+    var kind: MarkupKind = .mermaid
+
+    static func webViewConfiguration(for kind: MarkupKind) -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        if kind == .svg {
+            // Full-screen SVG draws as a static `<img src="data:image/svg+xml;base64,...">`
+            // and needs no JavaScript at all.
+            configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+            configuration.websiteDataStore = .nonPersistent()
+        }
+        return configuration
+    }
 
     func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
+        let configuration = Self.webViewConfiguration(for: kind)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
         view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
         view.loadHTMLString(html, baseURL: MarkupHTML.baseURL)
         return view
     }
 
     /// A new page while the sheet is open (light or dark switched) reloads.
     func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.kind = kind
         guard context.coordinator.html != html else { return }
         context.coordinator.html = html
         context.coordinator.reloads = MarkupReloads()
         view.loadHTMLString(html, baseURL: MarkupHTML.baseURL)
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(html: html) }
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.navigationDelegate = nil
+        view.uiDelegate = nil
+        view.stopLoading()
+    }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    func makeCoordinator() -> Coordinator { Coordinator(html: html, kind: kind) }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var html: String
+        var kind: MarkupKind
         var reloads = MarkupReloads()
 
-        init(html: String) {
+        init(html: String, kind: MarkupKind) {
             self.html = html
+            self.kind = kind
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -487,7 +693,11 @@ struct SafeMarkupWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
-            decisionHandler(MarkupHTML.allowsNavigation(to: navigationAction.request.url) ? .allow : .cancel)
+            decisionHandler(MarkupHTML.allowsNavigation(to: navigationAction.request.url, kind: kind) ? .allow : .cancel)
+        }
+
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            nil
         }
     }
 }
@@ -538,10 +748,10 @@ enum MarkupHTML {
     /// to fit, and full screen shows it at size.
     static let inlineDiagramMaximumHeight = 480
 
-    /// The page itself and the renderers' files on the CDN; anything else (a
-    /// link in a diagram, another path, a javascript:, data: or file: URL)
-    /// stays out.
-    static func allowsNavigation(to url: URL?) -> Bool {
+    /// The page itself and (for Mermaid/KaTeX) the renderers' files on the CDN;
+    /// anything else (a link in a diagram, another path, a javascript:, data:
+    /// or file: URL) stays out. SVG draws offline and never allows the CDN.
+    static func allowsNavigation(to url: URL?, kind: MarkupKind = .mermaid) -> Bool {
         guard let url, let scheme = url.scheme?.lowercased() else { return false }
         if scheme == "about" { return url.absoluteString.lowercased() == "about:blank" }
         guard scheme == "https", let host = url.host?.lowercased() else { return false }
@@ -549,6 +759,7 @@ enum MarkupHTML {
         case "conduit.local":
             return url.path.isEmpty || url.path == "/"
         case "cdn.jsdelivr.net":
+            guard kind != .svg else { return false }
             return rendererPaths.contains(url.path) || url.path.hasPrefix(rendererFontFolder)
         default:
             return false
@@ -595,6 +806,7 @@ enum MarkupHTML {
         switch document.kind {
         case .mermaid: return mermaid(document, presentation: presentation)
         case .math: return math(document, presentation: presentation)
+        case .svg: return svg(document, presentation: presentation)
         }
     }
 
@@ -646,6 +858,54 @@ enum MarkupHTML {
         \(katexScript.scriptTag)
         <script>\(reportingScript(failureTitle: AppLocalization.string("Couldn't draw this formula.", table: .chat)))
         (function(){const content=document.getElementById('content');if(typeof katex==='undefined'){fail('');return;}try{katex.render(\(jsonString(document.source)),content,{displayMode:true,throwOnError:\(throwsOnError),trust:false});}catch(error){fail(String(error&&error.message?error.message:error));return;}\(fitting)const send=()=>{fit();report({height:Math.ceil(content.getBoundingClientRect().height)});};new ResizeObserver(send).observe(content);document.fonts.ready.then(send);send();})();</script></body></html>
+        """
+    }
+
+    private static func svg(_ document: MarkupDocument, presentation: Presentation) -> String {
+        let palette = MarkupPalette(light: document.light)
+        let inline = presentation == .inline
+        let scheme = document.light ? "light" : "dark"
+        let background = inline ? "transparent" : palette.background
+        let failureTitle = AppLocalization.string("Couldn't draw this diagram.", table: .chat)
+
+        guard let prepared = SVGDiagram.validated(document.source) else {
+            if inline {
+                return """
+                <!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>:root{color-scheme:\(scheme)}html,body{margin:0;padding:0;background:transparent}.error{font:14px -apple-system,sans-serif;color:#d14b4b;white-space:pre-wrap}</style>
+                </head><body><div id="content"></div>
+                <script>\(reportingScript(failureTitle: failureTitle))fail('');</script></body></html>
+                """
+            }
+            return """
+            <!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>:root{color-scheme:\(scheme)}html,body{margin:0;padding:16px;background:\(background);color:#d14b4b;font:14px -apple-system,sans-serif}</style>
+            </head><body></body></html>
+            """
+        }
+
+        // The SVG never enters the DOM as markup: it is encoded as base64 and
+        // loaded solely through `<img src="data:image/svg+xml;base64,...">`,
+        // where WebKit disables scripts, event handlers, foreignObject execution,
+        // and external resource fetches.
+        let dataURL = prepared.dataURL(foregroundColor: palette.foreground)
+
+        if inline {
+            return """
+            <!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>:root{color-scheme:\(scheme)}html,body{margin:0;padding:0;background:transparent}#content{padding:0;box-sizing:border-box}#diagram{display:block;max-width:100%;max-height:\(inlineDiagramMaximumHeight)px;width:auto;height:auto;margin:auto;object-fit:contain}.error{font:14px -apple-system,sans-serif;color:#d14b4b;white-space:pre-wrap}</style>
+            </head><body><div id="content"><img id="diagram" src="\(dataURL)" alt=""></div>
+            <script>\(reportingScript(failureTitle: failureTitle))
+            (function(){const img=document.getElementById('diagram');const content=document.getElementById('content');let settled=false;const send=()=>{const h=Math.ceil(content.getBoundingClientRect().height);if(h>0){settled=true;report({height:h});}};const check=()=>{if(img.naturalWidth===0&&img.naturalHeight===0){if(!settled)fail('');return;}send();};img.addEventListener('load',check);img.addEventListener('error',()=>{if(!settled)fail('');});if(typeof ResizeObserver==='function'){new ResizeObserver(send).observe(content);}if(img.complete){check();}})();</script></body></html>
+            """
+        }
+
+        // Full-screen sheet runs with JavaScript disabled (`allowsContentJavaScript = false`)
+        // and lets WebKit's native scroll view pinch-zoom the vector image crisply.
+        return """
+        <!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=8,user-scalable=yes">
+        <style>:root{color-scheme:\(scheme)}html,body{margin:0;padding:0;min-height:100%;background:\(background);display:flex;align-items:center;justify-content:center}#content{padding:16px;box-sizing:border-box;width:100%}#diagram{display:block;max-width:100%;width:auto;height:auto;margin:auto}</style>
+        </head><body><div id="content"><img id="diagram" src="\(dataURL)" alt=""></div></body></html>
         """
     }
 
