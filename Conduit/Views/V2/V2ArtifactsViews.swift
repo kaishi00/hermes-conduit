@@ -716,8 +716,10 @@ private struct ArtifactsList: View {
             )
         } else {
             // In the order saved: a run of pictures shares a grid, so a
-            // grid never puts an older picture above a newer file.
-            VStack(alignment: .leading, spacing: 8) {
+            // grid never puts an older picture above a newer file. Lazy, so
+            // opening Saved doesn't read and parse every PDF or video
+            // preview at once (issue 4134).
+            LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(ArtifactPinsClient.runs(items)) { run in
                     if run.isVisual {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
@@ -1822,6 +1824,12 @@ private struct ArtifactPDFThumbnail: View {
     /// The task restarts when the file it reads changes, not only its cache key.
     private var loadKey: String { "\(cacheKey)|\(item.openPath ?? "")" }
 
+    /// A failed render is remembered by the file's size too, so one replaced
+    /// at the same path gets another try (issue 4135).
+    private var unrenderableKey: NSString {
+        NSString(string: "\(cacheKey)\u{0}\(item.size.map { String($0) } ?? "")")
+    }
+
     var body: some View {
         Group {
             if let image {
@@ -1852,9 +1860,17 @@ private struct ArtifactPDFThumbnail: View {
             image = cached
             return
         }
+        // A file already known not to render keeps its glyph without another
+        // read, until its path or size changes (issue 4135).
+        guard !ArtifactThumbnailCache.isUnrenderable(forKey: unrenderableKey) else { return }
         guard let dataURL = await resolver.dataURL(for: path), !Task.isCancelled else { return }
         async let page = ArtifactPreviewRenderer.pdfPage(dataURL: dataURL)
-        guard let rendered = await page, !Task.isCancelled else { return }
+        let rendered = await page
+        guard !Task.isCancelled else { return }
+        guard let rendered else {
+            ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
+            return
+        }
         ArtifactThumbnailCache.store(rendered, forKey: cacheKey)
         image = rendered
     }
@@ -1952,6 +1968,12 @@ private struct ArtifactThumbnail: View {
 
     /// The task restarts when the file it reads changes, not only its cache key.
     private var loadKey: String { "\(cacheKey)|\(item.openPath ?? "")" }
+
+    /// A failed render is remembered by the file's size too, so one replaced
+    /// at the same path gets another try (issue 4135).
+    private var unrenderableKey: NSString {
+        NSString(string: "\(cacheKey)\u{0}\(item.size.map { String($0) } ?? "")")
+    }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -2053,9 +2075,17 @@ private struct ArtifactThumbnail: View {
             return
         }
         image = nil
+        // A codec AVFoundation can't decode keeps its play glyph without
+        // another read, until its path or size changes (issue 4135).
+        guard !ArtifactThumbnailCache.isUnrenderable(forKey: unrenderableKey) else { return }
         guard let dataURL = await resolver.dataURL(for: path), !Task.isCancelled else { return }
         async let frame = ArtifactPreviewRenderer.videoFrame(dataURL: dataURL, path: path)
-        guard let rendered = await frame, !Task.isCancelled else { return }
+        let rendered = await frame
+        guard !Task.isCancelled else { return }
+        guard let rendered else {
+            ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
+            return
+        }
         ArtifactThumbnailCache.store(rendered, forKey: cacheKey)
         image = rendered
     }
@@ -2074,14 +2104,34 @@ enum ArtifactThumbnailCache {
         return cache
     }()
 
+    /// Files a preview has already failed on, by thumbnail key and size. A
+    /// corrupt PDF, or a video AVFoundation can't decode, keeps its glyph
+    /// without reading up to 16 MB again every time its row shows (#4135).
+    private static let unrenderable: NSCache<NSString, NSNull> = {
+        let cache = NSCache<NSString, NSNull>()
+        cache.countLimit = 300
+        return cache
+    }()
+
     static func store(_ image: UIImage, forKey key: NSString) {
         let pixels = image.size.width * image.scale * image.size.height * image.scale
         shared.setObject(image, forKey: key, cost: Int(pixels) * 4)
     }
 
+    static func markUnrenderable(forKey key: NSString) {
+        unrenderable.setObject(NSNull(), forKey: key)
+    }
+
+    static func isUnrenderable(forKey key: NSString) -> Bool {
+        unrenderable.object(forKey: key) != nil
+    }
+
     /// Every dashboard's: NSCache can't list its keys, as
     /// TranscriptImageCache can't tell its files apart by server.
-    static func purge() { shared.removeAllObjects() }
+    static func purge() {
+        shared.removeAllObjects()
+        unrenderable.removeAllObjects()
+    }
 }
 
 /// The list's search and its Show Missing Files toggle: in the navigation
