@@ -1302,12 +1302,71 @@ extension SidebarLayoutTests {
                 XCTAssertEqual(row(tip), "root")
                 XCTAssertEqual(row(root), "#segment:root")
                 XCTAssertNotEqual(disclosure(root), disclosure(tip))
+                // The root's jobs open under its own key, which a runtime-id
+                // rotation leaves alone.
+                XCTAssertEqual(disclosure(root), "root#root:root")
                 let nodes = SessionNesting.group(rows) { $0.id == job.id ? "root" : nil }
-                let order = V2ChatsListItem.order([nodes], expanded: ["root"], rowID: row, disclosureID: disclosure)
-                XCTAssertEqual(order.filter { $0 != row(tip) }, ["#segment:root", "nest:root", "job"])
-                XCTAssertEqual(SessionNesting.ancestorKeys(of: job.id, in: nodes, key: disclosure).keys, ["root"])
+                let order = V2ChatsListItem.order([nodes], expanded: [disclosure(root)], rowID: row, disclosureID: disclosure)
+                XCTAssertEqual(order.filter { $0 != row(tip) }, ["#segment:root", "nest:" + disclosure(root), "job"])
+                XCTAssertEqual(SessionNesting.ancestorKeys(of: job.id, in: nodes, key: disclosure).keys, [disclosure(root)])
             }
         }
+    }
+
+    func testALatestSegmentsJobsStayOpenWhenItsRetainedRootComesAndGoes() {
+        var tip = filterRow("a-tip", source: .chat)
+        tip.lineageRootId = "root"
+        let job = filterRow("job", source: .chat)
+        // The jobs name the latest segment, so they nest under its row.
+        let parents: (SessionSummary) -> String? = { $0.id == job.id ? tip.id : nil }
+        var keysSeen: [String] = []
+        for runtime in ["z-before", "z-after"] {
+            var root = filterRow(runtime, source: .chat)
+            root.storedSessionId = "root"
+            for rows in [[tip, job], [root, tip, job], [tip, job, root]] {
+                let keys = V2ChatRowIdentities(rows, scope: { _ in "" })
+                let key = keys.disclosureID(tip, scope: "")
+                keysSeen.append(key)
+                if rows.contains(where: { $0.id == root.id }) {
+                    XCTAssertNotEqual(keys.disclosureID(root, scope: ""), key, "the root's own jobs open apart from the tip's")
+                }
+                let nests = SessionNesting.group(rows, parentKeyOf: parents)
+                let order = V2ChatsListItem.order([nests], expanded: [key], rowID: { keys.id($0, scope: "") }, disclosureID: { keys.disclosureID($0, scope: "") })
+                XCTAssertTrue(order.contains("nest:" + key), "\(rows.map(\.id)): the tip still draws its nest")
+                XCTAssertTrue(order.contains(job.id), "\(rows.map(\.id)): the expanded nest still lists its job")
+                XCTAssertEqual(SessionNesting.ancestorKeys(of: job.id, in: nests, key: { keys.disclosureID($0, scope: "") }).keys, [key])
+            }
+        }
+        XCTAssertEqual(Set(keysSeen).count, 1, "one key across the root appearing, going and its runtime id rotating: \(keysSeen)")
+    }
+
+    func testRootAndTipJobsOpenUnderDistinctControls() {
+        var tip = filterRow("a-tip", source: .chat)
+        tip.lineageRootId = "root"
+        let rootJob = filterRow("root-job", source: .chat)
+        let tipJob = filterRow("tip-job", source: .chat)
+        var rootKeys: [String] = []
+        for runtime in ["z-before", "z-after"] {
+            var root = filterRow(runtime, source: .chat)
+            root.storedSessionId = "root"
+            let rows = [root, tip, rootJob, tipJob]
+            let keys = V2ChatRowIdentities(rows, scope: { _ in "" })
+            let rootKey = keys.disclosureID(root, scope: "")
+            let tipKey = keys.disclosureID(tip, scope: "")
+            rootKeys.append(rootKey)
+            XCTAssertNotEqual(rootKey, tipKey)
+            let nests = SessionNesting.group(rows) { session in
+                session.id == rootJob.id ? "root" : (session.id == tipJob.id ? tip.id : nil)
+            }
+            func order(_ expanded: String) -> [String] {
+                V2ChatsListItem.order([nests], expanded: [expanded], rowID: { keys.id($0, scope: "") }, disclosureID: { keys.disclosureID($0, scope: "") })
+            }
+            XCTAssertTrue(order(rootKey).contains(rootJob.id))
+            XCTAssertFalse(order(rootKey).contains(tipJob.id))
+            XCTAssertTrue(order(tipKey).contains(tipJob.id))
+            XCTAssertFalse(order(tipKey).contains(rootJob.id))
+        }
+        XCTAssertEqual(Set(rootKeys).count, 1, "the root's key survives its runtime id rotating: \(rootKeys)")
     }
 
     func testVoiceListsTheChatsCallsWereKeptWithOrStartedFrom() {

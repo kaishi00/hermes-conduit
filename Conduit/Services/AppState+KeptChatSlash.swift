@@ -166,7 +166,7 @@ extension AppState {
                 chat.state.composerNotice = nil
             } else {
                 replyMayStillRun = true
-                chat.state.composerNotice = AppLocalization.string("Couldn't stop it. Try again.", table: .chat)
+                chat.state.showFailedStopNotice()
             }
         }
         guard let targetRuntime = keptChatRuntime(for: chat) else { return }

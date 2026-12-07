@@ -133,10 +133,14 @@ a job. At most three jobs run at once.
 Updates are delivered only in a quiet listening window (nobody speaking, no
 reply pending or playing). On a new live call (Gemini, Qwen, Grok, GPT-Live,
 or Local Live agent mode), leftover background job notices from earlier calls
-wait until the user has interacted (spoken or started work on the call) and the
-conversation goes quiet, rather than speaking unprompted before the user says
-anything; a reconnect during a call where the user already spoke still delivers
-mid-call job notices as soon as it is back and quiet:
+wait until the user has spoken and the conversation goes quiet, rather than
+speaking unprompted before the user says anything. A tool call is the model's,
+not the user's: it may report the job it started on this call before the user
+speaks, never an earlier call's. A reconnect during a call where the user
+already spoke still delivers mid-call job notices as soon as it is back and
+quiet; one during a call where they haven't (or where the first speech passed
+the gap recorder's threshold but couldn't be transcribed) keeps them waiting
+until they do:
 
 - A finished job's final message is submitted to the voice conversation's own
   session with a request to summarize it aloud, so follow-up questions have the

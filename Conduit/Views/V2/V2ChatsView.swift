@@ -3165,14 +3165,17 @@ struct V2ChatRowIdentities {
         return scope + (olderSegments.contains(segment) ? "#segment:" + session.durableKey : Self.base(session))
     }
 
-    /// Nesting attaches children to the segment that owns their parent ID.
-    /// Keep the saved disclosure with that parent when both it and its tip are listed.
+    /// The disclosure a row's own nest is saved under. The row the base
+    /// key names keeps the conversation's key whether or not the retained
+    /// root is listed: its jobs hang off it either way, so a root that
+    /// comes or goes must not collapse it. A root listed beside it gets a
+    /// key of its own, off the segment's durable id so a runtime-id
+    /// rotation keeps it, and the two nests open apart when both own jobs.
     func disclosureID(_ session: SessionSummary, scope: String) -> String {
         let key = scope + Self.base(session)
         let row = id(session, scope: scope)
-        guard let root = retainedRoots[key] else { return row }
-        if session.id == root.id { return key }
-        return row == key ? id(root, scope: scope) : row
+        guard let root = retainedRoots[key], session.id == root.id else { return row }
+        return key + "#root:" + session.durableKey
     }
 }
 

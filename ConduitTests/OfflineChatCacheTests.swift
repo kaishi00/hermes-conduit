@@ -5013,6 +5013,140 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(state.composerRestoreRequests.contains { $0.draft.text == "Back" && $0.key == key })
     }
 
+    /// Issue 3991: a redirect the ended turn rejects goes as the next turn,
+    /// which is accepted and runs from then.
+    func testARejectedRedirectGoesAsAnAcceptedNewTurnThatRuns() async throws {
+        var onRedirect: (() -> Void)?
+        let operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, _, _ in .accepted },
+            redirect: { _, _, _ in
+                onRedirect?()
+                return .rejected
+            }
+        )
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+
+        state.act(on: kept) { state.setRunning(true) }
+        // The turn wins the race to its end before the redirect lands.
+        onRedirect = { state.act(on: kept) { state.setRunning(false) } }
+        let sent = await state.sendInKeptChat(kept, text: "Redo", busyMode: .interrupt)
+        XCTAssertTrue(sent)
+        XCTAssertTrue(kept.isRunning, "the accepted new turn runs")
+    }
+
+    /// Issue 3991: a stop that didn't go speaks for the turn it was asked to
+    /// end, so that turn ending elsewhere clears the notice.
+    func testAKeptChatsFailedStopNoticeGoesWhenItsTurnEndsElsewhere() async throws {
+        let operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, _, _ in .accepted },
+            interrupt: { _, _ in throw HermesError.timeout("session.interrupt") }
+        )
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        let composer = KeptComposerChat(kept, appState: state)
+
+        state.act(on: kept) { state.setRunning(true) }
+        let refused = await composer.cancelCurrent(stopsWorkstream: true)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(composer.composerNotice, AppLocalization.string("Couldn't stop it. Try again.", table: .chat))
+
+        // The turn ends by itself: the stop it asked for is over, so the box
+        // offers Stop again rather than the old failure.
+        state.act(on: kept) { state.setRunning(false) }
+        XCTAssertNil(composer.composerNotice)
+    }
+
+    /// Issue 3991: a send whose answer was lost but whose row Hermes' echo
+    /// kept, that went as a new turn after the running one ended, runs as an
+    /// accepted one does.
+    func testAFailedSendThatWentAsANewTurnMarksTheKeptChatRunning() async throws {
+        var onSend: (() -> Void)?
+        let operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, _, _ in
+                onSend?()
+                throw HermesError.timeout("prompt.submit")
+            },
+            redirect: { _, _, _ in .rejected }
+        )
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+
+        state.act(on: kept) { state.setRunning(true) }
+        onSend = {
+            state.handleStreamEvent(.userMessage(sessionId: "a", rowId: 7, text: "Instead this", origin: nil))
+        }
+        let sent = await state.sendInKeptChat(kept, text: "Instead this", busyMode: .interrupt)
+        XCTAssertTrue(sent, "Hermes' echo kept the row")
+        XCTAssertTrue(kept.isRunning, "the new turn it went as is marked running, as an accepted one is")
+        XCTAssertEqual(kept.state.messages.filter { $0.content == "Instead this" }.count, 1)
+    }
+
+    /// Issue 3991: the same, with the evidence that it went a reply
+    /// streaming after the ended turn was settled into its rows.
+    func testAFailedNewTurnSendThatStreamsKeepsItsRow() async throws {
+        var onSend: (() -> Void)?
+        let operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, _, _ in
+                onSend?()
+                throw HermesError.timeout("prompt.submit")
+            },
+            redirect: { _, _, _ in .rejected }
+        )
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+
+        state.act(on: kept) { state.setRunning(true) }
+        onSend = {
+            state.handleStreamEvent(.messageDelta(sessionId: "a", text: "On it."))
+        }
+        let sent = await state.sendInKeptChat(kept, text: "Instead this", busyMode: .interrupt)
+        XCTAssertTrue(sent, "A reply streaming after the ended turn is this send's")
+        XCTAssertTrue(kept.isRunning)
+        XCTAssertEqual(kept.state.messages.filter { $0.content == "Instead this" }.count, 1)
+        XCTAssertFalse(kept.state.streamingBuffer.isEmpty)
+    }
+
     func testAKeptChatsComposerSendsFilesBetweenTurns() async throws {
         let sent = SentPrompts()
         var uploadFails = false

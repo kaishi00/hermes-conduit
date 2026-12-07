@@ -132,6 +132,55 @@ final class LiveCallGapTests: XCTestCase {
         controller.stop()
     }
 
+    /// Issue 4096: speech during a reconnect that passed the recorder's
+    /// speech threshold counts as the user speaking even when on-device
+    /// transcription returns nothing, so an earlier call's job notice
+    /// follows once quiet.
+    func testTranscriptionlessReconnectSpeechReleasesEarlierCallsJobNotices() async {
+        let session = FakeGeminiLiveSessionControl()
+        let input = FakeGeminiLiveInput()
+        let tokens = FakeGeminiLiveTokens()
+        let output = FakeGeminiLiveOutput()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        var current = Date(timeIntervalSince1970: 1_000)
+        let controller = GeminiLiveConversationController(
+            makeSession: { session },
+            availability: { try await tokens.availability() },
+            tools: GeminiLiveToolBridge(supervisor: supervisor),
+            input: input,
+            output: output,
+            now: { current },
+            routePolicy: { .fullDuplex },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        controller.playDropCue = {}
+        let transcriber = FakeLiveCallGapTranscriber()
+        controller.gapTranscriber = transcriber
+
+        _ = await supervisor.startJob(instructions: "check the server")
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All green.", reasoning: nil))
+        await controller.start()
+        session.becomeReady()
+        current += 10
+        controller.flushPendingTextIfIdle()
+        XCTAssertTrue(session.textTurns.isEmpty, "The earlier call's notice waits for the user")
+
+        // The connection drops; the user speaks; nothing can be transcribed.
+        session.isReady = false
+        session.onStateChange?(.reconnecting)
+        input.onChunk?(chunk(level: 8_000))
+        session.becomeReady()
+        await settle(until: { transcriber.heard.count == 1 })
+        output.isPlaying = false
+        current += max(GeminiLiveConversationController.userQuietInterval, GeminiLiveConversationController.modelQuietInterval) + 0.5
+        controller.flushPendingTextIfIdle()
+
+        XCTAssertTrue(session.textTurns.contains(LiveCallGap.lostNote))
+        XCTAssertTrue(session.textTurns.contains { $0.contains("All green.") })
+        XCTAssertTrue(supervisor.jobs[0].outcomeDelivered)
+        controller.stop()
+    }
+
     func testALiveCallKeepsNothingWhileMutedOrWhenNothingWasTranscribed() async {
         let (controller, session, input, transcriber) = makeLiveController()
         controller.playDropCue = {}

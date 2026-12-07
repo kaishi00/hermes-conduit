@@ -468,12 +468,14 @@ final class GeminiLiveConversationController: ObservableObject {
     private let provider: DirectLiveProvider
     private let openingPrompt: @MainActor () -> String?
     private var hasSentOpening = false
-    /// True once the user has spoken (or a tool call ran) on this call.
-    /// Until then, carried-over background job notices from earlier calls stay
-    /// pending in the supervisor rather than speaking before the user (#4091).
-    private var hasUserInteracted = false
-    /// A pending-updates check ran before the user interacted, so carried-over
-    /// job notices wait until the conversation is idle after the user speaks (#4091).
+    /// True once the user has spoken on this call. Until then, carried-over
+    /// background job notices from earlier calls stay pending in the
+    /// supervisor rather than speaking before the user (#4091). A tool call
+    /// is the model's, not the user's: it may report the work it started,
+    /// never an earlier call's (#4096).
+    private var hasUserSpoken = false
+    /// A pending-updates check ran before the user spoke, so carried-over
+    /// job notices wait until the conversation is idle after they do (#4091).
     private var deferredJobNoticeCheck = false
 
     init(
@@ -560,7 +562,7 @@ final class GeminiLiveConversationController: ObservableObject {
         transcript = []
         finishedTurn = nil
         hasSentOpening = false
-        hasUserInteracted = false
+        hasUserSpoken = false
         deferredJobNoticeCheck = false
         // A retry after a failure mid-goodbye starts clean: the old end
         // must not close this conversation or keep its microphone shut.
@@ -785,12 +787,12 @@ final class GeminiLiveConversationController: ObservableObject {
     }
 
     private func collectPendingUpdates() -> [GeminiLiveToolBridge.Outgoing] {
-        if hasUserInteracted {
+        if hasUserSpoken {
             deferredJobNoticeCheck = false
         } else {
             deferredJobNoticeCheck = true
         }
-        return tools.pendingUpdates(includeCarriedOverJobs: hasUserInteracted)
+        return tools.pendingUpdates(includeCarriedOverJobs: hasUserSpoken)
     }
 
     // MARK: Hands-free end
@@ -1212,7 +1214,7 @@ final class GeminiLiveConversationController: ObservableObject {
             stopSpokenToolMarkup()
         case .inputTranscription(let text):
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                hasUserInteracted = true
+                hasUserSpoken = true
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
             lastUserSpeechAt = now()
@@ -1260,7 +1262,9 @@ final class GeminiLiveConversationController: ObservableObject {
             if endRequestedAt == nil { phase = restingPhase }
             scheduleIdleFlush()
         case .toolCall(let calls):
-            hasUserInteracted = true
+            // The model acting isn't the user speaking: the work this call
+            // starts may be reported (the bridge lets it), earlier calls'
+            // notices keep waiting (#4096).
             if deferredJobNoticeCheck { scheduleIdleFlush() }
             // Which connection the calls arrived on, read now: a handoff
             // can complete before the tasks below first run.
@@ -1393,14 +1397,17 @@ final class GeminiLiveConversationController: ObservableObject {
             if self.gapDelivery == mine { self.gapTask = nil }
             guard let words else {
                 // The user spoke, but the words couldn't be had: the model
-                // hears they were lost, as on GPT-Live.
+                // hears they were lost, as on GPT-Live. Speech that passed
+                // the recorder's threshold still counts as the user speaking,
+                // so earlier calls' job notices may follow once quiet.
                 self.trace("Words said while reconnecting not transcribed")
+                self.hasUserSpoken = true
                 self.pendingTextTurns.append(LiveCallGap.lostNote)
                 self.scheduleIdleFlush()
                 return
             }
             self.trace("Words said while reconnecting sent: \(words.unicodeScalars.count) characters")
-            self.hasUserInteracted = true
+            self.hasUserSpoken = true
             self.publishFinished(self.openUserEntry)
             self.publishFinished(self.openAssistantEntry)
             self.closeOpenEntries()
@@ -1604,7 +1611,7 @@ final class GeminiLiveConversationController: ObservableObject {
 
     private var hasPendingIdleSends: Bool {
         !pendingTextTurns.isEmpty || !pendingContextNotes.isEmpty || !heldOutcomes.isEmpty
-            || (deferredJobNoticeCheck && hasUserInteracted)
+            || (deferredJobNoticeCheck && hasUserSpoken)
     }
 
     /// Whether Conduit may start a turn of its own right now: connected,
@@ -1640,7 +1647,7 @@ final class GeminiLiveConversationController: ObservableObject {
     /// reply to it ends a turn, which schedules the next check.
     func flushPendingTextIfIdle() {
         guard hasPendingIdleSends, endRequestedAt == nil, isConversationIdle, let session else { return }
-        if deferredJobNoticeCheck, hasUserInteracted {
+        if deferredJobNoticeCheck, hasUserSpoken {
             deferredJobNoticeCheck = false
             dispatch(tools.pendingUpdates(includeCarriedOverJobs: true), holdingOutcomes: true)
             guard isConversationIdle else { return }

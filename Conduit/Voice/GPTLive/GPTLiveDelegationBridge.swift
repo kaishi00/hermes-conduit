@@ -103,6 +103,9 @@ final class GPTLiveDelegationBridge {
     /// The job that took a delegation's work last: a new one, or a running
     /// one taking it as a change. "Call me" (#449) asks for that job.
     private var lastTaker: (delegationID: String, jobID: UUID)?
+    /// The jobs this call started. Their notices may be spoken before the
+    /// user speaks; an earlier call's keep waiting for them (#4096).
+    private var jobsStartedByThisCall: Set<UUID> = []
     /// The delegation whose work Hermes last didn't take (refused, or the
     /// job it was for had ended): no job calls about it.
     private var lastUntaken: String?
@@ -558,6 +561,7 @@ final class GPTLiveDelegationBridge {
         let joinsCall = !VoiceThreadRouting.wantsBackgroundJob(routingWords) && !supervisor.namesOtherProfile(task)
         let reply = await supervisor.startJob(instructions: task, profile: nil, joinsCall: joinsCall) { [weak self] jobID in
             createdJobID = jobID
+            self?.jobsStartedByThisCall.insert(jobID)
             guard let self, !self.isEnding, self.callGeneration == call else { return }
             self.openDelegations[jobID] = id
         }
@@ -1445,14 +1449,25 @@ final class GPTLiveDelegationBridge {
 
     /// Everything deliverable now: settled delegations first, then any other
     /// pending job notice as idle session context.
-    /// `includeCarriedOverJobs`: false at the start of a new call until the
-    /// user interacts, so leftover background jobs from earlier calls aren't
-    /// spoken before the user says anything (#4091).
+    /// `includeCarriedOverJobs`: false until the user speaks, so leftover
+    /// background jobs from earlier calls aren't spoken first (#4091). A job
+    /// this call started is still reported: the model's own delegation may
+    /// speak its own work, never an earlier call's (#4096).
     func pendingUpdates(includeCarriedOverJobs: Bool = true) -> [Outgoing] {
         var outgoing = settleOpenDelegations()
         guard !isEnding else { return outgoing }
         if includeCarriedOverJobs {
             while let item = supervisor.takePendingNoticeForJob() {
+                let text: String
+                switch item.notice {
+                case .speak(let spoken): text = Self.relay(spoken)
+                case .submit(let prompt, _): text = prompt
+                }
+                queuedNotices[item.jobID, default: 0] += 1
+                outgoing.append(.sessionContext(text: text, channel: .speakable, whenIdle: true, jobID: item.jobID))
+            }
+        } else if !jobsStartedByThisCall.isEmpty {
+            while let item = supervisor.takePendingNoticeForJob(among: jobsStartedByThisCall) {
                 let text: String
                 switch item.notice {
                 case .speak(let spoken): text = Self.relay(spoken)

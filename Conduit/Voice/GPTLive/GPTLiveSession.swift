@@ -202,9 +202,15 @@ final class GPTLiveSession {
     /// Empty text has nothing to deliver and counts as delivered.
     @discardableResult
     func appendContext(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> Bool {
-        guard state == .ready, let peer else { return false }
+        appendContextReceipt(text, channel: channel, delegationID: delegationID).delivered
+    }
+
+    /// `appendContext`, saying how many pieces the peer took: a send cut
+    /// short mid-loop reports only those before the one it refused.
+    func appendContextReceipt(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> (delivered: Bool, pieces: Int) {
+        guard state == .ready, let peer else { return (false, 0) }
         let messages = GPTLiveProtocol.contextAppendMessages(text, channel: channel, delegationID: delegationID, dialect: dialect)
-        guard !messages.isEmpty else { return true }
+        guard !messages.isEmpty else { return (true, 0) }
         for (index, message) in messages.enumerated() {
             guard let encoded = try? GPTLiveProtocol.encode(message), peer.send(encoded) else {
                 if index > 0 {
@@ -212,10 +218,10 @@ final class GPTLiveSession {
                     // So a "sent" step after it reads as partly sent.
                     onTrace?("Context cut short: \(index) of \(messages.count) pieces sent")
                 }
-                return index > 0
+                return (index > 0, index)
             }
         }
-        return true
+        return (true, messages.count)
     }
 
     func setMicrophoneEnabled(_ enabled: Bool) {

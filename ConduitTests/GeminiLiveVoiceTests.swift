@@ -3817,6 +3817,30 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(session.textTurns[0].contains("All green."))
         controller.stop()
     }
+
+    /// Issue 4096: a tool call is the model's, not the user's. The work it
+    /// starts is answered on its own call; an earlier call's leftover notice
+    /// keeps waiting for the user to speak.
+    func testGeminiLiveToolCallDoesNotReleaseEarlierCallsJobNotices() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, output, supervisor) = makeGeminiController(clock: { current })
+        _ = await supervisor.startJob(instructions: "check the server")
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All green.", reasoning: nil))
+
+        await controller.start()
+        session.becomeReady()
+        // The model reaches for a job before the user says anything.
+        session.onEvent?(.toolCall([.init(id: "c1", name: "start_job", arguments: ["instructions": "check the build"])]))
+        await settle(until: { supervisor.jobs.count == 2 })
+        output.isPlaying = false
+        current += max(GeminiLiveConversationController.userQuietInterval, GeminiLiveConversationController.modelQuietInterval) + 0.5
+        controller.flushPendingTextIfIdle()
+
+        XCTAssertFalse(session.textTurns.contains { $0.contains("All green.") },
+                       "An earlier call's notice waits for the user to speak")
+        XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
+        controller.stop()
+    }
 }
 
 // MARK: - CarPlay

@@ -558,6 +558,9 @@ final class GeminiLiveToolBridge {
     private let opensChats: Bool
     /// Open start_job calls, keyed by the job they started.
     private var openCalls: [UUID: String] = [:]
+    /// The jobs this call started. Their notices may be spoken before the
+    /// user speaks; an earlier call's keep waiting for them (#4096).
+    private var jobsStartedByThisCall: Set<UUID> = []
     /// The name each open call was made under when it isn't the job's own
     /// (a start_job sent to the attached chat, a send_request): its answer
     /// must carry that name.
@@ -721,6 +724,7 @@ final class GeminiLiveToolBridge {
             && !supervisor.namesOtherProfile(routed)
         let reply = await supervisor.startJob(instructions: task, profile: profile.isEmpty ? nil : profile, joinsCall: joinsCall) { [weak self] jobID in
             createdJobID = jobID
+            self?.jobsStartedByThisCall.insert(jobID)
             guard self?.isEnding == false else { return }
             self?.openCalls[jobID] = call.id
         }
@@ -1292,14 +1296,25 @@ final class GeminiLiveToolBridge {
     /// Everything that became deliverable since the last call: finished
     /// start_job calls (WHEN_IDLE), then any other pending job notice as a
     /// text update.
-    /// `includeCarriedOverJobs`: false at the start of a new call until the
-    /// user interacts, so leftover background jobs from earlier calls aren't
-    /// spoken before the user says anything (#4091).
+    /// `includeCarriedOverJobs`: false until the user speaks, so leftover
+    /// background jobs from earlier calls aren't spoken first (#4091). A job
+    /// this call started is still reported: the model's own tool call may
+    /// speak its own work, never an earlier call's (#4096).
     func pendingUpdates(includeCarriedOverJobs: Bool = true) -> [Outgoing] {
         var outgoing = settleOpenCalls()
         guard !isEnding else { return outgoing }
         if includeCarriedOverJobs {
             while let item = supervisor.takePendingNoticeForJob() {
+                let text: String
+                switch item.notice {
+                case .speak(let spoken): text = Self.relayPrompt(spoken)
+                case .submit(let prompt, _): text = prompt
+                }
+                queuedNotices.append((text, item.jobID))
+                outgoing.append(.textWhenIdle(text))
+            }
+        } else if !jobsStartedByThisCall.isEmpty {
+            while let item = supervisor.takePendingNoticeForJob(among: jobsStartedByThisCall) {
                 let text: String
                 switch item.notice {
                 case .speak(let spoken): text = Self.relayPrompt(spoken)
