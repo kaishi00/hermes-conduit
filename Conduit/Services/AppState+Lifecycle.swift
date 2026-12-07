@@ -123,6 +123,9 @@ extension AppState {
         /// already (`message.complete`'s `response_previewed` /
         /// `response_reused`); the completion settles onto it.
         let shownRowID: String?
+        /// This completion finalizes a reply already settled into rows; it
+        /// must leave whatever turn is running now alone.
+        var keepsTurnState = false
     }
 
     /// One live reasoning segment as projected to the UI: the identity and
