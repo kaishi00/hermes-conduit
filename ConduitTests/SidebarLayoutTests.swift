@@ -277,7 +277,7 @@ final class SidebarLayoutTests: XCTestCase {
         let nest = V2ChatsListItem(id: "parent", kind: .session(SessionNesting.Node(
             session: parent, children: [SessionNesting.Node(session: child, children: [])])))
         var expansions = 0
-        XCTAssertEqual(row(nest), row(nest, expand: { _, _ in expansions += 1 }), "new closures redrew the row")
+        XCTAssertEqual(row(nest), row(nest, expand: { _, _, _ in expansions += 1 }), "new closures redrew the row")
         XCTAssertNotEqual(row(nest), row(nest, project: "Conduit"))
         let retitledChild = V2ChatsListItem(id: "parent", kind: .session(SessionNesting.Node(
             session: parent, children: [SessionNesting.Node(session: pinnedTestSession("child", title: "Renamed"), children: [])])))
