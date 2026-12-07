@@ -2507,6 +2507,103 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    func testBranchSessionWithCwdMarksCwdExplicitAndDropsItWhenTheGatewayRefusesTheKey() async throws {
+        // A branch of a project chat is created in its folder like any other
+        // (issue 4001, from 3910): the legacy `session.create` carries the
+        // provenance too, so a named profile's `terminal.cwd` can't take it
+        // elsewhere, and a gateway that refuses the key is resent once
+        // without it and remembered.
+        let transport = FakeTransport()
+        let socket = FakeSocket()
+        transport.nextSocket = { socket }
+        let client = makeClient(transport: transport)
+        let connectTask = Task { try? await client.connect() }
+        transport.open(socket)
+        try await awaitCompletion(of: connectTask, "connect() to complete")
+        let branchMessages = [SessionBranchMessage(role: .user, content: "Hi")]
+
+        func nextRequest(_ phase: String, after send: () -> Void) async throws -> [String: Any] {
+            let sent = Gate()
+            socket.onSend = { sent.signal() }
+            send()
+            try await sent.wait(phase)
+            return try XCTUnwrap(
+                JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)) as? [String: Any]
+            )
+        }
+        func deliver(_ payload: [String: Any]) throws {
+            socket.deliver(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: payload), encoding: .utf8)))
+        }
+
+        // A branch with no folder sends neither `cwd` nor `cwd_explicit`.
+        var branchTask: Task<(sessionId: String, storedSessionId: String?, profile: String?), Error>?
+        let plain = try await nextRequest("the branch's plain session.create") {
+            branchTask = Task {
+                try await client.branchSession(
+                    parentSessionId: "parent-1", messages: branchMessages, title: "Branch", cwd: nil
+                )
+            }
+        }
+        let plainParams = try XCTUnwrap(plain["params"] as? [String: Any])
+        XCTAssertNil(plainParams["cwd"])
+        XCTAssertNil(plainParams["cwd_explicit"])
+        try deliver([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(plain["id"] as? Int),
+            "result": ["session_id": "rt-branch-plain"]
+        ])
+        _ = try await awaitResult(of: try XCTUnwrap(branchTask), "the plain branch response")
+
+        // A project branch sends `cwd` and `cwd_explicit: true`.
+        let first = try await nextRequest("the project branch's session.create") {
+            branchTask = Task {
+                try await client.branchSession(
+                    parentSessionId: "parent-1", messages: branchMessages, title: "Branch", cwd: "/repo/app"
+                )
+            }
+        }
+        var params = try XCTUnwrap(first["params"] as? [String: Any])
+        XCTAssertEqual(params["cwd"] as? String, "/repo/app")
+        XCTAssertEqual(params["cwd_explicit"] as? Bool, true)
+
+        // Older gateway refuses `cwd_explicit` with 4000: resend once without it.
+        let firstID = try XCTUnwrap(first["id"] as? Int)
+        let retry = try await nextRequest("the branch's resend without cwd_explicit") {
+            try? deliver([
+                "jsonrpc": "2.0", "id": firstID,
+                "error": [
+                    "code": 4000,
+                    "message": "invalid params for session.create: cwd_explicit: Extra inputs are not permitted"
+                ]
+            ])
+        }
+        params = try XCTUnwrap(retry["params"] as? [String: Any])
+        XCTAssertEqual(params["cwd"] as? String, "/repo/app")
+        XCTAssertNil(params["cwd_explicit"])
+        try deliver([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(retry["id"] as? Int),
+            "result": ["session_id": "rt-branch-1"]
+        ])
+        _ = try await awaitResult(of: try XCTUnwrap(branchTask), "the resent branch response")
+
+        // A later branch on the same socket leaves it out at once.
+        let later = try await nextRequest("a later project branch's session.create") {
+            branchTask = Task {
+                try await client.branchSession(
+                    parentSessionId: "parent-1", messages: branchMessages, title: "Branch", cwd: "/repo/other"
+                )
+            }
+        }
+        params = try XCTUnwrap(later["params"] as? [String: Any])
+        XCTAssertEqual(params["cwd"] as? String, "/repo/other")
+        XCTAssertNil(params["cwd_explicit"])
+        try deliver([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(later["id"] as? Int),
+            "result": ["session_id": "rt-branch-2"]
+        ])
+        _ = try await awaitResult(of: try XCTUnwrap(branchTask), "the later branch response")
+        client.disconnect()
+    }
+
     func testStaleGenerationReadsTheSessionAgainAndSteersOnceMore() async throws {
         let (client, socket) = try await authorityClient()
         var count = socket.sentTexts.count
