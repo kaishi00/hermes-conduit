@@ -3113,11 +3113,11 @@ struct V2ChatRowIdentities {
             guard other.id != row.id else { continue }
             // Prefer a successor over the original root, then the most
             // recently active segment. Break ties independently of list order.
-            func rank(_ session: SessionSummary) -> (Int, TimeInterval, String) {
+            func preference(_ session: SessionSummary) -> (Int, TimeInterval, String) {
                 (session.id == session.lineageRootId || session.id == base ? 0 : 1,
                  session.lastActivityAt ?? -.infinity, session.id)
             }
-            if rank(row) > rank(other) {
+            if preference(row) > preference(other) {
                 olderSegments.insert(prefix + other.id)
                 representatives[key] = row
             } else {
