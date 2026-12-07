@@ -3716,6 +3716,7 @@ final class AppState: ObservableObject {
     let pinnedRepliesByDashboardKey = "conduit.pinnedRepliesByDashboard.v2"
     let hostPinsAdoptedKey = "conduit.hostPinsAdopted.v1"
     let phoneOnlyPinsKey = "conduit.phoneOnlyPins.v1"
+    let hostPinWriteLedgerKey = "conduit.hostPinWriteLedger.v1"
     let voiceJobSessionIDsByProfileKey = "conduit.voiceJobSessionIdsByProfile.v1"
     let activeProfileKey = "conduit.activeProfile"
     private let themePreferenceKey = "conduit.themePreference"
@@ -3886,7 +3887,8 @@ final class AppState: ObservableObject {
         loadPinnedReplies(adoptingLegacyInto: initialDashboardID)
         sessionPinSync = SessionPinSync(
             adopted: Set(defaults.stringArray(forKey: hostPinsAdoptedKey) ?? []),
-            phoneOnly: Set(defaults.stringArray(forKey: phoneOnlyPinsKey) ?? [])
+            phoneOnly: Set(defaults.stringArray(forKey: phoneOnlyPinsKey) ?? []),
+            writeLedger: Set(defaults.stringArray(forKey: hostPinWriteLedgerKey) ?? [])
         )
         // The read ledger is the selected dashboard's (`loadDashboardLists`).
         if let data = defaults.data(forKey: voiceJobSessionIDsByProfileKey),
