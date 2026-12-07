@@ -446,8 +446,14 @@ final class LiveTurnActivities {
     /// nothing will end. `keepingThoseOnRelay` keeps the ones whose push
     /// token this iPhone's current relay installation took, which the
     /// Conduit plugin still ends by push (`endsTurn`).
-    func endTurns(ofDashboard dashboardID: String?, keepingThoseOnRelay: Bool = false) {
-        adoptExisting()
+    /// Whether a turn for any of these chats already has an activity: a
+    /// recovered send then leaves the newer turn's progress and start time
+    /// alone (#4122 review).
+    func hasActivity(for sessionIDs: Set<String>) -> Bool {
+        !matching(sessionIDs).isEmpty
+    }
+
+    func endTurns(ofDashboard dashboardID: String?, keepingThoseOnRelay: Bool = false) {        adoptExisting()
         let installationID = PushNotificationService.shared.installationID
         let ending = running.filter { _, entry in
             Self.endsTurn(

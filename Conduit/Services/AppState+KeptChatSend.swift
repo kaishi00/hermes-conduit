@@ -440,7 +440,13 @@ extension AppState {
                     if sameTurn || stillRunning {
                         besideChatLive.moved(chat)
                         standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
-                        startKeptChatLiveActivity(chat, target: target)
+                        // A newer turn's activity keeps its progress and start
+                        // time; the recovered send starts one only when none
+                        // is showing for the chat.
+                        let ids = chat.sessionIDs.union([target])
+                        if sameTurn || LiveTurnActivities.shared?.hasActivity(for: ids) != true {
+                            startKeptChatLiveActivity(chat, target: target)
+                        }
                     }
                 }
                 return true
