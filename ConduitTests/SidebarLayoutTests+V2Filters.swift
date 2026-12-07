@@ -818,6 +818,23 @@ extension SidebarLayoutTests {
                       "its own dashboard's ledger keeps the mark")
         XCTAssertEqual(appState.chatReadState.ledger, screenLedger, "the screen's own ledger keeps no mark of it")
 
+        // A mark its dashboard kept under another spelling of its profile is
+        // the same chat's: the read clears it there, not a second bucket.
+        var third = filterRow("chat-3", source: .chat)
+        third.messageCount = 2
+        appState.act(onRuntime: lists) {
+            appState.updateChatReadState { $0.markUnread(third, profile: "Default") }
+        }
+        var thirdRow = third
+        thirdRow.combinedDashboardID = far
+        appState.markSessionRead(thirdRow)
+        try await farHeld.waitForRequests(4)
+        try await farHeld.answer()
+        let farLedgerAfter = appState.storedChatReadLedger(dashboardID: far)
+        XCTAssertNil(farLedgerAfter.markedUnread["Default"], "the mark under its other spelling goes")
+        XCTAssertEqual(farLedgerAfter.seenCounts["Default"]?["chat-3"], 2)
+        XCTAssertEqual(appState.chatReadState.ledger, screenLedger, "nor does any of it reach the screen's")
+
         // A switch back takes up its own read state: the chat the user read
         // stuck, the one marked unread there shows unread.
         appState.loadDashboardLists(dashboardID: far)
