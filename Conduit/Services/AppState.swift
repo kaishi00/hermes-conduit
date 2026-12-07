@@ -3319,6 +3319,10 @@ final class AppState: ObservableObject {
     /// side chat check sends (`callWantsSideChat`), so a test can answer
     /// within or past its wait and change the chat meanwhile (issue 3808).
     var openChatUsageForTesting: (@MainActor () async -> SessionUsageReadout?)?
+    /// Test-only seam: answers the home chat's usage read a resumed call's
+    /// side chat check sends (`resumedCallWantsSideChat`), so a test can
+    /// answer within or past its wait and change things meanwhile (issue 3916).
+    var chatUsageForTesting: (@MainActor (VoiceThreadTarget) async -> SessionUsageReadout?)?
 
     // MARK: - Cron
 
@@ -4029,6 +4033,9 @@ final class AppState: ObservableObject {
     var closingVoiceCallUntil: Date?
     /// A saved call the next live call continues (Resume Call).
     var pendingVoiceResume: (sessionID: String, context: VoiceResumeContext)?
+    /// The home chat's latest turns, for a resumed call's new side chat
+    /// (issue 3916): its first request carries them as a new call's does.
+    var pendingResumeSideChatContext: String?
     /// The last call attached to a chat, which a reconnect in the same chat
     /// goes on as (#556) instead of starting a second call.
     var lastChatCall: (recorder: VoiceTranscriptRecorder, chatID: String, startedAt: Date, endedAt: Date)?

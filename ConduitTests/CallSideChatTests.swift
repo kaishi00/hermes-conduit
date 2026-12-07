@@ -249,4 +249,90 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(attached, home)
         XCTAssertNil(appState.voiceBackgroundJobSupervisor.pendingSideChat)
     }
+
+    // MARK: - Where a resumed call's requests run (issue 3916)
+
+    private func makeResumeAppState(capable: Bool = true) -> AppState {
+        let appState = AppState(defaults: makeScratchDefaults("CallSideChatTests"), loadSavedConnection: false)
+        appState.notifierPlugin.state = .reported(
+            version: "9.0.0",
+            capabilities: capable ? [CallSideChat.capability, CallSideChat.resumeCapability] : []
+        )
+        return appState
+    }
+
+    func testAResumedCallFromALongHomeRunsInASideChat() async {
+        let appState = makeResumeAppState()
+        appState.chatUsageForTesting = { _ in CallSideChatTests.compressed(2) }
+        let sideChat = await appState.resumedCallWantsSideChat(home, profile: "default")
+        XCTAssertTrue(sideChat, "a home that compressed is long, even off screen")
+    }
+
+    func testAResumedCallFromAShortHomeJoinsIt() async {
+        let appState = makeResumeAppState()
+        appState.chatUsageForTesting = { _ in CallSideChatTests.compressed(0) }
+        let sideChat = await appState.resumedCallWantsSideChat(home, profile: "default")
+        XCTAssertFalse(sideChat)
+    }
+
+    func testAHostThatCantRecapAResumedCallJoinsTheHome() async {
+        let appState = makeResumeAppState(capable: false)
+        appState.chatUsageForTesting = { _ in CallSideChatTests.compressed(2) }
+        let sideChat = await appState.resumedCallWantsSideChat(home, profile: "default")
+        XCTAssertFalse(sideChat)
+    }
+
+    func testAHomeWithNoStoredIDJoinsTheCall() async {
+        let appState = makeResumeAppState()
+        appState.chatUsageForTesting = { _ in CallSideChatTests.compressed(2) }
+        let runtimeOnly = VoiceThreadTarget(runtimeSessionID: "rt-home", storedSessionID: nil, title: "Trip")
+        let sideChat = await appState.resumedCallWantsSideChat(runtimeOnly, profile: "default")
+        XCTAssertFalse(sideChat, "the recap names the home by its stored id")
+    }
+
+    func testABotChatsResumedCallJoinsItsHome() async {
+        let appState = makeResumeAppState()
+        appState.chatUsageForTesting = { _ in CallSideChatTests.compressed(2) }
+        let botHome = VoiceThreadTarget(runtimeSessionID: "rt-bot", storedSessionID: "st-bot",
+                                        title: "Furina", profile: "furina")
+        let sideChat = await appState.resumedCallWantsSideChat(botHome, profile: "default")
+        XCTAssertFalse(sideChat, "the call's row is on this profile, the home on its bot's")
+    }
+
+    func testAHomeDeletedDuringTheUsageWaitJoinsTheCall() async {
+        let appState = makeResumeAppState()
+        appState.chatUsageForTesting = { [weak appState] _ in
+            appState?.voiceBackgroundJobSupervisor.noteChatDeleted(["st-home"])
+            return CallSideChatTests.compressed(2)
+        }
+        let sideChat = await appState.resumedCallWantsSideChat(home, profile: "default")
+        XCTAssertFalse(sideChat, "a deleted chat is no home")
+    }
+
+    func testAResumedCallsRecordingNamesItsHomeAndTakesTheHomesTurnsForItsSideChat() {
+        let appState = makeResumeAppState()
+        appState.pendingVoiceResume = (sessionID: "row-1", context: VoiceResumeContext(summary: nil, recent: []))
+        appState.pendingResumeSideChatContext = "User: where were we?"
+        appState.voiceBackgroundJobSupervisor.pendingSideChat = home
+        appState.voiceBackgroundJobSupervisor.attachLiveThread(nil)
+
+        appState.beginVoiceCallRecordingForTesting(engine: .gptLive, turns: [])
+
+        XCTAssertEqual(appState.voiceCallRecorder?.recapChatID, "st-home", "the row's saves name the home")
+        XCTAssertEqual(appState.voiceBackgroundJobSupervisor.sideChatContext, "User: where were we?",
+                       "the new side chat starts with the home's latest turns")
+        appState.finishVoiceCallRecording()
+    }
+
+    func testAJoinedResumedCallNamesNoRecapHome() {
+        let appState = makeResumeAppState()
+        appState.pendingVoiceResume = (sessionID: "row-1", context: VoiceResumeContext(summary: nil, recent: []))
+        appState.voiceBackgroundJobSupervisor.attachLiveThread(home)
+
+        appState.beginVoiceCallRecordingForTesting(engine: .gptLive, turns: [])
+
+        XCTAssertNil(appState.voiceCallRecorder?.recapChatID, "a joined resume has no side chat to recap")
+        XCTAssertNil(appState.voiceBackgroundJobSupervisor.sideChatContext)
+        appState.finishVoiceCallRecording()
+    }
 }

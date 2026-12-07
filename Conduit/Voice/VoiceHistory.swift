@@ -123,6 +123,10 @@ struct VoiceTranscriptSaveRequest: Equatable, Codable {
     /// then recaps the call to `chatID` (notifier issue 1247). Sent only
     /// with `chatID`.
     var sideChatID: String? = nil
+    /// The home chat a resumed call's new requests ran in a side chat away
+    /// from: with `sessionID` and `sideChatID`, the host recaps the resumed
+    /// call's turns there (hermes-conduit issue 3916).
+    var recapChatID: String? = nil
 }
 
 struct VoiceTranscriptSaveResult: Equatable {
@@ -282,6 +286,14 @@ final class VoiceHistoryClient {
         ]
         if let sessionID = save.sessionID {
             body["session_id"] = sessionID
+            // A resumed call's new requests ran in a side chat: the host
+            // recaps those turns to the row's home (issue 3916). An older
+            // host appends to the row and ignores both, as before.
+            if let recap = save.recapChatID, !recap.isEmpty,
+               let side = save.sideChatID, !side.isEmpty {
+                body["chat_id"] = recap
+                body["side_chat_id"] = side
+            }
         } else if let chatID = save.chatID, !chatID.isEmpty {
             body["chat_id"] = chatID
             if let ringID = save.ringID, !ringID.isEmpty { body["ring_id"] = ringID }
@@ -435,6 +447,10 @@ final class VoiceTranscriptRecorder {
     /// The side chat this call ran its requests in, when it started from a
     /// long chat: that chat is recapped the call (notifier issue 1247).
     var sideChatID: String?
+    /// The home chat a resumed call's new requests ran in a side chat away
+    /// from: its row's saves name it so the host recaps them there
+    /// (hermes-conduit issue 3916).
+    var recapChatID: String?
     /// The host kept the call with `chatID`.
     private(set) var savedWithChat = false
     /// A reconnect in the same chat went on as this call: the newer
@@ -497,7 +513,10 @@ final class VoiceTranscriptRecorder {
             chatID = previous.chatID
             chatProfile = previous.chatProfile
             ringID = previous.ringID
-            sideChatID = previous.sideChatID
+            // The home is the same across a reconnect; the side chat is not:
+            // a reconnect decides afresh (the chat may no longer be long),
+            // and the side chat it makes now is the one its saves name.
+            recapChatID = previous.recapChatID
             savedWithChat = previous.savedWithChat
             turns = previous.turns
             written = previous.written
@@ -625,7 +644,8 @@ final class VoiceTranscriptRecorder {
             chatProfile: withChat ? chatProfile : nil,
             rowProfile: rowProfile,
             ringID: withChat ? ringID : nil,
-            sideChatID: withChat ? sideChatID : nil
+            sideChatID: withChat || recapChatID != nil ? sideChatID : nil,
+            recapChatID: recapChatID
         )
         do {
             let result = try await save(request)
@@ -643,6 +663,7 @@ final class VoiceTranscriptRecorder {
             chatProfile = nil
             ringID = nil
             sideChatID = nil
+            recapChatID = nil
             savedWithChat = false
             written = 0
             callID = UUID().uuidString
@@ -653,6 +674,11 @@ final class VoiceTranscriptRecorder {
             voiceHistoryLogger.notice("Voice row is gone; saving the call as a new session")
             sessionID = nil
             rowProfile = nil
+            // The replacement row isn't the resumed one: its first save
+            // creates it without a home, so no later save may recap it there.
+            // A call kept with a chat still names its side chat on the retry.
+            recapChatID = nil
+            if chatID == nil { sideChatID = nil }
             written = 0
             callID = UUID().uuidString
             await performFlush()
@@ -677,7 +703,9 @@ final class VoiceTranscriptRecorder {
             chatProfile: sessionID == nil ? chatProfile : nil,
             rowProfile: rowProfile,
             ringID: sessionID == nil && chatID != nil ? ringID : nil,
-            sideChatID: sessionID == nil && chatID != nil ? sideChatID : nil
+            sideChatID: (sessionID == nil && chatID != nil) || (sessionID != nil && recapChatID != nil)
+                ? sideChatID : nil,
+            recapChatID: recapChatID
         )
     }
 
@@ -695,7 +723,9 @@ final class VoiceTranscriptRecorder {
             chatProfile: sessionID == nil ? chatProfile : nil,
             rowProfile: rowProfile,
             ringID: sessionID == nil && chatID != nil ? ringID : nil,
-            sideChatID: sessionID == nil && chatID != nil ? sideChatID : nil
+            sideChatID: (sessionID == nil && chatID != nil) || (sessionID != nil && recapChatID != nil)
+                ? sideChatID : nil,
+            recapChatID: recapChatID
         )
     }
 }
