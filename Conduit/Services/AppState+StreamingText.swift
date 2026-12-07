@@ -238,10 +238,15 @@ extension AppState {
         // A kept send settled the ended turn's reply into rows and emptied
         // the buffer. Its completion with no words of its own finalizes that
         // reply, not a blank or the new turn's streaming words (#4122 review).
-        let settledReply = content == nil ? shownChat.settledReplyAwaitingCompletion : nil
-        if content != nil { shownChat.settledReplyAwaitingCompletion = nil }
+        let hasWords = !(content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let settledReply = hasWords ? nil : shownChat.settledReplyAwaitingCompletion
+        // Consumed either way: a later completion must not reuse it.
+        shownChat.settledReplyAwaitingCompletion = nil
         let settlesSettledReply = settledReply != nil
-        finalContent = settledReply ?? content ?? shownChat.streamingBuffer
+        // A new turn accepted before this blank completion arrives is still
+        // running, even with no words buffered yet.
+        let newTurnWasRunning = settlesSettledReply && shownChat.turnState.isRunning
+        finalContent = settlesSettledReply ? settledReply! : content ?? shownChat.streamingBuffer
         let shownRowID = alreadyShown
             ? shownChat.interimRowID.flatMap { id in messages.contains { $0.id == id } ? id : nil }
             : nil
@@ -271,7 +276,7 @@ extension AppState {
         // The gateway turn is complete immediately; only its final visual tail
         // remains buffered. This keeps Send/Stop/Steer state truthful. A new
         // turn already streaming for the chat stays running.
-        if !settlesSettledReply || shownChat.streamingBuffer.isEmpty { setRunning(false) }
+        if !newTurnWasRunning { setRunning(false) }
         // A chat left mid-reply shows no tail to drain: its reply settles
         // now, in its own state.
         guard actingOnChatOnScreen else {
@@ -282,8 +287,8 @@ extension AppState {
             if !newTurnBuffer.isEmpty {
                 shownChat.streamingBuffer = newTurnBuffer
                 streamingText = newTurnBuffer
-                setRunning(true)
             }
+            if newTurnWasRunning || !newTurnBuffer.isEmpty { setRunning(true) }
             return
         }
 

@@ -357,7 +357,7 @@ extension AppState {
                 // `sendMessage` does, so the streaming evidence below is
                 // this send's and not the ended turn's (a Hermes without
                 // redirect stops, then sends).
-                act(on: chat) { settleKeptChatReplyIntoRows() }
+                act(on: chat) { settleKeptChatReplyIntoRows(announcesCompletion: true) }
             }
             if !attachments.isEmpty {
                 let staged = try await stageAttachments(attachments, client: sender, sessionId: target) { true }

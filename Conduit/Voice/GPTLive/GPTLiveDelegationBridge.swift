@@ -568,9 +568,11 @@ final class GPTLiveDelegationBridge {
         let joinsCall = !VoiceThreadRouting.wantsBackgroundJob(routingWords) && !supervisor.namesOtherProfile(task)
         let reply = await supervisor.startJob(instructions: task, profile: nil, joinsCall: joinsCall) { [weak self] jobID in
             createdJobID = jobID
-            guard let self, !self.isEnding, self.callGeneration == call else { return }
-            // Only a start from this call joins its early-notice set.
+            guard let self, !self.isEnding else { return }
+            // Only a start from this call joins its early-notice set; a
+            // reconnect keeps the call, so it keeps the membership.
             if self.callEpoch == startedInCall { self.jobsStartedByThisCall.insert(jobID) }
+            guard self.callGeneration == call else { return }
             self.openDelegations[jobID] = id
         }
         guard callGeneration == call else {

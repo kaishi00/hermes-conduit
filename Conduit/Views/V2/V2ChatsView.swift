@@ -1733,12 +1733,22 @@ struct V2ChatsView: View {
         // hides included): a chat with a new message moving into Today,
         // or a nest a new job lifted there, changes it even when its place
         // among the recent roots didn't. In All by profile, profile-major.
+        let allGroups = byProfile
+            ? profiles.map(\.items) + dashboards.map(\.items)
+            : [sections.pinned] + dateGroups.above.map(\.nodes) + categorized.headings.map(\.items) + dateGroups.below.map(\.nodes)
+        // A base key another nest claims anywhere in the list is that
+        // nest's own disclosure: an older segment must not read it too.
+        let sharedNestBases: Set<String> = {
+            var counts: [String: Int] = [:]
+            for group in allGroups {
+                for node in group where !node.children.isEmpty { counts[nestBaseID(node.session), default: 0] += 1 }
+            }
+            return Set(counts.compactMap { $0.value > 1 ? $0.key : nil })
+        }()
         let motionOrder = V2ChatsListItem.order(
-            byProfile
-                ? profiles.map(\.items) + dashboards.map(\.items)
-                : [sections.pinned] + dateGroups.above.map(\.nodes) + categorized.headings.map(\.items) + dateGroups.below.map(\.nodes),
+            allGroups,
             expanded: expanded,
-            rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID
+            rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID, sharedBaseIDs: sharedNestBases
         )
         return List {
             if barStacked == false {
@@ -1814,26 +1824,26 @@ struct V2ChatsView: View {
                 // section per other combined dashboard's profile, under its
                 // badge.
                 ForEach(profiles, id: \.profile) { group in
-                    profileSection(group.profile, nodes: group.items, expanded: expanded)
+                    profileSection(group.profile, nodes: group.items, expanded: expanded, sharedBaseIDs: sharedNestBases)
                 }
                 ForEach(dashboards, id: \.id) { group in
-                    combinedDashboardSection(group.dashboardID, profile: group.profile, nodes: group.items, expanded: expanded)
+                    combinedDashboardSection(group.dashboardID, profile: group.profile, nodes: group.items, expanded: expanded, sharedBaseIDs: sharedNestBases)
                 }
             } else {
                 if layout.liveSections && !sections.pinned.isEmpty {
-                    collapsibleSection(.pinned, nodes: sections.pinned, expanded: expanded)
+                    collapsibleSection(.pinned, nodes: sections.pinned, expanded: expanded, sharedBaseIDs: sharedNestBases)
                 }
 
                 if layout.liveSections {
                     let shown = categorized.headings.compactMap(\.name)
                     ForEach(dateGroups.above) { group in
-                        collapsibleSection(group.section, nodes: group.nodes, expanded: expanded)
+                        collapsibleSection(group.section, nodes: group.nodes, expanded: expanded, sharedBaseIDs: sharedNestBases)
                     }
                     ForEach(categorized.headings) { heading in
-                        categorySection(heading, shown: shown, expanded: expanded)
+                        categorySection(heading, shown: shown, expanded: expanded, sharedBaseIDs: sharedNestBases)
                     }
                     ForEach(dateGroups.below) { group in
-                        collapsibleSection(group.section, nodes: group.nodes, expanded: expanded)
+                        collapsibleSection(group.section, nodes: group.nodes, expanded: expanded, sharedBaseIDs: sharedNestBases)
                     }
                 }
             }
@@ -1954,11 +1964,12 @@ struct V2ChatsView: View {
     private func collapsibleSection(
         _ section: ChatListSection,
         nodes: [SessionNesting.Node],
-        expanded: Set<String>
+        expanded: Set<String>,
+        sharedBaseIDs: Set<String>
     ) -> some View {
         // The rows it draws open, an open nest's children included, which
         // decide whether a toggle slides (issue 1583).
-        let items = V2ChatsListItem.items(nodes, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID)
+        let items = V2ChatsListItem.items(nodes, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID, sharedBaseIDs: sharedBaseIDs)
         return Section {
             if !isCollapsed(section) {
                 listRows(items, movesPinned: section == .pinned && dragsPinned)
@@ -2023,7 +2034,8 @@ struct V2ChatsView: View {
         _ dashboardID: UUID,
         profile: String,
         nodes: [SessionNesting.Node],
-        expanded: Set<String>
+        expanded: Set<String>,
+        sharedBaseIDs: Set<String>
     ) -> some View {
         let key = "dashboard\u{1F}" + dashboardID.uuidString + "\u{1F}" + profile
         return Section {
@@ -2035,7 +2047,7 @@ struct V2ChatsView: View {
                 activity: ChatListSection.latestActivity(in:)
             )
             let showsAll = profilesShowingAll.contains(key)
-            listRows(V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID))
+            listRows(V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID, sharedBaseIDs: sharedBaseIDs))
             if preview.hidden > 0 {
                 profileShowMoreRow(key, hiddenCount: preview.hidden)
             }
@@ -2089,7 +2101,8 @@ struct V2ChatsView: View {
     private func profileSection(
         _ profile: String,
         nodes: [SessionNesting.Node],
-        expanded: Set<String>
+        expanded: Set<String>,
+        sharedBaseIDs: Set<String>
     ) -> some View {
         // Its pinned chats lead it, and move among themselves; then its
         // newest few until "Show more", unless a search or a status filter
@@ -2103,7 +2116,7 @@ struct V2ChatsView: View {
             activity: ChatListSection.latestActivity(in:)
         )
         let showsAll = profilesShowingAll.contains(profile)
-        let items = V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID)
+        let items = V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID, sharedBaseIDs: sharedBaseIDs)
         return Section {
             if !isProfileCollapsed(profile) {
                 listRows(items, movesPinned: dragsPinned)
@@ -2196,7 +2209,8 @@ struct V2ChatsView: View {
     private func categorySection(
         _ heading: BotCategorySection<SessionNesting.Node>,
         shown: [String],
-        expanded: Set<String>
+        expanded: Set<String>,
+        sharedBaseIDs: Set<String>
     ) -> some View {
         let name = heading.name ?? ""
         let key = "category\u{1F}" + BotCategories.key(name)
@@ -2209,7 +2223,7 @@ struct V2ChatsView: View {
         )
         let showsAll = profilesShowingAll.contains(key)
         let listed = showsAll ? heading.items : preview.shown
-        let items = V2ChatsListItem.items(listed, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID)
+        let items = V2ChatsListItem.items(listed, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: nestBaseID, sharedBaseIDs: sharedBaseIDs)
         // A folded heading, or one past Show more, never hides an unread
         // reply or an approval waiting.
         let marks = ChatCategories.hiddenMarks(
@@ -3228,9 +3242,10 @@ struct V2ChatsListItem: Identifiable, Equatable {
         expanded: Set<String>,
         rowID: (SessionSummary) -> String = V2ChatRowIdentities.base,
         disclosureID: ((SessionSummary) -> String)? = nil,
-        baseID: ((SessionSummary) -> String)? = nil
+        baseID: ((SessionSummary) -> String)? = nil,
+        sharedBaseIDs: Set<String> = []
     ) -> [String] {
-        groups.flatMap { items($0, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: baseID) }.map(\.id)
+        groups.flatMap { items($0, expanded: expanded, rowID: rowID, disclosureID: disclosureID, baseID: baseID, sharedBaseIDs: sharedBaseIDs) }.map(\.id)
     }
 
     static func items(
@@ -3238,22 +3253,20 @@ struct V2ChatsListItem: Identifiable, Equatable {
         expanded: Set<String>,
         rowID: (SessionSummary) -> String = V2ChatRowIdentities.base,
         disclosureID: ((SessionSummary) -> String)? = nil,
-        baseID: ((SessionSummary) -> String)? = nil
+        baseID: ((SessionSummary) -> String)? = nil,
+        sharedBaseIDs: Set<String> = []
     ) -> [V2ChatsListItem] {
-        // An older segment's nest key moves off the conversation's base key
-        // when a tip row appears; while no other nest holds that key, the
-        // older segment's saved expansion still opens it (#4122 review).
-        var nestsByBase: [String: Int] = [:]
-        if let baseID {
-            for node in nodes where !node.children.isEmpty { nestsByBase[baseID(node.session), default: 0] += 1 }
-        }
         var items: [V2ChatsListItem] = []
         for node in nodes {
             items.append(V2ChatsListItem(id: rowID(node.session), kind: .session(node)))
             guard !node.children.isEmpty else { continue }
             let key = disclosureID?(node.session) ?? rowID(node.session)
             let base = baseID?(node.session)
-            let alias = base.flatMap { $0 == key || (nestsByBase[$0] ?? 0) > 1 ? nil : $0 }
+            // An older segment's nest key moves off the conversation's base
+            // key when a tip row appears; while no other nest in the list
+            // holds that key, its saved expansion still opens it (#4122
+            // review).
+            let alias = base.flatMap { $0 == key || sharedBaseIDs.contains($0) ? nil : $0 }
             let isExpanded = expanded.contains(key) || alias.map(expanded.contains) == true
             items.append(V2ChatsListItem(id: "nest:" + key, kind: .nest(node, key: key, alias: alias, isExpanded: isExpanded)))
             guard isExpanded else { continue }
