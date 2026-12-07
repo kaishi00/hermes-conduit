@@ -694,7 +694,6 @@ extension CrossProfilePresentationCacheTests {
     /// read state, so a pending read write outranks the stale flag its list
     /// still shows. If the order flipped, the pending value would be dropped
     /// and the chat would show unread until Hermes took the flag.
-    @MainActor
     func testASwitchTakesUpAQuietDashboardsPendingReadBeforeItsList() async throws {
         var chat = session("chat-1")
         chat.messageCount = 4
@@ -729,12 +728,11 @@ extension CrossProfilePresentationCacheTests {
     /// Issue 4137 (from #4132's review): a read refused after its dashboard
     /// was taken up clears the pending value on the runtime now on screen,
     /// so the chat reads unread again as Hermes still has it.
-    @MainActor
     func testARefusedFarReadAfterItsDashboardIsTakenUpClearsTheScreensPendingWrite() async throws {
         let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
         let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
-        addTeardownBlock { @MainActor in farHeld.releaseAll() }
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
         let vpsClient = try await openClient(vps.normalizedURL)
         let runtime = DashboardRuntime()
         appState.keep(KeptDashboardRuntime(
