@@ -440,20 +440,29 @@ final class LiveTurnActivities {
         return confirmationNeeded
     }
 
+    /// Whether a recovered send should start its own activity: when the
+    /// turn is that send's, or when no activity is showing for the chat (a
+    /// newer turn's keeps its progress and start time).
+    nonisolated static func startsRecoveredActivity(sameTurn: Bool, hasActivity: Bool) -> Bool {
+        sameTurn || !hasActivity
+    }
+
+    /// Whether a turn for any of these chats already has an activity: a
+    /// recovered send then leaves the newer turn's progress and start time
+    /// alone (#4122 review).
+    func hasActivity(for sessionIDs: Set<String>) -> Bool {
+        adoptExisting()
+        return !matching(sessionIDs).isEmpty
+    }
+
     /// Conduit stops following `dashboardID`'s turns (its sign-in expired
     /// with no push route to end them, or the user disconnected or signed
     /// out): their activities go now rather than counting up on a turn
     /// nothing will end. `keepingThoseOnRelay` keeps the ones whose push
     /// token this iPhone's current relay installation took, which the
     /// Conduit plugin still ends by push (`endsTurn`).
-    /// Whether a turn for any of these chats already has an activity: a
-    /// recovered send then leaves the newer turn's progress and start time
-    /// alone (#4122 review).
-    func hasActivity(for sessionIDs: Set<String>) -> Bool {
-        !matching(sessionIDs).isEmpty
-    }
-
-    func endTurns(ofDashboard dashboardID: String?, keepingThoseOnRelay: Bool = false) {        adoptExisting()
+    func endTurns(ofDashboard dashboardID: String?, keepingThoseOnRelay: Bool = false) {
+        adoptExisting()
         let installationID = PushNotificationService.shared.installationID
         let ending = running.filter { _, entry in
             Self.endsTurn(

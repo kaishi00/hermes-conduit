@@ -5095,6 +5095,39 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(kept.isRunning)
     }
 
+    /// Issue 3991 + #4122 review: a failed send whose `messageStart` arrived
+    /// during the await is a turn that started; the failure cleanup must not
+    /// mark it idle.
+    func testAFailedSendAfterANewerTurnStartedKeepsItRunning() async throws {
+        var onSend: (() -> Void)?
+        let operations = ChatResumeLifecycleOperations(
+            sendPrompt: { _, _, _ in
+                onSend?()
+                throw HermesError.timeout("prompt.submit")
+            },
+            redirect: { _, _, _ in .rejected }
+        )
+        let (state, _, _) = makeAppState(lifecycleOperations: operations)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+
+        state.act(on: kept) { state.setRunning(true) }
+        onSend = { state.handleStreamEvent(.messageStart(sessionId: "a")) }
+        let sent = await state.sendInKeptChat(kept, text: "Next", busyMode: .interrupt)
+        XCTAssertFalse(sent)
+        XCTAssertTrue(kept.isRunning, "the turn that started during the send still runs")
+        XCTAssertFalse(kept.state.messages.contains { $0.content == "Next" }, "its row comes off")
+    }
+
     /// Issue 3991: a stop that didn't go speaks for the turn it was asked to
     /// end, so that turn ending elsewhere clears the notice.
     func testAKeptChatsFailedStopNoticeGoesWhenItsTurnEndsElsewhere() async throws {

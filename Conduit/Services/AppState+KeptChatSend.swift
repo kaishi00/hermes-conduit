@@ -444,7 +444,8 @@ extension AppState {
                         // time; the recovered send starts one only when none
                         // is showing for the chat.
                         let ids = chat.sessionIDs.union([target])
-                        if sameTurn || LiveTurnActivities.shared?.hasActivity(for: ids) != true {
+                        let activityShown = LiveTurnActivities.shared?.hasActivity(for: ids) == true
+                        if LiveTurnActivities.startsRecoveredActivity(sameTurn: sameTurn, hasActivity: activityShown) {
                             startKeptChatLiveActivity(chat, target: target)
                         }
                     }
