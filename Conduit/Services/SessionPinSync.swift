@@ -181,12 +181,17 @@ struct SessionPinSync: Equatable {
     }
 
     /// Forgets that this phone wrote this chat's pin, as when Hermes says the
-    /// chat is gone or the person deletes it (issue 4133). A session id the
-    /// host reuses then starts trusted again; the ledger entry would
-    /// otherwise be dead weight nobody can ever confirm.
+    /// chat is gone or the person deletes it (issue 4133). Any in-flight
+    /// write for it is retired too, so a late refusal can't put the pin and
+    /// its phone-only mark back. A session id the host reuses then starts
+    /// trusted again; the ledger entry would otherwise be dead weight nobody
+    /// can ever confirm.
     @discardableResult
     mutating func forgetWrite(pinID: String, profile: String) -> Bool {
         guard let host else { return false }
+        let writeKey = Self.key(profile, pinID)
+        pendingWrites[writeKey] = nil
+        latestWrite[writeKey] = nil
         return writeLedger.remove(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)) != nil
     }
 

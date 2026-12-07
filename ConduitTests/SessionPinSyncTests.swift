@@ -316,6 +316,19 @@ extension ChatReadStateTests {
         XCTAssertTrue(sync.forgetWrite(pinID: "a", profile: "default"))
     }
 
+    /// Forgetting a deleted chat's write retires it: a late refusal that
+    /// arrives for its in-flight write can't put the pin and its phone-only
+    /// mark back (issue 4133's review).
+    func testPinsAForgottenWriteCannotComeBackOnALateRefusal() {
+        var sync = pinSync()
+        let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        XCTAssertTrue(sync.forgetWrite(pinID: "a", profile: "default"))
+
+        XCTAssertFalse(sync.keepOnPhone(pinID: "a", profile: "default", generation: generation),
+                       "the superseded write no longer decides")
+        XCTAssertFalse(sync.isPhoneOnly(pinID: "a", profile: "default"))
+    }
+
     func testPinsFollowTheLineageRoot() {
         var sync = pinSync(adopted: true)
         let tip = pinRow("tip", pinned: true, lineageRoot: "root")
@@ -414,7 +427,7 @@ extension ChatReadStateTests {
     /// Deleting another profile's chat forgets that profile's ledger key too
     /// (issue 4133's review).
     @MainActor
-    func testDeletingAnotherProfilesChatForgetsItsLedgerKey() {
+    func testDeletingAnotherProfilesChatForgetsItsLedgerKey() async throws {
         let suite = "SessionPinSync.otherProfile.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -430,6 +443,23 @@ extension ChatReadStateTests {
 
         let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
         XCTAssertTrue(relaunched.sessionPinSync.writeLedger.isEmpty)
+
+        // The All-profiles delete path really calls it, not just the helper.
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let deleting = AppState(defaults: defaults, loadSavedConnection: false)
+        deleting.installDashboardTicketBridgeForTesting(held.bridge)
+        deleting.sessionPinSync.setHost(Self.pinHost)
+        deleting.recordHostPinWrite(pinID: "a", profile: "work", pinned: true)
+        var row = pinRow("a")
+        row.profile = "work"
+        let delete = Task { await deleting.deleteOtherProfileSession(row) }
+        try await held.answer()             // the mutation snapshot read
+        try await held.waitForRequests(2)   // the delete
+        try await held.answer()
+        let deleted = await delete.value
+        XCTAssertTrue(deleted)
+        XCTAssertTrue(deleting.sessionPinSync.writeLedger.isEmpty)
     }
 
     /// Deleting a chat drops its ledger key too; archiving keeps it, since

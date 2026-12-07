@@ -335,8 +335,8 @@ extension AppState {
             // screen's (issue 3147).
             if actingOnRuntimeOnScreen {
                 setLocalPin(session, pinned: false, profile: profile)
-                // Its write-ledger key goes with the chat, whatever profile
-                // it was kept under (issue 4133).
+                // Its write-ledger key goes with the chat, under this chat's
+                // profile (issue 4133).
                 forgetDeletedChatPin(session, profile: profile)
                 // dropDeletedChatStar above cleared it when the delete knew
                 // its dashboard; this covers one with no dashboard id (a
