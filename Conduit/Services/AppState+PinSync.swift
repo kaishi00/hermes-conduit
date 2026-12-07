@@ -334,11 +334,12 @@ extension AppState {
 
     /// A chat deleted here: nothing is left for the phone-only mark or the
     /// write ledger's key to protect, and a session id the host reuses
-    /// starts trusted (issue 4133).
-    func forgetDeletedChatPin(_ session: SessionSummary, profile: String) {
+    /// starts trusted (issue 4133). `host` is the deleting bridge's, for a
+    /// delete before the launch's first pin listing set the sync host.
+    func forgetDeletedChatPin(_ session: SessionSummary, profile: String, host: String? = nil) {
         let pinID = pinID(for: session)
-        let clearedPhoneOnly = sessionPinSync.clearPhoneOnly(pinID: pinID, profile: profile)
-        let forgotWrite = sessionPinSync.forgetWrite(pinID: pinID, profile: profile)
+        let clearedPhoneOnly = sessionPinSync.clearPhoneOnly(pinID: pinID, profile: profile, host: host)
+        let forgotWrite = sessionPinSync.forgetWrite(pinID: pinID, profile: profile, host: host)
         if clearedPhoneOnly || forgotWrite { persistHostPinSyncState() }
     }
 
@@ -356,7 +357,7 @@ extension AppState {
         if !unpinOnHost {
             // Deleted: nothing is left for the mark or the write ledger's key
             // to protect, and a reused session id should start trusted.
-            forgetDeletedChatPin(session, profile: profile)
+            forgetDeletedChatPin(session, profile: profile, host: dashboardTicketBridge?.baseURL)
         }
         // An archived phone-only chat keeps its mark, so listings leave the
         // removal be.

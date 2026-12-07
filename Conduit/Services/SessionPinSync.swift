@@ -175,23 +175,27 @@ struct SessionPinSync: Equatable {
     /// A deliberate re-pin asks Hermes again, and a deleted chat needs no
     /// mark, so its mark goes. Returns whether it was phone-only.
     @discardableResult
-    mutating func clearPhoneOnly(pinID: String, profile: String) -> Bool {
-        guard let host else { return false }
+    mutating func clearPhoneOnly(pinID: String, profile: String, host explicitHost: String? = nil) -> Bool {
+        guard let host = explicitHost ?? self.host else { return false }
         return phoneOnly.remove(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)) != nil
     }
 
     /// Forgets that this phone wrote this chat's pin, as when Hermes says the
     /// chat is gone or the person deletes it (issue 4133). Any in-flight
     /// write for it is retired too, so a late refusal can't put the pin and
-    /// its phone-only mark back. A session id the host reuses then starts
-    /// trusted again; the ledger entry would otherwise be dead weight nobody
-    /// can ever confirm.
+    /// its phone-only mark back. `host` is the deleting dashboard's, for a
+    /// launch whose first listing hasn't set `sessionPinSync.host` yet. A
+    /// session id the host reuses then starts trusted again; the ledger
+    /// entry would otherwise be dead weight nobody can ever confirm.
     @discardableResult
-    mutating func forgetWrite(pinID: String, profile: String) -> Bool {
-        guard let host else { return false }
+    mutating func forgetWrite(pinID: String, profile: String, host explicitHost: String? = nil) -> Bool {
+        guard let host = explicitHost ?? self.host else { return false }
         let writeKey = Self.key(profile, pinID)
-        pendingWrites[writeKey] = nil
-        latestWrite[writeKey] = nil
+        // Pending and latest writes are this host's, not a named one's.
+        if host == self.host {
+            pendingWrites[writeKey] = nil
+            latestWrite[writeKey] = nil
+        }
         return writeLedger.remove(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)) != nil
     }
 

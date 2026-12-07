@@ -337,7 +337,7 @@ extension AppState {
                 setLocalPin(session, pinned: false, profile: profile)
                 // Its write-ledger key goes with the chat, under this chat's
                 // profile (issue 4133).
-                forgetDeletedChatPin(session, profile: profile)
+                forgetDeletedChatPin(session, profile: profile, host: owner.bridge.baseURL)
                 // dropDeletedChatStar above cleared it when the delete knew
                 // its dashboard; this covers one with no dashboard id (a
                 // registry without one), and is a no-op otherwise.

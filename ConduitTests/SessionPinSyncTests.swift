@@ -449,8 +449,10 @@ extension ChatReadStateTests {
         addTeardownBlock { @MainActor in held.shutdown() }
         let deleting = AppState(defaults: defaults, loadSavedConnection: false)
         deleting.installDashboardTicketBridgeForTesting(held.bridge)
+        deleting.profiles = ["default", "work"]
         deleting.sessionPinSync.setHost(Self.pinHost)
         deleting.recordHostPinWrite(pinID: "a", profile: "work", pinned: true)
+        XCTAssertEqual(deleting.sessionPinSync.writeLedger, ["\(Self.pinHost)\u{1F}work\u{1F}a"])
         var row = pinRow("a", pinned: true)
         row.profile = "work"
         let delete = Task { await deleting.deleteOtherProfileSession(row) }
@@ -482,6 +484,26 @@ extension ChatReadStateTests {
 
         let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
         XCTAssertTrue(relaunched.sessionPinSync.writeLedger.isEmpty)
+    }
+
+    /// A delete before the launch's first pin listing has no
+    /// `sessionPinSync.host` yet; the deleting bridge's host still prunes
+    /// the persisted key (issue 4133's review).
+    @MainActor
+    func testDeletingAChatBeforeTheFirstListingStillPrunesThePersistedKey() {
+        let suite = "SessionPinSync.earlyDelete.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "\(Self.pinHost)\u{1F}default\u{1F}a"
+        defaults.set([key], forKey: "conduit.hostPinWriteLedger.v1")
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: Self.pinHost))
+        XCTAssertNil(appState.sessionPinSync.host, "no listing has set the sync host yet")
+
+        appState.removePinnedState(for: pinRow("a", pinned: false))
+        XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
+        XCTAssertNil(defaults.stringArray(forKey: "conduit.hostPinWriteLedger.v1"))
     }
 }
 
