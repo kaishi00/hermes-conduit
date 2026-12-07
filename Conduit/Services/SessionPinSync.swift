@@ -309,12 +309,14 @@ struct SessionPinSync: Equatable {
     }
 
     /// Forgets which hosts own pins, as when the phone's pins are cleared.
-    mutating func reset() {
+    /// A dashboard switch keeps `writeLedger`: its keys name their host, so
+    /// a switch back keeps the protection (issue 4110).
+    mutating func reset(keepingWriteLedger: Bool = false) {
         host = nil
         supportedProfiles = []
         adopted = []
         phoneOnly = []
-        writeLedger = []
+        if !keepingWriteLedger { writeLedger = [] }
         pendingWrites = [:]
         latestWrite = [:]
         uploaded = [:]

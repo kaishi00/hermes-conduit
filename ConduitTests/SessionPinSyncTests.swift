@@ -113,6 +113,14 @@ extension ChatReadStateTests {
         XCTAssertEqual(restored.writeLedger.count, 1, "Only the other profile's write stays")
         _ = restored.reconcile(pins: [], listed: [pinRow("b", pinned: false)], profile: "work", now: Self.pinT0)
         XCTAssertFalse(restored.canTrustHostPinnedFlag(for: pinRow("b", pinned: true), profile: "work", host: Self.pinHost))
+
+        // A dashboard switch clears the session but keeps the ledger.
+        restored.reset(keepingWriteLedger: true)
+        XCTAssertEqual(restored.writeLedger, ["\(Self.pinHost)\u{1F}work\u{1F}b"])
+        restored.setHost(Self.pinHost)
+        _ = restored.reconcile(pins: [], listed: [pinRow("b", pinned: false)], profile: "work", now: Self.pinT0)
+        XCTAssertFalse(restored.canTrustHostPinnedFlag(for: pinRow("b", pinned: true), profile: "work", host: Self.pinHost))
+
         restored.reset()
         XCTAssertTrue(restored.writeLedger.isEmpty)
     }
@@ -157,6 +165,8 @@ extension ChatReadStateTests {
                 pins: [], listed: [pinRow("other", pinned: false)], profile: "default"
             )
             appState.recordHostPinWrite(pinID: "a", profile: "default", pinned: false)
+            // A dashboard switch resets the host session but keeps the ledger.
+            appState.resetHostPins(keepingWriteLedger: true)
         }
 
         let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
