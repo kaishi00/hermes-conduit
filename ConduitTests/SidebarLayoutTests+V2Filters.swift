@@ -1288,6 +1288,28 @@ extension SidebarLayoutTests {
         }
     }
 
+    func testRetainedRootKeepsItsExpandedJobsAndDurableSegmentID() {
+        var tip = filterRow("a-tip", source: .chat)
+        tip.lineageRootId = "root"
+        let job = filterRow("job", source: .chat)
+        for runtime in ["z-before", "z-after"] {
+            var root = filterRow(runtime, source: .chat)
+            root.storedSessionId = "root"
+            for rows in [[root, tip, job], [tip, job, root]] {
+                let keys = V2ChatRowIdentities(rows, scope: { _ in "" })
+                func row(_ session: SessionSummary) -> String { keys.id(session, scope: "") }
+                func disclosure(_ session: SessionSummary) -> String { keys.disclosureID(session, scope: "") }
+                XCTAssertEqual(row(tip), "root")
+                XCTAssertEqual(row(root), "#segment:root")
+                XCTAssertNotEqual(disclosure(root), disclosure(tip))
+                let nodes = SessionNesting.group(rows) { $0.id == job.id ? "root" : nil }
+                let order = V2ChatsListItem.order([nodes], expanded: ["root"], rowID: row, disclosureID: disclosure)
+                XCTAssertEqual(order.filter { $0 != row(tip) }, ["#segment:root", "nest:root", "job"])
+                XCTAssertEqual(SessionNesting.ancestorKeys(of: job.id, in: nodes, key: disclosure).keys, ["root"])
+            }
+        }
+    }
+
     func testVoiceListsTheChatsCallsWereKeptWithOrStartedFrom() {
         let calls: Set<String> = ["chat-old", "chat-archived", "telegram"]
         let hasCalls: (SessionSummary) -> Bool = { calls.contains($0.id) }

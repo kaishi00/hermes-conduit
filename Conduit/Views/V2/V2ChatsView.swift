@@ -601,12 +601,19 @@ struct V2ChatsView: View {
         return appState.rowProfile(session) + "\u{1F}"
     }
 
-    private func rowID(_ session: SessionSummary) -> String {
-        let identities = renderMemo.identities {
+    private var rowIdentities: V2ChatRowIdentities {
+        renderMemo.identities {
             let catalog = listed
             return V2ChatRowIdentities(catalog.sessions + catalog.cron, scope: rowScope)
         }
-        return identities.id(session, scope: rowScope(session))
+    }
+
+    private func disclosureID(_ session: SessionSummary) -> String {
+        rowIdentities.disclosureID(session, scope: rowScope(session))
+    }
+
+    private func rowID(_ session: SessionSummary) -> String {
+        rowIdentities.id(session, scope: rowScope(session))
     }
 
     private func profileBadge(for session: SessionSummary) -> V2ProfileBadge? {
@@ -1725,7 +1732,7 @@ struct V2ChatsView: View {
                 ? profiles.map(\.items) + dashboards.map(\.items)
                 : [sections.pinned] + dateGroups.above.map(\.nodes) + categorized.headings.map(\.items) + dateGroups.below.map(\.nodes),
             expanded: expanded,
-            rowID: rowID
+            rowID: rowID, disclosureID: disclosureID
         )
         return List {
             if barStacked == false {
@@ -1945,7 +1952,7 @@ struct V2ChatsView: View {
     ) -> some View {
         // The rows it draws open, an open nest's children included, which
         // decide whether a toggle slides (issue 1583).
-        let items = V2ChatsListItem.items(nodes, expanded: expanded, rowID: rowID)
+        let items = V2ChatsListItem.items(nodes, expanded: expanded, rowID: rowID, disclosureID: disclosureID)
         return Section {
             if !isCollapsed(section) {
                 listRows(items, movesPinned: section == .pinned && dragsPinned)
@@ -2022,7 +2029,7 @@ struct V2ChatsView: View {
                 activity: ChatListSection.latestActivity(in:)
             )
             let showsAll = profilesShowingAll.contains(key)
-            listRows(V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID))
+            listRows(V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID, disclosureID: disclosureID))
             if preview.hidden > 0 {
                 profileShowMoreRow(key, hiddenCount: preview.hidden)
             }
@@ -2090,7 +2097,7 @@ struct V2ChatsView: View {
             activity: ChatListSection.latestActivity(in:)
         )
         let showsAll = profilesShowingAll.contains(profile)
-        let items = V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID)
+        let items = V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID, disclosureID: disclosureID)
         return Section {
             if !isProfileCollapsed(profile) {
                 listRows(items, movesPinned: dragsPinned)
@@ -2196,7 +2203,7 @@ struct V2ChatsView: View {
         )
         let showsAll = profilesShowingAll.contains(key)
         let listed = showsAll ? heading.items : preview.shown
-        let items = V2ChatsListItem.items(listed, expanded: expanded, rowID: rowID)
+        let items = V2ChatsListItem.items(listed, expanded: expanded, rowID: rowID, disclosureID: disclosureID)
         // A folded heading, or one past Show more, never hides an unread
         // reply or an approval waiting.
         let marks = ChatCategories.hiddenMarks(
@@ -2784,7 +2791,7 @@ struct V2ChatsView: View {
     private func revealActiveNestAncestors() {
         let displayed = displayedSessions
         let sections = nestedSections(displayed)
-        let nest = SessionNesting.ancestorKeys(of: appState.activeSessionId ?? "", in: sections.pinned + sections.recent, key: rowID)
+        let nest = SessionNesting.ancestorKeys(of: appState.activeSessionId ?? "", in: sections.pinned + sections.recent, key: disclosureID)
         guard let toExpand = revealLatch.reveal(
             active: appState.activeSessionId,
             ancestors: nest.keys,
@@ -3092,42 +3099,80 @@ struct V2ChatsView: View {
 
 /// Choose one representative per scoped conversation across the entire catalog.
 struct V2ChatRowIdentities {
-    private var olderSegments: Set<String> = []
+    private struct Segment: Hashable {
+        let scope: String
+        let durable: String
+    }
+
+    private var olderSegments: Set<Segment> = []
+    private var ambiguousSegments: Set<Segment> = []
+    private var olderRuntimeIDs: Set<String> = []
+    private var retainedRoots: [String: SessionSummary] = [:]
+
+    private static func conversation(_ session: SessionSummary) -> String {
+        let root = session.lineageRootId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return root.flatMap { $0.isEmpty ? nil : $0 } ?? session.durableKey
+    }
 
     static func base(_ session: SessionSummary) -> String {
-        let root = session.lineageRootId?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = root.flatMap { $0.isEmpty ? nil : $0 } ?? session.durableKey
+        let key = conversation(session)
         return key.hasPrefix("#") || key.hasPrefix("nest:") ? "#" + key : key
     }
 
     init(_ catalog: [SessionSummary], scope: (SessionSummary) -> String) {
         var representatives: [String: SessionSummary] = [:]
+        var runtimeBySegment: [Segment: String] = [:]
         for row in catalog {
             let prefix = scope(row)
-            let base = Self.base(row)
-            let key = prefix + base
+            let segment = Segment(scope: prefix, durable: row.durableKey)
+            if let runtime = runtimeBySegment.updateValue(row.id, forKey: segment), runtime != row.id {
+                ambiguousSegments.insert(segment)
+            }
+            let key = prefix + Self.base(row)
             guard let other = representatives[key] else {
                 representatives[key] = row
                 continue
             }
             guard other.id != row.id else { continue }
-            // Prefer a successor over the original root, then the most
-            // recently active segment. Break ties independently of list order.
-            func preference(_ session: SessionSummary) -> (Int, TimeInterval, String) {
-                (session.id == session.lineageRootId || session.id == base ? 0 : 1,
-                 session.lastActivityAt ?? -.infinity, session.id)
+            func preference(_ session: SessionSummary) -> (Int, TimeInterval, String, String) {
+                let isRoot = session.durableKey == Self.conversation(session) || session.id == Self.conversation(session)
+                return (isRoot ? 0 : 1, session.lastActivityAt ?? -.infinity, session.durableKey, session.id)
             }
+            let older: SessionSummary
             if preference(row) > preference(other) {
-                olderSegments.insert(prefix + other.id)
+                older = other
                 representatives[key] = row
             } else {
-                olderSegments.insert(prefix + row.id)
+                older = row
             }
+            if older.durableKey == Self.conversation(older) || older.id == Self.conversation(older) {
+                if let existing = retainedRoots[key] {
+                    if preference(older) > preference(existing) { retainedRoots[key] = older }
+                } else {
+                    retainedRoots[key] = older
+                }
+            }
+            olderSegments.insert(Segment(scope: prefix, durable: older.durableKey))
+            olderRuntimeIDs.insert(prefix + older.id)
         }
     }
 
     func id(_ session: SessionSummary, scope: String) -> String {
-        scope + (olderSegments.contains(scope + session.id) ? "#segment:" + session.id : Self.base(session))
+        let segment = Segment(scope: scope, durable: session.durableKey)
+        if ambiguousSegments.contains(segment) {
+            return olderRuntimeIDs.contains(scope + session.id) ? scope + "#runtime:" + session.id : scope + Self.base(session)
+        }
+        return scope + (olderSegments.contains(segment) ? "#segment:" + session.durableKey : Self.base(session))
+    }
+
+    /// Nesting attaches children to the segment that owns their parent ID.
+    /// Keep the saved disclosure with that parent when both it and its tip are listed.
+    func disclosureID(_ session: SessionSummary, scope: String) -> String {
+        let key = scope + Self.base(session)
+        let row = id(session, scope: scope)
+        guard let root = retainedRoots[key] else { return row }
+        if session.id == root.id { return key }
+        return row == key ? id(root, scope: scope) : row
     }
 }
 
@@ -3163,21 +3208,23 @@ struct V2ChatsListItem: Identifiable, Equatable {
     static func order(
         _ groups: [[SessionNesting.Node]],
         expanded: Set<String>,
-        rowID: (SessionSummary) -> String = V2ChatRowIdentities.base
+        rowID: (SessionSummary) -> String = V2ChatRowIdentities.base,
+        disclosureID: ((SessionSummary) -> String)? = nil
     ) -> [String] {
-        groups.flatMap { items($0, expanded: expanded, rowID: rowID) }.map(\.id)
+        groups.flatMap { items($0, expanded: expanded, rowID: rowID, disclosureID: disclosureID) }.map(\.id)
     }
 
     static func items(
         _ nodes: [SessionNesting.Node],
         expanded: Set<String>,
-        rowID: (SessionSummary) -> String = V2ChatRowIdentities.base
+        rowID: (SessionSummary) -> String = V2ChatRowIdentities.base,
+        disclosureID: ((SessionSummary) -> String)? = nil
     ) -> [V2ChatsListItem] {
         var items: [V2ChatsListItem] = []
         for node in nodes {
-            let key = rowID(node.session)
-            items.append(V2ChatsListItem(id: key, kind: .session(node)))
+            items.append(V2ChatsListItem(id: rowID(node.session), kind: .session(node)))
             guard !node.children.isEmpty else { continue }
+            let key = disclosureID?(node.session) ?? rowID(node.session)
             let isExpanded = expanded.contains(key)
             items.append(V2ChatsListItem(id: "nest:" + key, kind: .nest(node, key: key, isExpanded: isExpanded)))
             guard isExpanded else { continue }
