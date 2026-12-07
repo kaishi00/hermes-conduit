@@ -522,6 +522,65 @@ extension SessionNestingModelTests {
         XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v1"])
     }
 
+    /// Desktop#1427 review: an unpin accepted by the host, followed by a
+    /// re-pin the host then refuses, leaves the chat unpinned and gives up its
+    /// saved rank, so a later pin puts it on top.
+    @MainActor
+    func testAFailedRepinAfterAnAcceptedUnpinDropsTheSavedRank() async throws {
+        let suite = "PinnedChatOrderTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example", combined: true)
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+        appState.keptDashboardRuntimes[vps.id] = kept
+
+        func chat(_ id: String) -> SessionSummary {
+            var row = SessionSummary(
+                id: id, alternateIds: [], title: id, model: "Hermes", updatedLabel: "now",
+                profile: "mira", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+            )
+            row.isPinned = true
+            row.combinedDashboardID = vps.id
+            return row
+        }
+        let a = chat("a"), b = chat("b")
+        kept.runtime.sessions = [a, b]
+        appState.combinedDashboardChats[vps.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(farHeld.bridge),
+            profiles: ["mira"],
+            sessions: [a, b],
+            at: Date()
+        )
+        appState.setFarPinnedChatOrder(["a", "b"], dashboardID: vps.id, profile: "mira", syncToHost: false)
+
+        appState.toggleSessionPinned(a)
+        appState.toggleSessionPinned(a)
+
+        // The unpin lands first.
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await farHeld.answer(["ok": true], toPathEnding: "/api/sessions/a", status: 200)
+        // The re-pin then fails.
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await farHeld.answer(["detail": "server error"], toPathEnding: "/api/sessions/a", status: 500)
+        await appState.hostPinWriteChain?.value
+
+        XCTAssertEqual(appState.combinedDashboardChats[vps.id]?.sessions.first(where: { $0.id == "a" })?.isPinned, false)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["b"])
+    }
+
     /// Desktop#1427 review: rapid reorders upload one at a time, oldest first,
     /// so the owning host can't keep an older order after a newer one.
     @MainActor
@@ -547,6 +606,9 @@ extension SessionNestingModelTests {
         )
         appState.keptDashboardRuntimes[vps.id] = kept
 
+        // The second order is the same contents as the third: the first
+        // acknowledgment must not clear the marker for the later ones.
+        appState.setFarPinnedChatOrder(["a", "b"], dashboardID: vps.id, profile: "mira")
         appState.setFarPinnedChatOrder(["b", "a"], dashboardID: vps.id, profile: "mira")
         appState.setFarPinnedChatOrder(["a", "b"], dashboardID: vps.id, profile: "mira")
 
@@ -557,7 +619,11 @@ extension SessionNestingModelTests {
         XCTAssertEqual(farHeld.sent.count, 1, "the second upload waits for the first")
 
         try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        XCTAssertFalse(appState.farPinnedOrderUploads.isEmpty, "an older upload's answer doesn't clear the latest")
         try await farHeld.waitForRequests(2)
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        XCTAssertFalse(appState.farPinnedOrderUploads.isEmpty)
+        try await farHeld.waitForRequests(3)
         try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
         for _ in 0..<1_000 where !appState.farPinnedOrderUploads.isEmpty {
             try await Task.sleep(for: .milliseconds(10))
@@ -570,6 +636,56 @@ extension SessionNestingModelTests {
                 let changes = try XCTUnwrap(body["changes"] as? [String: Any])
                 return try XCTUnwrap(changes["chats.pinned_order"] as? [String])
             }
-        XCTAssertEqual(orders, [["b", "a"], ["a", "b"]])
+        XCTAssertEqual(orders, [["a", "b"], ["b", "a"], ["a", "b"]])
+    }
+
+    /// Desktop#1427 review: an upload queued behind another for a dashboard
+    /// that's then forgotten never sends through its replacement connection.
+    @MainActor
+    func testQueuedFarPinnedOrderUploadsStopAfterItsDashboardIsForgotten() async throws {
+        let suite = "PinnedChatOrderTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example", combined: true)
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+        appState.syncedPreferences.setEnabled(true)
+
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        appState.keptDashboardRuntimes[vps.id] = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+
+        appState.setFarPinnedChatOrder(["b", "a"], dashboardID: vps.id, profile: "mira")
+        appState.setFarPinnedChatOrder(["a", "b"], dashboardID: vps.id, profile: "mira")
+        try await farHeld.waitForRequests(1)
+
+        // It's forgotten and comes back on a new connection while its first
+        // upload is still out.
+        appState.forgetCombinedDashboardLists(vps.id)
+        let replacementHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in replacementHeld.shutdown() }
+        let replacementConnection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held-2")
+        appState.keptDashboardRuntimes[vps.id] = KeptDashboardRuntime(
+            client: HermesClient(connection: replacementConnection, profile: "default"),
+            bridge: replacementHeld.bridge,
+            connection: replacementConnection,
+            keptAt: Date()
+        )
+
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        for _ in 0..<20 where farHeld.sent.count == 1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(farHeld.sent.count, 1)
+        XCTAssertTrue(replacementHeld.sent.isEmpty, "the forgotten lifecycle's queued upload sends nothing")
+        XCTAssertTrue(appState.farPinnedOrderUploads.isEmpty, "its pending order went with it")
     }
 }

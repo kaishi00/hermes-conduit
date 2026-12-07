@@ -663,6 +663,8 @@ extension AppState {
     /// A combined dashboard's chats in the Chats list (stage 4b), bots and
     /// group chats on Bots Home (stage 4c) and chip on Pulse (stage 4d) go.
     func forgetCombinedDashboardLists(_ id: UUID) {
+        // Uploads queued for its old lists belong to a lifecycle that's over.
+        farPinnedOrderLifecycle[id, default: 0] &+= 1
         if combinedDashboardChats[id] != nil { combinedDashboardChats.removeValue(forKey: id) }
         if combinedDashboardBots[id] != nil { combinedDashboardBots.removeValue(forKey: id) }
         if combinedDashboardRooms[id] != nil { combinedDashboardRooms.removeValue(forKey: id) }

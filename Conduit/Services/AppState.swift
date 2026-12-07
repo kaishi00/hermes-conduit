@@ -828,9 +828,12 @@ final class AppState: ObservableObject {
     /// Per `(dashboardID, profile)` local edit revision so an older GET cannot overwrite a newer drag.
     var farPinnedOrderRevisions: [String: UInt64] = [:]
     /// Per `(dashboardID, profile)` orders a far host hasn't acknowledged, retried on its next refresh (desktop#1427).
-    var farPinnedOrderUploads: [String: [String]] = [:]
+    var farPinnedOrderUploads: [String: FarPinnedOrderUpload] = [:]
     /// Per `(dashboardID, profile)` the last order upload queued, so they reach that host in order (desktop#1427 review).
     var farPinnedOrderUploadTail: [String: Task<Bool, Never>] = [:]
+    /// Each dashboard's upload lifecycle, bumped when its lists are forgotten so
+    /// uploads queued before can't send through a replacement connection (desktop#1427 review).
+    var farPinnedOrderLifecycle: [UUID: UInt64] = [:]
     /// The bots' order on Bots Home and every bot list (AppState+BotOrder).
     @Published var botOrder = BotOrder()
     /// Bots Home's categories' order, by name (BotCategories), per

@@ -262,6 +262,14 @@ extension AppState {
         var accepted: Bool
     }
 
+    /// A far profile's saved order its host hasn't acknowledged yet: a
+    /// generation orders rapid reorders, so only the latest upload's answer
+    /// clears the pending marker (desktop#1427 review).
+    struct FarPinnedOrderUpload: Equatable {
+        var generation: UInt64
+        var ids: [String]
+    }
+
     private func farPinWriteKey(pinID: String, profile: String, in far: UUID) -> String {
         "\(far.uuidString)\u{1F}\(profile.lowercased())\u{1F}\(pinID)"
     }
@@ -467,6 +475,12 @@ extension AppState {
                 let accepted = self.farPinWriteChanges[key]?.accepted ?? !pinned
                 self.farPinWriteChanges[key] = nil
                 self.keepFarRowPinned(row, profile: profile, in: far, pinned: accepted)
+                // The host left it unpinned (a re-pin that failed after an
+                // accepted unpin): give up the saved rank too, so a later pin
+                // puts it on top (desktop#1427 review).
+                if !accepted {
+                    self.dropFromFarPinnedChatOrder(SessionPinSync.pinIDs(for: row), dashboardID: far, profile: profile)
+                }
                 self.publishCombinedWidgetWorkspaces()
                 self.showFarPinFailureNotice(for: error, pinned: pinned, dashboardID: far)
             }
@@ -564,14 +578,15 @@ extension AppState {
     /// failed upload is retried on the next dashboard refresh (desktop#1427).
     func sendFarPinnedChatOrder(_ ids: [String], dashboardID: UUID, profile: String) {
         guard syncedPreferences.isEnabled else { return }
-        let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
-        farPinnedOrderUploads[syncKey] = ids
         _ = enqueueFarPinnedChatOrderUpload(ids, dashboardID: dashboardID, profile: profile)
     }
 
     /// Queues one profile's upload behind any still on their way to the same
     /// host, so rapid reorders always reach it oldest first and the host can't
-    /// keep an older order after a newer one (desktop#1427 review).
+    /// keep an older order after a newer one. It is bound to the bridge and
+    /// dashboard lifecycle kept now, so an upload queued before a drop can
+    /// never send its stale order through a replacement connection
+    /// (desktop#1427 review).
     private func enqueueFarPinnedChatOrderUpload(
         _ ids: [String],
         dashboardID: UUID,
@@ -579,9 +594,23 @@ extension AppState {
     ) -> Task<Bool, Never> {
         let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
         let previous = farPinnedOrderUploadTail[syncKey]
-        let task = Task { @MainActor [previous] in
+        let generation = (farPinnedOrderUploads[syncKey]?.generation ?? 0) &+ 1
+        farPinnedOrderUploads[syncKey] = FarPinnedOrderUpload(generation: generation, ids: ids)
+        let bridge = keptDashboardRuntimes[dashboardID]?.bridge
+        let lifecycle = farPinnedOrderLifecycle[dashboardID, default: 0]
+        let task = Task { @MainActor [weak self, previous] in
             _ = await previous?.value
-            return await uploadFarPinnedChatOrder(ids, dashboardID: dashboardID, profile: profile)
+            guard let self,
+                  self.farPinnedOrderLifecycle[dashboardID, default: 0] == lifecycle,
+                  let bridge,
+                  self.keptDashboardRuntimes[dashboardID]?.bridge === bridge else { return false }
+            return await self.uploadFarPinnedChatOrder(
+                ids,
+                generation: generation,
+                dashboardID: dashboardID,
+                profile: profile,
+                bridge: bridge
+            )
         }
         farPinnedOrderUploadTail[syncKey] = task
         return task
@@ -595,12 +624,17 @@ extension AppState {
     }
 
     /// Sends one profile's saved order and clears its pending marker only when
-    /// the host accepted it and no newer order was queued meanwhile. Returns
-    /// whether the host accepted it.
+    /// this generation is still the latest queued one. Returns whether the
+    /// host accepted it.
     @discardableResult
-    func uploadFarPinnedChatOrder(_ ids: [String], dashboardID: UUID, profile: String) async -> Bool {
-        guard syncedPreferences.isEnabled,
-              let bridge = keptDashboardRuntimes[dashboardID]?.bridge else { return false }
+    func uploadFarPinnedChatOrder(
+        _ ids: [String],
+        generation: UInt64,
+        dashboardID: UUID,
+        profile: String,
+        bridge: DashboardTicketBridge
+    ) async -> Bool {
+        guard syncedPreferences.isEnabled else { return false }
         let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
         let pinnedValue: Any = ids.isEmpty ? NSNull() : ids
@@ -611,7 +645,9 @@ extension AppState {
         ]
         do {
             _ = try await bridge.requestJSON(path: path, method: "PUT", body: body)
-            if farPinnedOrderUploads[syncKey] == ids { farPinnedOrderUploads[syncKey] = nil }
+            if farPinnedOrderUploads[syncKey]?.generation == generation {
+                farPinnedOrderUploads[syncKey] = nil
+            }
             return true
         } catch {
             return false
@@ -636,7 +672,7 @@ extension AppState {
             if let pending = farPinnedOrderUploads[readKey] {
                 farPinnedOrderReadInFlight.insert(readKey)
                 let uploaded = await enqueueFarPinnedChatOrderUpload(
-                    pending,
+                    pending.ids,
                     dashboardID: dashboardID,
                     profile: profile
                 ).value
@@ -753,6 +789,9 @@ extension AppState {
         if let dashboardID {
             farSessionStarsByDashboard[dashboardID] = nil
             farPinnedChatOrders[dashboardID] = nil
+            // Anything queued for it before now is from an older lifecycle and
+            // must not send through a later connection (desktop#1427 review).
+            farPinnedOrderLifecycle[dashboardID, default: 0] &+= 1
             let prefix = "\(dashboardID.uuidString)|"
             farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(prefix) }
             farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(prefix) }
