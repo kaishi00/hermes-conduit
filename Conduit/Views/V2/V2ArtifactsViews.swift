@@ -290,16 +290,23 @@ private struct ArtifactsList: View {
     private var hostPlugin: NotifierPluginStatus { appState.artifactsHost(for: scope).plugin }
     private var hostIsConnected: Bool { appState.artifactsHost(for: scope).isConnected }
     private var hostServes: Bool { hostPlugin.reports(ArtifactsClient.capability) }
-    /// The kind chips this list's hosts serve: Videos and Audios wait for
-    /// every store it reads (this dashboard's and another combined
-    /// dashboard's) to report its own groups (plugin
-    /// `artifact-video-audio`).
+    /// The kind chips the stores the list is showing serve: Videos and
+    /// Audios wait for every one of them (this dashboard's while its store
+    /// is shown, or a far chat's own dashboard, and each combined
+    /// dashboard's whose store is listed) to report its own groups (plugin
+    /// `artifact-video-audio`). A dashboard a chip has narrowed the list
+    /// away from doesn't block them.
     private var offeredFilters: [ArtifactFilter] {
-        var plugins = [hostPlugin]
+        var plugins: [NotifierPluginStatus] = []
+        var readOwn = false
         for source in shownSources(appState.artifactSources(for: scope)) {
-            guard let id = source.dashboardID else { continue }
-            guard let runtime = appState.runtime(for: id) else { return ArtifactFilter.legacy }
-            plugins.append(runtime.notifierPlugin)
+            if let id = source.dashboardID {
+                guard let runtime = appState.runtime(for: id) else { return ArtifactFilter.legacy }
+                plugins.append(runtime.notifierPlugin)
+            } else if !readOwn {
+                readOwn = true
+                plugins.append(hostPlugin)
+            }
         }
         return ArtifactFilter.offered(by: plugins)
     }

@@ -435,13 +435,18 @@ extension AppState {
         let state = NotifierPluginStatus.state(from: response)
         guard state != .unknown else { return }
         if ifUnknown, kept.runtime.notifierPlugin.state != .unknown { return }
+        let before = kept.runtime.notifierPlugin
         kept.runtime.notifierPlugin.state = state
         kept.runtime.notifierPlugin.runtime = NotifierPluginStatus.runtime(from: response)
         if let report = KeptPluginReport(bridge: ObjectIdentifier(kept.bridge), response: response) {
             combinedDashboardPluginCapabilities[id] = report
             noteDashboardHermesName(id, NotifierPluginStatus.hermesName(from: response))
         }
-        if farChatDashboardID == id { objectWillChange.send() }
+        // The far chat is drawn from this runtime, and the Artifacts page
+        // reads every contributing dashboard's plugin too (its Videos and
+        // Audios chips), so an answer that changes what it serves publishes
+        // wherever it's set, not only for the chat on screen.
+        if farChatDashboardID == id || kept.runtime.notifierPlugin != before { objectWillChange.send() }
     }
 
     /// Ensures a kept runtime knows what its plugin serves (from the report
@@ -453,9 +458,10 @@ extension AppState {
         guard let kept = keptDashboardRuntimes[id], case .unknown = kept.runtime.notifierPlugin.state else { return }
         if let known = combinedDashboardPluginCapabilities[id],
            known.bridge == ObjectIdentifier(kept.bridge) {
+            let before = kept.runtime.notifierPlugin
             kept.runtime.notifierPlugin.state = .reported(version: known.version, capabilities: known.capabilities)
             kept.runtime.notifierPlugin.runtime = known.runtime
-            if farChatDashboardID == id { objectWillChange.send() }
+            if farChatDashboardID == id || kept.runtime.notifierPlugin != before { objectWillChange.send() }
         } else {
             readKeptPluginReport(kept, for: id)
         }
