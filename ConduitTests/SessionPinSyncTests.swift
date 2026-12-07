@@ -438,7 +438,7 @@ extension ChatReadStateTests {
         appState.recordHostPinWrite(pinID: "a", profile: "work", pinned: true)
         XCTAssertEqual(appState.sessionPinSync.writeLedger, ["\(Self.pinHost)\u{1F}work\u{1F}a"])
 
-        appState.forgetDeletedChatPin(pinRow("a"), profile: "work")
+        appState.forgetDeletedChatPin(pinRow("a", pinned: true), profile: "work")
         XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
 
         let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
@@ -451,7 +451,7 @@ extension ChatReadStateTests {
         deleting.installDashboardTicketBridgeForTesting(held.bridge)
         deleting.sessionPinSync.setHost(Self.pinHost)
         deleting.recordHostPinWrite(pinID: "a", profile: "work", pinned: true)
-        var row = pinRow("a")
+        var row = pinRow("a", pinned: true)
         row.profile = "work"
         let delete = Task { await deleting.deleteOtherProfileSession(row) }
         try await held.answer()             // the mutation snapshot read
