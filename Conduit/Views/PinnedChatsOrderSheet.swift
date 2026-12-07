@@ -101,7 +101,7 @@ struct PinnedChatsOrderSheet: View {
 
 private extension SessionSummary {
     var combinedOrderRowID: String {
-        "\(combinedDashboardID?.uuidString ?? "-")|\(id)"
+        "\(combinedDashboardID?.uuidString ?? "-")|\((profile ?? "").lowercased())|\(id)"
     }
 }
 

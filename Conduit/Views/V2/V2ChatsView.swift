@@ -3338,9 +3338,10 @@ struct V2ChatsRow: View {
                             liveStatus: appState.sessionLiveStatus
                         ).isUnread
                     ),
-                    // Another combined dashboard's row offers Pin/Unpin and
-                    // Reorder pinned chats on its owning host (desktop#1427);
-                    // full row actions stay with the dashboard on screen.
+                    // Previously far rows carried `isSavedRow: true` (no row
+                    // actions in the Chats list). Top-level far rows now gain
+                    // Pin/Unpin and Reorder pinned chats on their owning host
+                    // (desktop#1427); other actions stay in the open chat menu.
                     isSavedRow: appState.isSavedChatRow(session),
                     isCombinedOther: session.combinedDashboardID != nil,
                     onRename: { onRename(session) },
@@ -3444,9 +3445,14 @@ struct V2ChatsRowContent: View, Equatable {
         // Its saved copy comes into memory as it shows, so a tap opens on it
         // without a read on the main thread.
         .onAppear { appState.warmSavedCopy(of: session) }
-        .accessibilityHint(session.combinedDashboardID == nil
-            ? AppLocalization.string("Swipe or touch and hold for conversation actions.")
-            : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat))
+        .accessibilityHint({
+            guard let far = session.combinedDashboardID else {
+                return AppLocalization.string("Swipe or touch and hold for conversation actions.")
+            }
+            return appState.keptDashboardRuntimes[far] != nil
+                ? AppLocalization.string("Opens the chat, without switching", table: .chat)
+                : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
+        }())
         .v2SelectedTrait(selection(session))
     }
 
@@ -3560,9 +3566,14 @@ struct V2ChatsRowContent: View, Equatable {
             status.accessibilityWord,
             session.updatedLabel
         ].compactMap { $0 }.joined(separator: ", ")))
-        .accessibilityHint(dashboardBadge == nil
-            ? AppLocalization.string("Swipe or touch and hold for conversation actions.")
-            : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat))
+        .accessibilityHint({
+            guard dashboardBadge != nil, let far = session.combinedDashboardID else {
+                return AppLocalization.string("Swipe or touch and hold for conversation actions.")
+            }
+            return appState.keptDashboardRuntimes[far] != nil
+                ? AppLocalization.string("Opens the chat, without switching", table: .chat)
+                : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
+        }())
         .accessibilityAddTraits(.isButton)
         .v2SelectedTrait(rowSelection)
     }

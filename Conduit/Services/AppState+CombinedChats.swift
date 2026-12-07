@@ -501,10 +501,21 @@ extension AppState {
         return kept
     }
 
-    /// Shows a far row's pin flag on its list, stamped so a list read
-    /// started before it can't put the old one back (desktop#1427).
+    /// Shows a far row's pin flag on its list (and on its kept runtime's
+    /// sessions so an open far chat's title menu agrees), stamped so a list
+    /// read started before it can't put the old one back (desktop#1427).
     @discardableResult
     func keepFarRowPinned(_ row: SessionSummary, profile: String, in far: UUID, pinned: Bool) -> Bool? {
+        if let kept = keptDashboardRuntimes[far] {
+            var updated = false
+            for idx in kept.runtime.sessions.indices where kept.runtime.sessions[idx].id == row.id && Self.profilesMatch(kept.runtime.sessions[idx].profile ?? "default", profile) {
+                kept.runtime.sessions[idx].isPinned = pinned
+                updated = true
+            }
+            if updated, farChatDashboardID == far {
+                objectWillChange.send()
+            }
+        }
         guard let chats = combinedDashboardChats[far],
               let index = chats.sessions.firstIndex(where: {
                   $0.id == row.id && Self.profilesMatch($0.profile ?? "default", profile)

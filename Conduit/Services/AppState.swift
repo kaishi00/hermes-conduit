@@ -818,8 +818,15 @@ final class AppState: ObservableObject {
     @Published var combinedPinnedChatOrder: [String] = []
     /// Each other combined dashboard's per-profile Pinned chat orders (desktop#1427), loaded from UserDefaults and synced prefs.
     @Published var farPinnedChatOrders: [UUID: PinnedChatOrder] = [:]
+    /// Each far row's pin changes still on their way, by dashboard, profile
+    /// and pin id (`toggleFarSessionPinned`).
+    var farPinWriteChanges: [String: FarPinWriteChange] = [:]
     /// Which `(dashboardID, profile)` synced pinned orders were already read on each kept bridge.
     var farPinnedOrderReadBridges: [String: ObjectIdentifier] = [:]
+    /// Which `(dashboardID, profile)` synced pinned order reads are currently in flight.
+    var farPinnedOrderReadInFlight: Set<String> = []
+    /// Per `(dashboardID, profile)` local edit revision so an older GET cannot overwrite a newer drag.
+    var farPinnedOrderRevisions: [String: UInt64] = [:]
     /// The bots' order on Bots Home and every bot list (AppState+BotOrder).
     @Published var botOrder = BotOrder()
     /// Bots Home's categories' order, by name (BotCategories), per

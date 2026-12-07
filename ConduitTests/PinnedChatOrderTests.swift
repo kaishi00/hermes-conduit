@@ -223,7 +223,7 @@ extension SessionNestingModelTests {
     }
 
     @MainActor
-    func testCombinedDashboardsPinnedOrderInterleavesAndPersistsAcrossSwitches() throws {
+    func testCombinedDashboardsPinnedOrderInterleavesAndPersistsAcrossSwitches() async throws {
         let suite = "PinnedChatOrderTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -274,16 +274,39 @@ extension SessionNestingModelTests {
         ]
         XCTAssertEqual(afterSwitch.arrangePinned(switchedRows, session: { $0 }).map(\.id), ["v2", "m1", "m2", "v1"])
 
-        // Unpinning a far chat updates its row optimistically and drops it from both its dashboard's order and the combined order.
-        let bridge = DashboardTicketBridge(baseURL: "https://vps.example", dashboardID: vps.id)
+        // Without a live kept bridge, far pin toggle refuses without mutating the row and notifies the user.
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
         appState.combinedDashboardChats[vps.id] = CombinedDashboardChats(
-            bridge: ObjectIdentifier(bridge),
+            bridge: ObjectIdentifier(farHeld.bridge),
             profiles: ["mira"],
             sessions: [v1, v2, vUnpinned],
             at: Date()
         )
         appState.toggleSessionPinned(v2)
+        XCTAssertEqual(appState.combinedDashboardChats[vps.id]?.sessions.first(where: { $0.id == "v2" })?.isPinned, true)
+        XCTAssertEqual(appState.pinSyncNotice?.message, AppLocalization.string("Reconnect to Hermes to change this conversation."))
+        appState.pinSyncNotice = nil
+
+        // With a live kept bridge, unpinning updates optimistically, shields against stale rows while in flight,
+        // and drops the chat from both its dashboard's order and the combined order once the host answers 200.
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+        kept.runtime.sessions = [v1, v2, vUnpinned]
+        appState.keptDashboardRuntimes[vps.id] = kept
+        appState.toggleSessionPinned(v2)
         XCTAssertEqual(appState.combinedDashboardChats[vps.id]?.sessions.first(where: { $0.id == "v2" })?.isPinned, false)
+        XCTAssertEqual(kept.runtime.sessions.first(where: { $0.id == "v2" })?.isPinned, false)
+        // A stale row carrying isPinned == true still reads unpinned while the write is pending.
+        XCTAssertFalse(appState.isSessionPinned(v2))
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await farHeld.answer(["ok": true], toPathEnding: "/api/sessions/v2", status: 200)
+        await appState.hostPinWriteChain?.value
         XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v1"])
         XCTAssertFalse(appState.combinedPinnedChatOrder.contains { $0.hasSuffix("\u{1F}v2") })
 
@@ -294,5 +317,109 @@ extension SessionNestingModelTests {
         appState.pruneCombinedPinnedChatOrder()
         XCTAssertTrue(appState.combinedPinnedChatOrder.isEmpty)
         XCTAssertNil(defaults.object(forKey: PinnedChatOrder.combinedMixedStorageKey))
+    }
+
+    @MainActor
+    func testFarPinnedChatFailureRevertsAndOrderSyncRoundTrips() async throws {
+        let suite = "PinnedChatOrderTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example", combined: true)
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+        appState.syncedPreferences.setEnabled(true)
+
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+        kept.runtime.notifierPlugin.state = .reported(version: "9.0.0", capabilities: [SyncedPreferencesEngine.capability])
+        appState.keptDashboardRuntimes[vps.id] = kept
+
+        var v1 = SessionSummary(
+            id: "v1", alternateIds: [], title: "v1", model: "Hermes", updatedLabel: "now",
+            profile: "mira", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+        )
+        v1.isPinned = true
+        v1.combinedDashboardID = vps.id
+        var v2 = v1
+        v2 = SessionSummary(
+            id: "v2", alternateIds: [], title: "v2", model: "Hermes", updatedLabel: "now",
+            profile: "mira", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+        )
+        v2.isPinned = true
+        v2.combinedDashboardID = vps.id
+        kept.runtime.sessions = [v1, v2]
+        appState.combinedDashboardChats[vps.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(farHeld.bridge),
+            profiles: ["mira"],
+            sessions: [v1, v2],
+            at: Date()
+        )
+        appState.setFarPinnedChatOrder(["v2", "v1"], dashboardID: vps.id, profile: "mira", syncToHost: false)
+
+        // 1. A 500 failure reverts the optimistic unpin, preserves the saved order, and shows a far-specific notice.
+        appState.toggleSessionPinned(v2)
+        XCTAssertEqual(appState.combinedDashboardChats[vps.id]?.sessions.first(where: { $0.id == "v2" })?.isPinned, false)
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await farHeld.answer(["detail": "server error"], toPathEnding: "/api/sessions/v2", status: 500)
+        await appState.hostPinWriteChain?.value
+        XCTAssertEqual(appState.combinedDashboardChats[vps.id]?.sessions.first(where: { $0.id == "v2" })?.isPinned, true)
+        XCTAssertEqual(kept.runtime.sessions.first(where: { $0.id == "v2" })?.isPinned, true)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v2", "v1"])
+        let notice = try XCTUnwrap(appState.pinSyncNotice?.message)
+        XCTAssertTrue(notice.contains("VPS"), "failure notice names the owning dashboard: \(notice)")
+        XCTAssertFalse(notice.contains("iPhone only"), "reverted far write must not claim phone-only pin: \(notice)")
+        appState.pinSyncNotice = nil
+
+        // 2. A 404 drops the gone chat's pin state and order quietly without a failure notice.
+        appState.toggleSessionPinned(v2)
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await farHeld.answer(["detail": "not found"], toPathEnding: "/api/sessions/v2", status: 404)
+        await appState.hostPinWriteChain?.value
+        XCTAssertEqual(appState.combinedDashboardChats[vps.id]?.sessions.first(where: { $0.id == "v2" })?.isPinned, false)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v1"])
+        XCTAssertNil(appState.pinSyncNotice)
+
+        // 3. readFarPinnedChatOrders retries after a transient failure and applies explicit NSNull clearing cached order.
+        var readAttempt = 0
+        appState.keptDashboardJSONReader = { _, _ in
+            readAttempt += 1
+            if readAttempt == 1 {
+                throw URLError(.timedOut)
+            }
+            if readAttempt == 2 {
+                return ["values": ["chats.pinned_order": ["value": ["v1", "v2"]]]]
+            }
+            return ["values": ["chats.pinned_order": ["value": NSNull()]]]
+        }
+        await appState.readFarPinnedChatOrders(dashboardID: vps.id, bridge: farHeld.bridge, profiles: ["mira"])
+        XCTAssertEqual(readAttempt, 1)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v1"])
+
+        await appState.readFarPinnedChatOrders(dashboardID: vps.id, bridge: farHeld.bridge, profiles: ["mira"])
+        XCTAssertEqual(readAttempt, 2)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), ["v1", "v2"])
+
+        // Dropping the bridge clears the per-bridge read marker, allowing a fresh read that clears on NSNull.
+        appState.farPinnedOrderReadBridges.removeAll()
+        await appState.readFarPinnedChatOrders(dashboardID: vps.id, bridge: farHeld.bridge, profiles: ["mira"])
+        XCTAssertEqual(readAttempt, 3)
+        XCTAssertEqual(appState.pinnedChatOrder(forDashboard: vps.id).ids(profile: "mira"), [])
+
+        // 4. setFarPinnedChatOrder syncs PUT chats.pinned_order to the owning host.
+        appState.setFarPinnedChatOrder(["v2", "v1"], dashboardID: vps.id, profile: "mira")
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        let put = try XCTUnwrap(farHeld.sent.last(where: { $0.method == "PUT" && $0.path.hasSuffix(SyncedPreferencesEngine.path) }))
+        let body = try XCTUnwrap(put.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        let changes = try XCTUnwrap(body["changes"] as? [String: Any])
+        XCTAssertEqual(changes["chats.pinned_order"] as? [String], ["v2", "v1"])
     }
 }

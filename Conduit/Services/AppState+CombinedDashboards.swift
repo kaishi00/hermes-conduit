@@ -649,6 +649,11 @@ extension AppState {
         keptDashboardChatsChangeReads.removeValue(forKey: id)?.cancel()
         // Nothing more of its own in Needs you (stage 4a), nor its profiles.
         keptDashboardProfiles.removeValue(forKey: id)
+        // Clear per-bridge order read markers whenever a kept bridge goes so a
+        // future bridge at the same address reads fresh prefs.
+        let bridgePrefix = "\(id.uuidString)|"
+        farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(bridgePrefix) }
+        farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(bridgePrefix) }
         if !keepingLists { forgetCombinedDashboardLists(id) }
         if id != activeDashboardID {
             needsYou.forgetOtherDashboards(otherThan: Set(keptDashboardRuntimes.keys))
@@ -670,6 +675,10 @@ extension AppState {
         keptGatewayMediaResolvers = keptGatewayMediaResolvers.filter { !$0.key.hasPrefix(prefix) }
         if farPinnedChatOrders[id] != nil { farPinnedChatOrders.removeValue(forKey: id) }
         farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(prefix) }
+        farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(prefix) }
+        farPinnedOrderRevisions = farPinnedOrderRevisions.filter { !$0.key.hasPrefix(prefix) }
+        let pinPrefix = "\(id.uuidString)\u{1F}"
+        farPinWriteChanges = farPinWriteChanges.filter { !$0.key.hasPrefix(pinPrefix) }
     }
 
     /// Every kept connection goes: Conduit has been off screen past the

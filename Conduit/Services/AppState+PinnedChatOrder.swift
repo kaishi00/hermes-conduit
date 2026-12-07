@@ -101,6 +101,23 @@ extension AppState {
                     mixed: order.mixed
                 ))
             }
+            // If we are in combined All with a saved combined order while other
+            // combined hosts' pins are temporarily absent, keep combined order in
+            // sync without disturbing absent hosts' entries.
+            if isAllProfilesChatsOn, !allProfilesGroupsByProfile,
+               savedDashboardRegistry.combinedGroupIDs.count >= 2,
+               !combinedPinnedChatOrder.isEmpty {
+                let bucket = dashboardListsScope
+                setCombinedPinnedChatOrder(PinnedChatOrder.mixedOrder(
+                    moving: shown,
+                    fromOffsets: source,
+                    toOffset: destination,
+                    profile: { PinnedChatOrder.combinedSlot(dashboard: bucket, profile: rowProfile($0)) },
+                    pinID: { SessionPinSync.pinID(for: $0) },
+                    ids: { SessionPinSync.pinIDs(for: $0) },
+                    mixed: combinedPinnedChatOrder
+                ))
+            }
             let orders = PinnedChatOrder.orders(
                 moving: shown,
                 fromOffsets: source,
@@ -235,10 +252,34 @@ extension AppState {
 extension AppState {
     // MARK: - Pinning chats, and the saved order of chats, bots and rooms
 
+    /// A far row's pin write still in flight: generation orders concurrent
+    /// toggles, `pending` overrides stale far listings until settled, and
+    /// `accepted` is the last host-confirmed value to revert to on failure.
+    struct FarPinWriteChange: Equatable {
+        var generation: UInt64
+        var pending: Bool
+        var accepted: Bool
+    }
+
+    private func farPinWriteKey(pinID: String, profile: String, in far: UUID) -> String {
+        "\(far.uuidString)\u{1F}\(profile.lowercased())\u{1F}\(pinID)"
+    }
+
+    private func farOrderSyncKey(dashboardID: UUID, profile: String) -> String {
+        "\(dashboardID.uuidString)|\(profile.lowercased())"
+    }
+
     func isSessionPinned(_ session: SessionSummary) -> Bool {
-        // Another combined dashboard's row keeps its own host's pinned flag so
+        // Another combined dashboard's row keeps its own host's pinned flag
+        // (with pending-write protection while a toggle is in flight) so
         // combined dashboards show one Pinned section across hosts (desktop#1427).
-        if session.combinedDashboardID != nil {
+        if let far = combinedChatDashboard(session) {
+            let (row, profile) = farChatMarksRow(session, in: far)
+            for id in SessionPinSync.pinIDs(for: row) {
+                if let change = farPinWriteChanges[farPinWriteKey(pinID: id, profile: profile, in: far)] {
+                    return change.pending
+                }
+            }
             return session.isPinned == true
         }
         let ids = SessionPinSync.pinIDs(for: session)
@@ -377,31 +418,70 @@ extension AppState {
     }
 
     /// Pins or unpins another combined dashboard's chat on its owning host
-    /// through its kept bridge (desktop#1427): updates its listed row at once
-    /// and reverts with a notice if that host refuses or drops the write.
+    /// through its kept bridge (desktop#1427): guards on a live bridge first,
+    /// holds pending-write intent against concurrent reads, and reverts with
+    /// a far-specific notice if that host refuses or drops the write.
     func toggleFarSessionPinned(_ session: SessionSummary, in far: UUID) {
-        let (row, profile) = farChatMarksRow(session, in: far)
-        let pinned = !(session.isPinned == true)
-        keepFarRowPinned(row, profile: profile, in: far, pinned: pinned)
-        if !pinned {
-            dropFromFarPinnedChatOrder(SessionPinSync.pinIDs(for: row), dashboardID: far, profile: profile)
+        guard let bridge = keptDashboardRuntimes[far]?.bridge else {
+            showSessionMutationNotice(AppLocalization.string("Reconnect to Hermes to change this conversation."))
+            return
         }
+        let (row, profile) = farChatMarksRow(session, in: far)
+        let currentPinned = isSessionPinned(session)
+        let pinned = !currentPinned
+        let key = farPinWriteKey(pinID: SessionPinSync.pinID(for: row), profile: profile, in: far)
+        var change = farPinWriteChanges[key] ?? FarPinWriteChange(generation: 0, pending: currentPinned, accepted: currentPinned)
+        change.generation &+= 1
+        change.pending = pinned
+        farPinWriteChanges[key] = change
+        let generation = change.generation
+        keepFarRowPinned(row, profile: profile, in: far, pinned: pinned)
         publishCombinedWidgetWorkspaces()
-        guard let bridge = keptDashboardRuntimes[far]?.bridge else { return }
         enqueueHostPinWrite { [weak self] in
             guard let self else { return }
             do {
                 try await self.sendHostPin(row.id, pinned: pinned, profile: profile, using: bridge)
+                self.farPinWriteChanges[key]?.accepted = pinned
+                guard self.farPinWriteChanges[key]?.generation == generation else { return }
+                self.farPinWriteChanges[key] = nil
+                self.keepFarRowPinned(row, profile: profile, in: far, pinned: pinned)
+                if !pinned {
+                    self.dropFromFarPinnedChatOrder(SessionPinSync.pinIDs(for: row), dashboardID: far, profile: profile)
+                }
+                self.publishCombinedWidgetWorkspaces()
+            } catch DashboardTicketBridgeError.http(status: let status, detail: _) where status == 404 || status == 410 {
+                // Chat is gone on its host: drop its pin state and order quietly (issue 4133).
+                guard self.farPinWriteChanges[key]?.generation == generation else { return }
+                self.farPinWriteChanges[key] = nil
+                self.keepFarRowPinned(row, profile: profile, in: far, pinned: false)
+                self.dropFromFarPinnedChatOrder(SessionPinSync.pinIDs(for: row), dashboardID: far, profile: profile)
+                self.publishCombinedWidgetWorkspaces()
             } catch {
                 sessionCatalogLog.notice("Far pin write failed: \(LogRedaction.describing(error), privacy: .public)")
-                guard self.combinedDashboardChats[far]?.sessions.first(where: {
-                    $0.id == row.id && Self.profilesMatch($0.profile ?? "default", profile)
-                })?.isPinned == pinned else { return }
-                self.keepFarRowPinned(row, profile: profile, in: far, pinned: !pinned)
+                guard self.farPinWriteChanges[key]?.generation == generation else { return }
+                let accepted = self.farPinWriteChanges[key]?.accepted ?? !pinned
+                self.farPinWriteChanges[key] = nil
+                self.keepFarRowPinned(row, profile: profile, in: far, pinned: accepted)
                 self.publishCombinedWidgetWorkspaces()
-                self.showPinSyncNotice(for: error, pinned: pinned)
+                self.showFarPinFailureNotice(for: error, pinned: pinned, dashboardID: far)
             }
         }
+    }
+
+    func showFarPinFailureNotice(for error: Error, pinned: Bool, dashboardID: UUID) {
+        let reason = UserFacingError.message(for: error)
+        let action = pinned ? AppLocalization.string("Pin") : AppLocalization.string("Unpin")
+        let target: String
+        if let label = savedDashboardRegistry.dashboard(with: dashboardID)?.label.trimmingCharacters(in: .whitespacesAndNewlines),
+           !label.isEmpty {
+            target = "\(action) (\(label))"
+        } else {
+            target = action
+        }
+        publishNotice(PinSyncNotice(
+            message: AppLocalization.string("Could not save \(target): \(reason)"),
+            systemImage: "pin.fill"
+        ))
     }
 
     /// Saves the cross-dashboard combined Pinned order (desktop#1427), on this device only.
@@ -439,6 +519,10 @@ extension AppState {
         let before = order.ids(profile: profile)
         order.set(ids, profile: profile)
         let changed = order.ids(profile: profile) != before
+        if syncToHost {
+            let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
+            farPinnedOrderRevisions[syncKey, default: 0] &+= 1
+        }
         if farPinnedChatOrders[dashboardID] != order {
             farPinnedChatOrders[dashboardID] = order
             order.save(to: defaults, scope: scope)
@@ -455,6 +539,8 @@ extension AppState {
         var order = pinnedChatOrder(forDashboard: dashboardID)
         let before = order.ids(profile: profile)
         order.drop(ids, profile: profile)
+        let syncKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
+        farPinnedOrderRevisions[syncKey, default: 0] &+= 1
         if farPinnedChatOrders[dashboardID] != order {
             farPinnedChatOrders[dashboardID] = order
             order.save(to: defaults, scope: scope)
@@ -485,23 +571,38 @@ extension AppState {
     }
 
     /// Reads each pinned profile's synced `chats.pinned_order` from another
-    /// combined dashboard once per kept connection.
+    /// combined dashboard once per kept connection (retrying transient failures
+    /// and respecting newer local reorders).
     func readFarPinnedChatOrders(dashboardID: UUID, bridge: DashboardTicketBridge, profiles: [String]) async {
         guard syncedPreferences.isEnabled, !profiles.isEmpty,
               keptDashboardRuntimes[dashboardID]?.bridge === bridge,
               keptDashboardRuntimes[dashboardID]?.runtime.notifierPlugin.reports(SyncedPreferencesEngine.capability) == true else { return }
         let bridgeID = ObjectIdentifier(bridge)
         for profile in profiles {
-            let readKey = "\(dashboardID.uuidString)|\(profile.lowercased())"
-            guard farPinnedOrderReadBridges[readKey] != bridgeID else { continue }
-            farPinnedOrderReadBridges[readKey] = bridgeID
+            let readKey = farOrderSyncKey(dashboardID: dashboardID, profile: profile)
+            guard farPinnedOrderReadBridges[readKey] != bridgeID,
+                  !farPinnedOrderReadInFlight.contains(readKey) else { continue }
+            farPinnedOrderReadInFlight.insert(readKey)
+            let revisionBefore = farPinnedOrderRevisions[readKey] ?? 0
             let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
-            guard let response = try? await readKeptDashboardJSON(bridge, path: path),
+            let response = try? await readKeptDashboardJSON(bridge, path: path)
+            farPinnedOrderReadInFlight.remove(readKey)
+            guard let response,
                   keptDashboardRuntimes[dashboardID]?.bridge === bridge,
                   isInCombinedGroup(dashboardID),
-                  let values = SyncedPreferencesEngine.hostValues(response),
-                  let raw = values["chats.pinned_order"] as? [String] else { continue }
-            let ids = raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                  let rawEntries = response["values"] as? [String: Any] else { continue }
+            farPinnedOrderReadBridges[readKey] = bridgeID
+            guard (farPinnedOrderRevisions[readKey] ?? 0) == revisionBefore,
+                  let entry = rawEntries["chats.pinned_order"] as? [String: Any],
+                  let value = entry["value"] else { continue }
+            let ids: [String]
+            if value is NSNull {
+                ids = []
+            } else if let raw = value as? [String] {
+                ids = raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            } else {
+                continue
+            }
             setFarPinnedChatOrder(ids, dashboardID: dashboardID, profile: profile, syncToHost: false)
         }
     }
@@ -587,6 +688,10 @@ extension AppState {
             farPinnedChatOrders[dashboardID] = nil
             let prefix = "\(dashboardID.uuidString)|"
             farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(prefix) }
+            farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(prefix) }
+            farPinnedOrderRevisions = farPinnedOrderRevisions.filter { !$0.key.hasPrefix(prefix) }
+            let pinPrefix = "\(dashboardID.uuidString)\u{1F}"
+            farPinWriteChanges = farPinWriteChanges.filter { !$0.key.hasPrefix(pinPrefix) }
             let bucketPrefix = scope + "\u{1F}"
             if combinedPinnedChatOrder.contains(where: { $0.hasPrefix(bucketPrefix) }) {
                 setCombinedPinnedChatOrder(combinedPinnedChatOrder.filter { !$0.hasPrefix(bucketPrefix) })
