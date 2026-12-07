@@ -1281,6 +1281,18 @@ extension AppState {
         runtimeOnScreen.chatReadState = ChatReadState(ledger: stored)
     }
 
+    /// Takes up a kept dashboard's read state as the screen's, a flag write
+    /// still on its way included, so a read made through its far row
+    /// outranks its last list until its Hermes takes the flag. A dashboard
+    /// signed in quietly shows no kept lists for `showKeptLists` to carry
+    /// it (issue 3767).
+    func adoptKeptChatReadState(_ state: ChatReadState, dashboardID: UUID?) {
+        guard actingOnRuntimeOnScreen, !readStateWaitsForOutgoingRows,
+              chatReadStateDashboardID == dashboardID,
+              runtimeOnScreen.chatReadState != state else { return }
+        runtimeOnScreen.chatReadState = state
+    }
+
     /// The rows the chat list shows with read state: the chats plus cron
     /// runs, which the Cron filter lists (#485).
     var readStateSessions: [SessionSummary] {

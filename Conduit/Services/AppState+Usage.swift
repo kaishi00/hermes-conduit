@@ -121,6 +121,17 @@ extension AppState {
         return borrowers.isEmpty ? runtimeID : nil
     }
 
+    /// A chat's usage by its own ids, even when it isn't on screen: a resumed
+    /// call reads its home's this way to tell whether the home is long
+    /// (hermes-conduit issue 3916). Its context ring isn't read, so only the
+    /// compressions tell there.
+    func loadChatUsage(_ thread: VoiceThreadTarget) async -> SessionUsageReadout? {
+        let id = thread.storedSessionID ?? thread.runtimeSessionID
+        guard !id.isEmpty else { return nil }
+        return await loadSessionUsage(sessionID: id, profile: thread.profile ?? activeProfile,
+                                      dashboardID: nil)
+    }
+
     /// A listed chat's tokens and cost, for Usage Details: another combined
     /// dashboard's row is read through its kept connection.
     func loadSessionUsage(for session: SessionSummary) async -> SessionUsageReadout? {

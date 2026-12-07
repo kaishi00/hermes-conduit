@@ -413,6 +413,8 @@ extension AppState {
         voiceBackgroundJobSupervisor.beginLiveCall(asksBeforeSending: liveCallStyle.asksBeforeSending)
         let resume = pendingVoiceResume
         pendingVoiceResume = nil
+        let resumeSideChatContext = pendingResumeSideChatContext
+        pendingResumeSideChatContext = nil
         liveVoiceResumeContext = resume?.context
         liveHermesCall = pendingHermesCall
         pendingHermesCall = nil
@@ -491,6 +493,19 @@ extension AppState {
         if previous == nil {
             recorder.chatID = chatID
             recorder.chatProfile = thread.flatMap { Self.voiceCallChatProfile(for: $0, profile: profile) }
+            // A resumed call's new requests ran in a side chat: its home is
+            // named on the row's saves so the host recaps them there
+            // (issue 3916). A resume doesn't keep the call with the chat (its
+            // row is the call), so this is the recap's own field.
+            if resume != nil, voiceBackgroundJobSupervisor.sideChatHome != nil, let home = thread {
+                recorder.recapChatID = voiceCallChatID(for: home, profile: profile)
+            }
+        }
+        // A resumed call's new side chat starts with the home's latest turns,
+        // as a new call's side chat does (issue 3916).
+        if resume != nil, voiceBackgroundJobSupervisor.sideChatHome != nil,
+           let resumeSideChatContext, !resumeSideChatContext.isEmpty {
+            voiceBackgroundJobSupervisor.noteSideChatContext(resumeSideChatContext)
         }
         // A ring answered in the chat right after a call there goes on as
         // that call, and is still Hermes' call: its ring goes with the saves.
@@ -907,8 +922,13 @@ extension AppState {
                 settled.append((entry, nil))
             } catch VoiceHistoryError.rowUnavailable where request.sessionID != nil {
                 // The row is gone: keep the call's turns as a new row next time.
+                // The replacement isn't the resumed row, so it isn't recapped
+                // into its home; a call kept with a chat still names its side
+                // chat on the retry.
                 request.sessionID = nil
                 request.rowProfile = nil
+                request.recapChatID = nil
+                if request.chatID == nil { request.sideChatID = nil }
                 request.callID = UUID().uuidString
                 request.title = Self.fallbackVoiceCallTitle(at: entry.queuedAt)
                 request.turns = request.turns.enumerated().map { offset, turn in
@@ -1999,10 +2019,37 @@ extension AppState {
         // Another chat or server opened meanwhile: that isn't this call's.
         guard profile == activeProfile, dashboard == activeDashboardID, openChat == activeSessionId,
               canResumeVoiceCall else { return false }
+        // A call started from a chat goes back to that chat. When that chat
+        // is long and the host recaps a resumed call, its new requests run in
+        // a side chat instead, the chat staying the call's home (issue 3916).
+        let home = voiceCallChatLinks.latest(forCall: sessionID, profile: profile)?.thread
+        var sideChat = false
+        var sideChatLines: String?
+        if let home, await resumedCallWantsSideChat(home, profile: profile) {
+            sideChat = true
+            // The side chat is new, so its first request carries the home's
+            // latest turns, as a new call's does.
+            sideChatLines = await homeSideChatContext(home, profile: profile)
+        }
+        // The reads above are long enough for the screen, the host or the
+        // home to move. A home that went, or a host that can no longer recap
+        // the resumed turns, joins its chat as before.
+        guard profile == activeProfile, dashboard == activeDashboardID, openChat == activeSessionId,
+              canResumeVoiceCall else { return false }
+        if sideChat, let home {
+            sideChat = !voiceBackgroundJobSupervisor.isDeletedChat(home) && resumeSideChatIsSupported
+        }
+        // Stage the resume only now, so no other start can take it while the
+        // home is read.
         // Without the saved turns the call still continues the row.
         pendingVoiceResume = (sessionID, context ?? VoiceResumeContext(summary: nil, recent: []))
-        // A call started from a chat goes back to that chat.
-        let thread = voiceCallChatLinks.latest(forCall: sessionID, profile: profile)?.thread
+        var thread = home
+        if sideChat, let home {
+            voiceBackgroundJobSupervisor.pendingSideChat = home
+            pendingResumeSideChatContext = sideChatLines
+            thread = nil
+        }
+        defer { voiceBackgroundJobSupervisor.pendingSideChat = nil }
         // The same precedence as every other route (configuredLiveVoiceEngine).
         let started: Bool
         switch configuredLiveVoiceEngine(profile: profile) {
@@ -2014,7 +2061,41 @@ extension AppState {
         // Starting the call took it; a call already running didn't, and a
         // later unrelated call must not.
         pendingVoiceResume = nil
+        pendingResumeSideChatContext = nil
         return started
+    }
+
+    /// A home chat's latest turns as a side chat's context block, planned
+    /// within the same budget as a new call's (issue 3916), and waited for no
+    /// longer than the usage read. Nil when it can't be read in time: the call
+    /// still resumes, its side chat just starts without it.
+    private func homeSideChatContext(_ home: VoiceThreadTarget, profile: String) async -> String? {
+        let once = VoiceResumeReadOnce()
+        return await withCheckedContinuation { continuation in
+            Task { @MainActor [weak self] in
+                guard let self else {
+                    once.resume(continuation, with: nil)
+                    return
+                }
+                let lines = await self.homeSideChatLines(home, profile: profile)
+                once.resume(continuation, with: lines)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: CallSideChat.usageWait)
+                once.resume(continuation, with: nil)
+            }
+        }
+    }
+
+    private func homeSideChatLines(_ home: VoiceThreadTarget, profile: String) async -> String? {
+        guard let read = await voiceRowMessages(sessionID: home.storedSessionID ?? home.runtimeSessionID,
+                                                profile: home.profile ?? profile) else { return nil }
+        switch VoiceResumePlan.plan(turns: VoiceResumePlan.turns(fromMessageRows: read.rows), stored: nil) {
+        case .verbatim(let all):
+            return VoiceResumePlan.transcriptLines(all)
+        case .summarized(_, let recent), .needsSummary(_, _, let recent):
+            return VoiceResumePlan.transcriptLines(recent)
+        }
     }
 
     /// What a resumed call gets from the row. A long row's older turns are
@@ -2290,5 +2371,18 @@ extension AppState {
         let profile: String
         let sessionID: String
         let serverIdentity: String?
+    }
+}
+
+/// Lets the first of a read and its deadline resume a continuation, so a read
+/// held in a native refresh can't hold the caller past the deadline.
+@MainActor
+private final class VoiceResumeReadOnce {
+    private var done = false
+
+    func resume(_ continuation: CheckedContinuation<String?, Never>, with value: String?) {
+        guard !done else { return }
+        done = true
+        continuation.resume(returning: value)
     }
 }

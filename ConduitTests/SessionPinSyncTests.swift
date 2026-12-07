@@ -58,6 +58,73 @@ extension ChatReadStateTests {
         XCTAssertFalse(sync.canTrustHostPinnedFlag(for: row, profile: "default", host: Self.pinHost))
     }
 
+    /// The write ledger outlives the launch, so a row fetched before a
+    /// confirmed unpin can't repaint it after a relaunch. Reconciliation
+    /// still decides the chat (issue 4110).
+    func testPinsAConfirmedUnpinSurvivesARelaunch() {
+        var sync = pinSync()
+        _ = sync.reconcile(pins: [], listed: [pinRow("other", pinned: false)], profile: "default", now: Self.pinT0)
+        sync.recordWrite(pinID: "a", profile: "default", pinned: false, at: Self.pinT0)
+
+        var restored = SessionPinSync(writeLedger: sync.writeLedger)
+        restored.setHost(Self.pinHost)
+        _ = restored.reconcile(pins: [], listed: [pinRow("other", pinned: false)], profile: "default", now: Self.pinT0)
+        XCTAssertFalse(
+            restored.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: Self.pinHost),
+            "An old flag still can't decide a chat this phone unpinned"
+        )
+
+        // A fresh listing that shows the unpin confirms it.
+        let later = Self.pinT0.addingTimeInterval(SessionPinSync.pendingWriteLifetime + 1)
+        let stillUnpinned = restored.reconcile(pins: [], listed: [pinRow("a", pinned: false)], profile: "default", now: later)
+        XCTAssertEqual(stillUnpinned.pins, [])
+        XCTAssertFalse(restored.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: Self.pinHost))
+
+        // A fresh listing that shows a new host pin adds it back.
+        let repinned = restored.reconcile(pins: [], listed: [pinRow("a", pinned: true)], profile: "default", now: later)
+        XCTAssertEqual(repinned.pins, ["a"])
+        XCTAssertFalse(
+            restored.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: Self.pinHost),
+            "The ledger stays; reconciliation remains the only decider"
+        )
+    }
+
+    /// A write on one host never speaks for another, and a deleted profile's
+    /// writes go with it (issue 4110).
+    func testPinsTheWriteLedgerIsPerHostAndForgottenWithItsProfile() {
+        var sync = pinSync()
+        _ = sync.reconcile(pins: [], listed: [pinRow("other", pinned: false)], profile: "default", now: Self.pinT0)
+        sync.recordWrite(pinID: "a", profile: "default", pinned: false, at: Self.pinT0)
+        sync.recordWrite(pinID: "b", profile: "work", pinned: false, at: Self.pinT0)
+        XCTAssertEqual(sync.writeLedger.count, 2)
+
+        var restored = SessionPinSync(writeLedger: sync.writeLedger)
+        restored.setHost("https://other.example")
+        _ = restored.reconcile(pins: [], listed: [pinRow("other", pinned: false)], profile: "default", now: Self.pinT0)
+        XCTAssertTrue(
+            restored.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: "https://other.example"),
+            "A write on one host never speaks for another"
+        )
+
+        restored.setHost(Self.pinHost)
+        _ = restored.reconcile(pins: [], listed: [pinRow("other", pinned: false)], profile: "default", now: Self.pinT0)
+        XCTAssertFalse(restored.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: Self.pinHost))
+        restored.forget(profile: "default")
+        XCTAssertEqual(restored.writeLedger.count, 1, "Only the other profile's write stays")
+        _ = restored.reconcile(pins: [], listed: [pinRow("b", pinned: false)], profile: "work", now: Self.pinT0)
+        XCTAssertFalse(restored.canTrustHostPinnedFlag(for: pinRow("b", pinned: true), profile: "work", host: Self.pinHost))
+
+        // A dashboard switch clears the session but keeps the ledger.
+        restored.reset(keepingWriteLedger: true)
+        XCTAssertEqual(restored.writeLedger, ["\(Self.pinHost)\u{1F}work\u{1F}b"])
+        restored.setHost(Self.pinHost)
+        _ = restored.reconcile(pins: [], listed: [pinRow("b", pinned: false)], profile: "work", now: Self.pinT0)
+        XCTAssertFalse(restored.canTrustHostPinnedFlag(for: pinRow("b", pinned: true), profile: "work", host: Self.pinHost))
+
+        restored.reset()
+        XCTAssertTrue(restored.writeLedger.isEmpty)
+    }
+
     /// A row carrying Hermes' flag shows as pinned for the profile in use
     /// even when the read that listed it never reconciled the pin into the
     /// phone's ledger (issue 4081).
@@ -78,6 +145,53 @@ extension ChatReadStateTests {
         let row = pinRow("a", pinned: true)
         XCTAssertFalse(appState.pinnedSessionIDs.contains("a"))
         XCTAssertTrue(appState.isSessionPinned(row))
+    }
+
+    /// An unpin this phone made keeps a stale listed flag from repainting it
+    /// after a relaunch; a fresh listing still reconciles the chat (issue
+    /// 4110).
+    @MainActor
+    func testAPreviouslyUnpinnedChatStaysUnpinnedAcrossARelaunch() {
+        let suite = "SessionPinSync.relaunch.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let bridge = DashboardTicketBridge(baseURL: Self.pinHost)
+
+        do {
+            let appState = AppState(defaults: defaults, loadSavedConnection: false)
+            appState.installDashboardTicketBridgeForTesting(bridge)
+            appState.sessionPinSync.setHost(Self.pinHost)
+            _ = appState.sessionPinSync.reconcile(
+                pins: [], listed: [pinRow("other", pinned: false)], profile: "default"
+            )
+            appState.recordHostPinWrite(pinID: "a", profile: "default", pinned: false)
+            // A dashboard switch resets the host session but keeps the ledger.
+            appState.resetHostPins(keepingWriteLedger: true)
+        }
+
+        let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
+        relaunched.installDashboardTicketBridgeForTesting(bridge)
+        relaunched.sessionPinSync.setHost(Self.pinHost)
+        _ = relaunched.sessionPinSync.reconcile(
+            pins: [], listed: [pinRow("other", pinned: false)], profile: "default"
+        )
+        let staleRow = pinRow("a", pinned: true)
+        XCTAssertFalse(relaunched.isSessionPinned(staleRow))
+        XCTAssertFalse(relaunched.pinnedSessionIDs.contains("a"))
+
+        // The old flag doesn't win, but a fresh listing still does.
+        relaunched.applyHostPins(
+            [pinRow("other", pinned: false), pinRow("a", pinned: false)],
+            profile: "default",
+            using: bridge
+        )
+        XCTAssertFalse(relaunched.isSessionPinned(staleRow))
+        relaunched.applyHostPins(
+            [pinRow("other", pinned: false), pinRow("a", pinned: true)],
+            profile: "default",
+            using: bridge
+        )
+        XCTAssertTrue(relaunched.isSessionPinned(pinRow("a", pinned: true)))
     }
 
     /// Unpinning a chat whose pin came only from Hermes' flag also loses its

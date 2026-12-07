@@ -158,7 +158,7 @@ extension AppState {
             sessionPinSync.clearPhoneOnly(pinID: pinID, profile: profile)
             persistHostPinSyncState()
         }
-        let generation = sessionPinSync.recordWrite(pinID: pinID, profile: profile, pinned: pinned)
+        let generation = recordHostPinWrite(pinID: pinID, profile: profile, pinned: pinned)
         // The snapshot goes out with the pending write in place, so a row
         // still carrying the old host flag can't put an unpin back in it
         // (issue 4081).
