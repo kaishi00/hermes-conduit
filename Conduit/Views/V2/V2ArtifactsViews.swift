@@ -282,7 +282,7 @@ private struct ArtifactsList: View {
 
     private var currentKey: ArtifactsListKey {
         ArtifactsListKey(dashboard: keyOwner.dashboard, profile: keyOwner.profile,
-                         sources: shownSources(appState.artifactSources(for: scope)), filter: filter,
+                         sources: shownSources(appState.artifactSources(for: scope)), filter: effectiveFilter,
                          query: query.trimmingCharacters(in: .whitespacesAndNewlines), showMissing: showMissing)
     }
 
@@ -290,6 +290,14 @@ private struct ArtifactsList: View {
     private var hostPlugin: NotifierPluginStatus { appState.artifactsHost(for: scope).plugin }
     private var hostIsConnected: Bool { appState.artifactsHost(for: scope).isConnected }
     private var hostServes: Bool { hostPlugin.reports(ArtifactsClient.capability) }
+    /// The kind chips this host serves: Videos and Audios wait for its own
+    /// groups (plugin `artifact-video-audio`).
+    private var offeredFilters: [ArtifactFilter] { ArtifactFilter.offered(by: hostPlugin) }
+    /// What the list reads: a kind no longer offered (another dashboard's
+    /// plugin, or a status that stopped reporting it) reads All instead.
+    private var effectiveFilter: ArtifactFilter {
+        offeredFilters.contains(filter) ? filter : .all
+    }
     /// Whether the feed's host is the one on screen's, whose status this
     /// list may ask for again.
     private var hostIsOnScreen: Bool { appState.artifactsHostIsOnScreen(scope) }
@@ -330,7 +338,7 @@ private struct ArtifactsList: View {
     private var savedItems: [ArtifactItem] {
         guard savedKey?.sameStores(as: currentSavedKey) == true else { return [] }
         return ArtifactPinsClient.items(sources: ownSources, saved: savedRows, query: currentKey.query,
-                                        filter: filter)
+                                        filter: effectiveFilter)
     }
 
     /// Every artifact saved in the stores read, so a row says whether
@@ -350,6 +358,11 @@ private struct ArtifactsList: View {
                                       offersMissing: hostServes))
         // Before the first frame, so nothing comes or goes when Hermes answers.
         .onAppear { showKept(currentKey) }
+        // A kind this host doesn't serve (another dashboard's older plugin)
+        // goes back to All, so no hidden chip stays picked.
+        .onChange(of: offeredFilters) { _, offered in
+            if !offered.contains(filter) { filter = .all }
+        }
         .task(id: Reading(key: currentKey, served: hostServes)) {
             // A far chat's list has no Saved (its pins are the screen's
             // dashboard's), even when Saved was picked beside another chat.
@@ -451,10 +464,10 @@ private struct ArtifactsList: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(ArtifactFilter.allCases) { option in
+                ForEach(offeredFilters) { option in
                     // A kind keeps Saved on: Images + Saved lists the saved
                     // pictures (desktop#1150, Eric 2026-12-03).
-                    chip(Text(option.title), isOn: option == filter) {
+                    chip(Text(option.title), isOn: option == effectiveFilter) {
                         filter = option
                     }
                     // Saved stands beside All, a toggle over the kind
@@ -502,8 +515,24 @@ private struct ArtifactsList: View {
                 }
             }
             .padding(.vertical, 4)
+            // So the last chip clears the fade below once the row is
+            // scrolled to its end.
+            .padding(.trailing, Self.chipFadeWidth)
         }
+        .mask(chipFade)
         .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
+    }
+
+    /// The width the row's trailing edge fades over: the chip clipped there
+    /// reads as more to scroll, and the last one shows whole at the end.
+    private static let chipFadeWidth: CGFloat = 24
+
+    private var chipFade: some View {
+        HStack(spacing: 0) {
+            Rectangle().fill(.black)
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: Self.chipFadeWidth)
+        }
     }
 
     /// A dashboard's chip: its name, as its badge gives it.
@@ -572,7 +601,7 @@ private struct ArtifactsList: View {
             // is offered under either message.
             let hiddenNote = showMissing ? Text(verbatim: "")
                 : Text(verbatim: " ") + Text("Files no longer on your Hermes host are hidden.")
-            if currentKey.query.isEmpty && filter == .all {
+            if currentKey.query.isEmpty && effectiveFilter == .all {
                 unavailable(
                     title: Text("No Artifacts Yet"),
                     detail: Text("Files Hermes sends or writes, pages it draws, files you attach and links show up here.")
@@ -657,7 +686,7 @@ private struct ArtifactsList: View {
         } else if items.isEmpty, savedKey?.sameStores(as: currentSavedKey) != true {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 200)
-        } else if items.isEmpty, !currentKey.query.isEmpty || filter != .all && !savedIDs.isEmpty {
+        } else if items.isEmpty, !currentKey.query.isEmpty || effectiveFilter != .all && !savedIDs.isEmpty {
             // Something is saved, just none of this kind or search.
             unavailable(title: Text("No Results"), detail: Text("Nothing here matches."), symbol: "magnifyingglass")
         } else if items.isEmpty {
