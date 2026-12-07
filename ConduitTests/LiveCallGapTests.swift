@@ -156,6 +156,8 @@ final class LiveCallGapTests: XCTestCase {
         controller.playDropCue = {}
         let transcriber = FakeLiveCallGapTranscriber()
         controller.gapTranscriber = transcriber
+        let gapInput = FakeGeminiLiveInput()
+        controller.makeGapInput = { gapInput }
 
         _ = await supervisor.startJob(instructions: "check the server")
         supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All green.", reasoning: nil))
@@ -168,7 +170,7 @@ final class LiveCallGapTests: XCTestCase {
         // The connection drops; the user speaks; nothing can be transcribed.
         session.isReady = false
         session.onStateChange?(.reconnecting)
-        input.onChunk?(chunk(level: 8_000))
+        gapInput.onChunk?(chunk(level: 8_000))
         session.becomeReady()
         await settle(until: { transcriber.heard.count == 1 })
         output.isPlaying = false

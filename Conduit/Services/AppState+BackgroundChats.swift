@@ -192,11 +192,18 @@ extension AppState {
     /// completion still to come: its words so far become its row, its flag
     /// goes.
     func settleKeptChatTurn() {
+        settleKeptChatReplyIntoRows()
+        setRunning(false)
+    }
+
+    /// The reply streaming so far becomes its row, leaving the turn flag
+    /// alone: a send that starts a new turn settles the ended turn's words
+    /// before its own starts, and the turn's own start or end sets the flag.
+    func settleKeptChatReplyIntoRows() {
         settleReasoningSegmentIntoTranscript()
         resetReasoningSegment()
         flushStreamingPartial()
         clearStreamingText()
-        setRunning(false)
     }
 
     /// The socket closed: a left chat's turn is followed no more (a new
