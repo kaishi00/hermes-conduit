@@ -1845,6 +1845,9 @@ private struct ArtifactPDFThumbnail: View {
     }
 
     private func loadThumbnail() async {
+        // A row can move from its original to its kept copy, or another
+        // path: never show the last one's page while the new one loads.
+        image = nil
         guard let path = item.openPath else { return }
         if let size = item.size, size > ArtifactThumbnail.readLimit { return }
         if let cached = ArtifactThumbnailCache.shared.object(forKey: cacheKey) {
@@ -1943,7 +1946,7 @@ private struct ArtifactThumbnail: View {
             }
         }
         .overlay {
-            if item.kind == .video {
+            if item.kind == .video, image != nil {
                 Image(systemName: "play.fill")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.white)
