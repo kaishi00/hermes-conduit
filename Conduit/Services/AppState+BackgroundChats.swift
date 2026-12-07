@@ -54,6 +54,9 @@ extension AppState {
         switch event {
         case .messageStart:
             finalizePendingStreamingCompletion()
+            // A new turn's reply begins: a settled reply still awaiting its
+            // completion is no longer the one this chat streams.
+            shownChat.settledReplyAwaitingCompletion = nil
             settleReasoningSegmentIntoTranscript()
             resetReasoningTurn()
             keepWordsOfAnUnfinishedReply()
