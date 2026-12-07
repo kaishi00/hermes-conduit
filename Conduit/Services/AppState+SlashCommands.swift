@@ -67,7 +67,7 @@ extension AppState {
     static let slashCommandsWithoutConduitRoute: Set<String> = [
         "backup", "battery", "browser", "config", "copy", "discard",
         "export", "focus", "handoff", "hatch", "generate-pet", "history",
-        "image", "import", "indicator", "journey", "learning", "memory-graph",
+        "image", "import", "indicator", "journey", "learning", "mcp", "memory-graph",
         "mute", "palette", "paste", "pet", "platform", "plugins", "prompt",
         "compose", "quit", "exit", "redraw", "reload", "restart", "resume", "rewind",
         "save", "sessions", "sethome", "set-home", "skin",

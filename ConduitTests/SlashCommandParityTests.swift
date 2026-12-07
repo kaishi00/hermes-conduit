@@ -17,6 +17,7 @@ extension ComposerDraftStoreTests {
                     .array([.string("/goal"), .string("Set a standing goal")]),
                     .array([.string("/pause"), .string("Pause new work globally")]),
                     .array([.string("/backup"), .string("State snapshots and profile archives")]),
+                    .array([.string("/mcp"), .string("Manage MCP servers and tools interactively")]),
                     .array([.string("/mute"), .string("Silence this chat")])
                 ])
             ]),
@@ -43,7 +44,7 @@ extension ComposerDraftStoreTests {
     func testCatalogLeavesOutCommandsHermesRefusesForConduit() {
         let names = Set(AppState.normalizedSlashCatalog(Self.catalog).map(\.name))
         XCTAssertTrue(names.isSuperset(of: ["steer", "goal", "fast", "stop", "queue", "undo", "agents", "pause"]))
-        XCTAssertTrue(names.isDisjoint(with: ["save", "skin", "tools", "backup", "mute"]))
+        XCTAssertTrue(names.isDisjoint(with: ["save", "skin", "tools", "backup", "mcp", "mute"]))
         XCTAssertEqual(
             AppState.normalizedSlashCatalog(Self.catalog).first { $0.name == "steer" }?.aliases,
             ["s"]
