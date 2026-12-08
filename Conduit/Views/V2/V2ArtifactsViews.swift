@@ -1277,7 +1277,7 @@ private struct ArtifactsList: View {
         switch await resolver.file(for: path, maxBytes: DashboardFileDownloadLimits.maxInlineAudioBytes) {
         case .downloaded(let read):
             guard let download = HeldListOpen.downloadToShow(read, stillOwned: !Task.isCancelled && stillOwns(key)) else {
-                return .unavailable
+                return .discarded
             }
             let data = await Task.detached(priority: .userInitiated) {
                 defer { MediaPreviewPresenter.removeDirectory(download.directory) }
@@ -1285,13 +1285,13 @@ private struct ArtifactsList: View {
             }.value
             return HeldListOpen.audioResultToReturn(data, stillOwned: !Task.isCancelled && stillOwns(key))
         case .tooLarge:
-            return (!Task.isCancelled && stillOwns(key)) ? .tooLarge : .unavailable
+            return (!Task.isCancelled && stillOwns(key)) ? .tooLarge : .discarded
         case .unavailable:
             break
         }
         guard !Task.isCancelled, stillOwns(key),
               let dataURL = await resolver.dataURL(for: path),
-              !Task.isCancelled, stillOwns(key) else { return .unavailable }
+              !Task.isCancelled, stillOwns(key) else { return .discarded }
         let data = await Task.detached(priority: .userInitiated) {
             DataURLLimits.decodeBase64DataURL(dataURL)
         }.value
@@ -1686,10 +1686,12 @@ enum HeldListOpen {
         return download
     }
 
-    /// Inline audio bytes read or decoded off the main actor: discarded as
-    /// unavailable if the list moved to another server or profile while in flight.
+    /// Inline audio bytes read or decoded off the main actor: discarded if the
+    /// list moved to another server or profile while in flight, so the row
+    /// records no problem for a read that isn't its own failure.
     static func audioResultToReturn(_ data: Data?, stillOwned: Bool) -> ChatAudioClipPlayer.LoadResult {
-        guard stillOwned, let data else { return .unavailable }
+        guard stillOwned else { return .discarded }
+        guard let data else { return .unavailable }
         return .loaded(data)
     }
 }

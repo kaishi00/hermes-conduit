@@ -204,9 +204,9 @@ extension GatewayRestartTests {
             XCTFail("Expected .loaded when still owned")
         }
 
-        if case .unavailable = HeldListOpen.audioResultToReturn(bytes, stillOwned: false) {
+        if case .discarded = HeldListOpen.audioResultToReturn(bytes, stillOwned: false) {
         } else {
-            XCTFail("Expected .unavailable when list moved on during detached read")
+            XCTFail("Expected .discarded when the list moved on during the detached read")
         }
 
         if case .unavailable = HeldListOpen.audioResultToReturn(nil, stillOwned: true) {

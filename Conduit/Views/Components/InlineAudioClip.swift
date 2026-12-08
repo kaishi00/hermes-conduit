@@ -49,6 +49,9 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
         case loaded(Data)
         case tooLarge
         case unavailable
+        /// The read was abandoned because the list moved to another server or
+        /// profile: not the row's failure, so it records no problem.
+        case discarded
     }
 
     /// Why a clip has no playback, kept so its row can say so.
@@ -148,6 +151,12 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
                 self.loadTask = nil
                 self.clip = nil
                 self.recordProblem(.unavailable, for: id)
+                return
+            case .discarded:
+                // The list moved while the read was in flight: the row is
+                // still readable, so it keeps its detail and takes a new tap.
+                self.loadTask = nil
+                self.clip = nil
                 return
             }
             let remux: OggOpusCAFRemuxer.RemuxAttempt
