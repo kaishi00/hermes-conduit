@@ -573,7 +573,7 @@ final class FallbackSpeechStream: VoiceSpeechStream {
     typealias OpenHermes = @MainActor (
         _ onStart: @escaping @MainActor (Double) throws -> Void,
         _ onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        _ onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        _ onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream
     typealias OpenOnDevice = @MainActor (
         _ onStart: @escaping @MainActor (Double) throws -> Void,
@@ -616,7 +616,7 @@ final class FallbackSpeechStream: VoiceSpeechStream {
         onFallback: @escaping @MainActor (Error) -> Void,
         onStart: @escaping @MainActor (Double) throws -> Void,
         onPCM16: @escaping @MainActor (Data, Double) throws -> Void,
-        onEncodedAudio: @escaping @MainActor (Data) throws -> Void
+        onEncodedAudio: @escaping @MainActor (Data) async throws -> Void
     ) async throws -> VoiceSpeechStream {
         let stream = FallbackSpeechStream(openOnDevice: onDevice, primaryName: primaryName, onFallback: onFallback, onStart: onStart, onPCM16: onPCM16)
         do {
@@ -627,7 +627,7 @@ final class FallbackSpeechStream: VoiceSpeechStream {
                     if !data.isEmpty { stream?.audioStarted = true }
                 },
                 { [weak stream] data in
-                    try onEncodedAudio(data)
+                    try await onEncodedAudio(data)
                     if !data.isEmpty { stream?.audioStarted = true }
                 }
             )

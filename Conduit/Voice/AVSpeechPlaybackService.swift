@@ -356,15 +356,27 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
         }
     }
 
-    func playEncodedAudioData(_ data: Data) throws {
+    func playEncodedAudioData(_ data: Data) async throws {
         stop()
+        let generation = playbackGeneration
+        let remux: OggOpusCAFRemuxer.RemuxAttempt
+        if OggOpusCAFRemuxer.isOgg(data) {
+            remux = await Task.detached(priority: .userInitiated) {
+                OggOpusCAFRemuxer.remux(data)
+            }.value
+            try Task.checkCancellation()
+            guard playbackGeneration == generation else { throw CancellationError() }
+        } else {
+            remux = .notOgg
+        }
         interruptedStandaloneStream = false
         lease = try coordinator.acquire(ownershipIntent, onTakenOver: onTakenOverByCapture)
         do {
             let player: AVAudioPlayer
-            if let prepared = OggOpusCAFRemuxer.isOgg(data)
-                ? OggOpusCAFRemuxer.makePlayer(data: data, fileTypeHint: nil)
-                : nil {
+            // `.failed` (Vorbis, malformed) still reaches makePlayer: it tries
+            // the raw bytes natively, which reads Ogg from iOS 18.4 on.
+            if remux != .notOgg,
+               let prepared = OggOpusCAFRemuxer.makePlayer(data: data, fileTypeHint: nil, remux: remux) {
                 player = prepared
             } else {
                 player = try AVAudioPlayer(data: data)

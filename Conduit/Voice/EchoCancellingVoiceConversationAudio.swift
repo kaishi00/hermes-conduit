@@ -223,9 +223,38 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
     /// The gateway sends a fallback clip only for a reply that streamed no
     /// PCM, and the clip is the whole reply: like the default playback, it
     /// replaces anything still queued.
-    func playEncodedAudioData(_ data: Data) throws {
+    ///
+    /// CoreAudio has no Ogg demuxer before iOS 18.4 (the deployment target is
+    /// 18.0) and `AVAudioFile` reads the container itself, so an Ogg Opus clip
+    /// is remuxed to CAF first — off the main actor, like the default
+    /// playback — and that CAF is what gets decoded.
+    func playEncodedAudioData(_ data: Data) async throws {
+        let generation = stopGeneration
         audio.interrupt()
-        try audio.play(try Self.decode(data))
+        var clip = data
+        var outputGain: Int16 = 0
+        if OggOpusCAFRemuxer.isOgg(data) {
+            let remux = await Task.detached(priority: .userInitiated) {
+                OggOpusCAFRemuxer.remux(data)
+            }.value
+            try Task.checkCancellation()
+            guard generation == stopGeneration else { throw CancellationError() }
+            switch remux {
+            case .succeeded(let result):
+                clip = result.cafData
+                outputGain = result.outputGain
+            case .failed:
+                // Not Opus (Vorbis, or malformed): let CoreAudio try the
+                // container itself, as the default playback does. Before
+                // iOS 18.4 the decode's own error is the answer.
+                break
+            case .notOgg, .unattempted:
+                throw VoiceAudioError.unavailable(AppLocalization.string("Could not play Hermes fallback speech.", table: .voice))
+            }
+        }
+        let buffer = try Self.decode(clip)
+        Self.applyOutputGain(outputGain, to: buffer)
+        try audio.play(buffer)
     }
 
     func finish() throws {
@@ -257,8 +286,8 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
 
     /// AVAudioFile reads from a file only, and the file's extension is its
     /// format hint. Decoding runs on the main actor: it is the fallback-only
-    /// path (one clip for a reply whose speech didn't stream), and the
-    /// playback seam is synchronous.
+    /// path (one clip for a reply whose speech didn't stream), and an Ogg Opus
+    /// clip has already been remuxed to CAF by then.
     private static func decode(_ data: Data) throws -> AVAudioPCMBuffer {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("conduit-speech-\(UUID().uuidString)")
@@ -276,6 +305,21 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
         } catch {
             conversationAudioLogger.error("Fallback speech could not be decoded: \(LogRedaction.describing(error), privacy: .public)")
             throw VoiceAudioError.unavailable(AppLocalization.string("Could not play Hermes fallback speech.", table: .voice))
+        }
+    }
+
+    /// The clip's `OpusHead` gain, as `AVAudioPlayer.volume` would take it:
+    /// negative dB attenuates, and positive dB stays at unity because volume
+    /// can't exceed 1 (the same clamp the remuxer uses for its player).
+    static func applyOutputGain(_ outputGain: Int16, to buffer: AVAudioPCMBuffer) {
+        guard outputGain != 0 else { return }
+        let linearGain = Float(min(1.0, pow(10.0, Double(outputGain) / (20.0 * 256.0))))
+        guard linearGain != 1, let channels = buffer.floatChannelData else { return }
+        for channel in 0..<Int(buffer.format.channelCount) {
+            let samples = channels[channel]
+            for index in 0..<Int(buffer.frameLength) {
+                samples[index] *= linearGain
+            }
         }
     }
 
@@ -464,7 +508,7 @@ final class VoiceConversationAudioSelector {
         func enqueuePCM16(_ data: Data, sampleRate: Double) throws -> Int {
             try selector.currentPlayback.enqueuePCM16(data, sampleRate: sampleRate)
         }
-        func playEncodedAudioData(_ data: Data) throws { try selector.currentPlayback.playEncodedAudioData(data) }
+        func playEncodedAudioData(_ data: Data) async throws { try await selector.currentPlayback.playEncodedAudioData(data) }
         func finish() throws { try selector.currentPlayback.finish() }
         func drain() async { await selector.currentPlayback.drain() }
         func stop() { selector.stopPlayback() }

@@ -173,8 +173,27 @@ final class HermesVoiceGatewayTimeoutTests: XCTestCase {
         stream.cancel()
     }
 
-    func testAppendAfterClientCancelThrowsCancellation() async {
+    func testFallbackClipStoppedWhileBeingRemuxedEndsTheStream() async throws {
         let socket = FakeSpeechSocket()
+        let recorder = SpeechStreamRecorder()
+        recorder.stopEncodedAudio = true
+        let stream = recorder.makeStream(socket: socket)
+
+        try await stream.append("Hello")
+
+        let ended = expectation(description: "finish ends after the stopped clip")
+        let finish = Task { @MainActor in
+            do { _ = try await stream.finish() } catch { recorder.finishError = error }
+            ended.fulfill()
+        }
+        await fulfillment(of: [ended], timeout: 2)
+        finish.cancel()
+
+        XCTAssertNotNil(recorder.finishError, "a stopped fallback clip surfaces rather than leaving finish() waiting")
+        XCTAssertEqual(recorder.fallbackText, "Hello")
+    }
+
+    func testAppendAfterClientCancelThrowsCancellation() async {        let socket = FakeSpeechSocket()
         let recorder = SpeechStreamRecorder()
         let stream = recorder.makeStream(socket: socket)
 
@@ -357,6 +376,11 @@ private final class SpeechStreamRecorder {
     var encodedAudio: Data?
     var receivedPCM = false
     var pcmChunks = 0
+    /// What `finish()` threw, for a test that must not read it from a task.
+    var finishError: Error?
+    /// Stands in for a clip stopped (an interruption, `stop()`) while the
+    /// fallback's encoded audio was being remuxed.
+    var stopEncodedAudio = false
 
     func makeStream(socket: any HermesSpeechSocket, finishIdleTimeout: Duration = .seconds(20)) -> HermesSpeechStream {
         HermesSpeechStream(
@@ -371,7 +395,10 @@ private final class SpeechStreamRecorder {
                 self?.receivedPCM = true
                 self?.pcmChunks += 1
             },
-            onEncodedAudio: { [weak self] data in self?.encodedAudio = data }
+            onEncodedAudio: { [weak self] data in
+                self?.encodedAudio = data
+                if self?.stopEncodedAudio == true { throw CancellationError() }
+            }
         )
     }
 }

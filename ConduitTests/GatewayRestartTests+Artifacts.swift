@@ -171,6 +171,50 @@ extension GatewayRestartTests {
         )
     }
 
+    func testAudioClipIDsAreScopedByDashboardAndProfile() {
+        let first = UUID()
+        let second = UUID()
+        let itemID = "/root/out/voice.ogg"
+
+        XCTAssertNotEqual(
+            ArtifactsListKey.audioClipID(dashboard: first, profile: "default", itemID: itemID),
+            ArtifactsListKey.audioClipID(dashboard: second, profile: "default", itemID: itemID),
+            "every server has a default profile; audio rows must not collide across servers"
+        )
+        XCTAssertNotEqual(
+            ArtifactsListKey.audioClipID(dashboard: first, profile: "default", itemID: itemID),
+            ArtifactsListKey.audioClipID(dashboard: first, profile: "work", itemID: itemID),
+            "audio rows must not collide across profiles on the same server"
+        )
+        XCTAssertNotEqual(
+            ArtifactsListKey.audioClipID(dashboard: nil, profile: "default", itemID: itemID),
+            ArtifactsListKey.audioClipID(dashboard: first, profile: "default", itemID: itemID)
+        )
+        XCTAssertEqual(
+            ArtifactsListKey.audioClipID(dashboard: first, profile: "default", itemID: itemID),
+            ArtifactsListKey.audioClipID(dashboard: first, profile: "default", itemID: itemID)
+        )
+    }
+
+    func testHeldListOpenAudioResultDropsBytesOnceListMovedOn() {
+        let bytes = Data([0x4F, 0x67, 0x67, 0x53])
+        if case .loaded(let loaded) = HeldListOpen.audioResultToReturn(bytes, stillOwned: true) {
+            XCTAssertEqual(loaded, bytes)
+        } else {
+            XCTFail("Expected .loaded when still owned")
+        }
+
+        if case .discarded = HeldListOpen.audioResultToReturn(bytes, stillOwned: false) {
+        } else {
+            XCTFail("Expected .discarded when the list moved on during the detached read")
+        }
+
+        if case .unavailable = HeldListOpen.audioResultToReturn(nil, stillOwned: true) {
+        } else {
+            XCTFail("Expected .unavailable when read returned nil")
+        }
+    }
+
     func testArtifactsParseFilesAndLinksAndSkipBrokenRows() throws {
         let page = try ArtifactsClient.parse([
             "ok": true,
