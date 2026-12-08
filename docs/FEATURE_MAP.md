@@ -10061,7 +10061,7 @@ notifier's twin category list · Settings > Chat's Tool cards switch and Open to
 the run's summary, its Explain these steps menu (and a lone step's Explain this step), and its switch, step limit and captions in Settings > Chat · /btw ·
 Show thinking in the run's menu and in its reply's ⋯, and Settings > Chat's Thinking choice (Show in every chat, On request, Off) and its caption
 
-**Desktop app:** has it: steps, their runs and summaries (`desktop/src/renderer/src/components/Transcript.tsx`, desktop#28, desktop#29); Open tool cards (`desktop/src/renderer/src/state/display.ts`, desktop#1117).
+**Desktop app:** has it: steps, their runs and summaries (`desktop/src/renderer/src/components/Transcript.tsx`, desktop#28, desktop#29); Open tool cards (`desktop/src/renderer/src/state/display.ts`, desktop#1117); a running step, a live run's line and the status line under the turn count up while they work, the status line as the phone's working line does (`desktop/src/renderer/src/components/Elapsed.tsx`, desktop#1470, from desktop#1456).
 
 **Code**
 - Rows and words: `Conduit/Views/ChatActivityRows.swift` (ChatStepStyle, ChatStepLabel, ChatStepSubject, ChatStepGroupHeader, ChatWorkingLine), `Conduit/Views/ChatView.swift` (ToolCard, SettledToolCardContent), `Conduit/Views/TranscriptModel.swift` (rows: a step folded into its run draws no row; the working line's tool and timer, TranscriptWorkingLine)
