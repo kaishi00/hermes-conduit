@@ -728,9 +728,11 @@ extension CrossProfilePresentationCacheTests {
         let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
         let vpsClient = try await openClient(vps.normalizedURL, refusesRequests: true)
         // The write may wait on Hermes, but this test is about the switch's
-        // order. A fixed clock keeps its pending value from lapsing while a
-        // hosted simulator takes its time to get through the switch.
+        // order. One fixed clock, read by the list's observation too, keeps
+        // its pending value from lapsing while a hosted simulator takes its
+        // time to get through the switch.
         let writtenAt = Date()
+        appState.chatReadStateNow = { writtenAt }
         var state = ChatReadState()
         state.markSeen(chat, profile: "default")
         _ = state.recordServerWrite(chat, profile: "default", unread: false, at: writtenAt)

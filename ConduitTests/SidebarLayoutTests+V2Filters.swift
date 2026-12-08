@@ -756,6 +756,7 @@ extension SidebarLayoutTests {
         defer { held.shutdown() }
         let far = UUID()
         let farHeld = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        farHeld.answersMutationSnapshots = true
         defer { farHeld.shutdown() }
         let connection = HermesConnection(baseUrl: "http://127.0.0.1:1", ticket: "held")
         // Its own dashboard's runtime, with what it showed before the switch.

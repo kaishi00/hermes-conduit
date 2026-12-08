@@ -3663,6 +3663,9 @@ final class AppState: ObservableObject {
     var openChatSyncReadID: UUID?
     /// The clock of those checks; tests move it.
     var chatSyncNow: @MainActor () -> Date = { Date() }
+    /// The clock read-state observation reads; tests move it, so a switch a
+    /// simulator drags out can't age out a pending write the test pins.
+    var chatReadStateNow: @MainActor () -> Date = { Date() }
     /// Low Power Mode and Low Data Mode, which stretch every poll
     /// (PowerPolicy.swift); tests set them.
     var deviceConditions: @MainActor () -> DeviceConditions = { DeviceConditionsMonitor.shared.current }
