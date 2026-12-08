@@ -116,6 +116,8 @@ extension AppState {
             )
         }
         let profile = activeProfile
+        // The read's commit lost to changes made meanwhile every time.
+        var lostEveryCommit = false
         if let dashboardTicketBridge {
             do {
                 let cacheKey = "\(profile):exclude"
@@ -300,8 +302,9 @@ extension AppState {
                             noteConnectionStep("Chat list read again: the kept list changed meanwhile (\(catalogRetryCount) of \(maximumCatalogRetries))")
                             guard catalogRetryCount < maximumCatalogRetries else {
                                 sessionCatalogLog.warning(
-                                    "Dashboard catalog mutation retry budget exhausted for \(profile, privacy: .public); using gateway fallback."
+                                    "Dashboard catalog mutation retry budget exhausted for \(profile, privacy: .public)."
                                 )
+                                lostEveryCommit = true
                                 break
                             }
                             continue
@@ -376,7 +379,9 @@ extension AppState {
         // A read whose commit kept losing to changes made meanwhile fails
         // too once the dashboard has listed this profile: none of its rows
         // landed, so the change it read for stays pending and is read again.
-        if dashboardTicketBridge != nil, sessionCatalogCache.hasListed("\(profile):exclude") {
+        // An empty listing is not that: a profile whose chats all went
+        // still takes the gateway's answer, as before, so a pull clears it.
+        if lostEveryCommit, dashboardTicketBridge != nil, sessionCatalogCache.hasListed("\(profile):exclude") {
             noteConnectionStep("Chat list kept: the read lost to changes made meanwhile")
             throw CatalogReadSuperseded()
         }

@@ -8329,7 +8329,8 @@ final class AppStateChatResumeTests: XCTestCase {
         let gatewayReads = ConnectCount()
         operations.gatewayChatList = { _ in
             gatewayReads.value += 1
-            return [self.session("newest")]
+            // Its second answer is after every chat went.
+            return gatewayReads.value > 1 ? [] : [self.session("newest")]
         }
         let harness = makeHarness(
             configureDefaults: { $0.set("default", forKey: "conduit.activeProfile") },
@@ -8390,18 +8391,21 @@ final class AppStateChatResumeTests: XCTestCase {
 
         // Its next read fails: the rows stay, the gateway isn't asked, and
         // the failure is the read's answer.
+        appState.errorMessage = nil
         let failed = try await list(failing: true)
         XCTAssertFalse(failed, "a failed read, so a change stays pending and is read again")
+        XCTAssertNotNil(appState.errorMessage, "and a read that reports failures says so")
         XCTAssertEqual(gatewayReads.value, 1, "the gateway's shorter list doesn't replace the dashboard's")
         XCTAssertEqual(Set(appState.sessions.map(\.id)), ["newest", "pinned-old"])
         XCTAssertTrue(appState.sessions.contains { $0.id == "pinned-old" && appState.isSessionPinned($0) })
 
         // A pull to refresh empties the kept rows before it reads: its
         // failed read keeps the list on screen all the same.
+        let listsNothing = ConnectCount()
         let server = Task { @MainActor in
             while !Task.isCancelled {
                 if let query = held.waitingQueries.first {
-                    if isLivePage(query) {
+                    if isLivePage(query), listsNothing.value == 0 {
                         try await held.answer(["error": "busy"], status: 500)
                     } else {
                         try await held.answer(["sessions": [Any](), "total": 0])
@@ -8416,6 +8420,14 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(gatewayReads.value, 1, "nor after a pull emptied the kept rows")
         XCTAssertEqual(Set(appState.sessions.map(\.id)), ["newest", "pinned-old"])
         XCTAssertTrue(appState.sessions.contains { $0.id == "pinned-old" && appState.isSessionPinned($0) })
+
+        // A listing that answers with no chats is no failure: a profile
+        // whose chats all went still clears on a pull, by the gateway's
+        // answer as before.
+        listsNothing.value = 1
+        await appState.refreshSessionCatalog()
+        XCTAssertEqual(gatewayReads.value, 2)
+        XCTAssertTrue(appState.sessions.isEmpty)
     }
 
     /// A chat sync with a chat opening ahead of the list lists the cron
