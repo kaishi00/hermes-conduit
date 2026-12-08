@@ -129,7 +129,11 @@ struct ChatView: View {
             shape: appState.liveTurn.shape,
             isBusy: appState.isBusy,
             repliesElsewhere: appState.activeChatRepliesElsewhere,
-            isShown: appState.savedCopyScrollSessionKey == nil,
+            // A background wake's copy is this chat's own persisted reply:
+            // the live projection behind it may still be an unfinished
+            // partial, so it stays hidden until reconciliation settles it.
+            isShown: appState.savedCopyScrollSessionKey == nil
+                && appState.offlineChatPresentation?.isBackgroundReply != true,
             working: working,
             agentsAwaited: appState.backgroundAgentsAwaited
         )

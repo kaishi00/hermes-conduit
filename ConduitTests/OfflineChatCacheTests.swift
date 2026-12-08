@@ -1089,10 +1089,97 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(wrongProfile, .noData)
         let interrupted = await app.prefetchBackgroundReply(target) { _, _ in
             app.isSceneActive = true
-            return payload
+            return [
+                "session_id": "stored-a", "pagination": ["limit": 120, "offset": 0, "order": "latest"],
+                "messages": [["id": "q", "role": "user", "content": "Question"],
+                             ["id": "a2", "role": "assistant", "content": "New answer"]]
+            ]
         }
-        XCTAssertEqual(interrupted, .noData)
+        XCTAssertEqual(interrupted, .noData, "A foreground return wins even when the page has a new reply")
         XCTAssertNil(app.offlineChatPresentation)
+    }
+
+    /// A read that began in the background must not publish after the scene
+    /// returned and left again: the foreground return owns the conversation,
+    /// even when no rows moved in between.
+    func testBackgroundReplyReadDoesNotCrossAForegroundReturn() async {
+        let (app, _, dashboard) = makeAppState()
+        app.activeSessionId = "stored-a"
+        app.sessions = [session("stored-a")]
+        app.isSceneActive = false
+        app.dashboardTicketBridge = DashboardTicketBridge(baseURL: "https://one.example")
+        app.chatOnScreenSender = { _, _ in }
+        let prompt = ChatMessage(id: "local-q", role: .user, content: "Question", timestamp: "1")
+        app.messages = [prompt]
+        app.recordOwnTurnInFlight(sessionIDs: ["stored-a"], optimisticUserRowID: prompt.id,
+                                  preSubmitOrderingBaseline: .positivelyEmpty)
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "stored-a",
+                                               dashboardID: dashboard, type: "response.ready")
+        func payload(id: String, answer: String) -> [String: Any] {
+            ["session_id": "stored-a", "pagination": ["limit": 120, "offset": 0, "order": "latest"],
+             "messages": [["id": "q", "role": "user", "content": "Question"],
+                          ["id": id, "role": "assistant", "content": answer]]]
+        }
+        let first = await app.prefetchBackgroundReply(target) { _, _ in
+            payload(id: "a", answer: "Answer")
+        }
+        XCTAssertEqual(first, .newData)
+        XCTAssertEqual(app.chatRowsOnScreen.last?.content, "Answer")
+
+        let interrupted = await app.prefetchBackgroundReply(target) { _, _ in
+            app.isSceneActive = true
+            app.isSceneActive = false
+            return payload(id: "a2", answer: "New answer")
+        }
+        XCTAssertEqual(interrupted, .noData, "The brief return invalidates the older read")
+        XCTAssertEqual(app.chatRowsOnScreen.last?.content, "Answer", "The first copy stays as it was")
+    }
+
+    /// A send queued over a background reply copy takes the live path once
+    /// the live transcript is there, rather than waiting for an unrelated
+    /// connection or chat event.
+    func testAQueuedSendRetiresABackgroundReplyCopyOverItsTranscript() async throws {
+        let sent = SentPrompts()
+        let (app, _, dashboard) = makeAppState(
+            lifecycleOperations: ChatResumeLifecycleOperations(sendPrompt: { _, sessionID, text in
+                sent.prompts.append((sessionID, text))
+                return .accepted
+            })
+        )
+        app.activeSessionId = "stored-a"
+        app.sessions = [session("stored-a")]
+        app.isSceneActive = false
+        app.dashboardTicketBridge = DashboardTicketBridge(baseURL: "https://one.example")
+        app.chatOnScreenSender = { _, _ in }
+        let prompt = ChatMessage(id: "local-q", role: .user, content: "Question", timestamp: "1")
+        app.messages = [prompt]
+        app.recordOwnTurnInFlight(sessionIDs: ["stored-a"], optimisticUserRowID: prompt.id,
+                                  preSubmitOrderingBaseline: .positivelyEmpty)
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "stored-a",
+                                               dashboardID: dashboard, type: "response.ready")
+        let prefetched = await app.prefetchBackgroundReply(target) { _, _ in
+            ["session_id": "stored-a", "pagination": ["limit": 120, "offset": 0, "order": "latest"],
+             "messages": [["id": "q", "role": "user", "content": "Question"],
+                          ["id": "a", "role": "assistant", "content": "Answer"]]]
+        }
+        XCTAssertEqual(prefetched, .newData)
+        XCTAssertFalse(ChatView.liveTurn(in: app).isShown,
+                       "The copy hides the unfinished live projection")
+        app.isSceneActive = true
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        app.connection = connection
+        app.client = HermesClient(connection: connection, profile: "default")
+        app.isConnecting = false
+        app.isConnected = true
+
+        XCTAssertTrue(app.sendWhenConnected("Next question", replyReference: nil))
+        XCTAssertNotNil(app.pendingComposerSend)
+        app.settlePendingComposerSend()
+
+        XCTAssertNil(app.offlineChatPresentation, "The copy yields to the live chat")
+        await waitUntil { sent.prompts.count == 1 }
+        XCTAssertEqual(sent.prompts.map { $0.text }, ["Next question"])
+        XCTAssertNil(app.pendingComposerSend)
     }
 
     func testBackgroundReplyPageCannotReplaceAQueuedPromptAfterItsOverlap() async {

@@ -119,6 +119,7 @@ extension AppState {
               offlineChatPresentation?.isPickedChat != true else { return .noData }
         let chat = shownChat
         let revision = chat.rowsRevision
+        let sceneGeneration = sceneLifecycleGeneration
         let removals = offlineChatCache.removals
         let bot = activeBotChatProfile
         let stored = target.durableSessionID ?? persistedTranscriptWindow?.resolvedSessionID
@@ -140,7 +141,8 @@ extension AppState {
         let tail = await Self.normalizeTranscriptRows(raw, imageScope: Self.transcriptImageScope(
             in: response, sessionId: stored, profile: profile))
         // A stream event, another wake, a sign-out or a foreground return wins the race.
-        guard !isSceneActive, activeDashboardID == dashboard, dashboardTicketBridge === bridge,
+        guard !isSceneActive, sceneLifecycleGeneration == sceneGeneration,
+              activeDashboardID == dashboard, dashboardTicketBridge === bridge,
               actingOnChatOnScreen, chatOnScreenIsInScope, activeSessionId == session,
               activeRoomSurface == nil, !showsPendingNewChat, shownChat === chat,
               chat.rowsRevision == revision, activeBotChatProfile == bot,

@@ -319,6 +319,14 @@ extension AppState {
             returnPendingComposerSendToDraft(pending)
             return
         }
+        // A background wake's copy stands in for this same chat's rows. With
+        // live rows behind it, a queued send need not wait for an unrelated
+        // event: retire the copy and take the live path, whose pre-send
+        // freshness check still runs. With no live rows the copy is the only
+        // transcript, so it stays.
+        if offlineChatPresentation?.isBackgroundReply == true, !messages.isEmpty {
+            offlineChatPresentation = nil
+        }
         // A saved copy or a New Chat: its chat is still on its way.
         guard case .live = composerChatOnScreen else { return }
         if turnState == .unsupportedGateway {
