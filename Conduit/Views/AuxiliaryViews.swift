@@ -4371,6 +4371,10 @@ private struct AccentColorPicker: View {
                 Text("Custom color")
             }
             .labelsHidden()
+            // The system's well is narrower than the swatch drawn under
+            // it: grown, it takes a tap anywhere on the swatch, ring
+            // included.
+            .scaleEffect(1.3)
             // Above the alpha a hidden view stops taking touches at.
             .opacity(0.02)
         }
