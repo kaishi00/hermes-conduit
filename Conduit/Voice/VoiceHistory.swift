@@ -1274,8 +1274,13 @@ struct VoiceCallChatLinks: Codable, Equatable {
         let profileLinks = links.filter { $0.profile == profile }
         let chatLinks = chatProfile.map { bot in
             // A call linked while the bot was the workspace has no bot of
-            // its own named: its profile is the bot.
-            links.filter { link in Self.sameProfile(link.chatProfile ?? link.profile, bot) }
+            // its own named: its profile is the bot. Only one kept with the
+            // chat, though: a call with a row of its own opens that row on
+            // the workspace profile, so it stays that profile's card.
+            links.filter { link in
+                if let named = link.chatProfile { return Self.sameProfile(named, bot) }
+                return link.profile == profile || (link.storedWithChat && Self.sameProfile(link.profile, bot))
+            }
         } ?? profileLinks
         // The open session is a call's own transcript (a resumed call has a
         // link per resume): it only leads back to its chat. Its ids can
