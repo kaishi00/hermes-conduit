@@ -1308,7 +1308,10 @@ extension AppState {
         let listed = readStateSessions
         var seenThrough = Set<String>()
         let followsRewinds = pluginAnswersLastVisible
-        updateChatReadState { seenThrough = $0.observe(listed, profile: profile, followsRewinds: followsRewinds) }
+        let now = chatReadStateNow()
+        updateChatReadState {
+            seenThrough = $0.observe(listed, profile: profile, followsRewinds: followsRewinds, now: now)
+        }
         clearHermesFlagsSeenHere(listed.filter { seenThrough.contains(ChatReadState.durableID(for: $0)) }, profile: profile)
         noteActiveChatSeen(respectingMarks: true)
     }

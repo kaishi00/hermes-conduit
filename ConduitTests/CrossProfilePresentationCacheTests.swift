@@ -726,15 +726,22 @@ extension CrossProfilePresentationCacheTests {
         var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         operations.loadCatalog = { _, _ in [chat] }
         let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
-        let vpsClient = try await openClient(vps.normalizedURL)
+        let vpsClient = try await openClient(vps.normalizedURL, refusesRequests: true)
+        // The write may wait on Hermes, but this test is about the switch's
+        // order. One fixed clock, read by the list's observation too, keeps
+        // its pending value from lapsing while a hosted simulator takes its
+        // time to get through the switch.
+        let writtenAt = Date()
+        appState.chatReadStateNow = { writtenAt }
+        addTeardownBlock { @MainActor in appState.chatReadStateNow = { Date() } }
         var state = ChatReadState()
         state.markSeen(chat, profile: "default")
-        _ = state.recordServerWrite(chat, profile: "default", unread: false)
+        _ = state.recordServerWrite(chat, profile: "default", unread: false, at: writtenAt)
         let runtime = DashboardRuntime()
         runtime.chatReadState = state
         appState.keep(KeptDashboardRuntime(
             client: vpsClient,
-            bridge: DashboardTicketBridge(baseURL: vps.normalizedURL, dashboardID: vps.id),
+            bridge: backgroundBridge(for: vps.normalizedURL, dashboardID: vps.id),
             connection: vpsClient.connection,
             keptAt: Date(),
             runtime: runtime
@@ -746,7 +753,7 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.activeDashboardID, vps.id)
         XCTAssertEqual(appState.sessions.map(\.id), ["chat-1"])
         XCTAssertTrue(appState.sessions.first?.isUnread == true, "its list still says unread")
-        XCTAssertFalse(appState.chatReadState.serverUnread(chat, profile: "default"),
+        XCTAssertFalse(appState.chatReadState.serverUnread(chat, profile: "default", now: writtenAt.addingTimeInterval(1)),
                        "the kept pending read outranks the stale flag")
     }
 
@@ -758,7 +765,7 @@ extension CrossProfilePresentationCacheTests {
         let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
         let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
         addTeardownBlock { @MainActor in farHeld.shutdown() }
-        let vpsClient = try await openClient(vps.normalizedURL)
+        let vpsClient = try await openClient(vps.normalizedURL, refusesRequests: true)
         let runtime = DashboardRuntime()
         appState.keep(KeptDashboardRuntime(
             client: vpsClient,
@@ -1047,10 +1054,14 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(steps(), 1, "once its chat left the screen, it lists none")
     }
 
-    /// A client connected over a socket that stays open.
-    private func openClient(_ baseURL: String) async throws -> HermesClient {
+    /// A client connected over a socket that stays open. `refusesRequests`
+    /// answers every request at once (-32601) instead of leaving it to the
+    /// socket's timeout, for a test about what a switch does after it rather
+    /// than what the host answers.
+    private func openClient(_ baseURL: String, refusesRequests: Bool = false) async throws -> HermesClient {
         let transport = ClarifyFakeTransport()
         let socket = ClarifyFakeSocket()
+        socket.refusesEveryRequest = refusesRequests
         transport.nextSocket = { socket }
         let client = HermesClient(connection: HermesConnection(baseUrl: baseURL, ticket: "t"), profile: "default", transportFactory: { transport })
         transport.open(socket)
@@ -1058,6 +1069,20 @@ extension CrossProfilePresentationCacheTests {
         // Also once it has left the kept set (a take-up hands it back).
         addTeardownBlock { @MainActor in client.disconnect() }
         return client
+    }
+
+    /// A dashboard bridge whose requests go out without the page (#378):
+    /// no wait on WebKit's page callbacks, and no page launch to sit
+    /// through, for a switch the test drives itself.
+    private func backgroundBridge(for baseURL: String, dashboardID: UUID) -> DashboardTicketBridge {
+        let bridge = DashboardTicketBridge(baseURL: baseURL, dashboardID: dashboardID)
+        bridge.webViewCanRun = { false }
+        bridge.webKitCookiesForTesting = { _ in nil }
+        if let host = URL(string: baseURL)?.host,
+           let cookie = HTTPCookie(properties: [.name: "session", .value: "background", .domain: host, .path: "/"]) {
+            bridge.backgroundIssuedCookies = [cookie]
+        }
+        return bridge
     }
 
     /// A dashboard whose edited address isn't taken up yet keeps no

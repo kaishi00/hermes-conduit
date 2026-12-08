@@ -682,33 +682,30 @@ extension SidebarLayoutTests {
         XCTAssertTrue(appState.isSessionUnread(chat), "shown at once")
         XCTAssertFalse(appState.isSessionUnread(screenChat))
         XCTAssertNotNil(appState.combinedDashboardChats[far]?.seededAt, "a list read from before can't put the old flag back")
-        try await farHeld.waitForRequests(1)
-        try await farHeld.answer()
-        try await farHeld.waitForRequests(2)
-        XCTAssertEqual(farHeld.sent.map(\.method), ["GET", "PATCH"])
-        XCTAssertTrue(farHeld.sent.last?.path.hasSuffix("/api/sessions/chat-1") ?? false)
-        try await farHeld.answer()
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(1, method: "PATCH")
+        XCTAssertEqual(farHeld.requests(method: "PATCH").count, 1)
+        XCTAssertTrue(farHeld.requests(method: "PATCH").last?.path.hasSuffix("/api/sessions/chat-1") ?? false)
+        try await farHeld.answer(toMethod: "PATCH")
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(appState.isSessionUnread(chat))
 
         // Refused: the row goes back.
         appState.markSessionRead(chat)
         XCTAssertFalse(appState.isSessionUnread(chat))
-        try await farHeld.waitForRequests(3)
-        try await farHeld.answer()
-        try await farHeld.waitForRequests(4)
-        try await farHeld.answer(["detail": "no"], status: 500)
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(2, method: "PATCH")
+        try await farHeld.answer(["detail": "no"], status: 500, toMethod: "PATCH")
         try await untilChatDone({ appState.isSessionUnread(chat) }, "the refused change goes back")
 
         // Marking a nest read (as Mark All Read does) reaches a far row on
         // its own dashboard, after the write before it.
         appState.markSessionNestRead([chat])
         XCTAssertFalse(appState.isSessionUnread(chat))
-        try await farHeld.waitForRequests(5)
-        try await farHeld.answer()
-        try await farHeld.waitForRequests(6)
-        XCTAssertEqual(farHeld.sent.last?.method, "PATCH")
-        try await farHeld.answer()
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(3, method: "PATCH")
+        XCTAssertEqual(farHeld.requests(method: "PATCH").count, 3)
+        try await farHeld.answer(toMethod: "PATCH")
         try await untilChatDone({ appState.farReadFlagWriteTail[far] == nil }, "the write ends")
         XCTAssertFalse(appState.isSessionUnread(chat))
 
@@ -718,20 +715,20 @@ extension SidebarLayoutTests {
         appState.markSessionUnread(chat)
         appState.markSessionRead(chat)
         XCTAssertFalse(appState.isSessionUnread(chat))
-        try await farHeld.waitForRequests(7)
-        try await farHeld.answer()
-        try await farHeld.waitForRequests(8)
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(4, method: "PATCH")
         // Issue 3252: the second change's requests wait for the first
         // write's answer, so the two never cross on the way.
         XCTAssertNotNil(appState.farReadFlagWriteTail[far], "the first write is on its way")
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(farHeld.sent.count, 8, "the second change waits for the first's answer")
-        try await farHeld.answer()
-        try await farHeld.waitForRequests(9)
+        XCTAssertEqual(farHeld.requests(method: "PATCH").count, 4, "the second change waits for the first's answer")
+        XCTAssertEqual(farHeld.sent.filter { $0.path.hasSuffix("/mutation-snapshot") }.count, 4,
+                       "the second change's snapshot read waits too")
+        try await farHeld.answer(toMethod: "PATCH")
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(5, method: "PATCH")
         XCTAssertFalse(appState.isSessionUnread(chat), "the earlier answer doesn't put its flag back over the later change")
-        try await farHeld.answer()
-        try await farHeld.waitForRequests(10)
-        try await farHeld.answer(["detail": "no"], status: 500)
+        try await farHeld.answer(["detail": "no"], status: 500, toMethod: "PATCH")
         try await untilChatDone({ appState.isSessionUnread(chat) }, "back to the flag Hermes took last")
         try await untilChatDone({ appState.farReadFlagWriteTail[far] == nil }, "the writes end")
         XCTAssertTrue(appState.farReadFlagChanges.isEmpty)
@@ -741,7 +738,7 @@ extension SidebarLayoutTests {
         appState.keptDashboardRuntimes[far] = nil
         appState.markSessionRead(chat)
         XCTAssertTrue(appState.isSessionUnread(chat))
-        XCTAssertEqual(farHeld.sent.count, 10)
+        XCTAssertEqual(farHeld.requests(method: "PATCH").count, 5)
     }
 
     /// Issue 3767: a read made on another combined dashboard's row settles
@@ -772,9 +769,12 @@ extension SidebarLayoutTests {
         appState.act(onRuntime: lists) { appState.markSessionUnread(chat) }
         XCTAssertTrue(appState.act(onRuntime: lists) { appState.isSessionUnread(chat) })
         XCTAssertEqual(appState.storedChatReadLedger(dashboardID: far).markedUnread["default"], ["chat-1"])
-        try await farHeld.waitForRequests(1)
-        XCTAssertEqual(farHeld.sent.last?.method, "PATCH")
-        try await farHeld.answer()
+        // The write first asks for its mutation snapshot; answer it, leaving
+        // any other read waiting, so the PATCH itself can go out.
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(1, method: "PATCH")
+        XCTAssertEqual(farHeld.requests(method: "PATCH").count, 1)
+        try await farHeld.answer(toMethod: "PATCH")
         // Its list read the flag since: the stale unread the far write's
         // pending value has to outrank on the switch back.
         chat.isUnread = true
@@ -789,9 +789,10 @@ extension SidebarLayoutTests {
         XCTAssertTrue(appState.isSessionUnread(farRow))
         appState.markSessionRead(farRow)
         XCTAssertFalse(appState.isSessionUnread(farRow))
-        try await farHeld.waitForRequests(2)
-        XCTAssertEqual(farHeld.sent.last?.method, "PATCH")
-        try await farHeld.answer()
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(2, method: "PATCH")
+        XCTAssertEqual(farHeld.requests(method: "PATCH").count, 2)
+        try await farHeld.answer(toMethod: "PATCH")
 
         // Its own dashboard's ledger is read now, saved under its own key:
         // the mark gone and what it listed seen. The screen's is untouched.
@@ -812,8 +813,9 @@ extension SidebarLayoutTests {
         XCTAssertFalse(appState.isSessionUnread(other))
         appState.markSessionUnread(other)
         XCTAssertTrue(appState.isSessionUnread(other))
-        try await farHeld.waitForRequests(3)
-        try await farHeld.answer()
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(3, method: "PATCH")
+        try await farHeld.answer(toMethod: "PATCH")
         XCTAssertTrue(appState.storedChatReadLedger(dashboardID: far).markedUnread["default"]?.contains("chat-2") ?? false,
                       "its own dashboard's ledger keeps the mark")
         XCTAssertEqual(appState.chatReadState.ledger, screenLedger, "the screen's own ledger keeps no mark of it")
@@ -828,8 +830,9 @@ extension SidebarLayoutTests {
         var thirdRow = third
         thirdRow.combinedDashboardID = far
         appState.markSessionRead(thirdRow)
-        try await farHeld.waitForRequests(4)
-        try await farHeld.answer()
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(4, method: "PATCH")
+        try await farHeld.answer(toMethod: "PATCH")
         let farLedgerAfter = appState.storedChatReadLedger(dashboardID: far)
         XCTAssertNil(farLedgerAfter.markedUnread["Default"], "the mark under its other spelling goes")
         XCTAssertEqual(farLedgerAfter.seenCounts["Default"]?["chat-3"], 2)
@@ -847,8 +850,9 @@ extension SidebarLayoutTests {
         XCTAssertTrue(appState.isSessionUnread(fourthRow))
         appState.markSessionRead(fourthRow)
         XCTAssertFalse(appState.isSessionUnread(fourthRow))
-        try await farHeld.waitForRequests(5)
-        try await farHeld.answer(["detail": "no"], status: 500)
+        try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
+        try await farHeld.waitForRequests(5, method: "PATCH")
+        try await farHeld.answer(["detail": "no"], status: 500, toMethod: "PATCH")
         try await untilChatDone({ appState.farReadFlagWriteTail[far] == nil }, "the refused write ends")
         XCTAssertTrue(appState.act(onRuntime: lists) { appState.isSessionUnread(fourth) },
                       "the refused value no longer speaks for it")
