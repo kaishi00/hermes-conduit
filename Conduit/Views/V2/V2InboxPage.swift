@@ -275,15 +275,15 @@ struct V2InboxPage: View {
     }
 
     /// Marks the row read or unread. A rollback (the RPC failed, or the
-    /// connection went) says why over the list; a scope change finds the
-    /// page gone and says nothing.
+    /// connection went) says why over the list; a row that was already in the
+    /// desired state, or a page that belongs to another scope, says nothing.
     private func toggleRead(_ item: HermesInboxItem) {
         Haptics.selection()
         let scope = appState.hermesInboxScopeKey
         Task {
-            let changed = await appState.markHermesInboxItemRead(item.sessionID, read: item.unread)
+            let outcome = await appState.markHermesInboxItemRead(item.sessionID, read: item.unread)
             guard scope == appState.hermesInboxScopeKey else { return }
-            if !changed {
+            if outcome == .failed {
                 appState.showNotice(
                     AppLocalization.string("Couldn't update the read state."),
                     systemImage: "exclamationmark.triangle.fill"

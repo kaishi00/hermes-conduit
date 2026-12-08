@@ -135,32 +135,42 @@ extension AppState {
         }
     }
 
+    /// What a read/unread action did, so a caller reports a failure only when
+    /// something actually failed: an already-desired or vanished row is not.
+    enum HermesInboxReadOutcome: Equatable {
+        case changed
+        case unchanged
+        case failed
+    }
+
     /// Marks one Inbox item read (`read == true`) or unread (`read == false`).
     /// Optimistically updates UI state immediately and rolls back if the RPC fails.
     @discardableResult
-    func markHermesInboxItemRead(_ sessionID: String, read: Bool = true) async -> Bool {
+    func markHermesInboxItemRead(_ sessionID: String, read: Bool = true) async -> HermesInboxReadOutcome {
         let runtime = shownRuntime
         let scope = hermesInboxScopeKey
         guard let token = runtime.hermesInbox.beginOptimisticRead(sessionID: sessionID, read: read, inScope: scope) else {
-            return false
+            // Already in the desired state, or no longer in the list: nothing
+            // to send and nothing failed.
+            return .unchanged
         }
         guard let client, isConnected else {
             runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, token: token, inScope: scope)
-            return false
+            return .failed
         }
         do {
             let serverUnread = try await client.inboxMarkRead(sessionID: sessionID, read: read)
             // A switch mid-flight left the old state behind: the answer can't
-            // confirm anything for the scope now showing.
-            guard shownRuntime === runtime, hermesInboxScopeKey == scope else { return false }
+            // confirm anything for the scope now showing, and nothing failed.
+            guard shownRuntime === runtime, hermesInboxScopeKey == scope else { return .unchanged }
             runtime.hermesInbox.confirmOptimisticRead(sessionID: sessionID, unread: serverUnread, token: token, inScope: scope)
-            return true
+            return .changed
         } catch {
             hermesInboxLogger.warning("inbox.read failed for \(sessionID, privacy: .public): \(error.localizedDescription, privacy: .public)")
             if shownRuntime === runtime, hermesInboxScopeKey == scope {
                 runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, token: token, inScope: scope)
             }
-            return false
+            return .failed
         }
     }
 
