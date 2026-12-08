@@ -1527,6 +1527,41 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNotNil(appState.keptDashboardRuntimes[vps.id], "signed in beside the one on screen")
     }
 
+    /// A password behind a Face ID unlock this launch hasn't had (Conduit
+    /// launched off screen) stays unread: the dashboard's saved session
+    /// signs it in beside the one on screen.
+    func testACombinedDashboardBehindFaceIDSignsInFromItsSavedSessionWithoutAnUnlock() async throws {
+        let socket = ClarifyFakeSocket()
+        let transport = ClarifyFakeTransport()
+        transport.nextSocket = { socket }
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        final class Minted { var count = 0 }
+        let minted = Minted()
+        operations.mintTicket = { _ in
+            minted.count += 1
+            return "session-ticket"
+        }
+        operations.makeTransport = { transport }
+        let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
+        appState.isConnected = true
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: vps.normalizedURL, username: "eric", password: "pw", requiresFaceID: true),
+            dashboardID: vps.id
+        )
+        appState.faceIDUnlockedThisLaunch = false
+        XCTAssertFalse(appState.combinedDashboardSignsInQuietly(vps.id), "no session saved: a tap signs in")
+
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: vps.normalizedURL, ticket: "spent"), dashboardID: vps.id)
+        XCTAssertTrue(appState.combinedDashboardSignsInQuietly(vps.id), "its saved session signs it in")
+        transport.open(socket)
+        appState.connectOtherCombinedDashboards()
+        await waitForKept(vps.id, in: appState)
+
+        XCTAssertNotNil(appState.keptDashboardRuntimes[vps.id], "signed in beside the one on screen")
+        XCTAssertEqual(minted.count, 1, "on a ticket its session minted, the password unread")
+        XCTAssertTrue(appState.combinedDashboardStatus(vps.id) == .live)
+    }
+
     /// A dashboard that needs typing, or Face ID this launch hasn't had,
     /// is left for a tap; and a sign-in that finishes after Conduit left
     /// the screen keeps nothing.
