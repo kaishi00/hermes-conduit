@@ -664,17 +664,19 @@ extension ChatReadStateTests {
             appState.isSessionPinned(row),
             "the host's unchanged flag can't put the unpin back in All"
         )
+    }
 
-        // A dashboard switch keeps the host-keyed marks, as it keeps the
-        // write ledger: returning to the host still refuses the unpin.
-        appState.resetHostPins(keepingWriteLedger: true)
-        appState.sessionPinSync.setHost(Self.pinHost)
-        XCTAssertTrue(appState.sessionPinSync.isPhoneOnly(pinID: "b", profile: "work"))
-        XCTAssertFalse(appState.isSessionPinned(row))
-        XCTAssertNotNil(
-            defaults.stringArray(forKey: "conduit.phoneOnlyPins.v1"),
-            "the mark persisted beside the ledger"
-        )
+    /// A dashboard switch clears the phone-only mark with the local pin
+    /// list it describes; preserving the desired value across a switch is
+    /// issue 4192, so the host's flag decides again there.
+    func testADashboardSwitchClearsAPhoneOnlyMark() {
+        var sync = pinSync()
+        let write = sync.recordWrite(pinID: "old", profile: "work", pinned: false, at: Self.pinT0)
+        XCTAssertTrue(sync.keepOnPhone(pinID: "old", profile: "work", generation: write))
+        XCTAssertTrue(sync.isPhoneOnly(pinID: "old", profile: "work"))
+        sync.reset(keepingWriteLedger: true)
+        sync.setHost(Self.pinHost)
+        XCTAssertFalse(sync.isPhoneOnly(pinID: "old", profile: "work"))
     }
 
     /// A profile never visited has no reconciled listing yet, but All's row
@@ -1041,11 +1043,6 @@ extension ChatReadStateTests {
         XCTAssertTrue(restored.isPhoneOnly(pinID: "old", profile: "work"))
         restored.setHost("https://other.example")
         XCTAssertFalse(restored.isPhoneOnly(pinID: "old", profile: "work"))
-        // A dashboard switch keeps the host-keyed mark, as it keeps the
-        // write ledger; a sign-out or reset clears it.
-        restored.reset(keepingWriteLedger: true)
-        restored.setHost(Self.pinHost)
-        XCTAssertTrue(restored.isPhoneOnly(pinID: "old", profile: "work"))
         restored.reset()
         XCTAssertTrue(restored.phoneOnly.isEmpty)
     }

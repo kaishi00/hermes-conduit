@@ -749,9 +749,8 @@ extension AppState {
         activeSessionTitlesByProfile = [:]
         pinnedSessionIDsByProfile = [:]
         pinnedSessionIDs = []
-        // A switch keeps the host-keyed marks (the write ledger and
-        // phone-only chats), so a stale row can't repaint a pin this phone
-        // wrote once we return.
+        // A switch keeps the write ledger (its keys name their host), so a
+        // stale row can't repaint a pin this phone wrote once we return.
         resetHostPins(keepingWriteLedger: true)
         // Stars and the saved orders are kept per dashboard: the selected
         // one's come back (wiping them here emptied Bots Home's order on
