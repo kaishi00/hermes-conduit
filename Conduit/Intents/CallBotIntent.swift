@@ -52,7 +52,11 @@ struct CallBotIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         // Siri's list holds the other combined dashboards' bots too.
         guard let id = try SendToHermesIntent.profileOnScreen(profile.id).profile else { throw ShortcutSendError.callNotStarted }
-        switch await HermesNativeCalls.shared.startCall(profile: id, comeForward: { await comeForward() }) {
+        // Before iOS 26 an intent has no way to come forward: none is
+        // offered, so the call's trace names no attempt.
+        var forward: (@MainActor () async -> Bool)?
+        if #available(iOS 26.0, *) { forward = { await comeForward() } }
+        switch await HermesNativeCalls.shared.startCall(profile: id, comeForward: forward) {
         case .started, .ringing: return .result()
         case .unavailable: throw ShortcutSendError.callsUnavailable
         case .busy: throw ShortcutSendError.callAlreadyOn
