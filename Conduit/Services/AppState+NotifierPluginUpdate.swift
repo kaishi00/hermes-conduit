@@ -20,10 +20,10 @@ extension AppState {
     /// The update here ended with the gateway restarted and only the
     /// dashboard left running the old plugin (a Desktop or plugin host
     /// that can't restart it): the restart texts name the dashboard, not
-    /// Hermes (notifier issue 778).
+    /// Hermes (notifier issue 778). Not when the host restarted nothing.
     var notifierPluginOnlyDashboardLeft: Bool {
         guard notifierPlugin.restartPending else { return false }
-        if case .needsDashboardRestart = activeNotifierPluginUpdate { return true }
+        if case .needsDashboardRestart(_, true) = activeNotifierPluginUpdate { return true }
         return false
     }
 
