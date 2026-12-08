@@ -3969,6 +3969,11 @@ final class AppState: ObservableObject {
                 ?? Self.legacyPhoneOnlyPinned(phoneOnly, pins: pinnedSessionIDsByProfile),
             writeLedger: Set(defaults.stringArray(forKey: hostPinWriteLedgerKey) ?? [])
         )
+        // Marks saved before their values took them from the local pins just
+        // now; save them, as a dashboard switch clears those pins.
+        if !phoneOnly.isEmpty, defaults.stringArray(forKey: phoneOnlyPinnedKey) == nil {
+            defaults.set(sessionPinSync.phoneOnlyPinned.sorted(), forKey: phoneOnlyPinnedKey)
+        }
         // The read ledger is the selected dashboard's (`loadDashboardLists`).
         if let data = defaults.data(forKey: voiceJobSessionIDsByProfileKey),
            let stored = try? JSONDecoder().decode([String: [String]].self, from: data) {

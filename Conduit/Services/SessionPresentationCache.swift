@@ -485,7 +485,7 @@ final class SessionPresentationCache {
         let cachedPromptInGateway = lastCachedPrompt.flatMap { prompt -> Int? in
             let cachedPrompt = cached[prompt]
             return messages.firstIndex { $0.id == cachedPrompt.id }
-                ?? messages.lastIndex { $0.role == .user && Self.fingerprint($0.content) == cachedPrompt.signature }
+                ?? messages.lastIndex { $0.role == .user && $0.startsATurn && Self.fingerprint($0.content) == cachedPrompt.signature }
         }
         let sideRecordsTurnStart = cachedPromptInGateway ?? ChatMessage.lastTurnStart(in: messages)
         var merged = messages.enumerated().map { position, original in

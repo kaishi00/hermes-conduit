@@ -240,12 +240,18 @@ struct HermesCallWaiting: Equatable {
         // useful for dictation but not for an automatic action. Require a
         // whole label, a number, or one of a few explicit choice phrases.
         let labels = question.choices.map { normalizedWords(strippingRecommended($0.label)) }
-        // A label said by name ("the one called Recommended") counts too,
-        // as in pickedChoices (issue 3993).
-        let namedLabels = labels.flatMap { label in
-            namingWords.flatMap { naming in ["one", "option", "choice"].map { ["the", $0, naming] + label } }
+        // A label said by name ("the one called Recommended") is that
+        // choice, whatever other label its words hold (issue 3993).
+        let named = labels.indices.filter { index in
+            namingWords.contains { naming in
+                ["one", "option", "choice"].contains { ["the", $0, naming] + labels[index] == said }
+            }
         }
-        let matchesLabel = namedLabels.contains(said) || labels.contains { label in
+        if named.count == 1 {
+            let value = question.choices[named[0]].value
+            return question.multiSelect ? ClarifyQuestion.multiSelectAnswer([value]) : value
+        }
+        let matchesLabel = labels.contains { label in
             [label, label + ["please"], ["please"] + label,
              ["choose"] + label, ["pick"] + label, ["the"] + label + ["environment"]].contains(said)
         }
