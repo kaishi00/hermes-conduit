@@ -451,7 +451,7 @@ extension AppState {
         do {
             return try await botWorkSettingsClient(profile: profile).load()
         } catch {
-            botWorkLogger.notice("Reading the work settings failed: \(String(describing: type(of: error)), privacy: .public) \(String(describing: error), privacy: .public)")
+            botWorkLogger.notice("Reading the work settings failed: \(String(describing: type(of: error)), privacy: .public) \(LogRedaction.describing(error), privacy: .public)")
             return nil
         }
     }

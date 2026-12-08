@@ -1541,7 +1541,7 @@ private struct WebAuthenticationView: UIViewControllerRepresentable {
                     if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
                         self.onCancel()
                     } else if let error {
-                        nativeOAuthLogger.error("OAuth stage: browser session failed: \(error.localizedDescription, privacy: .public)")
+                        nativeOAuthLogger.error("OAuth stage: browser session failed: \(LogRedaction.message(error), privacy: .public)")
                         self.onFailure(NativeOAuthError.browserFailed)
                     } else {
                         // Hermes never redirects to the session's callback

@@ -131,7 +131,7 @@ extension AppState {
             if HermesClient.isMissingRPCMethod(error) {
                 runtime.hermesInbox.applyUnsupported(inScope: scope)
             } else {
-                hermesInboxLogger.warning("inbox.list failed: \(error.localizedDescription, privacy: .public)")
+                hermesInboxLogger.warning("inbox.list failed: \(LogRedaction.message(error), privacy: .public)")
                 runtime.hermesInbox.applyError(
                     AppLocalization.string("Could not load Inbox."),
                     inScope: scope
@@ -171,7 +171,7 @@ extension AppState {
             runtime.hermesInbox.confirmOptimisticRead(sessionID: sessionID, unread: serverUnread, token: token, inScope: scope)
             return .changed
         } catch {
-            hermesInboxLogger.warning("inbox.read failed for \(sessionID, privacy: .private(mask: .hash)): \(error.localizedDescription, privacy: .public)")
+            hermesInboxLogger.warning("inbox.read failed for \(sessionID, privacy: .private(mask: .hash)): \(LogRedaction.message(error), privacy: .public)")
             if shownRuntime === runtime, hermesInboxScopeKey == scope {
                 runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, token: token, inScope: scope)
             }
