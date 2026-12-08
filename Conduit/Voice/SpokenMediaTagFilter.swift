@@ -89,6 +89,9 @@ struct SpokenMediaTagFilter {
                 continue
             case .desktopCard:
                 kept.append(DesktopCardDirective.spokenNote)
+            case .page:
+                // Said as a page the reply wrote is.
+                kept.append(ReplyHTML.spokenNote)
             case .text(let text):
                 guard let segments = GatewayMediaTags.segments(in: text) else {
                     kept.append(text.trimmingCharacters(in: .whitespaces))

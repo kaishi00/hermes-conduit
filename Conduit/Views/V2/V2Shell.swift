@@ -40,6 +40,8 @@ enum V2Tab: String, Identifiable, Hashable {
     case pulse
     case artifacts
     case inbox
+    /// Live Pages (PagesClient): a page of its own, holding no chats.
+    case pages
 
     /// A page made a tab: its root is the page, and a chat opened from it
     /// is pushed over it.
@@ -59,6 +61,7 @@ enum V2Tab: String, Identifiable, Hashable {
         case .pulse: return AppLocalization.string("Pulse")
         case .artifacts: return AppLocalization.string("Artifacts")
         case .inbox: return AppLocalization.string("Inbox")
+        case .pages: return AppLocalization.string("Live Pages")
         }
     }
 
@@ -71,6 +74,7 @@ enum V2Tab: String, Identifiable, Hashable {
         case .pulse: return "waveform.path.ecg"
         case .artifacts: return "square.grid.2x2"
         case .inbox: return "tray.full"
+        case .pages: return "macwindow"
         }
     }
 }
@@ -869,7 +873,7 @@ struct V2Shell: View {
                 opensOn = .inbox
                 _inboxPath = State(initialValue: launch?.path ?? [])
             }
-        case .tasks?, .settings?, nil:
+        case .tasks?, .settings?, .pages?, nil:
             break
         }
         _selectedTab = State(initialValue: opensOn)
@@ -1007,7 +1011,7 @@ struct V2Shell: View {
         case .pulse: pulsePath
         case .artifacts: artifactsPath
         case .inbox: inboxPath
-        case .tasks, .settings: []
+        case .tasks, .settings, .pages: []
         }
     }
 
@@ -1019,7 +1023,7 @@ struct V2Shell: View {
         case .pulse: change(&pulsePath)
         case .artifacts: change(&artifactsPath)
         case .inbox: change(&inboxPath)
-        case .tasks, .settings: break
+        case .tasks, .settings, .pages: break
         }
     }
 
@@ -1272,6 +1276,15 @@ struct V2Shell: View {
                 // Its tab goes too: the reader lands on the first tab left,
                 // unless a chat opened from it is showing.
                 leavePulseTabIfEmpty()
+            }
+            .onChange(of: appState.notifierPlugin.mayServe(PagesClient.capability), initial: true) { _, serves in
+                // Live Pages' tab leaves the bar and the ⌘ keys where the
+                // plugin keeps none; until it has answered, it stays.
+                tabLayout.setAvailable(.pages, serves)
+                guard !serves, selectedTab == .pages else { return }
+                let next = tabLayout.layout.first(without: tabLayout.unavailable.union([.pages]))
+                visitedTabs.insert(next)
+                selectTab(next)
             }
             .onChange(of: appState.inboxAvailability, initial: true) { _, availability in
                 let shows = availability != .unsupported
@@ -1626,6 +1639,12 @@ struct V2Shell: View {
                     .windowSideContent()
                     .navigationDestination(for: V2Route.self) { destination($0, alone: canSplit).windowSideContent() }
             }
+        case .pages:
+            // A page of its own, as Tasks is: no chat is pushed over it.
+            NavigationStack {
+                listRoot(tabBarClearance(V2PagesPageGate(appState: appState).equatable()), alone: canSplit)
+                    .windowSideContent()
+            }
         case .settings:
             // Settings puts the clearance inside its own stack, on its home
             // and on every page it pushes (`v2TabBarClearance()`).
@@ -1917,7 +1936,7 @@ struct V2Shell: View {
         case .pulse, .artifacts, .inbox:
             appState.botZoom.left()
             if conversationVisible { changePath(of: selectedTab) { $0.removeLast() } }
-        case .tasks, .settings:
+        case .tasks, .settings, .pages:
             appState.botZoom.left()
         }
     }
@@ -2851,7 +2870,7 @@ struct V2ReopenedConversation: Codable, Equatable {
             // which still shows conversations, rather than being dropped.
             guard lastChat != nil || hasSavedCopy else { return nil }
             return Launch(tab: showsInbox ? .inbox : .chats, path: under + [.conversation])
-        case .tasks, .settings:
+        case .tasks, .settings, .pages:
             return nil
         }
         return Launch(tab: tab, path: under + [.conversation])

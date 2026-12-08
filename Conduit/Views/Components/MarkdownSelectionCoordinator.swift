@@ -125,7 +125,7 @@ enum MarkdownSelectionSegmentPlan {
                     append("block-\(blockIndex)-code", separatorBefore: blockSeparator)
                 }
 
-            case .image, .math, .divider, .htmlPreview, .desktopCard, .htmlPage, .fold:
+            case .image, .math, .divider, .htmlPreview, .desktopCard, .htmlPage, .fold, .livePage:
                 order += 1
             }
         }
@@ -153,7 +153,7 @@ enum MarkdownSelectionSegmentPlan {
             return columns.count
         case .code(let language, let source):
             return Self.drawsCodeAsMarkup(language: language, source: source) ? 0 : 1
-        case .image, .math, .divider, .htmlPreview, .desktopCard, .htmlPage, .fold:
+        case .image, .math, .divider, .htmlPreview, .desktopCard, .htmlPage, .fold, .livePage:
             return 0
         }
     }

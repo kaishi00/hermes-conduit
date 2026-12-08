@@ -625,6 +625,9 @@ enum MarkdownBlock: Equatable {
     case htmlPreview(path: String)
     /// A Hermes Desktop plugin's card (`::richui{id="…"}`, #1522).
     case desktopCard(DesktopCardDirective)
+    /// A Live Page the plugin keeps (`::page{id="…"}`), drawn as a
+    /// `::preview` page is.
+    case livePage(PageDirective)
     /// HTML the reply wrote, drawn as a page (ReplyHTML). Not complete
     /// while more may still join it.
     case htmlPage(html: String, isComplete: Bool)
@@ -1062,6 +1065,9 @@ struct MarkdownBlockView: View {
 
         case .desktopCard(let card):
             DesktopCardBlock(card: card)
+
+        case .livePage(let page):
+            PageCardBlock(directive: page, isComplete: !isStreamingTail)
 
         case .htmlPage(let html, let isComplete):
             HTMLPreviewBlock(html: html, isComplete: isComplete || !isStreamingTail)
@@ -3954,6 +3960,9 @@ enum MarkdownParser {
                         blocks.append(.paragraph("::preview{file=\"\(file)\"}"))
                     case .desktopCard(let card):
                         blocks.append(.desktopCard(card))
+                    case .page(let page):
+                        // Its card says when it can't be read here.
+                        blocks.append(.livePage(page))
                     case .text(let text):
                         // The text holds no directives any more, so this
                         // cannot come back to this branch.
