@@ -814,6 +814,26 @@ final class AppState: ObservableObject {
     var farReadFlagChanges: [String: FarReadFlagChange] = [:]
     /// The Pinned section's order, per profile (issue 1354).
     @Published var pinnedChatOrder = PinnedChatOrder()
+    /// All's combined Pinned section order across combined dashboards (desktop#1427), kept on this device.
+    @Published var combinedPinnedChatOrder: [String] = []
+    /// Each other combined dashboard's per-profile Pinned chat orders (desktop#1427), loaded from UserDefaults and synced prefs.
+    @Published var farPinnedChatOrders: [UUID: PinnedChatOrder] = [:]
+    /// Each far row's pin changes still on their way, by dashboard, profile
+    /// and pin id (`toggleFarSessionPinned`).
+    var farPinWriteChanges: [String: FarPinWriteChange] = [:]
+    /// Which `(dashboardID, profile)` synced pinned orders were already read on each kept bridge.
+    var farPinnedOrderReadBridges: [String: ObjectIdentifier] = [:]
+    /// Which `(dashboardID, profile)` synced pinned order reads are currently in flight.
+    var farPinnedOrderReadInFlight: Set<String> = []
+    /// Per `(dashboardID, profile)` local edit revision so an older GET cannot overwrite a newer drag.
+    var farPinnedOrderRevisions: [String: UInt64] = [:]
+    /// Per `(dashboardID, profile)` orders a far host hasn't acknowledged, retried on its next refresh (desktop#1427).
+    var farPinnedOrderUploads: [String: FarPinnedOrderUpload] = [:]
+    /// Per `(dashboardID, profile)` the last order upload queued, so they reach that host in order (desktop#1427 review).
+    var farPinnedOrderUploadTail: [String: Task<Bool, Never>] = [:]
+    /// Each dashboard's upload lifecycle, bumped when its lists are forgotten so
+    /// uploads queued before can't send through a replacement connection (desktop#1427 review).
+    var farPinnedOrderLifecycle: [UUID: UInt64] = [:]
     /// The bots' order on Bots Home and every bot list (AppState+BotOrder).
     @Published var botOrder = BotOrder()
     /// Bots Home's categories' order, by name (BotCategories), per
@@ -3793,6 +3813,7 @@ final class AppState: ObservableObject {
             ?? { duration in try await Task.sleep(for: duration) }
         self.defaults = defaults
         self._combinedBotsHomeOrder = Published(wrappedValue: CombinedBotsHomeOrder.load(defaults))
+        self._combinedPinnedChatOrder = Published(wrappedValue: PinnedChatOrder.loadCombined(from: defaults))
         // The picture you show in rooms over Links (RoomLooks.swift).
         self._roomPersonPicture = Published(wrappedValue: RoomLooksUpload.storedPersonPicture(defaults))
         let noticeChannel = NotifierPluginNoticeChannel.load(from: defaults)

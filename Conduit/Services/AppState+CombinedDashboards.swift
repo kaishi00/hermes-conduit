@@ -253,6 +253,7 @@ extension AppState {
             forgetCombinedDashboardLists(id)
         }
         pruneCombinedBotsHomeOrder()
+        pruneCombinedPinnedChatOrder()
         // Nor its plugin's row on Settings > Conduit plugin, or an update followed there.
         for id in Array(otherDashboardPlugins.keys) where !group.contains(id) {
             stopFollowingOtherDashboardPluginUpdate(id)
@@ -648,6 +649,11 @@ extension AppState {
         keptDashboardChatsChangeReads.removeValue(forKey: id)?.cancel()
         // Nothing more of its own in Needs you (stage 4a), nor its profiles.
         keptDashboardProfiles.removeValue(forKey: id)
+        // Clear per-bridge order read markers whenever a kept bridge goes so a
+        // future bridge at the same address reads fresh prefs.
+        let bridgePrefix = "\(id.uuidString)|"
+        farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(bridgePrefix) }
+        farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(bridgePrefix) }
         if !keepingLists { forgetCombinedDashboardLists(id) }
         if id != activeDashboardID {
             needsYou.forgetOtherDashboards(otherThan: Set(keptDashboardRuntimes.keys))
@@ -657,6 +663,8 @@ extension AppState {
     /// A combined dashboard's chats in the Chats list (stage 4b), bots and
     /// group chats on Bots Home (stage 4c) and chip on Pulse (stage 4d) go.
     func forgetCombinedDashboardLists(_ id: UUID) {
+        // Uploads queued for its old lists belong to a lifecycle that's over.
+        farPinnedOrderLifecycle[id, default: 0] &+= 1
         if combinedDashboardChats[id] != nil { combinedDashboardChats.removeValue(forKey: id) }
         if combinedDashboardBots[id] != nil { combinedDashboardBots.removeValue(forKey: id) }
         if combinedDashboardRooms[id] != nil { combinedDashboardRooms.removeValue(forKey: id) }
@@ -667,6 +675,14 @@ extension AppState {
         // Its artifact file readers too (#2644 review).
         let prefix = "\(id.uuidString)|"
         keptGatewayMediaResolvers = keptGatewayMediaResolvers.filter { !$0.key.hasPrefix(prefix) }
+        if farPinnedChatOrders[id] != nil { farPinnedChatOrders.removeValue(forKey: id) }
+        farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(prefix) }
+        farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(prefix) }
+        farPinnedOrderRevisions = farPinnedOrderRevisions.filter { !$0.key.hasPrefix(prefix) }
+        farPinnedOrderUploads = farPinnedOrderUploads.filter { !$0.key.hasPrefix(prefix) }
+        farPinnedOrderUploadTail = farPinnedOrderUploadTail.filter { !$0.key.hasPrefix(prefix) }
+        let pinPrefix = "\(id.uuidString)\u{1F}"
+        farPinWriteChanges = farPinWriteChanges.filter { !$0.key.hasPrefix(pinPrefix) }
     }
 
     /// Every kept connection goes: Conduit has been off screen past the

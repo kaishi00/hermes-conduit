@@ -777,7 +777,7 @@ struct V2ChatsView: View {
                 .environmentObject(appState)
         }
         .sheet(item: $pinnedOrderTarget) { target in
-            PinnedChatsOrderSheet(profile: target.profile)
+            PinnedChatsOrderSheet(target: target)
                 .environmentObject(appState)
         }
         .sheet(item: $repairContext) { context in
@@ -1683,7 +1683,9 @@ struct V2ChatsView: View {
             profile: appState.activeProfile,
             profiles: appState.profiles,
             order: appState.pinnedChatOrder,
-            groupsByProfile: appState.allProfilesGroupsByProfile
+            groupsByProfile: appState.allProfilesGroupsByProfile,
+            combinedOrder: appState.combinedPinnedChatOrder,
+            farOrders: appState.farPinnedChatOrders
         )
         return nestingCache.sections(for: key) {
             let sections = SessionNesting.sections(
@@ -2011,8 +2013,9 @@ struct V2ChatsView: View {
     }
 
     /// One profile of another combined dashboard: its chats under the
-    /// dashboard's badge and name and the profile's: its newest few until "Show more", as a
-    /// profile's section lists them. Never pinned here, so nothing moves.
+    /// dashboard's badge and name and the profile's: its pinned chats first
+    /// (uncapped and reorderable), then its newest few until "Show more", as a
+    /// profile's section lists them (desktop#1427).
     private func combinedDashboardSection(
         _ dashboardID: UUID,
         profile: String,
@@ -2024,17 +2027,23 @@ struct V2ChatsView: View {
             let preview = AllProfilesChats.preview(
                 nodes,
                 showsAll: !sectionsCollapsible,
-                isPinned: { _ in false },
+                isPinned: { appState.isSessionPinned($0.session) },
                 isOpen: holdsOpenChat,
                 activity: ChatListSection.latestActivity(in:)
             )
             let showsAll = profilesShowingAll.contains(key)
-            listRows(V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID, disclosureID: disclosureID))
+            listRows(
+                V2ChatsListItem.items(showsAll ? nodes : preview.shown, expanded: expanded, rowID: rowID, disclosureID: disclosureID),
+                movesPinned: dragsPinned
+            )
             if preview.hidden > 0 {
                 profileShowMoreRow(key, hiddenCount: preview.hidden)
             }
         } header: {
             combinedDashboardSectionHeader(dashboardID, profile: profile)
+                .reorderPinnedChatsMenu(isOn: nodes.filter { appState.isSessionPinned($0.session) }.count > 1) {
+                    pinnedOrderTarget = PinnedChatsOrderTarget(scope: .farProfile(dashboardID: dashboardID, profile: profile))
+                }
         }
     }
 
@@ -2434,13 +2443,16 @@ struct V2ChatsView: View {
     }
 
     /// The Pinned header, whose touch-and-hold menu (and VoiceOver action)
-    /// reorders the profile in use's pinned chats; in All's mixed section
-    /// it offers that once the profile in use has two pins there.
+    /// reorders pinned chats: in All's unified Pinned section across every
+    /// combined dashboard and profile (desktop#1427), else the profile in use's.
     private func pinnedHeader(_ pinned: [SessionSummary], rows: Int) -> some View {
-        let own = pinned.filter { !appState.isOtherProfileRow($0) }.count
+        let combined = appState.isAllProfilesChatsOn && !appState.allProfilesGroupsByProfile
+        let own = pinned.filter { !appState.isOtherProfileRow($0) && $0.combinedDashboardID == nil }.count
         return collapsibleHeader(.pinned, count: pinned.count, rows: rows)
-            .reorderPinnedChatsMenu(isOn: own > 1) {
-                pinnedOrderTarget = PinnedChatsOrderTarget(profile: appState.activeProfile)
+            .reorderPinnedChatsMenu(isOn: combined ? pinned.count > 1 : own > 1) {
+                pinnedOrderTarget = combined
+                    ? PinnedChatsOrderTarget(scope: .combined)
+                    : PinnedChatsOrderTarget(profile: appState.activeProfile)
             }
     }
 
@@ -2750,7 +2762,15 @@ struct V2ChatsView: View {
                 profileBadge: profileBadge(for:),
                 onRename: { sessionPendingRename = $0 },
                 onDelete: { sessionPendingDeletion = $0 },
-                onReorderPinned: { pinnedOrderTarget = PinnedChatsOrderTarget(profile: appState.rowProfile($0)) },
+                onReorderPinned: { session in
+                    if appState.isAllProfilesChatsOn && !appState.allProfilesGroupsByProfile {
+                        pinnedOrderTarget = PinnedChatsOrderTarget(scope: .combined)
+                    } else if let far = appState.combinedChatDashboard(session) {
+                        pinnedOrderTarget = PinnedChatsOrderTarget(scope: .farProfile(dashboardID: far, profile: session.profile ?? "default"))
+                    } else {
+                        pinnedOrderTarget = PinnedChatsOrderTarget(profile: appState.rowProfile(session))
+                    }
+                },
                 setExpanded: toggleNest
             )
             .moveDisabled(!movableIDs.contains(item.id))
@@ -3318,9 +3338,12 @@ struct V2ChatsRow: View {
                             liveStatus: appState.sessionLiveStatus
                         ).isUnread
                     ),
-                    // Another combined dashboard's row only opens: its
-                    // actions would act on this dashboard's chats.
-                    isSavedRow: appState.isSavedChatRow(session) || session.combinedDashboardID != nil,
+                    // Previously far rows carried `isSavedRow: true` (no row
+                    // actions in the Chats list). Top-level far rows now gain
+                    // Pin/Unpin and Reorder pinned chats on their owning host
+                    // (desktop#1427); other actions stay in the open chat menu.
+                    isSavedRow: appState.isSavedChatRow(session),
+                    isCombinedOther: session.combinedDashboardID != nil,
                     onRename: { onRename(session) },
                     onDelete: { onDelete(session) },
                     onReorderPinned: { onReorderPinned(session) }
@@ -3422,9 +3445,14 @@ struct V2ChatsRowContent: View, Equatable {
         // Its saved copy comes into memory as it shows, so a tap opens on it
         // without a read on the main thread.
         .onAppear { appState.warmSavedCopy(of: session) }
-        .accessibilityHint(session.combinedDashboardID == nil
-            ? AppLocalization.string("Swipe or touch and hold for conversation actions.")
-            : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat))
+        .accessibilityHint({
+            guard let far = session.combinedDashboardID else {
+                return AppLocalization.string("Swipe or touch and hold for conversation actions.")
+            }
+            return appState.opensCombinedChatInPlace(session, in: far)
+                ? AppLocalization.string("Opens the chat, without switching", table: .chat)
+                : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
+        }())
         .v2SelectedTrait(selection(session))
     }
 
@@ -3538,9 +3566,14 @@ struct V2ChatsRowContent: View, Equatable {
             status.accessibilityWord,
             session.updatedLabel
         ].compactMap { $0 }.joined(separator: ", ")))
-        .accessibilityHint(dashboardBadge == nil
-            ? AppLocalization.string("Swipe or touch and hold for conversation actions.")
-            : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat))
+        .accessibilityHint({
+            guard dashboardBadge != nil, let far = session.combinedDashboardID else {
+                return AppLocalization.string("Swipe or touch and hold for conversation actions.")
+            }
+            return appState.opensCombinedChatInPlace(session, in: far)
+                ? AppLocalization.string("Opens the chat, without switching", table: .chat)
+                : AppLocalization.string("Switches to that dashboard and opens the chat", table: .chat)
+        }())
         .accessibilityAddTraits(.isButton)
         .v2SelectedTrait(rowSelection)
     }
@@ -3571,6 +3604,7 @@ extension View {
         nest: @autoclosure @escaping () -> NestReadToggle?,
         excludingProjectID: String? = nil,
         isSavedRow: Bool = false,
+        isCombinedOther: Bool = false,
         onRename: @escaping () -> Void,
         onDelete: @escaping () -> Void,
         onChanged: @escaping () -> Void = {},
@@ -3582,6 +3616,7 @@ extension View {
             nest: nest,
             excludingProjectID: excludingProjectID,
             isSavedRow: isSavedRow,
+            isCombinedOther: isCombinedOther,
             onRename: onRename,
             onDelete: onDelete,
             onChanged: onChanged,
@@ -3604,6 +3639,7 @@ private struct V2SessionActions: ViewModifier {
     let nest: () -> NestReadToggle?
     let excludingProjectID: String?
     let isSavedRow: Bool
+    let isCombinedOther: Bool
     let onRename: () -> Void
     let onDelete: () -> Void
     let onChanged: () -> Void
@@ -3626,7 +3662,26 @@ private struct V2SessionActions: ViewModifier {
                         Label(AppLocalization.string("Open Beside", table: .chat), systemImage: "rectangle.split.2x1")
                     }
                 }
-                if !isSavedRow {
+                if !isSavedRow && isCombinedOther {
+                    let pinned = appState.isSessionPinned(session)
+                    Button {
+                        Haptics.light()
+                        appState.toggleSessionPinned(session)
+                    } label: {
+                        Label(
+                            pinned ? AppLocalization.string("Unpin") : AppLocalization.string("Pin"),
+                            systemImage: pinned ? "pin.slash" : "pin"
+                        )
+                    }
+                    if let onReorderPinned, pinned {
+                        Button {
+                            Haptics.selection()
+                            DispatchQueue.main.async { onReorderPinned() }
+                        } label: {
+                            Label(AppLocalization.string("Reorder pinned chats", table: .chat), systemImage: "arrow.up.arrow.down")
+                        }
+                    }
+                } else if !isSavedRow {
                     V2SessionMenuItems(
                         session: session,
                         excludingProjectID: excludingProjectID,
@@ -3639,12 +3694,24 @@ private struct V2SessionActions: ViewModifier {
                 }
             }
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                if !isSavedRow {
+                if !isSavedRow && isCombinedOther {
+                    let pinned = appState.isSessionPinned(session)
+                    Button {
+                        Haptics.light()
+                        appState.toggleSessionPinned(session)
+                    } label: {
+                        Label(
+                            pinned ? AppLocalization.string("Unpin (swipe)", table: .chat) : AppLocalization.string("Pin"),
+                            systemImage: pinned ? "pin.slash" : "pin"
+                        )
+                    }
+                    .tint(.conduitAccent)
+                } else if !isSavedRow {
                     V2SessionLeadingSwipes(appState: appState, session: session, nest: nest)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if !isSavedRow {
+                if !isSavedRow && !isCombinedOther {
                     V2SessionTrailingSwipes(appState: appState, session: session, onDelete: onDelete, onChanged: onChanged)
                 }
             }
@@ -3927,6 +3994,8 @@ final class V2SessionsNestingCache {
         var profiles: [String]
         var order: PinnedChatOrder
         var groupsByProfile: Bool
+        var combinedOrder: [String] = []
+        var farOrders: [UUID: PinnedChatOrder] = [:]
     }
 
     private var key: Key?

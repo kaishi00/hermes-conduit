@@ -17,6 +17,9 @@ import SwiftUI
 struct PinnedChatOrder: Equatable {
     static let storageKey = "conduit.pinnedChatOrderByProfile.v1"
     static let mixedStorageKey = "conduit.pinnedChatOrderAllProfiles.v1"
+    /// All's unified Pinned section across combined dashboards (desktop#1427):
+    /// `dashboardBucket\u{1F}profile\u{1F}pinID`, kept on this device only.
+    static let combinedMixedStorageKey = "conduit.pinnedChatOrderCombined.v1"
 
     private(set) var idsByProfile: [String: [String]]
     /// All's mixed Pinned section, top first: each chat as `key(profile:id:)`.
@@ -65,6 +68,33 @@ struct PinnedChatOrder: Equatable {
     /// A chat in the mixed order: its profile and pin id.
     static func key(profile: String, id: String) -> String {
         profile + "\u{1F}" + id
+    }
+
+    /// One `(dashboard, profile)` slot in All's cross-dashboard Pinned section.
+    static func combinedSlot(dashboard: String, profile: String) -> String {
+        dashboard + "\u{1F}" + profile.lowercased()
+    }
+
+    /// A chat in the combined cross-dashboard Pinned order: its slot and pin id.
+    static func combinedKey(dashboard: String, profile: String, id: String) -> String {
+        key(profile: combinedSlot(dashboard: dashboard, profile: profile), id: id)
+    }
+
+    static func loadCombined(from defaults: UserDefaults = .standard) -> [String] {
+        unique(defaults.stringArray(forKey: combinedMixedStorageKey) ?? [])
+    }
+
+    static func saveCombined(_ keys: [String], to defaults: UserDefaults = .standard) {
+        let cleaned = unique(keys)
+        if cleaned.isEmpty {
+            defaults.removeObject(forKey: combinedMixedStorageKey)
+        } else {
+            defaults.set(cleaned, forKey: combinedMixedStorageKey)
+        }
+    }
+
+    static func uniqueKeys(_ ids: [String]) -> [String] {
+        unique(ids)
     }
 
     private static func unique(_ ids: [String]) -> [String] {

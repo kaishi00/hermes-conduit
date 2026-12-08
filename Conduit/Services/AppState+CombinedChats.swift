@@ -186,6 +186,15 @@ extension AppState {
                 cronAt: cronAt,
                 unreadProfiles: unread
             )
+            // A profile whose saved order is still owed its host goes along
+            // even with no pinned chat left, so the retry reaches it.
+            let pinnedProfiles = Array(Set(
+                sessions.filter { $0.isPinned == true }.map { $0.profile ?? "default" }
+                    + farPinnedOrderUploadProfiles(dashboardID: id, among: profiles)
+            ))
+            if !pinnedProfiles.isEmpty {
+                await readFarPinnedChatOrders(dashboardID: id, bridge: runtime.bridge, profiles: pinnedProfiles)
+            }
             wroteAny = true
         }
     }
@@ -262,6 +271,29 @@ extension AppState {
         // keeps it to the tap.
         guard !refusesCombinedSwitchDuringCall(to: dashboardID) else { return }
         PushNotificationService.shared.routeChatLink(combinedChatTarget(session, in: dashboardID))
+    }
+
+    /// Whether `openCombinedChat` can open this row in place, mirroring the
+    /// open paths' own guards, so a row's hint says that instead of a switch.
+    /// Drawn while the row shows, so it must not hand the socket on: the
+    /// mutating handoff still runs only when the chat is opened.
+    func opensCombinedChatInPlace(_ session: SessionSummary, in dashboardID: UUID) -> Bool {
+        if isFarBotChat(session, in: dashboardID) {
+            return farBotChatRuntime(in: dashboardID) != nil && farBot(for: session, in: dashboardID) != nil
+        }
+        return canHandOffKeptRuntime(in: dashboardID, on: session.profile ?? "default")
+    }
+
+    /// Whether `keptRuntime(_:on:)` would hand the kept socket to `profile`
+    /// without changing anything now: the same connection and handoff guards,
+    /// read only (desktop#1427 review).
+    func canHandOffKeptRuntime(in dashboardID: UUID, on profile: String) -> Bool {
+        guard dashboardID != dashboardIDOnScreen, isInCombinedGroup(dashboardID),
+              let kept = keptDashboardRuntimes[dashboardID], kept.client.isConnected else { return false }
+        guard (kept.client.profile ?? "default") != profile else { return true }
+        guard !farCallStartHolds(dashboard: dashboardID),
+              watchCallFarDashboardID != dashboardID else { return false }
+        return kept.client.canHandOffSocket
     }
 
     /// Where another combined dashboard's row opens: its chat, in its own
@@ -495,5 +527,40 @@ extension AppState {
         )
         kept.unreadProfiles = last.unreadProfiles.union(unread).filter { profile in listed.contains(profile) }
         return kept
+    }
+
+    /// Shows a far row's pin flag on its list (and on its kept runtime's
+    /// sessions so an open far chat's title menu agrees), stamped so a list
+    /// read started before it can't put the old one back (desktop#1427).
+    @discardableResult
+    func keepFarRowPinned(_ row: SessionSummary, profile: String, in far: UUID, pinned: Bool) -> Bool? {
+        if let kept = keptDashboardRuntimes[far] {
+            var updated = false
+            for idx in kept.runtime.sessions.indices where kept.runtime.sessions[idx].id == row.id && Self.profilesMatch(kept.runtime.sessions[idx].profile ?? "default", profile) {
+                kept.runtime.sessions[idx].isPinned = pinned
+                updated = true
+            }
+            if updated, farChatDashboardID == far {
+                objectWillChange.send()
+            }
+        }
+        guard let chats = combinedDashboardChats[far],
+              let index = chats.sessions.firstIndex(where: {
+                  $0.id == row.id && Self.profilesMatch($0.profile ?? "default", profile)
+              }) else { return nil }
+        var sessions = chats.sessions
+        let before = sessions[index].isPinned == true
+        sessions[index].isPinned = pinned
+        combinedDashboardChats[far] = CombinedDashboardChats(
+            bridge: chats.bridge,
+            profiles: chats.profiles,
+            sessions: sessions,
+            at: chats.at,
+            seededAt: Date(),
+            cronIDs: chats.cronIDs,
+            cronAt: chats.cronAt,
+            unreadProfiles: chats.unreadProfiles
+        )
+        return before
     }
 }

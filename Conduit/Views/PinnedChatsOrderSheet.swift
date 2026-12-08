@@ -10,38 +10,73 @@
 
 import SwiftUI
 
-/// Which profile's pinned chats the sheet orders.
+/// Which pinned chats the sheet orders: one profile's, a far combined
+/// dashboard's profile's, or All's combined Pinned section across hosts.
 struct PinnedChatsOrderTarget: Identifiable, Equatable {
-    let profile: String
-    var id: String { profile }
+    enum Scope: Equatable {
+        case profile(String)
+        case combined
+        case farProfile(dashboardID: UUID, profile: String)
+    }
+
+    let scope: Scope
+
+    init(profile: String) {
+        self.scope = .profile(profile)
+    }
+
+    init(scope: Scope) {
+        self.scope = scope
+    }
+
+    var id: String {
+        switch scope {
+        case .profile(let profile): return "profile:\(profile)"
+        case .combined: return "combined"
+        case .farProfile(let dashboardID, let profile): return "far:\(dashboardID.uuidString):\(profile)"
+        }
+    }
 }
 
 struct PinnedChatsOrderSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var editMode: EditMode = .active
-    let profile: String
+    let target: PinnedChatsOrderTarget
+
+    init(target: PinnedChatsOrderTarget) {
+        self.target = target
+    }
+
+    init(profile: String) {
+        self.target = PinnedChatsOrderTarget(profile: profile)
+    }
 
     var body: some View {
-        let chats = appState.pinnedChatsForOrdering(profile: profile)
+        let chats = appState.pinnedChatsForOrdering(target: target)
         NavigationStack {
             ConduitList {
                 Section {
-                    ForEach(Array(chats.enumerated()), id: \.element.id) { index, session in
-                        Label(session.title, systemImage: appState.sessionCategory(for: session).iconName)
-                            .lineLimit(2)
-                            .accessibilityActions {
-                                if index > 0 {
-                                    Button(AppLocalization.string("Move up")) {
-                                        appState.movePinnedChats(chats, fromOffsets: [index], toOffset: index - 1)
-                                    }
-                                }
-                                if index < chats.count - 1 {
-                                    Button(AppLocalization.string("Move down")) {
-                                        appState.movePinnedChats(chats, fromOffsets: [index], toOffset: index + 2)
-                                    }
+                    ForEach(Array(chats.enumerated()), id: \.element.combinedOrderRowID) { index, session in
+                        HStack(spacing: 8) {
+                            if let far = appState.combinedChatDashboard(session) {
+                                CombinedDashboardBadge(dashboardID: far, size: 18)
+                            }
+                            Label(session.title, systemImage: appState.sessionCategory(for: session).iconName)
+                                .lineLimit(2)
+                        }
+                        .accessibilityActions {
+                            if index > 0 {
+                                Button(AppLocalization.string("Move up")) {
+                                    appState.movePinnedChats(chats, fromOffsets: [index], toOffset: index - 1)
                                 }
                             }
+                            if index < chats.count - 1 {
+                                Button(AppLocalization.string("Move down")) {
+                                    appState.movePinnedChats(chats, fromOffsets: [index], toOffset: index + 2)
+                                }
+                            }
+                        }
                     }
                     .onMove { source, destination in
                         appState.movePinnedChats(chats, fromOffsets: source, toOffset: destination)
@@ -61,6 +96,12 @@ struct PinnedChatsOrderSheet: View {
         }
         .foldAwareDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+}
+
+private extension SessionSummary {
+    var combinedOrderRowID: String {
+        "\(combinedDashboardID?.uuidString ?? "-")|\((profile ?? "").lowercased())|\(id)"
     }
 }
 

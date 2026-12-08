@@ -689,6 +689,31 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(counts.mints, 0, "no ticket is minted")
     }
 
+    /// Desktop#1427 review: a far row's VoiceOver hint asks whether the chat
+    /// opens in place without handing its kept socket to another profile while
+    /// the row draws; the mutating handoff still runs only on a tap.
+    func testFarRowOpenInPlaceCheckDoesNotHandOffTheKeptSocket() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, outgoing, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id])
+        kept.runtime.sessions = [session("mira-chat", profile: "mira")]
+        await waitUntil { outgoing.canHandOffSocket }
+        XCTAssertTrue(outgoing.canHandOffSocket, "its socket could be handed on")
+
+        var row = session("mira-chat", profile: "mira")
+        row.combinedDashboardID = mac.id
+        XCTAssertTrue(appState.opensCombinedChatInPlace(row, in: mac.id))
+
+        XCTAssertTrue(appState.keptDashboardRuntimes[mac.id]?.client === outgoing, "the same client stays")
+        XCTAssertEqual(outgoing.profile ?? "default", "default", "its socket isn't handed to the row's profile")
+        XCTAssertEqual(
+            appState.keptDashboardRuntimes[mac.id]?.runtime.sessions.map(\.id),
+            ["mira-chat"],
+            "its kept list isn't cleared"
+        )
+    }
+
     /// Issue 4137 (from #4132's review): a real switch to a quietly
     /// signed-in dashboard loads its saved ledger and then takes up its kept
     /// read state, so a pending read write outranks the stale flag its list

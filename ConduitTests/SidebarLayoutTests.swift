@@ -798,6 +798,8 @@ final class SidebarLayoutTests: XCTestCase {
             { $0.profiles = ["default", "work"] },
             { $0.order = PinnedChatOrder(idsByProfile: ["default": ["a"]]) },
             { $0.groupsByProfile = true },
+            { $0.combinedOrder = ["dash\u{1F}default\u{1F}a"] },
+            { $0.farOrders = [UUID(): PinnedChatOrder(idsByProfile: ["default": ["a"]])] },
         ]
         for (index, change) in changes.enumerated() {
             var key = base
@@ -959,6 +961,22 @@ final class SidebarLayoutTests: XCTestCase {
         )
 
         XCTAssertEqual(result.map(\.id), ["a", "b", "c"])
+    }
+
+    /// Desktop#1427: another combined dashboard's pinned row is a Chats-list
+    /// row, so the Projects view's Pinned section (and the classic drawer that
+    /// shares this helper) never lists it as a project on screen.
+    func testProjectsPinnedSectionSkipsOtherDashboardsChats() {
+        var far = pinnedTestSession("far")
+        far.combinedDashboardID = UUID()
+        let result = SidebarPinnedSessions.forProjectsView(
+            [pinnedTestSession("a"), far],
+            query: "",
+            isPinned: { _ in true },
+            matches: titleMatches
+        )
+
+        XCTAssertEqual(result.map(\.id), ["a"])
     }
 
     func testSearchNarrowsPinnedChatsAndBlankSearchKeepsAll() {
