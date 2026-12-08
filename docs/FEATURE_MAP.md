@@ -4491,7 +4491,7 @@ Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
 - Choosing `inbox` as a delivery target in Conduit's scheduled-job editor (deferred per issue #4143; upstream `GET /api/cron/delivery-targets` does not list `inbox` yet).
 - Aggregating Inbox items across combined dashboards (currently scoped to the active dashboard and profile).
 
-**Checked:** 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity merged in desktop#1443).
+**Checked:** 2026-12-08, #4187 (a failed Inbox read logs its session id hashed, not public, so the pinned LogRedactionTests stay green); 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity merged in desktop#1443).
 
 ## A scheduled job's model
 
