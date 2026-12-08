@@ -9473,6 +9473,39 @@ keeps to itself there)
 
 **Checked:** 2026-11-25, #3267 (the keyboard ruling names an iPhone with a hardware keyboard beside the iPad, issue 3191; the plan line's own check was already for a connected keyboard on any device, no code change); 2026-11-05, #1793 (the plan sheet built from Settings' cards, see Sheets in Settings' look); 2026-11-04, #1762 (a workstream's checklist as the plan in its chat, the Work panel drawn with the plan's row); 2026-10-31, #1556 (an iPhone with a keyboard no longer keeps focus after a send; the check is unchanged); 2026-10-30, #1527 (the ruling's premise: a send keeps focus on a Mac and with a hardware keyboard; the check is unchanged); 2026-10-29, #1511.
 
+## Accent color
+
+Settings > Appearance > Accent color: the colour of the user's own messages
+and Conduit's highlights, one of six presets or a colour of the user's own.
+A custom pick is a starting point: each mode draws a shade of it that keeps
+its hue and saturation and moves its lightness until it reads (WCAG AA), so
+a pastel is darkened in light mode and a deep colour lightened in dark.
+
+**Siblings:** the preset swatches (each in the shade the mode on screen
+draws) · the custom swatch (the same: the shade drawn, not the pick) · the
+preview under a custom pick (Highlights and Your messages) and its caption ·
+the sent bubble and marks on the accent (see White text on the accent) · the
+Watch, which draws the iPhone's pick with the same shades (the dark one; no
+picker of its own) · group rooms' member colours (`readableColor`, the same
+shades) · Conduit for desktop's Settings > Appearance swatches · README and
+docs (none describe the shades)
+
+**Desktop app:** has it: the presets and a color of your own with the phone's shades, each swatch in the shade the window's mode draws, the custom one included (`desktop/src/renderer/src/state/appearance.ts` customShades, swatchColor, customSwatchColor, `desktop/src/renderer/src/components/AppearancePage.tsx`; desktop#29, desktop#1468).
+
+**Code**
+- Shades: `Shared/WatchVoice/CustomAccentColor.swift` (darkShade, lightShade, adjusted), `Conduit/Theme.swift` (ConduitAccentChoice, ConduitAccent, CustomAccentColor.swatchColor), `ConduitWatch/WatchTheme.swift`
+- Picker: `Conduit/Views/AuxiliaryViews.swift` (AccentColorPicker, its presetSwatch and customSwatch, AccentPreview)
+- Tests: `ConduitTests/AccentContrastTests.swift` (testACustomSwatchShowsTheShadeTheModeDraws, testAnAdjustedShadeKeepsThePicksHue)
+
+**Rulings**
+- A custom pick is darkened or lightened on purpose, one shade a mode: the light-mode accent is also the sent bubble's fill, so it reads on the light backdrop and under white text (Theme.swift, AccentContrastTests). Shades by role (a lighter one for text and icons than for fills) would be a change to this ruling, the maintainer's call (issue 4195 asks for it).
+- Every swatch shows the shade the mode on screen draws, the custom one too, so the picker and the app agree: a pastel blue whose swatch stayed pastel in light mode read as light mode ignoring the colour (2026-12-08, #4208, issue 4195). The custom swatch is drawn by Conduit, a colour wheel's ring around the shade, with the system's picker over it to take the tap; the picker still opens on the pick itself, so adjusting it starts from what the user chose.
+
+**Open gaps**
+- None known.
+
+**Checked:** 2026-12-08, #4208 (issue 4195: the custom swatch shows the shade drawn in the mode on screen; desktop#1468 does the same).
+
 ## White text on the accent
 
 A chip, badge or step number that puts white text or a white glyph on a
