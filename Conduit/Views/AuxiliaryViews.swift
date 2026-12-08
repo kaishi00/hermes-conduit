@@ -3991,6 +3991,7 @@ private struct AppearanceSettingsDetail: View {
     @AppStorage(V2SessionsBarPreferences.showsPulseKey) private var sessionsBarPulse = V2SessionsBarPreferences.showsPulseDefault
     @AppStorage(V2SessionsBarPreferences.showsArtifactsKey) private var sessionsBarArtifacts = V2SessionsBarPreferences.showsArtifactsDefault
     @AppStorage(V2SessionsBarPreferences.showsInboxKey) private var sessionsBarInbox = V2SessionsBarPreferences.showsInboxDefault
+    @AppStorage(V2SessionsBarPreferences.showsPagesKey) private var sessionsBarPages = V2SessionsBarPreferences.showsPagesDefault
     @AppStorage(ChatVoiceButtonAction.key) private var chatVoiceButton = ChatVoiceButtonAction.defaultValue.rawValue
     @AppStorage(ProjectChatsInChats.key) private var projectChats = ProjectChatsInChats.defaultValue
     @AppStorage(ConduitAccent.storageKey) private var accentChoice = ConduitAccent.defaultValue
@@ -4187,6 +4188,8 @@ private struct AppearanceSettingsDetail: View {
                     Toggle("Artifacts", isOn: $sessionsBarArtifacts)
                         .tint(.conduitAccent)
                     Toggle("Inbox", isOn: $sessionsBarInbox)
+                        .tint(.conduitAccent)
+                    Toggle(AppLocalization.string("Live Pages"), isOn: $sessionsBarPages)
                         .tint(.conduitAccent)
                 }
 

@@ -138,6 +138,8 @@ final class PagesTests: XCTestCase {
 
     // MARK: - The list
 
+    private let own = PageSource(profile: "default")
+
     func testTheListIsSearchedByTitleAndDescription() async {
         let stub = PagesStub()
         stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
@@ -145,11 +147,45 @@ final class PagesTests: XCTestCase {
             page("budget-bbb", title: "Budget", updated: 100, description: "Monthly spending"),
         ]])
         let model = PagesListModel()
-        await model.reload(stub.client())
+        await model.reload([own]) { stub.client(profile: $0.profile) }
         XCTAssertEqual(model.phase, .loaded)
-        XCTAssertEqual(model.shown(query: "habit").map(\.id), ["habits-aaa"])
-        XCTAssertEqual(model.shown(query: "spending").map(\.id), ["budget-bbb"])
+        XCTAssertEqual(model.shown(query: "habit").map(\.page.id), ["habits-aaa"])
+        XCTAssertEqual(model.shown(query: "spending").map(\.page.id), ["budget-bbb"])
         XCTAssertEqual(model.shown(query: "  ").count, 2)
+    }
+
+    func testEveryStoreIsListedNewestFirstUnderItsOwnName() async {
+        let stub = PagesStub()
+        let bot = PageSource(profile: "furina", label: "Furina")
+        let far = PageSource(profile: "default", label: "Office", dashboardID: UUID())
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("habits-aaa", title: "Habits", updated: 200),
+        ]])
+        // The same id in another profile is another page.
+        stub.answers["GET \(base)?profile=furina"] = .success(["ok": true, "pages": [
+            page("habits-aaa", title: "Habits", updated: 300),
+            page("trips-ccc", title: "Trips", updated: 100),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own, bot]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.rows.map(\.source.label), ["Furina", nil, "Furina"])
+        XCTAssertEqual(model.rows.map(\.page.id), ["habits-aaa", "habits-aaa", "trips-ccc"])
+        XCTAssertEqual(Set(model.rows.map(\.id)).count, 3)
+        XCTAssertEqual(model.shown(query: "furina").count, 2)
+        XCTAssertEqual(V2PagesListDetail.label(model.rows[0]), "Furina")
+        // A store that can't be read keeps what it showed; the others still list.
+        stub.answers["GET \(base)?profile=furina"] = .failure(DashboardTicketBridgeError.http(status: 500, detail: "Broken"))
+        await model.reload([own, bot]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.phase, .loaded)
+        XCTAssertEqual(model.rows.count, 3)
+        // A store no longer read takes its rows with it.
+        await model.reload([own, far]) { source in
+            source.dashboardID == nil ? stub.client(profile: source.profile) : PagesClient(profile: source.profile) { _, _, _ in
+                ["ok": true, "pages": [page("office-ddd", title: "Office", updated: 50)]]
+            }
+        }
+        XCTAssertEqual(model.rows.map(\.page.id), ["habits-aaa", "office-ddd"])
+        XCTAssertEqual(model.rows.map(\.source.label), [nil, "Office"])
     }
 
     func testADeleteTheHostRefusesPutsThePageBack() async {
@@ -162,21 +198,31 @@ final class PagesTests: XCTestCase {
             DashboardTicketBridgeError.http(status: 500, detail: "Broken"))
         stub.answers["DELETE \(base)/second-bbb?profile=default"] = .success(["ok": true, "deleted": "second-bbb"])
         let model = PagesListModel()
-        await model.reload(stub.client())
-        let refused = await model.delete(model.pages[0], with: stub.client())
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        let refused = await model.delete(model.rows[0], with: stub.client())
         XCTAssertFalse(refused)
-        XCTAssertEqual(model.pages.map(\.id), ["first-aaa", "second-bbb"])
-        let deleted = await model.delete(model.pages[1], with: stub.client())
+        XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa", "second-bbb"])
+        let deleted = await model.delete(model.rows[1], with: stub.client())
         XCTAssertTrue(deleted)
-        XCTAssertEqual(model.pages.map(\.id), ["first-aaa"])
+        XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
     }
 
     func testAFailedReadSaysWhy() async {
         let stub = PagesStub()
         stub.answers["GET \(base)?profile=default"] = .failure(DashboardTicketBridgeError.http(status: 500, detail: "Broken"))
         let model = PagesListModel()
-        await model.reload(stub.client())
+        await model.reload([own]) { stub.client(profile: $0.profile) }
         guard case .failed = model.phase else { return XCTFail("expected a failure, got \(model.phase)") }
+    }
+
+    func testTheSessionsBarShowsLivePagesWhileAStoreKeepsThemAndTheUserLeavesItOn() {
+        let name = "PagesTests.bar.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertTrue(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: false, pagesAvailable: true).showsPages)
+        XCTAssertFalse(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: false).showsPages)
+        defaults.set(false, forKey: V2SessionsBarPreferences.showsPagesKey)
+        XCTAssertFalse(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: false, pagesAvailable: true).showsPages)
     }
 
     // MARK: - Storage

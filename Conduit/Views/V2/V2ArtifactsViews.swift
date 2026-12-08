@@ -242,8 +242,8 @@ private struct ArtifactsList: View {
     /// feed, each read store's saved set (`savedRows[i]` for source i)
     /// and what it was read for.
     @State private var savedOnly = false
-    /// Live Pages (PagesClient) in place of the feed: the profile in use's
-    /// pages, under their own chip on the Artifacts page.
+    /// Live Pages (PagesClient) in place of the feed: every store's pages
+    /// (AppState.pageSources), under their own chip on the Artifacts page.
     @State private var pagesOnly = false
     @StateObject private var pages = PagesListModel()
     @State private var savedRows: [[ArtifactItem]?] = []
@@ -375,7 +375,7 @@ private struct ArtifactsList: View {
     private var offersSaved: Bool { hostIsOnScreen && appState.supportsArtifactPins }
     /// Live Pages are the profile's, so only the Artifacts page (every
     /// chat) offers their chip, where the plugin keeps them.
-    private var offersPages: Bool { scope == .profile && appState.supportsPages }
+    private var offersPages: Bool { scope == .profile && appState.offersPages }
     private var nextBefore: ArtifactFeed.Cursor? { feed?.nextCursor }
 
     var body: some View {
@@ -478,7 +478,7 @@ private struct ArtifactsList: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable {
             if pagesOnly, offersPages {
-                await pages.reload(appState.pagesClient)
+                await pages.reload(appState.pageSources, client: appState.pagesClient(for:))
             } else if savedOnly, hostIsOnScreen {
                 await reloadSaved()
             } else {
@@ -611,7 +611,7 @@ private struct ArtifactsList: View {
         // show meanwhile, and with none kept, the loader, or offline, why
         // nothing can load yet.
         if pagesOnly, offersPages {
-            PagesListContent(model: pages, query: query)
+            PagesListContent(appState: appState, model: pages, query: query)
         } else if savedOnly, hostIsOnScreen {
             savedContent
         } else if !hostPlugin.mayServe(ArtifactsClient.capability) {

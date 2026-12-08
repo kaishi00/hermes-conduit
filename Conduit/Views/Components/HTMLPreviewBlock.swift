@@ -165,7 +165,7 @@ struct HTMLPreviewBlock<Fallback: View>: View {
         .sheet(item: $sheetPage) { page in
             if let hosted {
                 // Full screen with its versions, Share and Reload.
-                PageViewerSheet(page: hosted, title: name, html: page.html)
+                PageViewerSheet(page: hosted, title: name, html: page.html, listsAll: gatewayMediaFiles?.currentAppState)
             } else {
                 HTMLPreviewSheet(name: name, html: page.html)
             }

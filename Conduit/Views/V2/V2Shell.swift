@@ -91,6 +91,8 @@ enum V2Route: Hashable {
     case pulse
     /// The Hermes scheduled-job Inbox (`gateway/session_inbox.py`).
     case inbox
+    /// Live Pages (Chats bar and Bots Home): the pages Hermes keeps.
+    case pages
 
     static func == (lhs: V2Route, rhs: V2Route) -> Bool {
         switch (lhs, rhs) {
@@ -98,6 +100,7 @@ enum V2Route: Hashable {
         case (.artifacts, .artifacts): return true
         case (.pulse, .pulse): return true
         case (.inbox, .inbox): return true
+        case (.pages, .pages): return true
         case let (.project(left), .project(right)): return left.id == right.id
         default: return false
         }
@@ -116,6 +119,8 @@ enum V2Route: Hashable {
             hasher.combine(3)
         case .inbox:
             hasher.combine(4)
+        case .pages:
+            hasher.combine(5)
         }
     }
 }
@@ -1824,6 +1829,8 @@ struct V2Shell: View {
             listRoot(tabBarClearance(V2ArtifactsPageGate(appState: appState, root: false).equatable()), alone: alone)
         case .inbox:
             listRoot(tabBarClearance(V2InboxPageGate(appState: appState, root: false).equatable()), alone: alone)
+        case .pages:
+            listRoot(tabBarClearance(V2PagesPageGate(appState: appState, root: false).equatable()), alone: alone)
         case .pulse:
             // Full screen on a phone, as a chat is: its reply box sits where
             // the tabs were. Split, the list column keeps the bar (`splitColumns`).
@@ -2368,7 +2375,7 @@ enum V2SplitLayout {
     static func showsChatRows(split: Bool, path: [V2Route]) -> Bool {
         switch (split ? listRoutes(path) : path).last {
         case nil, .project?: return true
-        case .conversation?, .artifacts?, .pulse?, .inbox?: return false
+        case .conversation?, .artifacts?, .pulse?, .inbox?, .pages?: return false
         }
     }
 
@@ -2812,7 +2819,8 @@ struct V2ReopenedConversation: Codable, Equatable {
             case .pulse: return "pulse"
             case .artifacts: return "artifacts"
             case .inbox: return "inbox"
-            case .conversation: return nil
+            // No chat opens from Live Pages, so none is ever kept over it.
+            case .conversation, .pages: return nil
             }
         }
         return V2ReopenedConversation(tab: tab.rawValue, under: under, roomID: roomID)

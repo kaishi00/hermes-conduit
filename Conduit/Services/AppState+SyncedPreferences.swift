@@ -137,6 +137,7 @@ extension AppState {
             .defaults("app.sessions_bar_pulse", V2SessionsBarPreferences.showsPulseKey, .bool, in: defaults),
             .defaults("app.sessions_bar_artifacts", V2SessionsBarPreferences.showsArtifactsKey, .bool, in: defaults),
             .defaults("app.sessions_bar_inbox", V2SessionsBarPreferences.showsInboxKey, .bool, in: defaults),
+            .defaults("app.sessions_bar_pages", V2SessionsBarPreferences.showsPagesKey, .bool, in: defaults),
             .defaults("app.chat_voice_button", ChatVoiceButtonAction.key, .string, in: defaults),
             .defaults("app.project_chats", ProjectChatsInChats.key, .string, in: defaults),
             .defaults("app.take_over_chats", ChatTakeoverPreference.automaticKey, .bool, in: defaults),

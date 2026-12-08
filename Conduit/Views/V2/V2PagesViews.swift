@@ -3,22 +3,47 @@
 //  Conduit
 //
 //  Live Pages (PagesClient): the pages Hermes publishes and keeps updating
-//  on the host, like Claude's artifacts. Listed for the profile in use under
-//  Artifacts' Live Pages chip or as a tab of their own (Settings >
-//  Appearance > Tabs), searched by title and description, deleted with a
-//  long-press. A page opens full screen, interactive, with its versions,
+//  on the host, like Claude's artifacts. Listed on a page of their own (a
+//  tab from Settings > Appearance > Tabs, or pushed from the Sessions bar
+//  and Bots Home) and under Artifacts' Live Pages chip, for the profile in
+//  use, All's other profiles, each bot's and every combined dashboard's
+//  (AppState.pageSources), searched by title and description, deleted with
+//  a long-press. A page opens full screen, interactive, with its versions,
 //  Share and Reload, and keeps its data on the host (PageStorageBridge).
 //
 
 import SwiftUI
 
-/// Live Pages as a tab, mounted the way Artifacts is: its page follows the
-/// gate's held updates.
+/// Live Pages, mounted the way Artifacts is: its page follows the gate's
+/// held updates. `root`: the tab's root; otherwise a pushed route.
 struct V2PagesPageGate: View, Equatable {
     @IdentityEquatable var appState: AppState
+    var root = true
 
     var body: some View {
-        V2HeldPage(appState: appState, root: true) { V2PagesPage() }
+        V2HeldPage(appState: appState, root: root) { V2PagesPage() }
+    }
+}
+
+/// The way to Live Pages from the Sessions bar (an icon) and Bots Home (a
+/// named pill), beside Artifacts', for whoever hasn't made it a tab.
+struct V2PagesButton: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    var named = false
+
+    var body: some View {
+        NavigationLink(value: V2Route.pages) {
+            if named {
+                V2ShortcutPill(systemImage: V2Tab.pages.systemImage, title: AppLocalization.string("Live Pages"))
+            } else {
+                V2CapsuleIcon(systemImage: V2Tab.pages.systemImage)
+            }
+        }
+        .buttonStyle(PressableButtonStyle())
+        .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
+        .accessibilityLabel(AppLocalization.string("Live Pages"))
+        .macTooltip(AppLocalization.string("Live Pages"))
+        .accessibilityIdentifier(named ? "bots.pages" : "chats.pages")
     }
 }
 
@@ -35,13 +60,13 @@ struct V2PagesPage: View {
             V2Backdrop(drifts: false)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    PagesListContent(model: model, query: query)
+                    PagesListContent(appState: appState, model: model, query: query)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
-            .refreshable { await model.reload(appState.pagesClient) }
+            .refreshable { await model.reload(appState.pageSources, client: appState.pagesClient(for:)) }
         }
         .navigationTitle(Text(AppLocalization.string("Live Pages")))
         .navigationBarTitleDisplayMode(.large)
@@ -57,47 +82,47 @@ struct V2PagesPage: View {
 /// the profile or dashboard changes.
 struct PagesListContent: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
-    @EnvironmentObject private var updates: V2ShownUpdates
-    private var appState: AppState { updates.appState }
+    /// Passed in, not read from the page's held updates: the list also
+    /// shows in a sheet over a chat (a card's All Live Pages).
+    let appState: AppState
     @ObservedObject var model: PagesListModel
     let query: String
 
-    @State private var open: PageSummary?
-    @State private var deleting: PageSummary?
+    @State private var open: PageRow?
+    @State private var deleting: PageRow?
     @State private var deleteFailed = false
 
-    /// What the list is read for: a profile or dashboard switch, or the
-    /// plugin saying it keeps pages, reads it again.
+    /// What the list is read for: a profile or dashboard switch, All
+    /// turned on or off, a bot added, or a plugin saying it keeps pages,
+    /// reads it again.
     private struct Reading: Equatable {
         let dashboard: UUID?
-        let profile: String
-        let served: Bool
+        let sources: [PageSource]
     }
 
     private var reading: Reading {
-        Reading(dashboard: appState.activeDashboardID, profile: appState.activeProfile, served: appState.supportsPages)
+        Reading(dashboard: appState.activeDashboardID, sources: appState.pageSources)
     }
 
     var body: some View {
         content
             .task(id: reading) {
-                guard reading.served else { return }
-                if model.profile != reading.profile || model.phase == .idle { model.reset() }
-                await model.reload(appState.pagesClient)
+                guard !reading.sources.isEmpty else { return }
+                await model.reload(reading.sources, client: appState.pagesClient(for:))
             }
             .onChange(of: appState.activeDashboardID) { _, _ in model.reset() }
-            .sheet(item: $open) { page in
-                PageViewerSheet(summary: page, client: appState.pagesClient)
+            .sheet(item: $open) { row in
+                PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
             }
             .confirmationDialog(
                 Text(AppLocalization.string("Delete this page?", table: .chat)),
                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                 titleVisibility: .visible,
                 presenting: deleting
-            ) { page in
+            ) { row in
                 Button(AppLocalization.string("Delete"), role: .destructive) {
                     Task {
-                        if await !model.delete(page, with: appState.pagesClient) { deleteFailed = true }
+                        if await !model.delete(row, with: appState.pagesClient(for: row.source)) { deleteFailed = true }
                     }
                 }
             } message: { _ in
@@ -111,7 +136,8 @@ struct PagesListContent: View {
     @ViewBuilder
     private var content: some View {
         let shown = model.shown(query: query)
-        if !appState.notifierPlugin.mayServe(PagesClient.capability) {
+        // Another combined dashboard that keeps pages still lists its own.
+        if !appState.notifierPlugin.mayServe(PagesClient.capability), appState.pageSources.isEmpty {
             unavailable(
                 title: Text(PluginUpdateAsk.title(AppLocalization.string("Update the Conduit plugin"))),
                 detail: Text(AppLocalization.string("Live Pages need a newer Conduit plugin on your Hermes host.", table: .chat)),
@@ -123,7 +149,9 @@ struct PagesListContent: View {
             } description: {
                 Text(verbatim: message)
             } actions: {
-                Button("Try Again") { Task { await model.reload(appState.pagesClient) } }
+                Button("Try Again") {
+                    Task { await model.reload(appState.pageSources, client: appState.pagesClient(for:)) }
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 280)
         } else if shown.isEmpty, model.phase != .loaded {
@@ -139,8 +167,8 @@ struct PagesListContent: View {
             )
         } else {
             LazyVStack(spacing: 8) {
-                ForEach(shown) { page in
-                    row(page)
+                ForEach(shown) { row in
+                    self.row(row)
                 }
             }
             .padding(.top, 10)
@@ -156,9 +184,10 @@ struct PagesListContent: View {
         .frame(maxWidth: .infinity, minHeight: 280)
     }
 
-    private func row(_ page: PageSummary) -> some View {
-        Button {
-            open = page
+    private func row(_ row: PageRow) -> some View {
+        let page = row.page
+        return Button {
+            open = row
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "macwindow")
@@ -178,7 +207,7 @@ struct PagesListContent: View {
                             .foregroundStyle(Color.primary.opacity(0.8))
                             .lineLimit(2)
                     }
-                    Text(verbatim: Self.detail(page))
+                    Text(verbatim: Self.detail(row))
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -197,23 +226,26 @@ struct PagesListContent: View {
         .buttonStyle(PressableButtonStyle())
         .contextMenu {
             Button {
-                open = page
+                open = row
             } label: {
                 Label("Open", systemImage: "arrow.up.left.and.arrow.down.right")
             }
             Button(role: .destructive) {
-                deleting = page
+                deleting = row
             } label: {
                 Label(AppLocalization.string("Delete"), systemImage: "trash")
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: Text(AppLocalization.string("Delete"))) { deleting = page }
+        .accessibilityAction(named: Text(AppLocalization.string("Delete"))) { deleting = row }
     }
 
-    /// When it changed last, and how many versions it has.
-    static func detail(_ page: PageSummary) -> String {
+    /// Whose it is (another profile's, a bot's or another dashboard's),
+    /// when it changed last, and how many versions it has.
+    static func detail(_ row: PageRow) -> String {
+        let page = row.page
         var parts: [String] = []
+        if let label = V2PagesListDetail.label(row) { parts.append(label) }
         if let updated = page.updatedAt {
             parts.append(updated.formatted(.relative(presentation: .named).locale(AppLocalization.formattingLocale)))
         }
@@ -243,6 +275,9 @@ struct PageViewerSheet: View {
     @State private var reloads = 0
     @State private var storages = PageStorageCache()
     @State private var shareFailed = false
+    /// From a reply's card: the app whose Live Pages the viewer's All Live
+    /// Pages lists, pushed in this sheet. Nil from the list itself.
+    private var listsAll: AppState?
 
     init(summary: PageSummary, client: PagesClient) {
         id = summary.id
@@ -251,9 +286,10 @@ struct PageViewerSheet: View {
     }
 
     /// From a reply's card: the page it drew, at the version it named.
-    init(page: HostedPage, title: String, html: String) {
+    init(page: HostedPage, title: String, html: String, listsAll: AppState? = nil) {
         id = page.id
         client = page.client
+        self.listsAll = listsAll
         _title = State(initialValue: title)
         _version = State(initialValue: page.version)
         _html = State(initialValue: html)
@@ -298,6 +334,13 @@ struct PageViewerSheet: View {
                     Button("Done") { dismiss() }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let listsAll, listsAll.offersPages {
+                        NavigationLink {
+                            PagesBrowser(appState: listsAll)
+                        } label: {
+                            Label(AppLocalization.string("All Live Pages", table: .chat), systemImage: "square.stack")
+                        }
+                    }
                     versionMenu
                     Button {
                         share()
@@ -391,5 +434,38 @@ struct PageViewerSheet: View {
             shareFailed = true
             return
         }
+    }
+}
+
+/// Every Live Page, pushed inside a card's full-screen viewer (All Live
+/// Pages): the same list the tab shows, in the sheet's own stack.
+struct PagesBrowser: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    let appState: AppState
+    @StateObject private var model = PagesListModel()
+    @State private var query = ""
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                PagesListContent(appState: appState, model: model, query: query)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await model.reload(appState.pageSources, client: appState.pagesClient(for:)) }
+        .navigationTitle(Text(AppLocalization.string("Live Pages")))
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: Text(AppLocalization.string("Search Live Pages", table: .chat)))
+    }
+}
+
+/// What a row says about the store that keeps its page.
+enum V2PagesListDetail {
+    /// Another profile's, a bot's or another dashboard's name; nil for the profile in use's.
+    static func label(_ row: PageRow) -> String? {
+        guard let label = row.source.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
+        return label
     }
 }

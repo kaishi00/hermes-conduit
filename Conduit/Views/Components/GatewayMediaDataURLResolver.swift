@@ -99,7 +99,7 @@ final class GatewayMediaDataURLResolver {
         readsKeptDashboard = true
     }
 
-    private var currentAppState: AppState? {
+    var currentAppState: AppState? {
         guard let appState, bridge(in: appState) != nil || !readsKeptDashboard,
               readsKeptDashboard || appState.activeDashboardID == dashboardID || farRuntime(appState) != nil
         else { return nil }

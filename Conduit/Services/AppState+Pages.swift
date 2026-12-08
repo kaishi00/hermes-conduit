@@ -3,8 +3,9 @@
 //  Conduit
 //
 //  Live Pages (PagesClient): the pages Hermes publishes and keeps on the
-//  host, listed for the profile in use under Artifacts' Live Pages chip or
-//  as a tab of their own.
+//  host, listed on their own page (a tab, or from the Sessions bar and Bots
+//  Home) and under Artifacts' Live Pages chip, for the profile in use,
+//  All's other profiles, each bot's and every combined dashboard's.
 //
 
 import Foundation
@@ -15,14 +16,62 @@ extension AppState {
         notifierPlugin.reports(PagesClient.capability)
     }
 
+    /// The stores the list reads, as Artifacts' page does (Eric,
+    /// 2026-12-08): the profile in use, All's other profiles when All is
+    /// on, each bot's profile (a bot publishes into its own), then every
+    /// other combined dashboard whose plugin keeps pages, profile by
+    /// profile through its kept connection.
+    var pageSources: [PageSource] {
+        var sources: [PageSource] = []
+        if supportsPages {
+            var listed = [activeProfile]
+            if isAllProfilesChatsOn {
+                listed += allProfilesIncluded.filter { !Self.profilesMatch($0, activeProfile) }
+            }
+            sources += listed.map { profile in
+                PageSource(profile: profile,
+                           label: Self.profilesMatch(profile, activeProfile) ? nil : profileDisplayName(profile))
+            }
+            for bot in botRoster where !listed.contains(where: { Self.profilesMatch($0, bot.name) }) {
+                sources.append(PageSource(profile: bot.name, label: bot.displayLabel))
+            }
+        }
+        for dashboard in otherCombinedArtifactDashboards
+        where runtime(for: dashboard.id)?.notifierPlugin.reports(PagesClient.capability) == true {
+            for profile in dashboard.profiles {
+                let label = profile == "default" ? dashboard.name : "\(dashboard.name) · \(profile)"
+                sources.append(PageSource(profile: profile, label: label, dashboardID: dashboard.id))
+            }
+        }
+        return sources
+    }
+
+    /// Whether any store the list reads keeps pages: the dashboard on
+    /// screen's, or another combined one's.
+    var offersPages: Bool {
+        supportsPages || !pageSources.isEmpty
+    }
+
     /// The profile in use's pages, through the dashboard on screen.
     var pagesClient: PagesClient {
+        pagesClient(for: PageSource(profile: activeProfile))
+    }
+
+    /// A store's pages: the dashboard on screen's, or another combined
+    /// dashboard's through its kept connection, while it has one.
+    func pagesClient(for source: PageSource) -> PagesClient {
         let visit = dashboardSwitchGeneration
-        return PagesClient(profile: activeProfile) { [weak self] path, method, body in
+        return PagesClient(profile: source.profile) { [weak self] path, method, body in
             // A request a switch outdated would read or write another
             // dashboard's page of the same id.
-            guard let self, visit == self.dashboardSwitchGeneration,
-                  let bridge = self.dashboardTicketBridge else { throw DashboardTicketBridgeError.notReady }
+            guard let self, visit == self.dashboardSwitchGeneration else { throw DashboardTicketBridgeError.notReady }
+            let bridge: DashboardTicketBridge?
+            if let id = source.dashboardID {
+                bridge = id != self.activeDashboardID ? self.keptDashboardRuntimes[id]?.bridge : nil
+            } else {
+                bridge = self.dashboardTicketBridge
+            }
+            guard let bridge else { throw DashboardTicketBridgeError.notReady }
             return try await bridge.requestJSON(path: path, method: method, body: body,
                                                 timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
         }

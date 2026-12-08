@@ -1,7 +1,7 @@
 import Foundation
 
 /// A Live Page: a named, self-contained HTML document Hermes publishes with
-/// `page_publish` and keeps updating, as Claude's artifacts are. Each
+/// `conduit_page_publish` and keeps updating, as Claude's artifacts are. Each
 /// publish adds a version and the older ones stay readable; the page keeps
 /// a little data of its own on the host (`window.hermes.storage`), so a
 /// tracker or a checklist remembers what the user did. The host's notifier
@@ -183,15 +183,6 @@ struct PagesClient {
         pages.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
     }
 
-    /// The list's search: the title and the description.
-    static func matching(_ pages: [PageSummary], query: String) -> [PageSummary] {
-        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty else { return pages }
-        return pages.filter {
-            $0.title.localizedCaseInsensitiveContains(words) || $0.description.localizedCaseInsensitiveContains(words)
-        }
-    }
-
     /// A time as the host writes it: seconds since 1970, or ISO 8601.
     static func date(_ raw: Any?) -> Date? {
         if let number = raw as? NSNumber { return Date(timeIntervalSince1970: number.doubleValue) }
@@ -203,7 +194,27 @@ struct PagesClient {
     }
 }
 
-/// The Live Pages list: read from the host, searched here, a delete shown
+/// One store the Live Pages list reads: a profile's pages on the
+/// dashboard on screen, or on another combined dashboard through its kept
+/// connection, as Artifacts' sources are.
+struct PageSource: Equatable, Hashable {
+    let profile: String
+    /// The profile's, the bot's or the dashboard's name; nil for the profile in use.
+    var label: String?
+    /// Another combined dashboard's store; nil for the one on screen's.
+    var dashboardID: UUID?
+}
+
+/// A page in the list, with the store that keeps it: two profiles may
+/// each keep a page of the same id.
+struct PageRow: Identifiable, Equatable, Hashable {
+    let source: PageSource
+    let page: PageSummary
+
+    var id: String { "\(source.dashboardID?.uuidString ?? "")|\(source.profile)|\(page.id)" }
+}
+
+/// The Live Pages list: read from each store, searched here, a delete shown
 /// at once and put back if the host refuses it.
 @MainActor
 final class PagesListModel: ObservableObject {
@@ -214,52 +225,86 @@ final class PagesListModel: ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var pages: [PageSummary] = []
+    @Published private(set) var rows: [PageRow] = []
     @Published private(set) var phase: Phase = .idle
-    /// The profile the rows were read for, so another profile's list never
-    /// shows under this one.
-    private(set) var profile: String?
+    /// The stores the rows were read for, so another profile's or
+    /// dashboard's list never shows under these.
+    private(set) var sources: [PageSource] = []
     private var generation = 0
 
-    func shown(query: String) -> [PageSummary] {
-        PagesClient.matching(pages, query: query)
+    func shown(query: String) -> [PageRow] {
+        Self.matching(rows, query: query)
     }
 
-    /// Reads the list again; a refresh keeps the rows it shows until the host answers.
-    func reload(_ client: PagesClient) async {
+    /// The list's search: the title, the description and the store's name.
+    static func matching(_ rows: [PageRow], query: String) -> [PageRow] {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return rows }
+        return rows.filter {
+            $0.page.title.localizedCaseInsensitiveContains(words)
+                || $0.page.description.localizedCaseInsensitiveContains(words)
+                || ($0.source.label?.localizedCaseInsensitiveContains(words) ?? false)
+        }
+    }
+
+    /// The rows, the page changed last first, whichever store keeps it.
+    static func newestFirst(_ rows: [PageRow]) -> [PageRow] {
+        rows.sorted {
+            let left = $0.page.updatedAt ?? .distantPast, right = $1.page.updatedAt ?? .distantPast
+            return left == right ? $0.id < $1.id : left > right
+        }
+    }
+
+    /// Reads every store again; a refresh keeps the rows it shows until the
+    /// stores answer. A store that can't be read keeps the rows it showed,
+    /// and the list fails only when none answered.
+    func reload(_ sources: [PageSource], client: (PageSource) -> PagesClient) async {
         generation += 1
         let reading = generation
-        if profile != client.profile {
-            pages = []
-            profile = client.profile
+        if self.sources != sources {
+            rows = rows.filter { sources.contains($0.source) }
+            self.sources = sources
         }
-        if pages.isEmpty { phase = .loading }
-        do {
-            let read = try await client.list()
-            guard reading == generation else { return }
-            pages = read
+        if rows.isEmpty { phase = .loading }
+        var read: [PageRow] = []
+        var failure: Error?
+        var answered = 0
+        for source in sources {
+            do {
+                let pages = try await client(source).list()
+                guard reading == generation else { return }
+                read += pages.map { PageRow(source: source, page: $0) }
+                answered += 1
+            } catch {
+                guard reading == generation, !(error is CancellationError) else { return }
+                failure = failure ?? error
+                read += rows.filter { $0.source == source }
+            }
+        }
+        guard reading == generation else { return }
+        rows = Self.newestFirst(read)
+        if let failure, answered == 0 {
+            phase = .failed(Self.describe(failure))
+        } else {
             phase = .loaded
-        } catch {
-            guard reading == generation, !(error is CancellationError) else { return }
-            phase = .failed(Self.describe(error))
         }
     }
 
     /// Takes the page off the list at once; it comes back if the host
     /// keeps it. Returns whether the host deleted it.
     @discardableResult
-    func delete(_ page: PageSummary, with client: PagesClient) async -> Bool {
-        guard let index = pages.firstIndex(of: page) else { return false }
-        pages.remove(at: index)
+    func delete(_ row: PageRow, with client: PagesClient) async -> Bool {
+        guard let index = rows.firstIndex(of: row) else { return false }
+        rows.remove(at: index)
         do {
-            try await client.delete(page.id)
+            try await client.delete(row.page.id)
             return true
         } catch PagesClient.Failure.gone {
             // Gone already, as asked.
             return true
         } catch {
-            guard client.profile == profile, !pages.contains(where: { $0.id == page.id }) else { return false }
-            pages.insert(page, at: min(index, pages.count))
+            guard sources.contains(row.source), !rows.contains(where: { $0.id == row.id }) else { return false }
+            rows.insert(row, at: min(index, rows.count))
             return false
         }
     }
@@ -267,8 +312,8 @@ final class PagesListModel: ObservableObject {
     /// Forgets the rows: another dashboard or a sign-out.
     func reset() {
         generation += 1
-        pages = []
-        profile = nil
+        rows = []
+        sources = []
         phase = .idle
     }
 
