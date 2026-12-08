@@ -493,6 +493,14 @@ extension AppState {
         // A dashboard added here is its own, even at an address another
         // saved dashboard was moving to: that dashboard stays where it is.
         dropPendingDashboardMoves(toNormalizedURL: normalized)
+        // A saved dashboard whose host changed scheme is that dashboard,
+        // moved (issue 4176): a second one beside it would leave the first
+        // unreachable and come back at every sign-in.
+        if let moved = dashboardChangingScheme(to: normalized) {
+            stageDashboardMove(moved.id, toNormalizedURL: normalized)
+            settlePendingDashboardMove(moved.id)
+            return moved.id
+        }
         var registry = savedDashboardRegistry
         let id = UUID()
         let label = SavedDashboardLabel.derive(from: normalized, existingLabels: registry.dashboards.map(\.label))
@@ -513,6 +521,28 @@ extension AppState {
             // selecting it (adoptDashboard/switch) reloads through didSet.
         }
         return id
+    }
+
+    /// The saved dashboard that registering this address moves there: the
+    /// one saved at it on the other scheme (http, where this is https, or
+    /// the reverse). The session in use never moves under itself, so while
+    /// that dashboard is connected the address is a dashboard of its own.
+    func dashboardChangingScheme(to normalized: String) -> SavedDashboard? {
+        guard savedDashboardRegistry.dashboard(atNormalizedURL: normalized) == nil,
+              let moved = savedDashboardRegistry.dashboard(onOtherSchemeOf: normalized),
+              !(moved.id == activeDashboardID && isConnected) else { return nil }
+        return moved
+    }
+
+    /// Whether the selected dashboard has moved off this address to its
+    /// other scheme: a connection still held for the old address is stale,
+    /// and reconnecting it would move the dashboard back under a sign-in
+    /// at the new one, or save a second dashboard at the old.
+    func selectedDashboardMovedOffScheme(of baseURL: String) -> Bool {
+        guard let normalized = try? ConnectionURLPolicy.normalizedBaseURL(baseURL),
+              savedDashboardRegistry.dashboard(atNormalizedURL: normalized) == nil,
+              let activeID = activeDashboardID else { return false }
+        return savedDashboardRegistry.dashboard(onOtherSchemeOf: normalized)?.id == activeID
     }
 
     func resolveDashboardID(forURL baseURL: String, registerIfMissing: Bool) -> UUID? {
@@ -599,13 +629,24 @@ extension AppState {
         }
         let oldURL = dashboard.normalizedURL
         let sameOrigin = LoginCloudflareHandoff.sameOrigin(oldURL, newURL)
+        // The same host on the other scheme is the same Hermes: what its
+        // chats kept stays, and a move to https takes its saved password.
+        let sameHermes = SavedDashboardAddress.differsOnlyByScheme(newURL, oldURL)
         KeychainHelper.clearSavedSession(dashboardID: id)
         if !sameOrigin {
             KeychainHelper.clearNativeOAuthTokens(dashboardID: id)
         }
         if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
            Self.normalizedDashboardURL(credentials.baseURL) != newURL {
-            clearSavedPassword(dashboardID: id)
+            if sameHermes, SavedDashboardAddress.isSecure(newURL), Self.normalizedDashboardURL(credentials.baseURL) == oldURL {
+                KeychainHelper.saveCredentials(
+                    DashboardCredentials(baseURL: newURL, username: credentials.username,
+                                         password: credentials.password, requiresFaceID: credentials.requiresFaceID),
+                    dashboardID: id
+                )
+            } else {
+                clearSavedPassword(dashboardID: id)
+            }
         }
         if sameOrigin,
            let access = KeychainHelper.loadCloudflareAccess(dashboardID: id, for: oldURL), access.isConfigured {
@@ -617,22 +658,28 @@ extension AppState {
         registry.dashboards[index].pendingURL = nil
         // The old host's Hermes named it: the new host says for itself, and
         // a name the person didn't give follows the new address meanwhile.
-        registry.dashboards[index].hermesName = nil
-        if !registry.dashboards[index].isNamed {
+        if !sameHermes { registry.dashboards[index].hermesName = nil }
+        // The same Hermes on the other scheme keeps the name it has.
+        if !sameHermes, !registry.dashboards[index].isNamed {
             let others = registry.dashboards.filter { $0.id != id }.map(\.label)
             registry.dashboards[index].label = SavedDashboardLabel.automatic(for: registry.dashboards[index], existingLabels: others)
         }
         savedDashboardRegistry = registry
         SavedDashboardRegistryStore.save(registry)
         relabelWidgetSnapshot(dashboardID: id)
-        // The old address's host reported them; the new one reports its own.
-        forgetRelayGatewayIDs(of: id)
-        // Who manages the plugin, and what it served, go with the host: a
-        // moved entry's new host says for itself. Signing out keeps them
-        // (same host).
-        NotifierPluginStatus.Remembered.remember(nil, for: id, in: defaults)
-        NotifierPluginStatus.Remembered.remember(.predatesCapabilities, for: id, in: defaults)
-        NotifierPluginStatus.Remembered.remember(signInEndsOnRestart: false, for: id, in: defaults)
+        if !sameHermes {
+            // The old address's host reported them; the new one reports its own.
+            forgetRelayGatewayIDs(of: id)
+            // Who manages the plugin, and what it served, go with the host: a
+            // moved entry's new host says for itself. Signing out keeps them
+            // (same host), and so does the same host on its other scheme.
+            NotifierPluginStatus.Remembered.remember(nil, for: id, in: defaults)
+            NotifierPluginStatus.Remembered.remember(.predatesCapabilities, for: id, in: defaults)
+            NotifierPluginStatus.Remembered.remember(signInEndsOnRestart: false, for: id, in: defaults)
+        }
+        // The same Hermes keeps its chats to resume, its drafts and its
+        // pinned replies: their ids are still its own.
+        if sameHermes { return registry.dashboards[index] }
         // So do the chats it kept to resume: set aside, or still the live
         // set when it's the selected dashboard (a switch to it failed), so
         // the old host's ids never reach the new one.

@@ -810,6 +810,18 @@ final class LoginFlowModel {
     /// single sign-on sheet saves one for it.
     func noteUnsavedSignIn(at baseURL: String) {
         guard let appState, appState.resolveDashboardID(forURL: baseURL, registerIfMissing: false) == nil else { return }
+        // A saved dashboard moving here (its host changed scheme) was saved
+        // before the attempt: closing the sheet never forgets it.
+        let normalized = (try? ConnectionURLPolicy.normalizedBaseURL(baseURL)) ?? baseURL
+        if let moved = appState.dashboardChangingScheme(to: normalized) {
+            // Unless an earlier attempt of this sheet saved it: it's still
+            // the attempt's, at its new address.
+            let savedHere = unfinishedAddresses.contains {
+                appState.resolveDashboardID(forURL: $0, registerIfMissing: false) == moved.id
+            }
+            if savedHere { unfinishedAddresses.insert(baseURL) }
+            return
+        }
         unfinishedAddresses.insert(baseURL)
     }
 

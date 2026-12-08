@@ -122,6 +122,41 @@ struct SavedDashboardRegistry: Codable, Equatable {
     func dashboardID(atNormalizedURL url: String) -> UUID? {
         dashboard(atNormalizedURL: url)?.id
     }
+
+    /// The saved dashboard this address is on the other scheme: its host
+    /// began answering on https (or went back to http), so the address is
+    /// that dashboard, moved, never a second one beside it (issue 4176).
+    func dashboard(onOtherSchemeOf url: String) -> SavedDashboard? {
+        dashboards.first { SavedDashboardAddress.differsOnlyByScheme(url, $0.normalizedURL) }
+    }
+}
+
+enum SavedDashboardAddress {
+    /// Whether two normalized addresses are one listener on http and on
+    /// https: the same host and path, on the same port or each on its
+    /// scheme's own. Another port on that host may be another Hermes.
+    static func differsOnlyByScheme(_ first: String, _ second: String) -> Bool {
+        guard let first = URL(string: first), let second = URL(string: second),
+              let firstScheme = first.scheme?.lowercased(), let secondScheme = second.scheme?.lowercased(),
+              Set([firstScheme, secondScheme]) == ["http", "https"],
+              let host = first.host?.lowercased(), !host.isEmpty, host == second.host?.lowercased() else { return false }
+        let firstPort = first.port ?? defaultPort(firstScheme), secondPort = second.port ?? defaultPort(secondScheme)
+        let eachOnItsOwn = firstPort == defaultPort(firstScheme) && secondPort == defaultPort(secondScheme)
+        return (firstPort == secondPort || eachOnItsOwn) && path(first) == path(second)
+    }
+
+    /// Whether the address is on https, however its scheme is spelled.
+    static func isSecure(_ url: String) -> Bool {
+        URL(string: url)?.scheme?.lowercased() == "https"
+    }
+
+    private static func defaultPort(_ scheme: String) -> Int { scheme == "https" ? 443 : 80 }
+
+    private static func path(_ url: URL) -> String {
+        var path = url.path
+        while path.hasSuffix("/") { path.removeLast() }
+        return path
+    }
 }
 
 // MARK: - Label derivation
