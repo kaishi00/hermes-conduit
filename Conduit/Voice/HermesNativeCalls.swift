@@ -1027,6 +1027,18 @@ final class HermesNativeCalls: NSObject {
             self.endOutgoing(id, reason: .unanswered)
         }
         outgoing[id]?.answering = Task {
+            // Voice, a Watch call or another phone call that started while
+            // CallKit took the ring: the answer would cut into it, so this
+            // one rings for a tap, as a call that answers by itself does.
+            if let appState = AppStateRuntimeRegistry.shared.existing,
+               let busy = Self.voiceBlocksAutoAnswer(voiceInUse: appState.isVoiceInUse, watchCall: appState.isWatchVoiceCallActive) {
+                HermesCallTrace.shared.note("Rings for a tap: \(busy)")
+                return
+            }
+            if Self.otherCallBlocksAutoAnswer(id, calls: self.callController.callObserver.calls.map { (uuid: $0.uuid, hasEnded: $0.hasEnded) }) {
+                HermesCallTrace.shared.note("Rings for a tap: another call is on")
+                return
+            }
             do {
                 try await self.callController.request(CXTransaction(action: CXAnswerCallAction(call: id)))
             } catch {
