@@ -10580,28 +10580,38 @@ code, and the phone receives its sign-ins sealed to its own key.
 ## Another saved dashboard's address
 
 When the address typed while editing or repairing one dashboard is already
-saved as another.
+saved as another, and when an address signed in at is a saved dashboard's
+own on the other scheme (its host began answering on https): that one is
+the same dashboard, moved, never a second one beside it.
 
 **Siblings:** Settings' Edit Connection · Repair's password reconnect
 (Reconnect Now) · Repair's sign-in (browser and native OAuth) · Settings'
 Sign In Again · the two alerts' text (no Settings caption, README or doc
-describes this case)
+describes this case) · the sign-in screen and Add Dashboard (password,
+browser and native OAuth), which register the address they sign in at · a
+connect's adoption · Sync across devices' dashboard list (`app.dashboards`)
+· the Watch, CarPlay and widgets (not needed: they read the saved dashboards
+and add none)
 
-**Desktop app:** has it: Connection Setup (the phone's Edit Connection) in Settings, for the dashboard in use, signs in again at the new address or with the new sign-in before it keeps the change, keeping the dashboard's place, its Combine Dashboards switch and what the computer keeps for it; an address saved as another dashboard is refused before anything is sent and nothing of that one is written, so the two never merge (`desktop/src/main/connection.ts`, `desktop/src/renderer/src/state/hostData.ts`, desktop#141). Repair Connection, which a dashboard Hermes signed out opens on and the reconnecting banner offers, changes that dashboard in its place the same way; an address saved as another dashboard stops it before anything is sent, in the phone's words, with Switch to that one (`desktop/src/renderer/src/components/SignIn.tsx`, desktop#178). Adding an address already saved signs in to that same dashboard again (`desktop/src/main/hosts.ts`).
+**Desktop app:** has it: Connection Setup (the phone's Edit Connection) in Settings, for the dashboard in use, signs in again at the new address or with the new sign-in before it keeps the change, keeping the dashboard's place, its Combine Dashboards switch and what the computer keeps for it; an address saved as another dashboard is refused before anything is sent and nothing of that one is written, so the two never merge (`desktop/src/main/connection.ts`, `desktop/src/renderer/src/state/hostData.ts`, desktop#141). Repair Connection, which a dashboard Hermes signed out opens on and the reconnecting banner offers, changes that dashboard in its place the same way; an address saved as another dashboard stops it before anything is sent, in the phone's words, with Switch to that one (`desktop/src/renderer/src/components/SignIn.tsx`, desktop#178). Adding an address already saved signs in to that same dashboard again (`desktop/src/main/hosts.ts`), and adding a saved dashboard's address on the other scheme signs in again in its place, with what the computer keeps for it (`desktop/src/shared/hostAddress.ts`, `desktop/src/main/connection.ts` signIn, `desktop/src/renderer/src/components/SignIn.tsx`, desktop#1469); one moved by Pair with iPhone keeps its entry, group and name, but not what the window keeps for it by address.
 
 **Code**
 - Edit Connection: `Conduit/Services/ConnectionSetupApplication.swift` (perform, addressBelongsToDashboard), `Conduit/Views/AuxiliaryViews.swift` (the Settings not applied alert)
 - Repair: `Conduit/Services/AppState+Connection.swift` (performConnectionRepair, repairAddressOwner, registerRepairDashboard, beginConnectionRepair, beginSavedConnectionRepair), `Conduit/Services/AppState.swift` (repairRegisteredDashboardIDs), `Conduit/Services/ConnectionRepair.swift` (ConnectionRepairActivationOutcome), `Conduit/Views/ConnectionSetupView.swift` (beginRepairSignIn, activate, the Already a Saved Dashboard alert)
-- Tests: `ConduitTests/ConnectionRepairTests.swift`
+- The other scheme: `Conduit/Services/SavedDashboardRegistry.swift` (SavedDashboardAddress.differsOnlyByScheme, dashboard(onOtherSchemeOf:)), `Conduit/Services/AppState+Dashboards.swift` (dashboardChangingScheme, registerDashboard, settlePendingDashboardMove's sameHermes), `Conduit/Services/AppState+Connection.swift` (persistActivatedRepair's anchor), `Conduit/Views/Login/LoginFlowModel.swift` (noteUnsavedSignIn), `Conduit/Services/AppState+SyncedPreferences.swift` (savedDashboardsSlot)
+- Tests: `ConduitTests/ConnectionRepairTests.swift`, `ConduitTests/AppStateMultiDashboardTests.swift` (A host that changed scheme), `ConduitTests/SavedDashboardRegistryTests.swift` (testAnAddressOnTheOtherSchemeIsTheSameListener)
 
 **Rulings**
 - The two never merge: nothing of the other dashboard's (password, Face ID choice, Cloudflare token, sign-in cookies) is written. Edit Connection says so; Repair stops before connecting and offers to switch to it (2026-10-24, #995, #1219, Eric).
 - Repair's sign-in is checked before its sheet registers the address, and a new address a repair registered (by sign-in or password reconnect) stays that repair's own for its next try, until that repair connects or another repair begins (2026-10-24, #1219).
+- An address no dashboard is saved at, which is a saved dashboard's on the other scheme (http and https, the same host and path, on the same port or each on its scheme's own), is that dashboard: Repair, the sign-in screen, Add Dashboard and a connect move it there in its place, and never save a second one. It keeps its name, place, combined switch, drafts, pinned replies and chats to resume; a move to https takes its saved password, a move back to http leaves it behind. Another port on the host may be another Hermes and is a dashboard of its own, and the dashboard in use never moves under itself. Another device's synced list never adds a saved dashboard's other scheme (2026-12-08, #4210, issue 4176; Eric asked for the fix, the rule taken while he was away).
 
 **Open gaps**
+- A duplicate saved by a build before #4210 ("Foo 2" on https beside "Foo" on http) isn't merged for the person: they remove it, then sign in to or repair the first on https, which moves it.
+- A browser or single sign-on attempt at the other scheme moves the dashboard before the sign-in finishes (its cookie store is the dashboard's), so an abandoned attempt leaves it at the address tried; signing in at the old address moves it back.
 - Settings' Sign In Again only offers the active dashboard's own address, so it never meets this case; it shares Repair's activation and would refuse the same way.
 
-**Checked:** 2026-11-12, #2278 (the code it lists moved out of AppState.swift, issue 828); 2026-10-24, at #1219.
+**Checked:** 2026-12-08, #4210 (issue 4176: a saved dashboard's address on the other scheme is that dashboard, moved; tested); 2026-11-12, #2278 (the code it lists moved out of AppState.swift, issue 828); 2026-10-24, at #1219.
 
 ## Dashboard names
 
