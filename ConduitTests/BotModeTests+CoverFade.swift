@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Conduit
 
@@ -98,5 +99,36 @@ extension BotModeTests {
         XCTAssertEqual(animation.duration, 0.3, accuracy: 0.001)
         XCTAssertEqual(animation.preferredFrameRateRange.preferred, 120)
         XCTAssertEqual(BotChatCoverFade.fade(from: 1, to: 0, reduceMotion: true).duration, 0.22, accuracy: 0.001)
+    }
+
+    /// A cover inside the safe area left the screen's top and right strips
+    /// to the view under it (an iPhone Duo, issue 4226): with
+    /// `BotChatCoverFullBleed` its view fills the window, insets or not.
+    @MainActor
+    func testTheCoverFillsTheWholeScreenUnderTheSafeArea() {
+        struct Probe: UIViewControllerRepresentable {
+            let controller: BotChatCoverController
+            func makeUIViewController(context: Context) -> BotChatCoverController { controller }
+            func updateUIViewController(_ controller: BotChatCoverController, context: Context) {}
+        }
+        func coverFrame(fullBleed: Bool) -> CGRect {
+            let controller = BotChatCoverController()
+            let root: AnyView = fullBleed
+                ? AnyView(Probe(controller: controller).modifier(BotChatCoverFullBleed()))
+                : AnyView(Probe(controller: controller))
+            let host = UIHostingController(rootView: root)
+            // The Duo's folded screen: a status bar above, a strip beside.
+            host.additionalSafeAreaInsets = UIEdgeInsets(top: 40, left: 0, bottom: 0, right: 84)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 466, height: 678))
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true }
+            window.layoutIfNeeded()
+            host.view.layoutIfNeeded()
+            return controller.view.convert(controller.view.bounds, to: window)
+        }
+        let screen = CGRect(x: 0, y: 0, width: 466, height: 678)
+        XCTAssertNotEqual(coverFrame(fullBleed: false), screen, "without it the cover stops at the safe area")
+        XCTAssertEqual(coverFrame(fullBleed: true), screen)
     }
 }
