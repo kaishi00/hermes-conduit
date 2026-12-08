@@ -244,13 +244,15 @@ extension AppState {
 
     /// The phone's pins are gone, so no host owns them any more: the next
     /// listing takes the host's pins as they are. A dashboard switch keeps
-    /// the write ledger, whose keys name their host, so switching back keeps
-    /// the protection (issue 4110).
+    /// the host-keyed marks, the write ledger and phone-only chats, so
+    /// switching back keeps the protection (issues 4110, 4186).
     func resetHostPins(keepingWriteLedger: Bool = false) {
         sessionPinSync.reset(keepingWriteLedger: keepingWriteLedger)
         defaults.removeObject(forKey: hostPinsAdoptedKey)
-        defaults.removeObject(forKey: phoneOnlyPinsKey)
-        if !keepingWriteLedger { defaults.removeObject(forKey: hostPinWriteLedgerKey) }
+        if !keepingWriteLedger {
+            defaults.removeObject(forKey: phoneOnlyPinsKey)
+            defaults.removeObject(forKey: hostPinWriteLedgerKey)
+        }
     }
 
     /// Folds Hermes' `pinned` flag from rows fetched just now into the

@@ -664,6 +664,17 @@ extension ChatReadStateTests {
             appState.isSessionPinned(row),
             "the host's unchanged flag can't put the unpin back in All"
         )
+
+        // A dashboard switch keeps the host-keyed marks, as it keeps the
+        // write ledger: returning to the host still refuses the unpin.
+        appState.resetHostPins(keepingWriteLedger: true)
+        appState.sessionPinSync.setHost(Self.pinHost)
+        XCTAssertTrue(appState.sessionPinSync.isPhoneOnly(pinID: "b", profile: "work"))
+        XCTAssertFalse(appState.isSessionPinned(row))
+        XCTAssertNotNil(
+            defaults.stringArray(forKey: "conduit.phoneOnlyPins.v1"),
+            "the mark persisted beside the ledger"
+        )
     }
 
     /// A profile never visited has no reconciled listing yet, but All's row
@@ -1030,6 +1041,11 @@ extension ChatReadStateTests {
         XCTAssertTrue(restored.isPhoneOnly(pinID: "old", profile: "work"))
         restored.setHost("https://other.example")
         XCTAssertFalse(restored.isPhoneOnly(pinID: "old", profile: "work"))
+        // A dashboard switch keeps the host-keyed mark, as it keeps the
+        // write ledger; a sign-out or reset clears it.
+        restored.reset(keepingWriteLedger: true)
+        restored.setHost(Self.pinHost)
+        XCTAssertTrue(restored.isPhoneOnly(pinID: "old", profile: "work"))
         restored.reset()
         XCTAssertTrue(restored.phoneOnly.isEmpty)
     }
