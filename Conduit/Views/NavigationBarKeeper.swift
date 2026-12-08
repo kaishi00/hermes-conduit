@@ -27,7 +27,10 @@ import UIKit
 /// time one of its system back swipes ends, the app comes back to the
 /// front or the screen changes size, once any transition has settled, a
 /// screen still on top of its stack whose bar is hidden or faded out gets
-/// the bar back. It never hides a bar, and leaves one a finished pop took away.
+/// the bar back. After a zoom swipe let go it hides the bar for a moment and
+/// shows it again once (`nudgeStrip`), so a Duo's side strip draws the
+/// chat's Back and ⋯ again; it never hides a bar otherwise, and leaves one
+/// a finished pop took away.
 struct NavigationBarKeeper: UIViewRepresentable {
     func makeUIView(context: Context) -> KeeperView {
         KeeperView()
@@ -56,6 +59,14 @@ struct NavigationBarKeeper: UIViewRepresentable {
         /// How long after a return or a resize the keeper looks: SwiftUI
         /// lays the bar out again on the same turns, and the look comes after.
         static let settleDelay: TimeInterval = 0.3
+        /// A nudge (see `nudgeStrip`) is waiting to hide the bar, or has.
+        private var nudgeInFlight = false
+        /// While the keeper has the bar hidden for a nudge, the hide looks
+        /// like a resize or a lost bar to it: `restoreBar` asks for another
+        /// look instead, and `lookSoon` waits until this time, so the keeper
+        /// neither shows the bar again mid-toggle nor loses the look.
+        private var nudgingUntil = Date.distantPast
+        private var nudgeStart: DispatchWorkItem?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -101,7 +112,8 @@ struct NavigationBarKeeper: UIViewRepresentable {
                 self?.afterTransition(look)
             }
             pendingLook = (look, work)
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: work)
+            let wait = max(Self.settleDelay, nudgingUntil.timeIntervalSinceNow + 0.05)
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
         }
 
         private func watch(retriesLeft: Int = SystemBackSwipeGate.GateView.retries) {
@@ -137,6 +149,11 @@ struct NavigationBarKeeper: UIViewRepresentable {
             NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
             pendingLook?.work.cancel()
             pendingLook = nil
+            // A nudge not yet begun is dropped; one under way is not
+            // cancelled: it shows the bar it hid when its hold ends.
+            nudgeStart?.cancel()
+            nudgeStart = nil
+            if !hidingForNudge { nudgeInFlight = false }
             for recognizer in watched.allObjects {
                 recognizer.removeTarget(self, action: #selector(swipeChanged(_:)))
             }
@@ -190,6 +207,8 @@ struct NavigationBarKeeper: UIViewRepresentable {
         func restoreBar(_ look: Look = .swipe) {
             guard let page, let navigation = page.navigationController ?? navigation,
                   navigation.topViewController === page else { return }
+            // Our own hide is not a lost bar: look again once it is over.
+            if hidingForNudge { lookSoon(look); return }
             let bar = navigation.navigationBar
             let hidden = navigation.isNavigationBarHidden
             let viewHidden = !hidden && bar.isHidden
@@ -217,6 +236,66 @@ struct NavigationBarKeeper: UIViewRepresentable {
             if hidden { navigation.setNavigationBarHidden(false, animated: false) }
             if viewHidden { bar.isHidden = false }
             bar.alpha = 1
+            if look == .swipe { nudgeStrip(of: navigation) }
+        }
+
+        /// How long after the bar is back the keeper hides and shows it once
+        /// more, and for how long the bar stays hidden. A Duo's side strip
+        /// draws a chat's Back and ⋯ itself, outside the bar's own views, and
+        /// keeps them gone after a zoom swipe let go even with the bar back at
+        /// full alpha (issue 3590, a Duo simulator on build 298: the bar and
+        /// its views read fine while the strip's buttons stayed missing).
+        /// Only a hide and show of the bar made it draw them again.
+        static let nudgeDelay: TimeInterval = 0.4
+        static let nudgeHold: TimeInterval = 0.15
+        private var hidingForNudge = false
+        /// How many times the keeper has hidden the bar for a nudge.
+        private(set) var nudgeCount = 0
+
+        private func nudgeStrip(of navigation: UINavigationController) {
+            guard !nudgeInFlight else { return }
+            nudgeInFlight = true
+            nudgingUntil = Date().addingTimeInterval(Self.nudgeDelay + Self.nudgeHold + 0.1)
+            let start = DispatchWorkItem { [weak self, weak navigation] in
+                guard let self else { return }
+                self.nudgeStart = nil
+                // Only a settled chat on top, its bar shown: anything else
+                // changed while the keeper waited.
+                guard let navigation, let page = self.page,
+                      navigation.topViewController === page,
+                      navigation.transitionCoordinator == nil,
+                      !navigation.isNavigationBarHidden else {
+                    self.nudgeInFlight = false
+                    self.nudgingUntil = .distantPast
+                    return
+                }
+                ChatViewportTrace.shared.log("navigation bar hidden and shown once for the side strip")
+                self.nudgeCount += 1
+                self.hidingForNudge = true
+                navigation.setNavigationBarHidden(true, animated: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.nudgeHold) { [weak self, weak navigation, weak page] in
+                    // Show the bar this hid. A transition still running
+                    // (a pop or push begun during the hold) is waited out
+                    // first; if another screen is on top by then, its bar
+                    // is its own, which SwiftUI sets as it appears.
+                    func finish() {
+                        if let navigation, navigation.isNavigationBarHidden,
+                           navigation.topViewController === page {
+                            navigation.setNavigationBarHidden(false, animated: false)
+                        }
+                        self?.hidingForNudge = false
+                        self?.nudgeInFlight = false
+                        self?.nudgingUntil = .distantPast
+                    }
+                    if let coordinator = navigation?.transitionCoordinator {
+                        coordinator.animate(alongsideTransition: nil) { _ in finish() }
+                    } else {
+                        finish()
+                    }
+                }
+            }
+            nudgeStart = start
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.nudgeDelay, execute: start)
         }
     }
 }

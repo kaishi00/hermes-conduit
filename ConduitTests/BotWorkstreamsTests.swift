@@ -2377,6 +2377,65 @@ extension BotModeTests {
         keeper.removeFromSuperview()
     }
 
+    /// A Duo's side strip draws a chat's Back and ⋯ outside the bar's views
+    /// and keeps them gone after a zoom swipe let go even with the bar back
+    /// at full alpha (issue 3590, a Duo simulator on build 298): after such a
+    /// swipe the keeper hides the bar and shows it again once, and answers
+    /// neither its own hide nor a resize landing meanwhile with more. A
+    /// return to the app takes no such step.
+    @MainActor
+    func testTheBarKeeperHidesAndShowsTheBarOnceAfterAZoomSwipeForTheSideStrip() {
+        let root = UIViewController()
+        let page = UIViewController()
+        let navigation = UINavigationController()
+        navigation.setViewControllers([root, page], animated: false)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = navigation
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        let keeper = NavigationBarKeeper.KeeperView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        page.view.addSubview(keeper)
+        keeper.layoutIfNeeded()
+        XCTAssertTrue(keeper.page === page)
+        defer { keeper.removeFromSuperview() }
+
+        func pause(_ seconds: TimeInterval) {
+            let done = expectation(description: "pause \(seconds)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { done.fulfill() }
+            self.wait(for: [done], timeout: seconds + 3)
+        }
+
+        // A return to the app with the bar faded: shown again, no nudge.
+        navigation.navigationBar.alpha = 0
+        keeper.restoreBar(.cameBack)
+        XCTAssertEqual(navigation.navigationBar.alpha, 1)
+        pause(1)
+        XCTAssertEqual(keeper.nudgeCount, 0)
+
+        // A zoom swipe let go with the bar faded: the nudge, once.
+        navigation.navigationBar.alpha = 0
+        keeper.restoreBar(.swipe)
+        XCTAssertEqual(navigation.navigationBar.alpha, 1)
+        let nudged = expectation(description: "the keeper hid the bar")
+        func poll(_ triesLeft: Int) {
+            if keeper.nudgeCount == 1 { return nudged.fulfill() }
+            guard triesLeft > 0 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { poll(triesLeft - 1) }
+        }
+        poll(300)
+        wait(for: [nudged], timeout: 4)
+        // A resize meanwhile, and a look of its own: both wait it out.
+        keeper.frame = CGRect(x: 0, y: 0, width: 466, height: 678)
+        keeper.layoutIfNeeded()
+        keeper.restoreBar(.swipe)
+        XCTAssertTrue(navigation.isNavigationBarHidden, "its own hide is left alone, not answered")
+        pause(1.5)
+        XCTAssertFalse(navigation.isNavigationBarHidden, "the bar is shown again")
+        XCTAssertEqual(navigation.navigationBar.alpha, 1)
+        XCTAssertEqual(keeper.nudgeCount, 1, "once, not again for its own hide")
+    }
+
     /// A chat's bar left hidden or faded while the app was away comes back
     /// once the app is in front again, and after the page changes size; a
     /// bar whose own view was left hidden comes back too (issue 3590: on a
