@@ -4083,6 +4083,11 @@ final class AppState: ObservableObject {
     /// chat may be held by an earlier one (issue 4015). Read again with the
     /// voice tags, so not kept across launches.
     var voiceChatChains: [String: Set<String>] = [:]
+    /// When each bot's kept calls were last read for its open Bot Chat, by
+    /// dashboard and bot (`voiceHistoryKey`). Apart from the workspace's
+    /// tags reads, which that read doesn't stand in for, and not a
+    /// dashboard's own, so a read begun on one can be cleared from another.
+    var botChatCallsFetchedAt: [String: Date] = [:]
     lazy var voiceSessionAliases = VoiceSessionAliases.load(from: defaults)
     var voiceCallCheckpointTask: Task<Void, Never>?
     var voiceCallTranscriptSubscription: AnyCancellable?

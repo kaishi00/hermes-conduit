@@ -365,29 +365,48 @@ extension AppState {
         let bot = persistedTailProfile(for: sessionID)
         guard !profilesMatch(bot, profile) else { return }
         let key = voiceHistoryKey(profile: bot)
-        if !force, let last = voiceTagsFetchedAt[key], Date().timeIntervalSince(last) < Self.voiceTagRefreshInterval { return }
+        if !force, let last = botChatCallsFetchedAt[key], Date().timeIntervalSince(last) < Self.voiceTagRefreshInterval { return }
         let stamp = Date()
-        voiceTagsFetchedAt[key] = stamp
-        Task { [weak self] in await self?.adoptBotChatCalls(bot: bot, profile: profile, stamped: (key, stamp)) }
+        botChatCallsFetchedAt[key] = stamp
+        // The dashboard the read is for, noted before the task starts: the
+        // request goes to whichever is shown when it runs.
+        let scheduled = (dashboardID: activeDashboardID, key: key, at: stamp)
+        Task { [weak self] in await self?.adoptBotChatCalls(bot: bot, profile: profile, chat: sessionID, scheduled: scheduled) }
     }
 
-    /// Reads `bot`'s kept calls and links them as its Bot Chat's, for the
-    /// workspace `profile` that was on screen when the read began.
-    /// `stamped` is the read's own entry in `voiceTagsFetchedAt`.
-    func adoptBotChatCalls(bot: String, profile: String, stamped: (key: String, at: Date)? = nil) async {
-        let dashboardID = activeDashboardID
+    /// Reads `bot`'s kept calls and links the ones kept with its Bot Chat
+    /// `chat` (the open chat when nil) as that chat's, for the workspace
+    /// `profile` that was on screen when the read began. `scheduled` is the
+    /// dashboard the read was asked on and its entry in
+    /// `botChatCallsFetchedAt`.
+    func adoptBotChatCalls(bot: String, profile: String, chat: String? = nil,
+                           scheduled: (dashboardID: UUID?, key: String, at: Date)? = nil) async {
+        let dashboardID: UUID?
+        if let scheduled { dashboardID = scheduled.dashboardID } else { dashboardID = activeDashboardID }
+        // Discarded: the next open of the Bot Chat reads again at once, and
+        // a Bot Chat open now, held back while this read was out, is read.
+        func discard() {
+            if let scheduled, botChatCallsFetchedAt[scheduled.key] == scheduled.at { botChatCallsFetchedAt[scheduled.key] = nil }
+            refreshOpenBotChatCalls()
+        }
+        guard activeProfile == profile, activeDashboardID == dashboardID, let chat = chat ?? activeSessionId else {
+            discard()
+            return
+        }
         do {
             let answer = try await voiceHistoryClient.tags(profile: bot)
             guard activeProfile == profile, activeDashboardID == dashboardID else {
-                // Discarded: the next open of the Bot Chat reads again at
-                // once (the entry is this read's, under the dashboard it
-                // began on), and a Bot Chat open now, held back while this
-                // read was out, is read.
-                if let stamped, voiceTagsFetchedAt[stamped.key] == stamped.at { voiceTagsFetchedAt[stamped.key] = nil }
-                refreshOpenBotChatCalls()
+                discard()
                 return
             }
-            adoptHostChatCalls(answer.chatCalls, chains: answer.chatChains, profile: profile, chatProfile: bot)
+            // The bot's profile keeps its ordinary chats' calls too, and
+            // those are that profile's own to list (the Voice filter): only
+            // the calls kept with this Bot Chat, under any id it has had,
+            // are linked as a Bot Chat's.
+            var ids = chatOwnSessionIDs(for: chat)
+            let chains = answer.chatChains.filter { !ids.isDisjoint(with: $0) }
+            for chain in chains { ids.formUnion(chain) }
+            adoptHostChatCalls(answer.chatCalls.filter { ids.contains($0.chatID) }, chains: chains, profile: profile, chatProfile: bot)
         } catch {
             // An older plugin, or a bot without it: the cards this phone made stay.
             Self.voiceHistoryLog.debug("A Bot Chat's calls are unavailable: \(LogRedaction.describing(error), privacy: .public)")

@@ -1084,6 +1084,11 @@ struct VoiceCallChatLink: Codable, Equatable {
     var resumed: Bool
     /// The bot whose Bot Chat this is; nil for a chat on the call's profile.
     var chatProfile: String? = nil
+    /// The ids the chat was stored under before a compression moved this
+    /// link to its newest (`VoiceCallChatLinks.adopt`), newest last: a chat
+    /// restored under one of them finds its card before the host has named
+    /// the chat's ids again.
+    var chatEarlierSessionIDs: [String]? = nil
 
     static let displayKind = "conduit_voice_call"
     /// The card in the call's own transcript that leads back to the chat.
@@ -1097,7 +1102,9 @@ struct VoiceCallChatLink: Codable, Equatable {
     /// only names the chat while it is open, and a later session can run
     /// under it.
     func belongs(toChat ids: Set<String>) -> Bool {
-        if let stored = chatStoredSessionID, !stored.isEmpty { return ids.contains(stored) }
+        if let stored = chatStoredSessionID, !stored.isEmpty {
+            return ids.contains(stored) || (chatEarlierSessionIDs ?? []).contains { ids.contains($0) }
+        }
         return !chatRuntimeSessionID.isEmpty && ids.contains(chatRuntimeSessionID)
     }
 
@@ -1158,6 +1165,8 @@ struct VoiceCallCheckpoint: Equatable {
 struct VoiceCallChatLinks: Codable, Equatable {
     static let storageKey = "conduit.voiceCallChatLinks.v1"
     static let maximumLinks = 300
+    /// How many of a chat's earlier ids a moved link keeps.
+    static let maximumEarlierChatIDs = 8
 
     var links: [VoiceCallChatLink] = []
 
@@ -1190,6 +1199,10 @@ struct VoiceCallChatLinks: Codable, Equatable {
             guard link.storedWithChat, Self.sameProfile(link.chatProfile ?? link.profile, answering),
                   let chatID = hostChats[link.callID], link.chatStoredSessionID != chatID else { continue }
             links[index].chatStoredSessionID = chatID
+            if let earlier = link.chatStoredSessionID, !earlier.isEmpty {
+                let kept = (link.chatEarlierSessionIDs ?? []).filter { $0 != earlier && $0 != chatID } + [earlier]
+                links[index].chatEarlierSessionIDs = Array(kept.suffix(Self.maximumEarlierChatIDs))
+            }
         }
         let known = Set(links.map(\.callID))
         let adopted = calls.filter { !known.contains($0.callID) }

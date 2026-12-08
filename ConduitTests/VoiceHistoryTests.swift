@@ -960,6 +960,10 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(links.merge(into: history, chatIDs: ["seg-2"], openIDs: ["seg-2"], profile: "default").map(\.id),
                        ["voice-call-mine", "a"])
         XCTAssertFalse(links.adopt(host, profile: "default") { _ in nil }, "nothing left to move")
+        // The chat restored under its earlier id, before the host names its ids again.
+        XCTAssertEqual(links.link(markerID: "voice-call-mine")?.chatEarlierSessionIDs, ["seg-1"])
+        XCTAssertTrue(links.link(markerID: "voice-call-mine")?.belongs(toChat: ["seg-1"]) == true)
+        XCTAssertTrue(links.link(markerID: "voice-call-mine")?.belongs(toChat: ["seg-0"]) == false)
     }
 
     func testABotChatsCallsAreItsBotsFromAnyProfile() {
@@ -1272,11 +1276,14 @@ extension HermesVoiceGatewayTimeoutTests {
             ["call_id": "mine", "chat_id": "bot-seg-3", "started_at": start.timeIntervalSince1970,
              "ended_at": start.timeIntervalSince1970 + 60],
             ["call_id": "theirs", "chat_id": "bot-seg-3", "started_at": start.timeIntervalSince1970 + 7200,
-             "ended_at": start.timeIntervalSince1970 + 7260]
+             "ended_at": start.timeIntervalSince1970 + 7260],
+            // Kept with an ordinary chat on the bot's profile: that profile's own to list.
+            ["call_id": "elsewhere", "chat_id": "plain-2", "started_at": start.timeIntervalSince1970 + 60,
+             "ended_at": start.timeIntervalSince1970 + 120]
         ]
         let answer: [String: Any] = [
             "ok": true, "tags": [String: Any](), "chat_calls": hostCalls,
-            "chat_chains": ["bot-seg-3": ["bot-seg-1", "bot-seg-2", "bot-seg-3"]]
+            "chat_chains": ["bot-seg-3": ["bot-seg-1", "bot-seg-2", "bot-seg-3"], "plain-2": ["plain-1", "plain-2"]]
         ]
         script.responses = [.success(answer)]
         await appState.adoptBotChatCalls(bot: "furina", profile: "default")
@@ -1284,6 +1291,8 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(script.calls.first?.path.contains("profile=furina") == true, "asked of the bot's profile")
         XCTAssertEqual(appState.messages.map(\.id), ["voice-call-mine", "a", "voice-call-theirs"])
         XCTAssertEqual(appState.voiceCallLink(markerID: "voice-call-theirs")?.chatProfile, "furina")
+        XCTAssertNil(appState.voiceCallLink(markerID: "voice-call-elsewhere"), "not this Bot Chat's call")
+        XCTAssertNil(appState.voiceChatChains["plain-1"])
     }
 }
 
