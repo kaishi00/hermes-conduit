@@ -239,11 +239,18 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
             }.value
             try Task.checkCancellation()
             guard generation == stopGeneration else { throw CancellationError() }
-            guard case .succeeded(let result) = remux else {
+            switch remux {
+            case .succeeded(let result):
+                clip = result.cafData
+                outputGain = result.outputGain
+            case .failed:
+                // Not Opus (Vorbis, or malformed): let CoreAudio try the
+                // container itself, as the default playback does. Before
+                // iOS 18.4 the decode's own error is the answer.
+                break
+            case .notOgg, .unattempted:
                 throw VoiceAudioError.unavailable(AppLocalization.string("Could not play Hermes fallback speech.", table: .voice))
             }
-            clip = result.cafData
-            outputGain = result.outputGain
         }
         let buffer = try Self.decode(clip)
         Self.applyOutputGain(outputGain, to: buffer)

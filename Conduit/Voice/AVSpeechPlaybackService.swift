@@ -373,6 +373,8 @@ final class AVSpeechPlaybackService: NSObject, SpeechPlaybackService {
         lease = try coordinator.acquire(ownershipIntent, onTakenOver: onTakenOverByCapture)
         do {
             let player: AVAudioPlayer
+            // `.failed` (Vorbis, malformed) still reaches makePlayer: it tries
+            // the raw bytes natively, which reads Ogg from iOS 18.4 on.
             if remux != .notOgg,
                let prepared = OggOpusCAFRemuxer.makePlayer(data: data, fileTypeHint: nil, remux: remux) {
                 player = prepared
