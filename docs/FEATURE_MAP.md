@@ -13354,3 +13354,66 @@ CONTRIBUTING.md, PR template (Feature map section), its check and its reviewer p
 - If GitHub can't say whether a PR into `pulse`, `linked-rooms` or `all-live` merges main, or can't give main's maps, the step warns and checks without them, so a merge of main fails on the entries it brings in until a re-run.
 
 **Checked:** 2026-11-20, #2917 (the desktop repo's reviewer prompt carries its Feature map rules, desktop#195); 2026-11-20, #2875 (#2866 named here, as its reviews asked); 2026-11-19, #2866 (the Desktop section check ties a fence opened on a list item's marker line to that item and ends it where the item ends, closing a later-line fence at the margin, as notifier #935 does); 2026-11-19, #2827 (the backfilled unchecked lines are all checked now, so that open gap's last sentence went); 2026-11-19, #2812 (the Desktop section check reads fences as GitHub draws them, says when the section sits inside one, and takes no issue link for Done; paths unchanged); 2026-11-19, #2806 (the Desktop app line on every entry, backfilled from hermes-conduit-desktop main, and the PR's Desktop section and its check); 2026-11-14, #2476 (`all-live` merged into main, as its PRs left this entry); 2026-11-14, #2417 (the map check's Code line names `all-live`, #2413's review); 2026-11-14, #2413 (`all-live`, the all-live rework's branch, takes the merge-of-main rule `linked-rooms` has); 2026-11-09, #2069 (a sibling the code handles but the record misses is a minor review finding; see Review bots); 2026-11-02, #1642 (docs/CI.md names the self-test job for the map check); #1314.
+
+## Sockets the plugin opens and serves
+
+The WebSockets in the Conduit plugin: the ones it opens to a voice service
+with a key in the handshake, and the ones it serves to the apps beside the
+dashboard's sign-in.
+
+**Siblings:** the socket to xAI (Grok Live, the phone's and the Watch's) ·
+the socket to the user's speech server (Classic hands-free, Local Live, the
+Watch's Local Live) · the Watch audio bridge to the relay · the four socket
+routes (`/grok-live/socket`, `/speech-server/socket`, `/local-live/socket`,
+`/terminals/socket`) · the HTTP routes' sign-in (the dashboard's middleware)
+· the dashboard's Conduit card (what counts as the app being seen) · the
+plugin's CHANGELOG
+
+**Desktop app:** not applicable: the plugin's own sockets on the host; a signed-in desktop's sockets behave as the phone's do.
+
+**Code**
+- The same-origin client: `notifier/dashboard/api/core.py` (_same_origin_websocket_connect, _websocket_origin, _refused_websocket_redirect, WebSocketRedirectRefused)
+- Its callers: `notifier/dashboard/api/grok_live.py` (_connect_realtime, which the speech server's connect goes through), `notifier/dashboard/api/speech_server.py` (_connect_speech_server), `notifier/dashboard/api/watch_audio.py` (_connect_watch_audio_relay)
+- Sign-in before anything: `notifier/dashboard/api/core.py` (_note_conduit_request, _note_signed_in), `notifier/dashboard/api/grok_live.py` (_ws_authorized), `notifier/dashboard/api/link_status.py` (_note_app_request)
+- The socket routes: `notifier/dashboard/api/grok_live.py`, `notifier/dashboard/api/speech_server.py` (_speech_server_socket), `notifier/dashboard/api/local_live.py`, `notifier/dashboard/api/terminals.py`
+- Tests: `notifier/tests/test_socket_hardening.py`
+
+**Rulings**
+- A socket that carries a key never follows a redirect to another origin (scheme, host or port): the call is refused with the redirect's status, as any refused upgrade is, and the log names the two origins and no path or query. A redirect within the origin is followed, so a speech server behind a proxy that moves a path keeps working. Hermes' `websockets` 15.0.1 would send the same headers wherever a redirect led (2026-12-08, notifier issue 1392, notifier #1405).
+- A WebSocket upgrade skips the dashboard's sign-in middleware, so each socket route checks for itself with `_ws_authorized`, and nothing is recorded or patched for a socket until that passes: the routes' shared dependency leaves a socket alone, and the check notes the app as seen and installs the model-pick and toolset wrappers once it has passed. A new socket route calls `_ws_authorized` first (2026-12-08, notifier issue 1391 part 1, notifier #1405).
+
+**Open gaps**
+- Local Live's service bearer is registered when the dashboard loads the plugin and authenticates `/local-live/v1` without a dashboard sign-in, with no speech server set; `/local-live/socket` also starts that registration before its own sign-in check. Registering it only with a speech server set, behind an off-by-default switch, is the maintainer's call (notifier issue 1391 part 2, with notifier issue 1251).
+- The probes (`notifier/probes/grok_watch_token_probe.py`, `notifier/probes/watch_audio_client.py`) connect with the plain client: a person runs them by hand against an address they type.
+- The plugin's HTTP clients that send a key weren't audited for redirects here.
+
+**Checked:** 2026-12-08, #4215 with notifier #1405, 0.244.0 (new entry).
+
+## Receipts for phone changes
+
+What a tool call that queues a change for the phone is told back, and how a
+caller asks how one change went.
+
+**Siblings:** `conduit_calendar` (events and reminders) · `conduit_phone`
+(alarms, timers, Shortcuts) · `conduit_contacts` · `conduit_photos` (a photo
+asked for) · `pending` on each · the tools' descriptions · the
+`using-calendar` skill · the plugin's README · the voice-call tools on the
+phone (they apply a change themselves) · Pulse's suggestions (one change read
+by its id)
+
+**Desktop app:** not applicable: tool results models read on the host; phone changes run on the phone.
+
+**Code**
+- The receipt and the list: `notifier/phone_tool.py` (_queued, _pending, each schema's `receipt_only` and `change_id`)
+- The store: `notifier/phone_store.py` (changes and its change_id, unreported_outcomes, change_outcome, _shared_devices)
+- What models are told: `notifier/skills/using-calendar/SKILL.md`, `notifier/README.md`
+- Tests: `notifier/tests/test_phone.py`
+
+**Rulings**
+- A write's answer carries `earlier_changes`: the outcomes of earlier changes nobody has been told yet, shown once, so a chat hears how the last thing it asked for went. A write a store refuses leaves them for later.
+- A write with `receipt_only: true` answers with its own change id and status alone and neither reads nor marks other outcomes, and `pending` with `change_id` shows that one change and marks only it, so a scheduled job that adds to one calendar verifies its own request and the chat that asked for something else still hears about it. An id this profile has no change for, a device that doesn't share with it included, answers `not_found`. All four tools take both. The default stays as it was (2026-12-08, notifier issue 1367, notifier #1405).
+
+**Open gaps**
+- `earlier_changes` and an unfiltered `pending` aren't scoped to the chat that asked: a chat's write still reports, and marks, what another chat or a job without `receipt_only` asked for. A change keeps its chat's title, not its id.
+
+**Checked:** 2026-12-08, #4215 with notifier #1405, 0.244.0 (new entry).
