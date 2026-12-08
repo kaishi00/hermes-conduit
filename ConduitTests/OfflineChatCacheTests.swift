@@ -1087,6 +1087,32 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(app.offlineChatPresentation)
     }
 
+    func testBackgroundReplyPageCannotReplaceAQueuedPromptAfterItsOverlap() async {
+        let (app, store, dashboard) = makeAppState()
+        app.activeSessionId = "stored-a"
+        app.sessions = [session("stored-a")]
+        app.isSceneActive = false
+        app.dashboardTicketBridge = DashboardTicketBridge(baseURL: "https://one.example")
+        let visible = [
+            ChatMessage(id: "anchor", role: .assistant, content: "Working", timestamp: "1"),
+            ChatMessage(id: "queued", role: .user, content: "Next question", timestamp: "2")
+        ]
+        app.messages = visible
+        app.shownChat.durablePersistedRowIDs = ["anchor"]
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "stored-a",
+                     title: "A", messages: visible, sessions: app.sessions)
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "stored-a",
+                                               dashboardID: dashboard, type: "response.ready")
+        let result = await app.prefetchBackgroundReply(target) { _, _ in
+            ["session_id": "stored-a", "pagination": ["limit": 2, "offset": 0, "order": "latest"],
+             "messages": [["id": "anchor", "role": "assistant", "content": "Working"],
+                          ["id": "answer", "role": "assistant", "content": "Finished"]]]
+        }
+        XCTAssertEqual(result, .noData)
+        XCTAssertEqual(app.chatRowsOnScreen, visible)
+        XCTAssertEqual(store.loadTranscript("stored-a", dashboardID: dashboard, profile: "default")?.messages.last?.id, "queued")
+    }
+
     func testPresentingTheCopyNeverFeedsLiveStateOrTheViewport() throws {
         let (appState, store, dashboard) = makeAppState()
         seedCopy(store, dashboard: dashboard)

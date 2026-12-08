@@ -151,11 +151,16 @@ extension AppState {
         let previous = chatRowsOnScreen
         // A delayed push for the preceding turn can arrive after a new send.
         // Keep that newer prompt on screen until the store has caught up.
-        if let prompt = previous.last(where: { $0.role == .user }),
-           let latest = tail.last(where: { $0.role == .user }),
-           prompt.id != latest.id && prompt.content != latest.content { return .noData }
+        let overlap = tail.first.flatMap { first in previous.firstIndex { $0.id == first.id } }
+        if let prompt = previous.lastIndex(where: { $0.role == .user }) {
+            let promptOnPage = tail.contains { $0.role == .user && $0.id == previous[prompt].id }
+            // A page starting beyond the prompt keeps it in the prefix. Only
+            // a persisted anchor proves that ordering; repeated words cannot.
+            let keepsPrompt = overlap.map { $0 > prompt && chat.durablePersistedRowIDs.contains(previous[$0].id) } ?? false
+            guard promptOnPage || keepsPrompt else { return .noData }
+        }
         let display: [ChatMessage]
-        if let first = tail.first, let overlap = previous.firstIndex(where: { $0.id == first.id }) {
+        if let overlap {
             display = Array(previous[..<overlap]) + tail
         } else {
             guard !page.mayHaveOlderRows(fetchedRowCount: raw.count) else { return .noData }
