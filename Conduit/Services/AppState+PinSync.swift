@@ -265,7 +265,7 @@ extension AppState {
     /// The values of phone-only marks saved before their values were: the
     /// local pin list they describe, as a mark didn't outlive a dashboard
     /// switch then (issue 4192).
-    static func legacyPhoneOnlyPinned(_ phoneOnly: Set<String>, pins: [String: [String]]) -> Set<String> {
+    nonisolated static func legacyPhoneOnlyPinned(_ phoneOnly: Set<String>, pins: [String: [String]]) -> Set<String> {
         phoneOnly.filter { entry in
             let parts = entry.split(separator: "\u{1F}", omittingEmptySubsequences: false)
             guard parts.count == 3 else { return false }
