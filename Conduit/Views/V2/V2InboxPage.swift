@@ -186,34 +186,26 @@ struct V2InboxPage: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if items.isEmpty {
-            VStack(spacing: 10) {
-                Image(systemName: "tray")
-                    .scaledFont(.largeTitle)
-                    .foregroundStyle(.secondary)
-                Text(AppLocalization.string("Inbox is empty"))
-                    .scaledFont(.headline)
-                Text(AppLocalization.string("Scheduled jobs that deliver to Inbox appear here so you can catch up without cluttering Bot Chat."))
-                    .scaledFont(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 320)
+            VStack(spacing: 0) {
+                refreshBanner
+                VStack(spacing: 10) {
+                    Image(systemName: "tray")
+                        .scaledFont(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text(AppLocalization.string("Inbox is empty"))
+                        .scaledFont(.headline)
+                    Text(AppLocalization.string("Scheduled jobs that deliver to Inbox appear here so you can catch up without cluttering Bot Chat."))
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 0) {
-                if let refreshError = appState.inboxRefreshError {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                        Text(refreshError)
-                            .scaledFont(.footnote)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                refreshBanner
                 List {
                     ForEach(items) { item in
                         V2InboxRow(item: item) {
@@ -262,6 +254,23 @@ struct V2InboxPage: View {
                     await refresh()
                 }
             }
+        }
+    }
+
+    /// Why the last refresh failed, over the rows it kept (empty or not).
+    @ViewBuilder
+    private var refreshBanner: some View {
+        if let refreshError = appState.inboxRefreshError {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text(refreshError)
+                    .scaledFont(.footnote)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

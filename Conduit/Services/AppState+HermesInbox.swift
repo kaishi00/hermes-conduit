@@ -55,6 +55,8 @@ extension AppState {
             try? await Task.sleep(for: .milliseconds(1500))
             guard !Task.isCancelled, let self, self.shownRuntime === runtime else { return }
             runtime.hermesInboxCoalesceTask = nil
+            // The answer can land while this waits: no doomed list after it.
+            guard !runtime.hermesInbox.unsupported else { return }
             await self.refreshHermesInbox()
         }
     }
@@ -92,7 +94,10 @@ extension AppState {
             repeat {
                 runtime.hermesInboxRerunRequested = false
                 await self.fetchHermesInboxOnce(runtime: runtime)
-            } while runtime.hermesInboxRerunRequested && !Task.isCancelled && self.shownRuntime === runtime
+            } while runtime.hermesInboxRerunRequested
+                && !runtime.hermesInbox.unsupported
+                && !Task.isCancelled
+                && self.shownRuntime === runtime
         }
         runtime.hermesInboxInFlightTask = task
         await task.value

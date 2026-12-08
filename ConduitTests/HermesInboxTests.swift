@@ -280,6 +280,22 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertNil(state.refreshError)
     }
 
+    func testAnEmptyInboxReportsAndClearsAFailedRefresh() {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        state.applyList(HermesInboxListResponse(items: [], unreadCount: 0), inScope: scope)
+        XCTAssertTrue(state.loaded)
+        XCTAssertTrue(state.items.isEmpty)
+
+        // The empty state says the refresh failed too, not only the list.
+        state.applyError("Network error", inScope: scope)
+        XCTAssertEqual(state.refreshError, "Network error")
+
+        state.applyList(HermesInboxListResponse(items: [], unreadCount: 0), inScope: scope)
+        XCTAssertNil(state.refreshError)
+    }
+
     func testInboxTabAndReopenedConversationFollowAvailability() {
         XCTAssertTrue(V2Tab.inbox.isPage)
         XCTAssertTrue(V2Tab.chatTabs.contains(.inbox))
