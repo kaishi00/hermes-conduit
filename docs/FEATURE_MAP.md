@@ -10579,10 +10579,11 @@ code, and the phone receives its sign-ins sealed to its own key.
 
 ## Another saved dashboard's address
 
-When the address typed while editing or repairing one dashboard is already
-saved as another, and when an address signed in at is a saved dashboard's
-own on the other scheme (its host began answering on https): that one is
-the same dashboard, moved, not a second one beside it.
+Two cases. The address typed while editing or repairing one dashboard is
+already saved as another, on either scheme: it stays the other's, and the
+edit or repair is refused. An address signed in at is a saved dashboard's
+own on the other scheme (its host began answering on https): that is the
+same dashboard, moved with its name, not a second one beside it.
 
 **Siblings:** Settings' Edit Connection · Repair's password reconnect
 (Reconnect Now) · Repair's sign-in (browser and native OAuth) · Settings'
