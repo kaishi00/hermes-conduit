@@ -401,7 +401,8 @@ struct PageViewerSheet: View {
         } label: {
             Label("Version", systemImage: "clock.arrow.circlepath")
         }
-        .disabled((meta?.versions.count ?? 0) < 2)
+        // One version is nothing to pick from, unless a reply named it: picking it ends the read-only view.
+        .disabled((meta?.versions.count ?? 0) < (named ? 1 : 2))
     }
 
     static func versionTitle(_ version: PageVersion, current: Int?) -> String {
