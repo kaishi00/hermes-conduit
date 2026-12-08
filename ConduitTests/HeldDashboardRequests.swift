@@ -60,6 +60,7 @@ final class HeldDashboardRequests {
         // A cap, not a timing: the cookie lookup before each request can
         // wait on WebKit's store for up to 2s.
         for _ in 0..<1_000 where sent.count < count {
+            if isShutDown { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertGreaterThanOrEqual(sent.count, count, "requests sent", file: file, line: line)
@@ -72,6 +73,7 @@ final class HeldDashboardRequests {
     func waitForRequests(_ count: Int, method: String,
                          file: StaticString = #filePath, line: UInt = #line) async throws {
         for _ in 0..<1_000 where matching(method).count < count {
+            if isShutDown { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertGreaterThanOrEqual(matching(method).count, count, "\(method) requests sent",
@@ -93,6 +95,7 @@ final class HeldDashboardRequests {
         line: UInt = #line
     ) async throws {
         for _ in 0..<1_000 where waiting.count <= place {
+            if isShutDown { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         guard waiting.count > place else {
@@ -115,6 +118,7 @@ final class HeldDashboardRequests {
         line: UInt = #line
     ) async throws {
         for _ in 0..<1_000 where !waiting.contains(where: { $0.method == method }) {
+            if isShutDown { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         guard let place = waiting.firstIndex(where: { $0.method == method }) else {
@@ -134,6 +138,7 @@ final class HeldDashboardRequests {
         line: UInt = #line
     ) async throws {
         for _ in 0..<1_000 where !waiting.contains(where: { $0.url.path.hasSuffix(suffix) }) {
+            if isShutDown { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         guard let place = waiting.firstIndex(where: { $0.url.path.hasSuffix(suffix) }) else {
@@ -154,6 +159,7 @@ final class HeldDashboardRequests {
     ) async throws {
         func matches(_ url: URL) -> Bool { url.query?.contains(fragment) ?? false }
         for _ in 0..<1_000 where !waiting.contains(where: { matches($0.url) }) {
+            if isShutDown { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         guard let place = waiting.firstIndex(where: { matches($0.url) }) else {

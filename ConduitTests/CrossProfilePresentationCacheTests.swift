@@ -733,6 +733,7 @@ extension CrossProfilePresentationCacheTests {
         // time to get through the switch.
         let writtenAt = Date()
         appState.chatReadStateNow = { writtenAt }
+        addTeardownBlock { @MainActor in appState.chatReadStateNow = { Date() } }
         var state = ChatReadState()
         state.markSeen(chat, profile: "default")
         _ = state.recordServerWrite(chat, profile: "default", unread: false, at: writtenAt)
