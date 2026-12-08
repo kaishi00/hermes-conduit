@@ -295,7 +295,15 @@ extension AppState {
                 for: profile, sessionIDs: Array(idsKeptOnlyForTheDeletedChat(idsNoOtherChatHereLists(session), profile: profile)))
             // The pins are the dashboard on screen's: another dashboard's
             // chat, archived on its own runtime, leaves them alone.
-            if actingOnRuntimeOnScreen { setLocalPin(session, pinned: false, profile: profile) }
+            if actingOnRuntimeOnScreen {
+                setLocalPin(session, pinned: false, profile: profile)
+                // A phone-only pin's kept value turns to unpinned too, as
+                // removePinnedState does on the profile in use, so a listing
+                // or a restore doesn't pin it again.
+                if sessionPinSync.notePhoneOnlyValue(pinID: pinID(for: session), profile: profile, pinned: false) {
+                    persistHostPinSyncState()
+                }
+            }
             removeFromAllProfilesCatalog(session)
             return true
         } catch {

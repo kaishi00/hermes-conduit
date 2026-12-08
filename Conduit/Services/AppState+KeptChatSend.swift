@@ -495,6 +495,9 @@ extension AppState {
         let key = ObjectIdentifier(chat.state)
         let standDown = Self.turnElsewhereStandDown(
             current: keptTurnElsewhereReads[key], pendingAtSend: pendingAtSend,
+            // A kept chat's read never waits for an end-of-turn read: the
+            // kept turn's own end clears it (AppState+BackgroundChats), so
+            // `.cancelAndReadAtEnd` can't come back here.
             newTurnAccepted: newTurnAccepted, turnEnded: false
         )
         if standDown != .keep { keptTurnElsewhereReads[key] = nil }

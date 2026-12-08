@@ -482,11 +482,12 @@ final class SessionPresentationCache {
         // last gateway prompt that says them (issue 3993), so a gateway that
         // has moved on to another turn doesn't take this one's place; only a
         // prompt found neither way falls back to the gateway's own last turn.
-        let sideRecordsTurnStart = lastCachedPrompt.flatMap { prompt -> Int? in
+        let cachedPromptInGateway = lastCachedPrompt.flatMap { prompt -> Int? in
             let cachedPrompt = cached[prompt]
             return messages.firstIndex { $0.id == cachedPrompt.id }
                 ?? messages.lastIndex { $0.role == .user && Self.fingerprint($0.content) == cachedPrompt.signature }
-        } ?? ChatMessage.lastTurnStart(in: messages)
+        }
+        let sideRecordsTurnStart = cachedPromptInGateway ?? ChatMessage.lastTurnStart(in: messages)
         var merged = messages.enumerated().map { position, original in
             var message = original
             guard let index = bestMatch(
@@ -570,8 +571,9 @@ final class SessionPresentationCache {
             // The cache's last turn as the gateway has it: from that prompt
             // to the next, when the gateway has moved on to another turn.
             let cachedTurn: [ChatMessage] = {
-                guard let prompt = lastCachedPrompt,
-                      let start = messages.firstIndex(where: { $0.id == cached[prompt].id }) else { return currentTurn }
+                // Found the same way as the side records' turn: by id, then
+                // by the prompt's words (issue 3993).
+                guard let start = cachedPromptInGateway else { return currentTurn }
                 let end = messages[(start + 1)...].firstIndex(where: \.startsATurn) ?? messages.endIndex
                 return Array(messages[start..<end])
             }()

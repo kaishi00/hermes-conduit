@@ -776,6 +776,40 @@ extension ChatReadStateTests {
         XCTAssertTrue(appState.pinnedSessionIDsByProfile["work"]?.contains("c") ?? false)
     }
 
+    /// Archiving a phone-only pinned chat turns its kept value to unpinned
+    /// and keeps the mark: nothing goes to Hermes, the next listing doesn't
+    /// pin it again, and a restore brings it back unpinned (#4204's review).
+    @MainActor
+    func testArchivingAPhoneOnlyPinnedChatKeepsItUnpinned() {
+        let suite = "SessionPinSync.archivePhoneOnly.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.sessionPinSync.setHost(Self.pinHost)
+        let profile = appState.activeProfile
+        let row = pinRow("a", pinned: false)
+        appState.applyHostPins([row], profile: profile, using: held.bridge)
+        let pin = appState.sessionPinSync.recordWrite(pinID: "a", profile: profile, pinned: true, at: Self.pinT0)
+        XCTAssertTrue(appState.sessionPinSync.keepOnPhone(pinID: "a", profile: profile, generation: pin))
+        appState.pinnedSessionIDs = ["a"]
+        appState.pinnedSessionIDsByProfile[profile] = ["a"]
+        XCTAssertTrue(appState.isSessionPinned(row))
+
+        appState.removePinnedState(for: row, unpinOnHost: true)
+        XCTAssertEqual(appState.sessionPinSync.phoneOnlyValue(pinID: "a", profile: profile), false)
+        XCTAssertTrue(appState.sessionPinSync.isPhoneOnly(pinID: "a", profile: profile), "the mark stays")
+        XCTAssertNil(appState.hostPinWriteChain, "nothing goes to Hermes")
+
+        appState.applyHostPins([], profile: profile, using: held.bridge)
+        XCTAssertFalse(appState.isSessionPinned(row), "an archived chat isn't pinned again")
+        appState.applyHostPins([row], profile: profile, using: held.bridge)
+        XCTAssertFalse(appState.isSessionPinned(row), "a restored chat comes back unpinned")
+    }
+
     /// A kept pinned row (the newest page is in, older pages still loading)
     /// is this dashboard's own chat: its unpin reaches the host, so the full
     /// listing can't put it back. A saved row while the saved list still
