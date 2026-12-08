@@ -722,6 +722,8 @@ extension SidebarLayoutTests {
         XCTAssertNotNil(appState.farReadFlagWriteTail[far], "the first write is on its way")
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(farHeld.requests(method: "PATCH").count, 4, "the second change waits for the first's answer")
+        XCTAssertEqual(farHeld.sent.filter { $0.path.hasSuffix("/mutation-snapshot") }.count, 4,
+                       "the second change's snapshot read waits too")
         try await farHeld.answer(toMethod: "PATCH")
         try await farHeld.answer([String: Any](), toPathEnding: "/mutation-snapshot")
         try await farHeld.waitForRequests(5, method: "PATCH")
