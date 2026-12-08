@@ -318,15 +318,18 @@ extension ChatReadStateTests {
 
     /// Forgetting a deleted chat's write retires it: a late refusal that
     /// arrives for its in-flight write can't put the pin and its phone-only
-    /// mark back (issue 4133's review).
+    /// mark back, and a gone unpin's mark goes with it (issue 4133's review,
+    /// issue 4161).
     func testPinsAForgottenWriteCannotComeBackOnALateRefusal() {
         var sync = pinSync()
         let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        XCTAssertTrue(sync.noteGoneUnpin(pinID: "a", profile: "default"))
         XCTAssertTrue(sync.forgetWrite(pinID: "a", profile: "default"))
 
         XCTAssertFalse(sync.keepOnPhone(pinID: "a", profile: "default", generation: generation),
                        "the superseded write no longer decides")
         XCTAssertFalse(sync.isPhoneOnly(pinID: "a", profile: "default"))
+        XCTAssertTrue(sync.goneUnpins.isEmpty, "a deleted chat's gone-unpin mark goes with its write")
     }
 
     func testPinsFollowTheLineageRoot() {
