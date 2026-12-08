@@ -8,6 +8,7 @@
 //
 
 import AVFAudio
+import CallKit
 import XCTest
 @testable import Conduit
 
@@ -157,6 +158,19 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(HermesNativeCalls.openStillOwnsVoice(open, current: open), "Hung up while it opened: its voice goes too")
         XCTAssertFalse(HermesNativeCalls.openStillOwnsVoice(open, current: nil), "Voice started another way since cleared the fence")
         XCTAssertFalse(HermesNativeCalls.openStillOwnsVoice(open, current: UUID()), "Another call's open owns it now")
+    }
+
+    /// Issue 4067: iOS takes an outgoing call only from an app on screen,
+    /// so one it refuses rings the iPhone as a call from the bot instead.
+    func testARefusedSiriCallRingsTheIPhoneInstead() {
+        XCTAssertTrue(HermesNativeCalls.ringsBack(after: .invalidAction), "What iOS answers from the background or a locked iPhone")
+        XCTAssertTrue(HermesNativeCalls.ringsBack(after: .unentitled))
+        XCTAssertTrue(HermesNativeCalls.ringsBack(after: nil), "An answer CallKit didn't name still gets its ring")
+        XCTAssertFalse(HermesNativeCalls.ringsBack(after: .maximumCallGroupsReached), "Another call is on: a ring would be refused too, or hold it")
+        XCTAssertFalse(HermesNativeCalls.ringsBack(after: .callUUIDAlreadyExists))
+        XCTAssertTrue(HermesNativeCalls.comesForwardFirst(unlocked: true, onScreen: false), "Unlocked, Conduit comes forward and the call starts with no tap")
+        XCTAssertFalse(HermesNativeCalls.comesForwardFirst(unlocked: false, onScreen: false), "Locked, coming forward would ask for the unlock the ring spares")
+        XCTAssertFalse(HermesNativeCalls.comesForwardFirst(unlocked: true, onScreen: true), "On screen already: the refusal has another cause")
     }
 
     func testAPushDuringASiriCallKeepsThatCallsTrace() {
