@@ -27,7 +27,7 @@ import UIKit
 /// time one of its system back swipes ends, the app comes back to the
 /// front or the screen changes size, once any transition has settled, a
 /// screen still on top of its stack whose bar is hidden or faded out gets
-/// the bar back. After a zoom swipe let go it hides the bar for a moment and
+/// the bar back. After a watched swipe let go it hides the bar for a moment and
 /// shows it again once (`nudgeStrip`), so a Duo's side strip draws the
 /// chat's Back and ⋯ again; it never hides a bar otherwise, and leaves one
 /// a finished pop took away.
@@ -153,7 +153,10 @@ struct NavigationBarKeeper: UIViewRepresentable {
             // cancelled: it shows the bar it hid when its hold ends.
             nudgeStart?.cancel()
             nudgeStart = nil
-            if !hidingForNudge { nudgeInFlight = false }
+            if !hidingForNudge {
+                nudgeInFlight = false
+                nudgingUntil = .distantPast
+            }
             for recognizer in watched.allObjects {
                 recognizer.removeTarget(self, action: #selector(swipeChanged(_:)))
             }
@@ -247,7 +250,9 @@ struct NavigationBarKeeper: UIViewRepresentable {
         /// its views read fine while the strip's buttons stayed missing).
         /// Only a hide and show of the bar made it draw them again.
         static let nudgeDelay: TimeInterval = 0.4
-        static let nudgeHold: TimeInterval = 0.15
+        /// How long the bar stays hidden. A test lengthens it so the held
+        /// state can be observed without racing the show.
+        static var nudgeHold: TimeInterval = 0.15
         private var hidingForNudge = false
         /// How many times the keeper has hidden the bar for a nudge.
         private(set) var nudgeCount = 0

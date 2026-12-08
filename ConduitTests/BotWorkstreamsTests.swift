@@ -2399,6 +2399,11 @@ extension BotModeTests {
         keeper.layoutIfNeeded()
         XCTAssertTrue(keeper.page === page)
         defer { keeper.removeFromSuperview() }
+        // Hold the bar long enough that a stalled main queue can't close the
+        // window between observing the hide and asserting it.
+        let defaultHold = NavigationBarKeeper.KeeperView.nudgeHold
+        NavigationBarKeeper.KeeperView.nudgeHold = 1
+        defer { NavigationBarKeeper.KeeperView.nudgeHold = defaultHold }
 
         func pause(_ seconds: TimeInterval) {
             let done = expectation(description: "pause \(seconds)")
