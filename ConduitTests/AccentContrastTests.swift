@@ -101,6 +101,28 @@ final class AccentContrastTests: XCTestCase {
         XCTAssertNotEqual(pick.lightShade, pick.picked, "too light for white text, so darkened")
     }
 
+    /// Issue 4195: a pastel blue is drawn as picked in dark mode and
+    /// darkened in light mode, and its swatch shows whichever the app draws.
+    func testACustomSwatchShowsTheShadeTheModeDraws() {
+        let pick = CustomAccentColor(hex: "#A7C6FF")!
+        for dark in [false, true] {
+            let drawn = UIColor.conduitAccent.resolvedColor(with: Self.traits(.custom(pick), dark: dark))
+            XCTAssertEqual(Self.contrast(pick.swatchColor(dark: dark), drawn), 1, accuracy: 0.001, "dark=\(dark)")
+        }
+        XCTAssertEqual(Self.contrast(pick.swatchColor(dark: true), UIColor(pick.picked)), 1, accuracy: 0.001)
+        XCTAssertGreaterThan(Self.contrast(pick.swatchColor(dark: false), UIColor(pick.picked)), 2, "darkened in light mode")
+    }
+
+    /// The darkened shade is the pick's own hue and saturation.
+    func testAnAdjustedShadeKeepsThePicksHue() {
+        let pick = CustomAccentColor(hex: "#A7C6FF")!
+        let (pickedHue, pickedSaturation, _) = CustomAccentColor.hsl(pick.picked)
+        let (hue, saturation, lightness) = CustomAccentColor.hsl(pick.lightShade)
+        XCTAssertEqual(hue, pickedHue, accuracy: 0.5)
+        XCTAssertEqual(saturation, pickedSaturation, accuracy: 0.01)
+        XCTAssertLessThan(lightness, CustomAccentColor.hsl(pick.picked).lightness)
+    }
+
     // MARK: Helpers
 
     /// Every preset, and custom picks from white to black: the palest and
