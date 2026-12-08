@@ -2116,6 +2116,7 @@ extension AppState {
         botChatOpenFlights.values.forEach { $0.task?.cancel() }
         botChatSessionProfiles.removeAll()
         botChatSessionLabels.removeAll()
+        botChatWorkspaceProfiles.removeAll()
         botChatOpenFlights.removeAll()
         // Another server's list: an earlier one's failed open isn't its,
         // and the marks its taps made, and the cover over the chat, go

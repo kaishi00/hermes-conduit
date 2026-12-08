@@ -3462,6 +3462,113 @@ final class OfflineChatCacheTests: XCTestCase {
                       "a tap's message still goes once the chat gets its durable id")
     }
 
+    /// Issue 4127: a Bot Chat opened from the "default" workspace keeps its
+    /// draft under that profile; opening one of its workstreams moves the
+    /// workspace to the bot's profile, and the Bot Chat reopened there asks
+    /// for the draft under that one. Nothing else matches: not a workstream
+    /// or an ordinary chat, a profile the Bot Chat wasn't opened from, a New
+    /// Chat or another dashboard's key.
+    func testABotChatsDraftSurvivesAWorkstreamAndBack() throws {
+        let (appState, dashboard) = makeAppStateAfterABotChatTrip(bot: "nova", sessionID: "bot-chat")
+        func key(_ profile: String, _ id: String) -> ComposerDraftKey {
+            ComposerDraftKey(dashboard: dashboard, profile: profile, sessionID: id)
+        }
+        XCTAssertEqual(appState.composerDraftKeyOnScreen, key("nova", "bot-chat"))
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(key("default", "bot-chat"), key("nova", "bot-chat")))
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(key("nova", "bot-chat"), key("default", "bot-chat")))
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("default", "workstream"), key("nova", "bot-chat")),
+                       "A workstream's key is no Bot Chat's")
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("default", "ordinary"), key("nova", "ordinary")),
+                       "An ordinary chat's key on another profile is another chat's")
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("scout", "bot-chat"), key("nova", "bot-chat")),
+                       "Nova's Bot Chat was never opened from the scout workspace")
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(
+            key("default", "bot-chat"),
+            ComposerDraftKey(dashboard: dashboard, profile: "nova", sessionID: ComposerDraftKey.newConversationSessionID)
+        ))
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(
+            key("default", "bot-chat"),
+            ComposerDraftKey(dashboard: UUID(), profile: "nova", sessionID: "bot-chat")
+        ), "Another dashboard's")
+    }
+
+    /// Two bots whose Bot Chats share a session id keep their own drafts:
+    /// neither bot's key matches the other's, whichever is on screen.
+    func testTwoBotsSharingASessionIDNeverExchangeDrafts() throws {
+        let (appState, dashboard) = makeAppStateAfterABotChatTrip(bot: "atlas", sessionID: "shared-chat")
+        appState.activeProfile = "default"
+        appState.noteBotChatSessionForTesting("shared-chat", profile: "scout")
+        func key(_ profile: String, _ id: String) -> ComposerDraftKey {
+            ComposerDraftKey(dashboard: dashboard, profile: profile, sessionID: id)
+        }
+        appState.activeProfile = "scout"
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("atlas", "shared-chat"), key("scout", "shared-chat")),
+                       "Atlas's draft never moves into Scout's composer")
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("scout", "shared-chat"), key("atlas", "shared-chat")))
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(key("default", "shared-chat"), key("scout", "shared-chat")),
+                      "Scout's own trip still keeps its draft")
+
+        appState.activeProfile = "default"
+        appState.noteBotChatSessionForTesting("shared-chat", profile: "atlas")
+        appState.activeProfile = "atlas"
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("scout", "shared-chat"), key("atlas", "shared-chat")),
+                       "Nor Scout's into Atlas's")
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(key("default", "shared-chat"), key("atlas", "shared-chat")))
+    }
+
+    /// The cross-profile variant of
+    /// `testAWaitingSendCannotFollowAReattributedRuntimeAlias`: a runtime id
+    /// the Bot Chat answered to before the trip, which Hermes has since
+    /// handed to another chat in the bot's list, carries no draft into it.
+    func testABotChatsDraftCannotFollowAReattributedRuntimeAlias() throws {
+        let (appState, dashboard) = makeAppStateAfterABotChatTrip(bot: "nova", sessionID: "bot-chat") { appState in
+            var botRow = self.session("bot-chat", profile: "nova")
+            botRow.storedSessionId = "bot-chat"
+            botRow.alternateIds = ["runtime-x"]
+            appState.sessions = [botRow]
+        }
+        let beforeTheTrip = ComposerDraftKey(dashboard: dashboard, profile: "default", sessionID: "runtime-x")
+        let afterBack = ComposerDraftKey(dashboard: dashboard, profile: "nova", sessionID: "bot-chat")
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(beforeTheTrip, afterBack),
+                      "The Bot Chat under another of its own ids")
+
+        var botRow = session("bot-chat", profile: "nova")
+        botRow.storedSessionId = "bot-chat"
+        var other = session("stored-b", profile: "nova")
+        other.storedSessionId = "stored-b"
+        other.alternateIds = ["runtime-x"]
+        appState.sessions = [botRow, other]
+
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(beforeTheTrip, afterBack),
+                       "The old alias now belongs to another chat")
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(afterBack, beforeTheTrip))
+    }
+
+    /// A send that failed while the Bot Chat's workstream was open comes
+    /// back after Back: its words go to the field of the Bot Chat reopened
+    /// under the bot's profile, and the composer says so.
+    func testAFailedSendReturnedAfterBackLandsInTheBotChatsComposer() throws {
+        let (appState, dashboard) = makeAppStateAfterABotChatTrip(bot: "nova", sessionID: "bot-chat")
+        let sentFrom = ComposerDraftKey(dashboard: dashboard, profile: "default", sessionID: "bot-chat")
+
+        appState.returnFailedComposerSubmission(
+            ComposerDraft(text: "Words that didn't go", attachments: [], replyReference: nil),
+            key: sentFrom,
+            dashboardID: dashboard,
+            title: "Nova",
+            stoppedQuietly: true
+        )
+
+        let request = try XCTUnwrap(appState.composerRestoreRequests.first)
+        XCTAssertEqual(request.draft.text, "Words that didn't go")
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(request.key, appState.composerDraftKeyOnScreen),
+                      "The composer's field takes the request, as its lookup and its field check read it")
+        XCTAssertEqual(
+            appState.composerNotice,
+            AppLocalization.string("Your message wasn't sent. It's back in the composer.", table: .chat)
+        )
+    }
+
     func testAWaitingSendCannotFollowAReattributedRuntimeAlias() throws {
         let (appState, _, dashboard) = makeAppState()
         let pending = PendingComposerSend(
@@ -7232,6 +7339,23 @@ final class OfflineChatCacheTests: XCTestCase {
                 messages: rows.compactMap { OfflineCachedMessage(ChatMessage(id: $0, role: .assistant, content: $0, timestamp: "1")) }
             )
         )
+    }
+
+    /// A Bot Chat of `bot` opened from the "default" workspace, then the
+    /// workspace moved to the bot's profile (a workstream was opened) with
+    /// the Bot Chat reopened there. `rows` sets the bot's list first.
+    private func makeAppStateAfterABotChatTrip(
+        bot: String,
+        sessionID: String,
+        rows: ((AppState) -> Void)? = nil
+    ) -> (AppState, UUID) {
+        let (appState, _, dashboard) = makeAppState()
+        appState.activeProfile = "default"
+        appState.noteBotChatSessionForTesting(sessionID, profile: bot)
+        appState.activeProfile = bot
+        rows?(appState)
+        appState.activeSessionId = sessionID
+        return (appState, dashboard)
     }
 
     private func botProfile(_ name: String) -> BotProfile {

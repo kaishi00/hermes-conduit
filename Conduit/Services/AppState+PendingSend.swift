@@ -264,7 +264,8 @@ extension AppState {
         composerRestoreRequests.append(request)
         // Another dashboard or profile on screen: its composer's notices
         // are about its own chats.
-        guard stoppedQuietly, dashboardID == activeDashboardID, key.profile == activeProfile else { return }
+        guard stoppedQuietly, dashboardID == activeDashboardID,
+              key.profile == activeProfile || composerDraftKeysAreSameChat(key, durableComposerDraftKeyOnScreen) else { return }
         let named = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? AppLocalization.string("New chat") : title
         composerNotice = composerDraftKeysAreSameChat(key, durableComposerDraftKeyOnScreen)
@@ -446,8 +447,9 @@ extension AppState {
     /// when it's that dashboard's and profile's: a far chat's composer
     /// doesn't hold them.
     private func composerOnScreenSaysWhy(for pending: PendingComposerSend) -> Bool {
-        pending.dashboardID == composerOwnerDashboardID && pending.profile == composerOwnerProfile
-            && composerDraftKeyOnScreen.dashboard == pending.dashboardID
+        pending.dashboardID == composerOwnerDashboardID && composerDraftKeyOnScreen.dashboard == pending.dashboardID
+            && (pending.profile == composerOwnerProfile
+                || composerDraftKeysAreSameChat(pending.draftKey, durableComposerDraftKeyOnScreen))
     }
 
     /// Whether this phone follows `pending`'s dashboard and profile's chats
@@ -501,7 +503,7 @@ extension AppState {
             let gone = isGone(file)
             return restoreRequest(for: file, key: gone ? goneChatDraftKey(for: file) : nil, redirects: gone, focuses: false)
         })
-        if let newest = leftBehind.last(where: { $0.profile == composerOwnerProfile }), composerOnScreenSaysWhy(for: newest) {
+        if let newest = leftBehind.last(where: { composerOnScreenSaysWhy(for: $0) }) {
             composerNotice = pendingComposerSendNotice(for: newest, onScreen: isOnScreen(newest), chatIsGone: isGone(newest))
         }
     }
@@ -695,10 +697,46 @@ extension AppState {
         canonicalSessionID(for: sessionID) ?? sessionID
     }
 
+    /// A Bot Chat opens on the workspace profile on screen, so its draft is
+    /// kept under that one; opening one of the bot's workstreams moves the
+    /// workspace to the bot's profile, and Back reopens the Bot Chat there,
+    /// asking for the same chat's draft under the bot's profile (issue 4127).
+    /// The two keys are one chat's only for the Bot Chat on screen: `bot` is
+    /// its key under its bot's profile, and `workspace` a key under a profile
+    /// this bot's Bot Chat was registered from (`botChatWorkspaceProfiles`),
+    /// for the same id or another of the chat's, with no row naming a
+    /// different chat for either id. Two bots sharing an id never match, as
+    /// an ordinary chat's key never does.
+    private func botChatDraftKey(_ bot: ComposerDraftKey, isKeptUnder workspace: ComposerDraftKey) -> Bool {
+        guard profilesMatch(bot.profile, activeProfile), !profilesMatch(bot.profile, workspace.profile),
+              let open = activeSessionId,
+              let owner = botChatStoreProfile(forSessionID: open), profilesMatch(owner, bot.profile),
+              botChatWorkspaceProfiles[Self.botChatWorkspaceKey(owner)]?
+                  .contains(Self.botChatWorkspaceKey(workspace.profile)) == true,
+              activeChatScrollSessionIdentity.areEquivalent(bot.sessionID, open),
+              activeChatScrollSessionIdentity.areEquivalent(workspace.sessionID, open) else { return false }
+        // The bot's own list: the row each id belongs to is the one chat.
+        let rows = composerDraftRows(profile: bot.profile)
+        let left = Self.composerDraftOwningRow(of: bot.sessionID, in: rows)
+        let right = Self.composerDraftOwningRow(of: workspace.sessionID, in: rows)
+        guard left.isListed || right.isListed else { return true }
+        guard let leftRow = left.row, let rightRow = right.row else { return false }
+        return leftRow.durableKey == rightRow.durableKey
+    }
+
+    /// Whether two keys on different profiles are the Bot Chat on screen's
+    /// draft, kept under the workspace it was opened from and under its
+    /// bot's profile.
+    private func composerDraftKeysAreBotChatOnScreen(_ lhs: ComposerDraftKey, _ rhs: ComposerDraftKey) -> Bool {
+        guard lhs.dashboard == activeDashboardID, farChat == nil, !lhs.isNewConversation, !rhs.isNewConversation else { return false }
+        return botChatDraftKey(lhs, isKeptUnder: rhs) || botChatDraftKey(rhs, isKeptUnder: lhs)
+    }
+
     /// Whether two drafts are the same chat's: the same key, the chat under
     /// another of its ids, or the New Chat draft and the chat it created.
     func composerDraftKeysAreSameChat(_ lhs: ComposerDraftKey, _ rhs: ComposerDraftKey) -> Bool {
-        guard lhs.dashboard == rhs.dashboard, lhs.profile == rhs.profile else { return false }
+        guard lhs.dashboard == rhs.dashboard else { return false }
+        guard lhs.profile == rhs.profile else { return composerDraftKeysAreBotChatOnScreen(lhs, rhs) }
         if lhs == rhs { return true }
         // A kept dashboard's draft: told from its own list, on its runtime.
         if let farRuntime = composerDraftFarRuntime(for: lhs) {
