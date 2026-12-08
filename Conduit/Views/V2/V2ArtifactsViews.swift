@@ -1290,8 +1290,11 @@ private struct ArtifactsList: View {
             break
         }
         guard !Task.isCancelled, stillOwns(key) else { return .discarded }
-        guard let dataURL = await resolver.dataURL(for: path) else { return .unavailable }
+        let dataURL = await resolver.dataURL(for: path)
+        // Ownership first: a fetch that failed after the list moved is the
+        // abandoned read, not a failure this row should report.
         guard !Task.isCancelled, stillOwns(key) else { return .discarded }
+        guard let dataURL else { return .unavailable }
         let data = await Task.detached(priority: .userInitiated) {
             DataURLLimits.decodeBase64DataURL(dataURL)
         }.value
