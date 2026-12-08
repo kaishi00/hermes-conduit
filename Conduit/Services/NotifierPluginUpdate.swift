@@ -25,7 +25,7 @@ enum NotifierPluginUpdateState: Equatable {
     /// Hermes refused it). `detail` is Hermes' own words when it gave any.
     /// `gatewayRestarted` false: a host that restarted neither the gateway
     /// nor the dashboard (a plugin host, Hermes Desktop: the job's
-    /// `restarts_skipped`, plugin 0.243.5+), so Hermes as a whole needs the
+    /// `restarts_skipped`, plugin 0.243.6+), so Hermes as a whole needs the
     /// restart, not only the dashboard.
     case needsDashboardRestart(detail: String?, gatewayRestarted: Bool = true)
     case failed(detail: String?)
