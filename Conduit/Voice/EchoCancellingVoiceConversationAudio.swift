@@ -223,9 +223,29 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
     /// The gateway sends a fallback clip only for a reply that streamed no
     /// PCM, and the clip is the whole reply: like the default playback, it
     /// replaces anything still queued.
+    ///
+    /// CoreAudio has no Ogg demuxer before iOS 18.4 (the deployment target is
+    /// 18.0) and `AVAudioFile` reads the container itself, so an Ogg Opus clip
+    /// is remuxed to CAF first — off the main actor, like the default
+    /// playback — and that CAF is what gets decoded.
     func playEncodedAudioData(_ data: Data) async throws {
+        let generation = stopGeneration
         audio.interrupt()
-        try audio.play(try Self.decode(data))
+        let clip: Data
+        if OggOpusCAFRemuxer.isOgg(data) {
+            let remuxed = await Task.detached(priority: .userInitiated) {
+                OggOpusCAFRemuxer.remuxToCAF(data)
+            }.value
+            try Task.checkCancellation()
+            guard generation == stopGeneration else { throw CancellationError() }
+            guard let remuxed else {
+                throw VoiceAudioError.unavailable(AppLocalization.string("Could not play Hermes fallback speech.", table: .voice))
+            }
+            clip = remuxed
+        } else {
+            clip = data
+        }
+        try audio.play(try Self.decode(clip))
     }
 
     func finish() throws {
@@ -257,8 +277,8 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
 
     /// AVAudioFile reads from a file only, and the file's extension is its
     /// format hint. Decoding runs on the main actor: it is the fallback-only
-    /// path (one clip for a reply whose speech didn't stream), and the
-    /// playback seam is synchronous.
+    /// path (one clip for a reply whose speech didn't stream), and an Ogg Opus
+    /// clip has already been remuxed to CAF by then.
     private static func decode(_ data: Data) throws -> AVAudioPCMBuffer {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("conduit-speech-\(UUID().uuidString)")
