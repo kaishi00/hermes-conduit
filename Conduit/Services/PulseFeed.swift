@@ -104,7 +104,9 @@ struct PulseCard: Equatable, Identifiable {
     /// Pulse once a chat showed it got done, after Do it or (0.87.0)
     /// wherever it was done.
     var doneAt: Date?
-    /// "user" or "pulse".
+    /// "user" or "pulse"; "moved" or "calendar" for one Pulse put away
+    /// following the calendar, which sets `doneAt` too but isn't done
+    /// (`isPutAwayByCalendar`, notifier issue 1334).
     var doneBy: String
     /// "up", "down" or "".
     var rating: String

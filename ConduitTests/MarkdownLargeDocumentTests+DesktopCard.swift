@@ -100,6 +100,12 @@ extension MarkdownLargeDocumentTests {
         XCTAssertEqual(TranscriptDirectives.readable(from: reply).trimmingCharacters(in: .whitespacesAndNewlines), "Friday it is.")
         XCTAssertTrue(TranscriptDirectives.naming(in: reply).contains("(a line in the chat says it was added to Pulse)"))
         XCTAssertFalse(TranscriptDirectives.naming(in: reply).contains("Hermes Desktop"))
+        // A chat's preview line and a quote say it short, with no time.
+        let added = AppLocalization.string("Added to Pulse.", table: .pulse)
+        let refused = AppLocalization.string("Not added to Pulse.", table: .pulse)
+        XCTAssertEqual(PreviewText.plain("Friday it is. ::conduit-pulse{id=\"12\" at=\"1796374800\"}"), "Friday it is. \(added)")
+        XCTAssertEqual(ChatQuote.excerpt(of: reply), "Friday it is. \(added)")
+        XCTAssertEqual(ChatQuote.excerpt(of: "Can't.\n\n::conduit-pulse{error=\"past\"}"), "Can't. \(refused)")
     }
 
     // MARK: - Conduit's own board line

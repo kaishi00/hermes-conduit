@@ -3078,7 +3078,7 @@ no chat, from a Kanban task's worker, from a chat Do it goes past or whose kind 
 
 **Open gaps**
 - A message with "@pulse" that steers a turn already running isn't caught by the plugin (Hermes runs no `pre_llm_call` for it); the model's own call still adds it (#4219).
-- Copy on a reply copies the Added to Pulse line as written, as it does a board's line (#4219).
+- Copy on a reply copies the Added to Pulse line as written, and a pinned reply's excerpt shows it raw, as both do a Desktop card's directive (#4219).
 - Open Pulse's chat has no test: the row and `openPulseHomeChat` weren't run on a device (#4219).
 - Tests: the widget's Do it on a marked card (its own route and the fallback when the bot is gone) has no test; it needs the widget's background run harness (issue 3918).
 - On a first connection to a dashboard, a resume that runs before the first feed read lands can still open Pulse's chat that once, since nothing names it yet; the next resume after the read drops it (#1810). Likewise, with Pulse's chat known but a partial cold-start chat list that doesn't carry its row yet, a saved choice naming it by an older id (a runtime id a rebind replaced) can't be tied to it and resumes once; the next sync loads the row and drops it (#1810).

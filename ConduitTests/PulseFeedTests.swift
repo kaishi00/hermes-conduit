@@ -1791,6 +1791,25 @@ final class PulseFeedTests: XCTestCase {
         ])
     }
 
+    func testACardPulsePutAwayFollowingTheCalendarSaysWhyNotDone() throws {
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [
+          {"id": 1, "kind": "followup", "level": "push", "news": "Dermatologist", "done_at": 50, "done_by": "moved"},
+          {"id": 2, "kind": "noticed", "level": "screen", "news": "Lunch", "done_at": 50, "done_by": "calendar"},
+          {"id": 3, "kind": "followup", "level": "push", "news": "Deck", "done_at": 50, "done_by": "user"},
+          {"id": 4, "kind": "followup", "level": "push", "news": "Gym", "dismissed_at": 40, "rest_until": 90,
+           "done_by": "moved"}
+        ]}
+        """)))
+        let cards = page.cards
+        XCTAssertEqual(cards.map(\.isPutAwayByCalendar), [true, true, false, false], "a resting card rests, whatever its mark")
+        XCTAssertEqual(Array(cards.map(\.clearedTitle).prefix(3)), [
+            AppLocalization.string("The day changed", table: .pulse),
+            AppLocalization.string("No longer on the calendar", table: .pulse),
+            AppLocalization.string("Done"),
+        ])
+    }
+
     func testTheClearedRowSaysWhenAPutOffCardComesBack() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
