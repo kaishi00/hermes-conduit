@@ -1009,6 +1009,28 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertFalse(appState.selectedDashboardMovedOffScheme(of: "http://127.0.0.1:8080"))
     }
 
+    func testASchemeMoveKeepsWhatItsHostReportedAndAnotherHostsMoveForgetsIt() {
+        let foo = dashboard("Foo", "http://127.0.0.1:9119")
+        let bar = dashboard("Bar", "https://bar.example.test")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: bar.id, dashboards: [foo, bar]))
+        for id in [foo.id, bar.id] {
+            appState.recordRelayGatewayID("gw-\(id.uuidString)", for: id, profile: "default")
+            NotifierPluginStatus.Remembered.remember("hermes", for: id, in: defaults)
+        }
+
+        // The same host on https: its pairing and plugin status stay.
+        XCTAssertEqual(appState.resolveDashboardID(forURL: "https://127.0.0.1:9119", registerIfMissing: true), foo.id)
+        XCTAssertEqual(appState.relayGatewayIDs(of: foo.id), ["gw-\(foo.id.uuidString)"])
+        XCTAssertEqual(NotifierPluginStatus.Remembered.managedBy(for: foo.id, in: defaults), "hermes")
+
+        // Another host says for itself.
+        appState.stageDashboardMove(bar.id, toNormalizedURL: "https://other.example.test")
+        appState.settlePendingDashboardMove(bar.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: bar.id)?.normalizedURL, "https://other.example.test")
+        XCTAssertTrue(appState.relayGatewayIDs(of: bar.id).isEmpty)
+        XCTAssertNil(NotifierPluginStatus.Remembered.managedBy(for: bar.id, in: defaults))
+    }
+
     func testRepairingOrEditingAnotherDashboardNeverTakesTheOtherSchemeOfOne() {
         let foo = dashboard("Foo", "http://127.0.0.1:9119")
         let bar = dashboard("Bar", "https://bar.example.test")
