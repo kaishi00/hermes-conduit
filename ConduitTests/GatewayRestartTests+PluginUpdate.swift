@@ -1156,6 +1156,19 @@ extension GatewayRestartTests {
         XCTAssertEqual(hosts?.detail, "The gateway restarted and runs the new plugin. Only the dashboard still runs the old one. Restart Hermes Desktop to finish the update")
     }
 
+    func testAHostThatRestartedNothingAsksToRestartHermes() {
+        // Notifier issue 1397: a plugin host or Hermes Desktop pulls only (notifier #1396), so the
+        // gateway didn't restart either, and the row must not say it did.
+        let job: [String: Any] = ["step": "failed", "code": "restart_needed", "restarts_skipped": true,
+                                  "detail": "Restart Hermes Desktop to finish the update"]
+        let outcome = NotifierPluginUpdater.hostOutcome(job)
+        XCTAssertEqual(outcome, .needsDashboardRestart(detail: "Restart Hermes Desktop to finish the update", gatewayRestarted: false))
+        let row = NotifierPluginUpdateStatusView.row(for: outcome!, plugin: NotifierPluginStatus())
+        XCTAssertEqual(row?.title, "Restart Hermes")
+        XCTAssertEqual(row?.detail, "The new plugin is on the host. Hermes needs a restart to use it. Restart Hermes Desktop to finish the update")
+        XCTAssertFalse(row?.detail?.contains("gateway restarted") == true)
+    }
+
     private static func capabilities(loaded: String, disk: String, boot: String) -> [String: Any] {
         [
             "ok": true, "version": disk, "loaded_version": loaded, "restart_needed": loaded != disk, "boot_id": boot,
@@ -1908,6 +1921,12 @@ extension GatewayRestartTests {
 
         let run = appState.notifierPluginUpdate.start(on: appState.activeDashboardID)
         appState.notifierPluginUpdate.update(.needsDashboardRestart(detail: nil), run: run)
+        XCTAssertTrue(appState.notifierPluginOnlyDashboardLeft)
+
+        let skipped = appState.notifierPluginUpdate.start(on: appState.activeDashboardID)
+        appState.notifierPluginUpdate.update(.needsDashboardRestart(detail: nil, gatewayRestarted: false), run: skipped)
+        XCTAssertFalse(appState.notifierPluginOnlyDashboardLeft, "a host that restarted nothing needs Hermes restarted (notifier issue 1397)")
+        appState.notifierPluginUpdate.update(.needsDashboardRestart(detail: nil), run: skipped)
         XCTAssertTrue(appState.notifierPluginOnlyDashboardLeft)
 
         let otherRun = appState.notifierPluginUpdate.start(on: UUID())
