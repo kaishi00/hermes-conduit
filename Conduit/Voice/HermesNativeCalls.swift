@@ -607,6 +607,10 @@ final class HermesNativeCalls: NSObject {
     // MARK: Answering
 
     private func answer(_ action: CXAnswerCallAction) {
+        if outgoing[action.callUUID]?.ringsBack == true {
+            answerRingBack(action)
+            return
+        }
         guard calls[action.callUUID] != nil else {
             HermesCallTrace.shared.note("Answered a call that had ended")
             action.fail()
@@ -883,11 +887,24 @@ final class HermesNativeCalls: NSObject {
         /// end what it opened: the fence goes when the call ends.
         var openReturned = false
         var work: Task<Void, Never>? = nil
+        /// iOS refused the outgoing call (Conduit wasn't on screen, issue
+        /// 4067), so the bot rings the iPhone instead: an incoming call to
+        /// CallKit, which it takes from the background, and the same
+        /// conversation once it's answered.
+        var ringsBack = false
+        var answered = false
+        var unanswered: Task<Void, Never>? = nil
+        /// The user asked for the call, so it is answered for them at
+        /// once where iOS lets Conduit; refused, it rings for a tap.
+        var answering: Task<Void, Never>? = nil
     }
     private var outgoing: [UUID: OutgoingCall] = [:]
 
     enum StartCallResult: Equatable {
         case started
+        /// iOS refused the outgoing call with Conduit off screen, so the
+        /// bot is ringing the iPhone instead (issue 4067).
+        case ringing
         /// CallKit isn't offered here (the storefront, or a build without it).
         case unavailable
         /// A call from Hermes, or one the user started, is already on.
@@ -895,29 +912,157 @@ final class HermesNativeCalls: NSObject {
         case failed
     }
 
-    /// Starts a call to a bot through CallKit, so it works with the iPhone
-    /// locked: Hermes connects, a fresh voice conversation with the bot
-    /// starts as Siri's "Talk to Conduit" does, and the CallKit call lasts
-    /// as long as it runs.
-    func startCall(profile: String) async -> StartCallResult {
+    /// Starts a call to a bot through CallKit: Hermes connects, a fresh
+    /// voice conversation with the bot starts as Siri's "Talk to Conduit"
+    /// does, and the CallKit call lasts as long as it runs. iOS takes an
+    /// outgoing call only from an app on screen (issue 4067: error 6 from
+    /// the background or a locked iPhone), so one it refuses rings the
+    /// iPhone as a call from the bot instead (`ringBack`), which CallKit
+    /// takes from the background, and answering it starts the same call.
+    ///
+    /// `comeForward` brings Conduit on screen where the intent can (iOS
+    /// 26's foreground mode): asked only with the iPhone unlocked, where
+    /// it needs no unlock and the call then starts with no tap. Locked,
+    /// or where it can't, the bot rings.
+    func startCall(profile: String, comeForward: (@MainActor () async -> Bool)? = nil) async -> StartCallResult {
         guard Self.offersRinging else { return .unavailable }
         ensureProvider()
-        // Voice already running (here or a Watch call) isn't the call's:
-        // its open would find voice in use, and a hang up would end it.
+        guard !isBusyForOutgoing else { return .busy }
+        HermesCallTrace.shared.begin("Call started from Siri")
+        var code = await placeOutgoing(profile: profile)
+        guard let refused = code else { return .started }
+        guard Self.ringsBack(after: refused.code) else { return .failed }
+        if let comeForward, Self.comesForwardFirst(unlocked: UIApplication.shared.isProtectedDataAvailable, onScreen: PhoneScenePresence.isInForeground) {
+            if await comeForward(), await waitForPhoneScreen() {
+                HermesCallTrace.shared.note("Conduit came forward: starting it again")
+                guard !isBusyForOutgoing else { return .busy }
+                code = await placeOutgoing(profile: profile)
+                guard let again = code else { return .started }
+                guard Self.ringsBack(after: again.code) else { return .failed }
+            } else {
+                HermesCallTrace.shared.note("Conduit couldn't come forward")
+            }
+        }
+        guard !isBusyForOutgoing else { return .busy }
+        return await ringBack(profile: profile)
+    }
+
+    /// Voice already running (here or a Watch call) isn't the call's: its
+    /// open would find voice in use, and a hang up would end it. Nor a
+    /// call from Hermes, one the user started, or any other on the phone.
+    private var isBusyForOutgoing: Bool {
         let voiceBusy = AppStateRuntimeRegistry.shared.existing.map { $0.isVoiceInUse || $0.isWatchVoiceCallActive } ?? false
-        guard !voiceBusy, calls.isEmpty, outgoing.isEmpty, !callController.callObserver.calls.contains(where: { !$0.hasEnded }) else { return .busy }
+        return voiceBusy || !calls.isEmpty || !outgoing.isEmpty || callController.callObserver.calls.contains(where: { !$0.hasEnded })
+    }
+
+    /// CallKit's refusal of an outgoing call; `code` nil for one it
+    /// didn't name.
+    private struct OutgoingRefusal {
+        let code: CXErrorCodeRequestTransactionError.Code?
+    }
+
+    /// Asks CallKit for the outgoing call. Nil once it's on.
+    private func placeOutgoing(profile: String) async -> OutgoingRefusal? {
         let id = UUID()
         outgoing[id] = OutgoingCall(profile: profile)
-        HermesCallTrace.shared.begin("Call started from Siri")
         let action = CXStartCallAction(call: id, handle: HermesCallerName.callHandle(profile: profile))
         do {
             try await callController.request(CXTransaction(action: action))
-            return .started
+            return nil
         } catch {
             outgoing[id] = nil
-            HermesCallTrace.shared.note("CallKit didn't start it: \(LogRedaction.message(error))")
+            let code = (error as? CXErrorCodeRequestTransactionError)?.code
+            HermesCallTrace.shared.note("CallKit didn't start it (code \(code.map { String($0.rawValue) } ?? "unknown")): \(LogRedaction.message(error))")
+            return OutgoingRefusal(code: code)
+        }
+    }
+
+    /// Whether a refused call first tries bringing Conduit on screen: only
+    /// an unlocked iPhone's (a locked one would ask for the unlock the
+    /// ring spares), and not when Conduit is on screen already, where the
+    /// refusal has another cause.
+    nonisolated static func comesForwardFirst(unlocked: Bool, onScreen: Bool) -> Bool {
+        unlocked && !onScreen
+    }
+
+    /// Whether a refused outgoing call rings the iPhone instead. Not when
+    /// CallKit already holds a call (it would refuse the ring too, or put
+    /// that call on hold); every other refusal, the background's
+    /// `invalidAction` first, since what iOS answers there isn't promised.
+    nonisolated static func ringsBack(after code: CXErrorCodeRequestTransactionError.Code?) -> Bool {
+        code != .maximumCallGroupsReached && code != .callUUIDAlreadyExists
+    }
+
+    /// The call iOS wouldn't let Conduit place, as a call from the bot:
+    /// CallKit takes an incoming call from the background and shows it on
+    /// the lock screen, where it's answered with no unlock. A new id, as
+    /// the refused one's fate in CallKit isn't promised.
+    private func ringBack(profile: String) async -> StartCallResult {
+        guard let provider else {
+            HermesCallTrace.shared.note("No CallKit provider")
             return .failed
         }
+        let id = UUID()
+        var call = OutgoingCall(profile: profile)
+        call.ringsBack = true
+        outgoing[id] = call
+        setRingtone(HermesRingtoneStore().ringtone(profile: profile), on: provider)
+        let update = Self.outgoingUpdate(handle: HermesCallerName.callHandle(profile: profile), profile: profile)
+        do {
+            try await provider.reportNewIncomingCall(with: id, update: update)
+        } catch {
+            outgoing[id] = nil
+            let code = (error as? CXErrorCodeIncomingCallError)?.code
+            HermesCallTrace.shared.note("CallKit didn't ring it either (code \(code.map { String($0.rawValue) } ?? "unknown"))")
+            return .failed
+        }
+        // Declined before this returned: the user has their answer.
+        guard outgoing[id] != nil else { return .ringing }
+        HermesCallTrace.shared.note("Ringing here instead")
+        // Hermes' connection starts coming up while it rings.
+        AppStateRuntimeRegistry.shared.appState.setNativeHermesCallActive(true)
+        outgoing[id]?.unanswered = Task {
+            do { try await Task.sleep(for: Self.unansweredAfter) } catch { return }
+            guard self.outgoing[id]?.answered == false else { return }
+            self.endOutgoing(id, reason: .unanswered)
+        }
+        outgoing[id]?.answering = Task {
+            do {
+                try await self.callController.request(CXTransaction(action: CXAnswerCallAction(call: id)))
+            } catch {
+                guard !Task.isCancelled, self.outgoing[id]?.answered == false else { return }
+                HermesCallTrace.shared.note("Rings for a tap: iOS didn't let Conduit answer it")
+            }
+        }
+        return .ringing
+    }
+
+    /// The user answered the ring that stands for the call they asked for.
+    private func answerRingBack(_ action: CXAnswerCallAction) {
+        let id = action.callUUID
+        guard let call = outgoing[id], !call.answered else {
+            action.fail()
+            return
+        }
+        HermesCallTrace.shared.note("Answered")
+        outgoing[id]?.answered = true
+        call.unanswered?.cancel()
+        VoiceAudioSessionCoordinator.shared.configureForIncomingCall()
+        if call.movesToSpeaker { Self.moveToSpeakerBeforeAudio("Started from Siri: on the speaker") }
+        action.fulfill()
+        beginOutgoing(id)
+    }
+
+    private static func outgoingUpdate(handle: CXHandle, profile: String) -> CXCallUpdate {
+        let update = CXCallUpdate()
+        update.remoteHandle = handle
+        update.localizedCallerName = outgoingName(profile: profile)
+        update.hasVideo = false
+        update.supportsHolding = false
+        update.supportsGrouping = false
+        update.supportsUngrouping = false
+        update.supportsDTMF = false
+        return update
     }
 
     private func startOutgoing(_ action: CXStartCallAction) {
@@ -930,15 +1075,13 @@ final class HermesNativeCalls: NSObject {
         if call.movesToSpeaker { Self.moveToSpeakerBeforeAudio("Started from Siri: on the speaker") }
         action.fulfill()
         provider?.reportOutgoingCall(with: id, startedConnectingAt: Date())
-        let update = CXCallUpdate()
-        update.remoteHandle = action.handle
-        update.localizedCallerName = Self.outgoingName(profile: call.profile)
-        update.hasVideo = false
-        update.supportsHolding = false
-        update.supportsGrouping = false
-        update.supportsUngrouping = false
-        update.supportsDTMF = false
-        provider?.reportCall(with: id, updated: update)
+        provider?.reportCall(with: id, updated: Self.outgoingUpdate(handle: action.handle, profile: call.profile))
+        beginOutgoing(id)
+    }
+
+    /// The call is on in CallKit (placed, or its ring answered): Hermes
+    /// connects and its voice opens.
+    private func beginOutgoing(_ id: UUID) {
         let appState = AppStateRuntimeRegistry.shared.appState
         appState.setNativeHermesCallActive(true)
         // The user asked for it: its voice may listen with the phone
@@ -1007,7 +1150,9 @@ final class HermesNativeCalls: NSObject {
         // Off screen (locked) the sheet may not run its own auto-listen;
         // the call starts it from here, as an answered call's does.
         appState.startDeferredVoiceSheetAutoListen()
-        provider?.reportOutgoingCall(with: id, connectedAt: Date())
+        // A ring that stood in for it is an incoming call to CallKit,
+        // connected since its answer.
+        if outgoing[id]?.ringsBack == false { provider?.reportOutgoingCall(with: id, connectedAt: Date()) }
         // Until the voice it opened ends, as an answered call's.
         var started = false
         let startBy = ContinuousClock.now + Self.voiceStartTimeout
@@ -1053,6 +1198,8 @@ final class HermesNativeCalls: NSObject {
         releaseFence(of: call)
         HermesCallTrace.shared.note("Call ended (\(Self.traceLabel(reason)))")
         call.work?.cancel()
+        call.unanswered?.cancel()
+        call.answering?.cancel()
         provider?.reportCall(with: id, endedAt: Date(), reason: reason)
         settle()
     }
@@ -1543,8 +1690,10 @@ final class HermesNativeCalls: NSObject {
     /// The user declined or hung up in CallKit.
     private func end(_ action: CXEndCallAction) {
         if let call = outgoing.removeValue(forKey: action.callUUID) {
-            HermesCallTrace.shared.note("Hung up")
+            HermesCallTrace.shared.note(call.ringsBack && !call.answered ? "Declined" : "Hung up")
             call.work?.cancel()
+            call.unanswered?.cancel()
+            call.answering?.cancel()
             action.fulfill()
             // Only the voice this call opened, or the open still running.
             if let appState = AppStateRuntimeRegistry.shared.existing,
@@ -1743,7 +1892,11 @@ extension HermesNativeCalls: CXProviderDelegate {
             }
             self.calls = [:]
             let ended = Array(self.outgoing.values)
-            for call in ended { call.work?.cancel() }
+            for call in ended {
+                call.work?.cancel()
+                call.unanswered?.cancel()
+                call.answering?.cancel()
+            }
             self.outgoing = [:]
             if !ended.isEmpty { AppStateRuntimeRegistry.shared.existing?.endVoiceForNativeCall() }
             for call in ended { self.releaseFence(of: call) }

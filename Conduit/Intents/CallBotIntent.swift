@@ -3,11 +3,14 @@
 //  Conduit
 //
 //  "Hey Siri, call <bot> in Conduit" (issue 3421): a phone call to a bot,
-//  through CallKit, so it starts with the iPhone locked and runs like a
-//  call from Hermes does: the call screen, the Dynamic Island, hang up
-//  from the lock screen. It runs in the background: nothing opens, the
-//  call connects to Hermes and a fresh voice conversation with the bot
-//  starts, on the speaker unless headphones or a car are connected. The
+//  through CallKit, so it runs like a call from Hermes does: the call
+//  screen, the Dynamic Island, hang up from the lock screen. It runs in
+//  the background: nothing opens, the call connects to Hermes and a fresh
+//  voice conversation with the bot starts, on the speaker unless
+//  headphones or a car are connected. iOS places an outgoing call only
+//  for an app on screen, so with Conduit in the background or the iPhone
+//  locked the bot rings the iPhone instead, answered from the lock screen
+//  with no unlock (issue 4067, `HermesNativeCalls.ringBack`). The
 //  call goes in the Phone app's Recents, where a tap calls the bot back
 //  (`HermesNativeCalls.callBack`).
 //
@@ -26,9 +29,11 @@ struct CallBotIntent: AppIntent {
     @available(iOS, deprecated: 26.0, message: "Use supportedModes on iOS 26+; retained for iOS 18–25.")
     static let openAppWhenRun: Bool = false
 
+    /// In the background, and on screen when iOS refuses the call from
+    /// there (issue 4067): `perform` asks to come forward itself.
     @available(iOS 26.0, *)
     static var supportedModes: IntentModes {
-        .background
+        [.background, .foreground(.dynamic)]
     }
 
     /// The dashboard in use's bots: the call connects to it.
@@ -47,11 +52,25 @@ struct CallBotIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         // Siri's list holds the other combined dashboards' bots too.
         guard let id = try SendToHermesIntent.profileOnScreen(profile.id).profile else { throw ShortcutSendError.callNotStarted }
-        switch await HermesNativeCalls.shared.startCall(profile: id) {
-        case .started: return .result()
+        switch await HermesNativeCalls.shared.startCall(profile: id, comeForward: { await comeForward() }) {
+        case .started, .ringing: return .result()
         case .unavailable: throw ShortcutSendError.callsUnavailable
         case .busy: throw ShortcutSendError.callAlreadyOn
         case .failed: throw ShortcutSendError.callNotStarted
+        }
+    }
+
+    /// Brings Conduit on screen for a call iOS refused from the
+    /// background, without asking (the user asked for the call). False
+    /// before iOS 26, which has no way to, and where iOS won't.
+    @MainActor
+    private func comeForward() async -> Bool {
+        guard #available(iOS 26.0, *), systemContext.currentMode.canContinueInForeground else { return false }
+        do {
+            try await continueInForeground(alwaysConfirm: false)
+            return true
+        } catch {
+            return false
         }
     }
 }
