@@ -171,7 +171,7 @@ extension AppState {
             runtime.hermesInbox.confirmOptimisticRead(sessionID: sessionID, unread: serverUnread, token: token, inScope: scope)
             return .changed
         } catch {
-            hermesInboxLogger.warning("inbox.read failed for \(sessionID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            hermesInboxLogger.warning("inbox.read failed for \(sessionID, privacy: .private(mask: .hash)): \(error.localizedDescription, privacy: .public)")
             if shownRuntime === runtime, hermesInboxScopeKey == scope {
                 runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, token: token, inScope: scope)
             }
