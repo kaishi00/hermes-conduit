@@ -8491,15 +8491,15 @@ wired into the app, so not needed)
 - Phrases in Han, kana, Hangul and Thai match as a run of characters, two at least, since those recognizers don't space words; the matcher reads scripts through WakeSpeechLocale, so the two agree (2026-10-25, #1230).
 - A phrase past the third language isn't heard, and Settings says so beside it. The cap counts every profile's phrases on the dashboard, in the listener's order, so Settings and the listener agree (2026-10-24, #1222 review).
 - After an interruption with no end from iOS, listening resumes only when no phone call is in progress, no other Conduit audio owner has the session and the session activates again (2026-10-24, #1222, from #1004).
-- Wake is the only thing that takes the audio session without the user starting it (a call, a recording and speech all begin with a tap, a phrase or a ring), so it never moves or stops another app's audio: it mixes with it, pauses while another app plays unless the user keeps it listening, and its session allows AirPlay and Bluetooth A2DP outputs, so music going to a Wi-Fi speaker or headphones stays there. Without AirPlay allowed, opening Conduit with a wake phrase set stopped music on a Wi-Fi speaker (2026-12-08, notifier issue 1349, #4205).
+- Wake is the only thing that takes the audio session without the user starting it (a call, a recording and speech all begin with a tap, a phrase or a ring), so it never moves or stops another app's audio: it mixes with it, pauses while another app plays unless the user keeps it listening, and its session allows AirPlay and Bluetooth A2DP outputs, so music going to a Wi-Fi speaker or headphones stays there. Without AirPlay allowed, opening Conduit with a wake phrase set stopped music on a Wi-Fi speaker (2026-12-08, notifier issue 1349, #4207).
 - Each profile's Start a new conversation choice holds in every voice mode: off, the phrase continues the chat open last, a live call as the chat's voice button would start it (see Starting a call). On is the default (2026-11-14, #2459, issue 2416).
 
 **Open gaps**
 - A phrase spelled in Bopomofo or in loose Hangul jamo goes to the right language but can't match: the recognizer writes Han characters and whole Hangul syllables (#1230 review).
-- Not yet tried on a device with music on a Wi-Fi speaker (#4205); the reporter of notifier issue 1349 is asked to confirm on the next TestFlight build, and whether a wake phrase was set.
+- Not yet tried on a device with music on a Wi-Fi speaker (#4207); the reporter of notifier issue 1349 is asked to confirm on the next TestFlight build, and whether a wake phrase was set.
 - Han-only phrases on a phone with no Chinese or Japanese language set are heard in Simplified Chinese; a Japanese kanji-only name may be missed.
 
-**Checked:** 2026-12-08, #4205 (the listener's session allows AirPlay, notifier issue 1349; Settings' captions, CarPlay and the Desktop app needed no change); 2026-11-14, #2459 (Start a new conversation off continues the open chat in live calls too, issue 2416; its caption); 2026-10-25, the Qwen call screen holds the listener, at #1182, carried in #1235; at #1230 (halfwidth Hangul, Jamo extensions, Bopomofo); at #1222.
+**Checked:** 2026-12-08, #4207 (the listener's session allows AirPlay, notifier issue 1349; Settings' captions, CarPlay and the Desktop app needed no change); 2026-11-14, #2459 (Start a new conversation off continues the open chat in live calls too, issue 2416; its caption); 2026-10-25, the Qwen call screen holds the listener, at #1182, carried in #1235; at #1230 (halfwidth Hangul, Jamo extensions, Bopomofo); at #1222.
 
 ## Dictation and voice message length
 
