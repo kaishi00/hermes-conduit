@@ -231,21 +231,23 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
     func playEncodedAudioData(_ data: Data) async throws {
         let generation = stopGeneration
         audio.interrupt()
-        let clip: Data
+        var clip = data
+        var outputGain: Int16 = 0
         if OggOpusCAFRemuxer.isOgg(data) {
-            let remuxed = await Task.detached(priority: .userInitiated) {
-                OggOpusCAFRemuxer.remuxToCAF(data)
+            let remux = await Task.detached(priority: .userInitiated) {
+                OggOpusCAFRemuxer.remux(data)
             }.value
             try Task.checkCancellation()
             guard generation == stopGeneration else { throw CancellationError() }
-            guard let remuxed else {
+            guard case .succeeded(let result) = remux else {
                 throw VoiceAudioError.unavailable(AppLocalization.string("Could not play Hermes fallback speech.", table: .voice))
             }
-            clip = remuxed
-        } else {
-            clip = data
+            clip = result.cafData
+            outputGain = result.outputGain
         }
-        try audio.play(try Self.decode(clip))
+        let buffer = try Self.decode(clip)
+        Self.applyOutputGain(outputGain, to: buffer)
+        try audio.play(buffer)
     }
 
     func finish() throws {
@@ -296,6 +298,21 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
         } catch {
             conversationAudioLogger.error("Fallback speech could not be decoded: \(LogRedaction.describing(error), privacy: .public)")
             throw VoiceAudioError.unavailable(AppLocalization.string("Could not play Hermes fallback speech.", table: .voice))
+        }
+    }
+
+    /// The clip's `OpusHead` gain, as `AVAudioPlayer.volume` would take it:
+    /// negative dB attenuates, and positive dB stays at unity because volume
+    /// can't exceed 1 (the same clamp the remuxer uses for its player).
+    static func applyOutputGain(_ outputGain: Int16, to buffer: AVAudioPCMBuffer) {
+        guard outputGain != 0 else { return }
+        let linearGain = Float(min(1.0, pow(10.0, Double(outputGain) / (20.0 * 256.0))))
+        guard linearGain != 1, let channels = buffer.floatChannelData else { return }
+        for channel in 0..<Int(buffer.format.channelCount) {
+            let samples = channels[channel]
+            for index in 0..<Int(buffer.frameLength) {
+                samples[index] *= linearGain
+            }
         }
     }
 

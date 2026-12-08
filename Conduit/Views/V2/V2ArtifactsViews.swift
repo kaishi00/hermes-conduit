@@ -1781,6 +1781,10 @@ private struct ArtifactAudioRow: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08))
         }
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        // A profile switch on the same dashboard re-reads this row under a new
+        // clip ID: the clip started under the old one is another profile's
+        // row and would otherwise play on with no control here.
+        .onChange(of: clipID) { oldID, _ in player.stop(id: oldID) }
         .onDisappear { player.stop(id: clipID) }
     }
 

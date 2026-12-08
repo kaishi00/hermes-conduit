@@ -192,6 +192,28 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(EchoCancellingVoicePlayback.fileExtension(for: Data([0xFF, 0xFB, 0x90])), "mp3")
     }
 
+    func testFallbackSpeechGainAttenuatesTheDecodedClip() throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4))
+        buffer.frameLength = 4
+        let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+
+        // OpusHead's Q7.8 gain: -1536 is -6 dB, about half the amplitude.
+        for index in 0..<4 { samples[index] = 1 }
+        EchoCancellingVoicePlayback.applyOutputGain(-1536, to: buffer)
+        XCTAssertEqual(samples[0], 0.501, accuracy: 0.01)
+
+        // A positive gain stays at unity, as AVAudioPlayer.volume clamps it.
+        for index in 0..<4 { samples[index] = 1 }
+        EchoCancellingVoicePlayback.applyOutputGain(1536, to: buffer)
+        XCTAssertEqual(samples[0], 1, accuracy: 0.0001)
+
+        // No gain leaves the samples as decode returned them.
+        for index in 0..<4 { samples[index] = 1 }
+        EchoCancellingVoicePlayback.applyOutputGain(0, to: buffer)
+        XCTAssertEqual(samples[0], 1, accuracy: 0.0001)
+    }
+
     func testSelectorKeepsDefaultAudioWhenTalkOverIsOff() throws {
         let standardCapture = MockCapture(permissionGranted: true)
         let standardPlayback = MockPlayback()
