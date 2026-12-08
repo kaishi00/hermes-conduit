@@ -203,6 +203,30 @@ final class GatewayMediaDataURLResolver {
         })
     }
 
+    /// The chat's Live Pages (`::page{id=…}`), read as its profile on its
+    /// own dashboard, while that dashboard's plugin keeps pages. Every
+    /// request rechecks that the bridge is still this resolver's, so a
+    /// page's storage never writes to the dashboard a switch brought.
+    var pagesClient: PagesClient? {
+        guard source == .hermes, let appState = currentAppState, let bridge = bridge(in: appState),
+              bridge.dashboardID == dashboardID else { return nil }
+        let plugin = if let dashboardID, readsKeptDashboard || dashboardID != appState.dashboardIDOnScreen {
+            appState.runtime(for: dashboardID)?.notifierPlugin
+        } else {
+            Optional(appState.notifierPlugin)
+        }
+        guard plugin?.reports(PagesClient.capability) == true else { return nil }
+        let visit = appState.dashboardSwitchGeneration
+        return PagesClient(profile: profile) { [weak self, weak appState] path, method, body in
+            guard let self, let appState, visit == appState.dashboardSwitchGeneration,
+                  self.currentAppState != nil, self.bridge(in: appState) === bridge else {
+                throw DashboardTicketBridgeError.notReady
+            }
+            return try await bridge.requestJSON(path: path, method: method, body: body,
+                                                timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
+        }
+    }
+
     func dataURL(for path: String) async -> String? {
         if case .dataURL(let dataURL) = await read(for: path) { return dataURL }
         return nil
