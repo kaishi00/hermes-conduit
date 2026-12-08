@@ -376,7 +376,11 @@ extension AppState {
         let dashboardID = activeDashboardID
         do {
             let answer = try await voiceHistoryClient.tags(profile: bot)
-            guard activeProfile == profile, activeDashboardID == dashboardID else { return }
+            guard activeProfile == profile, activeDashboardID == dashboardID else {
+                // Discarded: the next open of the Bot Chat reads again at once.
+                voiceTagsFetchedAt[voiceHistoryKey(profile: bot)] = nil
+                return
+            }
             adoptHostChatCalls(answer.chatCalls, chains: answer.chatChains, profile: profile, chatProfile: bot)
         } catch {
             // An older plugin, or a bot without it: the cards this phone made stay.
