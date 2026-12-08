@@ -3537,8 +3537,17 @@ final class AppState: ObservableObject {
     var isSceneActive = true {
         // Off screen (the app leaving, CarPlay or the Watch taking over): a
         // reply that lands now pushes.
-        didSet { if oldValue != isSceneActive { updateChatOnScreen() } }
+        didSet {
+            if oldValue != isSceneActive {
+                sceneLifecycleGeneration &+= 1
+                updateChatOnScreen()
+            }
+        }
     }
+    /// Bumped on every scene-active transition. A background read captures it
+    /// and refuses to publish across one: a foreground return owns the
+    /// conversation again, even when no rows have moved yet.
+    private(set) var sceneLifecycleGeneration: UInt64 = 0
     /// Shortcut sends running now (Send to Hermes, and Siri's "Ask ‹chat›",
     /// which runs it), and the Pulse widget's buttons (issue 2190). A
     /// shortcut runs with Conduit in the background or not running at all,

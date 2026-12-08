@@ -101,6 +101,104 @@ extension AppState {
         }
     }
 
+    /// A finished reply can refresh the provisional transcript of the chat the
+    /// user left. Only a foreground reconciliation can settle the live turn.
+    func prefetchBackgroundReply(
+        _ target: ConduitNotificationTarget,
+        read: @MainActor (DashboardTicketBridge, String) async throws -> [String: Any] = { bridge, path in
+            try await bridge.readWithoutPage(path: path)
+        }
+    ) async -> UIBackgroundFetchResult {
+        guard target.type == "response.ready", target.roomID == nil, !target.hasMalformedDashboardID,
+              let dashboard = target.dashboardID, dashboard == dashboardIDOnScreen,
+              chatOnScreenIsInScope, actingOnChatOnScreen, !isSceneActive,
+              activeRoomSurface == nil, !showsPendingNewChat,
+              let session = activeSessionId, let bridge = dashboardTicketBridge,
+              let profile = target.profile, profile == (activeBotChatProfile ?? activeProfile),
+              let ids = offlineChatIdentities(), ids.contains(target.sessionId),
+              offlineChatPresentation?.isPickedChat != true else { return .noData }
+        let chat = shownChat
+        let revision = chat.rowsRevision
+        let sceneGeneration = sceneLifecycleGeneration
+        let removals = offlineChatCache.removals
+        let bot = activeBotChatProfile
+        let stored = target.durableSessionID ?? persistedTranscriptWindow?.resolvedSessionID
+            ?? canonicalSessionID(for: session) ?? session
+        // `stored` resolves the durable id first, so this is the one identity
+        // gate; a target id the chat doesn't answer to never reads history.
+        guard ids.contains(stored) else { return .noData }
+        let path = Self.sessionMessagesPath(sessionId: stored, profile: profile,
+                                           query: PersistedTranscriptPagination.tailQuery(offset: 0))
+        let response: [String: Any]
+        do {
+            response = try await read(bridge, path)
+        } catch {
+            return .failed
+        }
+        guard let raw = Self.persistedMessageRows(in: response),
+              let page = PersistedTranscriptPagination.parse(response, rawRowCount: raw.count),
+              page.honorsTailContract, page.offset == 0, raw.count <= PersistedTranscriptPagination.pageSize,
+              PersistedTranscriptWindow.rowsHaveDurableIdentity(raw),
+              Self.resolvedSessionId(in: response).map(ids.contains) != false else { return .noData }
+        let tail = await Self.normalizeTranscriptRows(raw, imageScope: Self.transcriptImageScope(
+            in: response, sessionId: stored, profile: profile))
+        // A stream event, another wake, a sign-out or a foreground return wins the race.
+        guard !isSceneActive, sceneLifecycleGeneration == sceneGeneration,
+              activeDashboardID == dashboard, dashboardTicketBridge === bridge,
+              actingOnChatOnScreen, chatOnScreenIsInScope, activeSessionId == session,
+              activeRoomSurface == nil, !showsPendingNewChat, shownChat === chat,
+              chat.rowsRevision == revision, activeBotChatProfile == bot,
+              profile == (bot ?? activeProfile), offlineChatCache.removals == removals,
+              let last = tail.last, last.role == .assistant, !last.content.isEmpty,
+              !chatRowsOnScreen.contains(where: { $0.id == last.id && $0.content == last.content }) else { return .noData }
+        let previous = chatRowsOnScreen
+        // A delayed push for the preceding turn can arrive after a new send.
+        // Keep that newer prompt on screen until the store has caught up.
+        let overlap = tail.first.flatMap { first in previous.firstIndex { $0.id == first.id } }
+        if let prompt = previous.lastIndex(where: { $0.role == .user }) {
+            let promptOnPage = tail.contains { $0.role == .user && $0.id == previous[prompt].id }
+            // A page starting beyond the prompt keeps it in the prefix. Only
+            // a persisted anchor proves that ordering; repeated words cannot.
+            let keepsPrompt = overlap.map { $0 > prompt && chat.durablePersistedRowIDs.contains(previous[$0].id) } ?? false
+            if !promptOnPage && !keepsPrompt {
+                guard let owned = chat.locallyOwnedInFlightTurn, owned.sessionIDs.contains(session),
+                      owned.optimisticUserRowID == previous[prompt].id else { return .noData }
+                let transcript = PersistedSessionTranscript(resolvedSessionId: stored, messages: tail, page: page,
+                    durableRowIDs: Set(raw.compactMap(Self.durablePersistedRowID(from:))))
+                guard let sinceSubmit = rowsAfterSubmitBaseline(owned.preSubmitOrderingBaseline, in: transcript, heldIDs: []),
+                      let twin = sinceSubmit.first, twin.role == .user, twin.content == previous[prompt].content,
+                      !sinceSubmit.dropFirst().contains(where: { $0.role == .user }) else { return .noData }
+            }
+        }
+        let display: [ChatMessage]
+        if let overlap {
+            display = Array(previous[..<overlap]) + tail
+        } else {
+            guard !page.mayHaveOlderRows(fetchedRowCount: raw.count) else { return .noData }
+            display = tail
+        }
+        let title = activeSessionTitle
+        if let bot {
+            keepBotChatCopy(of: display, bot: bot, dashboardID: dashboard, sessionIDs: ids,
+                            openAs: session, title: title)
+        } else {
+            offlineChatCache.record(dashboardID: dashboard, profile: profile, sessionID: stored,
+                                    identities: ids, title: title, messages: display, sessions: sessions,
+                                    becomesLastOpened: false)
+        }
+        let snapshot = offlineChatPresentation?.snapshot ?? OfflineChatSnapshot(
+            lastSessionID: nil, sessions: [], transcripts: [])
+        var copy = OfflineChatPresentation(dashboardID: dashboard, profile: activeProfile, snapshot: snapshot,
+            displayedTranscript: OfflineCachedTranscript(sessionID: stored, title: title, savedAt: Date(),
+                                                        messages: OfflineChatCacheStore.keptRows(of: display)))
+        copy.isBackgroundReply = true
+        offlineChatPresentation = copy
+        await withCheckedContinuation { continuation in
+            offlineChatCache.notifyWhenPendingWritesLand { continuation.resume() }
+        }
+        return .newData
+    }
+
     func persistedTranscriptOutcome(
         sessionId: String,
         profile: String,

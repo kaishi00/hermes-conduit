@@ -257,6 +257,45 @@ extension AppState {
         }
     }
 
+    /// Nil when the bounded page cannot account for every row after submission.
+    func rowsAfterSubmitBaseline(
+        _ baseline: PersistedOrderingBaseline, in transcript: PersistedSessionTranscript, heldIDs: Set<String>
+    ) -> [ChatMessage]? {
+        switch baseline {
+        case .unknown:
+            // No usable ordering evidence was captured at submit time.
+            return nil
+        case .anchored(let anchorID):
+            guard let anchorIndex = transcript.messages.lastIndex(where: {
+                $0.id == anchorID
+            }) else {
+                // The anchor rotated out of the newest page (a long turn can
+                // push hundreds of rows past the window): no boundary proof —
+                // same invariant as the anchored path.
+                return nil
+            }
+            return persistedRowsAfter(
+                anchorIndex,
+                in: transcript,
+                heldIDs: heldIDs
+            )
+        case .positivelyEmpty:
+            // The whole persisted transcript follows the empty baseline, so
+            // every page row is a candidate — but only when the page is
+            // complete: older rotated-out rows could hide additional user
+            // boundaries and would make the count understate.
+            guard let page = transcript.page,
+                  !page.mayHaveOlderRows(fetchedRowCount: page.rawReturned) else {
+                return nil
+            }
+            return persistedRowsAfter(
+                nil,
+                in: transcript,
+                heldIDs: heldIDs
+            )
+        }
+    }
+
     /// Classifies the bounded persisted tail behind a locally-owned
     /// optimistic turn by USER-turn boundaries. Hermes persists the user row
     /// at turn start (crash resilience), so the normal in-flight shape is:
@@ -287,39 +326,8 @@ extension AppState {
             // turn landed at all: the authoritative refresh converges it.
             return .inconclusive
         }
-        let newRows: [ChatMessage]
-        switch owned.baseline {
-        case .unknown:
-            // No usable ordering evidence was captured at submit time.
+        guard let newRows = rowsAfterSubmitBaseline(owned.baseline, in: transcript, heldIDs: localMessageIDs) else {
             return .inconclusive
-        case .anchored(let anchorID):
-            guard let anchorIndex = transcript.messages.lastIndex(where: {
-                $0.id == anchorID
-            }) else {
-                // The anchor rotated out of the newest page (a long turn can
-                // push hundreds of rows past the window): no boundary proof —
-                // same invariant as the anchored path.
-                return .inconclusive
-            }
-            newRows = persistedRowsAfter(
-                anchorIndex,
-                in: transcript,
-                heldIDs: localMessageIDs
-            )
-        case .positivelyEmpty:
-            // The whole persisted transcript follows the empty baseline, so
-            // every page row is a candidate — but only when the page is
-            // complete: older rotated-out rows could hide additional user
-            // boundaries and would make the count understate.
-            guard let page = transcript.page,
-                  !page.mayHaveOlderRows(fetchedRowCount: page.rawReturned) else {
-                return .inconclusive
-            }
-            newRows = persistedRowsAfter(
-                nil,
-                in: transcript,
-                heldIDs: localMessageIDs
-            )
         }
         if newRows.isEmpty {
             // Nothing of ours persisted yet — the earliest in-flight shape.
@@ -494,6 +502,11 @@ extension AppState {
                 automaticWorkToken: automaticWorkToken
             )
         case let .unchanged(observedOrderingFrontier, observedNewUserBoundaries):
+            // The authoritative read confirmed the live rows. There may be no
+            // messages write to retire the copy a background wake presented.
+            if offlineChatPresentation?.isBackgroundReply == true {
+                offlineChatPresentation = nil
+            }
             lifecycleLog.notice(
                 "Foreground freshness: probe=\(livenessIsRunning ? "running" : "idle", privacy: .public) session=\(requestedSessionID, privacy: .private(mask: .hash)) verdict=unchanged → observational adopt"
             )

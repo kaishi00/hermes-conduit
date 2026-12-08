@@ -384,6 +384,8 @@ struct OfflineChatPresentation: Equatable {
         var durableSessionID: String? = nil
     }
 
+    var isBackgroundReply = false
+
     var isPickedChat: Bool { picked != nil }
 
     /// The chat the composer types into while this is on screen: the saved
