@@ -1289,9 +1289,9 @@ private struct ArtifactsList: View {
         case .unavailable:
             break
         }
-        guard !Task.isCancelled, stillOwns(key),
-              let dataURL = await resolver.dataURL(for: path),
-              !Task.isCancelled, stillOwns(key) else { return .discarded }
+        guard !Task.isCancelled, stillOwns(key) else { return .discarded }
+        guard let dataURL = await resolver.dataURL(for: path) else { return .unavailable }
+        guard !Task.isCancelled, stillOwns(key) else { return .discarded }
         let data = await Task.detached(priority: .userInitiated) {
             DataURLLimits.decodeBase64DataURL(dataURL)
         }.value
