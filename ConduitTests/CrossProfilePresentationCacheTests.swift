@@ -1562,6 +1562,39 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertTrue(appState.combinedDashboardStatus(vps.id) == .live)
     }
 
+    /// Turning combine on still asks Face ID for a dashboard whose
+    /// password waits on it, saved session or not: the person is there.
+    /// Face ID turned down, its saved session signs it in.
+    func testTurningCombineOnAsksFaceIDThoughASavedSessionCouldSignIn() async throws {
+        let socket = ClarifyFakeSocket()
+        let transport = ClarifyFakeTransport()
+        transport.nextSocket = { socket }
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.mintTicket = { _ in "session-ticket" }
+        operations.makeTransport = { transport }
+        let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
+        appState.isConnected = true
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: vps.normalizedURL, username: "eric", password: "pw", requiresFaceID: true),
+            dashboardID: vps.id
+        )
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: vps.normalizedURL, ticket: "spent"), dashboardID: vps.id)
+        appState.faceIDUnlockedThisLaunch = false
+        final class Asked { var count = 0 }
+        let asked = Asked()
+        appState.unlockWithFaceID = {
+            asked.count += 1
+            return false
+        }
+        transport.open(socket)
+
+        await appState.signInCombinedGroupNow()
+        await waitForKept(vps.id, in: appState)
+
+        XCTAssertEqual(asked.count, 1, "asked once, as the person is there")
+        XCTAssertNotNil(appState.keptDashboardRuntimes[vps.id], "turned down: its saved session signs it in")
+    }
+
     /// A dashboard that needs typing, or Face ID this launch hasn't had,
     /// is left for a tap; and a sign-in that finishes after Conduit left
     /// the screen keeps nothing.

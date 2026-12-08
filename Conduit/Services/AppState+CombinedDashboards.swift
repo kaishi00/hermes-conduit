@@ -227,9 +227,13 @@ extension AppState {
     func signInCombinedGroupNow() async {
         for dashboard in savedDashboardRegistry.dashboards
         where isInCombinedGroup(dashboard.id) && dashboard.id != activeDashboardID
-            && keptDashboardRuntimes[dashboard.id] == nil && !combinedDashboardSignsInQuietly(dashboard.id) {
+            && keptDashboardRuntimes[dashboard.id] == nil
+            && KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboard.id) == nil
+            && !combinedDashboardPasswordSignsInQuietly(dashboard.id) {
             // Nothing saved behind Face ID: that one waits for a tap, the
-            // rest still ask.
+            // rest still ask. One behind Face ID asks though a saved
+            // session could sign it in: the person is there, and the
+            // password signs in where a stale session wouldn't.
             guard KeychainHelper.loadCredentials(dashboardID: dashboard.id)?.requiresFaceID == true else { continue }
             // Cancelled, or no Face ID to be had: the rest wait for a tap.
             guard await unlockCombinedDashboardWithFaceID(dashboard.id) else { break }
