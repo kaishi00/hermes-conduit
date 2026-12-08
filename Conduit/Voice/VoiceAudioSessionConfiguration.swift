@@ -82,10 +82,16 @@ struct VoiceAudioSessionConfiguration: Equatable {
     /// the earpiece, and other apps' audio mixed into this session can
     /// follow it there. By default wake does not listen at all while other
     /// apps play (AppState), so this matters when the user keeps it on.
+    /// `.allowAirPlay`: a record category has no AirPlay output without
+    /// it, so wake starting to listen took the phone's route off a Wi-Fi
+    /// speaker, and the music going to it stopped (notifier issue 1349).
+    /// That reaches a user who never kept wake on over other audio too:
+    /// a speaker that plays the stream itself, with the phone as its
+    /// remote, isn't another app playing audio here, so wake listens.
     static let wakeListening = Self(
         category: .playAndRecord,
         mode: .default,
-        options: [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker],
+        options: [.mixWithOthers, .allowBluetoothA2DP, .allowAirPlay, .defaultToSpeaker],
         outputSampleRate: 16_000,
         outputChannelCount: 1
     )

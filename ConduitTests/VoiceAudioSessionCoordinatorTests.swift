@@ -597,6 +597,28 @@ extension VoiceAudioSessionCoordinatorTests {
         XCTAssertFalse(coordinator.hasOwnersOtherThanWakeListening)
     }
 
+    /// Notifier issue 1349: opening Conduit stopped music playing to a
+    /// Wi-Fi speaker. A record category drops the AirPlay route unless it
+    /// is allowed, as it drops A2DP headphones.
+    func testWakeListeningKeepsAirPlayAndBluetoothOutputs() throws {
+        _ = try coordinator.acquire(.wakeListening)
+
+        let options = try XCTUnwrap(session.categoryCalls.last?.options)
+        XCTAssertTrue(options.contains(.allowAirPlay), "music on a Wi-Fi speaker keeps its route")
+        XCTAssertTrue(options.contains(.allowBluetoothA2DP), "music on Bluetooth headphones keeps its route")
+    }
+
+    /// Wake is the only owner nobody starts by hand: once it lets go the
+    /// session is handed back, so other apps' audio is told it can resume.
+    func testWakeListeningHandsTheSessionBackWhenItStops() throws {
+        let wake = try coordinator.acquire(.wakeListening)
+        coordinator.release(wake)
+
+        XCTAssertNil(coordinator.appliedPolicy)
+        XCTAssertEqual(session.activationCalls.last?.active, false)
+        XCTAssertEqual(session.activationCalls.last?.options, .notifyOthersOnDeactivation)
+    }
+
     func testAnyOtherOwnerOutranksWakeListening() throws {
         _ = try coordinator.acquire(.wakeListening)
         let playback = try coordinator.acquire(.standalonePlayback)
