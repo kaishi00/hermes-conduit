@@ -88,6 +88,32 @@ class CheckHermesSlashParityTests(unittest.TestCase):
     def test_registry_reads_subcommands_not_the_desktop_narrowing(self):
         self.assertEqual(check.parse_registry_subcommands(COMMANDS)["skills"], ["search", "pending"])
 
+    def test_a_renamed_quick_commands_category_is_reported(self):
+        discovery = (
+            "def _catalog_quick_commands(cat, load_cfg):\n"
+            "    cat.cat_map.setdefault(\"User commands\", [])\n"
+            "    cat.add(f\"/{qname}\", desc, \"User commands\")\n\n"
+            "def other():\n    cat.add(f\"/{qname}\", desc, \"Elsewhere\")\n"
+        )
+        hermes = check.parse_user_commands_category(discovery)
+        self.assertEqual(hermes, "User commands")
+        args = (
+            check.parse_parity_table(PARITY), check.parse_registry_subcommands(COMMANDS),
+            {"agents", "tasks"}, {"steer", "s"}, {"fast": {"normal", "fast"}},
+            check.parse_retired_commands(COMMANDS),
+        )
+        self.assertEqual(check.find_drift(*args, (hermes, "User commands")), [])
+        problems = check.find_drift(*args, (hermes, "Your commands"))
+        self.assertEqual(len(problems), 1)
+        self.assertIn('"User commands"', problems[0])
+        self.assertIn('"Your commands"', problems[0])
+        renamed = discovery.replace('desc, "User commands")', 'desc, "Quick commands")')
+        self.assertEqual(check.parse_user_commands_category(renamed), "Quick commands")
+        with self.assertRaises(check.ParseError):
+            check.parse_user_commands_category("def other():\n    pass\n")
+        with self.assertRaises(check.ParseError):
+            check.parse_user_commands_category("def _catalog_quick_commands(cat):\n    pass\n")
+
     def test_conduit_sources_parse(self):
         with open(os.path.join(ROOT, check.SLASH_COMMANDS_FILE), encoding="utf-8") as fh:
             app_state = fh.read()
@@ -95,6 +121,7 @@ class CheckHermesSlashParityTests(unittest.TestCase):
             picker = fh.read()
         native = check.parse_native_routes(app_state)
         self.assertTrue({"steer", "queue", "stop", "new", "compress", "undo", "retry"} <= native)
+        self.assertEqual(check.parse_swift_string_constant(app_state, "userSlashCommandsCategory"), "User commands")
         self.assertIn("save", check.parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute"))
         # Hidden and run by Conduit only where it runs some forms (`/reload mcp`, not bare `/reload`).
         hidden = check.parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute")

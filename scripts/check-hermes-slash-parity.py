@@ -9,7 +9,8 @@ from its registry). Conduit keeps two lists against it in
 AppState+SlashCommands.swift: the commands it runs itself
 (`executeSlashCommand`'s cases) and the ones it hides
 (`slashCommandsWithoutConduitRoute`). This script compares them, plus
-the argument words Conduit sends for /fast, /reasoning and /approvals, with
+the category Hermes lists quick commands under (`userSlashCommandsCategory`),
+plus the argument words Conduit sends for /fast, /reasoning and /approvals, with
 a Hermes checkout. A name Hermes has retired (its `RETIRED_COMMANDS`) may
 stay hidden: it runs nothing on any surface, and the released Hermes most
 hosts still run may list it as a command it refuses.
@@ -33,6 +34,7 @@ from pathlib import Path
 
 PARITY_DOC = "website/docs/developer-guide/gateway-command-parity.md"
 COMMANDS_PY = "hermes_cli/commands.py"
+COMMAND_DISCOVERY_PY = "tui_gateway/command_discovery.py"
 SLASH_COMMANDS_FILE = "Conduit/Services/AppState+SlashCommands.swift"
 MODEL_PICKER = "Conduit/Views/ModelPickerView.swift"
 SETTINGS_VIEWS = "Conduit/Views/AuxiliaryViews.swift"
@@ -108,6 +110,30 @@ def parse_retired_commands(text: str) -> set[str]:
     return set()
 
 
+def parse_user_commands_category(text: str) -> str:
+    """The category Hermes' `command_discovery` lists the user's
+    `quick_commands` under (the name `_catalog_quick_commands` adds each one
+    with). Conduit tells a quick command from a built-in by that name, so a
+    rename there silently drops quick commands named like a hidden built-in.
+    A function this can't read is a ParseError, never a silent pass."""
+    start = text.find("def _catalog_quick_commands(")
+    if start < 0:
+        raise ParseError(f"_catalog_quick_commands not found in {COMMAND_DISCOVERY_PY}")
+    end = text.find("\ndef ", start + 1)
+    body = text[start:end if end >= 0 else len(text)]
+    names = set(re.findall(r'cat\.add\(f"/\{qname\}", [^,]+, "([^"]+)"\)', body))
+    if len(names) != 1:
+        raise ParseError(f"quick commands' category not found in {COMMAND_DISCOVERY_PY}")
+    return names.pop()
+
+
+def parse_swift_string_constant(text: str, name: str) -> str:
+    match = re.search(rf'static let {re.escape(name)} = "([^"]*)"', text)
+    if not match:
+        raise ParseError(f"{name} not found in {SLASH_COMMANDS_FILE}")
+    return match.group(1)
+
+
 def parse_swift_string_set(text: str, name: str) -> set[str]:
     match = re.search(rf"static let {re.escape(name)}: Set<String> = \[(.*?)\]", text, re.DOTALL)
     if not match:
@@ -161,8 +187,16 @@ def find_drift(
     native: set[str],
     conduit_words: dict[str, set[str]],
     retired: set[str] = frozenset(),
+    categories: tuple[str, str] | None = None,
 ) -> list[str]:
+    """`categories`: (Hermes' category for quick commands, Conduit's)."""
     problems: list[str] = []
+    if categories is not None and categories[0] != categories[1]:
+        problems.append(
+            f"Hermes lists the user's quick commands under \"{categories[0]}\", and Conduit looks for "
+            f"\"{categories[1]}\": set `userSlashCommandsCategory` to the new name, or quick commands named "
+            "like a hidden built-in go back to being dropped."
+        )
     verdict_of = {name: verdict for names, verdict in parity.values() for name in names}
 
     for canonical, (names, verdict) in sorted(parity.items()):
@@ -216,9 +250,11 @@ def main(argv: list[str] | None = None) -> int:
         commands_py = (args.hermes_root / COMMANDS_PY).read_text()
         registry_subs = parse_registry_subcommands(commands_py)
         retired = parse_retired_commands(commands_py)
+        hermes_category = parse_user_commands_category((args.hermes_root / COMMAND_DISCOVERY_PY).read_text())
         app_state = (args.repo_root / SLASH_COMMANDS_FILE).read_text()
         picker = (args.repo_root / MODEL_PICKER).read_text()
         hidden = parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute")
+        conduit_category = parse_swift_string_constant(app_state, "userSlashCommandsCategory")
         native = parse_native_routes(app_state)
         conduit_words = {
             "fast": parse_swift_enum_raw_values(picker, "ModelSpeed"),
@@ -229,14 +265,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::{error}", file=sys.stderr)
         return 2
 
-    problems = find_drift(parity, registry_subs, hidden, native, conduit_words, retired)
+    problems = find_drift(parity, registry_subs, hidden, native, conduit_words, retired, (hermes_category, conduit_category))
     if not problems:
         print(f"OK: {len(parity)} Hermes commands, {len(native)} run by Conduit, {len(hidden)} hidden; words match.")
         return 0
     report = "\n".join(
         ["Conduit's slash-command handling has drifted from Hermes main:", ""]
         + [f"- {p}" for p in problems]
-        + ["", f"Source: Hermes `{PARITY_DOC}` and `{COMMANDS_PY}`."]
+        + ["", f"Source: Hermes `{PARITY_DOC}`, `{COMMANDS_PY}` and `{COMMAND_DISCOVERY_PY}`."]
     )
     print(report)
     if args.report:
