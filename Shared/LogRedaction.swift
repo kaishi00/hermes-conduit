@@ -22,8 +22,14 @@ enum LogRedaction {
         redactingURLs(error.localizedDescription)
     }
 
+    /// Text past this many characters is cut (ending "…") before it is
+    /// scanned: a server-supplied message can be any length, and the scan
+    /// runs on the caller's actor, often the main one.
+    static let longestScannedText = 1_000
+
     /// URLs first, then the hosts left outside them.
     static func redactingURLs(_ text: String) -> String {
+        let text = text.count > longestScannedText ? String(text.prefix(longestScannedText)) + "…" : text
         let range = NSRange(text.startIndex..., in: text)
         let withoutURLs = urlPattern.stringByReplacingMatches(in: text, range: range, withTemplate: "<url>")
         return redactingHosts(withoutURLs)
@@ -31,7 +37,9 @@ enum LogRedaction {
 
     /// Hosts named without a scheme: the one a TLS error says is
     /// "pretending to be “host”", an IPv4 or bracketed IPv6 address, a
-    /// dotted name with a port (any case), and a lowercase dotted name
+    /// dotted name with a port (any case), `localhost` with a port, a
+    /// one-label name with letters, a port and a path (`mac-mini:9119/api`;
+    /// without the path `status:500` is prose), and a lowercase dotted name
     /// ending in letters, each with the path and query after it. Type names
     /// (`HermesClientError.timeout`), versions of up to three parts and
     /// prose are kept, and so is a file name with one of the extensions
@@ -70,6 +78,7 @@ enum LogRedaction {
             + #"\[[0-9A-Fa-f.%]*:[0-9A-Za-z:.%]*\](?::\d{1,5})?"#
             + #"|(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?"#
             + #"|(?:[A-Za-z0-9_](?:[A-Za-z0-9_\-]*[A-Za-z0-9_])?\.)+[A-Za-z](?:[A-Za-z0-9\-]*[A-Za-z0-9])?:\d{1,5}"#
+            + #"|(?:[Ll]ocalhost|(?=[\w\-]*[A-Za-z])[A-Za-z0-9_](?:[A-Za-z0-9_\-]*[A-Za-z0-9_])?(?=:\d{1,5}/)):\d{1,5}"#
             + #"|(?:[a-z0-9_](?:[a-z0-9_\-]*[a-z0-9_])?\.)+[a-z]{2,63}"#
             + #")(?![\w\-]|\.[A-Za-z0-9])"#
             + #"(?:[/?][^\s"'<>{}]*[^\s"'<>{},;.)\]])?"#
