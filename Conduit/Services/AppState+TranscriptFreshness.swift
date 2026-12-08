@@ -494,6 +494,11 @@ extension AppState {
                 automaticWorkToken: automaticWorkToken
             )
         case let .unchanged(observedOrderingFrontier, observedNewUserBoundaries):
+            // The authoritative read confirmed the live rows. There may be no
+            // messages write to retire the copy a background wake presented.
+            if offlineChatPresentation?.isBackgroundReply == true {
+                offlineChatPresentation = nil
+            }
             lifecycleLog.notice(
                 "Foreground freshness: probe=\(livenessIsRunning ? "running" : "idle", privacy: .public) session=\(requestedSessionID, privacy: .private(mask: .hash)) verdict=unchanged → observational adopt"
             )

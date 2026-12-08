@@ -581,7 +581,7 @@ extension AppState {
     /// over any transcript for a chat picked in the saved list.
     var showsOfflineChatCopy: Bool {
         guard let offline = offlineChatPresentation else { return false }
-        return messages.isEmpty || offline.isPickedChat
+        return messages.isEmpty || offline.isPickedChat || offline.isBackgroundReply
     }
 
     /// The rows the chat view draws: the saved copy's while it is the chat

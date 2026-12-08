@@ -110,15 +110,6 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         }
     }
 
-    /// A background push: the host saying Hermes asked for a calendar change
-    /// that applies without asking. Conduit fetches it from the host and
-    /// applies it in the time iOS gives.
-    ///
-    /// The relay's only other silent push is its registration challenge: a
-    /// nonce Conduit sends back to prove it holds this device token. Visible
-    /// pushes are handled by the notification center delegate (willPresent /
-    /// didReceive), so anything else here has nothing to do; it's logged so
-    /// an unexpected one shows up.
     func application(
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
@@ -128,6 +119,17 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             Task { @MainActor in
                 PushNotificationService.shared.receiveTokenChallenge(nonce)
                 completionHandler(.noData)
+            }
+            return
+        }
+        if NotificationE2E.routingStub(userInfo)?["type"] as? String == "response.ready" {
+            Task { @MainActor in
+                guard application.applicationState == .background,
+                      let target = PushNotificationService.parseNotificationTarget(from: userInfo) else {
+                    completionHandler(.noData)
+                    return
+                }
+                completionHandler(await AppStateRuntimeRegistry.shared.appState.prefetchBackgroundReply(target))
             }
             return
         }

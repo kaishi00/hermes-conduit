@@ -1043,6 +1043,50 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(AppState.launchTranscriptID(in: ambiguous, resuming: "shared"))
     }
 
+    func testBackgroundReplyPreviewsAndSavesTheRightChatBeforeForegroundRefresh() async throws {
+        let (app, store, dashboard) = makeAppState()
+        app.activeSessionId = "stored-a"
+        app.sessions = [session("stored-a")]
+        app.isSceneActive = false
+        app.dashboardTicketBridge = DashboardTicketBridge(baseURL: "https://one.example")
+        let prompt = ChatMessage(id: "q", role: .user, content: "Question", timestamp: "1")
+        app.messages = [prompt]
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "stored-a",
+                                               dashboardID: dashboard, type: "response.ready")
+        let payload: [String: Any] = [
+            "session_id": "stored-a", "pagination": ["limit": 120, "offset": 0, "order": "latest"],
+            "messages": [["id": "q", "role": "user", "content": "Question"],
+                         ["id": "a", "role": "assistant", "content": "Answer"]]
+        ]
+        let result = await app.prefetchBackgroundReply(target) { _, path in
+            XCTAssertTrue(path.contains("/stored-a/messages?"))
+            return payload
+        }
+        XCTAssertEqual(result, .newData)
+        XCTAssertEqual(app.chatRowsOnScreen.last?.content, "Answer")
+        XCTAssertEqual(store.loadTranscript("stored-a", dashboardID: dashboard, profile: "default")?.messages.last?.content, "Answer")
+        XCTAssertEqual(app.messages, [prompt])
+        let duplicate = await app.prefetchBackgroundReply(target) { _, _ in payload }
+        XCTAssertEqual(duplicate, .noData)
+        app.messages = [prompt, ChatMessage(id: "a", role: .assistant, content: "Answer", timestamp: "2")]
+        XCTAssertNil(app.offlineChatPresentation)
+        XCTAssertEqual(app.chatRowsOnScreen.count, 2)
+
+        let other = ConduitNotificationTarget(profile: "another", sessionId: "stored-a",
+                                              dashboardID: dashboard, type: "response.ready")
+        let wrongProfile = await app.prefetchBackgroundReply(other) { _, _ in
+            XCTFail("Another profile must never be read")
+            return payload
+        }
+        XCTAssertEqual(wrongProfile, .noData)
+        let interrupted = await app.prefetchBackgroundReply(target) { _, _ in
+            app.isSceneActive = true
+            return payload
+        }
+        XCTAssertEqual(interrupted, .noData)
+        XCTAssertNil(app.offlineChatPresentation)
+    }
+
     func testPresentingTheCopyNeverFeedsLiveStateOrTheViewport() throws {
         let (appState, store, dashboard) = makeAppState()
         seedCopy(store, dashboard: dashboard)
