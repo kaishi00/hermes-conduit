@@ -172,7 +172,7 @@ enum ConduitChatSpotlight {
                 guard mine == generation else { return }
                 if !chats.isEmpty { try await index.indexAppEntities(chats) }
             } catch {
-                logger.error("Spotlight chat index failed: \(error.localizedDescription, privacy: .public)")
+                logger.error("Spotlight chat index failed: \(LogRedaction.message(error), privacy: .public)")
             }
         }
     }

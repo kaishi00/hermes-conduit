@@ -314,7 +314,7 @@ struct ShortcutInboxQueue {
         } catch {
             // Never silently: the unreadable file is set aside for a look,
             // and the queue starts over.
-            Self.log.error("Shortcut inbox queue unreadable, set aside: \(String(describing: error), privacy: .public)")
+            Self.log.error("Shortcut inbox queue unreadable, set aside: \(LogRedaction.describing(error), privacy: .public)")
             let aside = url.deletingPathExtension().appendingPathExtension("unreadable.json")
             try? FileManager.default.removeItem(at: aside)
             try? FileManager.default.moveItem(at: url, to: aside)

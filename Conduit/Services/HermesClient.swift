@@ -2752,7 +2752,7 @@ final class HermesClient: ObservableObject {
         do {
             return try await rpc(request.method, params: request.params, timeout: timeout)
         } catch let error as RpcError where !authority && speaksSessionAuthority && error.refusesShape {
-            logger.notice("Resending \(request.method, privacy: .public) in the session authority's shape after \(error.message, privacy: .public)")
+            logger.notice("Resending \(request.method, privacy: .public) in the session authority's shape after \(LogRedaction.redactingURLs(error.message), privacy: .public)")
             let reshaped = try build(true)
             return try await rpc(reshaped.method, params: reshaped.params, timeout: timeout)
         }

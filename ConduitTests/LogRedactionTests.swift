@@ -100,13 +100,18 @@ final class LogRedactionTests: XCTestCase {
     }
 
     /// Static source contract: nothing named like a session id is logged
-    /// .public, and every logger uses the app's one subsystem.
+    /// .public, an error's own text is logged .public only through
+    /// LogRedaction (issue 4190), and every logger uses the app's one
+    /// subsystem.
     func testSourcesLogSessionIdsHashedOnOneSubsystem() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // ConduitTests
             .deletingLastPathComponent() // repo root
         let publicSessionID = try NSRegularExpression(
             pattern: #"(?i)session_?id[^,)\n]*, privacy: \.public\)"#
+        )
+        let publicErrorText = try NSRegularExpression(
+            pattern: #"\\\((?:error\.localizedDescription|error\.message|String\(describing: error\)|error), privacy: \.public\)"#
         )
         var offenders: [String] = []
         var scanned = 0
@@ -119,6 +124,9 @@ final class LogRedactionTests: XCTestCase {
                 let range = NSRange(source.startIndex..., in: source)
                 if publicSessionID.firstMatch(in: source, range: range) != nil {
                     offenders.append("\(file.lastPathComponent): a session id logged .public")
+                }
+                if publicErrorText.firstMatch(in: source, range: range) != nil {
+                    offenders.append("\(file.lastPathComponent): error text logged .public without LogRedaction")
                 }
                 if source.contains(#"subsystem: "com.milim.conduit""#) {
                     offenders.append("\(file.lastPathComponent): subsystem com.milim.conduit")
