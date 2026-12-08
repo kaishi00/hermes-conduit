@@ -1049,8 +1049,10 @@ final class OfflineChatCacheTests: XCTestCase {
         app.sessions = [session("stored-a")]
         app.isSceneActive = false
         app.dashboardTicketBridge = DashboardTicketBridge(baseURL: "https://one.example")
-        let prompt = ChatMessage(id: "q", role: .user, content: "Question", timestamp: "1")
+        let prompt = ChatMessage(id: "local-q", role: .user, content: "Question", timestamp: "1")
         app.messages = [prompt]
+        app.recordOwnTurnInFlight(sessionIDs: ["stored-a"], optimisticUserRowID: prompt.id,
+                                  preSubmitOrderingBaseline: .positivelyEmpty)
         let target = ConduitNotificationTarget(profile: "default", sessionId: "stored-a",
                                                dashboardID: dashboard, type: "response.ready")
         let payload: [String: Any] = [
@@ -1058,6 +1060,12 @@ final class OfflineChatCacheTests: XCTestCase {
             "messages": [["id": "q", "role": "user", "content": "Question"],
                          ["id": "a", "role": "assistant", "content": "Answer"]]
         ]
+        var ambiguous = payload
+        ambiguous["messages"] = [["id": "q", "role": "user", "content": "Question"],
+                                 ["id": "q2", "role": "user", "content": "Question"],
+                                 ["id": "a", "role": "assistant", "content": "Answer"]]
+        let repeated = await app.prefetchBackgroundReply(target) { _, _ in ambiguous }
+        XCTAssertEqual(repeated, .noData)
         let result = await app.prefetchBackgroundReply(target) { _, path in
             XCTAssertTrue(path.contains("/stored-a/messages?"))
             return payload

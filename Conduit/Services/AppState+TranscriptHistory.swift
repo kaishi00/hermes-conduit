@@ -116,7 +116,6 @@ extension AppState {
               let session = activeSessionId, let bridge = dashboardTicketBridge,
               let profile = target.profile, profile == (activeBotChatProfile ?? activeProfile),
               let ids = offlineChatIdentities(), ids.contains(target.sessionId),
-              target.durableSessionID.map(ids.contains) != false,
               offlineChatPresentation?.isPickedChat != true else { return .noData }
         let chat = shownChat
         let revision = chat.rowsRevision
@@ -157,7 +156,15 @@ extension AppState {
             // A page starting beyond the prompt keeps it in the prefix. Only
             // a persisted anchor proves that ordering; repeated words cannot.
             let keepsPrompt = overlap.map { $0 > prompt && chat.durablePersistedRowIDs.contains(previous[$0].id) } ?? false
-            guard promptOnPage || keepsPrompt else { return .noData }
+            if !promptOnPage && !keepsPrompt {
+                guard let owned = chat.locallyOwnedInFlightTurn, owned.sessionIDs.contains(session),
+                      owned.optimisticUserRowID == previous[prompt].id else { return .noData }
+                let transcript = PersistedSessionTranscript(resolvedSessionId: stored, messages: tail, page: page,
+                    durableRowIDs: Set(raw.compactMap(Self.durablePersistedRowID(from:))))
+                guard let sinceSubmit = rowsAfterSubmitBaseline(owned.preSubmitOrderingBaseline, in: transcript, heldIDs: []),
+                      let twin = sinceSubmit.first, twin.role == .user, twin.content == previous[prompt].content,
+                      !sinceSubmit.dropFirst().contains(where: { $0.role == .user }) else { return .noData }
+            }
         }
         let display: [ChatMessage]
         if let overlap {
