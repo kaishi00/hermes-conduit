@@ -356,7 +356,7 @@ extension AppState {
                 // read that answered put them back (issue 4081). The rows
                 // listed stay, and the failure is the read's answer, so a
                 // change stays pending and is read again.
-                if !keptDashboardList(profile: profile).isEmpty {
+                if sessionCatalogCache.hasListed("\(profile):exclude") {
                     sessionCatalogLog.error("Dashboard history failed; keeping the list it gave: \(LogRedaction.message(error), privacy: .public)")
                     noteConnectionStep("Chat list kept: the dashboard's read failed")
                     throw error
@@ -373,16 +373,12 @@ extension AppState {
         if yieldsToNewerReads {
             throw CatalogReadSuperseded()
         }
-        // A read whose commit kept losing to changes made meanwhile answers
-        // with the dashboard's rows as they now stand, not the gateway's
-        // shorter list. The older pages are read after, as for a read a
-        // newer one's rows stood in for.
-        if dashboardTicketBridge != nil {
-            let kept = keptDashboardList(profile: profile)
-            if !kept.isEmpty {
-                noteConnectionStep("Chat list: the dashboard's kept rows stand")
-                return ProfileCatalogLoad(sessions: kept, olderPagesDeferred: true, cronFromCache: true)
-            }
+        // A read whose commit kept losing to changes made meanwhile fails
+        // too once the dashboard has listed this profile: none of its rows
+        // landed, so the change it read for stays pending and is read again.
+        if dashboardTicketBridge != nil, sessionCatalogCache.hasListed("\(profile):exclude") {
+            noteConnectionStep("Chat list kept: the read lost to changes made meanwhile")
+            throw CatalogReadSuperseded()
         }
         let fallbackStartedAt = Date()
         do {
@@ -403,16 +399,6 @@ extension AppState {
         } catch {
             noteConnectionStep("Chat list from the gateway", since: fallbackStartedAt, error: error)
             throw error
-        }
-    }
-
-    /// The rows the dashboard last listed for `profile` on this connection,
-    /// its cron runs included: the catalog cache's, which only a dashboard
-    /// read fills. While there are any, the gateway's own list never stands
-    /// in for a dashboard read that failed (issue 4081).
-    func keptDashboardList(profile: String) -> [SessionSummary] {
-        sessionCatalogCache.sessions(forKey: "\(profile):exclude").filter {
-            sessionBelongsToProfile($0, profile: profile)
         }
     }
 

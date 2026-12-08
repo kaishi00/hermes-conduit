@@ -8395,7 +8395,27 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(gatewayReads.value, 1, "the gateway's shorter list doesn't replace the dashboard's")
         XCTAssertEqual(Set(appState.sessions.map(\.id)), ["newest", "pinned-old"])
         XCTAssertTrue(appState.sessions.contains { $0.id == "pinned-old" && appState.isSessionPinned($0) })
-        XCTAssertEqual(Set(appState.keptDashboardList(profile: "default").map(\.id)), ["newest", "pinned-old"])
+
+        // A pull to refresh empties the kept rows before it reads: its
+        // failed read keeps the list on screen all the same.
+        let server = Task { @MainActor in
+            while !Task.isCancelled {
+                if let query = held.waitingQueries.first {
+                    if isLivePage(query) {
+                        try await held.answer(["error": "busy"], status: 500)
+                    } else {
+                        try await held.answer(["sessions": [Any](), "total": 0])
+                    }
+                } else {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
+        }
+        defer { server.cancel() }
+        await appState.refreshSessionCatalog()
+        XCTAssertEqual(gatewayReads.value, 1, "nor after a pull emptied the kept rows")
+        XCTAssertEqual(Set(appState.sessions.map(\.id)), ["newest", "pinned-old"])
+        XCTAssertTrue(appState.sessions.contains { $0.id == "pinned-old" && appState.isSessionPinned($0) })
     }
 
     /// A chat sync with a chat opening ahead of the list lists the cron
