@@ -182,10 +182,12 @@ struct SessionPinSync: Equatable {
 
     /// A phone-only chat changed on the phone without a write to the host
     /// (an unpin, which stays on the phone): the mark keeps the new value.
-    /// Returns false when the chat isn't phone-only on this host.
+    /// Returns false when the chat isn't phone-only on this host. `host`
+    /// is the acting bridge's, for a change before the launch's first pin
+    /// listing set the sync host.
     @discardableResult
-    mutating func notePhoneOnlyValue(pinID: String, profile: String, pinned: Bool) -> Bool {
-        guard let host else { return false }
+    mutating func notePhoneOnlyValue(pinID: String, profile: String, pinned: Bool, host: String? = nil) -> Bool {
+        guard let host = host ?? self.host else { return false }
         let entry = Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)
         guard phoneOnly.contains(entry) else { return false }
         if pinned { phoneOnlyPinned.insert(entry) } else { phoneOnlyPinned.remove(entry) }

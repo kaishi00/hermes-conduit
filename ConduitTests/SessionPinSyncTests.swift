@@ -679,6 +679,10 @@ extension ChatReadStateTests {
         XCTAssertTrue(sync.keepOnPhone(pinID: "unlisted", profile: "work", generation: unlisted))
 
         sync.reset(keepingWriteLedger: true)
+        // Before the first listing sets the host, the acting bridge's host
+        // still notes a change (an archive's unpin).
+        XCTAssertFalse(sync.notePhoneOnlyValue(pinID: "unlisted", profile: "work", pinned: true))
+        XCTAssertTrue(sync.notePhoneOnlyValue(pinID: "unlisted", profile: "work", pinned: true, host: Self.pinHost))
         sync.setHost(Self.pinHost)
         XCTAssertEqual(sync.phoneOnlyValue(pinID: "old", profile: "work"), false)
         XCTAssertEqual(sync.phoneOnlyValue(pinID: "kept", profile: "work"), true)

@@ -95,6 +95,11 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the recommended option", choices: bare, multiSelect: false), [0])
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the one called Recommended", choices: bare, multiSelect: false), [1])
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the option named recommended", choices: bare, multiSelect: false), [1])
+        // GPT-Live takes the same phrases, and still not a vague one.
+        let bareQuestion = HermesCallWaiting.Question(id: "q0", text: "Which?", choices: bare, multiSelect: false)
+        XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "the recommended option", question: bareQuestion), bare[0].value)
+        XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "the one called Recommended", question: bareQuestion), "Recommended")
+        XCTAssertNil(HermesCallWaiting.gptLiveAnswerValue(for: "whatever you recommend", question: bareQuestion))
         let presets = HermesCallWaiting.Question(
             id: "q1", text: "Which preset?",
             choices: [.init(label: "Defaults (Recommended)", value: "Defaults (Recommended)"),

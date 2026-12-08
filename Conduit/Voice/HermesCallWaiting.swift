@@ -240,7 +240,12 @@ struct HermesCallWaiting: Equatable {
         // useful for dictation but not for an automatic action. Require a
         // whole label, a number, or one of a few explicit choice phrases.
         let labels = question.choices.map { normalizedWords(strippingRecommended($0.label)) }
-        let matchesLabel = labels.contains { label in
+        // A label said by name ("the one called Recommended") counts too,
+        // as in pickedChoices (issue 3993).
+        let namedLabels = labels.flatMap { label in
+            namingWords.flatMap { naming in ["one", "option", "choice"].map { ["the", $0, naming] + label } }
+        }
+        let matchesLabel = namedLabels.contains(said) || labels.contains { label in
             [label, label + ["please"], ["please"] + label,
              ["choose"] + label, ["pick"] + label, ["the"] + label + ["environment"]].contains(said)
         }
@@ -249,6 +254,8 @@ struct HermesCallWaiting: Equatable {
         if !matchesLabel, said.contains(where: { $0.hasPrefix("recommend") || $0 == "suggested" }) {
             let exactRecommendationPhrases: Set<[String]> = [
                 ["recommended"], ["the", "recommended", "one"], ["suggested"], ["the", "suggested", "one"],
+                ["the", "recommended", "option"], ["the", "recommended", "choice"],
+                ["the", "suggested", "option"], ["the", "suggested", "choice"],
             ]
             guard exactRecommendationPhrases.contains(said) else { return nil }
         }

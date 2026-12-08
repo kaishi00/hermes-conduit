@@ -384,19 +384,28 @@ extension AppState {
         pinnedSessionIDsByProfile[profile] = pinnedSessionIDs
         persistPinnedSessions()
         dropFromPinnedChatOrder(ids, profile: profile)
-        let pinID = pinID(for: session)
         if !unpinOnHost {
             // Deleted: nothing is left for the mark or the write ledger's key
             // to protect, and a reused session id should start trusted.
             forgetDeletedChatPin(session, profile: profile, host: dashboardTicketBridge?.baseURL)
         }
-        // An archived phone-only chat keeps its mark, so listings leave the
-        // removal be, and its kept value turns to unpinned, so a listing
-        // doesn't pin it again or bring it back pinned on restore.
-        if unpinOnHost, sessionPinSync.notePhoneOnlyValue(pinID: pinID, profile: profile, pinned: false) {
+        guard unpinOnHost else { return }
+        unpinArchivedChat(session, profile: profile, wasPinned: wasPinned, using: dashboardTicketBridge)
+    }
+
+    /// An archived chat's pin: Hermes' flag is cleared too, so a restore
+    /// doesn't bring it back pinned (an archived row keeps its flag there),
+    /// on the profile in use and for another profile's row archived from
+    /// All. A phone-only chat keeps its mark, so listings leave the removal
+    /// be, and its kept value turns to unpinned, so a listing doesn't pin
+    /// it again; `bridge`'s host notes it before the launch's first pin
+    /// listing set the sync host.
+    func unpinArchivedChat(_ session: SessionSummary, profile: String, wasPinned: Bool, using bridge: DashboardTicketBridge?) {
+        let pinID = pinID(for: session)
+        if sessionPinSync.notePhoneOnlyValue(pinID: pinID, profile: profile, pinned: false, host: bridge?.baseURL) {
             persistHostPinSyncState()
         }
-        guard unpinOnHost, wasPinned, let bridge = dashboardTicketBridge,
+        guard wasPinned, let bridge,
               sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL),
               !sessionPinSync.isPhoneOnly(pinID: pinID, profile: profile) else { return }
         let generation = recordHostPinWrite(pinID: pinID, profile: profile, pinned: false)
