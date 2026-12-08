@@ -242,13 +242,8 @@ struct HermesCallWaiting: Equatable {
         let labels = question.choices.map { normalizedWords(strippingRecommended($0.label)) }
         // A label said by name ("the one called Recommended") is that
         // choice, whatever other label its words hold (issue 3993).
-        let named = labels.indices.filter { index in
-            !labels[index].isEmpty && namingWords.contains { naming in
-                ["one", "option", "choice"].contains { ["the", $0, naming] + labels[index] == said }
-            }
-        }
-        if named.count == 1 {
-            let value = question.choices[named[0]].value
+        if let index = namedChoice(said, labels: labels) {
+            let value = question.choices[index].value
             return question.multiSelect ? ClarifyQuestion.multiSelectAnswer([value]) : value
         }
         let matchesLabel = labels.contains { label in
@@ -299,6 +294,18 @@ struct HermesCallWaiting: Equatable {
     /// "the recommended one", or their numbers ("2", "the second", "one and
     /// three"). Nil when they point at none, or at several for a question
     /// that takes one: those words go to Hermes as they are.
+    /// The one choice "the one/option/choice called/named <label>" says by
+    /// name (issue 3993). A label that is only the recommendation marker has
+    /// no words to name.
+    static func namedChoice(_ said: [String], labels: [[String]]) -> Int? {
+        let named = labels.indices.filter { index in
+            !labels[index].isEmpty && namingWords.contains { naming in
+                ["one", "option", "choice"].contains { ["the", $0, naming] + labels[index] == said }
+            }
+        }
+        return named.count == 1 ? named[0] : nil
+    }
+
     static func pickedChoices(in words: String, choices: [Choice], multiSelect: Bool) -> [Int]? {
         guard !choices.isEmpty else { return nil }
         let said = normalizedWords(words)
@@ -306,6 +313,9 @@ struct HermesCallWaiting: Equatable {
         let labels = choices.map { normalizedWords(strippingRecommended($0.label)) }
         // The whole answer is one choice's label.
         if let index = labels.firstIndex(of: said), labels.filter({ $0 == said }).count == 1 { return [index] }
+        // "The option named UK": that choice, whatever other label the
+        // naming words hold, so the confirmation names what was sent.
+        if let index = namedChoice(said, labels: labels) { return [index] }
         // Never past a negation: "not the recommended one", "not Postgres".
         guard !said.contains(where: { negations.contains($0) }) else { return nil }
         // "The recommended one", "go with your recommendation", unless the
