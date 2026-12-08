@@ -1361,6 +1361,9 @@ final class AppState: ObservableObject {
             InteractionIdleState.shared.setTurnRunning(turnState.isRunning)
             // Its reply sends no push while the chat is on screen.
             updateChatOnScreen()
+            if oldValue.isRunning, !turnState.isRunning, turnElsewhereMessageReadID != nil {
+                turnElsewhereReadTurnEnded = true
+            }
         }
     }
     /// Whether `turnState` may have missed server-side turn edges
@@ -3653,6 +3656,13 @@ final class AppState: ObservableObject {
     /// The stored-row read for the message of a turn another device
     /// started in the open chat (issue 3553).
     var turnElsewhereMessageRead: Task<Void, Never>?
+    /// Which read that is, so a send stands down only the one that was
+    /// waiting when it went (issue 4014).
+    var turnElsewhereMessageReadID: UUID?
+    /// The turn that read waits on has ended since it began: a stand-down
+    /// hands it over to the read at the chat's next idle moment instead of
+    /// dropping it (issue 4011).
+    var turnElsewhereReadTurnEnded = false
     /// The same read for each kept chat, by its state: a newer turn's read
     /// takes over, so an older one never draws a later turn's message.
     var keptTurnElsewhereReads: [ObjectIdentifier: UUID] = [:]

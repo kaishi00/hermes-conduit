@@ -190,6 +190,10 @@ extension AppState {
         requestChatScrollToLatest()
         cacheMessagePresentation(for: [sessionId])
         if !joinsRunningTurn { clearStreamingText() }
+        // The read waiting for another device's turn as this send goes: from
+        // here on the chat runs, so a turn start seen meanwhile schedules
+        // none (issue 4014).
+        let turnElsewhereReadAtSend = turnElsewhereMessageReadID
         turnState = .running
 
         // Images this send staged, taken back if it fails (stageAttachments).
@@ -327,7 +331,8 @@ extension AppState {
                     recordOwnTurnInFlight(
                         sessionIDs: submissionSessionIDs,
                         optimisticUserRowID: userMessage.id,
-                        preSubmitOrderingBaseline: preSubmitOrderingBaseline
+                        preSubmitOrderingBaseline: preSubmitOrderingBaseline,
+                        readAtSend: turnElsewhereReadAtSend
                     )
                     // The new turn's progress on the Lock Screen (#605).
                     LiveTurnActivities.shared?.turnStarted(
@@ -519,7 +524,9 @@ extension AppState {
                             recordOwnTurnInFlight(
                                 sessionIDs: submissionSessionIDs,
                                 optimisticUserRowID: userMessage.id,
-                                preSubmitOrderingBaseline: preSubmitOrderingBaseline
+                                preSubmitOrderingBaseline: preSubmitOrderingBaseline,
+                                readAtSend: turnElsewhereReadAtSend,
+                                newTurnAccepted: false
                             )
                         }
                     }
@@ -550,7 +557,9 @@ extension AppState {
                             recordOwnTurnInFlight(
                                 sessionIDs: submissionSessionIDs,
                                 optimisticUserRowID: userMessage.id,
-                                preSubmitOrderingBaseline: preSubmitOrderingBaseline
+                                preSubmitOrderingBaseline: preSubmitOrderingBaseline,
+                                readAtSend: turnElsewhereReadAtSend,
+                                newTurnAccepted: false
                             )
                         }
                     }
@@ -1245,18 +1254,37 @@ extension AppState {
     /// prove it alike. A read still waiting for the message of a turn
     /// begun elsewhere (issue 3553) stands down: the turn running now is
     /// this send's, and its rows are this chat's own. Left to wake 0.7 s
-    /// on, it read the chat again mid-turn (issue 4005).
+    /// on, it read the chat again mid-turn (issue 4005). A recovery stands
+    /// down only the read waiting when the send went (`readAtSend`), so one
+    /// begun since for another device's turn keeps reading; one whose turn
+    /// has ended hands over to the read at the chat's next idle moment
+    /// (issues 4014, 4011).
     func recordOwnTurnInFlight(
         sessionIDs: Set<String>,
         optimisticUserRowID: String,
-        preSubmitOrderingBaseline: PersistedOrderingBaseline
+        preSubmitOrderingBaseline: PersistedOrderingBaseline,
+        readAtSend: UUID? = nil,
+        newTurnAccepted: Bool = true
     ) {
         shownChat.locallyOwnedInFlightTurn = LocallyOwnedInFlightTurn(
             sessionIDs: sessionIDs,
             optimisticUserRowID: optimisticUserRowID,
             preSubmitOrderingBaseline: preSubmitOrderingBaseline
         )
+        let standDown = Self.turnElsewhereStandDown(
+            current: turnElsewhereMessageReadID,
+            pendingAtSend: readAtSend,
+            newTurnAccepted: newTurnAccepted,
+            turnEnded: turnElsewhereReadTurnEnded
+        )
+        // A read task without an id (none began) is stopped as before.
+        guard standDown != .keep || turnElsewhereMessageReadID == nil else { return }
         turnElsewhereMessageRead?.cancel()
         turnElsewhereMessageRead = nil
+        turnElsewhereMessageReadID = nil
+        turnElsewhereReadTurnEnded = false
+        if standDown == .cancelAndReadAtEnd, let activeSessionId {
+            readTurnElsewhereRowsAtItsEnd(sessionID: activeSessionId)
+        }
     }
 }

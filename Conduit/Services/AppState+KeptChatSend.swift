@@ -290,7 +290,7 @@ extension AppState {
                     if outcome == .queued { await readKeptChatQueue(chat, client: sender, target: target) }
                 }
                 guard outcome == .accepted else { return true }
-                standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
+                standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend, newTurnAccepted: true)
                 startKeptChatLiveActivity(chat, target: target)
                 return true
             } catch {
@@ -385,7 +385,7 @@ extension AppState {
                 // The turn ended while it went: this one is new, and runs.
                 act(on: chat) { setRunning(true) }
                 besideChatLive.moved(chat)
-                standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
+                standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend, newTurnAccepted: true)
                 startKeptChatLiveActivity(chat, target: target)
             }
         }
@@ -439,7 +439,7 @@ extension AppState {
                     if sameTurn { act(on: chat) { setRunning(true) } }
                     if sameTurn || stillRunning {
                         besideChatLive.moved(chat)
-                        standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend)
+                        standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend, newTurnAccepted: false)
                         // A newer turn's activity keeps its progress and start
                         // time; the recovered send starts one only when none
                         // is showing for the chat.
@@ -485,12 +485,19 @@ extension AppState {
     }
 
     /// The kept chat's new turn is this box's own: a read waiting for the
-    /// message of a turn begun elsewhere stands down (issue 4005). Only the
-    /// one waiting when the send went: a newer one started for a turn
-    /// begun elsewhere while the send was on its way keeps reading.
-    private func standDownKeptTurnElsewhereRead(_ chat: BackgroundChat, pendingAtSend: UUID?) {
+    /// message of a turn begun elsewhere stands down (issue 4005). Hermes
+    /// answered that the send began a new turn (`newTurnAccepted`): a turn
+    /// start seen while it was on its way was its own, and that read stands
+    /// down too, or it could draw the send's message a second time (issue
+    /// 4014). A recovery stands down only the one waiting when the send
+    /// went: a newer one, for a turn begun elsewhere since, keeps reading.
+    private func standDownKeptTurnElsewhereRead(_ chat: BackgroundChat, pendingAtSend: UUID?, newTurnAccepted: Bool) {
         let key = ObjectIdentifier(chat.state)
-        if keptTurnElsewhereReads[key] == pendingAtSend { keptTurnElsewhereReads[key] = nil }
+        let standDown = Self.turnElsewhereStandDown(
+            current: keptTurnElsewhereReads[key], pendingAtSend: pendingAtSend,
+            newTurnAccepted: newTurnAccepted, turnEnded: false
+        )
+        if standDown != .keep { keptTurnElsewhereReads[key] = nil }
     }
 
     /// The kept chat's new turn on the Lock Screen (#605), kept current
