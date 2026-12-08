@@ -156,7 +156,11 @@ extension ConnectionSetupApplication {
     func perform(appState: AppState, movingSavedDashboard: Bool = true) -> Outcome {
         if movingSavedDashboard,
            let sourceID = appState.resolveDashboardID(forNormalizedURL: sourceDashboardURL, registerIfMissing: false) {
-            if let owner = appState.savedDashboardRegistry.dashboard(claiming: targetDashboardURL), owner.id != sourceID {
+            // Another dashboard's address on the other scheme is that
+            // dashboard's too (issue 4176).
+            let registry = appState.savedDashboardRegistry
+            if let owner = registry.dashboard(claiming: targetDashboardURL) ?? registry.dashboard(onOtherSchemeOf: targetDashboardURL),
+               owner.id != sourceID {
                 return .addressBelongsToDashboard(label: owner.label)
             }
             if let credentials = credentialsToSave {

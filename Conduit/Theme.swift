@@ -227,6 +227,13 @@ extension CustomAccentColor {
 }
 
 extension CustomAccentColor {
+    /// The colour its swatch shows in Settings: the accent this mode draws
+    /// from the pick, not the pick, so the swatch and the app agree
+    /// (issue 4195).
+    func swatchColor(dark: Bool) -> UIColor { ConduitAccent.custom(self).color(dark: dark) }
+}
+
+extension CustomAccentColor {
     /// The last colour of the user's own, kept on this device while a
     /// preset is picked.
     static let lastPickKey = "conduit.accentLastCustomColor"

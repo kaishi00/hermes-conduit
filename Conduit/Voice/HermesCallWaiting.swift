@@ -243,7 +243,7 @@ struct HermesCallWaiting: Equatable {
         // A label said by name ("the one called Recommended") is that
         // choice, whatever other label its words hold (issue 3993).
         let named = labels.indices.filter { index in
-            namingWords.contains { naming in
+            !labels[index].isEmpty && namingWords.contains { naming in
                 ["one", "option", "choice"].contains { ["the", $0, naming] + labels[index] == said }
             }
         }

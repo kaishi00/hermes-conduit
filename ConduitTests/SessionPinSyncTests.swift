@@ -729,6 +729,27 @@ extension ChatReadStateTests {
         )
     }
 
+    /// Launch saves the values it took from the local pins, since a
+    /// dashboard switch clears those; a list already saved, even empty,
+    /// stays as written (#4204's review).
+    @MainActor
+    func testLaunchSavesLegacyPhoneOnlyValues() throws {
+        let suite = "SessionPinSync.legacyLaunch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let pinned = "\(Self.pinHost)\u{1F}work\u{1F}a"
+        let unpinned = "\(Self.pinHost)\u{1F}work\u{1F}b"
+        defaults.set([pinned, unpinned], forKey: "conduit.phoneOnlyPins.v1")
+        defaults.set(try JSONEncoder().encode(["work": ["a"]]), forKey: "conduit.pinnedSessionIdsByProfile.v1")
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertEqual(defaults.stringArray(forKey: appState.phoneOnlyPinnedKey), [pinned])
+
+        defaults.set([String](), forKey: appState.phoneOnlyPinnedKey)
+        _ = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertEqual(defaults.stringArray(forKey: appState.phoneOnlyPinnedKey), [], "an empty list stays as written")
+    }
+
     /// The same through the app: a refused unpin and a refused pin of
     /// another profile's chats keep their values across a dashboard switch
     /// and back, and the host's unchanged flags can't repaint either
@@ -943,6 +964,39 @@ extension ChatReadStateTests {
         let unpinBody = try XCTUnwrap(JSONSerialization.jsonObject(with: unpin) as? [String: Any])
         XCTAssertEqual(unpinBody["pinned"] as? Bool, false)
         XCTAssertFalse(appState.pinnedSessionIDsByProfile["work"]?.contains("b") ?? false)
+    }
+
+    /// The same before any listing set the sync host: the live bridge
+    /// seeds it and the unpin still lands (#4204's review).
+    @MainActor
+    func testArchivingAnotherProfilesPinnedChatInAllBeforeTheSyncHostIsSet() async throws {
+        let suite = "SessionPinSync.otherProfileArchiveHostFirst.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        XCTAssertNil(appState.sessionPinSync.host)
+        var row = pinRow("b", pinned: true)
+        row.profile = "work"
+
+        let archive = Task { await appState.archiveOtherProfileSession(row) }
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(2)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        let archived = await archive.value
+        XCTAssertTrue(archived)
+        XCTAssertEqual(appState.sessionPinSync.host, Self.pinHost, "the live bridge seeded the sync host")
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(4)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        await appState.hostPinWriteChain?.value
+
+        let patches = held.sent.filter { $0.method == "PATCH" && $0.path.hasSuffix("/api/sessions/b") }
+        XCTAssertEqual(patches.count, 2, "the archive, then the unpin")
     }
 
     /// All can list a flagged row before the active profile's listing has

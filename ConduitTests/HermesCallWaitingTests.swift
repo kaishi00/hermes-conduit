@@ -106,6 +106,12 @@ extension VoiceConversationControllerTests {
             multiSelect: false
         )
         XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "the option named UK", question: short), "UK")
+        let markerOnly = HermesCallWaiting.Question(
+            id: "q3", text: "Which?",
+            choices: [.init(label: "(Recommended)", value: "marked"), .init(label: "Other", value: "Other")],
+            multiSelect: false
+        )
+        XCTAssertNil(HermesCallWaiting.gptLiveAnswerValue(for: "the one called", question: markerOnly), "a bare naming phrase names nothing")
         let presets = HermesCallWaiting.Question(
             id: "q1", text: "Which preset?",
             choices: [.init(label: "Defaults (Recommended)", value: "Defaults (Recommended)"),
