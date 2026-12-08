@@ -808,6 +808,10 @@ extension AppState {
         // the tested URL counts as changed (remember it) and whether the
         // Cloudflare token needs a same-origin re-bind.
         let failedTarget = connection?.baseUrl
+        // Read before the tested address is registered: a dashboard whose
+        // host changed scheme moves there (issue 4176), and its password
+        // for the old address may go with the move.
+        let failedTargetCredentials = failedTarget.flatMap { savedCredentialsForDashboard(at: $0) }
         // A sign-in's address was checked before its sheet registered it
         // (ConnectionSetupView.beginRepairSignIn); a tested password
         // reconnect is checked here, before its cookies are committed.
@@ -865,7 +869,7 @@ extension AppState {
         // Connected: what this repair registered is a dashboard of its own
         // now, and a later repair starts without it.
         repairRegisteredDashboardIDs = []
-        persistActivatedRepair(handoff, failedTarget: failedTarget)
+        persistActivatedRepair(handoff, failedTarget: failedTarget, failedTargetCredentials: failedTargetCredentials)
         return outcome
     }
 
@@ -990,18 +994,17 @@ extension AppState {
     /// changed URL is remembered and a path-only move re-binds the token.
     private func persistActivatedRepair(
         _ handoff: ConnectionRepairHandoff,
-        failedTarget: String?
+        failedTarget: String?,
+        failedTargetCredentials: DashboardCredentials?
     ) {
         switch handoff {
         case .native(let candidate):
-            // A dashboard that moved to the tested address (its host
-            // changed scheme, issue 4176) is saved there, with its password.
-            let anchor = failedTarget.flatMap { resolveDashboardID(forURL: $0, registerIfMissing: false) == nil ? nil : $0 }
-                ?? candidate.configuration.serverURL
+            let anchor = failedTarget ?? candidate.configuration.serverURL
             let plan = ConnectionSetupApplication.plan(
                 result: candidate.configuration,
                 currentDashboardURL: anchor,
-                savedCredentials: savedCredentialsForDashboard(at: anchor),
+                // As they were before the repair registered its address.
+                savedCredentials: failedTarget == nil ? savedCredentialsForDashboard(at: anchor) : failedTargetCredentials,
                 savedCloudflareAccess: dashboardScopedCloudflareAccess(for: anchor)
             )
             // Already connected at the tested address, as that address's
