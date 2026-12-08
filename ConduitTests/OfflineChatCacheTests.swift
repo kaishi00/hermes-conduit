@@ -1099,6 +1099,43 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(app.offlineChatPresentation)
     }
 
+    /// The ordinary warm send: the prompt on screen is this phone's
+    /// optimistic row, while the page carries its persisted twin under
+    /// another id. The pre-submit anchor proves the page's one new user
+    /// boundary is that twin, so the finished reply still lands.
+    func testBackgroundReplyMatchesALocalPromptAgainstItsPersistedTwin() async {
+        let (app, store, dashboard) = makeAppState()
+        app.activeSessionId = "stored-a"
+        app.sessions = [session("stored-a")]
+        app.isSceneActive = false
+        app.dashboardTicketBridge = DashboardTicketBridge(baseURL: "https://one.example")
+        app.chatOnScreenSender = { _, _ in }
+        let anchor = ChatMessage(id: "anchor", role: .assistant, content: "Working", timestamp: "1")
+        let prompt = ChatMessage(id: "local-q", role: .user, content: "Question", timestamp: "2")
+        app.messages = [anchor, prompt]
+        app.shownChat.durablePersistedRowIDs = ["anchor"]
+        app.shownChat.persistedOrderingFrontier = AppState.PersistedOrderingFrontier(
+            newestObservedDurableRowID: "anchor"
+        )
+        app.recordOwnTurnInFlight(sessionIDs: ["stored-a"], optimisticUserRowID: prompt.id,
+                                  preSubmitOrderingBaseline: .anchored("anchor"))
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "stored-a",
+                                               dashboardID: dashboard, type: "response.ready")
+
+        let result = await app.prefetchBackgroundReply(target) { _, _ in
+            ["session_id": "stored-a", "pagination": ["limit": 120, "offset": 0, "order": "latest"],
+             "messages": [["id": "anchor", "role": "assistant", "content": "Working"],
+                          ["id": "q", "role": "user", "content": "Question"],
+                          ["id": "a", "role": "assistant", "content": "Answer"]]]
+        }
+
+        XCTAssertEqual(result, .newData)
+        XCTAssertEqual(app.chatRowsOnScreen.map(\.id), ["anchor", "q", "a"])
+        XCTAssertEqual(store.loadTranscript("stored-a", dashboardID: dashboard, profile: "default")?.messages.map(\.id),
+                       ["anchor", "q", "a"])
+        XCTAssertEqual(app.messages.map(\.id), ["anchor", "local-q"], "Live state stays the send's own")
+    }
+
     /// A read that began in the background must not publish after the scene
     /// returned and left again: the foreground return owns the conversation,
     /// even when no rows moved in between.

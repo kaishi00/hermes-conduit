@@ -124,6 +124,8 @@ extension AppState {
         let bot = activeBotChatProfile
         let stored = target.durableSessionID ?? persistedTranscriptWindow?.resolvedSessionID
             ?? canonicalSessionID(for: session) ?? session
+        // `stored` resolves the durable id first, so this is the one identity
+        // gate; a target id the chat doesn't answer to never reads history.
         guard ids.contains(stored) else { return .noData }
         let path = Self.sessionMessagesPath(sessionId: stored, profile: profile,
                                            query: PersistedTranscriptPagination.tailQuery(offset: 0))
