@@ -1463,6 +1463,10 @@ extension AppState {
               Self.uiTestFailedConnectionStub() == nil else { return }
         #endif
         guard let savedConnection = connection else { return }
+        // A sign-in moved this dashboard to its other scheme since this
+        // connection was made: the old address is no longer its own, and
+        // the sign-in at the new one connects it.
+        guard !selectedDashboardMovedOffScheme(of: savedConnection.baseUrl) else { return }
         // As on every connect: a follow-up's turn may have ended unseen.
         stopWaitingForPredictiveFollowUp()
         // The renewal's ownership is captured BEFORE any await: the renewed
@@ -1531,6 +1535,12 @@ extension AppState {
             // from the now-changed selection.
             guard switchGenerationIsCurrent(renewalSwitchGeneration),
                   activeDashboardID == renewalDashboardID else { return }
+            // Nor over a sign-in that moved the dashboard to its other
+            // scheme while the ticket was minted.
+            if selectedDashboardMovedOffScheme(of: savedConnection.baseUrl) {
+                isConnecting = false
+                return
+            }
             connection = HermesConnection(baseUrl: savedConnection.baseUrl, ticket: ticket)
             self.connection = connection
             // Only the latest step's failure may surface later.

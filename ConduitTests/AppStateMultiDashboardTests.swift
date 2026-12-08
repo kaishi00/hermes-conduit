@@ -989,6 +989,26 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "http://127.0.0.1:9119")
     }
 
+    func testAReconnectToTheOldSchemeNeverMovesTheDashboardBack() async {
+        let foo = dashboard("Foo", "http://127.0.0.1:9119")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: foo.id, dashboards: [foo]))
+        // The connection it held when its host went to https.
+        appState.connection = HermesConnection(baseUrl: "http://127.0.0.1:9119", ticket: "old")
+        XCTAssertFalse(appState.selectedDashboardMovedOffScheme(of: "http://127.0.0.1:9119"))
+
+        // A sign-in at https moves it; the reconnect still armed for http
+        // is stale and leaves it there.
+        XCTAssertEqual(appState.resolveDashboardID(forURL: "https://127.0.0.1:9119", registerIfMissing: true), foo.id)
+        XCTAssertTrue(appState.selectedDashboardMovedOffScheme(of: "http://127.0.0.1:9119"))
+        await appState.reconnectForRetry(purpose: .automaticReturn)
+
+        XCTAssertFalse(appState.isConnecting)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.count, 1)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "https://127.0.0.1:9119")
+        // Another port's connection is not this dashboard's old address.
+        XCTAssertFalse(appState.selectedDashboardMovedOffScheme(of: "http://127.0.0.1:8080"))
+    }
+
     func testRepairingOrEditingAnotherDashboardNeverTakesTheOtherSchemeOfOne() {
         let foo = dashboard("Foo", "http://127.0.0.1:9119")
         let bar = dashboard("Bar", "https://bar.example.test")

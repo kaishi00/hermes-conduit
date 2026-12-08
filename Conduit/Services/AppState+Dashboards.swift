@@ -534,6 +534,17 @@ extension AppState {
         return moved
     }
 
+    /// Whether the selected dashboard has moved off this address to its
+    /// other scheme: a connection still held for the old address is stale,
+    /// and reconnecting it would move the dashboard back under a sign-in
+    /// at the new one, or save a second dashboard at the old.
+    func selectedDashboardMovedOffScheme(of baseURL: String) -> Bool {
+        guard let normalized = try? ConnectionURLPolicy.normalizedBaseURL(baseURL),
+              savedDashboardRegistry.dashboard(atNormalizedURL: normalized) == nil,
+              let activeID = activeDashboardID else { return false }
+        return savedDashboardRegistry.dashboard(onOtherSchemeOf: normalized)?.id == activeID
+    }
+
     func resolveDashboardID(forURL baseURL: String, registerIfMissing: Bool) -> UUID? {
         let normalized = (try? ConnectionURLPolicy.normalizedBaseURL(baseURL))
             ?? baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -656,14 +667,16 @@ extension AppState {
         savedDashboardRegistry = registry
         SavedDashboardRegistryStore.save(registry)
         relabelWidgetSnapshot(dashboardID: id)
-        // The old address's host reported them; the new one reports its own.
-        forgetRelayGatewayIDs(of: id)
-        // Who manages the plugin, and what it served, go with the host: a
-        // moved entry's new host says for itself. Signing out keeps them
-        // (same host).
-        NotifierPluginStatus.Remembered.remember(nil, for: id, in: defaults)
-        NotifierPluginStatus.Remembered.remember(.predatesCapabilities, for: id, in: defaults)
-        NotifierPluginStatus.Remembered.remember(signInEndsOnRestart: false, for: id, in: defaults)
+        if !sameHermes {
+            // The old address's host reported them; the new one reports its own.
+            forgetRelayGatewayIDs(of: id)
+            // Who manages the plugin, and what it served, go with the host: a
+            // moved entry's new host says for itself. Signing out keeps them
+            // (same host), and so does the same host on its other scheme.
+            NotifierPluginStatus.Remembered.remember(nil, for: id, in: defaults)
+            NotifierPluginStatus.Remembered.remember(.predatesCapabilities, for: id, in: defaults)
+            NotifierPluginStatus.Remembered.remember(signInEndsOnRestart: false, for: id, in: defaults)
+        }
         // The same Hermes keeps its chats to resume, its drafts and its
         // pinned replies: their ids are still its own.
         if sameHermes { return registry.dashboards[index] }
