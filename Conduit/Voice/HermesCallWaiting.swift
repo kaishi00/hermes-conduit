@@ -299,9 +299,12 @@ struct HermesCallWaiting: Equatable {
         // word belongs to a label said ("Recommended settings, please"). A
         // label that is only the word ("Recommended") is said by name unless
         // the words ask for the recommendation ("the recommended one", "your
-        // recommendation").
+        // recommendation", "the recommended option"). Words that name a label
+        // ("the one called Recommended") say it by name (issue 3993).
         let isRecommendWord: (String) -> Bool = { $0.hasPrefix("recommend") || $0 == "suggested" }
-        let asksForTheRecommendation = said.contains { ["one", "your", "suggestion"].contains($0) || $0.hasPrefix("recommendation") }
+        let namesALabel = said.contains { namingWords.contains($0) }
+        let asksForTheRecommendation = !namesALabel
+            && said.contains { recommendationAsks.contains($0) || $0.hasPrefix("recommendation") }
         let saysARecommendLabel = labels.contains {
             $0.contains(where: isRecommendWord) && contains(said, $0)
                 && !($0.allSatisfy(isRecommendWord) && asksForTheRecommendation)
@@ -344,6 +347,14 @@ struct HermesCallWaiting: Equatable {
         if multiSelect, contained.count > 1 { return contained }
         return nil
     }
+
+    /// Words beside "recommended" that ask for the marked choice. The
+    /// plugin's is calls_store._RECOMMENDATION_ASKS: the two move together.
+    static let recommendationAsks: Set<String> = ["one", "your", "suggestion", "option", "choice"]
+
+    /// Words that say a label by name ("the one called Recommended"). The
+    /// plugin's is calls_store._NAMING_WORDS.
+    static let namingWords: Set<String> = ["called", "named", "labeled", "labelled", "titled"]
 
     /// The lead an answer starts with when the user wants Hermes to say
     /// more before they choose (answerRule).

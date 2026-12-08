@@ -478,10 +478,15 @@ final class SessionPresentationCache {
         })
         let sideRecordsFrom = lastCachedPrompt.map { $0 + 1 } ?? cachedSessionCount
         // That turn starts at the prompt, where the gateway shows it (issue
-        // 3913); a prompt the gateway names otherwise (a local id) falls
-        // back to the gateway's own last turn.
-        let sideRecordsTurnStart = lastCachedPrompt.flatMap { prompt in messages.firstIndex { $0.id == cached[prompt].id } }
-            ?? ChatMessage.lastTurnStart(in: messages)
+        // 3913). A prompt still under its local id is found by its words, the
+        // last gateway prompt that says them (issue 3993), so a gateway that
+        // has moved on to another turn doesn't take this one's place; only a
+        // prompt found neither way falls back to the gateway's own last turn.
+        let sideRecordsTurnStart = lastCachedPrompt.flatMap { prompt -> Int? in
+            let cachedPrompt = cached[prompt]
+            return messages.firstIndex { $0.id == cachedPrompt.id }
+                ?? messages.lastIndex { $0.role == .user && Self.fingerprint($0.content) == cachedPrompt.signature }
+        } ?? ChatMessage.lastTurnStart(in: messages)
         var merged = messages.enumerated().map { position, original in
             var message = original
             guard let index = bestMatch(
