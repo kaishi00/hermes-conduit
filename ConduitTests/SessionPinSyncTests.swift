@@ -318,15 +318,18 @@ extension ChatReadStateTests {
 
     /// Forgetting a deleted chat's write retires it: a late refusal that
     /// arrives for its in-flight write can't put the pin and its phone-only
-    /// mark back (issue 4133's review).
+    /// mark back, and a gone unpin's mark goes with it (issue 4133's review,
+    /// issue 4161).
     func testPinsAForgottenWriteCannotComeBackOnALateRefusal() {
         var sync = pinSync()
         let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        XCTAssertTrue(sync.noteGoneUnpin(pinID: "a", profile: "default"))
         XCTAssertTrue(sync.forgetWrite(pinID: "a", profile: "default"))
 
         XCTAssertFalse(sync.keepOnPhone(pinID: "a", profile: "default", generation: generation),
                        "the superseded write no longer decides")
         XCTAssertFalse(sync.isPhoneOnly(pinID: "a", profile: "default"))
+        XCTAssertTrue(sync.goneUnpins.isEmpty, "a deleted chat's gone-unpin mark goes with its write")
     }
 
     func testPinsFollowTheLineageRoot() {
@@ -503,6 +506,191 @@ extension ChatReadStateTests {
 
         appState.removePinnedState(for: pinRow("a", pinned: false))
         XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
+        XCTAssertNil(defaults.stringArray(forKey: "conduit.hostPinWriteLedger.v1"))
+    }
+
+    /// An unpin Hermes answers as a gone chat prunes the ledger key, so a
+    /// reused id starts trusted, but the cached row's old flag can't put the
+    /// pin back before a listing decides the id (issue 4161).
+    func testPinsAGoneChatsUnpinStopsTrustingItsCachedFlag() {
+        var sync = pinSync(adopted: true)
+        _ = sync.reconcile(pins: [], listed: [pinRow("other", pinned: false)], profile: "default", now: Self.pinT0)
+        let generation = sync.recordWrite(pinID: "a", profile: "default", pinned: false, at: Self.pinT0)
+        XCTAssertTrue(sync.discardWrite(pinID: "a", profile: "default", generation: generation))
+        XCTAssertTrue(sync.forgetWrite(pinID: "a", profile: "default"))
+        XCTAssertTrue(sync.noteGoneUnpin(pinID: "a", profile: "default"))
+
+        XCTAssertFalse(
+            sync.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: Self.pinHost),
+            "the cached row's old flag can't repaint the unpin"
+        )
+
+        // A listing that says unpinned leaves the mark: a running turn's row
+        // kept from before it can still carry the old flag.
+        let stillUnpinned = sync.reconcile(pins: [], listed: [pinRow("a", pinned: false)], profile: "default", now: Self.pinT0)
+        XCTAssertEqual(stillUnpinned.pins, [])
+        XCTAssertFalse(
+            sync.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: Self.pinHost),
+            "a retained row kept ahead of the listing can't repaint the unpin"
+        )
+
+        // A listing that shows the pin again decides it, and puts it back in
+        // the phone's list, so the mark has nothing left to hold off.
+        let listed = sync.reconcile(pins: [], listed: [pinRow("a", pinned: true)], profile: "default", now: Self.pinT0)
+        XCTAssertEqual(listed.pins, ["a"])
+        XCTAssertTrue(sync.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: Self.pinHost))
+
+        // The mark belongs to the host that answered; another host starts
+        // with none of it.
+        XCTAssertTrue(sync.noteGoneUnpin(pinID: "b", profile: "default"))
+        sync.setHost("https://other.example")
+        _ = sync.reconcile(pins: [], listed: [pinRow("other", pinned: false)], profile: "default", now: Self.pinT0)
+        XCTAssertTrue(sync.goneUnpins.isEmpty)
+    }
+
+    /// A pin toggle whose PATCH answers 404/410 drops the pin and its ledger
+    /// key, for either direction of the toggle (issue 4159).
+    @MainActor
+    func testAPinToggleAnsweredGonePrunesTheLedger() async throws {
+        for (status, pinned) in [(404, false), (410, true)] {
+            let suite = "SessionPinSync.toggleGone.\(status).\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite) ?? .standard
+            defer { defaults.removePersistentDomain(forName: suite) }
+
+            let held = HeldDashboardRequests(baseURL: Self.pinHost)
+            addTeardownBlock { @MainActor in held.shutdown() }
+            let appState = AppState(defaults: defaults, loadSavedConnection: false)
+            appState.installDashboardTicketBridgeForTesting(held.bridge)
+            appState.sessionPinSync.setHost(Self.pinHost)
+            _ = appState.sessionPinSync.reconcile(
+                pins: [], listed: [pinRow("other", pinned: false)], profile: "default"
+            )
+            let row = pinRow("a", pinned: !pinned)
+            appState.setLocalPin(row, pinned: !pinned, profile: "default")
+            XCTAssertEqual(appState.isSessionPinned(row), !pinned)
+
+            appState.toggleSessionPinned(row)
+            try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+            try await held.waitForRequests(2)
+            try await held.answer(["detail": "not found"], toPathEnding: "/api/sessions/a", status: status)
+            await appState.hostPinWriteChain?.value
+
+            XCTAssertFalse(appState.pinnedSessionIDs.contains("a"), "the gone chat's pin is gone")
+            XCTAssertTrue(
+                appState.sessionPinSync.writeLedger.isEmpty,
+                "a reused session id starts trusted (status \(status))"
+            )
+            XCTAssertNil(defaults.stringArray(forKey: "conduit.hostPinWriteLedger.v1"))
+        }
+    }
+
+    /// An unpin-on-host whose PATCH answers 404/410 drops the pin and the
+    /// ledger key, and the cached row's flag can't show it pinned again
+    /// (issues 4159, 4161).
+    @MainActor
+    func testAnUnpinOnHostAnsweredGoneLeavesTheRowUnpinned() async throws {
+        for status in [404, 410] {
+            let suite = "SessionPinSync.unpinGone.\(status).\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite) ?? .standard
+            defer { defaults.removePersistentDomain(forName: suite) }
+
+            let held = HeldDashboardRequests(baseURL: Self.pinHost)
+            addTeardownBlock { @MainActor in held.shutdown() }
+            let appState = AppState(defaults: defaults, loadSavedConnection: false)
+            appState.installDashboardTicketBridgeForTesting(held.bridge)
+            appState.sessionPinSync.setHost(Self.pinHost)
+            _ = appState.sessionPinSync.reconcile(
+                pins: [], listed: [pinRow("other", pinned: false)], profile: "default"
+            )
+            let row = pinRow("a", pinned: true)
+            appState.setLocalPin(row, pinned: true, profile: "default")
+            XCTAssertTrue(appState.isSessionPinned(row))
+
+            appState.removePinnedState(for: row, unpinOnHost: true)
+            try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+            try await held.waitForRequests(2)
+            try await held.answer(["detail": "not found"], toPathEnding: "/api/sessions/a", status: status)
+            await appState.hostPinWriteChain?.value
+
+            XCTAssertFalse(appState.pinnedSessionIDs.contains("a"))
+            XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
+            XCTAssertFalse(
+                appState.isSessionPinned(row),
+                "the cached row's old flag can't put the unpin back (status \(status))"
+            )
+
+            // A listing that carries a current flag decides it again, so a
+            // reused id's pin isn't lost.
+            appState.applyHostPins(
+                [pinRow("other", pinned: false), pinRow("a", pinned: true)],
+                profile: "default",
+                using: held.bridge
+            )
+            XCTAssertTrue(appState.isSessionPinned(pinRow("a", pinned: true)))
+        }
+    }
+
+    /// A successful delete of another profile's chat prunes its ledger key
+    /// even when another dashboard took the screen while it was in flight;
+    /// the screen-local pin and read cleanup still wait for ownership
+    /// (issue 4160).
+    @MainActor
+    func testDeletingAnotherProfilesChatPrunesItsLedgerAfterADashboardSwitch() async throws {
+        let suite = "SessionPinSync.deleteSwitch.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let deleting = AppState(defaults: defaults, loadSavedConnection: false)
+        deleting.installDashboardTicketBridgeForTesting(held.bridge)
+        deleting.profiles = ["default", "work"]
+        deleting.sessionPinSync.setHost(Self.pinHost)
+        deleting.recordHostPinWrite(pinID: "a", profile: "work", pinned: true)
+        XCTAssertEqual(deleting.sessionPinSync.writeLedger, ["\(Self.pinHost)\u{1F}work\u{1F}a"])
+        var row = pinRow("a", pinned: true)
+        row.profile = "work"
+
+        let delete = Task { await deleting.deleteOtherProfileSession(row) }
+        try await held.answer()             // the mutation snapshot read
+        try await held.waitForRequests(2)   // the delete
+        deleting.dashboardSwitchGeneration &+= 1  // the screen moves on
+        try await held.answer()
+        let deleted = await delete.value
+
+        XCTAssertFalse(deleted, "the answer belongs to the dashboard the screen left")
+        XCTAssertTrue(deleting.sessionPinSync.writeLedger.isEmpty, "its ledger key goes with the chat anyway")
+        let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertTrue(relaunched.sessionPinSync.writeLedger.isEmpty)
+    }
+
+    /// A delete whose old bridge answers after the screen left it prunes the
+    /// ledger key too (issue 4160).
+    @MainActor
+    func testDeletingAnotherProfilesChatPrunesItsLedgerWhenTheOldBridgeAnswers() async throws {
+        let suite = "SessionPinSync.deleteAfterSwitch.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let deleting = AppState(defaults: defaults, loadSavedConnection: false)
+        deleting.installDashboardTicketBridgeForTesting(held.bridge)
+        deleting.profiles = ["default", "work"]
+        deleting.sessionPinSync.setHost(Self.pinHost)
+        deleting.recordHostPinWrite(pinID: "a", profile: "work", pinned: true)
+        var row = pinRow("a", pinned: true)
+        row.profile = "work"
+
+        let delete = Task { await deleting.deleteOtherProfileSession(row) }
+        try await held.answer()             // the mutation snapshot read
+        try await held.waitForRequests(2)   // the delete
+        held.bridge.invalidate()            // the screen moved to another dashboard
+        try await held.answer()             // the old bridge answers anyway
+        let deleted = await delete.value
+
+        XCTAssertFalse(deleted)
+        XCTAssertTrue(deleting.sessionPinSync.writeLedger.isEmpty)
         XCTAssertNil(defaults.stringArray(forKey: "conduit.hostPinWriteLedger.v1"))
     }
 }

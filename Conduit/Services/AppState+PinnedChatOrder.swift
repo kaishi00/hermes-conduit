@@ -356,7 +356,11 @@ extension AppState {
                 // The chat is gone from the host; its pin and ledger key go
                 // with it, as a refused upload's do (issue 4133).
                 guard self.sessionPinSync.host == bridge.baseURL else { return }
-                self.dropGoneChatPin(pinID: pinID, profile: profile, generation: generation)
+                if pinned {
+                    self.dropGoneChatPin(pinID: pinID, profile: profile, generation: generation)
+                } else {
+                    self.dropGoneChatUnpin(pinID: pinID, profile: profile, generation: generation)
+                }
             } catch {
                 // Hermes refused the chat (old local history only the
                 // computer running it may change) or the write failed. The
