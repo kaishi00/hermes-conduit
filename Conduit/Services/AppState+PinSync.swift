@@ -245,7 +245,8 @@ extension AppState {
     /// The phone's pins are gone, so no host owns them any more: the next
     /// listing takes the host's pins as they are. A dashboard switch keeps
     /// the write ledger, whose keys name their host, so switching back keeps
-    /// the protection (issue 4110).
+    /// the protection (issue 4110). Phone-only marks go with the local pin
+    /// list; preserving their value across a switch is issue 4192.
     func resetHostPins(keepingWriteLedger: Bool = false) {
         sessionPinSync.reset(keepingWriteLedger: keepingWriteLedger)
         defaults.removeObject(forKey: hostPinsAdoptedKey)

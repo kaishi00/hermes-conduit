@@ -368,7 +368,9 @@ struct SessionPinSync: Equatable {
 
     /// Forgets which hosts own pins, as when the phone's pins are cleared.
     /// A dashboard switch keeps `writeLedger`: its keys name their host, so
-    /// a switch back keeps the protection (issue 4110).
+    /// a switch back keeps the protection (issue 4110). `phoneOnly` goes with
+    /// the local pin list it describes; preserving its desired value across a
+    /// switch is issue 4192.
     mutating func reset(keepingWriteLedger: Bool = false) {
         host = nil
         supportedProfiles = []
