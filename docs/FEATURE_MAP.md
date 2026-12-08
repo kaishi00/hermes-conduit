@@ -4794,7 +4794,7 @@ very long replies and big tables (paged) · the long-press menu (Copy Table,
 Select Text), the pointer's Copy Table button, and VoiceOver's actions for them (Copy Table on every surface) · a pointer on a Mac or an
 iPad · selection across the reply · Copy response · links in cells (a cell with a link is always a selectable cell and opens it as Links in messages does)
 
-**Desktop app:** has it: Markdown tables (`desktop/src/renderer/src/components/Markdown.tsx`), except that a table whose rule row has cells of fewer than three dashes (`|--|--|`, which the phone reads as a table since #4144) has its lines treated as prose where the desktop decides which lines are table text: `desktop/src/renderer/src/state/media.ts:155` (`TABLE_RULE`) and `desktop/src/renderer/src/state/text.ts:321` (`plainLine`) still use `-{3,}` (a gap that predates #4144).
+**Desktop app:** has it: Markdown tables (`desktop/src/renderer/src/components/Markdown.tsx`), except that a table whose rule row has cells of fewer than three dashes (`|--|--|`, which the phone reads as a table since #4144) has its lines treated as prose where the desktop decides which lines are table text: its `media.ts` (`TABLE_RULE`) and `text.ts` (`plainLine`), both under `src/renderer/src/state/`, still use `-{3,}` (a gap that predates #4144).
 
 **Code**
 - Tables, cells and the menu: `Conduit/Views/Components/MarkdownText.swift` (MarkdownTable, MarkdownTableRowView, MarkdownPlainCell, MarkdownTableMenu, LargeMarkdownTable; MarkdownTableLayout for column widths and Copy Table's text)
