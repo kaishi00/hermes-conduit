@@ -701,6 +701,9 @@ Phone GPT-Live also schedules optional read-only lookups from stable user
 transcripts after the user's turn ends, while memory sharing and the call's
 provider allow it. On phone GA calls, assistant speech can interrupt a question
 without ending its transcript. Local read-back requests stay in Conduit.
+Phone and iPad send a per-call identifier and transcript revision on bounded
+GPT-Live lookups. A compatible provider can resolve a short follow-up when
+the client queued the preceding utterance's memory in the same call.
 
 **Siblings:** Gemini Live · Qwen Live · Grok Live · GPT-Live (phone/iPad startup facts plus transcript-driven automatic recall,
 no function tool) · the Apple Watch's calls (the phone reads the memory when it
@@ -737,7 +740,7 @@ Settings captions · docs/VOICE_SETTINGS.md · notifier/README.md (Memory for vo
 - Native Apple build/XCTest, real phone audio and model utilization for the proposed automatic path still need validation.
 - Local Live's agent mode has no memory switch: its fast model gets no Hermes memory.
 
-**Checked:** 2026-12-05, #3987 (issue 3938: a recall the call's gate refuses, before or after the search, ends as cancelled rather than as an empty answer; NativeOAuth notes the window between the gate check and the send; Desktop has no GA recall, not needed); 2026-12-05, #3944 (issue #3938) (phone GA recall waits for the user's whole question across assistant speech); 2026-12-04, #3936 carrying #3853 (phone automatic recall after completed turns, read-back exclusion and eligibility checks before the authenticated send, with notifier #1315 (carrying #1300) and Nyx #47); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
+**Checked:** 2026-12-07, #4164 (call-scoped follow-ups on phone and iPad); 2026-12-05, #3987 (issue 3938: a recall the call's gate refuses, before or after the search, ends as cancelled rather than as an empty answer; NativeOAuth notes the window between the gate check and the send; Desktop has no GA recall, not needed); 2026-12-05, #3944 (issue #3938) (phone GA recall waits for the user's whole question across assistant speech); 2026-12-04, #3936 carrying #3853 (phone automatic recall after completed turns, read-back exclusion and eligibility checks before the authenticated send, with notifier #1315 (carrying #1300) and Nyx #47); 2026-11-20, #2883 (the ruling names system_prompt_block() as the prompt block left out); 2026-11-20, #2881 (added: the routes, the modes that read them, and a provider's own voice facts, notifier #940).
 
 ## What a GPT-Live call is told
 

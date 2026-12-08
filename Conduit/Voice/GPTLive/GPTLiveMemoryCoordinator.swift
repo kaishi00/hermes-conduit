@@ -9,10 +9,24 @@
 
 import Foundation
 
+struct GPTLiveMemoryTurn: Equatable, Sendable {
+    let callID: UUID
+    let turnID: UUID
+    let revision: UInt64
+    let previousRevision: UInt64?
+
+    var requestBody: [String: Any] {
+        var body: [String: Any] = ["call_id": callID.uuidString.lowercased(),
+                                   "turn_id": turnID.uuidString.lowercased(), "revision": revision]
+        if let previousRevision { body["previous_revision"] = previousRevision }
+        return body
+    }
+}
+
 @MainActor
 final class GPTLiveMemoryCoordinator {
     typealias Permission = @MainActor @Sendable () -> Bool
-    typealias Lookup = @MainActor (String, Int, @escaping Permission) async throws -> String
+    typealias Lookup = @MainActor (String, Int, GPTLiveMemoryTurn, @escaping Permission) async throws -> String
     typealias Delivery = @MainActor (String) -> Bool
     typealias Now = @MainActor () -> TimeInterval
     typealias Sleep = @MainActor (TimeInterval) async throws -> Void
@@ -67,6 +81,9 @@ final class GPTLiveMemoryCoordinator {
 
     private var active = false
     private var generation: UInt64 = 0
+    private var callID = UUID()
+    private var lastQueuedRevision: UInt64?
+    private var previousRevision: UInt64?
     private var revision: UInt64 = 0
     private var currentUtteranceID: UUID?
     private var current: Candidate?
@@ -180,6 +197,10 @@ final class GPTLiveMemoryCoordinator {
     }
 
     private func discardRevision(utteranceID: UUID) {
+        if currentUtteranceID != utteranceID {
+            previousRevision = lastQueuedRevision
+        }
+        lastQueuedRevision = nil
         revision &+= 1
         currentUtteranceID = utteranceID
         current = nil
@@ -194,6 +215,9 @@ final class GPTLiveMemoryCoordinator {
     }
 
     private func clearContent() {
+        callID = UUID()
+        previousRevision = nil
+        lastQueuedRevision = nil
         generation &+= 1
         revision = 0
         currentUtteranceID = nil
@@ -246,10 +270,12 @@ final class GPTLiveMemoryCoordinator {
         pending = nil
         let lookup = self.lookup
         let payloadLimit = Self.payloadMaxUTF8Bytes
+        let turn = GPTLiveMemoryTurn(callID: callID, turnID: candidate.utteranceID,
+                                     revision: candidate.revision, previousRevision: previousRevision)
         lookupTask = Task { @MainActor [weak self] in
             guard let id = self?.dispatch(candidate) else { return }
             do {
-                let text = try await lookup(candidate.query, payloadLimit) { [weak self] in
+                let text = try await lookup(candidate.query, payloadLimit, turn) { [weak self] in
                     self?.maySend(id: id) == true
                 }
                 self?.completed(id: id, result: .success(text))
@@ -337,6 +363,7 @@ final class GPTLiveMemoryCoordinator {
                     } else {
                         let queued = deliver(wrapped)
                         if isCurrent(running.candidate) {
+                            if queued { lastQueuedRevision = running.candidate.revision }
                             lastOutcome = queued ? .queued : .transportUnavailable
                         }
                     }

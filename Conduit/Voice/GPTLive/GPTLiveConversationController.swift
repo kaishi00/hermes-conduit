@@ -397,11 +397,11 @@ final class GPTLiveConversationController: ObservableObject {
     // user's whole turn. Nil suppresses partial text until a final or new turn.
     private var memoryTranscript: String? = ""
     private lazy var memoryCoordinator = GPTLiveMemoryCoordinator(
-        lookup: { [weak self] query, maxUTF8Bytes, maySend in
+        lookup: { [weak self] query, maxUTF8Bytes, turn, maySend in
             guard let lookup = self?.memoryLookup else {
                 throw GeminiLiveMemoryError(reason: "Memory is not available on this call")
             }
-            return try await lookup(query, maxUTF8Bytes, maySend)
+            return try await lookup(query, maxUTF8Bytes, turn, maySend)
         },
         canUseMemory: { [weak self] in self?.mayRecallMemory == true },
         deliver: { [weak self] text in

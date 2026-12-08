@@ -36,6 +36,7 @@ private final class MemoryTestClock {
 private final class MemoryLookupProbe {
     struct Request {
         let query: String
+        let turn: GPTLiveMemoryTurn
         let byteLimit: Int
     }
 
@@ -44,9 +45,9 @@ private final class MemoryLookupProbe {
     private(set) var active = 0
     private(set) var maximumActive = 0
 
-    func lookup(_ query: String, _ byteLimit: Int) async throws -> String {
+    func lookup(_ query: String, _ byteLimit: Int, _ turn: GPTLiveMemoryTurn) async throws -> String {
         let number = requests.count
-        requests.append(Request(query: query, byteLimit: byteLimit))
+        requests.append(Request(query: query, turn: turn, byteLimit: byteLimit))
         active += 1
         maximumActive = max(maximumActive, active)
         defer { active -= 1 }
@@ -94,7 +95,7 @@ private final class MemoryCoordinatorHarness {
         self.backend = backend
         self.permission = permission
         coordinator = GPTLiveMemoryCoordinator(
-            lookup: { query, bytes, _ in try await backend.lookup(query, bytes) },
+            lookup: { query, bytes, turn, _ in try await backend.lookup(query, bytes, turn) },
             canUseMemory: { permission.allowed },
             deliver: { text in
                 permission.attempted.append(text)
@@ -173,6 +174,39 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         XCTAssertEqual(h.permission.attempted.count, 1)
     }
 
+    func testCallScopeCarriesOnlyThePriorQueuedTurn() async throws {
+        let h = MemoryCoordinatorHarness(minimumInterval: 0)
+        defer { h.close() }
+        h.coordinator.begin()
+        await h.ask("My keys?")
+        guard let first = h.backend.requests.last?.turn else { return XCTFail("Missing lookup") }
+        XCTAssertNil(first.requestBody["previous_revision"])
+        h.backend.answer(0, "In the bowl")
+        await h.drain()
+        await h.ask("Where was it?")
+        guard let second = h.backend.requests.last?.turn else { return XCTFail("Missing follow-up") }
+        XCTAssertEqual(second.callID, first.callID)
+        XCTAssertNotEqual(second.turnID, first.turnID)
+        let bytes = try JSONSerialization.data(withJSONObject: second.requestBody)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(wire["call_id"] as? String, first.callID.uuidString.lowercased())
+        XCTAssertEqual(wire["turn_id"] as? String, second.turnID.uuidString.lowercased())
+        XCTAssertEqual(wire["revision"] as? UInt64, second.revision)
+        XCTAssertEqual(wire["previous_revision"] as? UInt64, first.revision)
+        h.permission.transportAccepts = false
+        h.backend.answer(1, "In the bowl")
+        await h.drain()
+        await h.ask("Again?")
+        XCTAssertNil(h.backend.requests.last?.turn.previousRevision)
+        h.backend.answer(2, "")
+        await h.drain()
+        h.coordinator.end()
+        h.coordinator.begin()
+        await h.ask("Where was it?")
+        XCTAssertNotEqual(h.backend.requests.last?.turn.callID, first.callID)
+        XCTAssertNil(h.backend.requests.last?.turn.previousRevision)
+    }
+
     func testRevisionsDropOldResultsAndCoalesceTheNewestWithoutOverlappingReads() async {
         let h = MemoryCoordinatorHarness()
         defer { h.close() }
@@ -199,7 +233,7 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         var queries: [String] = []
         var readyToRevise: (() -> Void)?
         let coordinator = GPTLiveMemoryCoordinator(
-            lookup: { query, _, _ in queries.append(query); return "" },
+            lookup: { query, _, _, _ in queries.append(query); return "" },
             canUseMemory: { true },
             deliver: { _ in false },
             now: {
@@ -296,7 +330,7 @@ final class GPTLiveMemoryCoordinatorTests: XCTestCase {
         var maySend: GPTLiveMemoryCoordinator.Permission?
         var reply: CheckedContinuation<String, Error>?
         let coordinator = GPTLiveMemoryCoordinator(
-            lookup: { _, _, authorize in
+            lookup: { _, _, _, authorize in
                 maySend = authorize
                 return try await withCheckedThrowingContinuation {
                     reply = $0

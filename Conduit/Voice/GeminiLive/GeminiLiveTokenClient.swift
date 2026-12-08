@@ -220,15 +220,15 @@ final class GeminiLiveTokenClient: GeminiLiveTokenProviding, GeminiLiveWebSearch
 
     /// A complete, byte-bounded result for one quiet GPT-Live append. Never
     /// shorten this at a character or line boundary: a fact can be multiline.
-    func recallMemory(query: String, maxUTF8Bytes: Int) async throws -> String {
+    func recallMemory(query: String, maxUTF8Bytes: Int, turn: GPTLiveMemoryTurn? = nil) async throws -> String {
         guard (1...4000).contains(maxUTF8Bytes) else {
             throw GeminiLiveMemoryError(reason: "The memory byte budget is invalid")
         }
+        var body: [String: Any] = ["query": query, "max_utf8_bytes": maxUTF8Bytes,
+                                   "timeout_ms": Self.automaticMemoryProviderTimeoutMilliseconds]
+        if let turn { body["voice_turn"] = turn.requestBody }
         let response = try await fetch(
-            scoped(Self.memoryRecallPath),
-            "POST",
-            ["query": query, "max_utf8_bytes": maxUTF8Bytes,
-             "timeout_ms": Self.automaticMemoryProviderTimeoutMilliseconds],
+            scoped(Self.memoryRecallPath), "POST", body,
             timeoutMilliseconds: Self.automaticMemoryTimeoutMilliseconds
         )
         guard response["ok"] as? Bool == true,
