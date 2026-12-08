@@ -34,9 +34,9 @@ struct V2PagesButton: View {
     var body: some View {
         NavigationLink(value: V2Route.pages) {
             if named {
-                V2ShortcutPill(systemImage: V2Tab.pages.systemImage, title: AppLocalization.string("Live Pages"))
+                V2ShortcutPill(systemImage: V2Tab.pages.symbol, title: AppLocalization.string("Live Pages"))
             } else {
-                V2CapsuleIcon(systemImage: V2Tab.pages.systemImage)
+                V2CapsuleIcon(systemImage: V2Tab.pages.symbol)
             }
         }
         .buttonStyle(PressableButtonStyle())
