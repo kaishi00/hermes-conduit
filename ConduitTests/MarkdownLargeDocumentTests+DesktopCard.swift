@@ -79,6 +79,10 @@ extension MarkdownLargeDocumentTests {
     }
 
     func testPulseAdded_LineSaysWhenItComesUpOrWhyNot() throws {
+        // The copy is English here, whatever the test host's language.
+        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguageStore.defaultsKey)
+        UserDefaults.standard.set("en", forKey: AppLanguageStore.defaultsKey)
+        defer { UserDefaults.standard.set(previousLanguage, forKey: AppLanguageStore.defaultsKey) }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let now = Date(timeIntervalSince1970: 1_796_300_000)
