@@ -1,0 +1,268 @@
+//
+//  PagesTests.swift
+//  Conduit
+//
+//  Live Pages (PagesClient): the `::page{id="…"}` directive, the client's
+//  routes and answers, the list's model and a page's storage bridge, each
+//  over a request stub that records what it was asked.
+//
+
+import XCTest
+@testable import Conduit
+
+/// Answers the pages routes from a table and keeps every request.
+@MainActor
+private final class PagesStub {
+    var answers: [String: Result<[String: Any], Error>] = [:]
+    private(set) var requests: [(path: String, method: String, body: [String: Any]?)] = []
+
+    func client(profile: String = "default") -> PagesClient {
+        PagesClient(profile: profile) { [unowned self] path, method, body in
+            self.requests.append((path, method, body))
+            guard let answer = self.answers["\(method) \(path)"] else {
+                throw DashboardTicketBridgeError.http(status: 404, detail: "Not found")
+            }
+            return try answer.get()
+        }
+    }
+}
+
+private let base = "/api/plugins/conduit_push/pages"
+
+private func page(_ id: String, title: String, updated: Double, versions: Int = 1, description: String = "") -> [String: Any] {
+    ["id": id, "title": title, "description": description, "created_at": 1_000.0, "updated_at": updated,
+     "current": versions, "version_count": versions]
+}
+
+@MainActor
+final class PagesTests: XCTestCase {
+    // MARK: - The directive
+
+    func testAQuotedPageDirectiveIsAPage() {
+        XCTAssertEqual(TranscriptDirectives.segments(in: #"::page{id="habit-tracker-x7k2"}"#),
+                       [.page(PageDirective(id: "habit-tracker-x7k2"))])
+        XCTAssertEqual(TranscriptDirectives.segments(in: #"::page{id="habit-tracker-x7k2" v="3"}"#),
+                       [.page(PageDirective(id: "habit-tracker-x7k2", version: 3))])
+    }
+
+    func testABarePageDirectiveReadsToo() {
+        XCTAssertEqual(TranscriptDirectives.segments(in: "::page{id=habit-tracker-x7k2 v=2}"),
+                       [.page(PageDirective(id: "habit-tracker-x7k2", version: 2))])
+    }
+
+    func testAPageDirectiveWithABadIDOrVersionStaysText() {
+        XCTAssertNil(TranscriptDirectives.segments(in: #"::page{id="Bad ID!"}"#))
+        XCTAssertNil(TranscriptDirectives.segments(in: #"::page{id="tracker" v="latest"}"#))
+        XCTAssertNil(TranscriptDirectives.segments(in: "`::page{id=\"tracker\"}`"))
+    }
+
+    func testReadersSayAPageWithoutItsDirective() {
+        let said = TranscriptDirectives.naming(in: "Here it is:\n::page{id=\"tracker-1\"}\nEnjoy.")
+        XCTAssertFalse(said.contains("::page"))
+        XCTAssertTrue(said.contains("(a page in the chat)"))
+    }
+
+    func testTheMarkdownParserDrawsAPageCard() {
+        let blocks = MarkdownParser.parse("Your tracker:\n\n::page{id=\"tracker-1\"}", recognizesGatewayMedia: false)
+        XCTAssertTrue(blocks.contains(.livePage(PageDirective(id: "tracker-1"))))
+    }
+
+    // MARK: - The client
+
+    func testTheListIsReadForTheProfileNewestFirst() async throws {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=work"] = .success(["ok": true, "pages": [
+            page("older-aaa", title: "Older", updated: 100),
+            page("newer-bbb", title: "Newer", updated: 200, versions: 3),
+            ["id": "NOT VALID"],
+        ]])
+        let pages = try await stub.client(profile: "work").list()
+        XCTAssertEqual(pages.map(\.id), ["newer-bbb", "older-aaa"])
+        XCTAssertEqual(pages.first?.versionCount, 3)
+        XCTAssertEqual(pages.first?.updatedAt, Date(timeIntervalSince1970: 200))
+    }
+
+    func testMetaListsTheVersionsNewestFirst() async throws {
+        let stub = PagesStub()
+        var meta = page("tracker-1", title: "Tracker", updated: 300, versions: 2)
+        meta["versions"] = [["n": 1, "created_at": 100.0, "size": 10], ["n": 2, "created_at": 300.0, "size": 12, "note": "Adds streaks"]]
+        stub.answers["GET \(base)/tracker-1?profile=default"] = .success(["ok": true, "page": meta])
+        let read = try await stub.client().meta("tracker-1")
+        XCTAssertEqual(read.versions.map(\.number), [2, 1])
+        XCTAssertEqual(read.versions.first?.note, "Adds streaks")
+        XCTAssertEqual(read.summary.current, 2)
+    }
+
+    func testHTMLIsReadAsTheDashboardHandsBackText() async throws {
+        let stub = PagesStub()
+        stub.answers["GET \(base)/tracker-1/html?v=2&profile=default"] = .success(["value": "<p>v2</p>"])
+        let html = try await stub.client().html("tracker-1", version: 2)
+        XCTAssertEqual(html, "<p>v2</p>")
+    }
+
+    func testAPageTheHostDoesntHaveIsGone() async {
+        let stub = PagesStub()
+        do {
+            _ = try await stub.client().html("missing-page")
+            XCTFail("expected gone")
+        } catch {
+            XCTAssertEqual(error as? PagesClient.Failure, .gone)
+        }
+    }
+
+    func testDataIsWrittenUnderACheckedKey() async throws {
+        let stub = PagesStub()
+        stub.answers["PUT \(base)/tracker-1/data/streak?profile=default"] = .success(["ok": true, "key": "streak", "value": 4])
+        try await stub.client().setData("tracker-1", key: "streak", value: 4)
+        XCTAssertEqual(stub.requests.last?.body?["value"] as? Int, 4)
+        do {
+            try await stub.client().setData("tracker-1", key: "../escape", value: 1)
+            XCTFail("expected a refused key")
+        } catch {
+            XCTAssertEqual(error as? PagesClient.Failure, .badKey)
+        }
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
+    func testAnOverLimitAnswerIsTooLarge() async {
+        let stub = PagesStub()
+        stub.answers["PUT \(base)/tracker-1/data/big?profile=default"] = .failure(
+            DashboardTicketBridgeError.http(status: 413, detail: "Too large"))
+        do {
+            try await stub.client().setData("tracker-1", key: "big", value: "x")
+            XCTFail("expected too large")
+        } catch {
+            XCTAssertEqual(error as? PagesClient.Failure, .tooLarge)
+        }
+    }
+
+    // MARK: - The list
+
+    func testTheListIsSearchedByTitleAndDescription() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("habits-aaa", title: "Habit tracker", updated: 200),
+            page("budget-bbb", title: "Budget", updated: 100, description: "Monthly spending"),
+        ]])
+        let model = PagesListModel()
+        await model.reload(stub.client())
+        XCTAssertEqual(model.phase, .loaded)
+        XCTAssertEqual(model.shown(query: "habit").map(\.id), ["habits-aaa"])
+        XCTAssertEqual(model.shown(query: "spending").map(\.id), ["budget-bbb"])
+        XCTAssertEqual(model.shown(query: "  ").count, 2)
+    }
+
+    func testADeleteTheHostRefusesPutsThePageBack() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+            page("second-bbb", title: "Second", updated: 100),
+        ]])
+        stub.answers["DELETE \(base)/first-aaa?profile=default"] = .failure(
+            DashboardTicketBridgeError.http(status: 500, detail: "Broken"))
+        stub.answers["DELETE \(base)/second-bbb?profile=default"] = .success(["ok": true, "deleted": "second-bbb"])
+        let model = PagesListModel()
+        await model.reload(stub.client())
+        let refused = await model.delete(model.pages[0], with: stub.client())
+        XCTAssertFalse(refused)
+        XCTAssertEqual(model.pages.map(\.id), ["first-aaa", "second-bbb"])
+        let deleted = await model.delete(model.pages[1], with: stub.client())
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(model.pages.map(\.id), ["first-aaa"])
+    }
+
+    func testAFailedReadSaysWhy() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .failure(DashboardTicketBridgeError.http(status: 500, detail: "Broken"))
+        let model = PagesListModel()
+        await model.reload(stub.client())
+        guard case .failed = model.phase else { return XCTFail("expected a failure, got \(model.phase)") }
+    }
+
+    // MARK: - Storage
+
+    func testStorageReadsOnceAndAnswersAsJSON() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)/tracker-1/data?profile=default"] = .success(["ok": true, "data": ["streak": 3, "name": "Run"]])
+        let storage = PageStorage(pageID: "tracker-1", client: stub.client())
+        let streak = await storage.answer(["op": "get", "key": "streak"])
+        XCTAssertEqual(streak.reply, "3")
+        let keys = await storage.answer(["op": "keys"])
+        XCTAssertEqual(keys.reply, #"["name","streak"]"#)
+        let missing = await storage.answer(["op": "get", "key": "nothing"])
+        XCTAssertNil(missing.reply)
+        XCTAssertNil(missing.error)
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
+    func testASetGoesToTheHostThenAnswersFromHere() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)/tracker-1/data?profile=default"] = .success(["ok": true, "data": [:]])
+        stub.answers["PUT \(base)/tracker-1/data/done?profile=default"] = .success(["ok": true])
+        stub.answers["DELETE \(base)/tracker-1/data/done?profile=default"] = .success(["ok": true, "removed": true])
+        let storage = PageStorage(pageID: "tracker-1", client: stub.client())
+        let set = await storage.answer(["op": "set", "key": "done", "value": #"{"monday":true}"#])
+        XCTAssertNil(set.error)
+        XCTAssertEqual((stub.requests.last?.body?["value"] as? [String: Any])?["monday"] as? Bool, true)
+        let read = await storage.answer(["op": "get", "key": "done"])
+        XCTAssertEqual(read.reply, #"{"monday":true}"#)
+        _ = await storage.answer(["op": "remove", "key": "done"])
+        let gone = await storage.answer(["op": "get", "key": "done"])
+        XCTAssertNil(gone.reply)
+    }
+
+    func testStorageRefusesBadCallsWithACode() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)/tracker-1/data?profile=default"] = .success(["ok": true, "data": [:]])
+        let storage = PageStorage(pageID: "tracker-1", client: stub.client())
+        let badKey = await storage.answer(["op": "get", "key": "no spaces"])
+        XCTAssertEqual(badKey.error, "bad_key")
+        let unknown = await storage.answer(["op": "drop"])
+        XCTAssertEqual(unknown.error, "bad_request")
+        let notJSON = await storage.answer(["op": "set", "key": "a", "value": "{nope"])
+        XCTAssertEqual(notJSON.error, "bad_request")
+        let huge = String(repeating: "x", count: PageStorageBridge.maximumValueBytes + 1)
+        let tooLarge = await storage.answer(["op": "set", "key": "a", "value": "\"\(huge)\""])
+        XCTAssertEqual(tooLarge.error, "too_large")
+    }
+
+    func testAnOlderVersionsStorageIsReadOnly() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)/tracker-1/data?profile=default"] = .success(["ok": true, "data": ["a": 1]])
+        let storage = PageStorage(pageID: "tracker-1", client: stub.client(), readOnly: true)
+        let read = await storage.answer(["op": "get", "key": "a"])
+        XCTAssertEqual(read.reply, "1")
+        let write = await storage.answer(["op": "set", "key": "a", "value": "2"])
+        XCTAssertEqual(write.error, "read_only")
+        XCTAssertFalse(stub.requests.contains { $0.method == "PUT" })
+    }
+
+    // MARK: - The page around it
+
+    func testOnlyAPageWithStorageIsHandedIt() {
+        let theme = HTMLPreviewTheme(light: true)
+        let withStorage = HTMLPreviewPage.framed("<html><head></head><body><script>go()</script></body></html>",
+                                                 theme: theme, presentation: .fullScreen, storage: true)
+        XCTAssertTrue(withStorage.contains(PageStorageBridge.messageHandlerName))
+        // Handed before the page's own scripts, and not replaced after them.
+        let bridge = withStorage.range(of: PageStorageBridge.messageHandlerName)!.lowerBound
+        XCTAssertLessThan(bridge, withStorage.range(of: "go()")!.lowerBound)
+        XCTAssertEqual(withStorage.components(separatedBy: "window.hermes=").count, 2)
+        XCTAssertTrue(withStorage.contains("undelivered"))
+
+        let plain = HTMLPreviewPage.framed("<p>hi</p>", theme: theme, presentation: .inline)
+        XCTAssertFalse(plain.contains(PageStorageBridge.messageHandlerName))
+        XCTAssertTrue(plain.contains("undelivered"))
+    }
+
+    // MARK: - The tab
+
+    func testLivePagesIsAnOptionalTabOffUntilTurnedOn() {
+        XCTAssertTrue(V2TabLayout.optional.contains(.pages))
+        XCTAssertTrue(V2TabLayout.standard.isHidden(.pages))
+        var layout = V2TabLayout(stored: ["bots", "chats", "tasks", "settings"])
+        layout.setHidden(.pages, false)
+        XCTAssertTrue(layout.shown.contains(.pages))
+        XCTAssertEqual(V2TabLayout(stored: layout.stored), layout)
+    }
+}
