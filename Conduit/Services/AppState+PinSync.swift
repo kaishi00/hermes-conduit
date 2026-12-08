@@ -405,8 +405,15 @@ extension AppState {
         if sessionPinSync.notePhoneOnlyValue(pinID: pinID, profile: profile, pinned: false, host: bridge?.baseURL) {
             persistHostPinSyncState()
         }
-        guard wasPinned, let bridge,
-              sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL),
+        // As a toggle's: a row's own `pinned` flag is proof this host
+        // reports the flag for a profile whose list wasn't read yet (issue
+        // 4186), and the live bridge seeds the sync host.
+        guard wasPinned, let bridge else { return }
+        if session.isPinned != nil, sessionPinSync.host != bridge.baseURL {
+            sessionPinSync.setHost(bridge.baseURL)
+        }
+        guard sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL)
+                || (session.isPinned != nil && sessionPinSync.host == bridge.baseURL),
               !sessionPinSync.isPhoneOnly(pinID: pinID, profile: profile) else { return }
         let generation = recordHostPinWrite(pinID: pinID, profile: profile, pinned: false)
         enqueueHostPinWrite { [weak self] in

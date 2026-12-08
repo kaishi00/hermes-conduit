@@ -906,6 +906,45 @@ extension ChatReadStateTests {
         XCTAssertNil(appState.pinSyncNotice, "the write succeeded")
     }
 
+    /// Archiving another profile's pinned chat from All clears Hermes' flag
+    /// too, before that profile's list was read, so a restore doesn't
+    /// bring it back pinned (#4204's review).
+    @MainActor
+    func testArchivingAnotherProfilesPinnedChatInAllUnpinsItOnTheHost() async throws {
+        let suite = "SessionPinSync.otherProfileArchive.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        appState.sessionPinSync.setHost(Self.pinHost)
+        XCTAssertFalse(appState.sessionPinSync.supportsPins(profile: "work", host: Self.pinHost))
+        var row = pinRow("b", pinned: true)
+        row.profile = "work"
+        XCTAssertTrue(appState.isSessionPinned(row))
+
+        let archive = Task { await appState.archiveOtherProfileSession(row) }
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(2)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        let archived = await archive.value
+        XCTAssertTrue(archived)
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(4)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        await appState.hostPinWriteChain?.value
+
+        let patches = held.sent.filter { $0.method == "PATCH" && $0.path.hasSuffix("/api/sessions/b") }
+        XCTAssertEqual(patches.count, 2, "the archive, then the unpin")
+        let unpin = try XCTUnwrap(patches.last?.body)
+        let unpinBody = try XCTUnwrap(JSONSerialization.jsonObject(with: unpin) as? [String: Any])
+        XCTAssertEqual(unpinBody["pinned"] as? Bool, false)
+        XCTAssertFalse(appState.pinnedSessionIDsByProfile["work"]?.contains("b") ?? false)
+    }
+
     /// All can list a flagged row before the active profile's listing has
     /// set the sync host; the live bridge seeds it and the Unpin reaches
     /// the host (issue 4186).
