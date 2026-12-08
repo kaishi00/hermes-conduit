@@ -1570,6 +1570,12 @@ extension AppState {
                         // (or reload a bridge for) the wrong dashboard.
                         guard switchGenerationIsCurrent(renewalSwitchGeneration),
                               activeDashboardID == renewalDashboardID else { return }
+                        // Nor over a sign-in that moved the dashboard to
+                        // its other scheme during the re-auth.
+                        if selectedDashboardMovedOffScheme(of: savedConnection.baseUrl) {
+                            isConnecting = false
+                            return
+                        }
                         if let renewalDashboardID {
                             authenticatedConnection.commitCookies(dashboardID: renewalDashboardID)
                         }

@@ -10635,7 +10635,7 @@ and add none)
 **Code**
 - Edit Connection: `Conduit/Services/ConnectionSetupApplication.swift` (perform, addressBelongsToDashboard), `Conduit/Views/AuxiliaryViews.swift` (the Settings not applied alert)
 - Repair: `Conduit/Services/AppState+Connection.swift` (performConnectionRepair, repairAddressOwner, registerRepairDashboard, beginConnectionRepair, beginSavedConnectionRepair), `Conduit/Services/AppState.swift` (repairRegisteredDashboardIDs), `Conduit/Services/ConnectionRepair.swift` (ConnectionRepairActivationOutcome), `Conduit/Views/ConnectionSetupView.swift` (beginRepairSignIn, activate, the Already a Saved Dashboard alert)
-- The other scheme: `Conduit/Services/SavedDashboardRegistry.swift` (SavedDashboardAddress.differsOnlyByScheme, dashboard(onOtherSchemeOf:)), `Conduit/Services/AppState+Dashboards.swift` (dashboardChangingScheme, registerDashboard, settlePendingDashboardMove's sameHermes), `Conduit/Services/AppState+Connection.swift` (performConnectionRepair reads the saved password before registering, for persistActivatedRepair), `Conduit/Views/Login/LoginFlowModel.swift` (noteUnsavedSignIn), `Conduit/Services/AppState+SyncedPreferences.swift` (savedDashboardsSlot)
+- The other scheme: `Conduit/Services/SavedDashboardRegistry.swift` (SavedDashboardAddress.differsOnlyByScheme, dashboard(onOtherSchemeOf:)), `Conduit/Services/AppState+Dashboards.swift` (dashboardChangingScheme, registerDashboard, settlePendingDashboardMove's sameHermes), `Conduit/Services/AppState+Connection.swift` (performConnectionRepair reads the saved password before registering, for persistActivatedRepair; reconnectForRetry drops a reconnect armed for the scheme it moved from, at its start, after the ticket and after the silent re-auth, by selectedDashboardMovedOffScheme in `Conduit/Services/AppState+Dashboards.swift`), `Conduit/Views/Login/LoginFlowModel.swift` (noteUnsavedSignIn), `Conduit/Services/AppState+SyncedPreferences.swift` (savedDashboardsSlot)
 - Tests: `ConduitTests/ConnectionRepairTests.swift`, `ConduitTests/AppStateMultiDashboardTests.swift` (A host that changed scheme), `ConduitTests/SavedDashboardRegistryTests.swift` (testAnAddressOnTheOtherSchemeIsTheSameListener)
 
 **Rulings**
@@ -10648,7 +10648,7 @@ and add none)
 - A browser or single sign-on attempt at the other scheme moves the dashboard before the sign-in finishes (its cookie store is the dashboard's), and Repair's password reconnect moves it once its test signed in there, before the socket opens: an abandoned or failed attempt leaves it at the address tried, and signing in at the old address moves it back (a move back to http has dropped the saved password).
 - Settings' Sign In Again only offers the active dashboard's own address, so it never meets this case; it shares Repair's activation and would refuse the same way.
 
-**Checked:** 2026-12-08, #4210 (issue 4176: a saved dashboard's address on the other scheme is that dashboard, moved; tested); 2026-11-12, #2278 (the code it lists moved out of AppState.swift, issue 828); 2026-10-24, at #1219.
+**Checked:** 2026-12-08, #4230 (the silent re-auth drops a reconnect armed for the old scheme too; a scheme move keeping its host's pairing and plugin status tested); 2026-12-08, #4210 (issue 4176: a saved dashboard's address on the other scheme is that dashboard, moved; tested); 2026-11-12, #2278 (the code it lists moved out of AppState.swift, issue 828); 2026-10-24, at #1219.
 
 ## Dashboard names
 
