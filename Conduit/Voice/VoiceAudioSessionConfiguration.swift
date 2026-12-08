@@ -83,11 +83,12 @@ struct VoiceAudioSessionConfiguration: Equatable {
     /// follow it there. By default wake does not listen at all while other
     /// apps play (AppState), so this matters when the user keeps it on.
     /// `.allowAirPlay`: a record category has no AirPlay output without
-    /// it, so wake starting to listen took the phone's route off a Wi-Fi
-    /// speaker, and the music going to it stopped (notifier issue 1349).
-    /// That reaches a user who never kept wake on over other audio too:
+    /// it, so wake starting to listen could take the phone's route off a
+    /// Wi-Fi speaker, the likely cause of music there stopping when
+    /// Conduit opened (notifier issue 1349; not yet tried on a device).
+    /// That may reach a user who never kept wake on over other audio too:
     /// a speaker that plays the stream itself, with the phone as its
-    /// remote, isn't another app playing audio here, so wake listens.
+    /// remote, may not count as another app playing audio here.
     static let wakeListening = Self(
         category: .playAndRecord,
         mode: .default,
