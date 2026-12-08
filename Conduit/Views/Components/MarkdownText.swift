@@ -4004,7 +4004,7 @@ enum MarkdownParser {
                 let alignments = tableCells(lines[index + 1]).map(tableAlignment)
                 index += 2
                 var rows: [[String]] = []
-                while index < lines.count, lines[index].contains("|"), !lines[index].trimmingCharacters(in: .whitespaces).isEmpty { rows.append(tableCells(lines[index])); index += 1 }
+                while index < lines.count, TranscriptDirectives.isTableRow(lines[index]) { rows.append(tableCells(lines[index])); index += 1 }
                 blocks.append(.table(headers: headers, alignments: alignments, rows: rows))
                 continue
             }

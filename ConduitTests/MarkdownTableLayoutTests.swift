@@ -615,6 +615,37 @@ final class MarkdownTableLayoutTests: XCTestCase {
         XCTAssertTrue(TranscriptDirectives.isTableHeader(["a | b", "-|:-:"], at: 0))
     }
 
+    /// A quote ends a table, short-dash rule or not: its line is a quote,
+    /// not a row, and a directive after it still reaches directive handling.
+    func testQuoteLineEndsATableInsteadOfBeingARow() {
+        for rule in ["|--|--|", "|---|---|"] {
+            let source = "| a | b |\n\(rule)\n| 1 | 2 |\n> note | detail\n::preview{file=\"a.png\"} | description"
+            XCTAssertEqual(
+                MarkdownParser.parse(source).prefix(2),
+                [
+                    .table(headers: ["a", "b"], alignments: [.leading, .leading], rows: [["1", "2"]]),
+                    .quote([MarkdownQuoteLine(depth: 1, text: "note | detail")])
+                ],
+                rule
+            )
+        }
+        XCTAssertTrue(TranscriptDirectives.isTableRow("| 1 | 2 |"))
+        XCTAssertFalse(TranscriptDirectives.isTableRow("> note | detail"))
+        XCTAssertFalse(TranscriptDirectives.isTableRow("  > note | detail"))
+        XCTAssertFalse(TranscriptDirectives.isTableRow(""))
+        XCTAssertFalse(TranscriptDirectives.isTableRow("no pipe"))
+    }
+
+    /// The directive reader ends the table at the same line, so a board line
+    /// right after the quote is read, and one among the table's rows is not.
+    func testDirectiveReaderEndsTheTableAtAQuote() {
+        let board = "::conduit-board{id=\"b1\"}"
+        let afterQuote = "| a | b |\n|--|--|\n| 1 | 2 |\n> note | detail\n\(board) | description"
+        XCTAssertEqual(TranscriptDirectives.boardIDs(in: afterQuote), ["b1"])
+        let inTable = "| a | b |\n|--|--|\n| 1 | 2 |\n\(board) | description"
+        XCTAssertEqual(TranscriptDirectives.boardIDs(in: inTable), [])
+    }
+
     private func allTextViews(in view: UIView) -> [UITextView] {
         allTextViewsDeep(in: view).compactMap { $0 as? UITextView }
     }

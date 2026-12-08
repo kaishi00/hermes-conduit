@@ -4798,7 +4798,7 @@ very long replies and big tables (paged) · the long-press menu (Copy Table,
 Select Text), the pointer's Copy Table button, and VoiceOver's actions for them (Copy Table on every surface) · a pointer on a Mac or an
 iPad · selection across the reply · Copy response · links in cells (a cell with a link is always a selectable cell and opens it as Links in messages does)
 
-**Desktop app:** has it: Markdown tables (`desktop/src/renderer/src/components/Markdown.tsx`).
+**Desktop app:** has it: Markdown tables (`desktop/src/renderer/src/components/Markdown.tsx`), except that a table whose rule row has cells of fewer than three dashes (`|--|--|`, which the phone reads as a table since #4144) has its lines treated as prose where the desktop decides which lines are table text: its `media.ts` (`TABLE_RULE`) and `text.ts` (`plainLine`), both in the desktop's renderer state code, still use `-{3,}` (a gap that predates #4144).
 
 **Code**
 - Tables, cells and the menu: `Conduit/Views/Components/MarkdownText.swift` (MarkdownTable, MarkdownTableRowView, MarkdownPlainCell, MarkdownTableMenu, LargeMarkdownTable; MarkdownTableLayout for column widths and Copy Table's text)
@@ -4825,8 +4825,9 @@ iPad · selection across the reply · Copy response · links in cells (a cell wi
 - A cell with a link costs a drawn text host as its row scrolls in, which plain cells don't; a table of mostly links pays it on most cells (#1596, not measured).
 - The pointer's Copy Table button covers the corner of the last header cell while the pointer is over the table.
 - A big table mounts its rows in batches (`LargeMarkdownTable`), and a selection copies only mounted cells, so a selection across a table past its first batch leaves the rest out until Show more; Copy Table copies every row.
+- A streaming reply past 16 KB keeps a table open in the slicer (`MarkdownStableBoundaryScanner.noteTableRow`) while each line holds a `|`, a quote line among them, which the parser ends the table at (#4170); the slice then ends later than the table, never inside it.
 
-**Checked:** 2026-11-07, #1950 (the chat table fixture names a repository and a site in code, which draw as code; the link test taps the link's words, since a wider column leaves blank space beside it); 2026-11-04, #1743 (each cell's width is measured once); 2026-11-04, #1734 (a streaming table is never sliced between its rows, now that slicing starts at 16 KB; the other surfaces don't stream in slices); 2026-11-01, #1621 (the UI test finds a link cell as a Link or a TextView: a cell that's all link reads as a Link to accessibility); 2026-10-31, #1596 (a cell with a link draws as a selectable cell, so its link opens; Links in messages' Siblings); 2026-10-30, #1540 (the pointer's Copy Table button); #1535 (a selection in the message mounts the cells; VoiceOver's Copy Table kept).
+**Checked:** 2026-12-08, #4170 (a `>` line ends a table, in the parser and in the directive reader, whatever the rule's dash count: the quote keeps its formatting and a directive after it is read); 2026-11-07, #1950 (the chat table fixture names a repository and a site in code, which draw as code; the link test taps the link's words, since a wider column leaves blank space beside it); 2026-11-04, #1743 (each cell's width is measured once); 2026-11-04, #1734 (a streaming table is never sliced between its rows, now that slicing starts at 16 KB; the other surfaces don't stream in slices); 2026-11-01, #1621 (the UI test finds a link cell as a Link or a TextView: a cell that's all link reads as a Link to accessibility); 2026-10-31, #1596 (a cell with a link draws as a selectable cell, so its link opens; Links in messages' Siblings); 2026-10-30, #1540 (the pointer's Copy Table button); #1535 (a selection in the message mounts the cells; VoiceOver's Copy Table kept).
 
 ## Attaching files
 
