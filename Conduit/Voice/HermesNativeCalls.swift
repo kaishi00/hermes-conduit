@@ -933,14 +933,16 @@ final class HermesNativeCalls: NSObject {
         guard let refused = code else { return .started }
         guard Self.ringsBack(after: refused.code) else { return .failed }
         if let comeForward, Self.comesForwardFirst(unlocked: UIApplication.shared.isProtectedDataAvailable, onScreen: PhoneScenePresence.isInForeground) {
-            if await comeForward(), await waitForPhoneScreen() {
+            if !(await comeForward()) {
+                HermesCallTrace.shared.note("Conduit couldn't come forward")
+            } else if await waitForPhoneScreen() {
                 HermesCallTrace.shared.note("Conduit came forward: starting it again")
                 guard !isBusyForOutgoing else { return .busy }
                 code = await placeOutgoing(profile: profile)
                 guard let again = code else { return .started }
                 guard Self.ringsBack(after: again.code) else { return .failed }
             } else {
-                HermesCallTrace.shared.note("Conduit couldn't come forward")
+                HermesCallTrace.shared.note("Conduit wasn't on screen in time")
             }
         }
         guard !isBusyForOutgoing else { return .busy }
@@ -1027,6 +1029,8 @@ final class HermesNativeCalls: NSObject {
             self.endOutgoing(id, reason: .unanswered)
         }
         outgoing[id]?.answering = Task {
+            // Answered by a tap before this ran: nothing left to answer.
+            guard self.outgoing[id]?.answered == false else { return }
             // Voice, a Watch call or another phone call that started while
             // CallKit took the ring: the answer would cut into it, so this
             // one rings for a tap, as a call that answers by itself does.
@@ -1059,6 +1063,7 @@ final class HermesNativeCalls: NSObject {
         HermesCallTrace.shared.note("Answered")
         outgoing[id]?.answered = true
         call.unanswered?.cancel()
+        call.answering?.cancel()
         VoiceAudioSessionCoordinator.shared.configureForIncomingCall()
         if call.movesToSpeaker { Self.moveToSpeakerBeforeAudio("Started from Siri: on the speaker") }
         action.fulfill()
