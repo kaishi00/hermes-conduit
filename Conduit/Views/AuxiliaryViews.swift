@@ -4189,7 +4189,7 @@ private struct AppearanceSettingsDetail: View {
                         .tint(.conduitAccent)
                     Toggle("Inbox", isOn: $sessionsBarInbox)
                         .tint(.conduitAccent)
-                    Toggle(AppLocalization.string("Live Pages"), isOn: $sessionsBarPages)
+                    Toggle("Live Pages", isOn: $sessionsBarPages)
                         .tint(.conduitAccent)
                 }
 

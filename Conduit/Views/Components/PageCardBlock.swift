@@ -42,6 +42,7 @@ struct PageCardBlock: View {
     var isComplete = true
 
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
+    @Environment(\.markupDrawsInPlace) private var drawsInPlace
     @State private var storages = PageStorageCache()
 
     var body: some View {
@@ -56,7 +57,9 @@ struct PageCardBlock: View {
                 isComplete: isComplete,
                 hosted: HostedPage(id: directive.id, version: directive.version, client: client, storage: storage)
             ) {
-                PageUnavailableCard(reason: .gone)
+                // A very large reply shows sources while it streams: the page
+                // isn't gone, it's drawn once the reply settles.
+                PageUnavailableCard(reason: drawsInPlace ? .gone : .notDrawn)
             }
         } else {
             PageUnavailableCard(reason: .notAvailable)
@@ -72,6 +75,9 @@ struct PageUnavailableCard: View {
     enum Reason {
         case gone
         case notAvailable
+        /// The surface shows sources for now: the card names the page and
+        /// gives no reason.
+        case notDrawn
     }
 
     let reason: Reason
@@ -85,11 +91,13 @@ struct PageUnavailableCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(AppLocalization.string("Live Page", table: .chat))
                     .scaledFont(.subheadline.weight(.semibold))
-                Text(reason == .gone
-                     ? AppLocalization.string("Page no longer on the host", table: .chat)
-                     : AppLocalization.string("Live Pages need a newer Conduit plugin on your Hermes host.", table: .chat))
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+                if reason != .notDrawn {
+                    Text(reason == .gone
+                         ? AppLocalization.string("Page no longer on the host", table: .chat)
+                         : AppLocalization.string("Live Pages need a newer Conduit plugin on your Hermes host.", table: .chat))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
         }

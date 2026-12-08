@@ -690,9 +690,13 @@ final class HTMLPreviewDocuments {
             failedAt.removeAll()
             return
         }
-        let tied = "preview|path|"
-        let its = tied + dashboardID.uuidString + "|"
-        let goes: (String) -> Bool = { $0.hasPrefix(its) || !$0.hasPrefix(tied) }
+        // A file's page and a Live Page are each tied to their dashboard;
+        // anything else goes with any of them.
+        let tied = ["preview|path|", "livepage|path|"]
+        let its = tied.map { $0 + dashboardID.uuidString + "|" }
+        let goes: (String) -> Bool = { key in
+            its.contains { key.hasPrefix($0) } || !tied.contains { key.hasPrefix($0) }
+        }
         pages = pages.filter { !goes($0.key) }
         order.removeAll(where: goes)
         inFlight = inFlight.filter { !goes($0.key) }

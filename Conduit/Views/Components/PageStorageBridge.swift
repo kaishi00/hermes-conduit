@@ -115,7 +115,7 @@ final class PageStorage {
     private func loaded() async throws -> [String: Any] {
         if let data { return data }
         let read = try await client.data(pageID)
-        // Two calls that read at once keep the first answer.
+        // Two calls that read at once both ask; the one that lands first is kept.
         if let data { return data }
         data = read
         return read

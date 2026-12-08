@@ -268,6 +268,10 @@ struct PageViewerSheet: View {
     @State private var meta: PageMeta?
     /// The version showing; nil is the current one.
     @State private var version: Int?
+    /// The version is the one a reply named: shown as it was, read-only
+    /// even when it's the current one, as the reply's card shows it. Picking
+    /// a version in the menu ends that.
+    @State private var named: Bool
     @State private var html: String?
     @State private var failure: String?
     /// Counts reloads, so Reload draws the page afresh even when its HTML
@@ -283,6 +287,7 @@ struct PageViewerSheet: View {
         id = summary.id
         self.client = client
         _title = State(initialValue: summary.title)
+        _named = State(initialValue: false)
     }
 
     /// From a reply's card: the page it drew, at the version it named.
@@ -292,11 +297,14 @@ struct PageViewerSheet: View {
         self.listsAll = listsAll
         _title = State(initialValue: title)
         _version = State(initialValue: page.version)
+        _named = State(initialValue: page.version != nil)
         _html = State(initialValue: html)
     }
 
-    /// An older version than the current one only reads its data.
+    /// An older version than the current one only reads its data, and so
+    /// does the version a reply named.
     private var isOlder: Bool {
+        if named { return true }
         guard let version, let current = meta?.summary.current else { return version != nil }
         return version < current
     }
@@ -377,6 +385,7 @@ struct PageViewerSheet: View {
             Picker(selection: Binding(
                 get: { version ?? meta?.summary.current ?? 0 },
                 set: { picked in
+                    named = false
                     version = picked == meta?.summary.current ? nil : picked
                     Task { await load() }
                 }
