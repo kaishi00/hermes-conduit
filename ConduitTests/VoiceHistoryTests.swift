@@ -1294,6 +1294,33 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertNil(appState.voiceCallLink(markerID: "voice-call-elsewhere"), "not this Bot Chat's call")
         XCTAssertNil(appState.voiceChatChains["plain-1"])
     }
+
+    func testADiscardedBotChatReadClearsOnlyItsOwnStamp() async {
+        // The workspace changed while the read was out: its answer is
+        // dropped unasked, and the next open of the Bot Chat reads at once.
+        let defaults = makeScratchDefaults("VoiceBotChatCallsDiscard")
+        defaults.set("default", forKey: "conduit.activeProfile")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        let script = ScriptedVoiceHistoryRequests()
+        appState.voiceHistoryClient = VoiceHistoryClient(request: script.request)
+        appState.noteBotChatSessionForTesting("bot-seg-1", profile: "furina")
+        let key = appState.voiceHistoryKey(profile: "furina")
+        let stamp = Date(timeIntervalSince1970: 1_000)
+        let scheduled = (dashboardID: appState.activeDashboardID, key: key, at: stamp)
+
+        appState.botChatCallsFetchedAt[key] = stamp
+        await appState.adoptBotChatCalls(bot: "furina", profile: "work", chat: "bot-seg-1", scheduled: scheduled)
+        XCTAssertNil(appState.botChatCallsFetchedAt[key], "its own stamp goes")
+        XCTAssertTrue(script.calls.isEmpty, "nothing is asked for a workspace no longer on screen")
+
+        // A later read stamped the key since: that stamp isn't this read's to clear.
+        let later = stamp.addingTimeInterval(5)
+        appState.botChatCallsFetchedAt[key] = later
+        await appState.adoptBotChatCalls(bot: "furina", profile: "work", chat: "bot-seg-1", scheduled: scheduled)
+        XCTAssertEqual(appState.botChatCallsFetchedAt[key], later)
+        XCTAssertTrue(script.calls.isEmpty)
+    }
 }
 
 extension HermesVoiceGatewayTimeoutTests {
