@@ -101,6 +101,40 @@ final class AccentContrastTests: XCTestCase {
         XCTAssertNotEqual(pick.lightShade, pick.picked, "too light for white text, so darkened")
     }
 
+    /// Issue 4195: a pastel blue is drawn as picked in dark mode and
+    /// darkened in light mode, and its swatch shows whichever the app draws.
+    func testACustomSwatchShowsTheShadeTheModeDraws() {
+        let pick = CustomAccentColor(hex: "#A7C6FF")!
+        for dark in [false, true] {
+            let drawn = UIColor.conduitAccent.resolvedColor(with: Self.traits(.custom(pick), dark: dark))
+            Self.assertSameColor(pick.swatchColor(dark: dark), drawn, "dark=\(dark)")
+        }
+        Self.assertSameColor(pick.swatchColor(dark: true), UIColor(pick.picked), "drawn as picked in dark mode")
+        Self.assertSameColor(pick.swatchColor(dark: false), UIColor(pick.lightShade), "the light shade in light mode")
+        XCTAssertNotEqual(pick.lightShade, pick.picked, "darkened in light mode")
+    }
+
+    /// The same sRGB components, not only the same brightness.
+    private static func assertSameColor(_ lhs: UIColor, _ rhs: UIColor, _ message: String, line: UInt = #line) {
+        var first: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        var second: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        XCTAssertTrue(lhs.getRed(&first.0, green: &first.1, blue: &first.2, alpha: &first.3), message, line: line)
+        XCTAssertTrue(rhs.getRed(&second.0, green: &second.1, blue: &second.2, alpha: &second.3), message, line: line)
+        XCTAssertEqual(first.0, second.0, accuracy: 0.002, message, line: line)
+        XCTAssertEqual(first.1, second.1, accuracy: 0.002, message, line: line)
+        XCTAssertEqual(first.2, second.2, accuracy: 0.002, message, line: line)
+    }
+
+    /// The darkened shade is the pick's own hue and saturation.
+    func testAnAdjustedShadeKeepsThePicksHue() {
+        let pick = CustomAccentColor(hex: "#A7C6FF")!
+        let (pickedHue, pickedSaturation, _) = CustomAccentColor.hsl(pick.picked)
+        let (hue, saturation, lightness) = CustomAccentColor.hsl(pick.lightShade)
+        XCTAssertEqual(hue, pickedHue, accuracy: 0.5)
+        XCTAssertEqual(saturation, pickedSaturation, accuracy: 0.01)
+        XCTAssertLessThan(lightness, CustomAccentColor.hsl(pick.picked).lightness)
+    }
+
     // MARK: Helpers
 
     /// Every preset, and custom picks from white to black: the palest and
