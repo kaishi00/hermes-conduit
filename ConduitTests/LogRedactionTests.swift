@@ -111,7 +111,7 @@ final class LogRedactionTests: XCTestCase {
             pattern: #"(?i)session_?id[^,)\n]*, privacy: \.public\)"#
         )
         let publicErrorText = try NSRegularExpression(
-            pattern: #"\\\((?:error\.localizedDescription|String\(describing: error\)|error), privacy: \.public\)"#
+            pattern: #"\\\((?:error\.localizedDescription|error\.message|String\(describing: error\)|error), privacy: \.public\)"#
         )
         var offenders: [String] = []
         var scanned = 0
