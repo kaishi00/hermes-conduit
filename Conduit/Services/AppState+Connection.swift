@@ -876,7 +876,10 @@ extension AppState {
     func repairAddressOwner(_ baseURL: String, repairing failedTarget: String?) -> SavedDashboard? {
         let normalized = (try? ConnectionURLPolicy.normalizedBaseURL(baseURL))
             ?? baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let owner = savedDashboardRegistry.dashboard(claiming: normalized),
+        // Its address on the other scheme is that dashboard too (issue
+        // 4176): a repair of another one never moves it.
+        guard let owner = savedDashboardRegistry.dashboard(claiming: normalized)
+                ?? savedDashboardRegistry.dashboard(onOtherSchemeOf: normalized),
               !repairRegisteredDashboardIDs.contains(owner.id) else { return nil }
         let repairing = failedTarget.flatMap { resolveDashboardID(forURL: $0, registerIfMissing: false) }
             ?? activeDashboardID

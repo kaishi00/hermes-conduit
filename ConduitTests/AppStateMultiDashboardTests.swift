@@ -989,6 +989,28 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "http://127.0.0.1:9119")
     }
 
+    func testRepairingOrEditingAnotherDashboardNeverTakesTheOtherSchemeOfOne() {
+        let foo = dashboard("Foo", "http://127.0.0.1:9119")
+        let bar = dashboard("Bar", "https://bar.example.test")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: bar.id, dashboards: [foo, bar]))
+
+        // Repairing Bar at Foo's address on https is refused as Foo's.
+        XCTAssertEqual(appState.repairAddressOwner("https://127.0.0.1:9119", repairing: bar.normalizedURL)?.id, foo.id)
+        // Repairing Foo itself there is its own move.
+        XCTAssertNil(appState.repairAddressOwner("https://127.0.0.1:9119", repairing: foo.normalizedURL))
+
+        // Edit Connection on Bar says the same and writes nothing.
+        let plan = ConnectionSetupApplication.plan(
+            result: ConnectionSetupResult(serverURL: "https://127.0.0.1:9119", username: "", password: ""),
+            currentDashboardURL: bar.normalizedURL,
+            savedCredentials: nil,
+            savedCloudflareAccess: nil
+        )
+        XCTAssertEqual(plan.perform(appState: appState), .addressBelongsToDashboard(label: "Foo"))
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "http://127.0.0.1:9119")
+        XCTAssertNil(appState.savedDashboardRegistry.dashboard(with: bar.id)?.pendingURL)
+    }
+
     func testADashboardGoingBackToHTTPLeavesItsPasswordBehind() {
         let foo = dashboard("Foo", "https://127.0.0.1:9119")
         let appState = makeAppState(registry: SavedDashboardRegistry(dashboards: [foo]))
