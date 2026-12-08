@@ -522,7 +522,17 @@ extension ChatReadStateTests {
             "the cached row's old flag can't repaint the unpin"
         )
 
-        // A listing that carries the id's current flag decides it again.
+        // A listing that says unpinned leaves the mark: a running turn's row
+        // kept from before it can still carry the old flag.
+        let stillUnpinned = sync.reconcile(pins: [], listed: [pinRow("a", pinned: false)], profile: "default", now: Self.pinT0)
+        XCTAssertEqual(stillUnpinned.pins, [])
+        XCTAssertFalse(
+            sync.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: Self.pinHost),
+            "a retained row kept ahead of the listing can't repaint the unpin"
+        )
+
+        // A listing that shows the pin again decides it, and puts it back in
+        // the phone's list, so the mark has nothing left to hold off.
         let listed = sync.reconcile(pins: [], listed: [pinRow("a", pinned: true)], profile: "default", now: Self.pinT0)
         XCTAssertEqual(listed.pins, ["a"])
         XCTAssertTrue(sync.canTrustHostPinnedFlag(for: pinRow("a", pinned: true), profile: "default", host: Self.pinHost))

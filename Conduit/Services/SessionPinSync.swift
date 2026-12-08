@@ -94,10 +94,10 @@ struct SessionPinSync: Equatable {
     private(set) var writeLedger: Set<String>
     /// "host\u{1F}profile\u{1F}pin id" for chats this phone unpinned and
     /// Hermes answered as gone (404/410). Their ledger key is pruned so a
-    /// reused id starts trusted, but the cached row may still carry the old
-    /// `pinned` flag; it can't put the unpin back until a listing supplies
-    /// the id's current flag (issue 4161). Not persisted: a relaunch starts
-    /// from listings, and the gone chat's answer is over.
+    /// reused id starts trusted, but a cached row may still carry the old
+    /// `pinned` flag; it can't put the unpin back until a listing shows the
+    /// pin again (issue 4161). Not persisted: a relaunch starts from
+    /// listings, and the gone chat's answer is over.
     private(set) var goneUnpins: Set<String> = []
     private var writeGeneration: UInt64 = 0
     /// "profile\u{1F}pin id" → the latest write's generation this host
@@ -183,9 +183,9 @@ struct SessionPinSync: Equatable {
 
     /// An unpin Hermes answered as a gone chat: no ledger key or pending
     /// write is left to hold the cached row's old flag off, so the mark
-    /// keeps it from repainting the unpin until a listing decides the id
-    /// (issue 4161). Returns false when there is no host to name. The mark
-    /// is this host session's, like the writes.
+    /// keeps it from repainting the unpin until a listing shows the pin
+    /// again (issue 4161). Returns false when there is no host to name. The
+    /// mark is this host session's, like the writes.
     @discardableResult
     mutating func noteGoneUnpin(pinID: String, profile: String) -> Bool {
         guard let host else { return false }
@@ -245,9 +245,13 @@ struct SessionPinSync: Equatable {
         let reported = listed.filter { $0.isPinned != nil }
         guard let host, !reported.isEmpty else { return Reconciliation(pins: pins, uploads: []) }
         supportedProfiles.insert(profile)
-        // A listing that carries an id's flag is the current word on it; a
-        // gone unpin no longer needs its cached row held off (issue 4161).
-        for session in reported {
+        // An old row can outlive the listing that settled the id (a running
+        // turn's retained row), so only a listing that shows the pin again
+        // retires the gone unpin's mark. That listing also puts the pin back
+        // in the phone's list, so the mark has nothing left to hold off; a
+        // listing that shows the unpin leaves it to keep the retained row's
+        // old flag from repainting the pin (issue 4161).
+        for session in reported where session.isPinned == true {
             for id in Self.pinIDs(for: session) {
                 goneUnpins.remove(Self.hostProfilePinKey(host: host, profile: profile, pinID: id))
             }

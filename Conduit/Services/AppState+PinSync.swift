@@ -335,7 +335,7 @@ extension AppState {
     /// An unpin Hermes answered as a gone chat (404/410): the chat's pin and
     /// ledger key go as a delete's would, but no ledger key is left to hold
     /// the cached row's old flag off, so the mark keeps it from putting the
-    /// pin back before a listing decides the id (issue 4161).
+    /// pin back until a listing shows the pin again (issue 4161).
     @discardableResult
     func dropGoneChatUnpin(pinID: String, profile: String, generation: UInt64) -> Bool {
         guard dropGoneChatPin(pinID: pinID, profile: profile, generation: generation) else { return false }
