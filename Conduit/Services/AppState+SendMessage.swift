@@ -107,6 +107,21 @@ extension AppState {
         // A rewind counting this chat's turns (rewindLastTurns): a message
         // now would be the turn it takes back.
         guard !isRewindingTurns else { return false }
+        // A scheduled-job Inbox run still executing is read-only on Hermes
+        // (`cron_session_read_only`) until it finishes and can be continued.
+        // The cached list can be behind a finish whose `sessions.changed` or
+        // refresh was missed, so re-read before refusing the reply.
+        if isActiveSessionRunningInboxRun {
+            await refreshHermesInbox()
+            // The round-trip can outlast the composer: only this submission's
+            // chat may be refused or sent, never whichever chat is active now,
+            // and a rewind that began meanwhile owns the chat again.
+            guard isCurrentComposerSubmission(submissionContext), !isRewindingTurns else { return false }
+            if shownRuntime.hermesInbox.isRunningSession(sessionId) {
+                showSendFailure(AppLocalization.string("This scheduled run is still in progress. You can reply once it finishes."))
+                return false
+            }
+        }
         // Images staged for a Queue this Hermes refuses would ride on the
         // next turn instead, so they never go up.
         if queued, !attachments.isEmpty, client.refusesQueuedPrompts {

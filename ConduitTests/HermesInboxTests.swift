@@ -1,0 +1,358 @@
+//
+//  HermesInboxTests.swift
+//  ConduitTests
+//
+//  Unit tests for Hermes scheduled-job Inbox decoding, scope isolation,
+//  optimistic read/unread state, unsupported-server handling, and V2 tab/route
+//  integration (issue #4143).
+//
+
+import XCTest
+@testable import Conduit
+
+final class HermesInboxTests: XCTestCase {
+    func testDecodesInboxListResponse() {
+        let payload = AnyCodable.from([
+            "items": [
+                [
+                    "session_id": "local-run-1",
+                    "job_id": "job-1",
+                    "job_name": "Release Brief",
+                    "delivered_at": 1_765_000_000.5,
+                    "preview": "All checks passed.",
+                    "unread": true,
+                    "running": false,
+                ],
+                [
+                    "session_id": "local-run-2",
+                    "job_id": "job-2",
+                    "job_name": "",
+                    "delivered_at": 1_765_000_100,
+                    "preview": "  Working...  ",
+                    "unread": false,
+                    "running": true,
+                ],
+            ],
+            "unread_count": 1,
+        ])
+
+        let response = HermesInboxListResponse.decode(from: payload)
+        XCTAssertEqual(response.unreadCount, 1)
+        XCTAssertEqual(response.items.count, 2)
+
+        XCTAssertEqual(response.items[0].sessionID, "local-run-1")
+        XCTAssertEqual(response.items[0].displayName, "Release Brief")
+        XCTAssertEqual(response.items[0].deliveredAt.timeIntervalSince1970, 1_765_000_000.5, accuracy: 0.001)
+        XCTAssertEqual(response.items[0].trimmedPreview, "All checks passed.")
+        XCTAssertTrue(response.items[0].unread)
+        XCTAssertFalse(response.items[0].running)
+
+        XCTAssertEqual(response.items[1].sessionID, "local-run-2")
+        XCTAssertEqual(response.items[1].displayName, "job-2")
+        XCTAssertEqual(response.items[1].trimmedPreview, "Working...")
+        XCTAssertFalse(response.items[1].unread)
+        XCTAssertTrue(response.items[1].running)
+    }
+
+    func testOptimisticReadSurvivesStaleListAndRollsBackOnFailure() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+
+        let item1 = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        let item2 = HermesInboxItem(
+            sessionID: "s2", jobID: "j2", jobName: "Build",
+            deliveredAt: Date(timeIntervalSince1970: 200),
+            preview: "Running", unread: true, running: true
+        )
+        state.applyList(HermesInboxListResponse(items: [item2, item1], unreadCount: 2), inScope: scope)
+        XCTAssertTrue(state.available)
+        XCTAssertTrue(state.loaded)
+        XCTAssertEqual(state.unreadCount, 2)
+        XCTAssertTrue(state.isRunningSession("s2"))
+        XCTAssertFalse(state.isRunningSession("s1"))
+
+        // Optimistically mark s1 read.
+        let token = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
+        XCTAssertEqual(state.unreadCount, 1)
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+
+        // A stale inbox.list still reporting s1 unread must not overwrite the optimistic write.
+        state.applyList(HermesInboxListResponse(items: [item2, item1], unreadCount: 2), inScope: scope)
+        XCTAssertEqual(state.unreadCount, 1)
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+
+        // Failure rolls back s1 to unread.
+        state.rollbackOptimisticRead(sessionID: "s1", read: true, token: token, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 2)
+        XCTAssertTrue(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+    }
+
+    func testOverlappingTogglesRestoreTheServersUnreadState() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        // Read, then Unread again before the first answer: both are in flight.
+        let readToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
+        let unreadToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: false, inScope: scope)
+        )
+        XCTAssertEqual(state.unreadCount, 1)
+
+        // The superseded first answer settles nothing.
+        state.rollbackOptimisticRead(sessionID: "s1", read: true, token: readToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 1)
+
+        // The newest failure restores what Hermes still has: unread, and the
+        // count stays one (it must not grow because the row was already so).
+        state.rollbackOptimisticRead(sessionID: "s1", read: false, token: unreadToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 1)
+        XCTAssertTrue(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+        XCTAssertTrue(state.pendingWrites.isEmpty)
+    }
+
+    func testNewerFailureLeavesAnOlderSuccessAuthoritative() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        let readToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
+        let unreadToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: false, inScope: scope)
+        )
+        // The newer write fails first; the older one had landed on Hermes
+        // (read), so its later answer is the truth the row and count take.
+        state.rollbackOptimisticRead(sessionID: "s1", read: false, token: unreadToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 1)
+        XCTAssertTrue(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+
+        state.confirmOptimisticRead(sessionID: "s1", unread: false, token: readToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 0)
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+    }
+
+    func testOlderConfirmationCannotSettleANewerToggle() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        let readToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
+        let unreadToken = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: false, inScope: scope)
+        )
+        // Hermes confirms the read that the newer toggle superseded: the
+        // newer optimistic unread stays, and the confirmed value becomes
+        // the baseline a later failure restores.
+        state.confirmOptimisticRead(sessionID: "s1", unread: false, token: readToken, inScope: scope)
+        XCTAssertEqual(state.pendingWrites["s1"], true)
+        XCTAssertEqual(state.unreadCount, 1)
+
+        state.rollbackOptimisticRead(sessionID: "s1", read: false, token: unreadToken, inScope: scope)
+        XCTAssertEqual(state.unreadCount, 0)
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+    }
+
+    func testScopeSwitchAndUnsupportedServerResetState() {
+        let dashA = UUID()
+        let dashB = UUID()
+        let scopeA = HermesInboxState.scopeKey(dashboardID: dashA, profile: "default")
+        let scopeA2 = HermesInboxState.scopeKey(dashboardID: dashA, profile: "ops")
+        let scopeB = HermesInboxState.scopeKey(dashboardID: dashB, profile: "default")
+
+        var state = HermesInboxState()
+        state.enterScope(scopeA)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Hi", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scopeA)
+        XCTAssertTrue(state.available)
+        XCTAssertEqual(state.items.count, 1)
+
+        // Switching profile on the same dashboard keeps availability but clears items.
+        state.enterScope(scopeA2, resetAvailability: false)
+        XCTAssertTrue(state.available)
+        XCTAssertFalse(state.loaded)
+        XCTAssertTrue(state.items.isEmpty)
+
+        // Late response from old scope is ignored.
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scopeA)
+        XCTAssertTrue(state.items.isEmpty)
+
+        // Switching dashboards resets availability.
+        state.enterScope(scopeB, resetAvailability: true)
+        XCTAssertFalse(state.available)
+
+        // Error before first load sets loadError; after a landed list, transient error keeps items.
+        state.applyError("Network error", inScope: scopeB)
+        XCTAssertEqual(state.loadError, "Network error")
+
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scopeB)
+        XCTAssertNil(state.loadError)
+        state.applyError("Transient", inScope: scopeB)
+        XCTAssertNil(state.loadError)
+        XCTAssertEqual(state.items.count, 1)
+
+        // Unsupported server (-32601) hides Inbox.
+        state.applyUnsupported(inScope: scopeB)
+        XCTAssertFalse(state.available)
+        XCTAssertTrue(state.items.isEmpty)
+        XCTAssertEqual(state.unreadCount, 0)
+    }
+
+    func testAListReadStartedBeforeASettledWriteIsDropped() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+        let fetchedAtEpoch = state.readStateEpoch
+
+        // The user marks it read and Hermes confirms before the list returns.
+        let token = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
+        state.confirmOptimisticRead(sessionID: "s1", unread: false, token: token, inScope: scope)
+
+        // The snapshot still says unread: it predates the write, so it's
+        // dropped and read again rather than repainting the old flag.
+        let stale = HermesInboxListResponse(items: [item], unreadCount: 1)
+        XCTAssertFalse(state.applyList(stale, inScope: scope, fetchedAtEpoch: fetchedAtEpoch))
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+
+        // A snapshot with nothing settled after it is accepted.
+        XCTAssertTrue(state.applyList(stale, inScope: scope, fetchedAtEpoch: state.readStateEpoch))
+    }
+
+    func testAFailedRefreshKeepsRowsAndSaysSoUntilOneSucceeds() {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        state.applyError("Network error", inScope: scope)
+        XCTAssertEqual(state.refreshError, "Network error")
+        XCTAssertNil(state.loadError)
+        XCTAssertEqual(state.items.count, 1)
+
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+        XCTAssertNil(state.refreshError)
+    }
+
+    func testAnEmptyInboxReportsAndClearsAFailedRefresh() {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        state.applyList(HermesInboxListResponse(items: [], unreadCount: 0), inScope: scope)
+        XCTAssertTrue(state.loaded)
+        XCTAssertTrue(state.items.isEmpty)
+
+        // The empty state says the refresh failed too, not only the list.
+        state.applyError("Network error", inScope: scope)
+        XCTAssertEqual(state.refreshError, "Network error")
+
+        state.applyList(HermesInboxListResponse(items: [], unreadCount: 0), inScope: scope)
+        XCTAssertNil(state.refreshError)
+    }
+
+    func testAKeptDashboardTakesTheServerStateForAnUnsettledToggle() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        _ = try XCTUnwrap(state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope))
+        XCTAssertEqual(state.unreadCount, 0)
+
+        // The dashboard is left while the write is still out: its copy shows
+        // what Hermes had, not the toggle whose answer can't reach it.
+        let kept = state.settledSnapshot()
+        XCTAssertEqual(kept.unreadCount, 1)
+        XCTAssertTrue(try XCTUnwrap(kept.items.first(where: { $0.sessionID == "s1" })).unread)
+        XCTAssertTrue(kept.pendingWrites.isEmpty)
+
+        // The live state keeps its optimistic value meanwhile.
+        XCTAssertEqual(state.unreadCount, 0)
+    }
+
+    func testInboxTabAndReopenedConversationFollowAvailability() {
+        XCTAssertTrue(V2Tab.inbox.isPage)
+        XCTAssertTrue(V2Tab.chatTabs.contains(.inbox))
+        XCTAssertEqual(V2Tab.conversationTab(selected: .inbox, isBotsChat: false), .inbox)
+        XCTAssertEqual(V2Tab.conversationTab(selected: .inbox, isBotsChat: false, fromPageTab: false), .chats)
+
+        let layout = V2TabLayout(stored: ["inbox", "chats", "bots", "tasks", "settings"])
+        XCTAssertEqual(layout.first, .inbox)
+        XCTAssertEqual(layout.first(without: [.inbox]), .chats)
+        XCTAssertEqual(layout.bar(selected: .chats, without: [.inbox]), [.chats, .bots, .tasks, .settings])
+
+        let stored = V2ReopenedConversation.record(showing: .inbox, path: [.conversation], roomID: nil)
+        XCTAssertEqual(
+            V2ReopenedConversation.launch(stored: stored, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: true),
+            V2ReopenedConversation.Launch(tab: .inbox, path: [.conversation])
+        )
+        // Gone on this server: the chat comes back on Chats instead.
+        XCTAssertEqual(
+            V2ReopenedConversation.launch(stored: stored, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: false),
+            V2ReopenedConversation.Launch(tab: .chats, path: [.conversation])
+        )
+
+        // A room saved on Inbox keeps its room and path on Chats. `record`
+        // keeps only a path ending in the conversation route.
+        let room = V2ReopenedConversation.record(showing: .inbox, path: [.conversation], roomID: "room-1")
+        XCTAssertEqual(
+            V2ReopenedConversation.launch(stored: room, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: true),
+            V2ReopenedConversation.Launch(tab: .inbox, path: [], roomID: "room-1")
+        )
+        XCTAssertEqual(
+            V2ReopenedConversation.launch(stored: room, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: false),
+            V2ReopenedConversation.Launch(tab: .chats, path: [], roomID: "room-1")
+        )
+    }
+}

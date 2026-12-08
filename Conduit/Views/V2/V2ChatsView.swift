@@ -554,6 +554,7 @@ struct V2ChatsView: View {
             ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
             V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
             V2SessionsBarPreferences.showsPulseKey, V2SessionsBarPreferences.showsArtifactsKey,
+            V2SessionsBarPreferences.showsInboxKey,
         ]))
     }
 
@@ -577,7 +578,8 @@ struct V2ChatsView: View {
     private var sessionsBar: V2SessionsBarControls {
         V2SessionsBarControls.resolve(
             defaults: updates.defaults,
-            pulseAvailable: appState.showsPulseScreen
+            pulseAvailable: appState.showsPulseScreen,
+            inboxAvailable: appState.showsInboxScreen
         )
     }
 
@@ -925,6 +927,10 @@ struct V2ChatsView: View {
                 .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
                 .accessibilityLabel(AppLocalization.string("Artifacts"))
                 .macTooltip(AppLocalization.string("Artifacts"))
+            }
+
+            if sessionsBar.showsInbox {
+                V2InboxButton()
             }
 
             if !stacked {

@@ -39,13 +39,14 @@ enum V2Tab: String, Identifiable, Hashable {
     case settings
     case pulse
     case artifacts
+    case inbox
 
     /// A page made a tab: its root is the page, and a chat opened from it
     /// is pushed over it.
-    var isPage: Bool { self == .pulse || self == .artifacts }
+    var isPage: Bool { self == .pulse || self == .artifacts || self == .inbox }
 
     /// The tabs a chat can be pushed in.
-    static let chatTabs: [V2Tab] = [.chats, .bots, .pulse, .artifacts]
+    static let chatTabs: [V2Tab] = [.chats, .bots, .pulse, .artifacts, .inbox]
 
     var id: String { rawValue }
 
@@ -57,6 +58,7 @@ enum V2Tab: String, Identifiable, Hashable {
         case .settings: return AppLocalization.string("Settings")
         case .pulse: return AppLocalization.string("Pulse")
         case .artifacts: return AppLocalization.string("Artifacts")
+        case .inbox: return AppLocalization.string("Inbox")
         }
     }
 
@@ -68,6 +70,7 @@ enum V2Tab: String, Identifiable, Hashable {
         case .settings: return "slider.horizontal.3"
         case .pulse: return "waveform.path.ecg"
         case .artifacts: return "square.grid.2x2"
+        case .inbox: return "tray.full"
         }
     }
 }
@@ -82,12 +85,15 @@ enum V2Route: Hashable {
     case artifacts
     /// The Pulse screen (Chats bar): its cards and ratings.
     case pulse
+    /// The Hermes scheduled-job Inbox (`gateway/session_inbox.py`).
+    case inbox
 
     static func == (lhs: V2Route, rhs: V2Route) -> Bool {
         switch (lhs, rhs) {
         case (.conversation, .conversation): return true
         case (.artifacts, .artifacts): return true
         case (.pulse, .pulse): return true
+        case (.inbox, .inbox): return true
         case let (.project(left), .project(right)): return left.id == right.id
         default: return false
         }
@@ -104,6 +110,8 @@ enum V2Route: Hashable {
             hasher.combine(2)
         case .pulse:
             hasher.combine(3)
+        case .inbox:
+            hasher.combine(4)
         }
     }
 }
@@ -770,10 +778,11 @@ struct V2Shell: View {
     /// in the path from the start.
     @State private var chatsPath: [V2Route] = []
     @State private var botsPath: [V2Route] = []
-    /// Pulse and Artifacts as tabs: only a chat opened from the page is
+    /// Pulse, Artifacts, and Inbox as tabs: only a chat opened from the page is
     /// ever pushed over it.
     @State private var pulsePath: [V2Route] = []
     @State private var artifactsPath: [V2Route] = []
+    @State private var inboxPath: [V2Route] = []
     /// Bots Home's portraits and the Bot Chats they open (BotZoomSource).
     @Namespace private var botZoom
     /// The custom bar keeps a tab alive once it has been opened, so its
@@ -830,11 +839,18 @@ struct V2Shell: View {
     ///     (`V2ReopenedConversation.launch`); nil opens on the first tab.
     ///   - showsPulse: whether this dashboard has Pulse, so a first tab of
     ///     Pulse passes the launch to the next one where it doesn't.
-    init(conversationOnLeave: Binding<String> = .constant(""), reopening launch: V2ReopenedConversation.Launch? = nil, showsPulse: Bool = true) {
+    ///   - inboxAvailability: the Inbox's capability on this dashboard.
+    ///     `.unknown` (a cold launch that hasn't asked yet) keeps an Inbox
+    ///     launch intent; only `.unsupported` takes the tab away.
+    init(conversationOnLeave: Binding<String> = .constant(""), reopening launch: V2ReopenedConversation.Launch? = nil, showsPulse: Bool = true, inboxAvailability: HermesInboxState.Availability = .unsupported) {
         _conversationOnLeave = conversationOnLeave
         _roomToReopen = State(initialValue: launch?.roomID == nil ? nil : launch)
         let layout = V2TabLayoutStore.shared.layout
-        var opensOn = layout.first(without: showsPulse ? [] : [.pulse])
+        let showsInbox = inboxAvailability != .unsupported
+        var unavailableAtLaunch: Set<V2Tab> = []
+        if !showsPulse { unavailableAtLaunch.insert(.pulse) }
+        if !showsInbox { unavailableAtLaunch.insert(.inbox) }
+        var opensOn = layout.first(without: unavailableAtLaunch)
         switch launch?.tab {
         case .bots?:
             opensOn = .bots
@@ -848,6 +864,11 @@ struct V2Shell: View {
         case .artifacts?:
             opensOn = .artifacts
             _artifactsPath = State(initialValue: launch?.path ?? [])
+        case .inbox?:
+            if showsInbox {
+                opensOn = .inbox
+                _inboxPath = State(initialValue: launch?.path ?? [])
+            }
         case .tasks?, .settings?, nil:
             break
         }
@@ -890,7 +911,7 @@ struct V2Shell: View {
     /// the tab is still as the launch left it (no tap took the reader
     /// elsewhere meanwhile).
     @MainActor private func reopenRoomIfWaiting() async {
-        guard let launch = roomToReopen, launch.roomID != nil, appState.isConnected else { return }
+        guard appState.isConnected, roomToReopen?.roomID != nil else { return }
         // A notification, widget or Shortcut at launch pushes its own chat:
         // opening the room would cancel it, so the room gives way.
         if appState.hasPendingExplicitNavigation {
@@ -899,7 +920,11 @@ struct V2Shell: View {
             return
         }
         func step() -> V2ReopenedConversation.RoomStep {
-            launch.roomStep(
+            // Read the launch again each time: a capability answer can move
+            // it to another tab while a list read is out, and the moved
+            // launch must not be judged by the tab it left.
+            guard let launch = roomToReopen else { return .giveUp }
+            return launch.roomStep(
                 in: appState.shownGroupRooms,
                 // Only Hermes' whole list proves a room is gone; a partial
                 // page leaves it waiting.
@@ -981,6 +1006,7 @@ struct V2Shell: View {
         case .bots: botsPath
         case .pulse: pulsePath
         case .artifacts: artifactsPath
+        case .inbox: inboxPath
         case .tasks, .settings: []
         }
     }
@@ -992,6 +1018,7 @@ struct V2Shell: View {
         case .bots: change(&botsPath)
         case .pulse: change(&pulsePath)
         case .artifacts: change(&artifactsPath)
+        case .inbox: change(&inboxPath)
         case .tasks, .settings: break
         }
     }
@@ -1072,6 +1099,7 @@ struct V2Shell: View {
 
     var body: some View {
         sizedTabs
+            .background { HermesInboxReader() }
             .callEndingSwitchConfirmation($pendingCallEndingSwitch)
             .onChange(of: conversationVisible, initial: true) { _, visible in
                 // A main window opened by a chat window's Open in Main
@@ -1110,14 +1138,15 @@ struct V2Shell: View {
                 giveUpRoomIfLeft()
                 if old.contains(.conversation) { standDownIfChatLeft() }
             }
-            // The same for a chat opened from Pulse or Artifacts as a tab.
-            .onChange(of: [pulsePath, artifactsPath]) { old, new in
+            // The same for a chat opened from Pulse, Artifacts, or Inbox as a tab.
+            .onChange(of: [pulsePath, artifactsPath, inboxPath]) { old, new in
                 giveUpRoomIfLeft()
                 if old.contains(where: { $0.contains(.conversation) }) { standDownIfChatLeft() }
-                // Back from a chat that kept Pulse's tab standing after the
-                // dashboard stopped serving Pulse: its page has nothing to
+                // Back from a chat that kept Pulse's or Inbox's tab standing after the
+                // dashboard stopped serving it: its page has nothing to
                 // show, so the reader lands on the first tab left.
                 if !appState.showsPulseScreen { leavePulseTabIfEmpty() }
+                if appState.inboxAvailability == .unsupported { leaveInboxTabIfEmpty() }
             }
             .onChange(of: appState.isModalSheetPresented) { _, presented in
                 // A sheet's dismissal shows the chat again: what came in under
@@ -1244,6 +1273,17 @@ struct V2Shell: View {
                 // unless a chat opened from it is showing.
                 leavePulseTabIfEmpty()
             }
+            .onChange(of: appState.inboxAvailability, initial: true) { _, availability in
+                let shows = availability != .unsupported
+                tabLayout.setAvailable(.inbox, shows)
+                guard !shows else { return }
+                // The server says there is no Inbox, whether the launch
+                // already knew (`.unsupported`) or found out now (`.unknown`
+                // until the first answer): a waiting room keeps its room and
+                // path on a tab that still exists.
+                movePendingInboxLaunchOffUnsupportedTab()
+                leaveInboxTabIfEmpty()
+            }
             .onChange(of: appState.pulseOpenRequest, initial: true) { _, request in
                 // The page reads the card to show and clears the request. A
                 // push tapped at launch can ask before the shell is up.
@@ -1332,8 +1372,10 @@ struct V2Shell: View {
         let settingsBeside = V2SplitLayout.settingsBesideList(split: split)
         let underList = V2SplitLayout.tabBarUnderList(split: split, tab: selectedTab)
         let barTabs = tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable)
-        // Pulse's tab wears the dot its buttons do.
-        let dotted: Set<V2Tab> = appState.pulseUnseen > 0 ? [.pulse] : []
+        // Pulse's and Inbox's tabs wear the dot their buttons do.
+        var dotted: Set<V2Tab> = []
+        if appState.pulseUnseen > 0 { dotted.insert(.pulse) }
+        if appState.inboxUnreadCount > 0 { dotted.insert(.inbox) }
         // Every tab, hidden ones included: one that's been opened stays
         // made behind the others, as a shown one does.
         return ZStack {
@@ -1451,7 +1493,12 @@ struct V2Shell: View {
                 VStack(spacing: 12) {
                     V2StripTabBar(selection: $selectedTab,
                                   tabs: tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable),
-                                  dotted: appState.pulseUnseen > 0 ? [.pulse] : [],
+                                  dotted: {
+                                      var tabs: Set<V2Tab> = []
+                                      if appState.pulseUnseen > 0 { tabs.insert(.pulse) }
+                                      if appState.inboxUnreadCount > 0 { tabs.insert(.inbox) }
+                                      return tabs
+                                  }(),
                                   width: strip.columnWidth)
                     voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
                         .environment(\.v2MainButtonDiameter, strip.columnWidth)
@@ -1566,6 +1613,16 @@ struct V2Shell: View {
         case .artifacts:
             NavigationStack(path: $artifactsPath) {
                 listRoot(tabBarClearance(V2ArtifactsPageGate(appState: appState).equatable()), alone: canSplit)
+                    .windowSideContent()
+                    .navigationDestination(for: V2Route.self) { destination($0, alone: canSplit).windowSideContent() }
+            }
+        case .inbox where split:
+            splitColumns(path: $inboxPath, list: list, offersNewChat: false, hostsSettings: false) {
+                tabBarClearance(V2InboxPageGate(appState: appState).equatable())
+            }
+        case .inbox:
+            NavigationStack(path: $inboxPath) {
+                listRoot(tabBarClearance(V2InboxPageGate(appState: appState).equatable()), alone: canSplit)
                     .windowSideContent()
                     .navigationDestination(for: V2Route.self) { destination($0, alone: canSplit).windowSideContent() }
             }
@@ -1746,6 +1803,8 @@ struct V2Shell: View {
             listRoot(tabBarClearance(V2ProjectPage(project: project, appState: appState)), alone: alone)
         case .artifacts:
             listRoot(tabBarClearance(V2ArtifactsPageGate(appState: appState, root: false).equatable()), alone: alone)
+        case .inbox:
+            listRoot(tabBarClearance(V2InboxPageGate(appState: appState, root: false).equatable()), alone: alone)
         case .pulse:
             // Full screen on a phone, as a chat is: its reply box sits where
             // the tabs were. Split, the list column keeps the bar (`splitColumns`).
@@ -1765,7 +1824,7 @@ struct V2Shell: View {
         let target = V2Tab.conversationTab(
             selected: selectedTab,
             isBotsChat: !ordinary && appState.placesConversationAsBotChat,
-            fromBotsPage: !ordinary && (botsPath.last == .pulse || botsPath.last == .artifacts),
+            fromBotsPage: !ordinary && (botsPath.last == .pulse || botsPath.last == .artifacts || botsPath.last == .inbox),
             fromPageTab: !ordinary
         )
         appState.botChatOpeningPlaced()
@@ -1814,9 +1873,29 @@ struct V2Shell: View {
     /// tab left; a chat opened from it keeps the tab until Back.
     private func leavePulseTabIfEmpty() {
         guard selectedTab == .pulse, pulsePath.isEmpty else { return }
-        let next = tabLayout.layout.first(without: [.pulse])
+        let next = tabLayout.layout.first(without: tabLayout.unavailable.union([.pulse]))
         visitedTabs.insert(next)
         selectTab(next)
+    }
+
+    private func leaveInboxTabIfEmpty() {
+        guard selectedTab == .inbox, inboxPath.isEmpty else { return }
+        let next = tabLayout.layout.first(without: tabLayout.unavailable.union([.inbox]))
+        visitedTabs.insert(next)
+        selectTab(next)
+    }
+
+    /// A room waiting to reopen from Inbox moves to Chats once the server
+    /// says there is no Inbox, keeping the room and the path it opened
+    /// under. Changing tabs alone would read as "left the launch" and give
+    /// the room up (`giveUpRoomIfLeft`).
+    private func movePendingInboxLaunchOffUnsupportedTab() {
+        guard let launch = roomToReopen, launch.tab == .inbox else { return }
+        roomToReopen = V2ReopenedConversation.Launch(tab: .chats, path: launch.path, roomID: launch.roomID)
+        if selectedTab == .inbox {
+            visitedTabs.insert(.chats)
+            selectTab(.chats)
+        }
     }
 
     private func selectTab(_ tab: V2Tab) {
@@ -1835,7 +1914,7 @@ struct V2Shell: View {
             // into its portrait; the path's change lets it go after
             // (build 248: clearing it first made Back a plain pop).
             if botsPath.last == .conversation { botsPath.removeLast() } else { appState.botZoom.left() }
-        case .pulse, .artifacts:
+        case .pulse, .artifacts, .inbox:
             appState.botZoom.left()
             if conversationVisible { changePath(of: selectedTab) { $0.removeLast() } }
         case .tasks, .settings:
@@ -2270,7 +2349,7 @@ enum V2SplitLayout {
     static func showsChatRows(split: Bool, path: [V2Route]) -> Bool {
         switch (split ? listRoutes(path) : path).last {
         case nil, .project?: return true
-        case .conversation?, .artifacts?, .pulse?: return false
+        case .conversation?, .artifacts?, .pulse?, .inbox?: return false
         }
     }
 
@@ -2713,6 +2792,7 @@ struct V2ReopenedConversation: Codable, Equatable {
             case .project(let project): return "project:" + project.id
             case .pulse: return "pulse"
             case .artifacts: return "artifacts"
+            case .inbox: return "inbox"
             case .conversation: return nil
             }
         }
@@ -2735,7 +2815,8 @@ struct V2ReopenedConversation: Codable, Equatable {
         lastChat: SessionReference.Kind?,
         hasSavedCopy: Bool,
         projects: [ProjectSummary],
-        showsPulse: Bool
+        showsPulse: Bool,
+        showsInbox: Bool = false
     ) -> Launch? {
         guard !stored.isEmpty,
               let kept = try? JSONDecoder().decode(V2ReopenedConversation.self, from: Data(stored.utf8)),
@@ -2744,6 +2825,7 @@ struct V2ReopenedConversation: Codable, Equatable {
             switch token {
             case "pulse": return showsPulse ? .pulse : nil
             case "artifacts": return .artifacts
+            case "inbox": return showsInbox ? .inbox : nil
             default:
                 guard token.hasPrefix("project:") else { return nil }
                 let id = String(token.dropFirst("project:".count))
@@ -2751,7 +2833,10 @@ struct V2ReopenedConversation: Codable, Equatable {
             }
         }
         if let roomID = kept.roomID, !roomID.isEmpty {
-            return Launch(tab: tab, path: under, roomID: roomID)
+            // A room saved on a tab this dashboard doesn't have comes back on
+            // Chats, a conversation tab, rather than on the missing tab.
+            let roomTab: V2Tab = (tab == .inbox && !showsInbox) ? .chats : tab
+            return Launch(tab: roomTab, path: under, roomID: roomID)
         }
         switch tab {
         case .bots:
@@ -2761,6 +2846,11 @@ struct V2ReopenedConversation: Codable, Equatable {
         case .pulse:
             // The tab itself is gone where the dashboard has no Pulse.
             guard showsPulse, lastChat != nil || hasSavedCopy else { return nil }
+        case .inbox:
+            // Gone on this server: the chat it opened comes back on Chats,
+            // which still shows conversations, rather than being dropped.
+            guard lastChat != nil || hasSavedCopy else { return nil }
+            return Launch(tab: showsInbox ? .inbox : .chats, path: under + [.conversation])
         case .tasks, .settings:
             return nil
         }

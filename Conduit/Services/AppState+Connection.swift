@@ -1039,6 +1039,9 @@ extension AppState {
         cancelExplicitSessionOpen()
         dismissChatTakeover()
         chatResumeCoordinator.clearResumeState()
+        // The Inbox and any list read still out belong to the signed-out
+        // session.
+        resetHermesInboxForSignOut()
         cancelOwnedAutomaticOperations()
         activeAutomaticChatResumeWork = nil
         cancelScheduledReconnect()

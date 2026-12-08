@@ -1992,6 +1992,27 @@ final class AppState: ObservableObject {
         get { shownRuntime.pulseHomeChatID }
         set { shownRuntime.pulseHomeChatID = newValue }
     }
+    /// Hermes scheduled-job Inbox (`HermesInbox.swift`, `AppState+HermesInbox.swift`).
+    var hermesInbox: HermesInboxState {
+        get { shownRuntime.hermesInbox }
+        set { shownRuntime.hermesInbox = newValue }
+    }
+    var showsInboxScreen: Bool { shownRuntime.hermesInbox.available }
+    /// `unknown`, `available`, or `unsupported`: the shell tells a cold
+    /// launch that hasn't asked yet from a server that answered `-32601`.
+    var inboxAvailability: HermesInboxState.Availability { shownRuntime.hermesInbox.availability }
+    /// True once the connected server answered `-32601` for `inbox.list`
+    /// (an older Hermes without the Inbox).
+    var isHermesInboxUnsupported: Bool { shownRuntime.hermesInbox.unsupported }
+    var inboxItems: [HermesInboxItem] { shownRuntime.hermesInbox.items }
+    var inboxUnreadCount: Int { shownRuntime.hermesInbox.unreadCount }
+    var inboxLoaded: Bool { shownRuntime.hermesInbox.loaded }
+    var inboxLoadError: String? { shownRuntime.hermesInbox.loadError }
+    /// Why the last refresh failed while cached rows still show.
+    var inboxRefreshError: String? { shownRuntime.hermesInbox.refreshError }
+    var isActiveSessionRunningInboxRun: Bool {
+        shownRuntime.hermesInbox.isRunningSession(activeSessionId)
+    }
     /// Pulse's chat per dashboard as the last feed named it, kept across
     /// launches: until the feed is read again after a launch or a
     /// reconnect, the Pulse button and the hidden chat go by it. Views read

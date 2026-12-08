@@ -829,6 +829,7 @@ extension AppState {
         pulseUnseen = 0
         pulseSources = [:]
         pulseHomeChatID = nil
+        resetHermesInboxForDashboardSwitch(targetDashboardID: id)
         // The Pulse widget stops reading the outgoing dashboard's feed; this
         // one's pass comes once it has connected.
         if let previousDashboardID, previousDashboardID != id {

@@ -4447,6 +4447,47 @@ every shipped language)
 
 **Checked:** 2026-11-28, #3468 (#3466's review leftovers: an untitled output row is named Output, the noun, since Run is the verb in every shipped language; Reduce Motion honored; VoiceOver names the toggle by title and time and its hint follows its state; existing strings only; desktop#758 cited); 2026-11-28, #3466 (#3461's review leftovers: the output row expands from anywhere on it, reads Expanded or Collapsed to VoiceOver, and an untitled run is named Run so its output shows once; existing strings only); 2026-11-28, #3461 (issue 3455: a `cron_output` run, a script's fire with no session, shows its output instead of opening a chat that isn't there; CronRun and decodeCronRun read `source`, the sheet's CronRunOutputRow; the desktop's run history does the same); 2026-11-27, #3374 (issue 3373: a run's time as a date, a null title no name, float epochs decoded, in CronRun and decodeCronRun, which reads every dashboard row from the row itself: `name`, `summary`, `lastActive` and `startedAt` aliases, string epochs and `session` nesting, whatever its other fields hold, a name only from a string; the per-job route and `cron.runs` share the decode; the desktop already formats both, not needed); 2026-11-19, #2806 (the Desktop app line on every entry, backfilled from hermes-conduit-desktop main, and the PR's Desktop section and its check); 2026-11-14, #2476 (`all-live` merged into main, as its PRs left this entry); 2026-11-14, #2429 (the run history's state moved into BotState, all-live stage 1; nothing else changed); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #2047 (a pinned job's model line in both rows follows the same two-line rule at accessibility sizes; see A scheduled job's model); 2026-11-08, #1924 (description and Siblings now record both scheduled-job rows, the copied chat-row rule, the scrolling detail sheet and unchanged text); 2026-11-07, #1924 (a job's name and schedule wrap to two lines at accessibility text sizes in the drawer's Cron list and Tasks › Scheduled, its next run too in Tasks, as a chat's row already does; Code now names CronJobRow and V2ScheduledList's row); 2026-11-03, #1712 (added, fixing #1707).
 
+## Hermes scheduled-job Inbox
+
+Scheduled jobs delivered with `--deliver inbox` file their run session into the
+profile's Hermes Inbox (`inbox.list`, `inbox.read`),
+separate from Bot Chat, with backend-authoritative read state (`last_read_at`
+watermark) shared across Hermes Desktop, Web, and Conduit. Tapping a result
+opens the run session and marks it read; replying to a finished item converts
+it into an interactive chat on the server (`continue_if_inbox`), while a
+still-running item stays view-only until it finishes.
+
+**Siblings:** the optional `Inbox` tab in the bottom bar and Duo status strip
+(Settings > Appearance > Tabs, `V2Tab.inbox`, with an unread dot; hidden on
+servers returning `-32601`) · the `Inbox` shortcut pill beside Pulse and
+Artifacts in Bots Home (`BotsHomeShortcuts`, `V2InboxButton(named: true)`) ·
+the `Inbox` icon beside Artifacts in the Sessions top bar (`V2ChatsView`,
+Settings > Appearance > Sessions bar `app.sessions_bar_inbox`) · optimistic
+mark-read and mark-unread (`inbox.read`, swipe action and context menu) ·
+live refresh on `sessions.changed` (1.5 s coalesce) and backstop poll ·
+read-only guard on still-running Inbox runs (`Conduit/Services/AppState+SendMessage.swift`) ·
+Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
+
+**Desktop app:** has it (`desktop/src/renderer/src/components/Inbox.tsx`, `desktop/src/renderer/src/state/inbox.ts`, `desktop/src/renderer/src/state/useInbox.ts`; desktop#1443): the `Inbox` rail section with an unread badge, hidden on `-32601`, ⌘1–⌘7 in rail order, `sessions.changed` refresh with a 60 s backstop, click-to-open + mark read, and a per-row read/unread toggle.
+
+**Code**
+- Models & pure state: `Conduit/Services/HermesInbox.swift` (HermesInboxItem, HermesInboxListResponse, HermesInboxState)
+- RPCs & orchestration: `Conduit/Services/HermesClient.swift` (inboxList, inboxMarkRead), `Conduit/Services/AppState+HermesInbox.swift` (refreshHermesInbox, scheduleHermesInboxRefresh, markHermesInboxItemRead, openHermesInboxItem), `Conduit/Services/DashboardRuntime.swift` (hermesInbox), `Conduit/Services/AppState.swift` (showsInboxScreen, inboxItems, inboxUnreadCount, isActiveSessionRunningInboxRun), `Conduit/Services/AppState+Dashboards.swift`, `Conduit/Services/AppState+OneChatTwoDevices.swift`, `Conduit/Services/AppState+SendMessage.swift`
+- Views & navigation: `Conduit/Views/V2/V2InboxPage.swift` (V2InboxButton, HermesInboxReader, V2InboxPageGate, V2InboxPage), `Conduit/Views/V2/V2Shell.swift` (V2Tab.inbox, V2Route.inbox, inboxPath, dotted badge, leaveInboxTabIfEmpty, V2ReopenedConversation), `Conduit/Views/V2/V2TabLayout.swift`, `Conduit/Views/V2/V2BotsHome.swift` (BotsHomeShortcuts), `Conduit/Views/V2/V2ChatsView.swift`, `Conduit/Views/V2/V2SessionsBarPreferences.swift`, `Conduit/Services/AppState+SyncedPreferences.swift`, `Conduit/Views/AuxiliaryViews.swift`, `Conduit/Views/RootView.swift`
+- Tests: `ConduitTests/HermesInboxTests.swift`, `ConduitTests/V2SessionsBarControlsTests.swift`, `ConduitTests/V2SplitLayoutTests.swift`
+
+**Rulings**
+- Availability is gated by `inbox.list` answering without JSON-RPC `-32601` (`HermesClient.isMissingRPCMethod`), so older Hermes servers hide the Inbox tab, Bots Home pill, Sessions bar icon, and Desktop rail section cleanly; after that answer the backstop poll, the `sessions.changed` refresh, and the foreground refresh stop, though a dashboard switch or sign-in asks again. A launch that hasn't asked yet counts as unknown, not unsupported, so an Inbox tab survives a cold start until the server answers. Answering `-32601` at launch restores a saved Inbox chat or room on Chats; one restored before discovery keeps standing over the Inbox page until Back, as a Pulse chat does, and a waiting room moves to Chats when the answer lands.
+- A list read that started before a read-state write settled is dropped and read again, so a stale snapshot can't repaint an old unread flag over the write. A failed refresh keeps the cached rows and says so until one succeeds, and a failed toggle rolls back and says why.
+- Read/unread toggles are optimistic and held in `pendingWrites` until their `inbox.read` settles (confirmed, rolled back, or matched by `inbox.list`), even when a list window no longer names the item; a failed toggle restores the state Hermes last had, and stale list polls never overwrite an in-flight toggle.
+- Sending to a still-running Inbox run is refused locally with a clear notice until the run finishes and Hermes can convert it via `continue_if_inbox`.
+
+**Open gaps**
+- Choosing `inbox` as a delivery target in Conduit's scheduled-job editor (deferred per issue #4143; upstream `GET /api/cron/delivery-targets` does not list `inbox` yet).
+- Aggregating Inbox items across combined dashboards (currently scoped to the active dashboard and profile).
+
+**Checked:** 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity merged in desktop#1443).
+
 ## A scheduled job's model
 
 A scheduled job runs on the profile's model and reasoning unless it pins its
