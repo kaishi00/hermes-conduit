@@ -202,6 +202,16 @@ final class HermesNativeCalls: NSObject {
     }
     /// Calls reported to CallKit and not ended.
     private var calls: [UUID: Call] = [:]
+    #if DEBUG
+    /// What calls' ends left behind, for tests (issue 4051): while set,
+    /// `post` and `report` keep their notification and outcome here instead
+    /// of posting it or writing the outbox.
+    struct EndsForTesting {
+        var notices: [UNNotificationRequest] = []
+        var outcomes: [HermesCallOutcomeOutbox.Entry] = []
+    }
+    var endsForTesting: EndsForTesting?
+    #endif
     /// Each ring's call, for a Watch call that answers it, and the ring, to
     /// store that call's session at the relay: on disk, for a stop that
     /// launches Conduit afresh (HermesRingRecords, #1780).
@@ -1652,6 +1662,12 @@ final class HermesNativeCalls: NSObject {
         guard !HermesTestCall.isTest(target) else { return }
         guard let outcome, let target,
               let entry = HermesCallOutcomeOutbox.Entry(outcome, target: target, at: sentAt ?? Date()) else { return }
+        #if DEBUG
+        if endsForTesting != nil {
+            endsForTesting?.outcomes.append(entry)
+            return
+        }
+        #endif
         HermesCallOutcomeOutbox.record(entry, in: .standard)
         AppStateRuntimeRegistry.shared.existing?.deliverHermesCallOutcomes()
     }
@@ -1669,6 +1685,12 @@ final class HermesNativeCalls: NSObject {
         case .unreadable: request = HermesCallNotifications.unreadableMissedCallRequest()
         }
         guard let request else { return }
+        #if DEBUG
+        if endsForTesting != nil {
+            endsForTesting?.notices.append(request)
+            return
+        }
+        #endif
         // A stop that launched Conduit may be all that keeps it running: the
         // notice is posted before iOS can suspend it.
         let end = BackgroundTaskHold.begin("conduit.hermesCall.notice")
@@ -1727,34 +1749,37 @@ extension HermesNativeCalls: PKPushRegistryDelegate {
 
 extension HermesNativeCalls: CXProviderDelegate {
     nonisolated func providerDidReset(_ provider: CXProvider) {
-        MainActor.assumeIsolated {
-            HermesCallTrace.shared.note("CallKit reset")
-            HermesCallConnectingTone.shared.stop("CallKit reset")
-            let answered = self.calls.values.filter(\.answered).map(\.target)
-            for call in self.calls.values {
-                call.unanswered?.cancel()
-                call.autoAnswer?.cancel()
-                call.work?.cancel()
-                self.endOnWatch(call)
-                // A call still ringing leaves its trace, as on every other end.
-                if !call.answered { self.post(.missed, for: call.target) }
-                self.noticed(call.ring?.id)
-                self.report(HermesCallOutcome.of(.reset, answered: call.answered), for: call.target, sentAt: call.sentAt)
-            }
-            self.calls = [:]
-            let ended = Array(self.outgoing.values)
-            for call in ended { call.work?.cancel() }
-            self.outgoing = [:]
-            if !ended.isEmpty { AppStateRuntimeRegistry.shared.existing?.endVoiceForNativeCall() }
-            for call in ended { self.releaseFence(of: call) }
-            self.audioActive = false
-            VoiceAudioSessionCoordinator.shared.nativeCallAudioDeactivated()
-            self.stopObservingRoute()
-            NotificationCenter.default.post(name: .hermesCallAudioDeactivated, object: nil)
-            self.resumeAudioWaiters()
-            for target in answered { self.endVoice(of: target) }
-            self.settle()
+        MainActor.assumeIsolated { self.reset() }
+    }
+
+    /// CallKit reset: every call it had ends, each leaving its trace.
+    private func reset() {
+        HermesCallTrace.shared.note("CallKit reset")
+        HermesCallConnectingTone.shared.stop("CallKit reset")
+        let answered = self.calls.values.filter(\.answered).map(\.target)
+        for call in self.calls.values {
+            call.unanswered?.cancel()
+            call.autoAnswer?.cancel()
+            call.work?.cancel()
+            self.endOnWatch(call)
+            // A call still ringing leaves its trace, as on every other end.
+            if !call.answered { self.post(.missed, for: call.target) }
+            self.noticed(call.ring?.id)
+            self.report(HermesCallOutcome.of(.reset, answered: call.answered), for: call.target, sentAt: call.sentAt)
         }
+        self.calls = [:]
+        let ended = Array(self.outgoing.values)
+        for call in ended { call.work?.cancel() }
+        self.outgoing = [:]
+        if !ended.isEmpty { AppStateRuntimeRegistry.shared.existing?.endVoiceForNativeCall() }
+        for call in ended { self.releaseFence(of: call) }
+        self.audioActive = false
+        VoiceAudioSessionCoordinator.shared.nativeCallAudioDeactivated()
+        self.stopObservingRoute()
+        NotificationCenter.default.post(name: .hermesCallAudioDeactivated, object: nil)
+        self.resumeAudioWaiters()
+        for target in answered { self.endVoice(of: target) }
+        self.settle()
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
@@ -2052,3 +2077,43 @@ struct HermesRingRecords: Codable, Equatable {
         load(from: defaults, now: now).entry(ringID: ringID)
     }
 }
+
+#if DEBUG
+/// Each way a call ends, for tests (issue 4051). `endsForTesting` should be
+/// set first, so nothing is posted or written.
+extension HermesNativeCalls {
+    /// A call ringing here, as CallKit reported it.
+    func ringForTesting(_ target: ConduitNotificationTarget) -> UUID {
+        let id = UUID()
+        calls[id] = Call(target: target)
+        return id
+    }
+
+    /// The user declined it in CallKit.
+    func declineForTesting(_ id: UUID) {
+        end(CXEndCallAction(call: id))
+    }
+
+    /// CallKit reset with every call it had.
+    func resetForTesting() {
+        reset()
+    }
+
+    /// It rang out unanswered, or stopped another way `finish` ends it.
+    func finishForTesting(_ id: UUID, reason: CXCallEndedReason, notice: HermesNativeCallPlan.Notice) {
+        finish(id, reason: reason, notice: notice)
+    }
+
+    /// A push that never rang: busy in a call, late, or a repeat.
+    func endedAtOnceForTesting(_ plan: HermesNativeCallPlan, target: ConduitNotificationTarget) {
+        endedAtOnce(plan, target: target, sentAt: nil, ringID: nil)
+    }
+
+    /// CallKit refused to show it.
+    func refusedForTesting(_ plan: HermesNativeCallPlan, target: ConduitNotificationTarget, error: Error) {
+        let id = UUID()
+        calls[id] = Call(target: target)
+        reported(id, plan: plan, traced: false, target: target, sentAt: nil, ring: nil, error: error)
+    }
+}
+#endif
