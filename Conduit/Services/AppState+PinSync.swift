@@ -391,7 +391,11 @@ extension AppState {
             forgetDeletedChatPin(session, profile: profile, host: dashboardTicketBridge?.baseURL)
         }
         // An archived phone-only chat keeps its mark, so listings leave the
-        // removal be.
+        // removal be, and its kept value turns to unpinned, so a listing
+        // doesn't pin it again or bring it back pinned on restore.
+        if unpinOnHost, sessionPinSync.notePhoneOnlyValue(pinID: pinID, profile: profile, pinned: false) {
+            persistHostPinSyncState()
+        }
         guard unpinOnHost, wasPinned, let bridge = dashboardTicketBridge,
               sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL),
               !sessionPinSync.isPhoneOnly(pinID: pinID, profile: profile) else { return }

@@ -27,9 +27,20 @@ enum LogRedaction {
     /// runs on the caller's actor, often the main one.
     static let longestScannedText = 1_000
 
+    /// The first `longestScannedText` characters, found without walking
+    /// the rest. A cut text loses its last unfinished word too, so a cut
+    /// address (`192.168.12` of `192.168.12.34`) never reads as prose.
+    private static func scannedPart(of text: String) -> String {
+        guard let cut = text.index(text.startIndex, offsetBy: longestScannedText, limitedBy: text.endIndex),
+              cut < text.endIndex else { return text }
+        let head = text[..<cut]
+        guard let lastSpace = head.lastIndex(where: \.isWhitespace) else { return "…" }
+        return String(head[..<lastSpace]) + " …"
+    }
+
     /// URLs first, then the hosts left outside them.
     static func redactingURLs(_ text: String) -> String {
-        let text = text.count > longestScannedText ? String(text.prefix(longestScannedText)) + "…" : text
+        let text = scannedPart(of: text)
         let range = NSRange(text.startIndex..., in: text)
         let withoutURLs = urlPattern.stringByReplacingMatches(in: text, range: range, withTemplate: "<url>")
         return redactingHosts(withoutURLs)

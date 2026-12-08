@@ -71,9 +71,13 @@ final class LogRedactionTests: XCTestCase {
 
     func testALongTextIsCutBeforeItIsScanned() {
         let long = String(repeating: "a", count: 50_000) + " example.com"
-        let text = LogRedaction.redactingURLs(long)
-        XCTAssertEqual(text.count, LogRedaction.longestScannedText + 1)
-        XCTAssertTrue(text.hasSuffix("…"))
+        XCTAssertEqual(LogRedaction.redactingURLs(long), "…")
+        // A cut that falls inside an address drops the unfinished word.
+        let prose = String(repeating: "x ", count: 495) // 990 characters
+        let cutAddress = LogRedaction.redactingURLs(prose + "192.168.12.34 refused")
+        XCTAssertFalse(cutAddress.contains("192.168"), cutAddress)
+        XCTAssertTrue(cutAddress.hasSuffix(" …"), cutAddress)
+        XCTAssertLessThanOrEqual(cutAddress.count, LogRedaction.longestScannedText + 2)
         XCTAssertEqual(LogRedaction.redactingURLs("see example.com"), "see <host>")
     }
 
