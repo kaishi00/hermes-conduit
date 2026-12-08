@@ -286,7 +286,9 @@ extension AppState {
 
     /// The other saved dashboards, by address only: one added on another
     /// device shows up here asking for its sign-in. Removing one here never
-    /// removes it elsewhere.
+    /// removes it elsewhere. A saved dashboard's address on the other
+    /// scheme is that dashboard, not another (issue 4176): its sign-in or
+    /// Repair moves it here.
     private var savedDashboardsSlot: SyncedPreferenceSlot {
         SyncedPreferenceSlot(
             key: "app.dashboards",
@@ -298,7 +300,8 @@ extension AppState {
                 guard let self else { return }
                 for url in value as? [String] ?? [] {
                     guard let normalized = try? ConnectionURLPolicy.normalizedBaseURL(url), normalized == url,
-                          self.savedDashboardRegistry.dashboard(claiming: normalized) == nil else { continue }
+                          self.savedDashboardRegistry.dashboard(claiming: normalized) == nil,
+                          self.savedDashboardRegistry.dashboard(onOtherSchemeOf: normalized) == nil else { continue }
                     self.registerDashboard(forNormalizedURL: normalized)
                 }
             },
