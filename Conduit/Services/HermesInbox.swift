@@ -188,9 +188,17 @@ struct HermesInboxState: Equatable {
     /// The state as displayed, without in-flight write settlement. A kept
     /// dashboard's copy takes this: the write's owner (and its rollback)
     /// stays on the dashboard it was made on, so the copy must not force an
-    /// unconfirmed read state over later `inbox.list` answers.
+    /// unconfirmed read state over later `inbox.list` answers. Any toggle
+    /// still waiting goes back to the value Hermes had, since its answer can
+    /// no longer reach this copy.
     func settledSnapshot() -> HermesInboxState {
         var copy = self
+        for (sessionID, baseline) in pendingBaselines {
+            guard let index = copy.items.firstIndex(where: { $0.sessionID == sessionID }),
+                  copy.items[index].unread != baseline else { continue }
+            copy.items[index].unread = baseline
+            copy.unreadCount = max(0, copy.unreadCount + (baseline ? 1 : -1))
+        }
         copy.pendingWrites = [:]
         copy.pendingBaselines = [:]
         copy.pendingWriteTokens = [:]

@@ -296,6 +296,31 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertNil(state.refreshError)
     }
 
+    func testAKeptDashboardTakesTheServerStateForAnUnsettledToggle() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        _ = try XCTUnwrap(state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope))
+        XCTAssertEqual(state.unreadCount, 0)
+
+        // The dashboard is left while the write is still out: its copy shows
+        // what Hermes had, not the toggle whose answer can't reach it.
+        let kept = state.settledSnapshot()
+        XCTAssertEqual(kept.unreadCount, 1)
+        XCTAssertTrue(try XCTUnwrap(kept.items.first(where: { $0.sessionID == "s1" })).unread)
+        XCTAssertTrue(kept.pendingWrites.isEmpty)
+
+        // The live state keeps its optimistic value meanwhile.
+        XCTAssertEqual(state.unreadCount, 0)
+    }
+
     func testInboxTabAndReopenedConversationFollowAvailability() {
         XCTAssertTrue(V2Tab.inbox.isPage)
         XCTAssertTrue(V2Tab.chatTabs.contains(.inbox))
