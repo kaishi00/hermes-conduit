@@ -298,9 +298,11 @@ extension AppState {
         if owner != activeProfile {
             // Another profile's row in All: Hermes' flag when its listing
             // has one, else the pins this phone keeps for that profile.
-            // A pin Hermes refused stays on this phone, over the listing.
+            // A phone-only value stands on the phone, over the listing, in
+            // both directions: a refused pin stays, and a refused unpin
+            // isn't repainted by the host's unchanged flag (issue 4186).
             let kept = (pinnedSessionIDsByProfile[owner] ?? []).contains { ids.contains($0) }
-            if kept, sessionPinSync.isPhoneOnly(pinID: pinID(for: session), profile: owner) { return true }
+            if sessionPinSync.isPhoneOnly(pinID: pinID(for: session), profile: owner) { return kept }
             return session.isPinned ?? kept
         }
         if pinnedSessionIDs.contains(where: { ids.contains($0) }) { return true }
@@ -333,8 +335,15 @@ extension AppState {
             updateAllProfilesCatalogRow(session) { $0.isPinned = pinned }
         }
         let pinID = pinID(for: session)
+        // A row's own `pinned` flag is proof this host reports the flag for
+        // the profile, even before that profile's list was read: a row
+        // visited first in All must still send its write (issue 4186). The
+        // host must be the one in use, so a row from a dashboard that just
+        // left can't be written to the new one.
         guard let bridge = dashboardTicketBridge,
-              sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL) else { return }
+              sessionPinSync.host == bridge.baseURL,
+              sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL)
+                || session.isPinned != nil else { return }
         if sessionPinSync.isPhoneOnly(pinID: pinID, profile: profile) {
             // Hermes didn't take this chat's pin before: an unpin stays on
             // the phone, with the mark keeping listings off it. A pin asks
@@ -369,8 +378,7 @@ extension AppState {
                 // Hermes again.
                 sessionCatalogLog.notice("Pin kept on phone: \(LogRedaction.describing(error), privacy: .public)")
                 guard self.sessionPinSync.host == bridge.baseURL,
-                      self.keepPinOnPhone(pinID, profile: profile, generation: generation, pinned: pinned),
-                      profile == self.activeProfile else { return }
+                      self.keepPinOnPhone(pinID, profile: profile, generation: generation, pinned: pinned) else { return }
                 self.showPinSyncNotice(for: error, pinned: pinned)
             }
         }
