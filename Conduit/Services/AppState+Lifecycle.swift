@@ -256,7 +256,13 @@ extension AppState {
 
     /// A deferred catalog read that a newer read overtook. It publishes
     /// nothing and stays quiet: the newer read owns the list.
-    struct CatalogReadSuperseded: Error {}
+    struct CatalogReadSuperseded: LocalizedError {
+        /// Plain words for a read that reports its failure (a pull whose
+        /// commit lost to changes made meanwhile), never the type's name.
+        var errorDescription: String? {
+            AppLocalization.string("That was interrupted before it finished. Try again.")
+        }
+    }
 
     struct ProfileCatalogLoad {
         let sessions: [SessionSummary]

@@ -116,6 +116,8 @@ extension AppState {
             )
         }
         let profile = activeProfile
+        // The read's commit lost to changes made meanwhile every time.
+        var lostEveryCommit = false
         if let dashboardTicketBridge {
             do {
                 let cacheKey = "\(profile):exclude"
@@ -300,8 +302,9 @@ extension AppState {
                             noteConnectionStep("Chat list read again: the kept list changed meanwhile (\(catalogRetryCount) of \(maximumCatalogRetries))")
                             guard catalogRetryCount < maximumCatalogRetries else {
                                 sessionCatalogLog.warning(
-                                    "Dashboard catalog mutation retry budget exhausted for \(profile, privacy: .public); using gateway fallback."
+                                    "Dashboard catalog mutation retry budget exhausted for \(profile, privacy: .public)."
                                 )
+                                lostEveryCommit = true
                                 break
                             }
                             continue
@@ -349,6 +352,18 @@ extension AppState {
                 // The deferred read only tops up a list the dashboard already
                 // gave; the gateway's list must not replace it.
                 if yieldsToNewerReads { throw error }
+                // Nor does the gateway's list replace one the dashboard gave
+                // this run: it holds the gateway's newest chats alone, so a
+                // read that timed out on a busy host left the list a few
+                // rows long, its older pinned chats gone, until the next
+                // read that answered put them back (issue 4081). The rows
+                // listed stay, and the failure is the read's answer, so a
+                // change stays pending and is read again.
+                if sessionCatalogCache.hasListed("\(profile):exclude") {
+                    sessionCatalogLog.error("Dashboard history failed; keeping the list it gave: \(LogRedaction.message(error), privacy: .public)")
+                    noteConnectionStep("Chat list kept: the dashboard's read failed")
+                    throw error
+                }
                 sessionCatalogLog.error("Dashboard history failed; using gateway fallback: \(LogRedaction.message(error), privacy: .public)")
                 // Keep older dashboard installations usable; the gateway is
                 // still an authoritative fallback when the history endpoint is
@@ -361,9 +376,24 @@ extension AppState {
         if yieldsToNewerReads {
             throw CatalogReadSuperseded()
         }
+        // A read whose commit kept losing to changes made meanwhile fails
+        // too once the dashboard has listed this profile: none of its rows
+        // landed, so the change it read for stays pending and is read again.
+        // An empty listing is not that: a profile whose chats all went
+        // still takes the gateway's answer, as before, so a pull clears it.
+        if lostEveryCommit, dashboardTicketBridge != nil, sessionCatalogCache.hasListed("\(profile):exclude") {
+            noteConnectionStep("Chat list kept: the read lost to changes made meanwhile")
+            throw CatalogReadSuperseded()
+        }
         let fallbackStartedAt = Date()
         do {
-            let fallbackSessions = try await client.sessions().filter {
+            let listed: [SessionSummary]
+            if let gatewayChatList = chatResumeLifecycleOperations.gatewayChatList {
+                listed = try await gatewayChatList(client)
+            } else {
+                listed = try await client.sessions()
+            }
+            let fallbackSessions = listed.filter {
                 sessionBelongsToProfile($0, profile: profile) && $0.messageCount != 0
             }
             noteConnectionStep(
