@@ -383,7 +383,9 @@ struct PageViewerSheet: View {
     private var versionMenu: some View {
         Menu {
             Picker(selection: Binding(
-                get: { version ?? meta?.summary.current ?? 0 },
+                // Nothing is checked while a reply's version shows, so picking
+                // that same version counts as a pick and ends the read-only view.
+                get: { named ? 0 : version ?? meta?.summary.current ?? 0 },
                 set: { picked in
                     named = false
                     version = picked == meta?.summary.current ? nil : picked

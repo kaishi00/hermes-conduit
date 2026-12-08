@@ -93,18 +93,17 @@ final class PageStorage {
             guard let value = try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .fragmentsAllowed) else {
                 throw Refusal.badRequest
             }
-            var known = try await loaded()
+            _ = try await loaded()
             try await client.setData(pageID, key: key, value: value)
-            known[key] = value
-            data = known
+            // Onto what's known now: another change may have landed meanwhile.
+            data?[key] = value
             return nil
         case "remove":
             let key = try Self.checked(key)
             guard !readOnly else { throw Refusal.readOnly }
-            var known = try await loaded()
+            _ = try await loaded()
             try await client.removeData(pageID, key: key)
-            known[key] = nil
-            data = known
+            data?[key] = nil
             return nil
         default:
             throw Refusal.badRequest
