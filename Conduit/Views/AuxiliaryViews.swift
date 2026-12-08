@@ -4125,7 +4125,7 @@ private struct AppearanceSettingsDetail: View {
                 // The bar's order, the tabs it leaves out, the pages added
                 // as tabs and so the tab Conduit opens on (issue 2084).
                 ConduitSettingsSection(title: AppLocalization.string("Tabs", table: .settings), symbol: "dock.rectangle", tint: .conduitAccent) {
-                    Text(AppLocalization.string("Choose the order of the tabs, hide the ones you don't use, and add Pulse or Artifacts as tabs. Conduit opens on the first tab. Applies on iPhone, iPad and Mac.", table: .settings))
+                    Text(AppLocalization.string("Choose the order of the tabs, hide the ones you don't use, and add Pulse, Artifacts or Live Pages as tabs. Conduit opens on the first tab. Applies on iPhone, iPad and Mac.", table: .settings))
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
                     Button {

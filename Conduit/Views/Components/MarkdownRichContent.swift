@@ -158,7 +158,7 @@ enum MarkdownRichContentPolicy {
             return formulaUnits
         case .image:
             return imageUnits
-        case .htmlPreview, .htmlPage:
+        case .htmlPreview, .htmlPage, .livePage:
             return diagramUnits
         case .fold(_, let body, let isOpen):
             // An open fold mounts its body at once: its pages and tables count toward the reply's budget.
@@ -181,7 +181,7 @@ enum MarkdownRichContentPolicy {
             return diagramUnits
         case .math:
             return formulaUnits
-        case .htmlPreview, .htmlPage:
+        case .htmlPreview, .htmlPage, .livePage:
             return diagramUnits
         case .fold(_, let body, let isOpen):
             return isOpen ? MarkdownParser.parse(body, recognizesGatewayMedia: true).reduce(0) { $0 + webPageUnits($1) } : 0

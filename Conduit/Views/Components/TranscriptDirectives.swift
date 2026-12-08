@@ -29,6 +29,8 @@ enum TranscriptDirectives {
         case text(String)
         case preview(file: String)
         case desktopCard(DesktopCardDirective)
+        /// A Live Page the plugin keeps (`::page{id="…"}`, PagesClient).
+        case page(PageDirective)
     }
 
     private static let directiveExpression = try! NSRegularExpression(
@@ -68,6 +70,10 @@ enum TranscriptDirectives {
                 appendText(nsLine.substring(with: NSRange(location: cursor, length: match.range.location - cursor)), to: &segments)
                 cursor = NSMaxRange(match.range)
                 continue
+            } else if name == "page" {
+                // Quoted as every directive is, or written bare (`id=abc v=2`).
+                guard let page = PageDirective(body: body, attributes: attributes(in: body)) else { continue }
+                segment = .page(page)
             } else if name == "preview" {
                 guard let file = attributes(in: body)["file"]?.trimmingCharacters(in: .whitespaces),
                       !file.isEmpty else { continue }
@@ -125,6 +131,7 @@ enum TranscriptDirectives {
                 case .text(let value): return value
                 case .preview(let file): return preview(file)
                 case .desktopCard(let directive): return card(directive)
+                case .page: return page
                 }
             }
             return kept.isEmpty ? nil : kept.joined(separator: " ")
@@ -323,6 +330,38 @@ enum TranscriptDirectives {
         guard trimmed.contains(where: { !$0.isWhitespace && !GatewayMediaTags.leftoverMarkers.contains($0) }) else { return }
         if segments.isEmpty, trimmed.range(of: #"^\d{1,9}[.)]$"#, options: .regularExpression) != nil { return }
         segments.append(.text(trimmed))
+    }
+}
+
+/// A Live Page a reply shows: `::page{id="<id>"}`, optionally `v="<n>"`
+/// for one version. The host writes the values quoted; bare ones read too.
+struct PageDirective: Equatable, Hashable {
+    let id: String
+    /// Nil follows the page's current version.
+    let version: Int?
+
+    init(id: String, version: Int? = nil) {
+        self.id = id
+        self.version = version
+    }
+
+    /// Nil unless the body names a well-formed page id (`[a-z0-9-]{3,64}`)
+    /// and, if any, a whole version number.
+    init?(body: String, attributes: [String: String]) {
+        func bare(_ name: String) -> String? {
+            guard let range = body.range(of: #"(?:^|\s)"# + name + #"=([A-Za-z0-9-]+)(?=\s|$)"#, options: .regularExpression)
+            else { return nil }
+            return String(body[range]).split(separator: "=", maxSplits: 1).last.map(String.init)
+        }
+        guard let id = (attributes["id"] ?? bare("id"))?.trimmingCharacters(in: .whitespaces),
+              id.range(of: #"^[a-z0-9-]{3,64}$"#, options: .regularExpression) != nil else { return nil }
+        let versionText = (attributes["v"] ?? bare("v"))?.trimmingCharacters(in: .whitespaces)
+        var version: Int?
+        if let versionText {
+            guard let number = Int(versionText), number > 0 else { return nil }
+            version = number
+        }
+        self.init(id: id, version: version)
     }
 }
 
