@@ -31,6 +31,9 @@ struct SessionCatalogCache {
     static let cronRefreshInterval: TimeInterval = 5 * 60
 
     private(set) var sessionsByKey: [String: [SessionSummary]] = [:]
+    /// Keys a read has committed rows for since the cache was last emptied
+    /// whole (`hasListed`).
+    private(set) var listedKeys = Set<String>()
     private(set) var loadedFullHistoryKeys = Set<String>()
     private(set) var fullHistoryLoadedAt: [String: Date] = [:]
     /// Keys whose last walk of every page stopped at the page budget with
@@ -77,6 +80,15 @@ struct SessionCatalogCache {
             if lhs.freshCron != rhs.freshCron { return !lhs.freshCron }
             return lhs.read < rhs.read
         }
+    }
+
+    /// Whether a read committed rows for `key` since the cache was last
+    /// emptied whole (a new connection, another dashboard): the dashboard
+    /// lists that profile. It outlives `removeValue(forKey:)`, which a pull
+    /// to refresh calls before it reads, so a pull whose read fails still
+    /// knows the list on screen came from the dashboard (issue 4081).
+    func hasListed(_ key: String) -> Bool {
+        listedKeys.contains(key)
     }
 
     func sessions(forKey key: String) -> [SessionSummary] {
@@ -191,6 +203,7 @@ struct SessionCatalogCache {
             committedReads[liveKey] = committedReads[liveKey].map { max($0, order) } ?? order
         }
         sessionsByKey[liveKey] = liveSessions
+        if !liveSessions.isEmpty { listedKeys.insert(liveKey) }
         if let cronSessions {
             sessionsByKey[cronKey] = cronSessions
         }
@@ -209,6 +222,7 @@ struct SessionCatalogCache {
     mutating func removeAll() {
         mutationGeneration &+= 1
         sessionsByKey.removeAll()
+        listedKeys.removeAll()
         // Nothing newer is held, so a read in flight reads again.
         committedReads.removeAll()
         loadedFullHistoryKeys.removeAll()

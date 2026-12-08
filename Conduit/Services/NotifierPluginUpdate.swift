@@ -23,7 +23,11 @@ enum NotifierPluginUpdateState: Equatable {
     /// The new plugin is on the host, but this dashboard can't restart
     /// itself (the plugin that was running predates the restart route, or
     /// Hermes refused it). `detail` is Hermes' own words when it gave any.
-    case needsDashboardRestart(detail: String?)
+    /// `gatewayRestarted` false: a host that restarted neither the gateway
+    /// nor the dashboard (a plugin host, Hermes Desktop: the job's
+    /// `restarts_skipped`, plugin 0.243.6+), so Hermes as a whole needs the
+    /// restart, not only the dashboard.
+    case needsDashboardRestart(detail: String?, gatewayRestarted: Bool = true)
     case failed(detail: String?)
     /// Hermes' install scan held the update for confirmation (a caution
     /// verdict, plugin 0.192.0+): Update Anyway runs it again accepting it.
@@ -705,7 +709,8 @@ struct NotifierPluginUpdater {
         let detail = (job["detail"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         switch job["step"] as? String ?? "" {
         case "done": return .updated(version: job["loaded_version"] as? String ?? job["version"] as? String)
-        case "failed" where job["code"] as? String == "restart_needed": return .needsDashboardRestart(detail: detail)
+        case "failed" where job["code"] as? String == "restart_needed":
+            return .needsDashboardRestart(detail: detail, gatewayRestarted: job["restarts_skipped"] as? Bool != true)
         case "failed":
             // Only a caution verdict can be accepted; a dangerous one stays a failure.
             if let hold = NotifierPluginScanHold(job: job) { return .scanHeld(hold) }

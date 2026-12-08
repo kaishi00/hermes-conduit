@@ -32,6 +32,9 @@ struct ChatResumeLifecycleOperations {
     /// Test seam for the newest chats read ahead of the list on Jump to
     /// latest activity (`newestChatsBeforeList`).
     var loadNewestChats: (@MainActor (HermesClient) async throws -> [SessionSummary])?
+    /// Test seam for the gateway's own chat list, which a profile's list
+    /// read falls back to when the dashboard has never listed it.
+    var gatewayChatList: (@MainActor (HermesClient) async throws -> [SessionSummary])?
     var mintTicket: (@MainActor (String) async throws -> String)?
     var openSession: (@MainActor (HermesClient, String, Bool) async throws -> SessionResumeResult)?
     /// Profile-aware variant of `openSession`. Preferred over the 3-argument

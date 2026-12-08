@@ -8318,6 +8318,118 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(appState.errorMessage, "the open's list read recovered: no failure shows")
     }
 
+    /// A dashboard read that fails after the dashboard listed this profile
+    /// keeps the rows it listed. The gateway's own list, which holds its
+    /// newest chats alone, stood in for it before, so on a host whose reads
+    /// time out now and then the list shrank to a few rows, its older
+    /// pinned chats gone, until the next read that answered (issue 4081).
+    /// A dashboard that has never listed the profile still falls back.
+    func testAFailedDashboardReadKeepsTheListItGave() async throws {
+        var operations = ChatResumeLifecycleOperations.live
+        let gatewayReads = ConnectCount()
+        operations.gatewayChatList = { _ in
+            gatewayReads.value += 1
+            // Its second answer is after every chat went.
+            return gatewayReads.value > 1 ? [] : [self.session("newest")]
+        }
+        let harness = makeHarness(
+            configureDefaults: { $0.set("default", forKey: "conduit.activeProfile") },
+            lifecycleOperations: operations
+        )
+        let appState = harness.appState
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "t"), profile: "default")
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        appState.client = client
+        appState.dashboardTicketBridge = held.bridge
+        func row(_ id: String, pinned: Bool, lastActive: Int) -> [String: Any] {
+            ["id": id, "title": id, "message_count": 2, "profile": "default", "last_active": lastActive, "pinned": pinned]
+        }
+        func isLivePage(_ query: String) -> Bool {
+            query.contains("exclude_sources=") && query.contains("archived=exclude")
+        }
+        /// Lists through the dashboard, answering every request the read
+        /// sends until it ends: the live page fails or lists both chats,
+        /// archived calls and cron rows are empty.
+        func list(failing: Bool) async throws -> Bool {
+            let server = Task { @MainActor in
+                while !Task.isCancelled {
+                    if let query = held.waitingQueries.first {
+                        if isLivePage(query), failing {
+                            try await held.answer(["error": "busy"], status: 500)
+                        } else if isLivePage(query) {
+                            try await held.answer([
+                                "sessions": [
+                                    row("newest", pinned: false, lastActive: 2_000),
+                                    row("pinned-old", pinned: true, lastActive: 1_000),
+                                ],
+                                "total": 2,
+                            ])
+                        } else {
+                            try await held.answer(["sessions": [Any](), "total": 0])
+                        }
+                    } else {
+                        try await Task.sleep(for: .milliseconds(5))
+                    }
+                }
+            }
+            defer { server.cancel() }
+            return await appState.loadSessions(forceRefresh: true, requiredViewportTransitionGeneration: nil)
+        }
+
+        // The dashboard has listed nothing yet: the gateway's list stands in.
+        let fellBack = try await list(failing: true)
+        XCTAssertTrue(fellBack)
+        XCTAssertEqual(gatewayReads.value, 1)
+        XCTAssertEqual(appState.sessions.map(\.id), ["newest"])
+
+        let listed = try await list(failing: false)
+        XCTAssertTrue(listed)
+        XCTAssertEqual(Set(appState.sessions.map(\.id)), ["newest", "pinned-old"])
+        let pinned = try XCTUnwrap(appState.sessions.first { $0.id == "pinned-old" })
+        XCTAssertTrue(appState.isSessionPinned(pinned))
+
+        // Its next read fails: the rows stay, the gateway isn't asked, and
+        // the failure is the read's answer.
+        appState.errorMessage = nil
+        let failed = try await list(failing: true)
+        XCTAssertFalse(failed, "a failed read, so a change stays pending and is read again")
+        XCTAssertNotNil(appState.errorMessage, "and a read that reports failures says so")
+        XCTAssertEqual(gatewayReads.value, 1, "the gateway's shorter list doesn't replace the dashboard's")
+        XCTAssertEqual(Set(appState.sessions.map(\.id)), ["newest", "pinned-old"])
+        XCTAssertTrue(appState.sessions.contains { $0.id == "pinned-old" && appState.isSessionPinned($0) })
+
+        // A pull to refresh empties the kept rows before it reads: its
+        // failed read keeps the list on screen all the same.
+        let listsNothing = ConnectCount()
+        let server = Task { @MainActor in
+            while !Task.isCancelled {
+                if let query = held.waitingQueries.first {
+                    if isLivePage(query), listsNothing.value == 0 {
+                        try await held.answer(["error": "busy"], status: 500)
+                    } else {
+                        try await held.answer(["sessions": [Any](), "total": 0])
+                    }
+                } else {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
+        }
+        defer { server.cancel() }
+        await appState.refreshSessionCatalog()
+        XCTAssertEqual(gatewayReads.value, 1, "nor after a pull emptied the kept rows")
+        XCTAssertEqual(Set(appState.sessions.map(\.id)), ["newest", "pinned-old"])
+        XCTAssertTrue(appState.sessions.contains { $0.id == "pinned-old" && appState.isSessionPinned($0) })
+
+        // A listing that answers with no chats is no failure: a profile
+        // whose chats all went still clears on a pull, by the gateway's
+        // answer as before.
+        listsNothing.value = 1
+        await appState.refreshSessionCatalog()
+        XCTAssertEqual(gatewayReads.value, 2)
+        XCTAssertTrue(appState.sessions.isEmpty)
+    }
+
     /// A chat sync with a chat opening ahead of the list lists the cron
     /// rows it has and leaves a due cron read for the read that follows
     /// it: sent beside the chat, the cron rows held its history back about

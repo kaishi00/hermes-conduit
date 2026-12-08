@@ -483,4 +483,25 @@ final class SavedDashboardRegistryTests: XCTestCase {
         let reloaded = try JSONDecoder().decode(SavedDashboardRegistry.self, from: JSONEncoder().encode(named))
         XCTAssertEqual(reloaded.dashboard(with: id)?.username, "eric")
     }
+
+    // MARK: - A host that changed scheme (issue 4176)
+
+    func testAnAddressOnTheOtherSchemeIsTheSameListener() {
+        XCTAssertTrue(SavedDashboardAddress.differsOnlyByScheme("https://mac.lan:9119", "http://mac.lan:9119"))
+        XCTAssertTrue(SavedDashboardAddress.differsOnlyByScheme("http://mac.lan:9119", "https://MAC.lan:9119/"))
+        // Each on its scheme's own port.
+        XCTAssertTrue(SavedDashboardAddress.differsOnlyByScheme("https://mac.lan", "http://mac.lan"))
+        XCTAssertTrue(SavedDashboardAddress.differsOnlyByScheme("https://mac.lan:443/hermes", "http://mac.lan:80/hermes"))
+        // Another port, host or path may be another Hermes; the same scheme is no move.
+        XCTAssertFalse(SavedDashboardAddress.differsOnlyByScheme("https://mac.lan", "http://mac.lan:9119"))
+        XCTAssertFalse(SavedDashboardAddress.differsOnlyByScheme("https://mac.lan:8443", "http://mac.lan:9119"))
+        XCTAssertFalse(SavedDashboardAddress.differsOnlyByScheme("https://other.lan:9119", "http://mac.lan:9119"))
+        XCTAssertFalse(SavedDashboardAddress.differsOnlyByScheme("https://mac.lan:9119/a", "http://mac.lan:9119/b"))
+        XCTAssertFalse(SavedDashboardAddress.differsOnlyByScheme("https://mac.lan:9119", "https://mac.lan:9119"))
+
+        let saved = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "http://mac.lan:9119")
+        let registry = SavedDashboardRegistry(dashboards: [saved])
+        XCTAssertEqual(registry.dashboard(onOtherSchemeOf: "https://mac.lan:9119")?.id, saved.id)
+        XCTAssertNil(registry.dashboard(onOtherSchemeOf: "http://mac.lan:9119"))
+    }
 }

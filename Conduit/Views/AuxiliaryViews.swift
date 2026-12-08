@@ -4349,27 +4349,54 @@ private struct AccentColorPicker: View {
 
     /// The system colour picker, its well in the swatch row. Picking in it
     /// selects the custom accent; tapping the well again reopens the pick.
+    ///
+    /// The system's well fills with the pick itself, which a light or dark
+    /// mode may not draw: a pastel is darkened in light mode, and the well
+    /// still showing the pastel read as light mode ignoring the colour
+    /// (issue 4195). So the well is drawn here, a colour wheel's ring around
+    /// the shade this mode draws, as the presets' swatches show theirs, and
+    /// the system's picker lies over it, all but clear, to take the tap.
     private var customSwatch: some View {
-        ColorPicker(selection: customColor, supportsOpacity: false) {
-            Text("Custom color")
+        ZStack {
+            Circle()
+                .fill(AngularGradient(colors: Self.wheel, center: .center))
+            Circle()
+                .fill(Color(uiColor: customPick.swatchColor(dark: colorScheme == .dark)))
+                .padding(4)
         }
-        .labelsHidden()
         .frame(width: 32, height: 32)
+        .accessibilityHidden(true)
+        .overlay {
+            ColorPicker(selection: customColor, supportsOpacity: false) {
+                Text("Custom color")
+            }
+            .labelsHidden()
+            // The system's well is narrower than the swatch drawn under
+            // it: grown, it takes a tap anywhere on the swatch, ring
+            // included.
+            .scaleEffect(1.3)
+            // Above the alpha a hidden view stops taking touches at.
+            .opacity(0.02)
+        }
         .modifier(AccentSwatchFrame(isSelected: isCustom))
         .accessibilityAddTraits(isCustom ? .isSelected : [])
     }
 
+    /// The ring that marks the swatch as the one that opens a picker.
+    private static let wheel: [Color] = [.red, .yellow, .green, .cyan, .blue, .purple, .pink, .red]
+
+    /// The colour of the user's own: the one in force, or the last one
+    /// while a preset is.
+    private var customPick: CustomAccentColor {
+        if case .custom(let custom) = selection { return custom }
+        return CustomAccentColor(hex: lastCustomHex) ?? CustomAccentColor.firstPick
+    }
+
     private var customColor: Binding<Color> {
         Binding(
-            get: {
-                let pick: CustomAccentColor
-                if case .custom(let custom) = selection {
-                    pick = custom
-                } else {
-                    pick = CustomAccentColor(hex: lastCustomHex) ?? CustomAccentColor.firstPick
-                }
-                return Color(uiColor: UIColor(pick.picked))
-            },
+            // The picker opens on the pick itself, so adjusting it starts
+            // from what the user chose, not from the shade drawn.
+            get: { Color(uiColor: UIColor(customPick.picked)) },
             set: { color in
                 var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
                 guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return }
