@@ -243,10 +243,9 @@ enum TranscriptDirectives {
             let line = lines[index]
             if fence.isCode(line) { result.append((line, false)); continue }
             if index > tableEnd, isTableHeader(lines, at: index) {
-                // The parser reads the rows that follow while each holds a pipe.
+                // The parser reads the rows that follow while each is a table row.
                 tableEnd = index + 1
-                while tableEnd + 1 < lines.count, lines[tableEnd + 1].contains("|"),
-                      !lines[tableEnd + 1].trimmingCharacters(in: .whitespaces).isEmpty { tableEnd += 1 }
+                while tableEnd + 1 < lines.count, isTableRow(lines[tableEnd + 1]) { tableEnd += 1 }
             }
             let reads = index > tableEnd && !line.trimmingCharacters(in: .whitespaces).hasPrefix(">")
             result.append((line, reads))
@@ -266,6 +265,15 @@ enum TranscriptDirectives {
     static func isTableHeader(_ lines: [String], at index: Int) -> Bool {
         guard index + 1 < lines.count, lines[index].contains("|") else { return false }
         return lines[index + 1].trimmingCharacters(in: .whitespaces).range(of: #"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$"#, options: .regularExpression) != nil
+    }
+
+    /// Whether a line after a table's rule is one of its rows: it holds a
+    /// pipe, isn't blank and doesn't start a quote (a `>` line ends the
+    /// table, as in GitHub Flavored Markdown). MarkdownParser reads rows by
+    /// the same test.
+    static func isTableRow(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        return line.contains("|") && !trimmed.isEmpty && !trimmed.hasPrefix(">")
     }
 
     private static func isAttributesOnly(_ body: String) -> Bool {
