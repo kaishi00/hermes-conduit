@@ -2203,7 +2203,7 @@ struct ComposerBar: View {
     }
 
     private func restoreRequest(_ request: ComposerRestoreRequest, belongsTo key: ComposerDraftKey) -> Bool {
-        guard request.key.dashboard == key.dashboard, request.key.profile == key.profile else { return false }
+        guard request.key.dashboard == key.dashboard else { return false }
         return chat.composerDraftKeysAreSameChat(request.key, key)
     }
 

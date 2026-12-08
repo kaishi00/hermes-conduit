@@ -1556,6 +1556,12 @@ final class AppState: ObservableObject {
         get { shownRuntime.botChatSessionLabels }
         set { shownRuntime.botChatSessionLabels = newValue }
     }
+    /// The workspace profiles each bot's Bot Chat was registered under
+    /// (`DashboardRuntime.botChatWorkspaceProfiles`).
+    var botChatWorkspaceProfiles: [String: Set<String>] {
+        get { shownRuntime.botChatWorkspaceProfiles }
+        set { shownRuntime.botChatWorkspaceProfiles = newValue }
+    }
     var botChatOpenFlights: [String: BotChatOpenFlight] = [:]
     @Published var botChatOnItsWay: BotChatOnItsWay? {
         didSet {

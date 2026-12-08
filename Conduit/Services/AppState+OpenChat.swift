@@ -750,6 +750,12 @@ extension AppState {
         guard let sessionID = ChatScrollIdentityNormalization.sessionID(sessionID),
               let scope = ChatResumeStore.rpcProfileName(profile) else { return }
         botChatSessionProfiles[sessionID] = scope
+        // Which workspace the Bot Chat is opened from: its draft is kept
+        // under that profile (issue 4127).
+        if !profilesMatch(activeProfile, scope) {
+            botChatWorkspaceProfiles[Self.botChatWorkspaceKey(scope), default: []]
+                .insert(Self.botChatWorkspaceKey(activeProfile))
+        }
         invalidateBotOwnershipCache()
         // A label that is only the profile id is no label: the roster's
         // displayLabel names the bot instead.
@@ -759,6 +765,12 @@ extension AppState {
            label != profile.trimmingCharacters(in: .whitespacesAndNewlines), !BotManagement.isDefaultProfile(profile) {
             botChatSessionLabels[sessionID] = label
         }
+    }
+
+    /// A profile's spelling in `botChatWorkspaceProfiles`: profile names
+    /// match without case or padding (`profilesMatch`).
+    static func botChatWorkspaceKey(_ profile: String) -> String {
+        profile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     #if DEBUG
@@ -824,6 +836,7 @@ extension AppState {
     func clearBotChatRegistryForTesting() {
         botChatSessionProfiles.removeAll()
         botChatSessionLabels.removeAll()
+        botChatWorkspaceProfiles.removeAll()
         invalidateBotOwnershipCache()
     }
     #endif

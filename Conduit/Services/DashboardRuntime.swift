@@ -114,6 +114,14 @@ final class DashboardRuntime: ObservableObject {
     /// becomes the workspace's last-selected one, so a cold launch can show
     /// the bot's name before the roster has loaded.
     var botChatSessionLabels: [String: String] = [:]
+    /// The workspace profiles each bot's Bot Chat was registered under (the
+    /// profile in use when `noteBotChatSession` ran, other than the bot's
+    /// own), lowercased, by bot. A Bot Chat's draft is kept under the
+    /// workspace profile on screen when it opens; opening one of the bot's
+    /// workstreams moves the workspace to the bot's profile, so this says
+    /// which other-profile draft key can be that Bot Chat's (issue 4127).
+    /// Runtime-only, cleared with the registry above.
+    var botChatWorkspaceProfiles: [String: Set<String>] = [:]
     /// Every id the client can POSITIVELY attribute to Bot Mode right now: the
     /// roster's canonical registry (id + lineage tip) and the runtime
     /// registry. Restoration and sessions-list hygiene both read this instead
@@ -505,6 +513,7 @@ final class DashboardRuntime: ObservableObject {
         botRosterSupportsProtocol = other.botRosterSupportsProtocol
         botChatSessionProfiles = other.botChatSessionProfiles
         botChatSessionLabels = other.botChatSessionLabels
+        botChatWorkspaceProfiles = other.botChatWorkspaceProfiles
         botAvatarImages = other.botAvatarImages
         groupChatPhase = other.groupChatPhase
         groupCapabilities = other.groupCapabilities
