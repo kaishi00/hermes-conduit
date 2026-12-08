@@ -27,11 +27,6 @@ final class HeldDashboardRequests {
     private var waiting: [(url: URL, method: String, continuation: CheckedContinuation<(Data, URLResponse), Error>)] = []
     /// Set by `shutdown()`: later requests fail at once rather than wait.
     private var isShutDown = false
-    /// Answers a `/mutation-snapshot` read at once with an empty object,
-    /// rather than holding it for the test. Every `sendSessionMutation`
-    /// asks for one before its write, and a test about the write itself
-    /// need not answer both.
-    var answersMutationSnapshots = false
 
     init(baseURL: String, dashboardID: UUID? = nil) {
         bridge = DashboardTicketBridge(baseURL: baseURL, dashboardID: dashboardID)
@@ -51,12 +46,6 @@ final class HeldDashboardRequests {
                 query: request.url?.query,
                 body: request.httpBody
             ))
-            if self.answersMutationSnapshots, method == "GET", let url = request.url,
-               url.path.hasSuffix("/mutation-snapshot") {
-                let data = try JSONSerialization.data(withJSONObject: [String: Any](), options: [.fragmentsAllowed])
-                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
-                return (data, response)
-            }
             return try await withCheckedThrowingContinuation { continuation in
                 self.waiting.append((request.url ?? URL(fileURLWithPath: "/"), method, continuation))
             }

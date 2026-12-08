@@ -756,7 +756,6 @@ extension SidebarLayoutTests {
         defer { held.shutdown() }
         let far = UUID()
         let farHeld = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
-        farHeld.answersMutationSnapshots = true
         defer { farHeld.shutdown() }
         let connection = HermesConnection(baseUrl: "http://127.0.0.1:1", ticket: "held")
         // Its own dashboard's runtime, with what it showed before the switch.
@@ -773,6 +772,9 @@ extension SidebarLayoutTests {
         appState.act(onRuntime: lists) { appState.markSessionUnread(chat) }
         XCTAssertTrue(appState.act(onRuntime: lists) { appState.isSessionUnread(chat) })
         XCTAssertEqual(appState.storedChatReadLedger(dashboardID: far).markedUnread["default"], ["chat-1"])
+        // The write first asks for its mutation snapshot; answer it, leaving
+        // any other read waiting, so the PATCH itself can go out.
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot")
         try await farHeld.waitForRequests(1, method: "PATCH")
         XCTAssertEqual(farHeld.requests(method: "PATCH").count, 1)
         try await farHeld.answer(toMethod: "PATCH")
@@ -790,6 +792,7 @@ extension SidebarLayoutTests {
         XCTAssertTrue(appState.isSessionUnread(farRow))
         appState.markSessionRead(farRow)
         XCTAssertFalse(appState.isSessionUnread(farRow))
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot")
         try await farHeld.waitForRequests(2, method: "PATCH")
         XCTAssertEqual(farHeld.requests(method: "PATCH").count, 2)
         try await farHeld.answer(toMethod: "PATCH")
@@ -813,6 +816,7 @@ extension SidebarLayoutTests {
         XCTAssertFalse(appState.isSessionUnread(other))
         appState.markSessionUnread(other)
         XCTAssertTrue(appState.isSessionUnread(other))
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot")
         try await farHeld.waitForRequests(3, method: "PATCH")
         try await farHeld.answer(toMethod: "PATCH")
         XCTAssertTrue(appState.storedChatReadLedger(dashboardID: far).markedUnread["default"]?.contains("chat-2") ?? false,
@@ -829,6 +833,7 @@ extension SidebarLayoutTests {
         var thirdRow = third
         thirdRow.combinedDashboardID = far
         appState.markSessionRead(thirdRow)
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot")
         try await farHeld.waitForRequests(4, method: "PATCH")
         try await farHeld.answer(toMethod: "PATCH")
         let farLedgerAfter = appState.storedChatReadLedger(dashboardID: far)
@@ -848,6 +853,7 @@ extension SidebarLayoutTests {
         XCTAssertTrue(appState.isSessionUnread(fourthRow))
         appState.markSessionRead(fourthRow)
         XCTAssertFalse(appState.isSessionUnread(fourthRow))
+        try await farHeld.answer([:], toPathEnding: "/mutation-snapshot")
         try await farHeld.waitForRequests(5, method: "PATCH")
         try await farHeld.answer(["detail": "no"], status: 500, toMethod: "PATCH")
         try await untilChatDone({ appState.farReadFlagWriteTail[far] == nil }, "the refused write ends")
