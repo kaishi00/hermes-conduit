@@ -3176,6 +3176,8 @@ extension AppState {
         // back from where they were saved (issue 3394).
         let withNotes = mergeLocalNotes(into: rebuilt, sessionId: result.sessionId)
         messages = mergeVoiceCallMarkers(into: mergeCachedReviews(into: withNotes, sessionId: result.sessionId), sessionId: result.sessionId)
+        // A Bot Chat's calls are kept in its bot's profile (issue 4015).
+        refreshOpenBotChatCalls(for: result.sessionId)
         // A cached push copy of a clarify the transcript already holds from
         // Hermes goes, so one question never shows as two cards.
         for live in messages.compactMap(\.clarify)

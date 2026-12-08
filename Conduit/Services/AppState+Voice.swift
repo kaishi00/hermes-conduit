@@ -330,6 +330,7 @@ extension AppState {
         let profile = activeProfile
         let key = voiceHistoryKey(profile: profile)
         publishVoiceCallSaveStatus()
+        refreshOpenBotChatCalls(force: force)
         if !force, let last = voiceTagsFetchedAt[key], Date().timeIntervalSince(last) < Self.voiceTagRefreshInterval { return }
         guard voiceTagRefreshTask == nil, dashboardTicketBridge != nil else { return }
         voiceTagsFetchedAt[key] = Date()
@@ -343,13 +344,43 @@ extension AppState {
                 self.voiceSessionTagsByKey[key] = (self.voiceSessionTagsByKey[key] ?? [:]).merging(answer.tags) { local, host in
                     host.parentID == nil && local.parentID != nil && host.kind == local.kind ? local : host
                 }
-                self.adoptHostChatCalls(answer.chatCalls, profile: profile)
+                self.adoptHostChatCalls(answer.chatCalls, chains: answer.chatChains, profile: profile)
             } catch {
                 // An older plugin has no tags: rows stay under their source.
                 Self.voiceHistoryLog.debug("Voice tags unavailable: \(LogRedaction.describing(error), privacy: .public)")
             }
             await self.drainVoiceTranscriptOutbox(profile: profile, key: key)
             self.voiceTagRefreshTask = nil
+        }
+    }
+
+    /// The open Bot Chat's calls, from its bot's profile: they are kept
+    /// there, so the workspace profile's tags never list them, and without
+    /// this read a Bot Chat showed only the cards of calls this phone made,
+    /// under the id the chat had then (issue 4015). At most every few
+    /// seconds per bot unless forced.
+    func refreshOpenBotChatCalls(for chat: String? = nil, force: Bool = false) {
+        let profile = activeProfile
+        guard let sessionID = chat ?? activeSessionId, dashboardTicketBridge != nil else { return }
+        let bot = persistedTailProfile(for: sessionID)
+        guard !profilesMatch(bot, profile) else { return }
+        let key = voiceHistoryKey(profile: bot)
+        if !force, let last = voiceTagsFetchedAt[key], Date().timeIntervalSince(last) < Self.voiceTagRefreshInterval { return }
+        voiceTagsFetchedAt[key] = Date()
+        Task { [weak self] in await self?.adoptBotChatCalls(bot: bot, profile: profile) }
+    }
+
+    /// Reads `bot`'s kept calls and links them as its Bot Chat's, for the
+    /// workspace `profile` that was on screen when the read began.
+    func adoptBotChatCalls(bot: String, profile: String) async {
+        let dashboardID = activeDashboardID
+        do {
+            let answer = try await voiceHistoryClient.tags(profile: bot)
+            guard activeProfile == profile, activeDashboardID == dashboardID else { return }
+            adoptHostChatCalls(answer.chatCalls, chains: answer.chatChains, profile: profile, chatProfile: bot)
+        } catch {
+            // An older plugin, or a bot without it: the cards this phone made stay.
+            Self.voiceHistoryLog.debug("A Bot Chat's calls are unavailable: \(LogRedaction.describing(error), privacy: .public)")
         }
     }
 

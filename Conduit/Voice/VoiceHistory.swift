@@ -166,6 +166,9 @@ struct VoiceHostChatCall: Equatable {
 struct VoiceTagsAnswer: Equatable {
     var tags: [String: VoiceSessionTag]
     var chatCalls: [VoiceHostChatCall] = []
+    /// Every id each compressed chat among them has had, first to newest
+    /// (none from a plugin that predates the list).
+    var chatChains: [[String]] = []
 }
 
 /// A call kept with its chat, as the chat's call card shows it.
@@ -308,7 +311,8 @@ final class VoiceHistoryClient {
     /// with its chats.
     func tags(profile: String) async throws -> VoiceTagsAnswer {
         let response = try await send(Self.tagsPath, profile: profile, method: "GET", body: nil)
-        return VoiceTagsAnswer(tags: try Self.tags(from: response), chatCalls: Self.hostChatCalls(from: response))
+        return VoiceTagsAnswer(tags: try Self.tags(from: response), chatCalls: Self.hostChatCalls(from: response),
+                               chatChains: Self.hostChatChains(from: response))
     }
 
     func tag(sessionID: String, kind: VoiceSessionTag.Kind, parentID: String? = nil, parentTitle: String? = nil, profile: String) async throws {
@@ -411,6 +415,15 @@ final class VoiceHistoryClient {
 
     static func hostChatCalls(from response: [String: Any]) -> [VoiceHostChatCall] {
         (response["chat_calls"] as? [Any] ?? []).compactMap(VoiceHostChatCall.parse)
+    }
+
+    /// `chat_chains`: a compression gives a chat a new id, and the host
+    /// names every id such a chat has had (issue 4015).
+    static func hostChatChains(from response: [String: Any]) -> [[String]] {
+        (response["chat_chains"] as? [String: Any] ?? [:]).values
+            .compactMap { ($0 as? [Any])?.compactMap { $0 as? String }.filter { !$0.isEmpty } }
+            .filter { $0.count > 1 }
+            .sorted { $0.lexicographicallyPrecedes($1) }
     }
 
     static func summary(from response: [String: Any]) -> VoiceResumeSummary? {
@@ -1160,11 +1173,27 @@ struct VoiceCallChatLinks: Codable, Equatable {
     /// stay in the order their calls started, so the oldest go first past
     /// the cap. True when the links changed: a call the cap drops again is
     /// no change, so a full list doesn't rewrite them on every refresh.
-    mutating func adopt(_ calls: [VoiceHostChatCall], profile: String, title: (String) -> String?) -> Bool {
-        let before = links.map(\.callID)
-        let known = Set(before)
+    ///
+    /// The host names each call's chat by the id the chat has now. A
+    /// compression gives a chat a new one, so a call this device knows
+    /// under the id from before moves to it, or its card would never find
+    /// the chat again (issue 4015). `chatProfile` is the bot whose profile
+    /// answered, for a Bot Chat's calls: they are kept there, not on
+    /// `profile`.
+    mutating func adopt(_ calls: [VoiceHostChatCall], profile: String, chatProfile: String? = nil,
+                        title: (String) -> String?) -> Bool {
+        let before = links
+        let hostChats = Dictionary(calls.map { ($0.callID, $0.chatID) }, uniquingKeysWith: { _, latest in latest })
+        let answering = chatProfile ?? profile
+        for index in links.indices {
+            let link = links[index]
+            guard link.storedWithChat, Self.sameProfile(link.chatProfile ?? link.profile, answering),
+                  let chatID = hostChats[link.callID], link.chatStoredSessionID != chatID else { continue }
+            links[index].chatStoredSessionID = chatID
+        }
+        let known = Set(links.map(\.callID))
         let adopted = calls.filter { !known.contains($0.callID) }
-        guard !adopted.isEmpty else { return false }
+        guard !adopted.isEmpty else { return links != before }
         links += adopted.map { call in
             VoiceCallChatLink(
                 callID: call.callID,
@@ -1175,7 +1204,8 @@ struct VoiceCallChatLinks: Codable, Equatable {
                 profile: profile,
                 startedAt: call.startedAt,
                 endedAt: call.endedAt,
-                resumed: false
+                resumed: false,
+                chatProfile: chatProfile
             )
         }
         // Stable, so a resumed call's links keep their order.
@@ -1183,7 +1213,12 @@ struct VoiceCallChatLinks: Codable, Equatable {
             .sorted { ($0.element.startedAt, $0.offset) < ($1.element.startedAt, $1.offset) }
             .map(\.element)
         if links.count > Self.maximumLinks { links.removeFirst(links.count - Self.maximumLinks) }
-        return links.map(\.callID) != before
+        return links != before
+    }
+
+    /// Profile names match without case or padding, as `profilesMatch` reads them.
+    private static func sameProfile(_ a: String, _ b: String) -> Bool {
+        a.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == b.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     /// The ids of the chats on `profile` with a call kept with them or
@@ -1231,10 +1266,15 @@ struct VoiceCallChatLinks: Codable, Equatable {
     /// time the loaded rows reach while older pages are still unread: a
     /// chat's card for a call before it waits for its page, its link kept.
     /// A call's own transcript keeps its way back whatever is loaded.
+    /// `chatProfile` is the bot whose Bot Chat the history is: its calls
+    /// are its cards whichever profile they were made from.
     func merge(into history: [ChatMessage], chatIDs: Set<String>, openIDs: Set<String>, profile: String,
-               loadedAfter lowerBound: Date? = nil) -> [ChatMessage] {
+               chatProfile: String? = nil, loadedAfter lowerBound: Date? = nil) -> [ChatMessage] {
         var merged = history
         let profileLinks = links.filter { $0.profile == profile }
+        let chatLinks = chatProfile.map { bot in
+            links.filter { link in link.chatProfile.map { Self.sameProfile($0, bot) } ?? false }
+        } ?? profileLinks
         // The open session is a call's own transcript (a resumed call has a
         // link per resume): it only leads back to its chat. Its ids can
         // carry the chat's, so no chat card is placed in it, this call's or
@@ -1253,7 +1293,7 @@ struct VoiceCallChatLinks: Codable, Equatable {
                 return true
             }
         let markers = owned.isEmpty
-            ? profileLinks.filter { $0.belongs(toChat: chatIDs) }.map { ($0, $0.marker) }
+            ? chatLinks.filter { $0.belongs(toChat: chatIDs) }.map { ($0, $0.marker) }
             : owned.map { ($0, $0.originMarker) }
         let markerIDs = Set(markers.map { $0.1.id })
         merged.removeAll { markerIDs.contains($0.id) }

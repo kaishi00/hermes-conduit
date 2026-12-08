@@ -4078,6 +4078,11 @@ final class AppState: ObservableObject {
     /// The chat the recorded call is attached to, linked to its row once saved.
     var voiceCallAttachment: VoiceCallAttachment?
     lazy var voiceCallChatLinks = VoiceCallChatLinks.load(from: defaults)
+    /// Each compressed chat's ids, by any one of them, as the host last
+    /// named them: a call is linked to its chat's newest id, and the open
+    /// chat may be held by an earlier one (issue 4015). Read again with the
+    /// voice tags, so not kept across launches.
+    var voiceChatChains: [String: Set<String>] = [:]
     lazy var voiceSessionAliases = VoiceSessionAliases.load(from: defaults)
     var voiceCallCheckpointTask: Task<Void, Never>?
     var voiceCallTranscriptSubscription: AnyCancellable?
