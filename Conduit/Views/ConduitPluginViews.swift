@@ -712,7 +712,17 @@ struct NotifierPluginUpdateStatusView: View {
                 symbol: "checkmark.circle.fill",
                 tint: .green
             )
-        case .needsDashboardRestart(let detail):
+        case .needsDashboardRestart(let detail, false):
+            // A host that restarted nothing (a plugin host, Hermes Desktop): both still run the
+            // old plugin, and its own words say what to restart (notifier issue 1397).
+            let onHost = AppLocalization.string("The new plugin is on the host. Hermes needs a restart to use it.")
+            return Row(
+                title: AppLocalization.string("Restart Hermes", table: .notifications),
+                detail: detail.map { onHost + " " + $0 } ?? onHost,
+                symbol: "clock.badge.exclamationmark",
+                tint: .orange
+            )
+        case .needsDashboardRestart(let detail, true):
             // A host's refusal (Desktop, a plugin host) comes right after the gateway restart, so
             // "Restarting the gateway…" just showed: say that half is done and the dashboard is
             // what's left (notifier issue 774). Without one, say only what's left.
