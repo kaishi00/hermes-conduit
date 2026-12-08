@@ -3492,6 +3492,27 @@ final class OfflineChatCacheTests: XCTestCase {
         ), "Another dashboard's")
     }
 
+    /// A draft moved to the bot's key by Back is still the Bot Chat's when it
+    /// is opened again from the workspace it came from (the review of #4147).
+    func testABotChatsDraftFollowsItBackToItsOriginalWorkspace() throws {
+        let (appState, dashboard) = makeAppStateAfterABotChatTrip(bot: "nova", sessionID: "bot-chat")
+        func key(_ profile: String, _ id: String) -> ComposerDraftKey {
+            ComposerDraftKey(dashboard: dashboard, profile: profile, sessionID: id)
+        }
+        // The workspace is the one the Bot Chat was opened from.
+        appState.activeProfile = "default"
+        XCTAssertEqual(appState.composerDraftKeyOnScreen, key("default", "bot-chat"))
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(key("default", "bot-chat"), key("nova", "bot-chat")))
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(key("nova", "bot-chat"), key("default", "bot-chat")))
+        // Still no other chat's, nor another bot's workspace.
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("default", "ordinary"), key("nova", "ordinary")))
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("default", "workstream"), key("nova", "bot-chat")))
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("scout", "bot-chat"), key("nova", "bot-chat")))
+        // Another chat on screen: the pair is no longer the open Bot Chat's.
+        appState.activeSessionId = "other-chat"
+        XCTAssertFalse(appState.composerDraftKeysAreSameChat(key("default", "bot-chat"), key("nova", "bot-chat")))
+    }
+
     /// Two bots whose Bot Chats share a session id keep their own drafts:
     /// neither bot's key matches the other's, whichever is on screen.
     func testTwoBotsSharingASessionIDNeverExchangeDrafts() throws {
