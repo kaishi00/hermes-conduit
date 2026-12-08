@@ -37,6 +37,7 @@ jobs:
           sparse-checkout: |
             website/docs/developer-guide/gateway-command-parity.md
             hermes_cli/commands.py
+            tui_gateway/command_discovery.py
           sparse-checkout-cone-mode: false
 
       - name: Compare
