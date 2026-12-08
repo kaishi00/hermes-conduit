@@ -332,6 +332,17 @@ extension AppState {
         return true
     }
 
+    /// An unpin Hermes answered as a gone chat (404/410): the chat's pin and
+    /// ledger key go as a delete's would, but no ledger key is left to hold
+    /// the cached row's old flag off, so the mark keeps it from putting the
+    /// pin back before a listing decides the id (issue 4161).
+    @discardableResult
+    func dropGoneChatUnpin(pinID: String, profile: String, generation: UInt64) -> Bool {
+        guard dropGoneChatPin(pinID: pinID, profile: profile, generation: generation) else { return false }
+        sessionPinSync.noteGoneUnpin(pinID: pinID, profile: profile)
+        return true
+    }
+
     /// A chat deleted here: nothing is left for the phone-only mark or the
     /// write ledger's key to protect, and a session id the host reuses
     /// starts trusted (issue 4133). `host` is the deleting bridge's, for a
@@ -373,7 +384,7 @@ extension AppState {
                 // The chat is gone from the host; its pin and ledger key go
                 // with it, as a refused upload's do (issue 4133).
                 guard self.sessionPinSync.host == bridge.baseURL else { return }
-                self.dropGoneChatPin(pinID: pinID, profile: profile, generation: generation)
+                self.dropGoneChatUnpin(pinID: pinID, profile: profile, generation: generation)
             } catch let error where SessionMutationIdentity.isRefusal(error) {
                 sessionCatalogLog.notice("Pin clear kept on phone: \(LogRedaction.describing(error), privacy: .public)")
                 guard self.sessionPinSync.host == bridge.baseURL else { return }

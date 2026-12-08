@@ -92,6 +92,13 @@ struct SessionPinSync: Equatable {
     /// relaunch, when the in-memory writes below are gone (persisted,
     /// issue 4110).
     private(set) var writeLedger: Set<String>
+    /// "host\u{1F}profile\u{1F}pin id" for chats this phone unpinned and
+    /// Hermes answered as gone (404/410). Their ledger key is pruned so a
+    /// reused id starts trusted, but the cached row may still carry the old
+    /// `pinned` flag; it can't put the unpin back until a listing supplies
+    /// the id's current flag (issue 4161). Not persisted: a relaunch starts
+    /// from listings, and the gone chat's answer is over.
+    private(set) var goneUnpins: Set<String> = []
     private var writeGeneration: UInt64 = 0
     /// "profile\u{1F}pin id" → the latest write's generation this host
     /// session. Outlives the pending entry, so a refusal that arrives after
@@ -132,6 +139,7 @@ struct SessionPinSync: Equatable {
         pendingWrites = [:]
         latestWrite = [:]
         uploaded = [:]
+        goneUnpins = []
     }
 
     /// Whether a pin change for `profile` should be written to the host.
@@ -156,7 +164,8 @@ struct SessionPinSync: Equatable {
         guard let host,
               supportsPins(profile: profile, host: host),
               session.isPinned != nil,
-              !isPhoneOnly(pinID: pinID, profile: profile) else { return false }
+              !isPhoneOnly(pinID: pinID, profile: profile),
+              !goneUnpins.contains(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)) else { return false }
         return !writeLedger.contains(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID))
     }
 
@@ -172,6 +181,17 @@ struct SessionPinSync: Equatable {
         return true
     }
 
+    /// An unpin Hermes answered as a gone chat: no ledger key or pending
+    /// write is left to hold the cached row's old flag off, so the mark
+    /// keeps it from repainting the unpin until a listing decides the id
+    /// (issue 4161). Returns false when there is no host to name. The mark
+    /// is this host session's, like the writes.
+    @discardableResult
+    mutating func noteGoneUnpin(pinID: String, profile: String) -> Bool {
+        guard let host else { return false }
+        return goneUnpins.insert(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)).inserted
+    }
+
     /// A deliberate re-pin asks Hermes again, and a deleted chat needs no
     /// mark, so its mark goes. Returns whether it was phone-only.
     @discardableResult
@@ -183,7 +203,8 @@ struct SessionPinSync: Equatable {
     /// Forgets that this phone wrote this chat's pin, as when Hermes says the
     /// chat is gone or the person deletes it (issue 4133). Any in-flight
     /// write for it is retired too, so a late refusal can't put the pin and
-    /// its phone-only mark back. `host` is the deleting dashboard's, for a
+    /// its phone-only mark back, and a gone unpin's mark goes with it.
+    /// `host` is the deleting dashboard's, for a
     /// launch whose first listing hasn't set `sessionPinSync.host` yet. A
     /// session id the host reuses then starts trusted again; the ledger
     /// entry would otherwise be dead weight nobody can ever confirm.
@@ -196,6 +217,7 @@ struct SessionPinSync: Equatable {
             pendingWrites[writeKey] = nil
             latestWrite[writeKey] = nil
         }
+        goneUnpins.remove(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID))
         return writeLedger.remove(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)) != nil
     }
 
@@ -223,6 +245,13 @@ struct SessionPinSync: Equatable {
         let reported = listed.filter { $0.isPinned != nil }
         guard let host, !reported.isEmpty else { return Reconciliation(pins: pins, uploads: []) }
         supportedProfiles.insert(profile)
+        // A listing that carries an id's flag is the current word on it; a
+        // gone unpin no longer needs its cached row held off (issue 4161).
+        for session in reported {
+            for id in Self.pinIDs(for: session) {
+                goneUnpins.remove(Self.hostProfilePinKey(host: host, profile: profile, pinID: id))
+            }
+        }
         let wasAdopted = adopted.contains(Self.key(host, profile))
         let sent = uploaded[profile] ?? []
 
@@ -327,6 +356,10 @@ struct SessionPinSync: Equatable {
         let profilePrefix = Self.key(profile, "")
         pendingWrites = pendingWrites.filter { !$0.key.hasPrefix(profilePrefix) }
         latestWrite = latestWrite.filter { !$0.key.hasPrefix(profilePrefix) }
+        goneUnpins = goneUnpins.filter { entry in
+            let parts = entry.split(separator: "\u{1F}", omittingEmptySubsequences: false)
+            return parts.count < 2 || parts[1] != profile
+        }
     }
 
     /// Forgets which hosts own pins, as when the phone's pins are cleared.
@@ -341,5 +374,6 @@ struct SessionPinSync: Equatable {
         pendingWrites = [:]
         latestWrite = [:]
         uploaded = [:]
+        goneUnpins = []
     }
 }

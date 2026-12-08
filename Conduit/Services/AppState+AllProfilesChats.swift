@@ -330,6 +330,11 @@ extension AppState {
             dropDeletedChatStar(session, profile: profile, in: dashboardID)
             // A call in it (a Bot Chat call's, say) goes on in a new chat (issue 1797).
             noteCallChatDeleted(callChatIDs, dashboardID: dashboardID)
+            // Its write-ledger key goes with the chat under this chat's
+            // profile, even when the screen moved to another dashboard while
+            // the delete was in flight (issue 4160). A key left behind would
+            // make a reused session id briefly untrusted.
+            forgetDeletedChatPin(session, profile: profile, host: owner.bridge.baseURL)
             guard ownsDashboardRuntime(owner) else { return false }
             sessionYoloStore.clearOverride(for: profile, sessionIDs: Array(idsKeptOnlyForTheDeletedChat(stateSessionIDs, profile: profile)))
             revokeDeletedConversationIdentity(sessionIDs: stateSessionIDs, profile: profile)
@@ -338,9 +343,6 @@ extension AppState {
             // screen's (issue 3147).
             if actingOnRuntimeOnScreen {
                 setLocalPin(session, pinned: false, profile: profile)
-                // Its write-ledger key goes with the chat, under this chat's
-                // profile (issue 4133).
-                forgetDeletedChatPin(session, profile: profile, host: owner.bridge.baseURL)
                 // dropDeletedChatStar above cleared it when the delete knew
                 // its dashboard; this covers one with no dashboard id (a
                 // registry without one), and is a no-op otherwise.
@@ -357,6 +359,11 @@ extension AppState {
             dropDeletedChatStar(session, profile: profile, in: dashboardID)
             // And a call in it goes on in a new chat, as above (issue 1797).
             noteCallChatDeleted(callChatIDs, dashboardID: dashboardID)
+            // The delete landed on the host even though this bridge belongs
+            // to a dashboard the screen left; its ledger key goes too (issue
+            // 4160). The screen-local pin, star and read state stay as they
+            // were: they belong to whatever the screen shows now.
+            forgetDeletedChatPin(session, profile: profile, host: owner.bridge.baseURL)
             return false
         } catch {
             guard ownsDashboardRuntime(owner) else { return false }
