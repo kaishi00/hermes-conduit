@@ -42,13 +42,18 @@ extension AppState {
         shownRuntime.hermesInbox.resetForSignOut()
     }
 
+    /// False when an automatic `inbox.list` would only be refused: not
+    /// connected, or this scope's server answered `-32601`. Every queued
+    /// automatic refresh (the coalesced `sessions.changed` task and its rerun
+    /// loop) consults this, so the answer can land while one waits.
+    var hermesInboxAutoRefreshAllowed: Bool {
+        isConnected && !shownRuntime.hermesInbox.unsupported
+    }
+
     /// Coalesces rapid `sessions.changed` notifications (a finishing cron run moves
     /// `state.db` several times in a row) into a single `inbox.list` read after 1.5 s.
     func scheduleHermesInboxRefresh() {
-        guard isSceneActive, isConnected else { return }
-        // An older gateway answered `-32601`: no amount of asking will grow
-        // the RPC, so don't send a doomed list on every catalog change.
-        guard !shownRuntime.hermesInbox.unsupported else { return }
+        guard isSceneActive, hermesInboxAutoRefreshAllowed else { return }
         guard shownRuntime.hermesInboxCoalesceTask == nil else { return }
         let runtime = shownRuntime
         runtime.hermesInboxCoalesceTask = Task { @MainActor [weak self] in
@@ -56,7 +61,7 @@ extension AppState {
             guard !Task.isCancelled, let self, self.shownRuntime === runtime else { return }
             runtime.hermesInboxCoalesceTask = nil
             // The answer can land while this waits: no doomed list after it.
-            guard !runtime.hermesInbox.unsupported else { return }
+            guard self.hermesInboxAutoRefreshAllowed else { return }
             await self.refreshHermesInbox()
         }
     }
@@ -95,7 +100,7 @@ extension AppState {
                 runtime.hermesInboxRerunRequested = false
                 await self.fetchHermesInboxOnce(runtime: runtime)
             } while runtime.hermesInboxRerunRequested
-                && !runtime.hermesInbox.unsupported
+                && self.hermesInboxAutoRefreshAllowed
                 && !Task.isCancelled
                 && self.shownRuntime === runtime
         }
