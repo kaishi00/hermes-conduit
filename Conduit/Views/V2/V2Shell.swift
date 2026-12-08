@@ -911,7 +911,7 @@ struct V2Shell: View {
     /// the tab is still as the launch left it (no tap took the reader
     /// elsewhere meanwhile).
     @MainActor private func reopenRoomIfWaiting() async {
-        guard let launch = roomToReopen, launch.roomID != nil, appState.isConnected else { return }
+        guard appState.isConnected, roomToReopen?.roomID != nil else { return }
         // A notification, widget or Shortcut at launch pushes its own chat:
         // opening the room would cancel it, so the room gives way.
         if appState.hasPendingExplicitNavigation {
@@ -920,7 +920,11 @@ struct V2Shell: View {
             return
         }
         func step() -> V2ReopenedConversation.RoomStep {
-            launch.roomStep(
+            // Read the launch again each time: a capability answer can move
+            // it to another tab while a list read is out, and the moved
+            // launch must not be judged by the tab it left.
+            guard let launch = roomToReopen else { return .giveUp }
+            return launch.roomStep(
                 in: appState.shownGroupRooms,
                 // Only Hermes' whole list proves a room is gone; a partial
                 // page leaves it waiting.

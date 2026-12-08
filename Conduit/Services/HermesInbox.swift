@@ -126,8 +126,14 @@ struct HermesInboxState: Equatable {
     private(set) var loaded: Bool = false
     /// Non-nil when the current scope's first list failed (nothing to show yet).
     private(set) var loadError: String? = nil
+    /// Non-nil when a later list read failed while showing cached rows; the
+    /// rows stay and the page says the refresh failed until one succeeds.
+    private(set) var refreshError: String? = nil
     private(set) var items: [HermesInboxItem] = []
     private(set) var unreadCount: Int = 0
+    /// Bumped by every settled read-state write, so a list started before a
+    /// write can't repaint the read state it already replaced.
+    private(set) var readStateEpoch: Int = 0
     /// `sessionID -> desired unread` for in-flight `inbox.read` writes.
     private(set) var pendingWrites: [String: Bool] = [:]
     /// `sessionID -> unread` as the server last had it before the in-flight
@@ -158,6 +164,7 @@ struct HermesInboxState: Equatable {
         unreadCount = 0
         loaded = false
         loadError = nil
+        refreshError = nil
         pendingWrites = [:]
         pendingBaselines = [:]
         pendingWriteTokens = [:]
@@ -172,6 +179,7 @@ struct HermesInboxState: Equatable {
         unreadCount = 0
         loaded = false
         loadError = nil
+        refreshError = nil
         pendingWrites = [:]
         pendingBaselines = [:]
         pendingWriteTokens = [:]
@@ -189,9 +197,13 @@ struct HermesInboxState: Equatable {
         return copy
     }
 
-    /// Applies an `inbox.list` response if it belongs to the live scope.
-    mutating func applyList(_ response: HermesInboxListResponse, inScope targetScope: String) {
-        guard scope == targetScope else { return }
+    /// Applies an `inbox.list` response if it belongs to the live scope and no
+    /// read-state write settled while it was in flight (`fetchedAtEpoch`).
+    /// Returns false when the response must be dropped and read again.
+    @discardableResult
+    mutating func applyList(_ response: HermesInboxListResponse, inScope targetScope: String, fetchedAtEpoch: Int? = nil) -> Bool {
+        guard scope == targetScope else { return false }
+        if let fetchedAtEpoch, fetchedAtEpoch != readStateEpoch { return false }
         var adjustedUnread = response.unreadCount
         var merged: [HermesInboxItem] = []
         merged.reserveCapacity(response.items.count)
@@ -218,6 +230,8 @@ struct HermesInboxState: Equatable {
         availability = .available
         loaded = true
         loadError = nil
+        refreshError = nil
+        return true
     }
 
     /// Records that the server does not implement `inbox.list` (`-32601`).
@@ -228,17 +242,21 @@ struct HermesInboxState: Equatable {
         unreadCount = 0
         loaded = false
         loadError = nil
+        refreshError = nil
         pendingWrites = [:]
         pendingBaselines = [:]
         pendingWriteTokens = [:]
     }
 
     /// Records a list load failure. After a landed list, transient failures
-    /// keep the currently displayed items so the page doesn't blank out.
+    /// keep the currently displayed items so the page doesn't blank out, and
+    /// say the refresh failed until one succeeds.
     mutating func applyError(_ message: String, inScope targetScope: String) {
         guard scope == targetScope else { return }
         if !loaded {
             loadError = message
+        } else {
+            refreshError = message
         }
     }
 
@@ -279,6 +297,7 @@ struct HermesInboxState: Equatable {
                 // No write is pending: a newer toggle's rollback already
                 // settled, and this answer is Hermes' state for the item.
                 applyServerUnread(unread, sessionID: sessionID)
+                readStateEpoch &+= 1
             }
             return
         }
@@ -286,6 +305,7 @@ struct HermesInboxState: Equatable {
         pendingBaselines.removeValue(forKey: sessionID)
         pendingWriteTokens.removeValue(forKey: sessionID)
         applyServerUnread(unread, sessionID: sessionID)
+        readStateEpoch &+= 1
     }
 
     /// Rolls back a failed optimistic write if the scope is still live and no
@@ -296,6 +316,7 @@ struct HermesInboxState: Equatable {
         pendingWrites.removeValue(forKey: sessionID)
         pendingWriteTokens.removeValue(forKey: sessionID)
         let baseline = pendingBaselines.removeValue(forKey: sessionID) ?? read
+        readStateEpoch &+= 1
         guard let index = items.firstIndex(where: { $0.sessionID == sessionID }),
               items[index].unread == !read else { return }
         // Count only the change the row actually shows: the chain may have

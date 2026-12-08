@@ -1988,6 +1988,8 @@ final class AppState: ObservableObject {
     var inboxUnreadCount: Int { shownRuntime.hermesInbox.unreadCount }
     var inboxLoaded: Bool { shownRuntime.hermesInbox.loaded }
     var inboxLoadError: String? { shownRuntime.hermesInbox.loadError }
+    /// Why the last refresh failed while cached rows still show.
+    var inboxRefreshError: String? { shownRuntime.hermesInbox.refreshError }
     var isActiveSessionRunningInboxRun: Bool {
         shownRuntime.hermesInbox.isRunningSession(activeSessionId)
     }

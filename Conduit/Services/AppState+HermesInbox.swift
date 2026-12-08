@@ -106,9 +106,16 @@ extension AppState {
         guard isConnected, let client else { return }
 
         do {
+            // A write that settles while this list is out makes the snapshot
+            // older than the read state it would repaint: drop it and read
+            // again (the refresh loop coalesces one follow-up).
+            let fetchedAtEpoch = runtime.hermesInbox.readStateEpoch
             let response = try await client.inboxList(limit: HermesInboxListResponse.defaultLimit)
             guard !Task.isCancelled, shownRuntime === runtime, hermesInboxScopeKey == scope else { return }
-            runtime.hermesInbox.applyList(response, inScope: scope)
+            if !runtime.hermesInbox.applyList(response, inScope: scope, fetchedAtEpoch: fetchedAtEpoch),
+               runtime.hermesInbox.scope == scope {
+                runtime.hermesInboxRerunRequested = true
+            }
         } catch {
             guard !Task.isCancelled, shownRuntime === runtime, hermesInboxScopeKey == scope else { return }
             if HermesClient.isMissingRPCMethod(error) {

@@ -232,6 +232,54 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(state.unreadCount, 0)
     }
 
+    func testAListReadStartedBeforeASettledWriteIsDropped() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+        let fetchedAtEpoch = state.readStateEpoch
+
+        // The user marks it read and Hermes confirms before the list returns.
+        let token = try XCTUnwrap(
+            state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope)
+        )
+        state.confirmOptimisticRead(sessionID: "s1", unread: false, token: token, inScope: scope)
+
+        // The snapshot still says unread: it predates the write, so it's
+        // dropped and read again rather than repainting the old flag.
+        let stale = HermesInboxListResponse(items: [item], unreadCount: 1)
+        XCTAssertFalse(state.applyList(stale, inScope: scope, fetchedAtEpoch: fetchedAtEpoch))
+        XCTAssertFalse(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
+
+        // A snapshot with nothing settled after it is accepted.
+        XCTAssertTrue(state.applyList(stale, inScope: scope, fetchedAtEpoch: state.readStateEpoch))
+    }
+
+    func testAFailedRefreshKeepsRowsAndSaysSoUntilOneSucceeds() {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+
+        state.applyError("Network error", inScope: scope)
+        XCTAssertEqual(state.refreshError, "Network error")
+        XCTAssertNil(state.loadError)
+        XCTAssertEqual(state.items.count, 1)
+
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+        XCTAssertNil(state.refreshError)
+    }
+
     func testInboxTabAndReopenedConversationFollowAvailability() {
         XCTAssertTrue(V2Tab.inbox.isPage)
         XCTAssertTrue(V2Tab.chatTabs.contains(.inbox))

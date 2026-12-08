@@ -74,7 +74,11 @@ struct HermesInboxReader: View {
                 active: scenePhase == .active
             )) {
                 guard scenePhase == .active, appState.isConnected else { return }
-                await appState.refreshHermesInbox()
+                // An older gateway answered `-32601`: foregrounding is not a
+                // reason to ask again.
+                if !appState.isHermesInboxUnsupported {
+                    await appState.refreshHermesInbox()
+                }
                 while !Task.isCancelled {
                     // Older gateways without `change_events` poll every 60 s;
                     // gateways pushing `sessions.changed` refresh on demand.
@@ -197,54 +201,84 @@ struct V2InboxPage: View {
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List {
-                ForEach(items) { item in
-                    V2InboxRow(item: item) {
-                        Haptics.selection()
-                        appState.openHermesInboxItem(item)
+            VStack(spacing: 0) {
+                if let refreshError = appState.inboxRefreshError {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text(refreshError)
+                            .scaledFont(.footnote)
+                        Spacer(minLength: 0)
                     }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparatorTint(.primary.opacity(0.08))
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                        Button {
-                            Haptics.selection()
-                            Task { await appState.markHermesInboxItemRead(item.sessionID, read: item.unread) }
-                        } label: {
-                            Label(
-                                item.unread
-                                    ? AppLocalization.string("Mark as Read")
-                                    : AppLocalization.string("Mark as Unread"),
-                                systemImage: item.unread ? "envelope.open" : "envelope.badge"
-                            )
-                        }
-                        .tint(.conduitAccent)
-                    }
-                    .contextMenu {
-                        Button {
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                List {
+                    ForEach(items) { item in
+                        V2InboxRow(item: item) {
                             Haptics.selection()
                             appState.openHermesInboxItem(item)
-                        } label: {
-                            Label(AppLocalization.string("Open"), systemImage: "bubble.left")
                         }
-                        Button {
-                            Haptics.selection()
-                            Task { await appState.markHermesInboxItemRead(item.sessionID, read: item.unread) }
-                        } label: {
-                            Label(
-                                item.unread
-                                    ? AppLocalization.string("Mark as Read")
-                                    : AppLocalization.string("Mark as Unread"),
-                                systemImage: item.unread ? "envelope.open" : "envelope.badge"
-                            )
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(.primary.opacity(0.08))
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button {
+                                toggleRead(item)
+                            } label: {
+                                Label(
+                                    item.unread
+                                        ? AppLocalization.string("Mark as Read")
+                                        : AppLocalization.string("Mark as Unread"),
+                                    systemImage: item.unread ? "envelope.open" : "envelope.badge"
+                                )
+                            }
+                            .tint(.conduitAccent)
+                        }
+                        .contextMenu {
+                            Button {
+                                Haptics.selection()
+                                appState.openHermesInboxItem(item)
+                            } label: {
+                                Label(AppLocalization.string("Open"), systemImage: "bubble.left")
+                            }
+                            Button {
+                                toggleRead(item)
+                            } label: {
+                                Label(
+                                    item.unread
+                                        ? AppLocalization.string("Mark as Read")
+                                        : AppLocalization.string("Mark as Unread"),
+                                    systemImage: item.unread ? "envelope.open" : "envelope.badge"
+                                )
+                            }
                         }
                     }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .refreshable {
+                    await refresh()
+                }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .refreshable {
-                await refresh()
+        }
+    }
+
+    /// Marks the row read or unread. A rollback (the RPC failed, or the
+    /// connection went) says why over the list; a scope change finds the
+    /// page gone and says nothing.
+    private func toggleRead(_ item: HermesInboxItem) {
+        Haptics.selection()
+        let scope = appState.hermesInboxScopeKey
+        Task {
+            let changed = await appState.markHermesInboxItemRead(item.sessionID, read: item.unread)
+            guard scope == appState.hermesInboxScopeKey else { return }
+            if !changed {
+                appState.showNotice(
+                    AppLocalization.string("Couldn't update the read state."),
+                    systemImage: "exclamationmark.triangle.fill"
+                )
             }
         }
     }
