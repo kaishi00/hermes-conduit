@@ -410,8 +410,16 @@ final class HermesSpeechStream: VoiceSpeechStream {
                     if self.receivedPCM { self.complete(.failure(error)) }
                     else {
                         self.fallbackMode = true
+                        // A fallback that already ran (its clip stopped while
+                        // it was being remuxed) won't run again, and the idle
+                        // timer skips while one is attempted, so finish()
+                        // must end here rather than wait for the user.
+                        let fallbackAlreadyRan = self.fallbackAttempted
                         do { _ = try await self.playFallback() }
                         catch { self.complete(.failure(error)) }
+                        if fallbackAlreadyRan, !self.terminal {
+                            self.complete(.failure(error))
+                        }
                     }
                 }
             }
