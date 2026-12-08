@@ -772,9 +772,9 @@ extension SidebarLayoutTests {
         appState.act(onRuntime: lists) { appState.markSessionUnread(chat) }
         XCTAssertTrue(appState.act(onRuntime: lists) { appState.isSessionUnread(chat) })
         XCTAssertEqual(appState.storedChatReadLedger(dashboardID: far).markedUnread["default"], ["chat-1"])
-        try await farHeld.waitForRequests(1)
-        XCTAssertEqual(farHeld.sent.last?.method, "PATCH")
-        try await farHeld.answer()
+        try await farHeld.waitForRequests(1, method: "PATCH")
+        XCTAssertEqual(farHeld.requests(method: "PATCH").count, 1)
+        try await farHeld.answer(toMethod: "PATCH")
         // Its list read the flag since: the stale unread the far write's
         // pending value has to outrank on the switch back.
         chat.isUnread = true
@@ -789,9 +789,9 @@ extension SidebarLayoutTests {
         XCTAssertTrue(appState.isSessionUnread(farRow))
         appState.markSessionRead(farRow)
         XCTAssertFalse(appState.isSessionUnread(farRow))
-        try await farHeld.waitForRequests(2)
-        XCTAssertEqual(farHeld.sent.last?.method, "PATCH")
-        try await farHeld.answer()
+        try await farHeld.waitForRequests(2, method: "PATCH")
+        XCTAssertEqual(farHeld.requests(method: "PATCH").count, 2)
+        try await farHeld.answer(toMethod: "PATCH")
 
         // Its own dashboard's ledger is read now, saved under its own key:
         // the mark gone and what it listed seen. The screen's is untouched.
@@ -812,8 +812,8 @@ extension SidebarLayoutTests {
         XCTAssertFalse(appState.isSessionUnread(other))
         appState.markSessionUnread(other)
         XCTAssertTrue(appState.isSessionUnread(other))
-        try await farHeld.waitForRequests(3)
-        try await farHeld.answer()
+        try await farHeld.waitForRequests(3, method: "PATCH")
+        try await farHeld.answer(toMethod: "PATCH")
         XCTAssertTrue(appState.storedChatReadLedger(dashboardID: far).markedUnread["default"]?.contains("chat-2") ?? false,
                       "its own dashboard's ledger keeps the mark")
         XCTAssertEqual(appState.chatReadState.ledger, screenLedger, "the screen's own ledger keeps no mark of it")
@@ -828,8 +828,8 @@ extension SidebarLayoutTests {
         var thirdRow = third
         thirdRow.combinedDashboardID = far
         appState.markSessionRead(thirdRow)
-        try await farHeld.waitForRequests(4)
-        try await farHeld.answer()
+        try await farHeld.waitForRequests(4, method: "PATCH")
+        try await farHeld.answer(toMethod: "PATCH")
         let farLedgerAfter = appState.storedChatReadLedger(dashboardID: far)
         XCTAssertNil(farLedgerAfter.markedUnread["Default"], "the mark under its other spelling goes")
         XCTAssertEqual(farLedgerAfter.seenCounts["Default"]?["chat-3"], 2)
@@ -847,8 +847,8 @@ extension SidebarLayoutTests {
         XCTAssertTrue(appState.isSessionUnread(fourthRow))
         appState.markSessionRead(fourthRow)
         XCTAssertFalse(appState.isSessionUnread(fourthRow))
-        try await farHeld.waitForRequests(5)
-        try await farHeld.answer(["detail": "no"], status: 500)
+        try await farHeld.waitForRequests(5, method: "PATCH")
+        try await farHeld.answer(["detail": "no"], status: 500, toMethod: "PATCH")
         try await untilChatDone({ appState.farReadFlagWriteTail[far] == nil }, "the refused write ends")
         XCTAssertTrue(appState.act(onRuntime: lists) { appState.isSessionUnread(fourth) },
                       "the refused value no longer speaks for it")

@@ -24,7 +24,7 @@ final class HeldDashboardRequests {
     let bridge: DashboardTicketBridge
     /// Every request sent, oldest first, answered or not.
     private(set) var sent: [Sent] = []
-    private var waiting: [(url: URL, continuation: CheckedContinuation<(Data, URLResponse), Error>)] = []
+    private var waiting: [(url: URL, method: String, continuation: CheckedContinuation<(Data, URLResponse), Error>)] = []
     /// Set by `shutdown()`: later requests fail at once rather than wait.
     private var isShutDown = false
 
@@ -39,14 +39,15 @@ final class HeldDashboardRequests {
         // take, still in its cookie lookup) can reach here after the test.
         bridge.loadWithoutPageForTesting = { [weak self] request in
             guard let self, !self.isShutDown else { throw URLError(.cancelled) }
+            let method = request.httpMethod ?? "GET"
             self.sent.append(Sent(
-                method: request.httpMethod ?? "GET",
+                method: method,
                 path: request.url?.path ?? "",
                 query: request.url?.query,
                 body: request.httpBody
             ))
             return try await withCheckedThrowingContinuation { continuation in
-                self.waiting.append((request.url ?? URL(fileURLWithPath: "/"), continuation))
+                self.waiting.append((request.url ?? URL(fileURLWithPath: "/"), method, continuation))
             }
         }
     }
@@ -64,6 +65,24 @@ final class HeldDashboardRequests {
         XCTAssertGreaterThanOrEqual(sent.count, count, "requests sent", file: file, line: line)
     }
 
+    /// Waits until `count` requests with `method` have been sent in all.
+    /// Another read may go through the same bridge meanwhile (a list read
+    /// the app starts, a cold page's own GET), so a test about one kind of
+    /// request counts that kind rather than every request.
+    func waitForRequests(_ count: Int, method: String,
+                         file: StaticString = #filePath, line: UInt = #line) async throws {
+        for _ in 0..<1_000 where matching(method).count < count {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertGreaterThanOrEqual(matching(method).count, count, "\(method) requests sent",
+                                    file: file, line: line)
+    }
+
+    /// The requests sent with `method`, oldest first.
+    func requests(method: String) -> [Sent] { matching(method) }
+
+    private func matching(_ method: String) -> [Sent] { sent.filter { $0.method == method } }
+
     /// Answers the oldest request still waiting, once one is, or the one
     /// `at` that place among those waiting, oldest first.
     func answer(
@@ -80,10 +99,29 @@ final class HeldDashboardRequests {
             XCTFail("no request is waiting for an answer there", file: file, line: line)
             return
         }
-        let (url, continuation) = waiting.remove(at: place)
+        let (url, _, continuation) = waiting.remove(at: place)
         let data = try JSONSerialization.data(withJSONObject: json, options: [.fragmentsAllowed])
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         continuation.resume(returning: (data, response))
+    }
+
+    /// Answers the oldest request still waiting with `method`, once one is,
+    /// leaving any other request waiting.
+    func answer(
+        _ json: Any = [String: Any](),
+        status: Int = 200,
+        toMethod method: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        for _ in 0..<1_000 where !waiting.contains(where: { $0.method == method }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard let place = waiting.firstIndex(where: { $0.method == method }) else {
+            XCTFail("no \(method) request is waiting for an answer", file: file, line: line)
+            return
+        }
+        try await answer(json, status: status, at: place, file: file, line: line)
     }
 
     /// Answers the oldest request still waiting whose path ends in
@@ -137,7 +175,7 @@ final class HeldDashboardRequests {
     func releaseAll() {
         let held = waiting
         waiting.removeAll()
-        for (_, continuation) in held {
+        for (_, _, continuation) in held {
             continuation.resume(throwing: URLError(.cancelled))
         }
     }
