@@ -224,14 +224,15 @@ extension AppState {
         // A compressed chat is every id it has had: its calls are linked to
         // the newest, and it may be open under an earlier one.
         let chatIDs = ownIDs.reduce(into: ownIDs) { ids, id in ids.formUnion(voiceChatChains[id] ?? []) }
-        // A Bot Chat's calls are its bot's, whichever profile made them.
-        let chatProfile = persistedTailProfile(for: sessionId)
+        // A chat's calls are its own profile's, whichever profile made
+        // them: a Bot Chat's are its bot's, also when the bot is the
+        // workspace and the call was made from another.
         return voiceCallChatLinks.merge(
             into: history,
             chatIDs: chatIDs,
             openIDs: openIDs,
             profile: activeProfile,
-            chatProfile: profilesMatch(chatProfile, activeProfile) ? nil : chatProfile,
+            chatProfile: persistedTailProfile(for: sessionId),
             loadedAfter: lowerBound
         )
     }

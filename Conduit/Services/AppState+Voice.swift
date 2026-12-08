@@ -366,19 +366,25 @@ extension AppState {
         guard !profilesMatch(bot, profile) else { return }
         let key = voiceHistoryKey(profile: bot)
         if !force, let last = voiceTagsFetchedAt[key], Date().timeIntervalSince(last) < Self.voiceTagRefreshInterval { return }
-        voiceTagsFetchedAt[key] = Date()
-        Task { [weak self] in await self?.adoptBotChatCalls(bot: bot, profile: profile) }
+        let stamp = Date()
+        voiceTagsFetchedAt[key] = stamp
+        Task { [weak self] in await self?.adoptBotChatCalls(bot: bot, profile: profile, stamped: (key, stamp)) }
     }
 
     /// Reads `bot`'s kept calls and links them as its Bot Chat's, for the
     /// workspace `profile` that was on screen when the read began.
-    func adoptBotChatCalls(bot: String, profile: String) async {
+    /// `stamped` is the read's own entry in `voiceTagsFetchedAt`.
+    func adoptBotChatCalls(bot: String, profile: String, stamped: (key: String, at: Date)? = nil) async {
         let dashboardID = activeDashboardID
         do {
             let answer = try await voiceHistoryClient.tags(profile: bot)
             guard activeProfile == profile, activeDashboardID == dashboardID else {
-                // Discarded: the next open of the Bot Chat reads again at once.
-                voiceTagsFetchedAt[voiceHistoryKey(profile: bot)] = nil
+                // Discarded: the next open of the Bot Chat reads again at
+                // once (the entry is this read's, under the dashboard it
+                // began on), and a Bot Chat open now, held back while this
+                // read was out, is read.
+                if let stamped, voiceTagsFetchedAt[stamped.key] == stamped.at { voiceTagsFetchedAt[stamped.key] = nil }
+                refreshOpenBotChatCalls()
                 return
             }
             adoptHostChatCalls(answer.chatCalls, chains: answer.chatChains, profile: profile, chatProfile: bot)

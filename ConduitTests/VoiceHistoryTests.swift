@@ -988,6 +988,13 @@ extension HermesVoiceGatewayTimeoutTests {
                        ["voice-call-theirs", "voice-call-mine"], "from another workspace profile too")
         XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "default", chatProfile: "zhongli").map(\.id), [],
                        "another bot's chat has none of them")
+
+        // Linked while the bot was the workspace: no bot of its own is named.
+        links.add(chatLink(call: "inside", row: "", chat: "bot-seg-2", stored: "bot-seg-2", at: start.addingTimeInterval(900), profile: "furina"))
+        XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "default", chatProfile: "furina").map(\.id),
+                       ["voice-call-theirs", "voice-call-mine", "voice-call-inside"])
+        XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "furina", chatProfile: "furina").map(\.id),
+                       ["voice-call-theirs", "voice-call-mine", "voice-call-inside"], "and with the bot as the workspace")
     }
 
     func testAdoptedCallsKeepTheLinkCap() {
