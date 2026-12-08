@@ -13013,7 +13013,7 @@ it with its TUI gateway, and the gateway's own listener (the Webapp, `hermes
 webapp`, port 9120 by default) with its session authority, which takes other
 shapes for the same verbs. Conduit works on either address and sends each
 its own shape. Since Hermes' 2026-12-03 canary a standalone `hermes dashboard`
-with `dashboard.sessions` unset relays its socket to its gateway (a
+with `dashboard.sessions` unset or `gateway` relays its socket to its gateway (a
 sessions-only one it starts), so its chats are that gateway's authority's too.
 
 **Siblings:** every chat surface's send, steer, redirect, interrupt and Queue
