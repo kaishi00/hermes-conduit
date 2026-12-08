@@ -207,9 +207,11 @@ extension AppState {
 
     /// Opens Pulse's own chat, which no list shows (issue 4139): the one of
     /// the dashboard whose Pulse the page showed at the tap (`dashboard`),
-    /// as a chat link opens, so another combined dashboard's opens in place
-    /// while it's kept connected. Nothing for a page that has left that
-    /// Pulse, or a Pulse that hasn't named its chat.
+    /// as a chat link opens. Another combined dashboard's opens by switching
+    /// to it, as a Pulse push's Reply does: the in-place routes leave a
+    /// Pulse chat to its Pulse screen (`openFarNotificationInPlace`), and a
+    /// switch a call would end is refused with its words. Nothing for a
+    /// page that has left that Pulse, or a Pulse that hasn't named its chat.
     func openPulseHomeChat(for dashboard: UUID?) {
         guard let id = dashboard, pulseDashboardID == id else { return }
         let (home, profile) = readingPulseRuntime { (pulseHomeChat, pulseHomeProfile) }

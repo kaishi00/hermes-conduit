@@ -1005,8 +1005,9 @@ struct V2PulsePage: View {
                 .padding(.horizontal, -16)
             if card.isCleared {
                 HStack(spacing: 8) {
-                    Image(systemName: card.isResting ? "clock" : "checkmark.circle")
-                        .foregroundStyle(card.isResting ? Color.secondary : Color.green)
+                    // Put away by Pulse following the calendar (notifier issue 1334): not done, so no check.
+                    Image(systemName: card.isResting ? "clock" : card.isPutAwayByCalendar ? "calendar" : "checkmark.circle")
+                        .foregroundStyle(card.isResting || card.isPutAwayByCalendar ? Color.secondary : Color.green)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(card.formattedNews)
@@ -1014,6 +1015,11 @@ struct V2PulsePage: View {
                             .strikethrough(card.doneAt != nil)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
+                        if card.isPutAwayByCalendar {
+                            Text(verbatim: card.clearedTitle)
+                                .scaledFont(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         // Put off until a time: when it comes back, as a cleared card says it, and
                         // Wrong time's says why. Done meanwhile, it doesn't come back.
                         if card.isResting, let back = card.restUntil {
