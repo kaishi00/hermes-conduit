@@ -991,7 +991,10 @@ extension AppState {
     ) {
         switch handoff {
         case .native(let candidate):
-            let anchor = failedTarget ?? candidate.configuration.serverURL
+            // A dashboard that moved to the tested address (its host
+            // changed scheme, issue 4176) is saved there, with its password.
+            let anchor = failedTarget.flatMap { resolveDashboardID(forURL: $0, registerIfMissing: false) == nil ? nil : $0 }
+                ?? candidate.configuration.serverURL
             let plan = ConnectionSetupApplication.plan(
                 result: candidate.configuration,
                 currentDashboardURL: anchor,

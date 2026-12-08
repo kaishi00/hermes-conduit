@@ -920,6 +920,104 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNotEqual(KeychainHelper.loadCredentials(dashboardID: home.id)?.baseURL, "https://new.example.test")
     }
 
+    // MARK: - A host that changed scheme (issue 4176)
+
+    func testAHostNowOnHTTPSIsTheSameDashboardWithWhatItKept() {
+        var foo = dashboard("Foo", "http://127.0.0.1:9119")
+        foo.combined = true
+        foo.named = true
+        let bar = dashboard("Bar", "https://bar.example.test")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: bar.id, dashboards: [foo, bar]))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: foo.normalizedURL, username: "eric", password: "kept", requiresFaceID: false),
+            dashboardID: foo.id
+        )
+        defer { KeychainHelper.clearCredentials(dashboardID: foo.id) }
+        let draft = ComposerDraftKey(dashboard: foo.id, profile: "default", sessionID: "s1")
+        appState.composerDraftStore.save(ComposerDraft(text: "half a thought", attachments: []), for: draft)
+
+        // Repair, the sign-in screen and Add Dashboard all register the
+        // address they sign in at.
+        let signedIn = appState.resolveDashboardID(forURL: "https://127.0.0.1:9119", registerIfMissing: true)
+
+        XCTAssertEqual(signedIn, foo.id, "The address on https is Foo, not a Foo 2")
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [foo.id, bar.id])
+        let moved = appState.savedDashboardRegistry.dashboard(with: foo.id)
+        XCTAssertEqual(moved?.normalizedURL, "https://127.0.0.1:9119")
+        XCTAssertNil(moved?.pendingURL)
+        XCTAssertEqual(moved?.label, "Foo")
+        XCTAssertEqual(moved?.isCombined, true, "It stays in the combined group")
+        let credentials = KeychainHelper.loadCredentials(dashboardID: foo.id)
+        XCTAssertEqual(credentials?.baseURL, "https://127.0.0.1:9119")
+        XCTAssertEqual(credentials?.password, "kept")
+        XCTAssertEqual(appState.composerDraftStore.draft(for: draft).text, "half a thought", "The same Hermes keeps its drafts")
+        XCTAssertEqual(appState.adoptDashboard(forNormalizedURL: "https://127.0.0.1:9119"), foo.id)
+    }
+
+    func testRemovingTheDuplicateThenSigningInOnHTTPSDoesNotBringItBack() {
+        let foo = dashboard("Foo", "http://127.0.0.1:9119")
+        let bar = dashboard("Bar", "https://bar.example.test")
+        // What a build before the fix left: Foo 2 on https beside Foo.
+        let duplicate = dashboard("Foo 2", "https://127.0.0.1:9119")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: bar.id, dashboards: [foo, bar, duplicate]))
+        // While both are saved, neither is the other's.
+        XCTAssertEqual(appState.resolveDashboardID(forURL: "https://127.0.0.1:9119", registerIfMissing: true), duplicate.id)
+        XCTAssertNil(appState.dashboardChangingScheme(to: "https://127.0.0.1:9119"))
+
+        appState.removeDashboard(duplicate.id)
+        let signedIn = appState.adoptDashboard(forNormalizedURL: "https://127.0.0.1:9119")
+
+        XCTAssertEqual(signedIn, foo.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [foo.id, bar.id])
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "https://127.0.0.1:9119")
+    }
+
+    func testAnotherPortOrTheDashboardInUseIsADashboardOfItsOwn() {
+        let foo = dashboard("Foo", "http://127.0.0.1:9119")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: foo.id, dashboards: [foo]))
+
+        // Another port on the host may be another Hermes.
+        let other = appState.resolveDashboardID(forURL: "https://127.0.0.1:8443", registerIfMissing: true)
+        XCTAssertNotNil(other)
+        XCTAssertNotEqual(other, foo.id)
+
+        // The session in use never moves under itself.
+        appState.isConnected = true
+        let added = appState.resolveDashboardID(forURL: "https://127.0.0.1:9119", registerIfMissing: true)
+        XCTAssertNotNil(added)
+        XCTAssertNotEqual(added, foo.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "http://127.0.0.1:9119")
+    }
+
+    func testADashboardGoingBackToHTTPLeavesItsPasswordBehind() {
+        let foo = dashboard("Foo", "https://127.0.0.1:9119")
+        let appState = makeAppState(registry: SavedDashboardRegistry(dashboards: [foo]))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: foo.normalizedURL, username: "eric", password: "kept", requiresFaceID: false),
+            dashboardID: foo.id
+        )
+        defer { KeychainHelper.clearCredentials(dashboardID: foo.id) }
+
+        XCTAssertEqual(appState.resolveDashboardID(forURL: "http://127.0.0.1:9119", registerIfMissing: true), foo.id)
+
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "http://127.0.0.1:9119")
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: foo.id), "A password saved for https is never sent in the clear")
+    }
+
+    func testAnotherDevicesListNeverAddsASavedDashboardsOtherScheme() throws {
+        let foo = dashboard("Foo", "http://127.0.0.1:9119")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: foo.id, dashboards: [foo]))
+        appState.isConnected = true
+        let slot = try XCTUnwrap(appState.syncedPreferenceSlots.first { $0.key == "app.dashboards" })
+
+        slot.write(["http://127.0.0.1:9119", "https://127.0.0.1:9119", "https://new.example.test"])
+
+        XCTAssertEqual(
+            appState.savedDashboardRegistry.dashboards.map(\.normalizedURL),
+            ["http://127.0.0.1:9119", "https://new.example.test"]
+        )
+    }
+
     func testASignInWriteAtTheEditedAddressMovesTheSelectedDashboard() {
         let home = dashboard("Home", "https://old.example.test")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: home.id, dashboards: [home]))
