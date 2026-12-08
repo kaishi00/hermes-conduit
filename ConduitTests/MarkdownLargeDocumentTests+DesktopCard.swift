@@ -51,6 +51,57 @@ extension MarkdownLargeDocumentTests {
         XCTAssertNil(card.richUICardID)
     }
 
+    // MARK: - The plugin's Pulse line (issue 4193)
+
+    func testPulseAdded_LineIsReadFromItsDirective() {
+        let segments = TranscriptDirectives.segments(in: #"::conduit-pulse{id="12" at="1796374800"}"#)
+        guard case .desktopCard(let card)? = segments?.first, segments?.count == 1 else {
+            return XCTFail("\(String(describing: segments))")
+        }
+        let added = PulseAddedDirective(card)
+        XCTAssertEqual(added?.at, Date(timeIntervalSince1970: 1_796_374_800))
+        XCTAssertNil(added?.error)
+        guard case .desktopCard(let refused)? = TranscriptDirectives.segments(in: #"::conduit-pulse{error="pulse_off"}"#)?.first else {
+            return XCTFail("not read")
+        }
+        XCTAssertEqual(PulseAddedDirective(refused)?.error, "pulse_off")
+        XCTAssertNil(PulseAddedDirective(refused)?.at)
+    }
+
+    func testPulseAdded_AnotherPluginsCardOrAMalformedLineIsNotOne() {
+        for line in [Self.richUILine, #"::conduit-pulse{id="x" at="1796374800"}"#, #"::conduit-pulse{id="12"}"#,
+                     #"::conduit-pulse{id="12" at="soon"}"#, #"::conduit-pulse{error=""}"#] {
+            guard case .desktopCard(let card)? = TranscriptDirectives.segments(in: line)?.first else {
+                return XCTFail("\(line) is no card")
+            }
+            XCTAssertNil(PulseAddedDirective(card), line)
+        }
+    }
+
+    func testPulseAdded_LineSaysWhenItComesUpOrWhyNot() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = Date(timeIntervalSince1970: 1_796_300_000)
+        func added(_ line: String) throws -> PulseAddedDirective {
+            guard case .desktopCard(let card)? = TranscriptDirectives.segments(in: line)?.first else { XCTFail("not read: \(line)"); throw CancellationError() }
+            return try XCTUnwrap(PulseAddedDirective(card))
+        }
+        let soon = try added(#"::conduit-pulse{id="12" at="1796374800"}"#)
+        XCTAssertTrue(soon.line(now: now, calendar: calendar).hasPrefix("Added to Pulse. It comes up "))
+        // Read again after its time, it only says it was added.
+        XCTAssertEqual(soon.line(now: Date(timeIntervalSince1970: 1_796_400_000), calendar: calendar), "Added to Pulse.")
+        XCTAssertEqual(try added(#"::conduit-pulse{error="pulse_off"}"#).line(now: now, calendar: calendar), "Not added to Pulse: Pulse is off.")
+        XCTAssertEqual(try added(#"::conduit-pulse{error="something_new"}"#).line(now: now, calendar: calendar), "Not added to Pulse.")
+    }
+
+    func testPulseAdded_LineIsNamedOrLeftOutWhereTheReplyIsRead() {
+        let reply = "Friday it is.\n\n::conduit-pulse{id=\"12\" at=\"1796374800\"}"
+        // Read aloud: the reply's own words say it.
+        XCTAssertEqual(TranscriptDirectives.readable(from: reply).trimmingCharacters(in: .whitespacesAndNewlines), "Friday it is.")
+        XCTAssertTrue(TranscriptDirectives.naming(in: reply).contains("(a line in the chat says it was added to Pulse)"))
+        XCTAssertFalse(TranscriptDirectives.naming(in: reply).contains("Hermes Desktop"))
+    }
+
     // MARK: - Conduit's own board line
 
     private static let boardLine = #"::conduit-board{id="cb-0123456789ab"}"#

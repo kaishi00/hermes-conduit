@@ -205,6 +205,18 @@ extension AppState {
         return true
     }
 
+    /// Opens Pulse's own chat, which no list shows (issue 4139): the one of
+    /// the dashboard whose Pulse the page showed at the tap (`dashboard`),
+    /// as a chat link opens, so another combined dashboard's opens in place
+    /// while it's kept connected. Nothing for a page that has left that
+    /// Pulse, or a Pulse that hasn't named its chat.
+    func openPulseHomeChat(for dashboard: UUID?) {
+        guard let id = dashboard, pulseDashboardID == id else { return }
+        let (home, profile) = readingPulseRuntime { (pulseHomeChat, pulseHomeProfile) }
+        guard let home else { return }
+        openAppLink(.session(id: home, profile: profile, dashboard: id == dashboardIDOnScreen ? nil : id.uuidString))
+    }
+
     /// Do it on a card of another combined dashboard's Pulse shown in
     /// place: the card's own chat, or the Bot Chat Do it goes to there,
     /// opens in place on that dashboard's runtime through its kept
