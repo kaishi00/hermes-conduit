@@ -191,8 +191,12 @@ extension AppState {
         }
         if sessionPinSync.phoneOnly.isEmpty {
             defaults.removeObject(forKey: phoneOnlyPinsKey)
+            defaults.removeObject(forKey: phoneOnlyPinnedKey)
         } else {
             defaults.set(sessionPinSync.phoneOnly.sorted(), forKey: phoneOnlyPinsKey)
+            // Written even when empty: a missing list reads as marks saved
+            // before their values were (issue 4192).
+            defaults.set(sessionPinSync.phoneOnlyPinned.sorted(), forKey: phoneOnlyPinnedKey)
         }
         // Kept across launches, so a listed row's old flag can't repaint a
         // pin or unpin this phone wrote (issue 4110).
@@ -245,13 +249,28 @@ extension AppState {
     /// The phone's pins are gone, so no host owns them any more: the next
     /// listing takes the host's pins as they are. A dashboard switch keeps
     /// the write ledger, whose keys name their host, so switching back keeps
-    /// the protection (issue 4110). Phone-only marks go with the local pin
-    /// list; preserving their value across a switch is issue 4192.
+    /// the protection (issue 4110), and the phone-only marks with the value
+    /// each keeps on the phone, which the host's listing puts back in the
+    /// local list the switch cleared (issue 4192).
     func resetHostPins(keepingWriteLedger: Bool = false) {
         sessionPinSync.reset(keepingWriteLedger: keepingWriteLedger)
         defaults.removeObject(forKey: hostPinsAdoptedKey)
-        defaults.removeObject(forKey: phoneOnlyPinsKey)
-        if !keepingWriteLedger { defaults.removeObject(forKey: hostPinWriteLedgerKey) }
+        if !keepingWriteLedger {
+            defaults.removeObject(forKey: phoneOnlyPinsKey)
+            defaults.removeObject(forKey: phoneOnlyPinnedKey)
+            defaults.removeObject(forKey: hostPinWriteLedgerKey)
+        }
+    }
+
+    /// The values of phone-only marks saved before their values were: the
+    /// local pin list they describe, as a mark didn't outlive a dashboard
+    /// switch then (issue 4192).
+    static func legacyPhoneOnlyPinned(_ phoneOnly: Set<String>, pins: [String: [String]]) -> Set<String> {
+        phoneOnly.filter { entry in
+            let parts = entry.split(separator: "\u{1F}", omittingEmptySubsequences: false)
+            guard parts.count == 3 else { return false }
+            return pins[String(parts[1])]?.contains(String(parts[2])) ?? false
+        }
     }
 
     /// Folds Hermes' `pinned` flag from rows fetched just now into the

@@ -87,6 +87,11 @@ struct SessionPinSync: Equatable {
     /// claim). Their pins live on the phone alone, and listings leave them
     /// be (persisted).
     private(set) var phoneOnly: Set<String>
+    /// The `phoneOnly` keys whose value on the phone is pinned; the rest are
+    /// unpinned. Kept with the mark, so a dashboard switch, which clears the
+    /// local pin list, can put the value back when the host's listing
+    /// returns (persisted, issue 4192).
+    private(set) var phoneOnlyPinned: Set<String>
     /// "host\u{1F}profile\u{1F}pin id" for every chat this phone has written
     /// a pin for. A cached row's flag can't decide those, even after a
     /// relaunch, when the in-memory writes below are gone (persisted,
@@ -103,11 +108,24 @@ struct SessionPinSync: Equatable {
     /// "profile\u{1F}pin id" → the latest write's generation this host
     /// session. Outlives the pending entry, so a refusal that arrives after
     /// it lapsed still counts. `writeLedger` outlives the launch.
-    private var latestWrite: [String: UInt64] = [:]
+    private var latestWrite: [String: LatestWrite] = [:]
 
-    init(adopted: Set<String> = [], phoneOnly: Set<String> = [], writeLedger: Set<String> = []) {
+    /// The latest write for a conversation: its generation, and the value
+    /// it asked for, which a refusal keeps on the phone.
+    private struct LatestWrite: Equatable {
+        var generation: UInt64
+        var pinned: Bool
+    }
+
+    init(
+        adopted: Set<String> = [],
+        phoneOnly: Set<String> = [],
+        phoneOnlyPinned: Set<String> = [],
+        writeLedger: Set<String> = []
+    ) {
         self.adopted = adopted
         self.phoneOnly = phoneOnly
+        self.phoneOnlyPinned = phoneOnlyPinned.intersection(phoneOnly)
         self.writeLedger = writeLedger
     }
 
@@ -153,6 +171,27 @@ struct SessionPinSync: Equatable {
         return phoneOnly.contains(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID))
     }
 
+    /// The value a phone-only chat keeps on the phone, or nil when it isn't
+    /// phone-only on this host (issue 4192).
+    func phoneOnlyValue(pinID: String, profile: String) -> Bool? {
+        guard let host else { return nil }
+        let entry = Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)
+        guard phoneOnly.contains(entry) else { return nil }
+        return phoneOnlyPinned.contains(entry)
+    }
+
+    /// A phone-only chat changed on the phone without a write to the host
+    /// (an unpin, which stays on the phone): the mark keeps the new value.
+    /// Returns false when the chat isn't phone-only on this host.
+    @discardableResult
+    mutating func notePhoneOnlyValue(pinID: String, profile: String, pinned: Bool) -> Bool {
+        guard let host else { return false }
+        let entry = Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)
+        guard phoneOnly.contains(entry) else { return false }
+        if pinned { phoneOnlyPinned.insert(entry) } else { phoneOnlyPinned.remove(entry) }
+        return true
+    }
+
     /// Whether this row's `pinned` flag from Hermes can stand in for the
     /// phone's pin list (issue 4081). Only a conversation this phone has
     /// never written can be decided by a row's flag: once we have set a pin
@@ -175,8 +214,10 @@ struct SessionPinSync: Equatable {
     @discardableResult
     mutating func keepOnPhone(pinID: String, profile: String, generation: UInt64) -> Bool {
         let writeKey = Self.key(profile, pinID)
-        guard let host, latestWrite[writeKey] == generation else { return false }
-        phoneOnly.insert(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID))
+        guard let host, let latest = latestWrite[writeKey], latest.generation == generation else { return false }
+        let entry = Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)
+        phoneOnly.insert(entry)
+        if latest.pinned { phoneOnlyPinned.insert(entry) } else { phoneOnlyPinned.remove(entry) }
         pendingWrites[writeKey] = nil
         return true
     }
@@ -197,7 +238,9 @@ struct SessionPinSync: Equatable {
     @discardableResult
     mutating func clearPhoneOnly(pinID: String, profile: String, host explicitHost: String? = nil) -> Bool {
         guard let host = explicitHost ?? self.host else { return false }
-        return phoneOnly.remove(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)) != nil
+        let entry = Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID)
+        phoneOnlyPinned.remove(entry)
+        return phoneOnly.remove(entry) != nil
     }
 
     /// Forgets that this phone wrote this chat's pin, as when Hermes says the
@@ -267,9 +310,20 @@ struct SessionPinSync: Equatable {
             let id = Self.pinID(for: session)
             let ids = Self.pinIDs(for: session)
             listedIDs.formUnion(ids)
-            guard handled.insert(id).inserted,
-                  !phoneOnly.contains(Self.hostProfilePinKey(host: host, profile: profile, pinID: id)) else { continue }
+            guard handled.insert(id).inserted else { continue }
             let local = pins.contains { ids.contains($0) }
+            let phoneOnlyEntry = Self.hostProfilePinKey(host: host, profile: profile, pinID: id)
+            if phoneOnly.contains(phoneOnlyEntry) {
+                // The phone's value stands over the listing, and comes back
+                // after a dashboard switch emptied the local list (issue 4192).
+                let kept = phoneOnlyPinned.contains(phoneOnlyEntry)
+                if kept, !local {
+                    pins.append(id)
+                } else if !kept, local {
+                    pins.removeAll { ids.contains($0) }
+                }
+                continue
+            }
             let hostPinned = session.isPinned == true
             let writeKey = Self.key(profile, id)
             if let pending = pendingWrites[writeKey] {
@@ -288,6 +342,13 @@ struct SessionPinSync: Equatable {
                 // write has lapsed: it didn't keep it, so send it again.
                 uploads.append(Upload(pinID: id, hostID: session.id))
             }
+        }
+
+        // A phone-only pin on a chat this listing doesn't show comes back too.
+        let phoneOnlyPrefix = Self.hostProfilePinKey(host: host, profile: profile, pinID: "")
+        for entry in phoneOnlyPinned.sorted() where entry.hasPrefix(phoneOnlyPrefix) {
+            let id = String(entry.dropFirst(phoneOnlyPrefix.count))
+            if !id.isEmpty, !listedIDs.contains(id), !pins.contains(id) { pins.append(id) }
         }
 
         if !wasAdopted {
@@ -312,7 +373,7 @@ struct SessionPinSync: Equatable {
     @discardableResult
     mutating func recordWrite(pinID: String, profile: String, pinned: Bool, at date: Date = Date()) -> UInt64 {
         writeGeneration &+= 1
-        latestWrite[Self.key(profile, pinID)] = writeGeneration
+        latestWrite[Self.key(profile, pinID)] = LatestWrite(generation: writeGeneration, pinned: pinned)
         if let host {
             writeLedger.insert(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID))
         }
@@ -338,7 +399,7 @@ struct SessionPinSync: Equatable {
     @discardableResult
     mutating func discardWrite(pinID: String, profile: String, generation: UInt64) -> Bool {
         let writeKey = Self.key(profile, pinID)
-        guard latestWrite[writeKey] == generation else { return false }
+        guard latestWrite[writeKey]?.generation == generation else { return false }
         pendingWrites[writeKey] = nil
         return true
     }
@@ -352,6 +413,7 @@ struct SessionPinSync: Equatable {
             let parts = entry.split(separator: "\u{1F}", omittingEmptySubsequences: false)
             return parts.count < 2 || parts[1] != profile
         }
+        phoneOnlyPinned.formIntersection(phoneOnly)
         writeLedger = writeLedger.filter { entry in
             let parts = entry.split(separator: "\u{1F}", omittingEmptySubsequences: false)
             return parts.count < 2 || parts[1] != profile
@@ -368,15 +430,19 @@ struct SessionPinSync: Equatable {
 
     /// Forgets which hosts own pins, as when the phone's pins are cleared.
     /// A dashboard switch keeps `writeLedger`: its keys name their host, so
-    /// a switch back keeps the protection (issue 4110). `phoneOnly` goes with
-    /// the local pin list it describes; preserving its desired value across a
-    /// switch is issue 4192.
+    /// a switch back keeps the protection (issue 4110). It keeps `phoneOnly`
+    /// and its values too, for the same reason: the listing that returns
+    /// puts each value back in the local list the switch cleared (issue
+    /// 4192). A sign-out or explicit reset clears them all.
     mutating func reset(keepingWriteLedger: Bool = false) {
         host = nil
         supportedProfiles = []
         adopted = []
-        phoneOnly = []
-        if !keepingWriteLedger { writeLedger = [] }
+        if !keepingWriteLedger {
+            writeLedger = []
+            phoneOnly = []
+            phoneOnlyPinned = []
+        }
         pendingWrites = [:]
         latestWrite = [:]
         uploaded = [:]

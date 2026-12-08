@@ -3779,6 +3779,8 @@ final class AppState: ObservableObject {
     let pinnedRepliesByDashboardKey = "conduit.pinnedRepliesByDashboard.v2"
     let hostPinsAdoptedKey = "conduit.hostPinsAdopted.v1"
     let phoneOnlyPinsKey = "conduit.phoneOnlyPins.v1"
+    /// The phone-only marks whose value on the phone is pinned (issue 4192).
+    let phoneOnlyPinnedKey = "conduit.phoneOnlyPinned.v1"
     let hostPinWriteLedgerKey = "conduit.hostPinWriteLedger.v1"
     let voiceJobSessionIDsByProfileKey = "conduit.voiceJobSessionIdsByProfile.v1"
     let activeProfileKey = "conduit.activeProfile"
@@ -3949,9 +3951,12 @@ final class AppState: ObservableObject {
         loadDashboardLists(dashboardID: initialDashboardID)
         allProfilesChatsSettings = AllProfilesChatsSettings(defaults: defaults)
         loadPinnedReplies(adoptingLegacyInto: initialDashboardID)
+        let phoneOnly = Set(defaults.stringArray(forKey: phoneOnlyPinsKey) ?? [])
         sessionPinSync = SessionPinSync(
             adopted: Set(defaults.stringArray(forKey: hostPinsAdoptedKey) ?? []),
-            phoneOnly: Set(defaults.stringArray(forKey: phoneOnlyPinsKey) ?? []),
+            phoneOnly: phoneOnly,
+            phoneOnlyPinned: defaults.stringArray(forKey: phoneOnlyPinnedKey).map { Set($0) }
+                ?? Self.legacyPhoneOnlyPinned(phoneOnly, pins: pinnedSessionIDsByProfile),
             writeLedger: Set(defaults.stringArray(forKey: hostPinWriteLedgerKey) ?? [])
         )
         // The read ledger is the selected dashboard's (`loadDashboardLists`).
