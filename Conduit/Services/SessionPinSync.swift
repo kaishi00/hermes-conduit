@@ -148,9 +148,60 @@ struct SessionPinSync: Equatable {
     }
 
     /// Whether this chat's pin stays on the phone because Hermes refused it.
-    func isPhoneOnly(pinID: String, profile: String) -> Bool {
-        guard let host else { return false }
+    func isPhoneOnly(pinID: String, profile: String, host explicitHost: String? = nil) -> Bool {
+        guard let host = explicitHost ?? self.host else { return false }
         return phoneOnly.contains(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID))
+    }
+
+    /// Whether an unpin of this chat was answered as gone (404/410) and no
+    /// listing has shown it pinned since.
+    func isGoneUnpin(pinID: String, profile: String, host explicitHost: String? = nil) -> Bool {
+        guard let host = explicitHost ?? self.host else { return false }
+        return goneUnpins.contains(Self.hostProfilePinKey(host: host, profile: profile, pinID: pinID))
+    }
+
+    /// The value a recent write sent for this chat while it is still within
+    /// `pendingWriteLifetime`, so an All poll fetched before it landed can't
+    /// repaint the old flag.
+    func pendingPinValue(pinID: String, profile: String, host: String?, now: Date = Date()) -> Bool? {
+        guard let host, host == self.host,
+              let pending = pendingWrites[Self.key(profile, pinID)],
+              now.timeIntervalSince(pending.writtenAt) < Self.pendingWriteLifetime else { return nil }
+        return pending.pinned
+    }
+
+    /// Records that `host` reports the `pinned` flag for `profile`, as when
+    /// a row in All carries a non-nil `isPinned` before that profile has
+    /// been opened and reconciled (issue 4186).
+    mutating func markSupported(profile: String) {
+        guard host != nil else { return }
+        supportedProfiles.insert(profile)
+    }
+
+    /// Notes that a fresh listing from `host` carried Hermes' `pinned` flag
+    /// for `profile`, without reconciling its pins (as All's combined read
+    /// does for other profiles, issue 4186). Retires any matching pending
+    /// write and clears gone-unpin marks only when the listing shows the pin
+    /// again, matching `reconcile`.
+    mutating func noteSupported(profile: String, listed: [SessionSummary], now: Date = Date()) {
+        pendingWrites = pendingWrites.filter {
+            now.timeIntervalSince($0.value.writtenAt) < Self.pendingWriteLifetime
+        }
+        let reported = listed.filter { $0.isPinned != nil }
+        guard let host, !reported.isEmpty else { return }
+        supportedProfiles.insert(profile)
+        for session in reported {
+            let hostPinned = session.isPinned == true
+            if hostPinned {
+                for id in Self.pinIDs(for: session) {
+                    goneUnpins.remove(Self.hostProfilePinKey(host: host, profile: profile, pinID: id))
+                }
+            }
+            let writeKey = Self.key(profile, Self.pinID(for: session))
+            if let pending = pendingWrites[writeKey], pending.pinned == hostPinned {
+                pendingWrites[writeKey] = nil
+            }
+        }
     }
 
     /// Whether this row's `pinned` flag from Hermes can stand in for the

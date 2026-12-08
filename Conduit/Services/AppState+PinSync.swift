@@ -253,6 +253,16 @@ extension AppState {
         if !keepingWriteLedger { defaults.removeObject(forKey: hostPinWriteLedgerKey) }
     }
 
+    /// Notes which profiles on `bridge` carry Hermes' `pinned` flag from a
+    /// fresh combined listing, without reconciling their pins (issue 4186).
+    func noteHostPinSupport(_ listed: [SessionSummary], using bridge: DashboardTicketBridge) {
+        sessionPinSync.setHost(bridge.baseURL)
+        for group in AllProfilesChats.groups(listed, profiles: profiles, fallback: "", owner: { $0.profile })
+            where !group.profile.isEmpty {
+            sessionPinSync.noteSupported(profile: group.profile, listed: group.items)
+        }
+    }
+
     /// Folds Hermes' `pinned` flag from rows fetched just now into the
     /// profile's pins, and sends phone-only pins up the first time the host
     /// reports the flag (#555). A host without the flag changes nothing.

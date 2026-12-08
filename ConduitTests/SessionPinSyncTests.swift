@@ -693,6 +693,269 @@ extension ChatReadStateTests {
         XCTAssertTrue(deleting.sessionPinSync.writeLedger.isEmpty)
         XCTAssertNil(defaults.stringArray(forKey: "conduit.hostPinWriteLedger.v1"))
     }
+
+    /// All's combined read notes which profiles carry Hermes' `pinned` flag
+    /// without reconciling or adopting them, retires matching pending writes,
+    /// and clears gone-unpin marks only when a listing shows the pin again
+    /// (issue 4186).
+    func testNoteSupportedSeedsProfilesRetiresMatchingPendingWritesAndClearsGoneUnpinsOnPin() {
+        var sync = pinSync()
+        sync.noteSupported(profile: "work", listed: [pinRow("a", pinned: nil)], now: Self.pinT0)
+        XCTAssertFalse(sync.supportsPins(profile: "work", host: Self.pinHost))
+
+        let unpinGen = sync.recordWrite(pinID: "a", profile: "work", pinned: false, at: Self.pinT0)
+        XCTAssertEqual(sync.pendingPinValue(pinID: "a", profile: "work", host: Self.pinHost, now: Self.pinT0), false)
+        XCTAssertNil(sync.pendingPinValue(pinID: "a", profile: "work", host: "https://other.example", now: Self.pinT0))
+        let expired = Self.pinT0.addingTimeInterval(SessionPinSync.pendingWriteLifetime + 1)
+        XCTAssertNil(sync.pendingPinValue(pinID: "a", profile: "work", host: Self.pinHost, now: expired))
+
+        // A stale listing still carrying pinned: true seeds support but holds
+        // the pending unpin in place.
+        sync.noteSupported(profile: "work", listed: [pinRow("a", pinned: true)], now: Self.pinT0)
+        XCTAssertTrue(sync.supportsPins(profile: "work", host: Self.pinHost))
+        XCTAssertFalse(sync.isAdopted(profile: "work"), "noteSupported never adopts a profile")
+        XCTAssertEqual(sync.pendingPinValue(pinID: "a", profile: "work", host: Self.pinHost, now: Self.pinT0), false)
+
+        // A fresh listing showing pinned: false retires the matching pending write.
+        sync.noteSupported(profile: "work", listed: [pinRow("a", pinned: false)], now: Self.pinT0)
+        XCTAssertNil(sync.pendingPinValue(pinID: "a", profile: "work", host: Self.pinHost, now: Self.pinT0))
+
+        // A gone-chat unpin survives a pinned: false listing and clears only on pinned: true.
+        XCTAssertTrue(sync.discardWrite(pinID: "a", profile: "work", generation: unpinGen))
+        XCTAssertTrue(sync.noteGoneUnpin(pinID: "a", profile: "work"))
+        XCTAssertTrue(sync.isGoneUnpin(pinID: "a", profile: "work", host: Self.pinHost))
+        sync.noteSupported(profile: "work", listed: [pinRow("a", pinned: false)], now: Self.pinT0)
+        XCTAssertTrue(sync.isGoneUnpin(pinID: "a", profile: "work", host: Self.pinHost))
+        sync.noteSupported(profile: "work", listed: [pinRow("a", pinned: true)], now: Self.pinT0)
+        XCTAssertFalse(sync.isGoneUnpin(pinID: "a", profile: "work", host: Self.pinHost))
+    }
+
+    /// Path A (issue 4186): unpinning another profile's chat in All reaches
+    /// Hermes even when that profile was never activated or reconciled this
+    /// session — both after an All poll and directly from a row whose own
+    /// `isPinned` is non-nil — and an in-flight stale poll cannot re-pin it.
+    @MainActor
+    func testCrossProfileUnpinInAllReachesHostWithoutActivatingThatProfile() async throws {
+        let suite = "SessionPinSync.allPathA.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        appState.setAllProfilesChatsOn(true)
+
+        // All's initial read returns a pinned `work` chat without `work` ever
+        // having been opened or reconciled.
+        try await held.answer(
+            ["sessions": [
+                ["id": "b", "title": "Work chat", "message_count": 3, "pinned": true, "profile": "work"],
+            ]],
+            toPathEnding: "/api/profiles/sessions",
+            status: 200
+        )
+        await appState.allProfilesCatalogTask?.value
+
+        XCTAssertTrue(appState.sessionPinSync.supportsPins(profile: "work", host: Self.pinHost))
+        let row = try XCTUnwrap(appState.allProfilesCatalog.sessions.first { $0.id == "b" })
+        XCTAssertTrue(appState.isSessionPinned(row))
+
+        appState.toggleSessionPinned(row)
+        XCTAssertFalse(appState.isSessionPinned(row), "in-flight unpin overrides the stale row copy")
+
+        // A stale All poll carrying pinned: true while the PATCH is in flight
+        // cannot re-pin the row.
+        appState.noteHostPinSupport([row], using: held.bridge)
+        XCTAssertFalse(appState.isSessionPinned(row))
+
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(1, method: "PATCH")
+        let patch = try XCTUnwrap(held.requests(method: "PATCH").last)
+        XCTAssertTrue(patch.path.hasSuffix("/api/sessions/b"))
+        let patchBody = try XCTUnwrap(patch.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        XCTAssertEqual(patchBody["pinned"] as? Bool, false)
+        XCTAssertEqual(patchBody["profile"] as? String, "work")
+        try await held.answer(["ok": true], toPathEnding: "/api/sessions/b", status: 200)
+        await appState.hostPinWriteChain?.value
+
+        // A fresh listing showing pinned: false retires the pending write.
+        var unpinnedRow = row
+        unpinnedRow.isPinned = false
+        appState.noteHostPinSupport([unpinnedRow], using: held.bridge)
+        XCTAssertNil(appState.sessionPinSync.pendingPinValue(pinID: "b", profile: "work", host: Self.pinHost))
+        XCTAssertFalse(appState.isSessionPinned(unpinnedRow))
+
+        // Direct toggle variant: without any prior All poll or reconcile, a row
+        // carrying its own non-nil `isPinned` still sends the PATCH.
+        let directHeld = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in directHeld.shutdown() }
+        let directState = AppState(defaults: defaults, loadSavedConnection: false)
+        directState.installDashboardTicketBridgeForTesting(directHeld.bridge)
+        directState.profiles = ["default", "work"]
+        var directRow = pinRow("c", pinned: true)
+        directRow.profile = "work"
+
+        directState.toggleSessionPinned(directRow)
+        try await directHeld.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await directHeld.waitForRequests(1, method: "PATCH")
+        XCTAssertTrue(try XCTUnwrap(directHeld.requests(method: "PATCH").last).path.hasSuffix("/api/sessions/c"))
+        try await directHeld.answer(["ok": true], toPathEnding: "/api/sessions/c", status: 200)
+        await directState.hostPinWriteChain?.value
+    }
+
+    /// Path B (issue 4186): when unpinning another profile's chat in All fails
+    /// (transient error or Hermes 403 refusal), Conduit surfaces the pin-sync
+    /// notice, marks the chat phone-only, keeps it unpinned in All across
+    /// fresh polls (matching its own profile's view and surviving relaunch),
+    /// and clears the mark when re-pinned.
+    @MainActor
+    func testCrossProfileFailedUnpinInAllShowsNoticeStaysUnpinnedAndRetriesOnRepin() async throws {
+        for (status, detail) in [(500, "server error"), (403, "permission_denied")] {
+            let suite = "SessionPinSync.allPathB.\(status).\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite) ?? .standard
+            defer { defaults.removePersistentDomain(forName: suite) }
+
+            let held = HeldDashboardRequests(baseURL: Self.pinHost)
+            addTeardownBlock { @MainActor in held.shutdown() }
+            let appState = AppState(defaults: defaults, loadSavedConnection: false)
+            appState.installDashboardTicketBridgeForTesting(held.bridge)
+            appState.profiles = ["default", "work"]
+
+            var workRow = pinRow("b", pinned: true)
+            workRow.profile = "work"
+            appState.activeProfile = "work"
+            appState.applyHostPins([workRow], profile: "work", using: held.bridge)
+            appState.activeProfile = "default"
+            appState.restorePinnedSessions(for: "default")
+            XCTAssertTrue(appState.isSessionPinned(workRow))
+
+            // Toggle 1 (Unpin) fails on the host.
+            appState.toggleSessionPinned(workRow)
+            try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+            try await held.waitForRequests(1, method: "PATCH")
+            try await held.answer(["detail": detail], toPathEnding: "/api/sessions/b", status: status)
+            await appState.hostPinWriteChain?.value
+
+            XCTAssertTrue(appState.sessionPinSync.isPhoneOnly(pinID: "b", profile: "work"))
+            let notice = try XCTUnwrap(appState.pinSyncNotice?.message, "cross-profile failure must show a notice (status \(status))")
+            XCTAssertTrue(notice.contains(AppLocalization.string("Unpinned on this iPhone only.", table: .chat).prefix(20)))
+
+            // A fresh All listing still carrying pinned: true cannot re-pin the chat.
+            appState.noteHostPinSupport([workRow], using: held.bridge)
+            XCTAssertFalse(appState.isSessionPinned(workRow), "phone-only unpin stands over the listing in All")
+
+            // The chat's own profile view agrees: unpinned there too.
+            appState.activeProfile = "work"
+            appState.restorePinnedSessions(for: "work")
+            XCTAssertFalse(appState.isSessionPinned(workRow), "own profile view agrees with All")
+            appState.activeProfile = "default"
+            appState.restorePinnedSessions(for: "default")
+
+            // Survives a relaunch even before any listing sets `sessionPinSync.host`.
+            let relaunched = AppState(defaults: defaults, loadSavedConnection: false)
+            relaunched.installDashboardTicketBridgeForTesting(held.bridge)
+            relaunched.profiles = ["default", "work"]
+            XCTAssertFalse(relaunched.isSessionPinned(workRow), "persisted phone-only unpin survives relaunch")
+
+            // Re-pinning clears the phone-only mark and asks Hermes again.
+            appState.toggleSessionPinned(workRow)
+            XCTAssertFalse(appState.sessionPinSync.isPhoneOnly(pinID: "b", profile: "work"))
+            try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+            try await held.waitForRequests(2, method: "PATCH")
+            let repinBody = try XCTUnwrap(held.requests(method: "PATCH").last?.body.flatMap {
+                try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
+            })
+            XCTAssertEqual(repinBody["pinned"] as? Bool, true)
+            try await held.answer(["ok": true], toPathEnding: "/api/sessions/b", status: 200)
+            await appState.hostPinWriteChain?.value
+        }
+    }
+
+    /// Unpinning a phone-only chat clears the mark and retries the host PATCH
+    /// when Hermes' flag still shows it pinned, while unpinning a phone-only
+    /// pin Hermes already considers unpinned stays local with no request or
+    /// notice (issue 4186).
+    @MainActor
+    func testPhoneOnlyUnpinRetriesOnlyWhenHostFlagStillShowsPinned() async throws {
+        let suite = "SessionPinSync.phoneOnlyUnpinRetry.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        appState.sessionPinSync.setHost(Self.pinHost)
+        appState.sessionPinSync.markSupported(profile: "work")
+
+        // Case 1: phone-only pin where Hermes already says unpinned -> unpin
+        // stays local (zero requests, zero notices).
+        var localOnlyRow = pinRow("local", pinned: false)
+        localOnlyRow.profile = "work"
+        appState.setLocalPin(localOnlyRow, pinned: true, profile: "work")
+        let localGen = appState.recordHostPinWrite(pinID: "local", profile: "work", pinned: true)
+        XCTAssertTrue(appState.keepPinOnPhone("local", profile: "work", generation: localGen, pinned: true))
+        XCTAssertTrue(appState.isSessionPinned(localOnlyRow))
+
+        appState.toggleSessionPinned(localOnlyRow)
+        await appState.hostPinWriteChain?.value
+        XCTAssertTrue(held.sent.isEmpty, "no PATCH when Hermes already has the chat unpinned")
+        XCTAssertNil(appState.pinSyncNotice)
+        XCTAssertTrue(appState.sessionPinSync.isPhoneOnly(pinID: "local", profile: "work"))
+        XCTAssertFalse(appState.isSessionPinned(localOnlyRow))
+
+        // Case 2: phone-only pin whose host flag says pinned: true -> unpin
+        // clears the phone-only mark and sends the unpin PATCH to Hermes.
+        var hostPinnedRow = pinRow("both", pinned: true)
+        hostPinnedRow.profile = "work"
+        appState.setLocalPin(hostPinnedRow, pinned: true, profile: "work")
+        let bothGen = appState.recordHostPinWrite(pinID: "both", profile: "work", pinned: true)
+        XCTAssertTrue(appState.keepPinOnPhone("both", profile: "work", generation: bothGen, pinned: true))
+        XCTAssertTrue(appState.isSessionPinned(hostPinnedRow))
+
+        appState.toggleSessionPinned(hostPinnedRow)
+        XCTAssertFalse(appState.sessionPinSync.isPhoneOnly(pinID: "both", profile: "work"))
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(1, method: "PATCH")
+        let patchBody = try XCTUnwrap(held.requests(method: "PATCH").last?.body.flatMap {
+            try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
+        })
+        XCTAssertEqual(patchBody["pinned"] as? Bool, false)
+        XCTAssertEqual(patchBody["profile"] as? String, "work")
+        try await held.answer(["ok": true], toPathEnding: "/api/sessions/both", status: 200)
+        await appState.hostPinWriteChain?.value
+        XCTAssertFalse(appState.sessionPinSync.isPhoneOnly(pinID: "both", profile: "work"))
+    }
+
+    /// A cross-profile unpin in All that Hermes answers 404/410 prunes the
+    /// ledger key and keeps a stale `pinned: true` row unpinned (issue 4186).
+    @MainActor
+    func testCrossProfileUnpinAnsweredGoneKeepsRowUnpinned() async throws {
+        let suite = "SessionPinSync.allGoneUnpin.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+
+        var row = pinRow("gone", pinned: true)
+        row.profile = "work"
+        appState.toggleSessionPinned(row)
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(1, method: "PATCH")
+        try await held.answer(["detail": "not found"], toPathEnding: "/api/sessions/gone", status: 404)
+        await appState.hostPinWriteChain?.value
+
+        XCTAssertTrue(appState.sessionPinSync.writeLedger.isEmpty)
+        XCTAssertNil(appState.pinSyncNotice)
+        XCTAssertFalse(appState.isSessionPinned(row), "a stale pinned: true row cannot re-pin a gone chat")
+    }
 }
 
 // MARK: - Session mutation identity

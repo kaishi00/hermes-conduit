@@ -141,6 +141,7 @@ extension AppState {
             let rows = await Self.convertAllProfilesPage(batch)
             // A dashboard switched meanwhile has its own profiles.
             guard activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
+            noteHostPinSupport(rows, using: bridge)
             listAllProfilesCatalog(rows, dashboardID: dashboardID)
         } catch {
             // A failed read keeps what All showed; the next poll asks again.

@@ -298,9 +298,15 @@ extension AppState {
         if owner != activeProfile {
             // Another profile's row in All: Hermes' flag when its listing
             // has one, else the pins this phone keeps for that profile.
-            // A pin Hermes refused stays on this phone, over the listing.
+            // A chat Hermes refused stays as this phone set it, in either
+            // direction, over the listing; a write still in flight or a
+            // gone-chat unpin likewise holds off a stale flag (issue 4186).
             let kept = (pinnedSessionIDsByProfile[owner] ?? []).contains { ids.contains($0) }
-            if kept, sessionPinSync.isPhoneOnly(pinID: pinID(for: session), profile: owner) { return true }
+            let id = pinID(for: session)
+            let host = dashboardTicketBridge?.baseURL
+            if sessionPinSync.isPhoneOnly(pinID: id, profile: owner, host: host) { return kept }
+            if let pending = sessionPinSync.pendingPinValue(pinID: id, profile: owner, host: host) { return pending }
+            if sessionPinSync.isGoneUnpin(pinID: id, profile: owner, host: host) { return kept }
             return session.isPinned ?? kept
         }
         if pinnedSessionIDs.contains(where: { ids.contains($0) }) { return true }
@@ -333,13 +339,19 @@ extension AppState {
             updateAllProfilesCatalogRow(session) { $0.isPinned = pinned }
         }
         let pinID = pinID(for: session)
-        guard let bridge = dashboardTicketBridge,
-              sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL) else { return }
+        guard let bridge = dashboardTicketBridge else { return }
+        if session.isPinned != nil {
+            sessionPinSync.setHost(bridge.baseURL)
+            sessionPinSync.markSupported(profile: profile)
+        }
+        guard sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL) else { return }
         if sessionPinSync.isPhoneOnly(pinID: pinID, profile: profile) {
-            // Hermes didn't take this chat's pin before: an unpin stays on
-            // the phone, with the mark keeping listings off it. A pin asks
-            // Hermes again; another failure marks it again.
-            guard pinned else { return }
+            // Hermes didn't take this chat's pin before: unpinning a
+            // phone-only pin Hermes already considers unpinned stays on
+            // the phone, with the mark keeping listings off it. A pin, or
+            // an unpin of a chat the host's flag still shows pinned, asks
+            // Hermes again; another failure marks it again (issue 4186).
+            guard pinned || session.isPinned == true else { return }
             sessionPinSync.clearPhoneOnly(pinID: pinID, profile: profile)
             persistHostPinSyncState()
         }
@@ -365,12 +377,12 @@ extension AppState {
                 // Hermes refused the chat (old local history only the
                 // computer running it may change) or the write failed. The
                 // pin stays as the person set it, on the phone only, rather
-                // than flip back; the notice says why. Pinning it again asks
+                // than flip back; the notice says why. Pinning it again (or
+                // unpinning a chat the host's flag still shows pinned) asks
                 // Hermes again.
                 sessionCatalogLog.notice("Pin kept on phone: \(LogRedaction.describing(error), privacy: .public)")
                 guard self.sessionPinSync.host == bridge.baseURL,
-                      self.keepPinOnPhone(pinID, profile: profile, generation: generation, pinned: pinned),
-                      profile == self.activeProfile else { return }
+                      self.keepPinOnPhone(pinID, profile: profile, generation: generation, pinned: pinned) else { return }
                 self.showPinSyncNotice(for: error, pinned: pinned)
             }
         }
