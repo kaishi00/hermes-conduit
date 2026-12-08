@@ -706,9 +706,10 @@ extension AppState {
     /// this bot's Bot Chat was registered from (`botChatWorkspaceProfiles`),
     /// for the same id or another of the chat's, with no row naming a
     /// different chat for either id. Two bots sharing an id never match, as
-    /// an ordinary chat's key never does.
+    /// an ordinary chat's key never does. The caller only asks for two keys on
+    /// different profiles.
     private func botChatDraftKey(_ bot: ComposerDraftKey, isKeptUnder workspace: ComposerDraftKey) -> Bool {
-        guard profilesMatch(bot.profile, activeProfile), !profilesMatch(bot.profile, workspace.profile),
+        guard profilesMatch(bot.profile, activeProfile),
               let open = activeSessionId,
               let owner = botChatStoreProfile(forSessionID: open), profilesMatch(owner, bot.profile),
               botChatWorkspaceProfiles[Self.botChatWorkspaceKey(owner)]?
