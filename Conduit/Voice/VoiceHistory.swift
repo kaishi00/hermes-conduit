@@ -1198,9 +1198,12 @@ struct VoiceCallChatLinks: Codable, Equatable {
             let link = links[index]
             guard link.storedWithChat, Self.sameProfile(link.chatProfile ?? link.profile, answering),
                   let chatID = hostChats[link.callID], link.chatStoredSessionID != chatID else { continue }
+            // The id from before, read before the new one is written.
+            let earlier = link.chatStoredSessionID ?? ""
+            let known = link.chatEarlierSessionIDs ?? []
             links[index].chatStoredSessionID = chatID
-            if let earlier = link.chatStoredSessionID, !earlier.isEmpty {
-                let kept = (link.chatEarlierSessionIDs ?? []).filter { $0 != earlier && $0 != chatID } + [earlier]
+            if !earlier.isEmpty {
+                let kept = known.filter { $0 != earlier && $0 != chatID } + [earlier]
                 links[index].chatEarlierSessionIDs = Array(kept.suffix(Self.maximumEarlierChatIDs))
             }
         }
