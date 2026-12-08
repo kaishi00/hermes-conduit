@@ -336,12 +336,16 @@ extension AppState {
         }
         let pinID = pinID(for: session)
         // A row's own `pinned` flag is proof this host reports the flag for
-        // the profile, even before that profile's list was read: a row
-        // visited first in All must still send its write (issue 4186). The
-        // host must be the one in use, so a row from a dashboard that just
-        // left can't be written to the new one.
-        guard let bridge = dashboardTicketBridge,
-              sessionPinSync.host == bridge.baseURL,
+        // the profile, even before its own list was read: a row visited
+        // first in All must still send its write (issue 4186). A saved row
+        // acts on a list Hermes hasn't sent yet, so it waits for the live
+        // one, and the live bridge seeds the sync host when All gets there
+        // first (issue 4189).
+        guard let bridge = dashboardTicketBridge, !isSavedChatRow(session) else { return }
+        if sessionPinSync.host != bridge.baseURL {
+            sessionPinSync.setHost(bridge.baseURL)
+        }
+        guard sessionPinSync.host == bridge.baseURL,
               sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL)
                 || session.isPinned != nil else { return }
         if sessionPinSync.isPhoneOnly(pinID: pinID, profile: profile) {

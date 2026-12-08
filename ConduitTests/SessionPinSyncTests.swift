@@ -714,6 +714,36 @@ extension ChatReadStateTests {
         XCTAssertNil(appState.pinSyncNotice, "the write succeeded")
     }
 
+    /// All can list a flagged row before the active profile's listing has
+    /// set the sync host; the live bridge seeds it and the Unpin reaches
+    /// the host (issue 4186).
+    @MainActor
+    func testUnpinningAnotherProfilesChatInAllBeforeTheSyncHostIsSet() async throws {
+        let suite = "SessionPinSync.otherProfileHostFirst.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        XCTAssertNil(appState.sessionPinSync.host, "no listing has set the sync host yet")
+        var row = pinRow("b", pinned: true)
+        row.profile = "work"
+
+        appState.toggleSessionPinned(row)
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(2)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        await appState.hostPinWriteChain?.value
+
+        XCTAssertEqual(appState.sessionPinSync.host, Self.pinHost)
+        XCTAssertTrue(appState.sessionPinSync.writeLedger.contains("\(Self.pinHost)\u{1F}work\u{1F}b"))
+        XCTAssertFalse(appState.pinnedSessionIDsByProfile["work"]?.contains("b") ?? false)
+        XCTAssertNil(appState.pinSyncNotice, "the write succeeded")
+    }
+
     /// Once an unpin stays on the phone, Pin is the deliberate way to ask
     /// Hermes again: it clears the mark and sends a pin (issue 4186).
     @MainActor
