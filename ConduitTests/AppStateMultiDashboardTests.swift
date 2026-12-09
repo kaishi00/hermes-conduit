@@ -1517,6 +1517,67 @@ extension AppStateMultiDashboardTests {
         XCTAssertFalse(appState.cronJobsLoading)
     }
 
+    /// Pause answered while an older list read is still out: that read
+    /// predates the action, so it lands on nothing and the job stays as
+    /// Hermes answered it (issue 4267).
+    func testAScheduledJobsActionOutlastsAnOlderListRead() async throws {
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1", dashboardID: UUID())
+        addTeardownBlock { @MainActor in
+            held.releaseAll()
+            held.bridge.invalidate()
+        }
+        let appState = makeAppState(registry: SavedDashboardRegistry())
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        let job = CronJob(enabled: true, id: "j1")
+        appState.cronJobs = [job]
+
+        let read = Task { await appState.loadCronJobs() }
+        for _ in 0..<1_000 where !held.sent.contains(where: { $0.path.hasSuffix("/api/cron/jobs") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let action = Task { await appState.performCronAction(.pause, for: job) }
+        try await held.answer(["id": "j1", "enabled": false, "name": "Morning"], toMethod: "POST")
+        let paused = await action.value
+        XCTAssertTrue(paused)
+        XCTAssertEqual(appState.cronJobs.map(\.enabled), [false])
+
+        try await held.answer(["jobs": [["id": "j1", "enabled": true, "name": "Morning"]]], toPathEnding: "/api/cron/jobs")
+        await read.value
+        XCTAssertEqual(appState.cronJobs.map(\.enabled), [false], "the read from before the pause puts nothing back")
+        XCTAssertFalse(appState.cronJobsLoading)
+    }
+
+    /// A delete that lands after the profile changed is done on Hermes and
+    /// leaves the new profile's list alone: its read, started since, lands
+    /// (issue 4267).
+    func testAScheduledJobsDeleteLandingAfterAProfileChangeLeavesTheNewProfilesRead() async throws {
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1", dashboardID: UUID())
+        addTeardownBlock { @MainActor in
+            held.releaseAll()
+            held.bridge.invalidate()
+        }
+        let appState = makeAppState(registry: SavedDashboardRegistry())
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        let job = CronJob(enabled: true, id: "j1")
+        appState.cronJobs = [job]
+
+        let delete = Task { await appState.deleteCronJob(job) }
+        try await held.waitForRequests(1, method: "DELETE")
+        appState.setActiveProfileForTesting("work")
+        let read = Task { await appState.loadCronJobs() }
+        for _ in 0..<1_000 where !held.sent.contains(where: { $0.path.hasSuffix("/api/cron/jobs") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await held.answer([String: Any](), toMethod: "DELETE")
+        let deleted = await delete.value
+        XCTAssertTrue(deleted)
+
+        try await held.answer(["jobs": [["id": "w1", "enabled": true, "name": "Work"]]], toPathEnding: "/api/cron/jobs")
+        await read.value
+        XCTAssertEqual(appState.cronJobs.map(\.id), ["w1"], "the new profile's own read lands")
+        XCTAssertFalse(appState.cronJobsLoading)
+    }
+
     func testFailedCredentialSwitchDoesNotBlockLaterSelection() async {
         // Switch to a credential dashboard whose auth fails (closed loopback
         // port), then switch to an authless dashboard: the later selection

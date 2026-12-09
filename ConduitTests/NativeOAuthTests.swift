@@ -63,6 +63,17 @@ private final class WriteFailingKeychainBackend: KeychainHelper.Backend {
 final class NativeOAuthTests: XCTestCase {
     private var backend: InMemoryKeychainBackend!
 
+    /// A structured `detail` is the reason even when the body also names
+    /// the failure in `error` or `message` (issue 4255).
+    func testAStructuredDetailComesBeforeAnErrorOrMessageString() {
+        let both = Data(#"{"error":"forbidden","message":"Forbidden","detail":{"code":"plugin_off","profile":"work"}}"#.utf8)
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(both), #"{"code":"plugin_off","profile":"work"}"#)
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"error":"forbidden","detail":"Not yours"}"#.utf8)), "Not yours")
+        // A detail that is neither text nor a coded object leaves the other two.
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"error":"forbidden","detail":[1]}"#.utf8)), "forbidden")
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"message":"Forbidden"}"#.utf8)), "Forbidden")
+    }
+
     override func setUp() {
         super.setUp()
         backend = InMemoryKeychainBackend()

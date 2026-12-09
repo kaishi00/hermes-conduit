@@ -3035,6 +3035,10 @@ struct CronJobDetailSheet: View {
             async let notifications: Void = appState.refreshCronNotifications()
             _ = await (runs, notifications)
         }
+        // The job is the dashboard's it was opened on: on another one its
+        // actions and its runs' chats would go to a Hermes that has neither
+        // (issue 4268).
+        .onChange(of: appState.activeDashboardID) { _, _ in dismiss() }
     }
 }
 

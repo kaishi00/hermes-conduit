@@ -233,10 +233,10 @@ final class PagesTests: XCTestCase {
         let model = PagesListModel()
         await model.reload([own]) { stub.client(profile: $0.profile) }
         let refused = await model.delete(model.rows[0], with: stub.client())
-        XCTAssertFalse(refused)
+        XCTAssertEqual(refused, false)
         XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa", "second-bbb"])
         let deleted = await model.delete(model.rows[1], with: stub.client())
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, true)
         XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
     }
 
@@ -262,7 +262,7 @@ final class PagesTests: XCTestCase {
         let reading = Task { await model.reload([own]) { _ in slow } }
         while release == nil { await Task.yield() }
         let deleted = await model.delete(model.rows[0], with: stub.client())
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, true)
         release?.resume()
         await reading.value
 
@@ -299,7 +299,7 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
         release?.resume()
         let deleted = await deleting.value
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, true)
         XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
     }
 
@@ -328,6 +328,31 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
         await model.reload([own]) { stub.client(profile: $0.profile) }
         XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
+    }
+
+    /// A delete that fails after the list was reset has nothing to report:
+    /// the alert would show over the next dashboard's list (issue 4244).
+    func testADeleteThatFailsAfterAResetReportsNothing() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+
+        var release: CheckedContinuation<Void, Never>?
+        let failing = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            throw DashboardTicketBridgeError.http(status: 500, detail: "Broken")
+        }
+        let first = model.rows[0]
+        let deleting = Task { await model.delete(first, with: failing) }
+        while release == nil { await Task.yield() }
+        model.reset()
+        release?.resume()
+        let outcome = await deleting.value
+        XCTAssertNil(outcome)
+        XCTAssertTrue(model.rows.isEmpty)
     }
 
     func testAFailedReadSaysWhy() async {

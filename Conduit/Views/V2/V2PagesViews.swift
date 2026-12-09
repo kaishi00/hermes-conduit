@@ -127,7 +127,7 @@ struct PagesListContent: View {
             ) { row in
                 Button(AppLocalization.string("Delete"), role: .destructive) {
                     Task {
-                        if await !model.delete(row, with: appState.pagesClient(for: row.source)) { deleteFailed = true }
+                        if await model.delete(row, with: appState.pagesClient(for: row.source)) == false { deleteFailed = true }
                     }
                 }
             } message: { _ in

@@ -113,12 +113,29 @@ extension AppState {
     }
 
     /// The jobs listed are the outgoing dashboard's: they go, and a read
-    /// still out for them commits nothing (issue 2094).
+    /// still out for them commits nothing (issue 2094). So is the Run
+    /// history an open job's sheet shows: it goes too, and its read still
+    /// out neither lands nor reports its failure on the next dashboard
+    /// (issue 4268).
     func retireCronJobsForDashboardSwitch() {
         shownBot.cronJobsGeneration += 1
         cronJobs = []
         shownBot.cronJobsRead = nil
         cronJobsLoading = false
+        shownBot.cronRunsLoad += 1
+        cronRuns = []
+        cronRunsLoaded = false
+        cronRunsFailure = nil
+        cronRunsJobID = nil
+    }
+
+    /// Whether the jobs listed are still the ones a change was sent for:
+    /// the same profile, through the same dashboard's bridge. A change that
+    /// landed after either moved on is done on Hermes and changes nothing
+    /// here: not the list, and not the generation a read for the list now
+    /// shown started on (issue 4267).
+    private func showsCronJobs(of profile: String, through bridge: DashboardTicketBridge) -> Bool {
+        profile == activeProfile && dashboardTicketBridge === bridge
     }
 
     func loadCronRuns(for job: CronJob) async {
@@ -213,7 +230,11 @@ extension AppState {
                 method: "POST",
                 body: ["profile": profile]
             )
-            guard profile == activeProfile else { return false }
+            guard showsCronJobs(of: profile, through: dashboardTicketBridge) else { return false }
+            // A list read already on its way predates the action: it would
+            // put the job back as it was (issue 4267). The read below is a
+            // new one, never a join of that one.
+            shownBot.cronJobsGeneration += 1
             if let updated = decodeCronJob(result), let index = cronJobs.firstIndex(where: { $0.id == job.id }) {
                 cronJobs[index] = updated
             } else {
@@ -248,10 +269,11 @@ extension AppState {
                 path: cronDashboardPath("/api/cron/jobs/\(encodedID)", profile: profile),
                 method: "DELETE"
             )
-            // Gone on Hermes either way; only the list on screen needs the
-            // same profile.
-            shownBot.cronJobsGeneration += 1
-            if profile == activeProfile {
+            // Gone on Hermes either way. Only the list it was deleted from
+            // drops it, and only a read for that list is stale: another
+            // profile's or dashboard's read, started since, lands (issue 4267).
+            if showsCronJobs(of: profile, through: dashboardTicketBridge) {
+                shownBot.cronJobsGeneration += 1
                 cronJobs.removeAll { $0.id == job.id }
                 shownBot.cronMutedJobIDs.remove(job.id)
                 shownBot.cronActingJobIDs.remove(job.id)
@@ -274,7 +296,7 @@ extension AppState {
             method: "POST",
             body: body
         )
-        return await addCreatedCronJob(result, profile: profile)
+        return await addCreatedCronJob(result, profile: profile, bridge: dashboardTicketBridge)
     }
 
     /// Changes only the fields in `updates`; the rest of the job stays.
@@ -288,10 +310,10 @@ extension AppState {
             method: "PUT",
             body: ["updates": updates]
         )
-        guard profile == activeProfile else { return }
+        guard showsCronJobs(of: profile, through: dashboardTicketBridge) else { return }
+        // A list read already on its way predates the change.
+        shownBot.cronJobsGeneration += 1
         if let updated = decodeCronJob(result), let index = cronJobs.firstIndex(where: { $0.id == job.id }) {
-            // A list read already on its way predates the change.
-            shownBot.cronJobsGeneration += 1
             cronJobs[index] = updated
         } else {
             await loadCronJobs()
@@ -332,14 +354,15 @@ extension AppState {
             method: "POST",
             body: ["blueprint": blueprint.key, "values": CronBlueprint.instantiateValues(values, fields: blueprint.fields)]
         )
-        return await addCreatedCronJob(result, profile: profile)
+        return await addCreatedCronJob(result, profile: profile, bridge: dashboardTicketBridge)
     }
 
-    private func addCreatedCronJob(_ result: [String: Any], profile: String) async -> CronJob? {
+    private func addCreatedCronJob(_ result: [String: Any], profile: String, bridge: DashboardTicketBridge) async -> CronJob? {
         let created = decodeCronJob(result["job"] ?? result)
-        guard profile == activeProfile else { return created }
+        guard showsCronJobs(of: profile, through: bridge) else { return created }
+        // A list read already on its way predates the new job.
+        shownBot.cronJobsGeneration += 1
         if let created {
-            shownBot.cronJobsGeneration += 1
             cronJobs.removeAll { $0.id == created.id }
             cronJobs.append(created)
             cronJobs.sort { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
