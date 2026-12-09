@@ -11522,26 +11522,32 @@ A Hermes Desktop plugin (one plugin.js file a host keeps under
 desktop-plugins, in a folder named for it, or the desktop half of an agent plugin) runs in
 Conduit for desktop as it is written: Conduit gives it the three modules it
 may import (@hermes/plugin-sdk, `react`, react/jsx-runtime), and what it
-registers lands in Conduit's own place for that kind of thing. Stage 1 draws
-a plugin's pages, with their buttons at the foot of the rail.
+registers lands in Conduit's own place for that kind of thing. So far that
+is a plugin's pages, with their buttons at the foot of the rail, its themes
+in Settings, Appearance, and its commands and shortcuts in the Keyboard
+Shortcuts sheet.
 
 **Siblings:** the plugin's `GET /desktop-plugins` and
 `/desktop-plugins/source` (how the desktop finds the files on every kind of
 host; Hermes' own `/api/desktop-plugins` is the fallback) and its
 `desktop-plugins` capability · Settings, Plugins, Hermes Desktop plugins (the
 per-plugin switch and its caption) · the rail's plugin buttons and the page
-they open · the plugin's REST and sockets under `/api/plugins/<id>` (pinned
+they open · Settings, Appearance, Theme from a plugin (and Settings search's
+row for it) · the Keyboard Shortcuts sheet's Plugins section and the keys it
+binds · the plugin's REST and sockets under `/api/plugins/<id>` (pinned
 to the shown dashboard) · the directive cards of Cards made for Hermes
 Desktop (still placeholder cards) · the notifier's README section · the
 phone, which runs none of this
 
-**Desktop app:** partly (desktop#1508): pages (`routes`) and their rail buttons (`sidebar.nav`) are drawn, with the SDK's state, requests, events, storage, strings, React Query and UI kit, a plugin's Tailwind classes and its codicons; every other area a plugin registers is kept and not drawn yet, see Open gaps (`desktop/src/renderer/src/plugins/manager.ts`, `desktop/src/renderer/src/plugins/sdk.tsx`).
+**Desktop app:** partly (desktop#1508, desktop#1512): pages (`routes`) and their rail buttons (`sidebar.nav`), themes (`themes`) and commands and shortcuts (`palette`, `keybinds`) are drawn, with the SDK's state, requests, events, storage, strings, React Query and UI kit, a plugin's Tailwind classes and its codicons; every other area a plugin registers is kept and not drawn yet, see Open gaps (`desktop/src/renderer/src/plugins/manager.ts`, `desktop/src/renderer/src/plugins/sdk.tsx`).
 
 **Code**
 - Found and read on the host: `notifier/dashboard/api/desktop_plugins.py` (read-only; a standalone plugin first, then a package's half in the default home, then each profile's; `conduit_push` left out), the capability in `notifier/dashboard/api/capabilities.py`
 - Loading: `desktop/src/renderer/src/plugins/manager.ts` (the list, the switches, one load at a time per plugin, the 10 s limit), `desktop/src/renderer/src/plugins/imports.ts` (the three allowed imports, rewritten to Conduit's copies)
 - What a plugin is handed: `desktop/src/renderer/src/plugins/sdk.tsx` (Conduit's @hermes/plugin-sdk), `desktop/src/renderer/src/plugins/registry.ts` (its `ctx`), `desktop/src/renderer/src/plugins/contributions.ts` (what it registered, and the rail's items)
 - Its look: `desktop/src/renderer/src/plugins/tailwind.ts` (Tailwind utilities compiled as class names appear, held to plugin surfaces), `desktop/src/renderer/src/styles/plugins.css` (Hermes' `--ui-*` variables from Conduit's theme)
+- Themes: `desktop/src/renderer/src/plugins/themes.ts` (a theme's palette onto Conduit's tokens, the kept choice, what a value may hold), the picker in `desktop/src/renderer/src/components/AppearancePage.tsx`
+- Commands and shortcuts: `desktop/src/renderer/src/plugins/commands.ts` (which key a keybind gets), `desktop/src/renderer/src/state/shortcuts.ts` (`reservedCombos`, the keys Conduit holds), `desktop/src/renderer/src/components/ShortcutsSheet.tsx`
 - Drawn: `desktop/src/renderer/src/components/HermesPluginPage.tsx`, `desktop/src/renderer/src/components/DesktopPluginsSection.tsx`, `desktop/src/renderer/src/components/SectionRail.tsx`
 - Tests: `desktop/test/hermesPlugins.test.ts`, `notifier/tests/test_desktop_plugins.py`
 
@@ -11552,15 +11558,18 @@ phone, which runs none of this
 - Desktop only. The phone can't run a plugin's code in its own views, and Eric ruled not to hold this for it (2026-12-08).
 - A plugin is found on the dashboard being shown and its calls go to that dashboard. A list that can't be read leaves running plugins running; only a host that doesn't serve the list turns them off (desktop#1508).
 - This is the plugin's own code running, so it doesn't change Cards made for Hermes Desktop's ruling that Conduit doesn't rebuild a plugin's renderers (2026-12-09, desktop#1508).
+- A plugin's theme is a choice in Settings, Appearance beside Conduit's own look, and only its colors are taken, mapped onto Conduit's tokens: a theme's own CSS and font files are written for Hermes Desktop's markup and aren't applied. A theme with two palettes follows Light and Dark; one with a single palette looks the same in both. A picked accent color still wins over a theme, and the picked theme is kept whole, so it paints at launch and stays when its plugin is turned off (2026-12-09, desktop#1512).
+- A plugin's commands and shortcuts are listed in the Keyboard Shortcuts sheet, where a click runs one, since Conduit has no command palette. A shortcut gets the first of its defaults that Conduit and earlier plugins don't hold, never a bare key, and can't be rebound, like Conduit's own (2026-12-09, desktop#1512).
 
 **Open gaps**
-- Not drawn yet: themes, command palette entries and keybindings, panes, settings pages, status and title bar items, composer and chat-list extras, transcript directives and tool media (a directive still shows its placeholder card), pinning and reordering the rail's plugin buttons.
+- Not drawn yet: panes, settings pages, status and title bar items, composer and chat-list extras, transcript directives and tool media (a directive still shows its placeholder card), pinning and reordering the rail's plugin buttons.
 - `ctx.files`, `ctx.preview` and `ctx.pet` refuse; `ctx.os` answers little. No hot reload: a changed file loads at the next refresh.
 - Checked in the demo build with Hermes' official Security Workbench and Memory Wiki, not yet against a real host in the packaged app.
-- Host state a plugin can read but Conduit doesn't feed yet: `awaitingResponse` and `focusedUsage`. A loaded plugin's module slot and the shared gateway subscription outlive it.
+- Host state a plugin can read but Conduit doesn't feed yet: `awaitingResponse` and `focusedUsage`.
+- A single-palette dark theme under Light leaves the few rules Conduit writes for light only as they are. A plugin shortcut that lost every default to a held key has no key, and nothing lets the user give it one.
 - The SDK changes often upstream; nothing in CI compares Conduit's copy with Hermes' export list yet.
 
-**Checked:** 2026-12-09, #4256 with notifier #1423 and desktop#1508 (notifier issue 1409: new entry, stage 1).
+**Checked:** 2026-12-09, #4259 with desktop#1512 (notifier issue 1409, stage 2: themes, commands and shortcuts).
 
 ## HTML written in replies
 
