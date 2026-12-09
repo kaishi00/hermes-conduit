@@ -125,6 +125,9 @@ struct CronJobEditorSheet: View {
         }
         .interactiveDismissDisabled(isSaving || (seeded && (draft != original || botChoiceChanged)))
         .task { await seed() }
+        .onChange(of: appState.inboxAvailability) { _, availability in
+            targets = CronDeliveryTarget.whenInboxAnswers(targets, availability)
+        }
         .onAppear { if providers.isEmpty { providers = appState.keptModelProviders() } }
         // Read again when the run mode turns on the Model row, as a script-only job's edit can.
         .task(id: "\(appState.activeProfile ?? "")|\(draft.runsAgent)") {
@@ -421,6 +424,23 @@ extension CronDeliveryTarget {
             if let name, !name.isEmpty, name != id { return name }
             return id.prefix(1).uppercased() + id.dropFirst()
         }
+    }
+
+    /// A job's `deliver` for its detail sheet: Save only, Home channel and
+    /// Inbox in words as the picker names them, any other target as Hermes
+    /// holds it.
+    static func title(deliver: String) -> String {
+        deliver.split(separator: ",").map { part in
+            let token = part.trimmingCharacters(in: .whitespaces)
+            return ["local", "origin", inboxID].contains(token.lowercased()) ? title(id: token.lowercased()) : token
+        }.joined(separator: ", ")
+    }
+
+    /// The targets a sheet already holds once this Hermes answers that it
+    /// has the Inbox: a first ask that failed while the sheet opened left
+    /// it out, and the sheet reads its targets once.
+    static func whenInboxAnswers(_ targets: [CronDeliveryTarget], _ availability: HermesInboxState.Availability) -> [CronDeliveryTarget] {
+        targets.isEmpty ? targets : withInbox(targets, available: availability == .available)
     }
 }
 
@@ -777,6 +797,9 @@ struct CronBlueprintGallerySheet: View {
             }
         }
         .task { await load() }
+        .onChange(of: appState.inboxAvailability) { _, availability in
+            targets = CronDeliveryTarget.whenInboxAnswers(targets, availability)
+        }
     }
 
     private func blueprintRow(_ blueprint: CronBlueprint) -> some View {

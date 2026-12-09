@@ -394,6 +394,16 @@ extension CronScheduleTextTests {
         let listed = targets + [CronDeliveryTarget(id: "inbox", name: "Inbox")]
         XCTAssertEqual(CronDeliveryTarget.withInbox(listed, available: true), listed)
         XCTAssertEqual(CronDeliveryTarget.withInbox([], available: true).map(\.id), ["inbox"])
+        // Without a Save only row to follow, it goes last.
+        XCTAssertEqual(CronDeliveryTarget.withInbox([CronDeliveryTarget(id: "telegram", name: "Telegram")], available: true).map(\.id), ["telegram", "inbox"])
+        // A sheet that opened before Hermes answered gains it once it does.
+        XCTAssertEqual(CronDeliveryTarget.whenInboxAnswers(targets, .available).map(\.id), ["local", "inbox", "telegram"])
+        XCTAssertEqual(CronDeliveryTarget.whenInboxAnswers(targets, .unsupported), targets)
+        XCTAssertEqual(CronDeliveryTarget.whenInboxAnswers([], .available), [])
+        // The job's detail names it as the picker does.
+        XCTAssertEqual(CronDeliveryTarget.title(deliver: "inbox"), AppLocalization.string("Inbox"))
+        XCTAssertEqual(CronDeliveryTarget.title(deliver: "inbox, bot-chat:nahida"), AppLocalization.string("Inbox") + ", bot-chat:nahida")
+        XCTAssertEqual(CronDeliveryTarget.title(deliver: "telegram"), "telegram")
         XCTAssertEqual(CronDeliveryTarget.title(id: "inbox"), AppLocalization.string("Inbox"))
     }
 
@@ -407,5 +417,9 @@ extension CronScheduleTextTests {
         XCTAssertEqual(CronDeliveryTarget.deliver("inbox", runsAgent: false), "local")
         XCTAssertEqual(CronDeliveryTarget.deliver("inbox", runsAgent: true), "inbox")
         XCTAssertEqual(CronDeliveryTarget.deliver("telegram", runsAgent: false), "telegram")
+        // Among several targets, only the Inbox goes.
+        XCTAssertEqual(CronDeliveryTarget.deliver("inbox, telegram", runsAgent: false), "telegram")
+        XCTAssertEqual(CronDeliveryTarget.deliver("telegram,Inbox,discord", runsAgent: false), "telegram,discord")
+        XCTAssertEqual(CronDeliveryTarget.deliver("inbox,telegram", runsAgent: true), "inbox,telegram")
     }
 }
