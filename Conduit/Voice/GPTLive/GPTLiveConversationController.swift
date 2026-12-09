@@ -1712,53 +1712,38 @@ final class GPTLiveConversationController: ObservableObject {
         return false
     }
 
-    /// The longest turn read as an acknowledgement alone outside English,
-    /// where no pattern says the turn is nothing else: an answer the model
-    /// gave itself runs longer.
+    /// The longest turn read as an acknowledgement alone outside English.
     static let acknowledgementLimit = 80
 
-    /// A short turn that only says work is starting, in one of the
-    /// candidate languages ("Un momento, lo reviso."): no question, and no
-    /// candidate's offer, no, refusal or condition anywhere in it, on the
-    /// safe side as for a send (a "no problem" opener is a yes). The whole
-    /// turn has to be the acknowledgement: every clause either says work
-    /// is starting, in six words at most, or is an opener of a word or
-    /// three ("Alles klar,"), and
-    /// it has no number, so a short answer that happens to hold one of the
-    /// words ("В минуте 60 секунд.") sends nothing.
+    /// A turn that is nothing but an acknowledgement of work starting, in
+    /// one of the candidate languages ("Un momento, lo reviso."), as
+    /// `acknowledgementOnly` reads English: every clause is made only of
+    /// that language's openers and work-starting phrases, with one of the
+    /// latter somewhere, a "no problem" clause aside. Anything else in a
+    /// clause holds it: an answer ("Einen Moment. Es ist Berlin.", "В
+    /// минуте 60 секунд."), a refusal ("Hemen yapamam.", "Ich prüfe
+    /// nichts."), a question without its mark ("確認しますか。"). A missed
+    /// acknowledgement is the old behavior; a wrong one sends words the
+    /// user didn't mean to send. Any candidate's offer, no, refusal or
+    /// condition holds it too, as for a send.
     private static func acknowledgesWork(_ normalized: String, sentences: [Substring], in candidates: [SendClaimWords]) -> Bool {
         guard normalized.count <= acknowledgementLimit, sentences.count <= 3,
-              !normalized.contains("?"), !normalized.contains("？"),
-              !normalized.contains(where: \.isNumber) else { return false }
-        var underway = false
-        for sentence in sentences {
-            for clause in sentence.split(omittingEmptySubsequences: true, whereSeparator: { ",;，、；".contains($0) }) {
-                if clause.range(of: reassuranceOpener, options: .regularExpression) != nil { continue }
-                var starts = false
-                for words in candidates {
-                    if clause.range(of: words.hedge, options: .regularExpression) != nil
-                        || clause.range(of: words.condition, options: .regularExpression) != nil
-                        || words.refusal.map({ clause.range(of: $0, options: .regularExpression) != nil }) ?? false { return false }
-                    if clause.range(of: words.underway, options: .regularExpression) != nil { starts = true }
-                }
-                // "Un momento es un instante muy breve." holds the words
-                // and says something else.
-                guard isShort(clause, words: starts ? 6 : 3, characters: starts ? 16 : 8) else { return false }
-                if starts { underway = true }
+              !normalized.contains("?"), !normalized.contains("？") else { return false }
+        let clauses = sentences.flatMap { $0.split(omittingEmptySubsequences: true, whereSeparator: { ",;，、；".contains($0) }) }
+            .filter { $0.range(of: reassuranceOpener, options: .regularExpression) == nil }
+        guard !clauses.isEmpty else { return false }
+        for clause in clauses {
+            for words in candidates {
+                if clause.range(of: words.hedge, options: .regularExpression) != nil
+                    || clause.range(of: words.condition, options: .regularExpression) != nil
+                    || words.refusal.map({ clause.range(of: $0, options: .regularExpression) != nil }) ?? false { return false }
             }
         }
-        return underway
-    }
-
-    /// A clause short enough to be only an opener ("Alles klar", "Va
-    /// bene", "わかりました": three words) or only the words for work
-    /// starting ("lo reviso ahora mismo": six), counted in characters where
-    /// the script writes no spaces.
-    private static func isShort(_ clause: Substring, words: Int, characters: Int) -> Bool {
-        let text = clause.trimmingCharacters(in: .whitespaces)
-        // Chinese and Japanese script; Korean is spaced.
-        if text.unicodeScalars.contains(where: { (0x2E80...0xA4CF).contains($0.value) || (0xF900...0xFAFF).contains($0.value) }) { return text.count <= characters }
-        return text.split(separator: " ", omittingEmptySubsequences: true).count <= words
+        return candidates.contains { words in
+            let only = "^\\s*(?:(?:\(words.opener)|\(words.underway))\\s*)+$"
+            return clauses.allSatisfy { $0.range(of: only, options: .regularExpression) != nil }
+                && clauses.contains { $0.range(of: words.underway, options: .regularExpression) != nil }
+        }
     }
 
     /// A clause that is only "no problem" or "don't worry", whose no is a yes.
@@ -1771,30 +1756,34 @@ final class GPTLiveConversationController: ObservableObject {
     /// a send in its clause or after it; `condition`, which holds it
     /// anywhere in the sentence; `refusal`, a "nothing" that refuses
     /// without a negation, which holds only the send's own clause;
-    /// `underway`, the words that say work is starting with no name in
-    /// them ("one moment", "I'll check", "I'm on it"), read only in a
-    /// short turn (`acknowledgesWork`). Lowercased, like the text.
+    /// `opener` ("okay", "of course") and `underway`, the phrases that say
+    /// work is starting with no name in them ("one moment", "I'll check",
+    /// "I'm on it"): a turn made of nothing else is an acknowledgement
+    /// (`acknowledgesWork`). Lowercased, like the text.
     private struct SendClaimWords {
         let claim: String
         let hedge: String
         let condition: String
         let refusal: String?
+        let opener: String
         let underway: String
 
         /// A verb from `verbs` before Hermes' name in the same clause.
-        init(verbsBefore verbs: String, hedge: String, condition: String, refusal: String? = nil, underway: String) {
+        init(verbsBefore verbs: String, hedge: String, condition: String, refusal: String? = nil, opener: String, underway: String) {
             claim = verbs + #"[^,;.!?]{0,60}?(?:hermes|гермес|赫尔墨斯|赫爾墨斯)"#
             self.hedge = hedge
             self.condition = condition
             self.refusal = refusal
+            self.opener = opener
             self.underway = underway
         }
 
-        init(claim: String, hedge: String, condition: String, underway: String) {
+        init(claim: String, hedge: String, condition: String, opener: String, underway: String) {
             self.claim = claim
             self.hedge = hedge
             self.condition = condition
             refusal = nil
+            self.opener = opener
             self.underway = underway
         }
     }
@@ -1808,73 +1797,85 @@ final class GPTLiveConversationController: ObservableObject {
             // Other shipped languages put a negation before their "nothing"
             // (no, ne, non, não, не, nie), which already holds it.
             refusal: #"\bnichts\b(?![^.!?,;]{0,40}\b(?:außer|ausser|bis auf|mit ausnahme)\b)"#,
-            underway: #"\b(?:einen moment|einen augenblick|moment(?:chen)?|eine sekunde|sekunde|bin dran|mache? ich|wird gemacht|kümmere mich|(?:schaue?|sehe|gucke?) (?:ich )?(?:mal |gleich |kurz |sofort )*nach|prüfe ich|ich prüfe|ich checke|checke ich|erledige ich|ich erledige|sofort)\b"#),
+            opener: #"ok|okay|alles klar|klar|gut|in ordnung|gerne?|natürlich|sicher|selbstverständlich|verstanden|geht klar|ja"#,
+            underway: #"einen moment(?: bitte)?|einen augenblick(?: bitte)?|moment(?:chen)?(?: mal)?|(?:eine )?sekunde|(?:ich )?bin (?:schon )?dran|(?:das )?mache? ich(?: sofort| gleich)?|wird gemacht|ich kümmere mich(?: darum| drum)?|ich (?:schaue?|sehe|gucke?)(?: mal| gleich| kurz| sofort)* nach|(?:schaue?|sehe|gucke?) ich(?: mal| gleich| kurz| sofort)* nach|(?:das )?prüfe ich(?: gleich| kurz| sofort)?|ich prüfe das(?: gleich| kurz| sofort)?|sofort"#),
         // "Se lo envío a Hermes.", "Le pregunto a Hermes."
         "es": SendClaimWords(
             verbsBefore: #"\b(?:env[ií]o|enviar\w*|envi[ée]|mando|mandar\w*|mand[ée]|paso|pasar\w*|pas[ée]|pregunto|preguntar\w*|pregunt[ée]|digo|decir\w*|dir[ée]|aviso|avisar\w*|avis[ée]|reenv[ií]o|reenviar\w*|consulto|consultar\w*|traslado|trasladar\w*)\b"#,
             hedge: #"\b(?:puedo|podr[ií]a|deber[ií]a|quieres|quiere|no|nunca)\b"#,
             condition: #"\b(?:si|cuando|antes)\b"#,
-            underway: #"\b(?:un momento|un momentito|un segundo|un segundito|dame un|enseguida|en seguida|ahora mismo|ya voy|voy a (?:ver|revisar|comprobar|mirar|buscar|consultar)(?:lo|la)?|lo (?:reviso|compruebo|miro|busco|consulto|veo)|déjame (?:ver|revisar|comprobar|mirar|buscar)(?:lo|la)?|me encargo|estoy en ello|manos a la obra)\b"#),
+            opener: #"vale|claro|de acuerdo|ok|okay|entendido|perfecto|por supuesto|sí|bien|muy bien|listo"#,
+            underway: #"(?:dame )?un (?:momento|momentito|segundo|segundito)|enseguida|en seguida|ahora mismo|ya voy|voy a (?:ver|revisar|comprobar|mirar|buscar|consultar)(?:lo|la)?|(?:lo|la) (?:reviso|compruebo|miro|busco|consulto|veo)|déjame (?:ver|revisar|comprobar|mirar|buscar)(?:lo|la)?|me encargo(?: de eso| yo)?|estoy en ello|manos a la obra"#),
         // "J'envoie ça à Hermes.", "Je demande à Hermes."
         "fr": SendClaimWords(
             verbsBefore: #"(?:\b|')(?:envoie|envoyer\w*|envoie\w*|transmets|transmettre\w*|transmettrai\w*|passe|passer\w*|passerai\w*|demande|demander\w*|demanderai\w*|dis|dire|dirai\w*|préviens|prévenir|préviendrai\w*|transfère|transférer\w*)\b"#,
             hedge: #"\b(?:peux|pourrais|pourrait|devrais|veux|voulez|voudrais|ne|pas|jamais)\b|n'"#,
             condition: #"\b(?:si|quand|avant)\b"#,
-            underway: #"(?:\b|')(?:un instant|un moment|une seconde|tout de suite|je m'en occupe|je regarde|je vérifie|je cherche|je vais (?:voir|regarder|vérifier|chercher)|laisse-moi (?:voir|regarder|vérifier|chercher)|laissez-moi (?:voir|regarder|vérifier|chercher)|c'est parti|je m'y mets)\b"#),
+            opener: #"d'accord|ok|okay|bien sûr|entendu|très bien|parfait|oui|ça marche|compris"#,
+            underway: #"un instant|un moment|une seconde|tout de suite|je m'en occupe|je regarde(?: ça)?|je vérifie(?: ça)?|je cherche(?: ça)?|je vais (?:voir|regarder|vérifier|chercher)(?: ça)?|laisse-moi (?:voir|regarder|vérifier|chercher)|laissez-moi (?:voir|regarder|vérifier|chercher)|c'est parti|je m'y mets"#),
         // "Lo mando a Hermes.", "Chiedo a Hermes."
         "it": SendClaimWords(
             verbsBefore: #"\b(?:invio|inviare|invierò|inviarl\w*|mando|mandare|manderò|mandarl\w*|passo|passare|passerò|passarl\w*|chiedo|chiedere|chiederò|dico|dire|dirò|giro|girare|girerò|girarl\w*|inoltro|inoltrare|inoltrerò|inoltrarl\w*|avviso|avvisare|avviserò)\b"#,
             hedge: #"\b(?:posso|puoi|potrei|dovrei|vuoi|vuole|non|mai)\b"#,
             condition: #"\bse\b(?!\s+(?:lo|la|li|le|ne)\b)|\b(?:quando|prima)\b"#,
-            underway: #"\b(?:un momento|un attimo|un secondo|subito|ci penso io|me ne occupo|controllo|verifico|do un'occhiata|vado a (?:vedere|controllare)|fammi (?:vedere|controllare|dare)|lasciami (?:vedere|controllare)|mi metto al lavoro)\b"#),
+            opener: #"va bene|ok|okay|certo|d'accordo|perfetto|sì|capito"#,
+            underway: #"un (?:momento|attimo|secondo)|subito|ci penso io|me ne occupo(?: io)?|(?:lo )?controllo|(?:lo )?verifico|do un'occhiata|vado a (?:vedere|controllare)|fammi (?:vedere|controllare)|lasciami (?:vedere|controllare)|mi metto al lavoro"#),
         // "Vou enviar isso ao Hermes.", "Pergunto ao Hermes."
         "pt": SendClaimWords(
             verbsBefore: #"\b(?:envio|enviar\w*|enviei|mando|mandar\w*|mandei|passo|passar\w*|passei|pergunto|perguntar\w*|perguntei|digo|dizer|direi|aviso|avisar\w*|avisei|encaminho|encaminhar\w*|encaminhei|repasso|repassar\w*|repassei)\b"#,
             hedge: #"\b(?:posso|poderia|deveria|quer|queres|quiser|não|nunca)\b"#,
             condition: #"\b(?:se|quando|antes)\b"#,
-            underway: #"\b(?:um momento|um momentinho|um segundo|um instante|só um|já vou|vou (?:ver|verificar|checar|conferir|olhar|procurar|buscar|tratar)|deixa eu (?:ver|verificar|checar|conferir|olhar)|deixe-me (?:ver|verificar|conferir)|já vejo|agora mesmo|é pra já|é para já|pode deixar|estou nisso|cuido disso)\b"#),
+            opener: #"claro|ok|okay|certo|tudo bem|está bem|tá bom|beleza|combinado|entendido|sim|perfeito"#,
+            underway: #"(?:só )?um (?:momento|momentinho|segundo|instante)|já vou|vou (?:ver|verificar|checar|conferir|olhar|procurar|buscar|tratar)(?: disso| isso)?|deixa eu (?:ver|verificar|checar|conferir|olhar)|deixe-me (?:ver|verificar|conferir)|já vejo|agora mesmo|é pra já|é para já|pode deixar|estou nisso|cuido disso"#),
         // "Przekażę to Hermesowi.", "Zapytam Hermesa."
         "pl": SendClaimWords(
             verbsBefore: #"\b(?:wyśl|wysył|przekaż|przekazuj|zapyt|pyta|powiem|mówię|dam znać|daję znać)\w*"#,
             hedge: #"\b(?:mogę|mógłbym|mogłabym|czy|chcesz|nie|nigdy)\b"#,
             condition: #"\b(?:jeśli|jeżeli|gdy|kiedy|zanim)\b"#,
-            underway: #"\b(?:chwil(?:ę|kę|eczkę)|moment|momencik|sekund(?:ę|kę)|sprawdz\w*|zajmę się|zajmuję się|zaraz|rzucę okiem|biorę się|już (?:patrzę|szukam|robię))"#),
+            opener: #"jasne|dobrze|ok|okej|oczywiście|w porządku|rozumiem|tak|pewnie"#,
+            underway: #"chwil(?:ę|kę|eczkę)|moment|momencik|sekund(?:ę|kę)|już sprawdzam|sprawdzę(?: to)?|sprawdzam(?: to)?|zajmę się tym|zajmuję się tym|zaraz(?: sprawdzę| zobaczę)?|rzucę okiem|już (?:patrzę|szukam|robię)|biorę się za to"#),
         // "Передам это Гермесу.", "Спрошу у Гермеса."
         "ru": SendClaimWords(
             verbsBefore: #"\b(?:отправ|переда|перешл|спрош|спрашива|скаж|сообщ)\w*"#,
             hedge: #"\b(?:могу|мог|могла|хочешь|хотите|не|никогда)\b"#,
             condition: #"\b(?:если|когда|прежде)\b"#,
-            underway: #"(?:секунд(?:у|очку)|минут(?:у|ку|очку)|один момент|одну минуту|сейчас|проверю|проверяю|посмотрю|смотрю|займусь|занимаюсь|уже делаю|сделаю|узнаю|поищу)"#),
+            opener: #"хорошо|ладно|ок|окей|конечно|понял|поняла|да|принято|договорились"#,
+            underway: #"(?:одну )?секунд(?:у|очку)|(?:одну )?минут(?:у|ку|очку)|один момент|сейчас(?: проверю| посмотрю| узнаю| поищу| сделаю)?|проверю|проверяю|посмотрю|смотрю|займусь(?: этим)?|уже (?:делаю|занимаюсь|смотрю|проверяю)|сделаю|узнаю|поищу"#),
         // "Saya kirim ke Hermes.", "Saya tanyakan ke Hermes."
         "id": SendClaimWords(
             verbsBefore: #"\b(?:kirim|mengirim|terus|meneruskan|tanya|menanya|bilang|sampaikan|menyampaikan|kasih tahu|beri tahu|memberi tahu)\w*"#,
             hedge: #"\b(?:bisa|boleh|mau|ingin|apakah|tidak|nggak|enggak|jangan|belum)\b"#,
             condition: #"\b(?:kalau|jika|setelah|sebelum)\b"#,
-            underway: #"\b(?:sebentar|tunggu|segera|(?:saya|aku) (?:akan )?(?:cek|periksa|lihat|cari|mengecek|memeriksa|mencari)|coba saya|biar saya|sedang saya)"#),
+            opener: #"oke|ok|okay|baik|baiklah|siap|tentu|ya"#,
+            underway: #"sebentar(?: ya)?|tunggu sebentar(?: ya)?|(?:saya|aku) (?:akan )?(?:cek|periksa|lihat|cari|mengecek|memeriksa|mencari)(?: dulu)?(?: ya)?|coba saya (?:cek|periksa|lihat|cari)(?: dulu)?|biar saya (?:cek|periksa|lihat|cari)(?: dulu)?|segera(?: saya (?:cek|periksa|kerjakan))?"#),
         // "Bunu Hermes'e gönderiyorum.", "Hermes'e soracağım."
         "tr": SendClaimWords(
             claim: #"hermes'?(?:e|a|ye|ya)\b[^,;.!?]{0,60}?\b(?:gönderiyor|göndereceğ|gönderdim|iletiyor|ileteceğ|soruyor|soracağ|söylüyor|söyleyeceğ|aktarıyor|aktaracağ|haber veriyor|haber vereceğ)"#,
             hedge: #"\b(?:istersen|ister misin|yapabilirim|gönderebilirim|iletebilirim|sorabilirim)\b"#,
             condition: #"\beğer\b"#,
-            underway: #"(?:bir saniye|bir dakika|hemen|bakıyorum|bakayım|bakacağım|kontrol ediyorum|kontrol edeyim|kontrol edeceğim|ilgileniyorum|hallediyorum|halledeceğim|hallederim|araştırıyorum)"#),
+            opener: #"tamam|peki|olur|tabii ki|tabii|elbette|anladım|evet"#,
+            underway: #"bir saniye|bir dakika|hemen|bakıyorum|bakayım|bakacağım|kontrol ediyorum|kontrol edeyim|kontrol edeceğim|ilgileniyorum|hallediyorum|halledeceğim|hallederim|araştırıyorum"#),
         // 「ヘルメスに送ります。」「ヘルメスに聞いてみます。」
         "ja": SendClaimWords(
             claim: #"(?:ヘルメス|hermes)(?:さん)?に[^,;。]{0,30}?(?:送|伝え|聞|訊|頼|渡|回し|転送|確認|問い合わせ)"#,
             hedge: #"ましょうか|ませんか|でしょうか|ません|ない|できます"#,
             condition: #"たら|れば|なら|前に"#,
-            underway: #"(?:お待ち|待って|確認し(?:ます|てみます)|調べ(?:ます|てみます)|見てみます|やってみます|対応します|取りかかります|すぐに)"#),
+            opener: #"わかりました|分かりました|了解(?:です|しました)?|承知(?:しました|いたしました)|はい|かしこまりました|オーケー"#,
+            underway: #"少々お待ちください|お待ちください|ちょっと待って(?:ください)?ね?|少し待って(?:ください)?ね?|確認し(?:ます|てみます)ね?|調べ(?:ます|てみます)ね?|見てみますね?|やってみますね?|対応します|すぐに"#),
         // "헤르메스에게 보낼게요.", "헤르메스에게 물어볼게요."
         "ko": SendClaimWords(
             claim: #"(?:헤르메스|hermes)(?:에게|한테|께|에)[^,;.]{0,30}?(?:보내|보낼|보냈|전달|물어|알려|넘길|넘겨|확인)"#,
             hedge: #"까요|할까|않|못|안 |수 있"#,
             condition: #"면 |전에"#,
-            underway: #"(?:잠시만|잠깐만|기다려|확인해 ?(?:볼게요|보겠습니다|드릴게요|드리겠습니다)|확인할게요|알아볼게요|알아보겠습니다|찾아볼게요|찾아보겠습니다|살펴볼게요|살펴보겠습니다|처리할게요|처리하겠습니다)"#),
+            opener: #"알겠어요|알겠습니다|네|예|좋아요|물론이죠|그럼요"#,
+            underway: #"잠시만요?|잠깐만요?|기다려 ?주세요|확인해 ?(?:볼게요|보겠습니다|드릴게요|드리겠습니다)|확인할게요|알아볼게요|알아보겠습니다|찾아볼게요|찾아보겠습니다|살펴볼게요|살펴보겠습니다|처리할게요|처리하겠습니다|바로"#),
         // "我把这个发给赫尔墨斯。", "我问一下 Hermes。"
         "zh": SendClaimWords(
             claim: #"(?:发|發|传|傳|转|轉|告诉|告訴|问|問|交给|交給|让|讓)[^,;，。]{0,10}?(?:赫尔墨斯|赫爾墨斯|hermes)"#,
             hedge: #"吗|嗎|要不要|可以|能|不|没|沒"#,
             condition: #"如果|的话|的話|之前"#,
-            underway: #"(?:稍等|等一下|等一等|请稍候|請稍候|马上|馬上|我来(?:看|查|处理)|我來(?:看|查|處理)|我(?:去|这就|這就)?(?:查|看)(?:一下|看)|我查查|我看看|这就|這就|正在(?:查|处理|處理))"#),
+            opener: #"好的?|好嘞|行|当然|當然|明白|收到|嗯"#,
+            underway: #"请?稍等(?:一下)?|請稍等(?:一下)?|等一下|等一等|请稍候|請稍候|马上|馬上|我(?:来|來)?(?:看|查)(?:一下|看)|我查查|我看看|我(?:这就|這就|马上|馬上)去?(?:查|看|处理|處理)(?:一下)?|我来处理|我來處理"#),
     ]
 
     private static let sendClaimPattern = #"\b(send|sending|pass|passing|forward|forwarding|hand|handing|relay|relaying|give|giving|get|getting|take|taking|put|putting)\b[^.!?]{0,40}?\bto hermes\b|\b(tell|telling|ask|asking|let|letting|ping|pinging|update|updating)\s+hermes\b|\b(check|checking) with hermes\b"#

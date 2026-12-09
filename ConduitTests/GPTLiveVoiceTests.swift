@@ -2116,6 +2116,10 @@ extension VoiceConversationControllerTests {
             ("Un momento es un instante muy breve de tiempo.", "es"),
             // A refusal in "nothing" (issue 1869).
             ("Ich prüfe nichts.", "de"),
+            // The whole turn has to be the acknowledgement (#4239's reviews).
+            ("Einen Moment. Es ist Berlin.", "de"),
+            ("Hemen yapamam.", "tr"),
+            ("確認しますか。", "ja"),
             ("好的。", "zh"),
             ("Einen Moment, ich schaue nach. Es sind heute fünf Grad in Berlin und morgen wird es deutlich wärmer, bis zu zwölf Grad.", "de"),
         ]
