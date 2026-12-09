@@ -249,6 +249,14 @@ final class PagesListModel: ObservableObject {
         }
     }
 
+    /// The Chats search's Live Pages: by title alone, accents and case
+    /// folded as its chats are (`matchesChatSearch`).
+    static func titled(_ rows: [PageRow], query: String) -> [PageRow] {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return [] }
+        return rows.filter { $0.page.title.matchesChatSearch(words) }
+    }
+
     /// The rows, the page changed last first, whichever store keeps it.
     static func newestFirst(_ rows: [PageRow]) -> [PageRow] {
         rows.sorted {

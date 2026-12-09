@@ -46,6 +46,17 @@ extension AppState {
         return sources
     }
 
+    /// A bot's own store, for its overview: nil where its dashboard's
+    /// plugin keeps no pages (another combined dashboard's through its
+    /// kept connection).
+    func botPageSource(_ profile: String, far dashboardID: UUID?) -> PageSource? {
+        if let dashboardID, dashboardID != activeDashboardID {
+            guard runtime(for: dashboardID)?.notifierPlugin.reports(PagesClient.capability) == true else { return nil }
+            return PageSource(profile: profile, dashboardID: dashboardID)
+        }
+        return supportsPages ? PageSource(profile: profile) : nil
+    }
+
     /// Whether any store the list reads keeps pages: the dashboard on
     /// screen's, or another combined one's.
     var offersPages: Bool {

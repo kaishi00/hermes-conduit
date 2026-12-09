@@ -2148,6 +2148,10 @@ struct BotOverviewSheet: View {
                 case .holds:
                     BotHoldsList(profile: profile, botName: botName, farDashboardID: farDashboardID)
                 case .artifacts:
+                    // Its Live Pages over what its chats produced, once it has one.
+                    if let source = appState.botPageSource(profile, far: farDashboardID) {
+                        BotPagesRow(appState: appState, source: source, botName: botName)
+                    }
                     BotArtifactsList(profile: profile, farDashboardID: farDashboardID, willShowInChat: onClose)
                 }
             }
