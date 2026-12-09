@@ -1061,7 +1061,12 @@ struct MarkdownBlockView: View {
             }
 
         case .desktopCard(let card):
-            DesktopCardBlock(card: card)
+            // The plugin's own line for what the turn added to Pulse (issue 4193).
+            if let added = PulseAddedDirective(card) {
+                PulseAddedLine(added: added)
+            } else {
+                DesktopCardBlock(card: card)
+            }
 
         case .htmlPage(let html, let isComplete):
             HTMLPreviewBlock(html: html, isComplete: isComplete || !isStreamingTail)

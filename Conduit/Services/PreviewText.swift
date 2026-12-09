@@ -40,7 +40,8 @@ enum PreviewText {
             text,
             preview: { TranscriptDirectives.fileName($0) },
             card: { _ in DesktopCardDirective.previewNote },
-            page: ReplyHTML.previewNote
+            page: ReplyHTML.previewNote,
+            pulse: { $0.previewNote }
         )
         let lines = text
             .split(whereSeparator: \.isNewline)
