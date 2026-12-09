@@ -635,7 +635,7 @@ README (none: nothing describes the wording) · docs/VOICE_SETTINGS.md (Classic'
 - GPT-Live, phone and Watch: `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (briefingRules; claimsToSendToHermes, which takes an acknowledgement-only turn with no delegation as a send, in each shipped language through acknowledgesWork and SendClaimWords' opener and underway), `Conduit/Voice/GPTLive/GPTLiveDelegationBridge.swift` (workingInChat), `Shared/WatchVoice/WatchBridgeDelegation.swift`; tests in `ConduitTests/GPTLiveVoiceTests.swift` (testGPTLiveSendClaimReadsAnAcknowledgementAloneInTheCallsLanguage)
 - Local Live agent: `Shared/LocalLive/LocalLiveProtocol.swift` (agentInstructions); the plugin's line when the fast model can't be reached: `notifier/dashboard/api/local_live_agent.py` (LOCAL_LIVE_FRONT_UNREACHABLE_REPLY)
 - Conduit's own tools need none: `Conduit/Voice/VoiceHostTools.swift`
-- Web lookups: `Conduit/Voice/GeminiLive/GeminiLiveToolBridge.swift` (lookupAnswerNote)
+- Web lookups: `Conduit/Voice/GeminiLive/GeminiLiveToolBridge.swift` (lookupAnswerNote); GPT-Live's rule, which no longer mentions Hermes: `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (webLookUpRule)
 - Classic, phone and CarPlay: `Conduit/Services/AppState+VoiceConversation.swift` (notifyVoiceAssistant), `Conduit/Voice/VoiceTypes.swift` (VoiceAssistantEvent), `Conduit/Voice/VoiceConversationController.swift` (receiveAssistantEvent, drainSpeechQueue, isAcknowledgementSteerable); tests in `ConduitTests/AppStateReasoningStreamTests.swift` and `ConduitTests/VoiceConversationControllerTests.swift`
 
 **Rulings**

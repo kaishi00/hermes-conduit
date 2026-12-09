@@ -1631,8 +1631,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// the verb and Hermes in one clause. An acknowledgement alone is read
     /// there too, since the voice speaks of the work as its own and names
     /// Hermes only when asked (issue 4198): a short turn with that
-    /// language's words for work starting ("Einen Moment, ich schaue
-    /// nach."), and no offer, no or condition in it.
+    /// language's openers and work-starting phrases and nothing else
+    /// ("Einen Moment, ich schaue nach."), with no offer, no, refusal or
+    /// condition in it (`acknowledgesWork`).
     /// `callLanguage`: the call's language, for a turn too short to tell.
     static func claimsToSendToHermes(_ text: String, callLanguage: String? = LiveVoiceLanguage.current) -> Bool {
         let normalized = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")

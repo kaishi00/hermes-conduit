@@ -2119,6 +2119,8 @@ extension VoiceConversationControllerTests {
             // The whole turn has to be the acknowledgement (#4239's reviews).
             ("Einen Moment. Es ist Berlin.", "de"),
             ("Hemen yapamam.", "tr"),
+            ("Сейчас зима.", "ru"),
+            ("Subito dopo pranzo.", "it"),
             ("確認しますか。", "ja"),
             ("好的。", "zh"),
             ("Einen Moment, ich schaue nach. Es sind heute fünf Grad in Berlin und morgen wird es deutlich wärmer, bis zu zwölf Grad.", "de"),
