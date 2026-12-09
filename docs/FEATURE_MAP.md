@@ -3428,9 +3428,10 @@ search, Delete and every combined dashboard's pages
 its versions, Reload and All Live Pages; `::page` cards in replies
 (`desktop/src/renderer/src/state/media.ts`); and `window.hermes.storage`
 answered over the page frame's messages (`desktop/src/main/pages.ts`),
-read-only for a version a reply named or an older one. Gaps: a `::page`
-card in a chat docked from another combined dashboard reads this
-dashboard's pages, and a card whose first read fails has no Try Again.
+read-only for a version a reply named or an older one; a card whose read
+failed says why and offers Try Again (desktop#1489). Gap: a `::page` card
+in a chat docked from another combined dashboard reads this dashboard's
+pages.
 
 **Code**
 - Models, client and list model: `Conduit/Services/Pages.swift` (PageSummary, PageVersion, PageMeta, PagesClient with list, meta, html, delete, data, setData and removeData, its 404/413 as gone and tooLarge; PageSource and PageRow, a page with the store that keeps it; PagesListModel's reload over every store, delete put back on refusal, shown(query:))
