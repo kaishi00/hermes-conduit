@@ -138,6 +138,18 @@ extension AppState {
         profile == activeProfile && dashboardTicketBridge === bridge
     }
 
+    /// A change landed: a list read already on its way may predate it, so
+    /// it commits nothing. What that read would have brought of the other
+    /// jobs is read again, after the change, rather than left for the next
+    /// refresh.
+    private func supersedeCronJobsRead() {
+        let wasReading = shownBot.cronJobsRead != nil
+        shownBot.cronJobsGeneration += 1
+        if wasReading {
+            Task { [weak self] in await self?.loadCronJobs() }
+        }
+    }
+
     func loadCronRuns(for job: CronJob) async {
         var gateway: (@MainActor () async throws -> [CronRun]?)?
         if let client {
@@ -234,7 +246,7 @@ extension AppState {
             // A list read already on its way predates the action: it would
             // put the job back as it was (issue 4267). The read below is a
             // new one, never a join of that one.
-            shownBot.cronJobsGeneration += 1
+            supersedeCronJobsRead()
             if let updated = decodeCronJob(result), let index = cronJobs.firstIndex(where: { $0.id == job.id }) {
                 cronJobs[index] = updated
             } else {
@@ -273,7 +285,7 @@ extension AppState {
             // drops it, and only a read for that list is stale: another
             // profile's or dashboard's read, started since, lands (issue 4267).
             if showsCronJobs(of: profile, through: dashboardTicketBridge) {
-                shownBot.cronJobsGeneration += 1
+                supersedeCronJobsRead()
                 cronJobs.removeAll { $0.id == job.id }
                 shownBot.cronMutedJobIDs.remove(job.id)
                 shownBot.cronActingJobIDs.remove(job.id)
@@ -312,7 +324,7 @@ extension AppState {
         )
         guard showsCronJobs(of: profile, through: dashboardTicketBridge) else { return }
         // A list read already on its way predates the change.
-        shownBot.cronJobsGeneration += 1
+        supersedeCronJobsRead()
         if let updated = decodeCronJob(result), let index = cronJobs.firstIndex(where: { $0.id == job.id }) {
             cronJobs[index] = updated
         } else {
@@ -361,7 +373,7 @@ extension AppState {
         let created = decodeCronJob(result["job"] ?? result)
         guard showsCronJobs(of: profile, through: bridge) else { return created }
         // A list read already on its way predates the new job.
-        shownBot.cronJobsGeneration += 1
+        supersedeCronJobsRead()
         if let created {
             cronJobs.removeAll { $0.id == created.id }
             cronJobs.append(created)

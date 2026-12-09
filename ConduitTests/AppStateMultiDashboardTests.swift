@@ -1541,9 +1541,27 @@ extension AppStateMultiDashboardTests {
         XCTAssertTrue(paused)
         XCTAssertEqual(appState.cronJobs.map(\.enabled), [false])
 
+        // The list is read again after the pause, for what the older read
+        // would have brought of the other jobs.
+        for _ in 0..<1_000 where held.sent.filter({ $0.path.hasSuffix("/api/cron/jobs") }).count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(held.sent.filter { $0.path.hasSuffix("/api/cron/jobs") }.count, 2)
+
+        // The older read answers first, as it was sent first.
         try await held.answer(["jobs": [["id": "j1", "enabled": true, "name": "Morning"]]], toPathEnding: "/api/cron/jobs")
         await read.value
         XCTAssertEqual(appState.cronJobs.map(\.enabled), [false], "the read from before the pause puts nothing back")
+
+        try await held.answer(["jobs": [
+            ["id": "j1", "enabled": false, "name": "Morning"],
+            ["id": "j2", "enabled": true, "name": "Noon"],
+        ]], toPathEnding: "/api/cron/jobs")
+        for _ in 0..<1_000 where appState.cronJobs.count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(appState.cronJobs.map(\.id), ["j1", "j2"], "the read after the pause lands")
+        XCTAssertEqual(appState.cronJobs.map(\.enabled), [false, true])
         XCTAssertFalse(appState.cronJobsLoading)
     }
 
