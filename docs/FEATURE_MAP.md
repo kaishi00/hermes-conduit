@@ -11518,10 +11518,10 @@ Pulse)
 
 ## Hermes Desktop plugins
 
-A Hermes Desktop plugin (one `plugin.js` a host keeps under
-`desktop-plugins/<id>/`, or the desktop half of an agent plugin) runs in
+A Hermes Desktop plugin (one plugin.js file a host keeps under
+desktop-plugins, in a folder named for it, or the desktop half of an agent plugin) runs in
 Conduit for desktop as it is written: Conduit gives it the three modules it
-may import (`@hermes/plugin-sdk`, `react`, `react/jsx-runtime`), and what it
+may import (@hermes/plugin-sdk, `react`, react/jsx-runtime), and what it
 registers lands in Conduit's own place for that kind of thing. Stage 1 draws
 a plugin's pages, with their buttons at the foot of the rail.
 
@@ -11540,7 +11540,7 @@ phone, which runs none of this
 **Code**
 - Found and read on the host: `notifier/dashboard/api/desktop_plugins.py` (read-only; a standalone plugin first, then a package's half in the default home, then each profile's; `conduit_push` left out), the capability in `notifier/dashboard/api/capabilities.py`
 - Loading: `desktop/src/renderer/src/plugins/manager.ts` (the list, the switches, one load at a time per plugin, the 10 s limit), `desktop/src/renderer/src/plugins/imports.ts` (the three allowed imports, rewritten to Conduit's copies)
-- What a plugin is handed: `desktop/src/renderer/src/plugins/sdk.tsx` (Conduit's `@hermes/plugin-sdk`), `desktop/src/renderer/src/plugins/registry.ts` (its `ctx`), `desktop/src/renderer/src/plugins/contributions.ts` (what it registered, and the rail's items)
+- What a plugin is handed: `desktop/src/renderer/src/plugins/sdk.tsx` (Conduit's @hermes/plugin-sdk), `desktop/src/renderer/src/plugins/registry.ts` (its `ctx`), `desktop/src/renderer/src/plugins/contributions.ts` (what it registered, and the rail's items)
 - Its look: `desktop/src/renderer/src/plugins/tailwind.ts` (Tailwind utilities compiled as class names appear, held to plugin surfaces), `desktop/src/renderer/src/styles/plugins.css` (Hermes' `--ui-*` variables from Conduit's theme)
 - Drawn: `desktop/src/renderer/src/components/HermesPluginPage.tsx`, `desktop/src/renderer/src/components/DesktopPluginsSection.tsx`, `desktop/src/renderer/src/components/SectionRail.tsx`
 - Tests: `desktop/test/hermesPlugins.test.ts`, `notifier/tests/test_desktop_plugins.py`
