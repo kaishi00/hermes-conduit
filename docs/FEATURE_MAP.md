@@ -11565,8 +11565,8 @@ phone, which runs none of this
 - Not drawn yet: panes, settings pages, status and title bar items, composer and chat-list extras, transcript directives and tool media (a directive still shows its placeholder card), pinning and reordering the rail's plugin buttons.
 - `ctx.files`, `ctx.preview` and `ctx.pet` refuse; `ctx.os` answers little. No hot reload: a changed file loads at the next refresh.
 - Checked in the demo build with Hermes' official Security Workbench and Memory Wiki, not yet against a real host in the packaged app.
-- Host state a plugin can read but Conduit doesn't feed yet: `awaitingResponse` and `focusedUsage`.
 - A single-palette dark theme under Light leaves the few rules Conduit writes for light only as they are. A plugin shortcut that lost every default to a held key has no key, and nothing lets the user give it one.
+- Review leftovers (desktop issue 1513): previewing Conduit's own look while a plugin theme is picked, shifted number keys, a plugin shortcut equal to a global hotkey the user set.
 - The SDK changes often upstream; nothing in CI compares Conduit's copy with Hermes' export list yet.
 
 **Checked:** 2026-12-09, #4259 with desktop#1512 (notifier issue 1409, stage 2: themes, commands and shortcuts).
