@@ -1719,23 +1719,46 @@ final class GPTLiveConversationController: ObservableObject {
 
     /// A short turn that only says work is starting, in one of the
     /// candidate languages ("Un momento, lo reviso."): no question, and no
-    /// candidate's offer, no or condition anywhere in it, on the safe side
-    /// as for a send (a "no problem" opener is a yes).
+    /// candidate's offer, no, refusal or condition anywhere in it, on the
+    /// safe side as for a send (a "no problem" opener is a yes). The whole
+    /// turn has to be the acknowledgement: every clause either says work
+    /// is starting, in six words at most, or is an opener of a word or
+    /// three ("Alles klar,"), and
+    /// it has no number, so a short answer that happens to hold one of the
+    /// words ("В минуте 60 секунд.") sends nothing.
     private static func acknowledgesWork(_ normalized: String, sentences: [Substring], in candidates: [SendClaimWords]) -> Bool {
         guard normalized.count <= acknowledgementLimit, sentences.count <= 3,
-              !normalized.contains("?"), !normalized.contains("？") else { return false }
+              !normalized.contains("?"), !normalized.contains("？"),
+              !normalized.contains(where: \.isNumber) else { return false }
         var underway = false
         for sentence in sentences {
             for clause in sentence.split(omittingEmptySubsequences: true, whereSeparator: { ",;，、；".contains($0) }) {
                 if clause.range(of: reassuranceOpener, options: .regularExpression) != nil { continue }
+                var starts = false
                 for words in candidates {
                     if clause.range(of: words.hedge, options: .regularExpression) != nil
-                        || clause.range(of: words.condition, options: .regularExpression) != nil { return false }
-                    if clause.range(of: words.underway, options: .regularExpression) != nil { underway = true }
+                        || clause.range(of: words.condition, options: .regularExpression) != nil
+                        || words.refusal.map({ clause.range(of: $0, options: .regularExpression) != nil }) ?? false { return false }
+                    if clause.range(of: words.underway, options: .regularExpression) != nil { starts = true }
                 }
+                // "Un momento es un instante muy breve." holds the words
+                // and says something else.
+                guard isShort(clause, words: starts ? 6 : 3, characters: starts ? 16 : 8) else { return false }
+                if starts { underway = true }
             }
         }
         return underway
+    }
+
+    /// A clause short enough to be only an opener ("Alles klar", "Va
+    /// bene", "わかりました": three words) or only the words for work
+    /// starting ("lo reviso ahora mismo": six), counted in characters where
+    /// the script writes no spaces.
+    private static func isShort(_ clause: Substring, words: Int, characters: Int) -> Bool {
+        let text = clause.trimmingCharacters(in: .whitespaces)
+        // Chinese and Japanese script; Korean is spaced.
+        if text.unicodeScalars.contains(where: { (0x2E80...0xA4CF).contains($0.value) || (0xF900...0xFAFF).contains($0.value) }) { return text.count <= characters }
+        return text.split(separator: " ", omittingEmptySubsequences: true).count <= words
     }
 
     /// A clause that is only "no problem" or "don't worry", whose no is a yes.
@@ -1815,13 +1838,13 @@ final class GPTLiveConversationController: ObservableObject {
             verbsBefore: #"\b(?:wyśl|wysył|przekaż|przekazuj|zapyt|pyta|powiem|mówię|dam znać|daję znać)\w*"#,
             hedge: #"\b(?:mogę|mógłbym|mogłabym|czy|chcesz|nie|nigdy)\b"#,
             condition: #"\b(?:jeśli|jeżeli|gdy|kiedy|zanim)\b"#,
-            underway: #"\b(?:chwil\w*|momen\w*|sekund\w*|sprawdz\w*|zajmę się|zajmuję się|zaraz|rzucę okiem|biorę się|już (?:patrzę|szukam|robię))"#),
+            underway: #"\b(?:chwil(?:ę|kę|eczkę)|moment|momencik|sekund(?:ę|kę)|sprawdz\w*|zajmę się|zajmuję się|zaraz|rzucę okiem|biorę się|już (?:patrzę|szukam|robię))"#),
         // "Передам это Гермесу.", "Спрошу у Гермеса."
         "ru": SendClaimWords(
             verbsBefore: #"\b(?:отправ|переда|перешл|спрош|спрашива|скаж|сообщ)\w*"#,
             hedge: #"\b(?:могу|мог|могла|хочешь|хотите|не|никогда)\b"#,
             condition: #"\b(?:если|когда|прежде)\b"#,
-            underway: #"(?:секунд|минут|момент|сейчас|проверю|проверяю|посмотрю|смотрю|займусь|занимаюсь|уже делаю|сделаю|узнаю|поищу)"#),
+            underway: #"(?:секунд(?:у|очку)|минут(?:у|ку|очку)|один момент|одну минуту|сейчас|проверю|проверяю|посмотрю|смотрю|займусь|занимаюсь|уже делаю|сделаю|узнаю|поищу)"#),
         // "Saya kirim ke Hermes.", "Saya tanyakan ke Hermes."
         "id": SendClaimWords(
             verbsBefore: #"\b(?:kirim|mengirim|terus|meneruskan|tanya|menanya|bilang|sampaikan|menyampaikan|kasih tahu|beri tahu|memberi tahu)\w*"#,

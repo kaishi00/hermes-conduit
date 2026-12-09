@@ -2109,6 +2109,13 @@ extension VoiceConversationControllerTests {
             ("확인해 볼까요.", "ko"),
             ("알겠어요.", "ko"),
             ("要不要我查一下。", "zh"),
+            // A short answer that only holds one of the words (#4239's review).
+            ("В минуте 60 секунд.", "ru"),
+            ("В минуте шестьдесят секунд.", "ru"),
+            ("Einen Moment, ich schaue nach. Heute ist Montag der erste.", "de"),
+            ("Un momento es un instante muy breve de tiempo.", "es"),
+            // A refusal in "nothing" (issue 1869).
+            ("Ich prüfe nichts.", "de"),
             ("好的。", "zh"),
             ("Einen Moment, ich schaue nach. Es sind heute fünf Grad in Berlin und morgen wird es deutlich wärmer, bis zu zwölf Grad.", "de"),
         ]
