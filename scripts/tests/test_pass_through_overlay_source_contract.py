@@ -96,7 +96,26 @@ class PassThroughOverlaySourceContractTests(unittest.TestCase):
             following.startswith(".modifier(BotChatCoverTakesTouches(shown: coverFade.shown))"),
             "the cover's host is gated by BotChatCoverTakesTouches right where it's placed",
         )
+        # The gate first, then the whole screen: with the full-bleed modifier
+        # gone, or moved inside the gate, the cover's backdrop stops at the
+        # safe area and leaves the top and side strips uncovered (issue
+        # 4226); the layout test builds a probe of its own, so only this
+        # sees the screen's chain.
+        gate = ".modifier(BotChatCoverTakesTouches(shown: coverFade.shown))"
+        after_gate = following[len(gate):].lstrip()
+        self.assertTrue(
+            after_gate.startswith(".modifier(BotChatCoverFullBleed())"),
+            "the gated cover is given the whole screen by BotChatCoverFullBleed, outside the gate",
+        )
+        self.assertEqual(
+            without_comments(screen).count("BotChatCoverFullBleed()"), 1,
+            "BotChatCoverFullBleed is applied once, to the gated cover",
+        )
         cover = COVER.read_text()
+        start = cover.find("struct BotChatCoverFullBleed")
+        if start == -1:
+            self.fail("BotChatCoverFullBleed is gone: the cover stops at the safe area (issue 4226)")
+        self.assertIn("content.ignoresSafeArea()", braced(cover, start))
         start = cover.find("struct BotChatCoverTakesTouches")
         if start == -1:
             self.fail("BotChatCoverTakesTouches is gone: the hidden cover takes every touch on iOS 17")

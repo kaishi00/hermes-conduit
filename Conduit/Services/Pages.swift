@@ -233,6 +233,9 @@ final class PagesListModel: ObservableObject {
     /// dashboard's list never shows under these.
     private(set) var sources: [PageSource] = []
     private var generation = 0
+    /// The pages taken off by `delete`, each with the newest read begun by
+    /// then: that read, or an older one, answers with the page still listed.
+    private var removed: [PageRow.ID: Int] = [:]
 
     func shown(query: String) -> [PageRow] {
         Self.matching(rows, query: query)
@@ -292,7 +295,9 @@ final class PagesListModel: ObservableObject {
             }
         }
         guard reading == generation else { return }
-        rows = Self.newestFirst(read)
+        rows = Self.newestFirst(read.filter { (removed[$0.id] ?? 0) < reading })
+        // A read begun after a delete is the host's word on that page.
+        removed = removed.filter { $0.value >= reading }
         if let failure, answered == 0 {
             phase = .failed(Self.describe(failure))
         } else {
@@ -305,6 +310,9 @@ final class PagesListModel: ObservableObject {
     @discardableResult
     func delete(_ row: PageRow, with client: PagesClient) async -> Bool {
         guard let index = rows.firstIndex(of: row) else { return false }
+        // A read that began before this would list the page again when it
+        // answers, until the next refresh: it leaves this page out.
+        removed[row.id] = generation
         rows.remove(at: index)
         do {
             try await client.delete(row.page.id)
@@ -313,6 +321,7 @@ final class PagesListModel: ObservableObject {
             // Gone already, as asked.
             return true
         } catch {
+            removed[row.id] = nil
             guard sources.contains(row.source), !rows.contains(where: { $0.id == row.id }) else { return false }
             rows.insert(row, at: min(index, rows.count))
             return false
@@ -324,6 +333,7 @@ final class PagesListModel: ObservableObject {
         generation += 1
         rows = []
         sources = []
+        removed = [:]
         phase = .idle
     }
 

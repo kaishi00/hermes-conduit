@@ -452,7 +452,10 @@ final class NativeOAuthAPIClient {
         return URLRequest(url: url).applyingProxyHeaders(cloudflare: cloudflareAccess)
     }
 
-    private static func errorDetail(_ data: Data) -> String? {
+    /// Hermes' reason from a JSON error body: `detail`, `error` or
+    /// `message` as text, or a structured `detail` kept as its JSON. The
+    /// file download reads its error body the same way.
+    static func errorDetail(_ data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return json["detail"] as? String ?? json["error"] as? String ?? json["message"] as? String
             ?? DashboardTicketBridgeError.structuredDetail(json["detail"])

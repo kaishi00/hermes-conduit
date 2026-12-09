@@ -53,6 +53,12 @@ final class PagesTests: XCTestCase {
     func testAPageDirectiveWithABadIDOrVersionStaysText() {
         XCTAssertNil(TranscriptDirectives.segments(in: #"::page{id="Bad ID!"}"#))
         XCTAssertNil(TranscriptDirectives.segments(in: #"::page{id="tracker" v="latest"}"#))
+        // Bare too: a version that is no whole number isn't read as left
+        // out, which would draw the current page for a reply that named another.
+        XCTAssertNil(TranscriptDirectives.segments(in: #"::page{id="tracker" v="1.5"}"#))
+        XCTAssertNil(TranscriptDirectives.segments(in: "::page{id=tracker v=1.5}"))
+        XCTAssertNil(TranscriptDirectives.segments(in: "::page{id=tracker v=latest}"))
+        XCTAssertNil(TranscriptDirectives.segments(in: "::page{id=Bad_ID}"))
         XCTAssertNil(TranscriptDirectives.segments(in: "`::page{id=\"tracker\"}`"))
     }
 
@@ -234,6 +240,40 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
     }
 
+    /// A read that began before a delete and answers after it listed the
+    /// page again until the next refresh (issue 4244).
+    func testAReadThatBeganBeforeADeleteDoesNotPutThePageBack() async {
+        let stub = PagesStub()
+        let both: [String: Any] = ["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+            page("second-bbb", title: "Second", updated: 100),
+        ]]
+        stub.answers["GET \(base)?profile=default"] = .success(both)
+        stub.answers["DELETE \(base)/first-aaa?profile=default"] = .success(["ok": true, "deleted": "first-aaa"])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+
+        // The second read's answer is held until the delete has finished.
+        var release: CheckedContinuation<Void, Never>?
+        let slow = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return both
+        }
+        let reading = Task { await model.reload([own]) { _ in slow } }
+        while release == nil { await Task.yield() }
+        let deleted = await model.delete(model.rows[0], with: stub.client())
+        XCTAssertTrue(deleted)
+        release?.resume()
+        await reading.value
+
+        XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
+        XCTAssertEqual(model.phase, .loaded)
+        // The next read is the host's word again.
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [page("second-bbb", title: "Second", updated: 100)]])
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
+    }
+
     func testAFailedReadSaysWhy() async {
         let stub = PagesStub()
         stub.answers["GET \(base)?profile=default"] = .failure(DashboardTicketBridgeError.http(status: 500, detail: "Broken"))
@@ -339,14 +379,32 @@ final class PagesTests: XCTestCase {
 
     // MARK: - The page around it
 
-    func testOnlyAPageWithStorageIsHandedIt() {
+    /// A `<head>` written in a comment took the storage script, and the
+    /// theme, into the comment (issue 4244).
+    func testThePreludeSkipsAHeadWrittenInAComment() throws {
+        let theme = HTMLPreviewTheme(light: true)
+        let page = HTMLPreviewPage.framed(
+            "<!doctype html><!-- <head> goes here --><html><head><title>T</title></head><body><script>go()</script></body></html>",
+            theme: theme, presentation: .fullScreen, storage: true)
+        let comment = try XCTUnwrap(page.range(of: "-->"))
+        let bridge = try XCTUnwrap(page.range(of: PageStorageBridge.messageHandlerName))
+        let title = try XCTUnwrap(page.range(of: "<title>"))
+        XCTAssertLessThan(comment.upperBound, bridge.lowerBound)
+        XCTAssertLessThan(bridge.lowerBound, title.lowerBound)
+        // Only a commented head: the prelude still lands outside the comment.
+        let headless = HTMLPreviewPage.framed("<!-- <head> --><p>Hi</p>", theme: theme, presentation: .fullScreen, storage: true)
+        let handed = try XCTUnwrap(headless.range(of: PageStorageBridge.messageHandlerName))
+        XCTAssertLessThan(handed.lowerBound, try XCTUnwrap(headless.range(of: "<!--")).lowerBound)
+    }
+
+    func testOnlyAPageWithStorageIsHandedIt() throws {
         let theme = HTMLPreviewTheme(light: true)
         let withStorage = HTMLPreviewPage.framed("<html><head></head><body><script>go()</script></body></html>",
                                                  theme: theme, presentation: .fullScreen, storage: true)
         XCTAssertTrue(withStorage.contains(PageStorageBridge.messageHandlerName))
         // Handed before the page's own scripts, and not replaced after them.
-        let bridge = withStorage.range(of: PageStorageBridge.messageHandlerName)!.lowerBound
-        XCTAssertLessThan(bridge, withStorage.range(of: "go()")!.lowerBound)
+        let bridge = try XCTUnwrap(withStorage.range(of: PageStorageBridge.messageHandlerName)).lowerBound
+        XCTAssertLessThan(bridge, try XCTUnwrap(withStorage.range(of: "go()")).lowerBound)
         XCTAssertEqual(withStorage.components(separatedBy: "window.hermes=").count, 2)
         XCTAssertTrue(withStorage.contains("undelivered"))
 

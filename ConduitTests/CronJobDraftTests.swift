@@ -399,9 +399,22 @@ extension CronScheduleTextTests {
         // A sheet that opened before Hermes answered gains it once it does.
         XCTAssertEqual(CronDeliveryTarget.whenInboxAnswers(targets, .available).map(\.id), ["local", "inbox", "telegram"])
         XCTAssertEqual(CronDeliveryTarget.whenInboxAnswers(targets, .unsupported), targets)
-        XCTAssertEqual(CronDeliveryTarget.whenInboxAnswers([], .available), [])
+        // A sheet whose list couldn't be read shows Save only alone, and
+        // gains the Inbox after it (issue 4254).
+        XCTAssertEqual(CronDeliveryTarget.whenInboxAnswers([], .available).map(\.id), ["local", "inbox"])
+        XCTAssertEqual(CronDeliveryTarget.whenInboxAnswers([], .unsupported), [])
+        XCTAssertEqual(CronDeliveryTarget.whenInboxAnswers([], .unknown), [])
+        XCTAssertEqual(
+            CronDeliveryTarget.choices(CronDeliveryTarget.whenInboxAnswers([], .available), keeping: "telegram").map(\.id),
+            ["local", "inbox", "telegram"]
+        )
         // The job's detail names it as the picker does.
         XCTAssertEqual(CronDeliveryTarget.title(deliver: "inbox"), AppLocalization.string("Inbox"))
+        // A job Hermes sends no `deliver` for is saved only, by that name.
+        let saveOnly = AppLocalization.string("Save only", table: .tasks)
+        XCTAssertEqual(CronDeliveryTarget.title(deliver: "local"), saveOnly)
+        XCTAssertEqual(CronDeliveryTarget.title(deliver: nil), saveOnly)
+        XCTAssertEqual(CronDeliveryTarget.title(deliver: " "), saveOnly)
         XCTAssertEqual(CronDeliveryTarget.title(deliver: "inbox, bot-chat:nahida"), AppLocalization.string("Inbox") + ", bot-chat:nahida")
         XCTAssertEqual(CronDeliveryTarget.title(deliver: "telegram"), "telegram")
         XCTAssertEqual(CronDeliveryTarget.title(id: "inbox"), AppLocalization.string("Inbox"))

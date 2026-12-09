@@ -159,6 +159,10 @@ final class SessionPresentationCache {
         /// A user row's ChatMessage.startsATurn (a steer or a queued prompt
         /// still waiting doesn't); nil in rows kept before it, read as true.
         var startsATurn: Bool?
+        /// True for a steer, which starts no turn on the gateway either; a
+        /// queued prompt does once it runs. Nil otherwise, and in rows kept
+        /// before it.
+        var isSteer: Bool?
 
         init(_ message: ChatMessage) {
             let tool = message.tool
@@ -183,6 +187,7 @@ final class SessionPresentationCache {
             clarify = message.clarify
             approval = message.approval
             startsATurn = message.role == .user ? message.startsATurn : nil
+            isSteer = message.isSteer ? true : nil
         }
     }
 
@@ -480,11 +485,10 @@ final class SessionPresentationCache {
         // That turn starts at the prompt, where the gateway shows it (issue
         // 3913). A prompt still under its local id is found by its words
         // (issue 3993), so a gateway that has moved on to another turn doesn't
-        // take this one's place: the first gateway prompt that says them
-        // after every row the cache holds before it, since the same words can
-        // start an earlier turn or a later one too ("continue", issue 4235).
-        // With no row before it found by id, the prompts saying them pair
-        // up in order.
+        // take this one's place. The same words can start an earlier turn or
+        // a later one too ("continue", issue 4235), so the prompts saying
+        // them pair up in order: after the last row the cache holds before
+        // it that the gateway has by id, or from the start when it has none.
         // Only a prompt found neither way falls back to the gateway's own
         // last turn.
         let cachedPromptInGateway = lastCachedPrompt.flatMap { prompt -> Int? in
@@ -494,20 +498,22 @@ final class SessionPresentationCache {
                 messages.enumerated().map { ($0.element.id, $0.offset) },
                 uniquingKeysWith: { first, _ in first }
             )
-            let anchor = cached[..<prompt].compactMap { gatewayPosition[$0.id] }.max()
-            let after = anchor.map { $0 + 1 } ?? 0
-            let sameWords = messages[after...].indices.filter {
+            // The row both sides hold that sits furthest along the gateway's
+            // history: the cache's rows after it pair with the gateway's.
+            let anchor = cached[..<prompt].indices
+                .compactMap { index in gatewayPosition[cached[index].id].map { (cached: index, gateway: $0) } }
+                .max { $0.gateway < $1.gateway }
+            let sameWords = messages[(anchor.map { $0.gateway + 1 } ?? 0)...].indices.filter {
                 messages[$0].role == .user && messages[$0].startsATurn
                     && Self.fingerprint(messages[$0].content) == cachedPrompt.signature
             }
-            guard anchor == nil else { return sameWords.first }
-            // No row before it is found by id (every one still under a local
-            // id): the prompts that say these words are taken in order, so the
-            // cache's second "continue" is the gateway's second.
+            // The cache's second "continue" there is the gateway's second.
             // One kept while it was still queued counts too: the gateway
-            // shows it as a turn's start once it ran.
-            let earlier = cached[..<prompt].filter {
+            // shows it as a turn's start once it ran. A steer doesn't: it
+            // starts no turn on the gateway either (issue 4255).
+            let earlier = cached[(anchor.map { $0.cached + 1 } ?? 0)..<prompt].filter {
                 $0.role == .user && $0.signature == cachedPrompt.signature
+                    && $0.isSteer != true
                     && !$0.id.hasPrefix(ChatMessage.localCorrectionIDPrefix)
             }.count
             return sameWords.dropFirst(earlier).first
