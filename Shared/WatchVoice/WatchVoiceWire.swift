@@ -95,6 +95,17 @@ enum WatchVoiceWire {
         /// The other profiles the host runs this call's jobs on; a job for
         /// any other goes through the iPhone.
         var hostJobProfiles: [String]? = nil
+        // The gateway writes snake_case; without this the Watch can only
+        // read grants Swift encoded for it, never one the plugin minted.
+        private enum CodingKeys: String, CodingKey {
+            case grantID = "grant_id"
+            case relayURL = "relay_url"
+            case key, watchKey = "watch_key", expiresAt = "expires_at"
+            case tools, maxCalls = "max_calls", maxJobs = "max_jobs"
+            case voiceApprovals = "voice_approvals"
+            case jobsCarriedFrom = "jobs_carried_from"
+            case audio, jobProfiles = "job_profiles", hostJobProfiles = "host_job_profiles"
+        }
     }
 
     /// One of the user's profiles as a job may name it: the profile

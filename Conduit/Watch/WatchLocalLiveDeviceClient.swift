@@ -82,7 +82,10 @@ final class WatchLocalLiveDeviceClient {
         guard response["ok"] as? Bool == true,
               let id = response["device_id"] as? String, id.count == 22,
               let key = response["device_key"] as? String, !key.isEmpty,
-              let relayURL = response["relay_url"] as? String, relayURL.hasPrefix("https://") else {
+              let relayURL = response["relay_url"] as? String,
+                  relayURL.hasPrefix("https://")
+                    || relayURL.hasPrefix("http://localhost")
+                    || relayURL.hasPrefix("http://127.0.0.1") else {
             throw WatchDirectPrepareError(AppLocalization.string("Hermes couldn't register your Watch for Local Live.", table: .watchCarPlay))
         }
         return WatchLocalLiveDevice(

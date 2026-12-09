@@ -79,8 +79,22 @@ enum WatchLocalLiveCallClient {
         guard let answerData = try? WatchDeviceSeal.open(reply, keys: keys, direction: .result, deviceID: device.deviceID, rid: rid) else {
             throw CallError.transport("The host's answer didn't verify.")
         }
-        let answer = try? JSONDecoder().decode(WatchLocalLiveAnswer.self, from: answerData)
+        // The plugin emits expires_at as "%Y-%m-%dT%H:%M:%SZ", which a bare
+        // decoder reads as garbage and throws on. The iPhone parses this same
+        // field by hand (GeminiLiveTokenClient.date); the Watch declares it.
+        NSLog("[answer] raw: %@", String(decoding: answerData, as: UTF8.self))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let answer = try? decoder.decode(WatchLocalLiveAnswer.self, from: answerData)
+        if answer == nil {
+            do { _ = try decoder.decode(WatchLocalLiveAnswer.self, from: answerData) }
+            catch { NSLog("[answer] decode error: %@", String(describing: error)) }
+        }
         guard let answer else { throw CallError.transport("The host's answer was unreadable.") }
+        NSLog("[answer] ok=%@ grantNil=%@ error=%@",
+              answer.ok ? "yes" : "no",
+              answer.grant == nil ? "YES" : "no",
+              answer.error ?? "none")
         return answer.ok ? answer : .init(ok: false, status: answer.status, error: answer.error ?? "Hermes couldn't open the call.")
     }
 }

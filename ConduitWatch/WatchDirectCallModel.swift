@@ -238,6 +238,8 @@ final class WatchDirectCallModel: ObservableObject {
     private var callStartedAt: TimeInterval = 0
     private var audioSessionActivated: Bool?
     private var sessionRequests = 0
+    /// One device dial per call, however many sessions that call opens.
+    private var deviceCallFired = false
     private var sessionAt: TimeInterval?
     private var connectStartedAt: TimeInterval?
     private var firstReadyAt: TimeInterval?
@@ -554,6 +556,10 @@ final class WatchDirectCallModel: ObservableObject {
         self.answer = answer
         if let answer { callID = answer.callID }
         phase = .preparing
+        // The device dials before anything can block it: a first-install
+        // microphone sheet must not delay a call the Watch can start alone.
+        deviceCallFired = false
+        if engine == .localLive { fireDeviceCall() }
         // Before the audio session, to see what activating it changes.
         startPathMonitor()
         // Each await below can outlast the call: ended, and maybe a new
@@ -723,7 +729,7 @@ final class WatchDirectCallModel: ObservableObject {
         sessionRequests += 1
         let id = callID
         if sessionRequests == 1, let answer { fetchHandoff(answer) }
-        if sessionRequests == 1, engine == .localLive { fetchDeviceCall() }
+        if sessionRequests == 1, engine == .localLive { fireDeviceCall() }
         link.send(Self.startRequest(engine: engine, callID: id, ring: ring, profile: profile), reply: { [weak self] answer in
             guard let self, self.callID == id, self.phase == .preparing else { return }
             self.sessionAnswered(answer)
@@ -782,14 +788,29 @@ final class WatchDirectCallModel: ObservableObject {
     /// (watch_local_live_devices.py). Runs beside the link and the relay
     /// handoff — whoever answers first begins the call — and a failure
     /// asks for nothing: the iPhone's answer still arrives when it wakes.
+    /// Fires the device dial once per call: safe to call from `start()` and
+    /// again on a first session without dialing twice.
+    private func fireDeviceCall() {
+        guard !deviceCallFired else { return }
+        deviceCallFired = true
+        fetchDeviceCall()
+    }
+
     private func fetchDeviceCall() {
+        // UITEST TRACE
+        NSLog("[deviceCall] guard: hasContext=%@ hasDevice=%@ usable=%@",
+              link.phoneContext == nil ? "no" : "yes",
+              link.phoneContext?.localLiveDevice == nil ? "no" : "yes",
+              String(link.phoneContext?.localLiveDevice?.usable() ?? false))
         guard let device = link.phoneContext?.localLiveDevice, device.usable() else { return }
+        NSLog("[deviceCall] dialing %@ at %@", device.deviceID, device.relayURL)
         let id = callID
         var payload: [String: Any] = ["surface": "watch", "engine": WatchAudioBridgeWire.localLive]
         if let profile, !profile.isEmpty { payload["profile"] = profile }
         deviceCall = Task { [weak self] in
             do {
                 let answer = try await WatchLocalLiveCallClient.call(device: device, call: payload)
+                NSLog("[deviceCall] answer arrived: %@", String(describing: answer.outcome))
                 guard let self, self.callID == id, self.phase == .preparing else { return }
                 switch answer.outcome {
                 case .call(let call):
@@ -797,8 +818,10 @@ final class WatchDirectCallModel: ObservableObject {
                     self.begin(call)
                 case .refused(let reason):
                     WatchCallLog.shared.note("deviceCall", ["session": false, "why": reason, "afterTapMs": Int((self.now - self.callStartedAt) * 1000)])
+                    NSLog("[deviceCall] refused: %@", reason)
                 }
             } catch {
+                NSLog("[deviceCall] failed: %@", String(describing: error))
                 guard let self, self.callID == id, self.phase == .preparing else { return }
                 WatchCallLog.shared.note("deviceCall", ["session": false, "why": error.localizedDescription, "afterTapMs": Int((self.now - self.callStartedAt) * 1000)])
             }
@@ -3730,7 +3753,8 @@ final class WatchDirectCallModel: ObservableObject {
         timers = []
         handoff?.cancel()
         handoff = nil
-        deviceCall?.cancel()
+        // Not cancelled: the dial's answer is already minted, and begin()'s
+        // phase guard drops it harmlessly if the call ended first.
         deviceCall = nil
         session?.stop()
         session = nil

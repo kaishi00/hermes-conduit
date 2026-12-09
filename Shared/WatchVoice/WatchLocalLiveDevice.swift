@@ -42,7 +42,10 @@ struct WatchLocalLiveDevice: Codable, Equatable {
     /// relay and key readable. A device a hair from its end is skipped —
     /// the iPhone will have a fresh one any moment.
     func usable(now: Date = Date(), margin: TimeInterval = 60) -> Bool {
-        guard enabled, !key.isEmpty, !deviceID.isEmpty, relayURL.hasPrefix("https://") else { return false }
+        guard enabled, !key.isEmpty, !deviceID.isEmpty,
+              relayURL.hasPrefix("https://")
+                || relayURL.hasPrefix("http://127.0.0.1")
+                || relayURL.hasPrefix("http://localhost") else { return false }
         guard let expiresAt else { return true }
         return expiresAt.timeIntervalSince(now) > margin
     }
