@@ -154,6 +154,33 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(model.shown(query: "  ").count, 2)
     }
 
+    func testTheChatsSearchFindsPagesByTitleAloneWithAccentsFolded() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("cafe-aaa", title: "Café budget", updated: 200),
+            page("habits-bbb", title: "Habit tracker", updated: 100, description: "Budget for the gym"),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(PagesListModel.titled(model.rows, query: "cafe").map(\.page.id), ["cafe-aaa"])
+        // The description is the list's own search, not Chats'.
+        XCTAssertEqual(PagesListModel.titled(model.rows, query: "BUDGET").map(\.page.id), ["cafe-aaa"])
+        XCTAssertEqual(PagesListModel.titled(model.rows, query: "  "), [])
+    }
+
+    func testABotsOverviewReadsItsOwnStoreWhereItsDashboardKeepsPages() {
+        let here = UUID(), far = UUID()
+        let source = { (dashboard: UUID?, servesHere: Bool, servesFar: Bool) in
+            AppState.botPageSource("furina", far: dashboard, onScreen: here, servesHere: servesHere) { _ in servesFar }
+        }
+        XCTAssertEqual(source(nil, true, false), PageSource(profile: "furina"))
+        XCTAssertNil(source(nil, false, true))
+        // Named as far but on screen: this dashboard's own store.
+        XCTAssertEqual(source(here, true, false), PageSource(profile: "furina"))
+        XCTAssertEqual(source(far, false, true), PageSource(profile: "furina", dashboardID: far))
+        XCTAssertNil(source(far, true, false))
+    }
+
     func testEveryStoreIsListedNewestFirstUnderItsOwnName() async {
         let stub = PagesStub()
         let bot = PageSource(profile: "furina", label: "Furina")
