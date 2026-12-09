@@ -2137,6 +2137,11 @@ extension VoiceConversationControllerTests {
             XCTAssertFalse(briefing.contains("what Hermes found or did"))
         }
         XCTAssertFalse(GPTLiveDelegationBridge.workingInChat.contains("Hermes"))
+        // The Watch's twins, and the note before a result that waited.
+        XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build").contains("Hermes"))
+        XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build", number: 2).contains("Hermes"))
+        XCTAssertTrue(WatchBridgeDelegation.resultAfterUserNote.contains("you have the answer to the earlier request"))
+        XCTAssertFalse(WatchBridgeDelegation.resultAfterUserNote.contains("Hermes has come back"))
     }
 
     func testGPTLiveDelegationResultWaitsForTheUserToFinishAndTheirWordsComeFirst() async {
