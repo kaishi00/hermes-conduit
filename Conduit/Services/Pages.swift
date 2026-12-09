@@ -175,7 +175,9 @@ struct PagesClient {
 
     /// The keys the host keeps a page's data under.
     static func isDataKey(_ key: String) -> Bool {
-        key.range(of: #"^[A-Za-z0-9._-]{1,128}$"#, options: .regularExpression) != nil
+        // "." and ".." would be read as path steps: `data/..` is the page's own route.
+        key != "." && key != ".."
+            && key.range(of: #"^[A-Za-z0-9._-]{1,128}$"#, options: .regularExpression) != nil
     }
 
     /// The pages, the one changed last first.

@@ -420,20 +420,21 @@ struct PageViewerSheet: View {
     private func load(reloading: Bool = false) async {
         failure = nil
         if !reloading { html = nil }
+        let wanted = version
         do {
             let read = try await client.meta(id)
             meta = read
             title = read.summary.title
-            let wanted = version
             let page = try await client.html(id, version: wanted)
             // Another version was picked meanwhile: its own load draws it.
             guard wanted == version else { return }
+            // A new storage for what's drawn now: it reads the host's data
+            // again, which another device may have changed.
+            storages.reset()
             html = page
-            if reloading {
-                storages.reset()
-                reloads += 1
-            }
+            if reloading { reloads += 1 }
         } catch PagesClient.Failure.gone {
+            guard wanted == version else { return }
             html = nil
             failure = AppLocalization.string("Page no longer on the host", table: .chat)
         } catch is CancellationError {

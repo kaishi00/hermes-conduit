@@ -285,6 +285,11 @@ final class PagesTests: XCTestCase {
         let storage = PageStorage(pageID: "tracker-1", client: stub.client())
         let badKey = await storage.answer(["op": "get", "key": "no spaces"])
         XCTAssertEqual(badKey.error, "bad_key")
+        // `data/..` would be the page's own route: a remove there would delete the page.
+        let climbing = await storage.answer(["op": "remove", "key": ".."])
+        XCTAssertEqual(climbing.error, "bad_key")
+        XCTAssertFalse(PagesClient.isDataKey("."))
+        XCTAssertTrue(PagesClient.isDataKey("a..b"))
         let unknown = await storage.answer(["op": "drop"])
         XCTAssertEqual(unknown.error, "bad_request")
         let notJSON = await storage.answer(["op": "set", "key": "a", "value": "{nope"])
