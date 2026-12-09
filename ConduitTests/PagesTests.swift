@@ -257,6 +257,28 @@ final class PagesTests: XCTestCase {
         XCTAssertNil(gone.reply)
     }
 
+    func testTwoSetsInFlightAtOnceBothStay() async {
+        // The first key's save is still on its way to the host when the second lands.
+        let client = PagesClient(profile: "default") { path, method, _ in
+            if method == "PUT", path.contains("/data/first") {
+                for _ in 0..<20 { await Task.yield() }
+            }
+            return method == "GET" ? ["ok": true, "data": [:]] : ["ok": true]
+        }
+        let storage = PageStorage(pageID: "tracker-1", client: client)
+        _ = await storage.answer(["op": "keys"])
+        let first = Task { await storage.answer(["op": "set", "key": "first", "value": "1"]) }
+        let second = Task { await storage.answer(["op": "set", "key": "second", "value": "2"]) }
+        let one = await first.value
+        let two = await second.value
+        XCTAssertNil(one.error)
+        XCTAssertNil(two.error)
+        let readFirst = await storage.answer(["op": "get", "key": "first"])
+        let readSecond = await storage.answer(["op": "get", "key": "second"])
+        XCTAssertEqual(readFirst.reply, "1")
+        XCTAssertEqual(readSecond.reply, "2", "the later save isn't overwritten by the earlier one's older copy")
+    }
+
     func testStorageRefusesBadCallsWithACode() async {
         let stub = PagesStub()
         stub.answers["GET \(base)/tracker-1/data?profile=default"] = .success(["ok": true, "data": [:]])
