@@ -850,8 +850,9 @@ enum HTMLPreviewPage {
         var search = document.startIndex..<document.endIndex
         while let range = document.range(of: "<\(tag)(\\s[^>]*)?>", options: [.regularExpression, .caseInsensitive], range: search) {
             guard isInComment(range.lowerBound, in: document) else { return range.upperBound }
-            // No tag in this comment is one: on from where it closes.
-            guard let close = document.range(of: "-->", range: range.upperBound..<document.endIndex) else { return nil }
+            // No tag in this comment is one: on from where it closes, which
+            // may be inside the match (`<!-- <head -->`).
+            guard let close = document.range(of: "-->", range: range.lowerBound..<document.endIndex) else { return nil }
             search = close.upperBound..<document.endIndex
         }
         return nil

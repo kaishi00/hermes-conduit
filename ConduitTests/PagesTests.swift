@@ -451,6 +451,13 @@ final class PagesTests: XCTestCase {
         let headless = HTMLPreviewPage.framed("<!-- <head> --><p>Hi</p>", theme: theme, presentation: .fullScreen, storage: true)
         let handed = try XCTUnwrap(headless.range(of: PageStorageBridge.messageHandlerName))
         XCTAssertLessThan(handed.lowerBound, try XCTUnwrap(headless.range(of: "<!--")).lowerBound)
+        // The comment closes inside the tag it holds: the real head is next,
+        // not one after a later comment.
+        let unclosed = HTMLPreviewPage.framed(
+            "<!-- <head --><html><head><title>T</title></head><body><!-- later --><textarea><head></textarea></body></html>",
+            theme: theme, presentation: .fullScreen, storage: true)
+        let early = try XCTUnwrap(unclosed.range(of: PageStorageBridge.messageHandlerName))
+        XCTAssertLessThan(early.lowerBound, try XCTUnwrap(unclosed.range(of: "<title>")).lowerBound)
     }
 
     func testOnlyAPageWithStorageIsHandedIt() throws {
