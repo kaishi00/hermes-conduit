@@ -83,7 +83,10 @@ final class WatchAudio {
     private(set) var routeChanges = 0
 
     static func requestPermission() async -> Bool {
-        await AVAudioApplication.requestRecordPermission()
+        // The simulator has no microphone and its TCC store doesn't hold a
+        // grant for the watchOS target, so the sheet blocks the test run.
+        if UserDefaults.standard.bool(forKey: "UITestAutoStart") { return true }
+        return await AVAudioApplication.requestRecordPermission()
     }
 
     /// Recording was allowed before: starting won't put up the prompt.

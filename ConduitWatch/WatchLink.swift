@@ -29,6 +29,23 @@ final class WatchLink: ObservableObject {
     private init() {}
 
     func activate() {
+        // UITEST SEED: lets the Watch dial a device call with no paired iPhone.
+        let args = ProcessInfo.processInfo.arguments
+        let fromArgs = args.firstIndex(of: "-UITestDevice").flatMap { i -> String? in
+            i + 1 < args.count ? args[i + 1] : nil
+        }
+        if let seeded = fromArgs ?? ProcessInfo.processInfo.environment["UITEST_WATCH_DEVICE"] {
+            NSLog("[seed] got device json, %d chars", seeded.count)
+            if let data = seeded.data(using: .utf8) {
+                do {
+                    let device = try JSONDecoder().decode(WatchLocalLiveDevice.self, from: data)
+                    phoneContext = WatchPhoneContext(localLiveDevice: device)
+                    NSLog("[seed] device set: %@", device.deviceID)
+                } catch {
+                    NSLog("[seed] decode FAILED: %@", String(describing: error))
+                }
+            }
+        }
         guard WCSession.isSupported() else { return }
         proxy.link = self
         WCSession.default.delegate = proxy

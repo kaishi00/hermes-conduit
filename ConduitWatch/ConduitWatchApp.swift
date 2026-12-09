@@ -26,6 +26,13 @@ struct ConduitWatchApp: App {
         // The Action button, a control or a shortcut (TalkToHermesIntent).
         WatchCallRequests.handler = { WatchVoiceCall.shared.requestCall(source: $0) }
         WatchVoiceCall.shared.applyScreenshotFixture()
+        // UITEST START: opens a Local Live call at launch with no tap.
+        if ProcessInfo.processInfo.arguments.contains("-UITestAutoStart") {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                WatchVoiceCall.shared.start(engine: .localLive)
+            }
+        }
     }
 
     var body: some Scene {
