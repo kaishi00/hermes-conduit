@@ -1264,11 +1264,11 @@ final class GPTLiveDelegationBridge {
     /// Starts every "held for the user's OK" answer.
     static let heldPrefix = "[Not sent to Hermes yet"
     /// Not UI copy.
-    static let heldForOKText = "\(heldPrefix): the user OKs each new request first. Hermes gets their own words since the last request that went, so tell them in a few words what you'll send, all of what they asked for since then, and ask whether to send it. When they say yes, delegate \"Send:\"; when they change it, delegate the new request. Until Conduit says it went, don't say it's sent or being sent, and never say \"Send:\" aloud.]"
+    static let heldForOKText = "\(heldPrefix): the user OKs each new request first. Hermes gets their own words since the last request that went, so tell them in a few words what you'll do, all of what they asked for since then, and ask whether to go ahead. When they say yes, delegate \"Send:\"; when they change it, delegate the new request. Until Conduit says it went, don't say it's sent or being sent, and never say \"Send:\" aloud.]"
     /// A guessed change to the only running job, held for the user's OK.
     /// Not UI copy.
     static func heldForJobText(number: Int, title: String) -> String {
-        "\(heldPrefix): the user OKs each request first. Background job \(number) (\(VoiceFollowUpOutcome.quoted(title))) is the only one running, so once they OK it Conduit puts this into that job as a change. Tell them in a few words what you'll change in job \(number) and ask whether to send it. If they say it's separate work, delegate it starting with \"New job:\" instead. Until Conduit says it went, don't say it's sent or being sent, and never say \"Send:\" aloud.]"
+        "\(heldPrefix): the user OKs each request first. Background job \(number) (\(VoiceFollowUpOutcome.quoted(title))) is the only one running, so once they OK it Conduit puts this into that job as a change. Tell them in a few words what you'll change in job \(number) and ask whether to go ahead. If they say it's separate work, delegate it starting with \"New job:\" instead. Until Conduit says it went, don't say it's sent or being sent, and never say \"Send:\" aloud.]"
     }
     static let waitingForAnswer = "Not sent yet: Conduit is waiting for the user's answer to come through. Don't say it's sent or being sent; Conduit tells you when it goes."
     static let answerOnLaterDelegation = "Nothing more follows on this delegation: what happens to the waiting request is told on your later one."
