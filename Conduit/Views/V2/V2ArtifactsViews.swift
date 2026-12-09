@@ -242,6 +242,10 @@ private struct ArtifactsList: View {
     /// feed, each read store's saved set (`savedRows[i]` for source i)
     /// and what it was read for.
     @State private var savedOnly = false
+    /// Live Pages (PagesClient) in place of the feed: every store's pages
+    /// (AppState.pageSources), under their own chip on the Artifacts page.
+    @State private var pagesOnly = false
+    @StateObject private var pages = PagesListModel()
     @State private var savedRows: [[ArtifactItem]?] = []
     @State private var savedKey: SavedListKey?
     @State private var savedFailure: String?
@@ -369,6 +373,9 @@ private struct ArtifactsList: View {
 
     /// Saved reads this dashboard's pins: a far chat's list has none to show.
     private var offersSaved: Bool { hostIsOnScreen && appState.supportsArtifactPins }
+    /// Live Pages are the profile's, so only the Artifacts page (every
+    /// chat) offers their chip, where the plugin keeps them.
+    private var offersPages: Bool { scope == .profile && appState.offersPages }
     private var nextBefore: ArtifactFeed.Cursor? { feed?.nextCursor }
 
     var body: some View {
@@ -470,7 +477,9 @@ private struct ArtifactsList: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable {
-            if savedOnly, hostIsOnScreen {
+            if pagesOnly, offersPages {
+                await pages.reload(appState.pageSources, client: appState.pagesClient(for:))
+            } else if savedOnly, hostIsOnScreen {
                 await reloadSaved()
             } else {
                 await reload()
@@ -486,8 +495,9 @@ private struct ArtifactsList: View {
                 ForEach(offeredFilters) { option in
                     // A kind keeps Saved on: Images + Saved lists the saved
                     // pictures (desktop#1150, Eric 2026-12-03).
-                    chip(Text(option.title), isOn: option == effectiveFilter) {
+                    chip(Text(option.title), isOn: option == effectiveFilter && !(pagesOnly && offersPages)) {
                         filter = option
+                        pagesOnly = false
                     }
                     // Saved stands beside All, a toggle over the kind
                     // picked; its count is everything kept.
@@ -497,15 +507,24 @@ private struct ArtifactsList: View {
                         || savedKey != nil && appState.notifierPlugin.mayServe(ArtifactPinsClient.capability) {
                         let count = savedIDs.count
                         chip(Text("Saved") + Text(verbatim: count == 0 ? "" : " \(count)"),
-                             isOn: savedOnly) {
+                             isOn: savedOnly && !(pagesOnly && offersPages)) {
                             savedOnly.toggle()
+                            pagesOnly = false
                         }
+                    }
+                }
+                // Live Pages after the kinds: not a kind of artifact but the
+                // pages Hermes keeps, so a chip of their own (the Pages chip
+                // is the HTML files it drew).
+                if offersPages {
+                    chip(Text(AppLocalization.string("Live Pages")), isOn: pagesOnly) {
+                        pagesOnly.toggle()
                     }
                 }
                 // Each combined dashboard's own chip, once All reaches
                 // theirs: it shows that dashboard's alone, and again every
                 // one (Eric, 2026-11-16).
-                if !savedOnly, !dashboardChoices.isEmpty {
+                if !savedOnly, !(pagesOnly && offersPages), !dashboardChoices.isEmpty {
                     Divider()
                         .frame(height: 22)
                         .accessibilityHidden(true)
@@ -591,7 +610,9 @@ private struct ArtifactsList: View {
         // old to say), never while Conduit hasn't heard from it: kept rows
         // show meanwhile, and with none kept, the loader, or offline, why
         // nothing can load yet.
-        if savedOnly, hostIsOnScreen {
+        if pagesOnly, offersPages {
+            PagesListContent(appState: appState, model: pages, query: query)
+        } else if savedOnly, hostIsOnScreen {
             savedContent
         } else if !hostPlugin.mayServe(ArtifactsClient.capability) {
             unavailable(

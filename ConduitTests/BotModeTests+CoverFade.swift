@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Conduit
 
@@ -98,5 +99,41 @@ extension BotModeTests {
         XCTAssertEqual(animation.duration, 0.3, accuracy: 0.001)
         XCTAssertEqual(animation.preferredFrameRateRange.preferred, 120)
         XCTAssertEqual(BotChatCoverFade.fade(from: 1, to: 0, reduceMotion: true).duration, 0.22, accuracy: 0.001)
+    }
+
+    /// A cover inside the safe area left the screen's top and right strips
+    /// to the view under it (an iPhone Duo, issue 4226): with
+    /// `BotChatCoverFullBleed` its view fills the window, insets or not.
+    @MainActor
+    func testTheCoverFillsTheWholeScreenUnderTheSafeArea() {
+        struct Probe: UIViewControllerRepresentable {
+            let controller: BotChatCoverController
+            func makeUIViewController(context: Context) -> BotChatCoverController { controller }
+            func updateUIViewController(_ controller: BotChatCoverController, context: Context) {}
+        }
+        /// The cover's frame and the window's, with the safe area the host
+        /// really has (the device's own plus the Duo's strips added here).
+        func layout(fullBleed: Bool) -> (cover: CGRect, window: CGRect, insets: UIEdgeInsets) {
+            let controller = BotChatCoverController()
+            let root: AnyView = fullBleed
+                ? AnyView(Probe(controller: controller).modifier(BotChatCoverFullBleed()))
+                : AnyView(Probe(controller: controller))
+            let host = UIHostingController(rootView: root)
+            host.additionalSafeAreaInsets = UIEdgeInsets(top: 40, left: 0, bottom: 0, right: 84)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 466, height: 678))
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true }
+            window.layoutIfNeeded()
+            host.view.layoutIfNeeded()
+            return (controller.view.convert(controller.view.bounds, to: window), window.bounds, host.view.safeAreaInsets)
+        }
+        let inside = layout(fullBleed: false)
+        XCTAssertGreaterThanOrEqual(inside.insets.top, 40)
+        XCTAssertGreaterThanOrEqual(inside.insets.right, 84)
+        XCTAssertEqual(inside.cover, inside.window.inset(by: inside.insets),
+                       "without it the cover stops at the safe area")
+        let bleed = layout(fullBleed: true)
+        XCTAssertEqual(bleed.cover, bleed.window, "with it the cover fills the window")
     }
 }

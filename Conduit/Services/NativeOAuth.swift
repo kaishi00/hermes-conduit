@@ -345,6 +345,10 @@ final class NativeOAuthAPIClient {
         asSessionToken: Bool = false,
         timeoutMilliseconds: Int = 12_000,
         maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
+        // True for a request sent again with a sign-in Hermes just renewed:
+        // a 401 is then the route's own answer, with its detail, not a
+        // sign-in that ran out.
+        unauthorizedIsTheRoutesAnswer: Bool = false,
         beforeSend: (@MainActor @Sendable () throws -> Void)? = nil
     ) async throws -> [String: Any] {
         var request = try endpointRequest(path: path)
@@ -380,7 +384,7 @@ final class NativeOAuthAPIClient {
             data.append(byte)
         }
         guard (200...299).contains(http.statusCode) else {
-            if http.statusCode == 401 {
+            if http.statusCode == 401, !unauthorizedIsTheRoutesAnswer {
                 throw DashboardTicketBridgeError.signInRequired
             }
             throw DashboardTicketBridgeError.http(
@@ -544,6 +548,14 @@ final class NativeOAuthSession {
             // The grant the replay carries: another request may renew it
             // while this one is out, and a refusal clears only this one.
             let replayed = tokens
+            // Hermes just renewed this sign-in, so only a socket ticket it
+            // still refuses says Hermes won't take it. Any other route's
+            // second 401 is that route's own answer (a proxy rule on its
+            // path, a route that takes no bearer): the request fails with
+            // it and the grant stays. Forgetting the grant there left the
+            // app running on the copy in memory and signed out at its next
+            // launch, with no refresh ever refused (issue 4217).
+            let mintsTicket = path == "/api/auth/ws-ticket"
             do {
                 let response = try await client.requestJSON(
                     path: path,
@@ -554,6 +566,7 @@ final class NativeOAuthSession {
                     asSessionToken: replayed.isSessionToken,
                     timeoutMilliseconds: timeoutMilliseconds,
                     maxResponseBytes: maxResponseBytes,
+                    unauthorizedIsTheRoutesAnswer: !mintsTicket,
                     beforeSend: beforeSend
                 )
                 guard !isInvalidated else { throw CancellationError() }
@@ -605,23 +618,6 @@ final class NativeOAuthSession {
     func authorizeUpgrade(_ request: inout URLRequest) async throws {
         _ = try await upgradeBearer()
         tokens.authorize(&request)
-    }
-
-    /// Forgets a grant the server rejected again right after a refresh, as
-    /// `requestJSON`'s replay does: the one `rejected` carried, and only
-    /// while it is still this session's (another request may have renewed
-    /// it while the retry was out), or while the Keychain still holds it
-    /// because saving the renewal failed. A session token is kept, as
-    /// `refresh` keeps it (issue 2481).
-    func discardRejectedGrant(sentIn rejected: URLRequest) {
-        guard !isInvalidated else { return }
-        if tokens.sentAccessToken(in: rejected) == tokens.accessToken {
-            forgetStoredGrant(tokens)
-        } else if let unsavedOver, unsavedOver.sentAccessToken(in: rejected) == unsavedOver.accessToken {
-            // Renewed meanwhile, but the save failed: the Keychain still
-            // holds the refused grant, which a launch would sign in with.
-            forgetStoredGrant(unsavedOver)
-        }
     }
 
     /// Takes the Keychain's grant when another session of this dashboard

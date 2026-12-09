@@ -1,0 +1,329 @@
+import Foundation
+
+/// A Live Page: a named, self-contained HTML document Hermes publishes with
+/// `conduit_page_publish` and keeps updating, as Claude's artifacts are. Each
+/// publish adds a version and the older ones stay readable; the page keeps
+/// a little data of its own on the host (`window.hermes.storage`), so a
+/// tracker or a checklist remembers what the user did. The host's notifier
+/// plugin keeps them per profile (capability `pages`). Called Pages in the
+/// code and on the host, Live Pages on screen: the Artifacts list's Pages
+/// chip already names the HTML files Hermes drew.
+struct PageSummary: Identifiable, Equatable, Hashable {
+    let id: String
+    let title: String
+    let description: String
+    let createdAt: Date?
+    let updatedAt: Date?
+    /// The version a page opens on.
+    let current: Int
+    let versionCount: Int
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, PagesClient.isPageID(id) else { return nil }
+        self.id = id
+        let title = (raw["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.title = title.isEmpty ? id : title
+        description = (raw["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        createdAt = PagesClient.date(raw["created_at"])
+        updatedAt = PagesClient.date(raw["updated_at"]) ?? createdAt
+        let versions = raw["versions"] as? [[String: Any]]
+        current = (raw["current"] as? NSNumber)?.intValue ?? versions?.compactMap { ($0["n"] as? NSNumber)?.intValue }.max() ?? 1
+        versionCount = (raw["version_count"] as? NSNumber)?.intValue ?? versions?.count ?? 1
+    }
+}
+
+/// One publish of a page.
+struct PageVersion: Identifiable, Equatable, Hashable {
+    let number: Int
+    let createdAt: Date?
+    let size: Int?
+    let note: String?
+
+    var id: Int { number }
+
+    init?(_ raw: [String: Any]) {
+        guard let number = (raw["n"] as? NSNumber)?.intValue, number > 0 else { return nil }
+        self.number = number
+        createdAt = PagesClient.date(raw["created_at"])
+        size = (raw["size"] as? NSNumber)?.intValue
+        note = (raw["note"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+    }
+}
+
+/// A page with its versions (`GET /pages/{id}`), newest first.
+struct PageMeta: Equatable {
+    let summary: PageSummary
+    let versions: [PageVersion]
+
+    init?(_ raw: [String: Any]) {
+        guard let summary = PageSummary(raw) else { return nil }
+        self.summary = summary
+        versions = ((raw["versions"] as? [[String: Any]]) ?? []).compactMap(PageVersion.init)
+            .sorted { $0.number > $1.number }
+    }
+}
+
+/// The plugin's pages routes (`/pages`, beside `/artifacts`) for one profile,
+/// whose store keeps the page: the profile in use for the list, a chat's
+/// own (a bot's for its Bot Chat) for a card in it.
+struct PagesClient {
+    static let capability = "pages"
+    static let path = "/api/plugins/conduit_push/pages"
+
+    typealias Request = @MainActor (_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any]
+
+    enum Failure: Error, Equatable {
+        case malformed
+        /// A data key the host would refuse (`[A-Za-z0-9._-]{1,128}`).
+        case badKey
+        /// The page or the version is gone from the host (404).
+        case gone
+        /// Over one of the host's limits (413).
+        case tooLarge
+    }
+
+    let profile: String
+    let request: Request
+
+    @MainActor
+    func list() async throws -> [PageSummary] {
+        let answer = try await send(route(), "GET")
+        guard Self.isOK(answer), let rows = answer["pages"] as? [[String: Any]] else { throw Failure.malformed }
+        return Self.newestFirst(rows.compactMap(PageSummary.init))
+    }
+
+    @MainActor
+    func meta(_ id: String) async throws -> PageMeta {
+        let answer = try await send(route(id), "GET")
+        guard Self.isOK(answer), let meta = PageMeta(answer["page"] as? [String: Any] ?? answer) else {
+            throw Failure.malformed
+        }
+        return meta
+    }
+
+    /// A version's HTML; the current one without `version`.
+    @MainActor
+    func html(_ id: String, version: Int? = nil) async throws -> String {
+        let answer = try await send(route(id, "html", query: version.map { "v=\($0)" }), "GET")
+        // The route answers text/html, which the dashboard's reader hands
+        // back under `value`; a plugin that wraps it in JSON says `html`.
+        guard let html = (answer["value"] as? String) ?? (answer["html"] as? String),
+              !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.malformed }
+        return html
+    }
+
+    @MainActor
+    func delete(_ id: String) async throws {
+        let answer = try await send(route(id), "DELETE")
+        guard Self.isOK(answer) else { throw Failure.malformed }
+    }
+
+    /// Everything the page has saved, by key.
+    @MainActor
+    func data(_ id: String) async throws -> [String: Any] {
+        let answer = try await send(route(id, "data"), "GET")
+        guard Self.isOK(answer) else { throw Failure.malformed }
+        return answer["data"] as? [String: Any] ?? [:]
+    }
+
+    /// Saves `value` (any JSON) under `key`.
+    @MainActor
+    func setData(_ id: String, key: String, value: Any) async throws {
+        guard Self.isDataKey(key) else { throw Failure.badKey }
+        let answer = try await send(route(id, "data", key), "PUT", ["value": value])
+        guard Self.isOK(answer) else { throw Failure.malformed }
+    }
+
+    @MainActor
+    func removeData(_ id: String, key: String) async throws {
+        guard Self.isDataKey(key) else { throw Failure.badKey }
+        let answer = try await send(route(id, "data", key), "DELETE")
+        guard Self.isOK(answer) else { throw Failure.malformed }
+    }
+
+    /// The request, with the host's 404 and 413 told apart from other failures.
+    @MainActor
+    private func send(_ path: String, _ method: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+        do {
+            return try await request(path, method, body)
+        } catch DashboardTicketBridgeError.http(let status, _) where status == 404 || status == 410 {
+            throw Failure.gone
+        } catch DashboardTicketBridgeError.http(let status, _) where status == 413 {
+            throw Failure.tooLarge
+        }
+    }
+
+    /// `/pages`, or a page's route under it, for this client's profile.
+    func route(_ id: String? = nil, _ parts: String..., query: String? = nil) -> String {
+        var path = Self.path
+        for part in ([id].compactMap { $0 } + parts) {
+            path += "/" + (part.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? part)
+        }
+        if let query { path += "?" + query }
+        return DashboardPath.withExplicitProfile(path, profile: profile)
+    }
+
+    /// An answer without `ok`, or with it true, is the host's answer.
+    private static func isOK(_ answer: [String: Any]) -> Bool {
+        answer["ok"] as? Bool ?? true
+    }
+
+    /// The host's page ids: a slug and a suffix, `[a-z0-9-]{3,64}`.
+    static func isPageID(_ id: String) -> Bool {
+        id.range(of: #"^[a-z0-9-]{3,64}$"#, options: .regularExpression) != nil
+    }
+
+    /// The keys the host keeps a page's data under.
+    static func isDataKey(_ key: String) -> Bool {
+        // "." and ".." would be read as path steps: `data/..` is the page's own route.
+        key != "." && key != ".."
+            && key.range(of: #"^[A-Za-z0-9._-]{1,128}$"#, options: .regularExpression) != nil
+    }
+
+    /// The pages, the one changed last first.
+    static func newestFirst(_ pages: [PageSummary]) -> [PageSummary] {
+        pages.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
+    }
+
+    /// A time as the host writes it: seconds since 1970, or ISO 8601.
+    static func date(_ raw: Any?) -> Date? {
+        if let number = raw as? NSNumber { return Date(timeIntervalSince1970: number.doubleValue) }
+        guard let text = raw as? String, !text.isEmpty else { return nil }
+        if let seconds = Double(text) { return Date(timeIntervalSince1970: seconds) }
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return withFraction.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+}
+
+/// One store the Live Pages list reads: a profile's pages on the
+/// dashboard on screen, or on another combined dashboard through its kept
+/// connection, as Artifacts' sources are.
+struct PageSource: Equatable, Hashable {
+    let profile: String
+    /// The profile's, the bot's or the dashboard's name; nil for the profile in use.
+    var label: String?
+    /// Another combined dashboard's store; nil for the one on screen's.
+    var dashboardID: UUID?
+}
+
+/// A page in the list, with the store that keeps it: two profiles may
+/// each keep a page of the same id.
+struct PageRow: Identifiable, Equatable, Hashable {
+    let source: PageSource
+    let page: PageSummary
+
+    var id: String { "\(source.dashboardID?.uuidString ?? "")|\(source.profile)|\(page.id)" }
+}
+
+/// The Live Pages list: read from each store, searched here, a delete shown
+/// at once and put back if the host refuses it.
+@MainActor
+final class PagesListModel: ObservableObject {
+    enum Phase: Equatable {
+        case idle
+        case loading
+        case loaded
+        case failed(String)
+    }
+
+    @Published private(set) var rows: [PageRow] = []
+    @Published private(set) var phase: Phase = .idle
+    /// The stores the rows were read for, so another profile's or
+    /// dashboard's list never shows under these.
+    private(set) var sources: [PageSource] = []
+    private var generation = 0
+
+    func shown(query: String) -> [PageRow] {
+        Self.matching(rows, query: query)
+    }
+
+    /// The list's search: the title, the description and the store's name.
+    static func matching(_ rows: [PageRow], query: String) -> [PageRow] {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return rows }
+        return rows.filter {
+            $0.page.title.localizedCaseInsensitiveContains(words)
+                || $0.page.description.localizedCaseInsensitiveContains(words)
+                || ($0.source.label?.localizedCaseInsensitiveContains(words) ?? false)
+        }
+    }
+
+    /// The rows, the page changed last first, whichever store keeps it.
+    static func newestFirst(_ rows: [PageRow]) -> [PageRow] {
+        rows.sorted {
+            let left = $0.page.updatedAt ?? .distantPast, right = $1.page.updatedAt ?? .distantPast
+            return left == right ? $0.id < $1.id : left > right
+        }
+    }
+
+    /// Reads every store again; a refresh keeps the rows it shows until the
+    /// stores answer. A store that can't be read keeps the rows it showed,
+    /// and the list fails only when none answered.
+    func reload(_ sources: [PageSource], client: (PageSource) -> PagesClient) async {
+        generation += 1
+        let reading = generation
+        if self.sources != sources {
+            rows = rows.filter { sources.contains($0.source) }
+            self.sources = sources
+        }
+        if rows.isEmpty { phase = .loading }
+        var read: [PageRow] = []
+        var failure: Error?
+        var answered = 0
+        for source in sources {
+            do {
+                let pages = try await client(source).list()
+                guard reading == generation else { return }
+                read += pages.map { PageRow(source: source, page: $0) }
+                answered += 1
+            } catch {
+                guard reading == generation, !(error is CancellationError) else { return }
+                failure = failure ?? error
+                read += rows.filter { $0.source == source }
+            }
+        }
+        guard reading == generation else { return }
+        rows = Self.newestFirst(read)
+        if let failure, answered == 0 {
+            phase = .failed(Self.describe(failure))
+        } else {
+            phase = .loaded
+        }
+    }
+
+    /// Takes the page off the list at once; it comes back if the host
+    /// keeps it. Returns whether the host deleted it.
+    @discardableResult
+    func delete(_ row: PageRow, with client: PagesClient) async -> Bool {
+        guard let index = rows.firstIndex(of: row) else { return false }
+        rows.remove(at: index)
+        do {
+            try await client.delete(row.page.id)
+            return true
+        } catch PagesClient.Failure.gone {
+            // Gone already, as asked.
+            return true
+        } catch {
+            guard sources.contains(row.source), !rows.contains(where: { $0.id == row.id }) else { return false }
+            rows.insert(row, at: min(index, rows.count))
+            return false
+        }
+    }
+
+    /// Forgets the rows: another dashboard or a sign-out.
+    func reset() {
+        generation += 1
+        rows = []
+        sources = []
+        phase = .idle
+    }
+
+    static func describe(_ error: Error) -> String {
+        // An answer Conduit can't read is most likely another plugin version's.
+        if let failure = error as? PagesClient.Failure, failure == .malformed {
+            return AppLocalization.string("Update the Conduit plugin")
+        }
+        return error.localizedDescription
+    }
+}

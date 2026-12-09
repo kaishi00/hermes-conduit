@@ -213,6 +213,19 @@ struct HiddenUnderBotChatCover: ViewModifier {
     }
 }
 
+/// Gives the cover the whole screen. A view controller in a SwiftUI tree is
+/// laid out inside the safe area, so the cover's own backdrop, which fills
+/// whatever frame it is given, stopped at the safe area's edge and left the
+/// screen's top and right strips showing the chat or list under it: on an
+/// iPhone Duo, the side strip and the status bar (issue 4226).
+/// Its text keeps its place: the hosting view takes the real insets once its
+/// frame reaches the edges.
+struct BotChatCoverFullBleed: ViewModifier {
+    func body(content: Content) -> some View {
+        content.ignoresSafeArea()
+    }
+}
+
 /// The cover's view, in the screen's tree from its first frame and shown by
 /// its layer's opacity: an inserted branch at push time grew the zoom
 /// push's view update past the main thread's stack (Debug, iOS 27.3).

@@ -17,10 +17,12 @@ enum V2SessionsBarPreferences {
     static let showsPulseKey = "conduit.v2.sessionsBar.pulse"
     static let showsArtifactsKey = "conduit.v2.sessionsBar.artifacts"
     static let showsInboxKey = "conduit.v2.sessionsBar.inbox"
+    static let showsPagesKey = "conduit.v2.sessionsBar.pages"
     static let showsProjectsDefault = true
     static let showsPulseDefault = true
     static let showsArtifactsDefault = true
     static let showsInboxDefault = true
+    static let showsPagesDefault = true
 }
 
 /// One read-only resolution for the bar and its list, so a hidden control
@@ -33,6 +35,8 @@ struct V2SessionsBarControls: Equatable {
     let showsPulse: Bool
     let showsArtifacts: Bool
     let showsInbox: Bool
+    /// Live Pages' way in, while a store that keeps pages is in reach.
+    var showsPages = false
     let presentation: Presentation
 
     /// Current only leaves the bar one chip, so the way between All and a
@@ -96,7 +100,8 @@ struct V2SessionsBarControls: Equatable {
     /// projects there (desktop issue 1165), so it no longer does.
     static func resolve(defaults: UserDefaults = .standard,
                         pulseAvailable: Bool,
-                        inboxAvailable: Bool = false) -> V2SessionsBarControls {
+                        inboxAvailable: Bool = false,
+                        pagesAvailable: Bool = false) -> V2SessionsBarControls {
         let profiles = defaults.string(forKey: V2SessionsBarPreferences.Profiles.key)
             .flatMap(V2SessionsBarPreferences.Profiles.init(rawValue:))
             ?? V2SessionsBarPreferences.Profiles.defaultValue
@@ -108,6 +113,8 @@ struct V2SessionsBarControls: Equatable {
             ?? V2SessionsBarPreferences.showsArtifactsDefault
         let inbox = defaults.object(forKey: V2SessionsBarPreferences.showsInboxKey) as? Bool
             ?? V2SessionsBarPreferences.showsInboxDefault
+        let pages = defaults.object(forKey: V2SessionsBarPreferences.showsPagesKey) as? Bool
+            ?? V2SessionsBarPreferences.showsPagesDefault
         let showsProjectsPage = projects
             && defaults.string(forKey: V2ChatsView.presentationKey) == "projects"
         return V2SessionsBarControls(
@@ -116,6 +123,7 @@ struct V2SessionsBarControls: Equatable {
             showsPulse: pulseAvailable && pulse,
             showsArtifacts: artifacts,
             showsInbox: inboxAvailable && inbox,
+            showsPages: pagesAvailable && pages,
             presentation: showsProjectsPage ? .projects : .sessions
         )
     }

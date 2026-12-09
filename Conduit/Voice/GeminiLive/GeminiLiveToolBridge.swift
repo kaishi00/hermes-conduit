@@ -873,7 +873,7 @@ final class GeminiLiveToolBridge {
             case .notYet(nil):
                 return [.toolResponse(id: call.id, name: call.name, result: ["status": "waiting_for_ok", "message": "Not sent: the user isn't ready yet. Wait for their OK, then call send_request."], scheduling: .silent)]
             case .other:
-                return [.toolResponse(id: call.id, name: call.name, result: ["status": "waiting_for_ok", "message": "Not sent: the user's answer wasn't a yes. If they changed the request, call \(waiting.toChat ? Tool.askThread.rawValue : Tool.startJob.rawValue) again with it; otherwise ask whether to send it, and call send_request once they say yes."], scheduling: .whenIdle)]
+                return [.toolResponse(id: call.id, name: call.name, result: ["status": "waiting_for_ok", "message": "Not sent: the user's answer wasn't a yes. If they changed the request, call \(waiting.toChat ? Tool.askThread.rawValue : Tool.startJob.rawValue) again with it; otherwise ask whether to go ahead, and call send_request once they say yes."], scheduling: .whenIdle)]
             }
             draft = nil
             // Their yes, and anything said while it waited, was this
@@ -1313,7 +1313,7 @@ final class GeminiLiveToolBridge {
         // Not UI copy, so not localized.
         return [.toolResponse(id: call.id, name: call.name, result: [
             "status": "waiting_for_ok",
-            "message": "Not sent yet: the user OKs each new request before it goes to Hermes. Tell them in a few words what you'll send and ask whether to send it. When they say yes, call send_request; when they change it, call \(call.name) again with the new request.",
+            "message": "Not sent yet: the user OKs each new request before it goes to Hermes. Tell them in a few words what you'll do and ask whether to go ahead. When they say yes, call send_request; when they change it, call \(call.name) again with the new request.",
         ], scheduling: .whenIdle)]
     }
 
