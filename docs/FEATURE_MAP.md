@@ -1868,6 +1868,43 @@ it starts GPT-Live without one · the notifier README's Watch audio section
 
 **Checked:** 2026-12-02, #3730 (the Apple Watch card it names moved to Settings > CarPlay & Watch; no behavior change); 2026-11-26, #3343 with notifier #1101 (prepare installs from a hash-locked list; the app shows prepare's states as before); 2026-11-26, #3338 with notifier #1098 (CONDUIT_WATCH_AUDIO_PREPARE=off; the app shows the route's reason as it is, so no app change); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-26, #1247 (the Watch broker's bridge start keeps Conduit running through BackgroundTaskHold); 2026-10-25, at #1254.
 
+## A Local Live call started by the Watch alone
+
+A Watch call normally waits on the iPhone: the Watch sends `directStart`, and
+the phone connects to Hermes, assembles the briefing, mints the token and asks
+for the grant. Local Live no longer needs that. The iPhone registers its Watch
+as a **device** — a 32-byte device key, kept on the Watch and held on the host,
+with only its SHA-256 on the relay — and the Watch dials the push relay on its
+own. One sealed call goes out, the host's poller answers with the call's whole
+grant, and the call opens with the iPhone asleep or out of range.
+
+**Siblings:** the register, revoke and status routes · the device carried in the
+iPhone's application context · the "Start Local Live from the Watch" row and its
+status line in Settings > CarPlay & Watch > Apple Watch · the `deviceCall` line in
+the Watch call log, with its `afterTapMs` · the relay's `watch-local-live`
+capability, which an older relay refuses cleanly · `tests/test_watch_local_live_devices_relay_e2e.py`
+
+**Desktop app:** not applicable: the Apple Watch is phone-only.
+
+**Code**
+- Host: `notifier/dashboard/api/watch_local_live_devices.py` (register_device, device_keys, seal_device_call, answer_device_call, poll_watch_device), `notifier/dashboard/api/watch_tools.py` (the three `/watch-devices/*` routes), `notifier/tests/test_watch_local_live_devices_relay_e2e.py`
+- Relay: `notifier/relay/src/watch-local-live.mjs` (WatchLocalLiveDevices, watchLocalLiveRoutes, authorizedWatch), `notifier/relay/src/server.mjs` (the route, the sweep, the three revocation closes), `notifier/relay/src/limits.mjs` (maxDevices, maxDevicesPerGateway)
+- iPhone: `Conduit/Watch/WatchLocalLiveDeviceManager.swift` (refresh, refreshSoon, needsRefresh, disable), `Conduit/Watch/WatchLocalLiveDeviceClient.swift` (register, revoke), `Conduit/Services/AppState+HermesCalls.swift` (shareWatchCallVoices carries the device), `Conduit/Watch/WatchSettingsSection.swift` (deviceRow)
+- Watch: `ConduitWatch/WatchLocalLiveCallClient.swift` (call — one sealed POST, the answer opened), `ConduitWatch/WatchDirectCallModel.swift` (fetchDeviceCall, raced beside the link and the handoff, and the `phase == .preparing` guard in begin)
+- Shared: `Shared/WatchVoice/WatchLocalLiveDevice.swift` (usable, WatchLocalLiveAnswer.outcome), `Shared/WatchVoice/WatchDeviceSeal.swift` (the device's own salt, info and AAD), `Shared/WatchVoice/WatchCallVoices.swift` (WatchPhoneContext.localLiveDevice)
+
+**Rulings**
+- The device's answer is the *full grant*, not a token: the same `LocalLiveCall` the iPhone's `localLiveStart` sends. That makes the device path a start-path swap only — everything after `begin` is unchanged.
+- The device is registered, not granted: a per-call grant needs the iPhone to open it, which is the very wait being removed. A day-long device (refreshed while the app runs) lets the Watch ask for its own grant.
+- The raw key goes to the Watch and the host; the relay keeps only its SHA-256. So the relay can authenticate a call but never read one.
+- Three answers race and the first begins the call — the link, the relay handoff, and the device — with the device failing silent, since the iPhone's answer still lands when it wakes.
+- Scoped to Local Live: Qwen, Gemini, Grok and GPT-Live still route their token through the iPhone, which holds their provider credentials.
+
+**Open gaps**
+- The other four voices aren't wired to a device, and a device call answers no call from Hermes (no `answer_sessions`), so a call ringing in still goes through the iPhone.
+
+**Checked:** 2026-12-08 (built on both targets and tested end to end against a real relay with the plugin's own code; notifier 0.247.0).
+
 ## A Watch call with no network
 
 watchOS gives a Watch call's live socket ("low-level networking") a route
