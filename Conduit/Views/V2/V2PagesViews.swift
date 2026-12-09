@@ -87,6 +87,9 @@ struct PagesListContent: View {
     let appState: AppState
     @ObservedObject var model: PagesListModel
     let query: String
+    /// The stores listed, when not every one the app reads: one bot's, in
+    /// its overview.
+    var sources: [PageSource]? = nil
 
     @State private var open: PageRow?
     @State private var deleting: PageRow?
@@ -100,8 +103,10 @@ struct PagesListContent: View {
         let sources: [PageSource]
     }
 
+    private var listed: [PageSource] { sources ?? appState.pageSources }
+
     private var reading: Reading {
-        Reading(dashboard: appState.activeDashboardID, sources: appState.pageSources)
+        Reading(dashboard: appState.activeDashboardID, sources: listed)
     }
 
     var body: some View {
@@ -137,7 +142,7 @@ struct PagesListContent: View {
     private var content: some View {
         let shown = model.shown(query: query)
         // Another combined dashboard that keeps pages still lists its own.
-        if !appState.notifierPlugin.mayServe(PagesClient.capability), appState.pageSources.isEmpty {
+        if !appState.notifierPlugin.mayServe(PagesClient.capability), listed.isEmpty {
             unavailable(
                 title: Text(PluginUpdateAsk.title(AppLocalization.string("Update the Conduit plugin"))),
                 detail: Text(AppLocalization.string("Live Pages need a newer Conduit plugin on your Hermes host.", table: .chat)),
@@ -150,7 +155,7 @@ struct PagesListContent: View {
                 Text(verbatim: message)
             } actions: {
                 Button("Try Again") {
-                    Task { await model.reload(appState.pageSources, client: appState.pagesClient(for:)) }
+                    Task { await model.reload(listed, client: appState.pagesClient(for:)) }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 280)
@@ -477,6 +482,126 @@ struct PagesBrowser: View {
         .navigationTitle(Text(AppLocalization.string("Live Pages")))
         .navigationBarTitleDisplayMode(.inline)
         .pageSearchable(text: $query, prompt: Text(AppLocalization.string("Search Live Pages", table: .chat)))
+    }
+}
+
+/// A bot's Live Pages in its overview: a row over its artifacts once its
+/// profile keeps a page, opening the list of them in the sheet's stack.
+struct BotPagesRow: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    let appState: AppState
+    let source: PageSource
+    let botName: String
+    /// Passed as a value by the overview, which follows AppState: the row
+    /// doesn't, so it reads again only when this flips.
+    let isConnected: Bool
+    @StateObject private var model = PagesListModel()
+    /// Once shown the row stays, so deleting the last page in its list
+    /// doesn't pop that list from under the user.
+    @State private var shown = false
+
+    var body: some View {
+        Group {
+            if shown || !model.rows.isEmpty {
+                NavigationLink {
+                    BotPagesBrowser(appState: appState, source: source, botName: botName, model: model)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: V2Tab.pages.symbol)
+                            .scaledFont(.body)
+                            .foregroundStyle(Color.conduitAccent)
+                            .accessibilityHidden(true)
+                        Text(AppLocalization.string("Live Pages"))
+                            .scaledFont(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text(verbatim: model.rows.count.formatted(.number.locale(AppLocalization.formattingLocale)))
+                            .scaledFont(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.forward")
+                            .scaledFont(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("botOverview.pages")
+            }
+        }
+        // Again once the connection is back: a read that failed shows no row.
+        .task(id: Reading(source: source, connected: isConnected)) {
+            await model.reload([source], client: appState.pagesClient(for:))
+        }
+        .onChange(of: model.rows.isEmpty) { _, empty in
+            if !empty { shown = true }
+        }
+    }
+
+    private struct Reading: Equatable {
+        let source: PageSource
+        let connected: Bool
+    }
+}
+
+/// The bot's pages, pushed from its overview's row: the list the tab
+/// shows, for its profile alone.
+private struct BotPagesBrowser: View {
+    let appState: AppState
+    let source: PageSource
+    let botName: String
+    @ObservedObject var model: PagesListModel
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                PagesListContent(appState: appState, model: model, query: "", sources: [source])
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .refreshable { await model.reload([source], client: appState.pagesClient(for:)) }
+        .background { SettingsBackdrop().ignoresSafeArea() }
+        .navigationTitle(Text(verbatim: botName))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+}
+
+/// A Live Page the Chats search found by its title, under the chats.
+struct PageMatchRow: View {
+    let row: PageRow
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: V2Tab.pages.symbol)
+                .scaledFont(.body)
+                .foregroundStyle(Color.conduitAccent)
+                .frame(width: 32, height: 32)
+                .background(Color.conduitAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: row.page.title)
+                    .scaledFont(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(verbatim: PagesListContent.detail(row))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

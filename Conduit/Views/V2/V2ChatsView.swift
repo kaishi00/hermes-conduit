@@ -359,6 +359,10 @@ struct V2ChatsView: View {
     /// Hermes' full-text search behind the field, for chats whose messages
     /// match ("In messages").
     @StateObject private var contentSearch = SessionContentSearchModel()
+    /// The Live Pages the search finds by title, read once a search starts.
+    @StateObject private var pageSearch = PagesListModel()
+    /// A found page, open full screen over the list.
+    @State private var openPage: PageRow?
     @State private var showArchivedSessions = false
     /// Every pinned reply of the profile (#918).
     @State private var showPinnedReplies = false
@@ -1637,6 +1641,30 @@ struct V2ChatsView: View {
         )
     }
 
+    /// What the search's Live Pages are read for: a search under way, and
+    /// the stores that keep pages.
+    private struct PageSearchReading: Equatable {
+        let searching: Bool
+        let dashboard: UUID?
+        let sources: [PageSource]
+        /// A connection that came back reads again: the search may have
+        /// started while a store couldn't be reached.
+        let connected: Bool
+    }
+
+    private var pageSearchReading: PageSearchReading {
+        let searching = isSearching && !showingProjects
+        return PageSearchReading(searching: searching, dashboard: appState.activeDashboardID,
+                                 sources: searching ? appState.pageSources : [],
+                                 connected: appState.isConnected)
+    }
+
+    /// The Live Pages whose title matches, under the chats.
+    private var pageMatches: [PageRow] {
+        guard isSearching, !showingProjects else { return [] }
+        return PagesListModel.titled(pageSearch.rows, query: searchText)
+    }
+
     /// Chats whose messages match and the list above (`displayed`) doesn't
     /// already show. Under a filter, only chats that filter lists.
     private func contentSearchRows(_ displayed: [SessionSummary]) -> [SessionContentSearchRow] {
@@ -1717,10 +1745,11 @@ struct V2ChatsView: View {
         let displayed = displayedSessions
         let sections = nestedSections(displayed)
         let contentRows = contentSearchRows(displayed)
+        let pageRows = pageMatches
         let expanded = expandedNestIDs
         let layout = SidebarOfflineLayout.visibility(
             showingProjects: false,
-            displayedSessionsEmpty: displayed.isEmpty && contentRows.isEmpty,
+            displayedSessionsEmpty: displayed.isEmpty && contentRows.isEmpty && pageRows.isEmpty,
             isLoadingList: appState.isLoadingChatList
         )
         // The sections the list draws, worked out once: the rows read
@@ -1855,6 +1884,24 @@ struct V2ChatsView: View {
                 }
             }
 
+            // Live Pages by title, under the chats (Eric, 2026-12-08).
+            if layout.liveSections && !pageRows.isEmpty {
+                Section {
+                    ForEach(pageRows) { row in
+                        Button {
+                            Haptics.light()
+                            openPage = row
+                        } label: {
+                            PageMatchRow(row: row)
+                        }
+                        .buttonStyle(.plain)
+                        .v2ListRow()
+                    }
+                } header: {
+                    sectionHeader(AppLocalization.string("Live Pages"))
+                }
+            }
+
             // Once, under the last chat: Conduit for desktop, where it
             // hasn't used this host (OtherAppOffer).
             if offersDesktop && !pairedComputer && layout.liveSections && !isSearching {
@@ -1903,6 +1950,17 @@ struct V2ChatsView: View {
             offersDesktop = offer
         }
         .onChange(of: contentSearchKey, initial: true) { _, _ in updateContentSearch() }
+        .task(id: pageSearchReading) {
+            let reading = pageSearchReading
+            guard reading.searching else { return }
+            // No store keeps pages any more: the ones found before go.
+            guard !reading.sources.isEmpty else { return pageSearch.reset() }
+            await pageSearch.reload(reading.sources, client: appState.pagesClient(for:))
+        }
+        .onChange(of: appState.activeDashboardID) { _, _ in pageSearch.reset() }
+        .sheet(item: $openPage) { row in
+            PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
+        }
         .onChange(of: appState.activeSessionId) { _, _ in revealActiveNestAncestors() }
         .onChange(of: displayed) { _, _ in
             revealActiveNestAncestors()

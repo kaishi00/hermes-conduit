@@ -1018,7 +1018,7 @@ final class NativeOAuthTests: XCTestCase {
                 ])
             case "/api/fs/download":
                 downloads += 1
-                return (401, ["detail": "Unauthorized"])
+                return (401, ["detail": "This path needs its own key"])
             default:
                 throw URLError(.badURL)
             }
@@ -1048,8 +1048,9 @@ final class NativeOAuthTests: XCTestCase {
                 session: URLSession(configuration: configuration)
             )
             XCTFail("A refused file must not download")
-        } catch DashboardTicketBridgeError.http(let status, _) {
+        } catch DashboardTicketBridgeError.http(let status, let detail) {
             XCTAssertEqual(status, 401)
+            XCTAssertEqual(detail, "This path needs its own key")
         } catch {
             XCTFail("Expected the route's own 401, got \(error)")
         }
@@ -1057,6 +1058,86 @@ final class NativeOAuthTests: XCTestCase {
         XCTAssertEqual(downloads, 2)
         XCTAssertEqual(refreshCalls, 1)
         XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
+    }
+
+    /// A HEAD is sent again as a GET is, and refused again keeps the grant.
+    @MainActor
+    func testAHeadRefusedAgainAfterARenewalKeepsTheGrant() async throws {
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let initial = tokens()
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
+        var apiCalls = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/status":
+                XCTAssertEqual(request.httpMethod, "HEAD")
+                apiCalls += 1
+                return (401, ["detail": "Unauthorized"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+
+        do {
+            _ = try await session.requestJSON(path: "/api/status", method: "HEAD")
+            XCTFail("A route refused twice must fail the request")
+        } catch DashboardTicketBridgeError.http(let status, _) {
+            XCTAssertEqual(status, 401)
+        } catch {
+            XCTFail("Expected the route's own 401, got \(error)")
+        }
+
+        XCTAssertEqual(apiCalls, 2)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
+        session.invalidate()
+    }
+
+    /// A route refused again after a renewal whose save failed leaves the
+    /// Keychain's spent copy alone (it was cleared there, #3093): the
+    /// session keeps the renewed grant for this run, and the next launch's
+    /// refresh, refused, is what clears the copy.
+    @MainActor
+    func testARouteRefusedAgainAfterAnUnsavedRenewalLeavesTheKeychainCopy() async throws {
+        let dashboardID = UUID()
+        let initial = tokens()
+        let failing = WriteFailingKeychainBackend()
+        KeychainHelper.useBackendForTesting(failing)
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
+        failing.failWrites = true
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/status":
+                return (401, ["detail": "Unauthorized"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+
+        do {
+            _ = try await session.requestJSON(path: "/api/status")
+            XCTFail("A route refused twice must fail the request")
+        } catch DashboardTicketBridgeError.http(let status, _) {
+            XCTAssertEqual(status, 401)
+        } catch {
+            XCTFail("Expected the route's own 401, got \(error)")
+        }
+
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), initial)
+        XCTAssertTrue(session.matchesStoredTokens(initial))
+        session.invalidate()
     }
 
     /// A refresh refused because another session renewed the grant while it
